@@ -368,6 +368,54 @@ T.test("cast bars: an interrupt holds the bar a moment, red, then it goes", func
     T.falsy(h:IsShown(), "then gone")
 end)
 
+-- Moving in a cast's last moments: the client calls it interrupted, the server finishes it.
+local function lateMove(first)
+    local h, ns = setup()
+    stub.units.player = { cast = { name = "Frostbolt", spellID = 116, notInterruptible = false, duration = stub.Duration(1) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-9", 116)
+    stub.units.player = {}
+    if first == "success" then
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-9", 116)
+        stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-9", 116)
+    else
+        stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-9", 116)
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-9", 116)
+    end
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "Cast-9", 116)
+    return h, ns
+end
+
+T.test("cast bars: your cast the server finished isn't shown interrupted (success first)", function()
+    local h, ns = lateMove("success")
+    T.falsy(h.holding, "no hold")
+    T.truthy(h.text.__text ~= (INTERRUPTED or "Interrupted"), "not called interrupted")
+    T.truthy(h.bar:GetStatusBarTexture().__vertex[1] ~= ns.CastBar.cfg.interrupted[1], "not red")
+    fadeOut()
+    T.falsy(h:IsShown(), "it leaves as a finished cast")
+end)
+
+T.test("cast bars: your cast the server finished isn't shown interrupted (interrupt first)", function()
+    local h, ns = lateMove("interrupt")
+    T.falsy(h.holding, "the hold is taken back")
+    T.truthy(h.text.__text ~= (INTERRUPTED or "Interrupted"), "not called interrupted")
+    T.truthy(h.bar:GetStatusBarTexture().__vertex[1] ~= ns.CastBar.cfg.interrupted[1], "not red")
+    stub.RunTimers()
+    fadeOut()
+    T.falsy(h:IsShown(), "it leaves as a finished cast")
+end)
+
+T.test("cast bars: a success for another cast leaves a real interrupt red", function()
+    local h, ns = setup()
+    stub.units.player = { cast = { name = "Frostbolt", spellID = 116, notInterruptible = false, duration = stub.Duration(1) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-9", 116)
+    stub.units.player = {}
+    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-9", 116)
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-10", 2139)
+    T.truthy(h.holding, "still held")
+    T.eq(h.text.__text, INTERRUPTED or "Interrupted")
+    T.eq(h.bar:GetStatusBarTexture().__vertex[1], ns.CastBar.cfg.interrupted[1], "red")
+end)
+
 T.test("cast bars: an earlier interrupt's timer doesn't cut a newer hold short", function()
     local h = setup()
     local holds, real = {}, C_Timer.After

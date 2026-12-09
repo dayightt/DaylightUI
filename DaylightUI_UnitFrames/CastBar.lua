@@ -1400,8 +1400,10 @@ end
 -- interrupt's 4th value is who kicked it, possibly secret).
 function CB.OnEvent(h, event, ...)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        local guid = select(2, ...)
         CB.BatchMade(h, (select(3, ...)))
-        return CB.Instant(h, select(2, ...))
+        if CB.Unfail(h, guid) then return end
+        return CB.Instant(h, guid, (select(3, ...)))
     end
     if event == "UPDATE_TRADESKILL_CAST_STOPPED" then
         if not h.batch then return end
@@ -1419,7 +1421,16 @@ function CB.OnEvent(h, event, ...)
         local guid = select(2, ...)
         if not isSecret(guid) then h.castGuid = guid end
     end
+    -- Your cast the server already finished (you moved in its last moments):
+    -- the client's interrupt for it is wrong, so the bar ends as a success.
+    if event == "UNIT_SPELLCAST_INTERRUPTED" and CB.Succeeded(h, select(2, ...)) then
+        return CB.Refresh(h, true)
+    end
     if event == "UNIT_SPELLCAST_INTERRUPTED" and h:IsShown() and not h.test then
+        if h.kind == "player" then
+            local guid = select(2, ...)
+            h.kickedGuid = (not isSecret(guid) and guid == h.castGuid) and guid or nil
+        end
         -- The stop event can arrive first and start a fade out. Bring it back
         -- at once, before the kick hides the bar under its pieces.
         showBar(h)
@@ -1525,6 +1536,37 @@ DUI.On("InterruptChanged", function()
         if h.duration then DUI.SafeCall(CB.UpdateKickMark, h, true) end
     end
 end)
+
+-- Moving in a cast's last moments, the client can call it interrupted while
+-- the server finishes it: the interrupt and the success (either first) come
+-- for the same cast. Your own casts only; their guids are never secret.
+local function sameCast(h, guid, mark)
+    return h.kind == "player" and type(guid) ~= "nil" and not isSecret(guid) and guid == mark
+end
+
+-- Whether your cast guid already succeeded (noted for a late interrupt).
+function CB.Succeeded(h, guid)
+    return sameCast(h, guid, h.doneGuid)
+end
+
+-- A success for your cast: noted, and if the bar is holding an interrupt for
+-- that same cast, the hold is taken back and the bar leaves as a finished
+-- cast does. True when it did.
+function CB.Unfail(h, guid)
+    if sameCast(h, guid, h.castGuid) then h.doneGuid = guid end
+    if not (h.holding and sameCast(h, guid, h.kickedGuid)) then return false end
+    h.kickedGuid = nil
+    h.holding = nil
+    h.holdN = (h.holdN or 0) + 1        -- the hold's timer leaves it alone
+    CB.Unkick(h)
+    h.bar:SetMinMaxValues(0, 1)
+    h.bar:SetValue(1)
+    local name = type(h.spellID) == "number" and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(h.spellID)
+    h.text:SetText(showsName(h) and name or "")
+    CB.ApplyColor(h)
+    CB.Refresh(h, true)
+    return true
+end
 
 -- A new cast or unit ends the blade at once.
 function CB.Unkick(h)
