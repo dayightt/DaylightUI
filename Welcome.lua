@@ -6,7 +6,7 @@
 -- pick them. 2.4.2 adds its own page on the banner: XP orbs and missing buffs,
 -- each playing in a card with a switch. 2.7.0 asks about the border glow, a
 -- look slide like the others, 2.8 about instant casts on the cast bar,
--- 2.8.1 about NPC icons on class icon portraits, and 2.8.2 about the latency
+-- 2.8.1 about NPC icons on class icon portraits, and 2.8.4 about the latency
 -- zone on your cast bar.
 -- A player who saw it before gets only the slides added since.
 -- Nothing is written until Finish; closing it early asks again next login.
@@ -26,7 +26,7 @@ local Welcome = {}
 DUI.Welcome = Welcome
 
 -- Raised by one with each new slide (its Welcome.SINCE entry matches): 9 is
--- 2.8.2's latency zone.
+-- 2.8.4's latency zone.
 Welcome.VERSION = 9
 Welcome.LOGIN_DELAY = 2  -- after the plugins' guides look (1 s), before the portrait question would (3 s)
 Welcome.WAIT = 5         -- while the guide's window is busy, look again this often

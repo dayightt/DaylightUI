@@ -998,7 +998,7 @@ T.test("welcome: a new profile in 2.8's style has NPC icons on and is never aske
     T.falsy(DUI.Welcome.Running())
 end)
 
--- 2.8.2: the latency zone on your cast bar, off for everyone until picked. An
+-- 2.8.4: the latency zone on your cast bar, off for everyone until picked. An
 -- account that saw 2.8.1's welcome (8) is asked once, while its unit frames
 -- and cast bar are on.
 local function saw281(opts)

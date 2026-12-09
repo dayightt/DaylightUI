@@ -199,7 +199,7 @@ Looks.KINDS = {
             end
         end,
     },
-    -- New in 2.8.2, off until picked: the end of your cast bar tinted by your
+    -- New in 2.8.4, off until picked: the end of your cast bar tinted by your
     -- delay to the server. Only asked while your cast bar is on.
     latencyZone = {
         title = "Latency zone",
