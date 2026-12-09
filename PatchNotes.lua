@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", changed = {
+        { "Window skins", "Ready checks are in the Daylight UI look" },
+    } },
     { version = "2.8.2", date = "2026-12-09", summary = "A Portrait Icons page, Enter no longer accepts summons, and fixes for the bank, bags, raid frames and cast bars.", new = {
         { "Plugins", "Plugins can hide, move and restyle the small icon buttons in the chat, damage meter, bags and windows" },
         { "Plugins", "Plugins can add their own class icon sets" },

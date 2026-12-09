@@ -1002,6 +1002,103 @@ T.test("skins: the role check pop-ups: our window and buttons, the role icons ke
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- ReadyCheck.xml and ReadyCheck.lua: the listener fills the outer frame, and
+-- once it has been up, showing the outer frame shows it again before the game
+-- compares and writes the new name.
+local function readyCheck()
+    local f = CreateFrame("Frame", "ReadyCheckFrame", UIParent)
+    f:SetSize(323, 112)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, -10)
+    f:Hide()
+    local l = CreateFrame("Frame", "ReadyCheckListenerFrame", f)
+    l:SetAllPoints(f)
+    l:Hide()
+    l.Bg = l:CreateTexture()
+    l.NineSlice = CreateFrame("Frame", nil, l)
+    l.Text = l:CreateFontString("ReadyCheckFrameText")
+    l.TitleContainer = CreateFrame("Frame", nil, l)
+    l.TitleContainer.TitleText = l.TitleContainer:CreateFontString()
+    l.PortraitContainer = CreateFrame("Frame", nil, l)
+    l.PortraitContainer.Portrait = l.PortraitContainer:CreateTexture("ReadyCheckPortrait")
+    l.YesButton = button("ReadyCheckFrameYesButton", l)
+    l.NoButton = button("ReadyCheckFrameNoButton", l)
+    l.FrameGlow = CreateFrame("Frame", nil, l)
+    l.FrameGlow.HeaderGlowTexture = l.FrameGlow:CreateTexture()
+    l.FrameGlow:Hide()
+    local game = CreateFrame("Frame")
+    game:RegisterEvent("READY_CHECK")
+    game:RegisterEvent("READY_CHECK_FINISHED")
+    game:SetScript("OnEvent", function(_, event, who)
+        if event == "READY_CHECK_FINISHED" then f:Hide() return end
+        f:Show()
+        if who == "Tester" then l:Hide() return end
+        l.Text:SetText(who)
+        l:Show()
+    end)
+    return f, l
+end
+
+T.test("skins: the ready check: the window look, the face kept, Ready in green", function()
+    local f, l
+    login(function() f, l = readyCheck() end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    local Kit, INK = stub.skins.Kit, DaylightUI.Style.INK
+    T.truthy(Kit.ShellOf(l), "the Daylight UI window")
+    T.eq(l.NineSlice:GetAlpha(), 0, "the game's border gone")
+    T.eq(l.Bg:GetAlpha(), 0)
+    T.eq(l.PortraitContainer:GetAlpha(), 1, "the asker's face stays")
+    T.eq(l.PortraitContainer.Portrait:GetAlpha(), 1)
+    T.truthy(Kit.ButtonOf(l.YesButton) and Kit.ButtonOf(l.NoButton), "its buttons")
+    local r, g, b = l.YesButton:GetFontString():GetTextColor()
+    T.near(r, INK.GOOD[1], 0.01); T.near(g, INK.GOOD[2], 0.01); T.near(b, INK.GOOD[3], 0.01)
+    T.eq(f:GetWidth(), 300)
+end)
+
+-- The name is secret in a chat lockdown, and UnitIsUnit refuses a secret from
+-- addon code. Addon code running as the frames show would taint that call, so
+-- the ready check would never appear.
+T.test("skins: no Daylight UI code runs as the game shows a ready check", function()
+    local f, l
+    login(function() f, l = readyCheck() end)
+    local function clean(when)
+        local inside = stub.AddonScriptsInside(f, { "OnShow", "OnSizeChanged", "OnEnable", "OnDisable", "OnMouseDown", "OnMouseUp" })
+        T.eq(#inside, 0, when .. ": " .. table.concat(inside, ", "))
+    end
+    clean("at login")
+    for _ = 1, 2 do
+        stub.FireEvent("READY_CHECK", "Kaladan Lightsdawn", 30)
+        stub.RunTimers()
+        T.truthy(l:IsVisible())
+        stub.FireEvent("READY_CHECK_FINISHED", false)
+        stub.RunTimers()
+    end
+    clean("after two ready checks")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("skins: the ready check: grows with its text, a ghost only for one that was up", function()
+    local f, l
+    login(function() f, l = readyCheck() end)
+    local ghosts, real = 0, DaylightUI.Motion.Ghost
+    DaylightUI.Motion.Ghost = function() ghosts = ghosts + 1 end
+    stub.EnterCombat()
+    stub.FireEvent("READY_CHECK", "Kaladan Lightsdawn", 30)
+    stub.RunTimers()
+    local low = f:GetHeight()
+    l.Text.GetStringHeight = function() return 45 end
+    stub.FireEvent("READY_CHECK", "Kaladan Lightsdawn", 30)   -- again while it's up
+    stub.RunTimers()
+    T.eq(low, 138)
+    T.eq(f:GetHeight(), 170, "three lines push the buttons down, in a fight too")
+    f:Hide()
+    T.eq(ghosts, 1, "answering it fades a copy out")
+    stub.FireEvent("READY_CHECK", "Tester", 30)   -- your own: nothing to answer
+    stub.RunTimers()
+    T.eq(ghosts, 1, "your own check never flashes one")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    DaylightUI.Motion.Ghost = real
+end)
+
 T.test("skins: dropdowns: a plain outline, a down chevron, the game's text size; found by key too", function()
     login()
     local Kit = stub.skins.Kit

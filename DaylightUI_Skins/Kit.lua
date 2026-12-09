@@ -723,6 +723,8 @@ end
 --   keep          keys of the window's own textures to leave (a dialog's warning icon)
 --   ownFade       the game animates its alpha in itself (alert frames); a fade
 --                 added on top would leave it stuck at 0
+--   unhooked      no OnShow or OnHide hooks at all, so the fades are the
+--                 skin's own to run (the ready check)
 function Kit.Window(frame, opts)
     if not isTable(frame) or not once("window", frame) then return end
     if frame.IsForbidden and frame:IsForbidden() then return end
@@ -741,7 +743,7 @@ function Kit.Window(frame, opts)
         topLine(frame)
     end
     -- Windows that change their title text get it relit on open.
-    if kind(title) == "FontString" and frame.HookScript then
+    if kind(title) == "FontString" and frame.HookScript and not opts.unhooked then
         frame:HookScript("OnShow", function()
             if not apiOwned(frame, "title") then Kit.Relight(title) end
             if R then R.PaintedFrame(frame) end
@@ -757,12 +759,12 @@ function Kit.Window(frame, opts)
         close = frame.CloseButton or named or nil, name = type(name) == "string" and name or nil }
     if isTable(frame.TitleContainer) then Kit.Close(frame.TitleContainer.CloseButton) end
     Kit.Close(frame.ClosePanelButton)
-    Kit.FocusGlow(frame)
+    if not opts.unhooked then Kit.FocusGlow(frame) end
     local inset = frame.Inset or (type(name) == "string" and _G[name .. "Inset"])
     if inset then Kit.Inset(inset) end
     -- Fade in on open (out of combat; hiding stays the game's). Not for map
     -- windows, which are just a border around the game's map.
-    if not opts.noBackground and DUI.Motion and frame.HookScript then
+    if not opts.noBackground and not opts.unhooked and DUI.Motion and frame.HookScript then
         if not opts.ownFade then
             frame:HookScript("OnShow", function(self) DUI.Motion.FadeIn(self) end)
         end
@@ -1052,8 +1054,8 @@ function quietHost(host)
 end
 
 -- host: the frame that shows and hides it (a confirm box). Given, the button
--- is dressed quietly.
-function Kit.Button(btn, host)
+-- is dressed quietly. ink: its words' color, when not the usual one.
+function Kit.Button(btn, host, ink)
     if not isTable(btn) or not btn.CreateTexture or not once("button", btn) then return end
     hideButtonArt(btn)
     for _, key in ipairs(THREE_PART) do Kit.Hide(btn[key]) end
@@ -1068,7 +1070,7 @@ function Kit.Button(btn, host)
     buttonOf[btn] = s
     local faced = fs and hasStateFonts(btn)
     if host then
-        local ink = W.BUTTON.text
+        ink = ink or W.BUTTON.text
         local function words()
             if not fs then return end
             Style.DressText(fs, Style.SIZE.body)
@@ -1093,7 +1095,7 @@ function Kit.Button(btn, host)
         quietHost(host)[btn](false)
         return
     end
-    local ink = W.BUTTON.text
+    ink = ink or W.BUTTON.text
     local function words()
         if not fs then return end
         Style.DressText(fs, Style.SIZE.body)

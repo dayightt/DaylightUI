@@ -492,8 +492,10 @@ end
 -- fading out over CLOSE. Nothing of the game's is touched, only read.
 -- dress(ghost) styles a new ghost once (the skin's window look). Call from
 -- the window's OnHide.
+-- unhooked: leaves the window without an OnShow hook, for one that mustn't run
+-- addon code as it opens. Reopened mid-fade, the ghost then finishes under it.
 local ghosts = {}
-function Motion.Ghost(frame, dress)
+function Motion.Ghost(frame, dress, unhooked)
     if not Motion.On() then return end
     -- Still shown, so only the UI around it was hidden (Alt+Z), not closed.
     if frame:IsShown() or not UIParent:IsVisible() then return end
@@ -528,7 +530,7 @@ function Motion.Ghost(frame, dress)
         g.fade = fade
         ghosts[frame] = g
         -- Reopened mid-fade: the real window is back, so the ghost goes.
-        frame:HookScript("OnShow", function() fade:Stop(); g:Hide() end)
+        if not unhooked then frame:HookScript("OnShow", function() fade:Stop(); g:Hide() end) end
     end
     local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
     g:SetFrameStrata(frame:GetFrameStrata())
