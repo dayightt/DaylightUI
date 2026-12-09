@@ -2241,9 +2241,11 @@ local function lagWorld()
         if not (z and z:IsShown()) then return nil end
         return z:GetValue(), z:GetReverseFill() and "right" or "left"
     end
-    -- A cast of len seconds, sent lag seconds before it starts (no send: nil).
+    -- A cast of len seconds, sent lag seconds before it starts (no send: nil),
+    -- after the one before it ended.
     function w.cast(len, lag, channel)
         if lag then
+            stub.units.player = {}
             stub.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "guid", 116)
             stub.Advance(lag)
         end
@@ -2328,6 +2330,32 @@ T.test("latency zone: with no send to go by, the game's world latency", function
     _G.GetNetStats = nil
     w.cast(1.2)
     T.near((w.zone()), w.CB.PING_FALLBACK / 1.2, 1e-6, "no latency from the game: a typical one")
+    w.restore()
+end)
+
+-- A spell pressed during a cast waits in the queue until that cast ends: the
+-- wait is no delay of yours, so the game's latency stands in.
+T.test("latency zone: a spell queued during a cast isn't timed from its send", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    _G.GetNetStats = function() return 0, 0, 40, 150 end
+    w.cast(1.5, 0.3)
+    T.near((w.zone()), 0.2, 1e-6, "a fresh send is timed")
+    -- Queued 0.4 s before the cast ends, started right after it.
+    stub.Advance(1.1)
+    stub.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "guid2", 116)
+    stub.Advance(0.4)
+    stub.units.player = {}
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player")
+    w.cast(1.5)
+    T.near((w.zone()), 0.1, 1e-6, "world latency, not the 0.4 s wait in the queue")
+    -- The same during a channel.
+    w.cast(3, 0.3, true)
+    stub.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "guid3", 116)
+    stub.Advance(0.5)
+    stub.units.player = {}
+    w.cast(1.5)
+    T.near((w.zone()), 0.1, 1e-6, "queued behind a channel")
     w.restore()
 end)
 

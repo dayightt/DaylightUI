@@ -1413,7 +1413,11 @@ end
 -- interrupt's 4th value is who kicked it, possibly secret).
 function CB.OnEvent(h, event, ...)
     if event == "UNIT_SPELLCAST_SENT" then
-        h.sentAt = GetTime()
+        -- Sent while a cast or channel still runs, the spell waits in the
+        -- queue for it to end, so the gap to its start isn't your delay.
+        local u = h.unit
+        local busy = type((UnitCastingInfo(u))) ~= "nil" or type((UnitChannelInfo(u))) ~= "nil"
+        h.sentAt = not busy and GetTime() or nil
         return
     end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
