@@ -531,6 +531,26 @@ T.test("rolls card: a long summary line shrinks, then takes a second row", funct
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("rolls card: the result line takes the pips' room once they're gone", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local card = cardOf(S, id)
+    local function rightOf()
+        for i = 1, card.sum:GetNumPoints() do
+            local point, rel = card.sum:GetPoint(i)
+            if point == "RIGHT" then return rel end
+        end
+    end
+    T.eq(rightOf(), card.ticks, "it stops at the pips while they show")
+    RW.Pick(id, "Bram Holloway", "need"); RW.Roll(id, "Bram Holloway", 91)
+    RW.Pick(id, "Mira Calloway", "greed"); RW.Roll(id, "Mira Calloway", 40)
+    RW.Win(id, "Bram Holloway")
+    S.RollCard.Fill(card, S.RollData.drops[id], card.look)
+    T.falsy(card.ticks:IsShown(), "the pips are gone")
+    T.eq(rightOf(), card.sumBox, "the line runs to the card's edge")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rolls card: the item's tooltip redraws while hovered, so Shift compares", function()
     local S, RW = rollsLogin()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })

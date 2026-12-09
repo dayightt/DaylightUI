@@ -2571,6 +2571,31 @@ T.test("skins: the world map drags by its title bar, keeps its spot when the gam
     T.isnil(db.mapSpot)
 end)
 
+-- A player's map moved but wouldn't resize: WorldMapFrame:SetScale did nothing
+-- while the plain method did. The game's own map has no SetScale of its own.
+T.test("skins: the map's grip works when another addon has replaced the map's SetScale", function()
+    local f
+    login(function()
+        f = window("WorldMapFrame")
+        f.BorderFrame = CreateFrame("Frame", nil, f)
+        _G.ShowUIPanel = function(p) p:Show() end
+        _G.UpdateUIPanelPositions = function() end
+    end)
+    local MapMove = stub.skins.MapMove
+    local db = DaylightUI.DB.Active().modules.Skins
+    f:Show()
+    f.SetScale = function() end
+    UIParent.SetScale(f, 0.9)
+    MapMove.Apply()
+    T.eq(f:GetScale(), 0.9, "never sized by the grip: the other addon's size stays")
+    db.mapSpot, db.mapScale = { 100, 600 }, 1.2
+    MapMove.Apply()
+    T.eq(f:GetScale(), 1.2, "the grip's size takes")
+    MapMove.Reset()
+    T.eq(f:GetScale(), 1, "and forgetting it puts the map back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("skins: a damaged world map spot (a bad import) is left alone, not an error", function()
     local f
     login(function()
