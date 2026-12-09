@@ -393,6 +393,9 @@ function Motion.Window(frame, rise, ownEscape)
     end
     if DUI.Pad then DUI.Pad.Follow(frame, function() Motion.Vanish(frame) end) end
     frame:HookScript("OnShow", function(self)
+        -- The whole UI came back (Alt+Z) during the fade out: it goes on closing.
+        -- Shown on purpose, the Show hook below stops the fade.
+        if self.__duiVanishing then return end
         if esc then esc:Show() end
         if DUI.Sound then DUI.Sound.Play("open", self.duiGameSounds and self.duiGameSounds.open) end
         Motion.Appear(self, rise)
@@ -401,8 +404,13 @@ function Motion.Window(frame, rise, ownEscape)
         if self.__duiVanishing then
             self.__duiVanishing = nil
             local Feel = feel()
-            if Feel then Feel.Cancel(fadeKey(self), "vanish") end
+            if Feel then
+                Feel.Cancel(fadeKey(self), "vanish")
+                Feel.Cancel(self, "pluginMotion")
+            end
             self:SetAlpha(1)
+            -- Hidden along with the whole UI mid-fade: it was closing, so it stays closed.
+            if self:IsShown() then self:Hide() end
         end
         if esc then esc:Hide() end
     end)
