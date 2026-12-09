@@ -2368,26 +2368,42 @@ T.test("latency zone: a lag spike covers at most half the bar", function()
     w.restore()
 end)
 
-T.test("latency zone: goes when the cast stops, fails, is interrupted or an instant takes the bar", function()
+-- At the end of a cast the bar fades out as it is, fill and all: the zone fades
+-- with it instead of vanishing first.
+T.test("latency zone: fades out with the bar after a cast, goes at once when the bar changes", function()
     local w = lagWorld()
+    local h = w.h
     w.CB.cfg.latency = true
     w.cast(2, 0.2)
     T.truthy(w.zone())
     stub.units.player = {}
     stub.FireEvent("UNIT_SPELLCAST_STOP", "player")
-    T.isnil(w.zone(), "stopped")
+    T.truthy(h:IsShown(), "the bar is fading out")
+    T.near((w.zone()), 0.1, 1e-6, "the zone fades with it")
+    fadeOut()
+    T.falsy(h:IsShown(), "faded away")
+    T.falsy(h.lagZone:IsVisible(), "the zone with it")
+    -- A failed cast fades the same way.
     w.cast(2, 0.2)
     stub.units.player = {}
     stub.FireEvent("UNIT_SPELLCAST_FAILED", "player")
-    T.isnil(w.zone(), "failed")
+    T.truthy(w.zone(), "kept while a failed cast fades")
+    -- The next cast sets it afresh, here without one.
+    w.CB.cfg.latency = false
+    w.cast(2, 0.2)
+    T.isnil(w.zone(), "replaced by the next cast's")
+    w.CB.cfg.latency = true
+    -- Interrupted, the bar turns full and red: the zone goes at once.
     w.cast(2, 0.2)
     w.CB.cfg.flash = true
     stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
     T.isnil(w.zone(), "interrupted: the bar is full and red")
-    w.CB.cfg.latency = false
+    -- Put away by a setting (not a cast ending): at once.
     stub.RunTimers()
     w.cast(2, 0.2)
-    T.isnil(w.zone(), "switched off")
+    h.enabled = false
+    w.CB.Refresh(h)
+    T.isnil(w.zone(), "the bar switched off")
     w.restore()
 end)
 

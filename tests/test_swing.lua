@@ -2118,6 +2118,8 @@ T.test("swing in the cast bar: your cast still shows its latency zone", function
     T.eq(z:GetParent(), cb.bar, "on the cast bar, not the swing bars")
     stub.units.player.cast = nil
     stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "Cast-1", 133)
-    T.falsy(z:IsShown(), "gone with the cast, so the swings come back clean")
+    T.truthy(z:IsVisible(), "it slides back under with the bar")
+    stub.RunOnUpdate(cb.slide.driver, 1)
+    T.falsy(z:IsVisible(), "gone with the bar, so the swings come back clean")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -1358,7 +1358,9 @@ end
 -- of vanishing.
 function CB.Stop(h, glide)
     h.duration, h.lag = nil, nil
-    CB.ShowLag(h, nil)
+    -- A cast that ended keeps its latency zone while the bar slides or fades
+    -- away, like its fill; the next thing the bar shows sets it again.
+    if not (glide and h:IsVisible()) then CB.ShowLag(h, nil) end
     CB.LightOff(h)
     CB.UpdateKickMark(h)
     CB.SetUp(h, false)
