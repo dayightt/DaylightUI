@@ -30,9 +30,11 @@ local RollCard = {
     LINES_TOP = 10, -- above the first line, clear of the timer
     TICK_W = 4,    -- a pip: one per player at the end of the summary line
     TICK_GAP = 3,
+    TICKS_GAP = 8, -- between the summary line and the pips
     GRID_COLS = 10, -- past this many players the pips sit in rows of ten
     CELL = 3,      -- a pip in the grid: a square
     CELL_GAP = 1,
+    SUM_LINES = 3, -- rows the summary line takes at most
     MAX_LINES = 2, -- rows of names a pick line takes at most; the rest are "+N"
     SEP = "   ",   -- between two names on a line
     DIM = 0.6,     -- the Pass line
@@ -373,7 +375,7 @@ function RollCard.New(parent)
     card.ticks:SetPoint("BOTTOMRIGHT", card.sumBox, "BOTTOMRIGHT", -P, 0)
     card.ticks:SetWidth(1)
     card.tickBars = {}
-    card.sum:SetPoint("RIGHT", card.ticks, "LEFT", -8, 0)
+    card.sum:SetPoint("RIGHT", card.ticks, "LEFT", -RollCard.TICKS_GAP, 0)
     card.sum:SetWordWrap(false)
     Style.InkText(card.sum, "LABEL")
     return card
@@ -733,14 +735,24 @@ local function layButtons(card, drop, settings, first)
 end
 
 -- The line saying where the roll stands, whole: a long one ("Naharian ganó con Codicia 85.
--- Sacaste 40.") shrinks (to SUM_MIN of its size), and one still too long takes a second
--- row, its box growing by what that needs (card.sumExtra).
+-- Sacaste 40.") shrinks (to SUM_MIN of its size), and one still too long takes more
+-- rows, its box growing by what they need (card.sumExtra).
 local function fitSum(card)
     local fs = card.sum
     local text = fs:GetText()
     if type(text) ~= "string" or DUI.IsSecret(text) then return end
     local P = RollCard.PAD
-    local ticks = card.ticks:IsShown() and (card.ticks:GetWidth() + 8) or 0
+    local pips = card.ticks:IsShown()
+    -- Hidden pips keep their width, so once they're gone the line runs to the
+    -- card's edge instead of stopping where they were.
+    if card.sumPips ~= pips then
+        card.sumPips = pips
+        fs:ClearAllPoints()
+        fs:SetPoint("LEFT", card.sumBox, "LEFT", P, 0)
+        if pips then fs:SetPoint("RIGHT", card.ticks, "LEFT", -RollCard.TICKS_GAP, 0)
+        else fs:SetPoint("RIGHT", card.sumBox, "RIGHT", -P, 0) end
+    end
+    local ticks = pips and (card.ticks:GetWidth() + RollCard.TICKS_GAP) or 0
     local room = (card:GetWidth() or 0) - 2 * P - ticks
     if room <= 0 then return end
     local key = table.concat({ text, math.floor(room + 0.5) }, "|")
@@ -758,7 +770,7 @@ local function fitSum(card)
         wide = fs:GetUnboundedStringWidth()
         if type(wide) == "number" and wide > room then
             fs:SetWordWrap(true)
-            fs:SetMaxLines(2)
+            fs:SetMaxLines(RollCard.SUM_LINES)
             local h = fs:GetStringHeight()
             if type(h) ~= "number" or h <= 0 then h = 2 * (size + 3) end
             extra = math.max(0, math.ceil(h + 8 - RollCard.SUM))

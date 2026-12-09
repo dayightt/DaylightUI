@@ -5690,6 +5690,53 @@ T.test("chat daylight: the Copy icon follows its switch, the whispers bubble its
     M.On = on
 end)
 
+-- Where each header icon sits, in pixels left of the row's right end, and
+-- where the tabs' strip ends: the numbers players have always seen.
+T.test("chat daylight: each header icon's spot from the right, under every switch", function()
+    local Box = daylight()
+    local icons = Box.main.icons
+    local M = DaylightUI.Motion
+    local on = M.On
+    M.On = function() return false end
+    local function spot(b) return -select(4, b:GetPoint()) end
+    local function stripEnd()
+        local strip, row = Box.main.strip, Box.main.actions
+        for i = 1, strip:GetNumPoints() do
+            local point, to, _, x = strip:GetPoint(i)
+            if point == "RIGHT" then
+                T.eq(to, row, "the strip ends at the icons")
+                return row:GetWidth() - x
+            end
+        end
+    end
+    local function check(want, note)
+        local at = 0
+        for _, key in ipairs({ "options", "lock", "copy", "menu", "voice", "whispers" }) do
+            if want[key] then
+                T.truthy(icons[key]:IsShown(), note .. ": " .. key .. " shows")
+                T.eq(spot(icons[key]), at, note .. ": " .. key)
+                at = at + 26
+            else
+                T.falsy(icons[key]:IsShown(), note .. ": " .. key .. " is hidden")
+            end
+        end
+        T.eq(stripEnd(), at + 6, note .. ": the tabs end 6 before the leftmost icon")
+    end
+    check({ options = true, lock = true, copy = true, menu = true, whispers = true }, "defaults")
+    DaylightUI:Set("Chat", "voiceButton", true)
+    stub.RunTimers()
+    check({ options = true, lock = true, copy = true, menu = true, voice = true, whispers = true }, "voice on")
+    DaylightUI:Set("Chat", "copyButton", false)
+    DaylightUI:Set("Chat", "menuButton", false)
+    stub.RunTimers()
+    check({ options = true, lock = true, voice = true, whispers = true }, "copy and menu off")
+    DaylightUI:Set("Chat", "whispersIn", "chat")
+    DaylightUI:Set("Chat", "voiceButton", false)
+    stub.RunTimers()
+    check({ options = true, lock = true }, "only the two that always show")
+    M.On = on
+end)
+
 T.test("chat daylight: the header's icons and the footer: counts on tabs, lock, options, the field", function()
     local Box, box = daylight()
     local CH = stub.chatModule

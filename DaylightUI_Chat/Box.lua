@@ -838,7 +838,7 @@ local function buildStrip(P)
     strip:SetClipsChildren(true)
     strip:SetPoint("TOPLEFT", P.row, "TOPLEFT", 0, Box.STRIP_TOP)
     strip:SetPoint("BOTTOMLEFT", P.row, "BOTTOMLEFT")
-    strip:SetPoint("RIGHT", P.actions, "LEFT", -Box.ACTION_GAP, 0)
+    strip:SetPoint("RIGHT", P.actions, "LEFT", -2 * Box.ACTION_GAP, 0)
     strip:EnableMouse(true) -- right-click on empty space: Tabs.NewMenu
     strip:SetScript("OnMouseUp", function(self, button)
         if button == "RightButton" then ns.Tabs.NewMenu(self, P == side) end
@@ -1358,10 +1358,21 @@ end
 -- Header icons: whispers (with unread count), copy, lock, options
 -- ---------------------------------------------------------------------
 
+-- Which icons the settings want. Copy and the bubble have their own switches, and
+-- the bubble opens the whisper window, so "The chat only" has none.
+local function iconWanted(name)
+    if not cfg then return true end
+    if name == "copy" then return cfg.copyButton ~= false end
+    if name == "whispers" then return cfg.whispersIn ~= "chat" and cfg.whispersButton ~= false end
+    if name == "menu" then return cfg.menuButton ~= false end
+    if name == "voice" then return cfg.voiceButton == true end
+    return true
+end
+
+-- The icons are a shared icon row ("chat", and "chatside" on the second
+-- panel), so other addons can hide, move or redress one through the API.
 function Box.BuildActions(P)
     local W, L = DUI.Widgets, DUI.L
-    P.actions = CreateFrame("Frame", nil, P.row)
-    P.actions:SetSize(1, ns.Chat.TAB_ROOM)
     -- The bubble belongs to the main panel, where the whisper tiles are.
     local list = {
         P == main and { "whispers", "ui-chat.png", L["Whispers"], function() ns.Hub.Toggle() end,
@@ -1378,30 +1389,35 @@ function Box.BuildActions(P)
         { "options", "ui-options.png", L["Chat options"], function() DUI.OptionsPanel.Show("Chat.chat") end,
           L["Tabs, look, filters and the rest of the chat's settings."] },
     }
-    P.icons, P.iconOrder = {}, {}
+    -- A newly wanted icon fades in, an unwanted one fades out, the rest glide
+    -- to close the gap, and the tab strip ends at the row's left so tabs get
+    -- the room. A change from outside a layout (another addon's hold) lays the
+    -- tabs out again and seats the game's chat menu button again.
+    local row
+    row = W.IconRow(P.row, { name = P == main and "chat" or "chatside", gap = Box.ACTION_GAP, motion = true,
+        onChange = function()
+            if not row.laying and P.strip then
+                Box.LayoutTabs(P)
+                DUI.SafeCall(ns.ChatMenu.Pass)
+            end
+        end })
+    row:SetHeight(ns.Chat.TAB_ROOM)
+    P.actions = row
     for i = 1, #list do
         local a = list[i]
         if a then
-            P.icons[a[1]] = W.IconButton(P.actions, a[2], a[3], a[4], nil, a[5])
-            P.iconOrder[#P.iconOrder + 1] = a[1]
+            local key = a[1]
+            row.Add(key, { icon = a[2], tip = a[3], onClick = a[4], desc = a[5],
+                wanted = function() return iconWanted(key) end })
         end
     end
+    P.icons, P.iconOrder = row.icons, row.order
     -- Unread whisper count, parented to the bubble so it moves with it.
     local bubble = P.icons.whispers
     if bubble then
         bubble.count = Style.Text(bubble, Style.SIZE.tiny, "LEFT")
         bubble.count:SetPoint("BOTTOMLEFT", bubble, "TOPRIGHT", -6, -10)
     end
-end
-
--- Which icons the settings want. Copy and the bubble have their own switches, and
--- the bubble opens the whisper window, so "The chat only" has none.
-local function iconWanted(name)
-    if name == "copy" then return cfg.copyButton ~= false end
-    if name == "whispers" then return cfg.whispersIn ~= "chat" and cfg.whispersButton ~= false end
-    if name == "menu" then return cfg.menuButton ~= false end
-    if name == "voice" then return cfg.voiceButton == true end
-    return true
 end
 
 -- The headset opens the game's voice chat and channels window, same as its hidden
@@ -1415,43 +1431,18 @@ end
 -- The icon the game's chat menu button sits over (ChatMenu.lua), when enabled.
 function Box.MenuIcon()
     if menuFrame and Box.On() then return menuFrame end
-    if not cfg or not Box.On() or not main.icons or not iconWanted("menu") then return nil end
+    if not cfg or not Box.On() or not main.icons or not main.actions.Wanted("menu") then return nil end
     return main.icons.menu
 end
 
--- Icons in a row from the right edge. A newly wanted one fades in, an unwanted
--- one fades out, the rest glide to close the gap. The tab strip ends at the row's
--- left so tabs get the room. The first layout is instant.
+-- Lays the icons out for the settings as they are now. The first layout is
+-- instant.
 function Box.PlaceActions(P)
     P = P or main
     if not P.icons then return end
-    local M, W = DUI.Motion, DUI.Widgets
-    local x = 0
-    for i = #P.iconOrder, 1, -1 do
-        local b = P.icons[P.iconOrder[i]]
-        local want, from, first = iconWanted(P.iconOrder[i]), b.at, b.placed == nil
-        b.placed = true
-        if want then
-            b:ClearAllPoints()
-            b:SetPoint("RIGHT", P.actions, "RIGHT", -x, 0)
-            b.at = x
-            if from and from ~= x then M.Glide(b, x - from, 0, M.FAST) end
-            if not from and not first then
-                b:Show()
-                M.Tween(b, b:GetAlpha(), 1, M.FAST, function(a) b:SetAlpha(a) end)
-            end
-            x = x + W.ICON_BUTTON + Box.ACTION_GAP
-        else
-            b.at = nil
-            if first then
-                b:Hide()
-            elseif from then
-                M.Tween(b, b:GetAlpha(), 0, M.FAST, function(a) b:SetAlpha(a) end,
-                    function() if not b.at then b:Hide() end end)
-            end
-        end
-    end
-    P.actions:SetWidth(x)
+    P.actions.laying = true
+    P.actions.Layout()
+    P.actions.laying = nil
 end
 
 -- From Tiles.Refresh for the whisper count, from Apply for the lock icon.

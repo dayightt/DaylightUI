@@ -950,6 +950,8 @@ function Craft.Build(mod)
     -- Left of the X, before the tabs line up from it: the game's own window instead
     -- (Swap.lua), for addons that build on it.
     ns.Swap.it.Icon(f)
+    -- A change to the header's icons moves the tabs, so the skill bar refits too.
+    f.onHeaderRoom = function(w) Win.FitHeader(w); Craft.FitBar(w) end
     -- Over the icon and name: Shift-click links the profession into the open chat box
     -- (ns.Share, as the game's book does on its icon), right-click opens Unlearn
     -- (Craft.WhoMenu), and a left drag still moves the window.

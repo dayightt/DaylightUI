@@ -26,7 +26,6 @@ Npc.REWARD_WAIT = 0.5 -- s a reward page with no choices waits before hand-in (c
 Npc.WATCH_STEP = 0.1 -- s between checks while a quest page is new
 Npc.WATCH_FOR = 5    -- s a new quest page keeps checking
 Npc.STUCK_AFTER = 2  -- s before a page missing the log's choices says to talk again
-Npc.ANSWERED = 1     -- s: pages another feature answered (QoL's auto accept) aren't shown
 Npc.FOOT = 52        -- footer height under the page
 Npc.TITLE_SIZE = DUI.Style.SIZE.title
 Npc.COIN = DUI.MEDIA .. "coin-gold.png"   -- marks the reward that sells for the most
@@ -71,13 +70,15 @@ end
 local function cur() return Npc.open or Npc.frame end
 
 -- Pages other features answered automatically (QoL's auto accept, turn-in, skip
--- gossip) never flash up.
+-- gossip) never flash up. The answer counts for that one page, so a page of the same
+-- kind the server sends right after still shows.
 
 local answered = {}
 function DUI.TalkAnswered(event) answered[event] = now() end
-local function wasAnswered(event)
+-- Answered in the frame the page came, or since.
+local function wasAnswered(event, at)
     local t = answered[event]
-    return t ~= nil and now() - t < Npc.ANSWERED
+    return t ~= nil and t >= at
 end
 
 -- State
@@ -753,7 +754,7 @@ local function apply()
     pending = nil
     local want = S.want
     if not want or not gameShown(Npc.KIND[want.mode]) then return end
-    if wasAnswered(want.event) then S.want = nil; return end   -- answered after the event fired
+    if wasAnswered(want.event, want.at) then S.want = nil; return end   -- answered after the event fired
     S.want = nil
     local D = ns.Data
     local m = want.mode
@@ -762,10 +763,10 @@ local function apply()
 end
 
 function Npc.Want(mode, event)
-    if wasAnswered(event) then return end
+    if wasAnswered(event, now()) then return end
     S.last[Npc.KIND[mode]] = mode
     if not DUI.npcOwnWindow then return end   -- the game's own windows are the pick
-    S.want = { mode = mode, event = event }
+    S.want = { mode = mode, event = event, at = now() }
     if not pending then
         pending = true
         C_Timer.After(0, apply)
@@ -1320,6 +1321,7 @@ function Npc.Build(mod)
     f.money = DUI.Style.Text(f, DUI.Style.SIZE.body, "RIGHT")
     f.money:SetPoint("RIGHT", f.headerRight or f.close, "LEFT", -10, 0)
     f.money:Hide()
+    f.headerHung = { f.money }   -- follows the header's leftmost icon if it changes
     -- Plus what the player holds of the shelf's other costs (tokens, items), left of it.
     f.wallet = DUI.Style.Text(f, DUI.Style.SIZE.body, "RIGHT")
     f.wallet:SetPoint("RIGHT", f.money, "LEFT", -12, 0)

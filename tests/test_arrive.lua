@@ -421,3 +421,20 @@ T.test("ghost bar: an arriving target's ghost grows in with its fill, so none sh
     T.falsy(st.holding, "no ghost waiting")
     ns.UF.colors.ghost = "off"
 end)
+
+-- A ghost has health in the client: growing the fill to it would show a dead
+-- player's bar part full.
+T.test("a ghost arriving, or there at the login reveal, keeps an empty health bar", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    settle(DUI)
+    stub.units.target = { name = "Ally", isPlayer = true, class = "MAGE", health = 14, maxHealth = 50, ghost = true,
+                          power = 40, maxPower = 100 }
+    arrive(f)
+    T.eq(stub.Plain(f.health:GetValue()), 0, "arriving")
+    T.eq(stub.Plain(f.power:GetValue()), 40, "the power still grows")
+    settle(DUI)
+    DUI.Fire("LoginReveal")
+    stub.RunTimers()
+    T.eq(stub.Plain(f.health:GetValue()), 0, "the login reveal")
+end)

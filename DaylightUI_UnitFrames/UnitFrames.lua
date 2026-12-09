@@ -661,16 +661,54 @@ end
 -- Styles that need no pack: Daylight UI's own and the game's.
 UF.ICON_BUILT_IN = { daylight = true, game = true }
 
--- The Icon style menu: every name (so a saved pick still reads right), the
--- built-in styles, and the styles the installed pack has. all: every style
--- regardless of what's installed, as the per-class rows list them.
-function UF.IconStyleChoices(all)
+-- Plugins' class icon sets (DaylightUI.API's AddClassIcons), and one by its key.
+local function pluginIconSets()
+    local R = DUI.APIReport
+    return type(R) == "table" and R.ClassIcons and R.ClassIcons() or {}
+end
+
+local function pluginIconSet(key)
+    for _, s in ipairs(pluginIconSets()) do
+        if s.key == key then return s end
+    end
+end
+
+-- The sets there are to pick from: the built-in ones, the ones the installed
+-- pack has, then plugins'.
+function UF.IconStyleChoices()
     local order = {}
-    local pack = all == true or UF.HasIconPack()
+    local pack = UF.HasIconPack()
     for _, style in ipairs(UF.ICON_STYLE_ORDER) do
         if UF.ICON_BUILT_IN[style] or (pack and not oldPackLacks(style)) then order[#order + 1] = style end
     end
+    for _, s in ipairs(pluginIconSets()) do order[#order + 1] = s.key end
     return UF.ICON_STYLES, order
+end
+
+-- The addon a picture comes from: its folder and its title. Daylight UI's own
+-- pictures and the game's are "Daylight UI".
+function UF.IconSource(file)
+    local folder = type(file) == "string" and string.match(file, "[\\/][Aa]dd[Oo]ns[\\/]([^\\/]+)")
+    if not folder or folder == "DaylightUI" then return "DaylightUI", "Daylight UI" end
+    return UF.AddOnSource(folder)
+end
+
+function UF.AddOnSource(folder)
+    local title = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(folder, "Title")
+    if type(title) ~= "string" or title == "" then return folder, folder end
+    return folder, (title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("%s*%(DaylightUI Plugin%)%s*$", ""))
+end
+
+-- Where a set's icons come from. A plugin's own set counts as that plugin's,
+-- wherever its pictures are. Returns the addon's folder, its title and the
+-- plugin's own group for the set (nil without one).
+function UF.IconStyleSource(style)
+    local s = pluginIconSet(style)
+    if s then
+        local folder, title = UF.AddOnSource(s.owner)
+        return folder, title, s.group
+    end
+    return UF.IconSource((UF.ClassIcon("WARRIOR", style)))
 end
 
 -- The game's own round class icon (its classicon-<class> atlas): file and
@@ -682,9 +720,10 @@ function UF.GameClassIcon(token)
     return info.file, info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord
 end
 
--- A class's choices for the picker: Daylight UI's own, each style, then its specs.
+-- A class's choices: every set, then its specs.
 function UF.ClassIconChoices(token)
-    local _, keys = UF.IconStyleChoices(true)
+    local _, keys = UF.IconStyleChoices()
+    if not UF.HasIconPack() then return keys end
     local ids = {}
     for id, spec in pairs(UF.ICON_SPECS) do
         if spec[3] == token then ids[#ids + 1] = id end
@@ -700,7 +739,9 @@ end
 function UF.ClassIconName(key)
     local spec = specOf(key)
     if spec then return string.format(DUI.L["%s (spec)"], spec[2]) end
-    return UF.ICON_STYLES[key]
+    if UF.ICON_STYLES[key] then return UF.ICON_STYLES[key] end
+    local set = pluginIconSet(key)
+    return set and set.label
 end
 
 -- The file and texture coordinates for a class's icon: its own pick in picks
@@ -712,6 +753,9 @@ function UF.ClassIcon(token, style, picks)
         local file, l, r, t, b = UF.GameClassIcon(token)
         if file then return file, l, r, t, b end
     end
+    local set = pluginIconSet(style)
+    local art = set and set.icons[token]
+    if art then return art[1], art[2], art[3], art[4], art[5] end
     local pack = style and not UF.ICON_BUILT_IN[style] and not oldPackLacks(style) and UF.IconPack()
     local spec = pack and specOf(style)
     if spec and spec[3] == token then
@@ -5252,17 +5296,30 @@ function UF.StateWord(f, state)
     return UF.STATE_TEXT[state]
 end
 
+-- Also returns whether the unit has no life to show: a ghost, or dead and
+-- not a hunter feigning it, offline or not.
 function UF.UnitState(u)
+    local ghost, dead = flag(UnitIsGhost, u), flag(UnitIsDead, u)
+    local lifeless = ghost or (dead and not flag(UnitIsFeignDeath, u))
     local isPlayer = UnitIsPlayer(u)
     local player = not isSecret(isPlayer) and isPlayer == true
     -- Only players go offline. The call means nothing for NPCs.
     if player then
         local on = UnitIsConnected(u)
-        if not isSecret(on) and on == false then return "offline" end
+        if not isSecret(on) and on == false then return "offline", lifeless end
     end
-    if flag(UnitIsGhost, u) then return "ghost" end
-    if flag(UnitIsDead, u) then return "dead" end
-    return nil
+    if ghost then return "ghost", lifeless end
+    if dead then return "dead", lifeless end
+    return nil, false
+end
+
+-- The health a bar shows. The game reports health for a ghost, and a bar
+-- part full on someone dead reads as alive, so a lifeless unit's bar is
+-- empty.
+function UF.ShownHealth(u, lifeless)
+    if type(lifeless) == "nil" then lifeless = select(2, UF.UnitState(u)) end
+    if lifeless then return 0 end
+    return UnitHealth(u)
 end
 
 -- Ghost bar (Look > Ghost bar): when a health or power bar drops, the part
@@ -5559,7 +5616,8 @@ function UF.UpdateHealth(f, instant, hit)
     local max = UnitHealthMax(u)
     Style.SetBarRange(f.health, 0, max)
     UF.GhostRange(f.health, max)
-    local hp = UnitHealth(u)
+    local state, lifeless = UF.UnitState(u)
+    local hp = UF.ShownHealth(u, lifeless)
     -- Arriving (Arrive.lua): the fill keeps growing whatever comes in.
     if f.arriving and GetTime() < f.arriving then
         Style.GlideBar(f.health, hp)
@@ -5578,7 +5636,6 @@ function UF.UpdateHealth(f, instant, hit)
     -- A change of state recolors the bar (gray while dead or away).
     if instant then UF.UpdatePrediction(f, max) else UF.PredictSoon(f, max) end
     if f.dotVeil then UF.UpdateDots(f) end
-    local state = UF.UnitState(u)
     -- Your target or focus dying before your eyes (not a swap to a corpse).
     local died = state == "dead" and not f.state and not instant and (u == "target" or u == "focus")
     if state ~= f.state then

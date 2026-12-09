@@ -11,7 +11,28 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", changed = {
+        { "Window skins", "Ready checks are in the Daylight UI look" },
+    } },
+    { version = "2.8.2", date = "2026-12-09", summary = "A Portrait Icons page, Enter no longer accepts summons, and fixes for the bank, bags, raid frames and cast bars.", new = {
+        { "Plugins", "Plugins can hide, move and restyle the small icon buttons in the chat, damage meter, bags and windows" },
+        { "Plugins", "Plugins can add their own class icon sets" },
+    }, changed = {
+        { "Unit frames", "Class icons and NPC portraits have their own page, Unit Frames > Portrait Icons, where you can mix icons from any set, class by class" },
+        { "Pop-up keys", "Enter no longer accepts a summon, so opening chat can't pull you away by mistake" },
+    }, fixed = {
+        { "Unit frames", "Health bars stay empty while you or someone else is dead or a ghost, instead of filling up part way" },
+        { "Unit frames", "On a controller, the D-pad reaches the top row of the raid frames and moves straight up, down, left and right" },
+        { "Unit frames", "With the Daylight gradient on cast bars, a cast you can't interrupt now shows its own color in every fight" },
+        { "Cooldown Manager", "With several seals on your bar, the one you have up now slides into the first spot" },
+        { "Bags", "Your bag key works again after opening Daylight UI or the Cooldown Manager from the Escape menu" },
+        { "Bags", "The bank no longer gets stuck open when you click its X or walk away" },
+        { "Bags", "On a controller, A on the bag's Disenchant, Comprehend Scroll, Pick Lock and Feed Pet buttons casts them" },
+        { "NPC window", "With auto turn-in on, an NPC's other quests show right after you hand one in, instead of staying hidden" },
+        { "World map", "Dragging the corner resizes the map even when another add-on blocks it" },
+        { "Loot rolls", "The line under a finished roll is no longer cut off before your number" },
+        { "Windows", "Hiding the UI with Alt+Z while a window closes no longer brings the window back or leaves it stuck open" },
+    } },
     { version = "2.8.1", date = "2026-12-08", summary = "A reworked group finder with filters, one-click whispers and a Whispers tab, a stats panel for inspect, and a big pile of fixes.", new = {
         { "Group finder", "A calmer list with filters, saved filter sets and favorite dungeons, and friends and guild members listed first" },
         { "Group finder", "Ask to join or invite with one click and your own message (Extras > Group Finder > Whispers)" },

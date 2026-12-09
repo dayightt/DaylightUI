@@ -1271,6 +1271,77 @@ end)
 end
 end
 
+-- Seal of Righteousness with Seal of the Crusader hooked below it and Slide over on.
+-- The game has one Seals item for every seal, so with either one up both pieces took
+-- it as theirs, and the one that was down kept its spot.
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: a seal that's down gives its spot up while another seal lights the game's Seals item (" .. shape .. ")", function()
+    local SOR, SOTC, ROW = 20154, 21082, 1323522
+    local DUI, AB, D, R = classWorld("PALADIN", ROW, { SOR, SOTC, ROW })
+    local set = D.Current()
+    local a, b = "s" .. SOR, "s" .. SOTC
+    D.AddPiece(set, a, shape, 0, 0)
+    D.AddPiece(set, b, shape, 0, -96)
+    T.truthy(D.Hook(set, b, a, "down"))
+    D.SetTrack(set, a, "aura"); D.SetTrack(set, b, "aura")
+    T.truthy(D.SetChainValue(set, a, "collapse", true))
+    pass(AB)
+    local spot = { [a] = D.Layout(set)[a].y, [b] = D.Layout(set)[b].y }
+    T.truthy(spot[a] ~= spot[b], "one below the other")
+    local function button(id)
+        local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+        return h.containers[1].c.__groups.a.button
+    end
+    local function on(id, sid)
+        CW.Aura("player", sid, { duration = 30 })
+        stub.AuraVisible(button(id), true); stub.RunTimers()
+    end
+    local function off(id, sid)
+        CW.Unaura("player", sid)
+        stub.AuraVisible(button(id), false); stub.RunTimers()
+    end
+    local function lit() return CW.Item(CW.ID(ROW, BUFFS)).isActive end
+    local function check(what)
+        on(b, SOTC)
+        T.eq(lit(), true, what .. ": the game's Seals item is lit")
+        T.eq(pieceFrame(b).goalY, spot[a], what .. ": Crusader alone takes the first spot")
+        -- The swap: the new seal lands as the old one goes, the item lit throughout.
+        on(a, SOR); off(b, SOTC)
+        T.eq(lit(), true, what .. ": still lit")
+        T.eq(pieceFrame(a).goalY, spot[a], what .. ": Righteousness in the first spot")
+        on(b, SOTC); off(a, SOR)
+        T.eq(pieceFrame(b).goalY, spot[a], what .. ": back to Crusader, first spot again")
+        off(b, SOTC)
+    end
+    check("out of a fight")
+    stub.EnterCombat(); stub.RunTimers()
+    check("in a fight")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- The piece for any seal still takes that one item as its word.
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: the Seal piece is up while any seal is (" .. shape .. ")", function()
+    local SOR, SOTC, ROW = 20154, 21082, 1323522
+    local DUI, AB, D, R, Fx = classWorld("PALADIN", ROW, { SOR, SOTC, ROW })
+    local set = D.Current()
+    D.AddPiece(set, "seal", shape, 0, 0)
+    set.pieces.seal.missingGlow = true
+    pass(AB)
+    local h = shape == "bar" and AB.CdmBars.AuraFrame("seal") or AB.CdmAuras.Frame("seal")
+    T.truthy(Fx.GlowShown(h), "no seal up: the missing glow")
+    for _, sid in ipairs({ SOR, SOTC }) do
+        CW.Aura("player", sid); stub.RunTimers()
+        T.falsy(Fx.GlowShown(h), sid .. " up: no glow")
+        CW.Unaura("player", sid); stub.RunTimers()
+        T.truthy(Fx.GlowShown(h), sid .. " gone: the glow again")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
 -- A player's paladin: the game's Seals row placed as a bar read "Seal of the
 -- Crusader" whichever seal was up, while the client's icon over it showed the real
 -- one. The row links every seal, and the bar took the first linked seal's name. A

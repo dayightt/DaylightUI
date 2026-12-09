@@ -393,6 +393,9 @@ function Motion.Window(frame, rise, ownEscape)
     end
     if DUI.Pad then DUI.Pad.Follow(frame, function() Motion.Vanish(frame) end) end
     frame:HookScript("OnShow", function(self)
+        -- The whole UI came back (Alt+Z) during the fade out: it goes on closing.
+        -- Shown on purpose, the Show hook below stops the fade.
+        if self.__duiVanishing then return end
         if esc then esc:Show() end
         if DUI.Sound then DUI.Sound.Play("open", self.duiGameSounds and self.duiGameSounds.open) end
         Motion.Appear(self, rise)
@@ -401,8 +404,13 @@ function Motion.Window(frame, rise, ownEscape)
         if self.__duiVanishing then
             self.__duiVanishing = nil
             local Feel = feel()
-            if Feel then Feel.Cancel(fadeKey(self), "vanish") end
+            if Feel then
+                Feel.Cancel(fadeKey(self), "vanish")
+                Feel.Cancel(self, "pluginMotion")
+            end
             self:SetAlpha(1)
+            -- Hidden along with the whole UI mid-fade: it was closing, so it stays closed.
+            if self:IsShown() then self:Hide() end
         end
         if esc then esc:Hide() end
     end)
@@ -484,8 +492,10 @@ end
 -- fading out over CLOSE. Nothing of the game's is touched, only read.
 -- dress(ghost) styles a new ghost once (the skin's window look). Call from
 -- the window's OnHide.
+-- unhooked: leaves the window without an OnShow hook, for one that mustn't run
+-- addon code as it opens. Reopened mid-fade, the ghost then finishes under it.
 local ghosts = {}
-function Motion.Ghost(frame, dress)
+function Motion.Ghost(frame, dress, unhooked)
     if not Motion.On() then return end
     -- Still shown, so only the UI around it was hidden (Alt+Z), not closed.
     if frame:IsShown() or not UIParent:IsVisible() then return end
@@ -520,7 +530,7 @@ function Motion.Ghost(frame, dress)
         g.fade = fade
         ghosts[frame] = g
         -- Reopened mid-fade: the real window is back, so the ghost goes.
-        frame:HookScript("OnShow", function() fade:Stop(); g:Hide() end)
+        if not unhooked then frame:HookScript("OnShow", function() fade:Stop(); g:Hide() end) end
     end
     local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
     g:SetFrameStrata(frame:GetFrameStrata())

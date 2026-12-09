@@ -1812,7 +1812,11 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(W.ICON_BUTTON_ICON, W.ICON_BUTTON_ICON)
     b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
-    function b.SetIcon(file) b.icon:SetTexture(MEDIA .. file) end
+    -- b.art, when a row sets it, may answer with another picture for this file.
+    function b.SetIcon(file)
+        b.file = file
+        b.icon:SetTexture(b.art and b.art(file) or MEDIA .. file)
+    end
     b.SetIcon(icon)
     b.over = 0
     local function paint(p)
@@ -1887,6 +1891,247 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
     end
     paint(0)
     return b
+end
+
+-- A row of icon buttons that lays itself out: the chat header's icons, the
+-- meter's tools, the bags' tool row, a window header's icons. The owner anchors
+-- the row by its right end; the icons sit left to right in the order added,
+-- the last one at the right end, and the row is as wide as what shows.
+-- opts: name (a public name other addons reach the row by through the API;
+-- several rows may share one), gap (pixels between icons), size (each icon's
+-- hit box), motion (a leaving icon fades, the rest glide into place; without
+-- it they snap), onChange(row) after a layout that changed the width or the
+-- order.
+-- row.Add(key, spec, first) makes an icon: spec.icon, tip, desc, onClick as
+-- W.IconButton takes them, spec.wanted() false leaves it out (the rest close
+-- up, or with spec.keep its room stays empty). first puts it leftmost.
+-- row.Layout(snap) places them; run it again when a wanted() answer changes.
+-- row.icons[key] is the button, row.order Daylight UI's own order, row.Order()
+-- the order drawn, row.Wanted(key) whether one shows, row.width the width,
+-- row.first the leftmost button in the row (nil when it's empty).
+--
+-- Holds: W.IconHold(name, key, what, value, owner) changes an icon of every
+-- row with that name for as long as it's held. what is "hide" (value true),
+-- "place" (its place from the left among the row's icons), "icon" (a texture
+-- path, one of Daylight UI's media files, or a function given the icon's own
+-- file), "tip" or "desc" (text, or a function). One owner per icon and thing:
+-- a second one gets nil and the holder's name. W.IconDrop(handle) lets go.
+-- A hold may come before its row does.
+W.IconRows = {}
+local iconHolds = {}   -- name -> key -> what -> handle
+local holdCount = 0
+local HOLD_KINDS = { "hide", "place", "icon", "tip", "desc" }
+
+local function iconHeld(name, key, what)
+    local byKey = name and iconHolds[name]
+    local whats = byKey and byKey[key]
+    return whats and whats[what] or nil
+end
+
+function W.IconRow(parent, opts)
+    opts = opts or {}
+    local size, gap = opts.size or W.ICON_BUTTON, opts.gap or 0
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetSize(1, size)
+    row.name, row.icons, row.order, row.width = opts.name, {}, {}, 0
+    local specs = {}
+
+    -- A held value, with a function already run. Nil when nothing is held or
+    -- the function has nothing to say.
+    local function heldValue(key, what, ...)
+        local h = iconHeld(row.name, key, what)
+        if not h then return nil end
+        local v = h.value
+        if type(v) == "function" then v = v(...) end
+        return v
+    end
+
+    -- The words for an icon: what's held, else the owner's (text or function).
+    function row.Say(key, what, own)
+        local v = heldValue(key, what)
+        if type(v) == "string" and v ~= "" then return v end
+        if type(own) == "function" then return own() end
+        return own
+    end
+
+    function row.Add(key, spec, first)
+        spec = spec or {}
+        specs[key] = spec
+        -- The owner's tip may answer with its second line too; a held line wins.
+        local function tip()
+            local words, more
+            if type(spec.tip) == "function" then words, more = spec.tip() else words = spec.tip end
+            local mine = heldValue(key, "tip")
+            if type(mine) == "string" and mine ~= "" then words = mine end
+            local line = heldValue(key, "desc")
+            if type(line) == "string" and line ~= "" then more = line end
+            return words, more
+        end
+        local function desc() return row.Say(key, "desc", spec.desc) end
+        local b = W.IconButton(row, spec.icon, tip, spec.onClick, spec.size or size, desc)
+        b.key = key
+        function b.art(file)
+            local v = heldValue(key, "icon", file)
+            if type(v) ~= "string" or v == "" then return nil end
+            -- A bare file name is one of Daylight UI's media files.
+            if string.find(v, "[/\\]") then return v end
+            return MEDIA .. v
+        end
+        b.SetIcon(b.file)
+        row.icons[key] = b
+        if first then table.insert(row.order, 1, key) else row.order[#row.order + 1] = key end
+        return b
+    end
+
+    local function ownWant(key)
+        local spec = specs[key]
+        return not spec or spec.wanted == nil or spec.wanted() ~= false
+    end
+    function row.Wanted(key)
+        return row.icons[key] ~= nil and ownWant(key) and iconHeld(row.name, key, "hide") == nil
+    end
+
+    -- Daylight UI's order with each held place applied, oldest hold first.
+    function row.Order()
+        local out, moves = {}, nil
+        for i, key in ipairs(row.order) do
+            out[i] = key
+            local h = iconHeld(row.name, key, "place")
+            if h then moves = moves or {}; moves[#moves + 1] = h end
+        end
+        if not moves then return out end
+        table.sort(moves, function(a, b) return a.count < b.count end)
+        for _, h in ipairs(moves) do
+            for i = #out, 1, -1 do
+                if out[i] == h.key then table.remove(out, i) end
+            end
+            local at = type(h.value) == "number" and math.floor(h.value) or #out + 1
+            table.insert(out, math.max(1, math.min(at, #out + 1)), h.key)
+        end
+        return out
+    end
+
+    -- Repaints each icon's picture, after a hold on one came or went.
+    function row.Dress()
+        for _, b in pairs(row.icons) do b.SetIcon(b.file) end
+    end
+
+    local last
+    function row.Layout(snap)
+        local M = DUI.Motion
+        local moving = opts.motion and not snap and M ~= nil
+        local order = row.Order()
+        local x, shown = 0, 0
+        row.first = nil
+        for i = #order, 1, -1 do
+            local key = order[i]
+            local b = row.icons[key]
+            local want, from, first = row.Wanted(key), b.at, b.placed == nil
+            -- An icon that keeps its room stays in line while only its owner hides it.
+            local room = want or (specs[key].keep and iconHeld(row.name, key, "hide") == nil)
+            b.placed = true
+            if room then
+                b:ClearAllPoints()
+                b:SetPoint("RIGHT", row, "RIGHT", -x, 0)
+                if moving and want and from and from ~= x then M.Glide(b, x - from, 0, M.FAST) end
+                x = x + b:GetWidth() + gap
+                shown = shown + 1
+                row.first = b
+            end
+            if want then
+                b.at = room and (x - b:GetWidth() - gap) or nil
+                if b.gone then
+                    b.gone = nil
+                    b:Show()
+                    if moving then M.Tween(b, b:GetAlpha(), 1, M.FAST, function(a) b:SetAlpha(a) end) else b:SetAlpha(1) end
+                end
+            else
+                b.at = nil
+                if not b.gone then
+                    b.gone = true
+                    if moving and not first then
+                        M.Tween(b, b:GetAlpha(), 0, M.FAST, function(a) b:SetAlpha(a) end,
+                            function() if b.gone then b:Hide() end end)
+                    else
+                        b:Hide()
+                    end
+                end
+            end
+        end
+        local width = shown > 0 and x - gap or 0
+        row.width = width
+        row:SetWidth(math.max(width, 0.01))
+        local now = table.concat(order, " ") .. ":" .. tostring(width)
+        if now ~= last then
+            last = now
+            if opts.onChange then opts.onChange(row) end
+        end
+    end
+
+    if row.name then
+        local list = W.IconRows[row.name]
+        if not list then list = {}; W.IconRows[row.name] = list end
+        list[#list + 1] = row
+    end
+    return row
+end
+
+local function iconRefresh(name)
+    local list = W.IconRows[name]
+    if not list then return end
+    for _, row in ipairs(list) do
+        row.Dress()
+        if next(row.icons) then row.Layout() end
+    end
+end
+
+function W.IconHold(name, key, what, value, owner)
+    if type(name) ~= "string" or type(key) ~= "string" then return nil end
+    local byKey = iconHolds[name]
+    if not byKey then byKey = {}; iconHolds[name] = byKey end
+    local whats = byKey[key]
+    if not whats then whats = {}; byKey[key] = whats end
+    local h = whats[what]
+    if h then
+        if h.owner ~= owner then return nil, h.owner end
+        h.value = value
+    else
+        holdCount = holdCount + 1
+        h = { row = name, key = key, what = what, value = value, owner = owner, count = holdCount }
+        whats[what] = h
+    end
+    iconRefresh(name)
+    return h
+end
+
+function W.IconDrop(h)
+    if type(h) ~= "table" then return false end
+    local whats = iconHolds[h.row] and iconHolds[h.row][h.key]
+    if not whats or whats[h.what] ~= h then return false end
+    whats[h.what] = nil
+    iconRefresh(h.row)
+    return true
+end
+
+-- The handle holding one thing on an icon, or nil.
+function W.IconHeld(name, key, what) return iconHeld(name, key, what) end
+
+-- Who holds anything on an icon, or nil.
+function W.IconHeldBy(name, key)
+    for _, what in ipairs(HOLD_KINDS) do
+        local h = iconHeld(name, key, what)
+        if h then return h.owner end
+    end
+    return nil
+end
+
+function W.IconRowsOf(name) return W.IconRows[name] or {} end
+
+function W.IconRowNames()
+    local out = {}
+    for name in pairs(W.IconRows) do out[#out + 1] = name end
+    table.sort(out)
+    return out
 end
 
 -- An icon beside a button's word, the pair centered (the loot roll buttons'

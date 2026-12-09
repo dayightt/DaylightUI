@@ -361,7 +361,8 @@ T.test("windows: a header icon sits left of the X; tabs and the title start left
     local f = Win.New({ name = "DaylightUIIconWindow", w = 400, h = 300 })
     local clicked = 0
     local b = Win.HeaderIcon(f, "ui-options.png", "Options", function() clicked = clicked + 1 end)
-    T.eq(select(2, b:GetPoint(1)), f.close, "left of the X")
+    T.eq(select(2, b:GetPoint(1)), f.headerIcons, "in the header's icon row")
+    T.eq(select(2, f.headerIcons:GetPoint(1)), f.close, "which sits left of the X")
     b:GetScript("OnClick")(b, "LeftButton")
     T.eq(clicked, 1)
     local function titleRight()
@@ -373,6 +374,49 @@ T.test("windows: a header icon sits left of the X; tabs and the title start left
     T.truthy(titleRight() < -40, "no tabs: the title stops short of the icon")
     Win.Tabs(f, { { id = "a", text = "Alpha" } }, function() end)
     T.eq(select(2, f.tabs[1]:GetPoint(1)), b, "the tabs start left of the icon")
+end)
+
+-- Where each header icon sits, in pixels left of the X, and the room the
+-- title and tabs leave for them: the numbers players have always seen.
+T.test("windows: each header icon's spot from the X, the room kept, the tabs hung on the leftmost", function()
+    local DUI = stub.Load()
+    local Win = DUI.Win
+    local f = Win.New({ name = "DaylightUIIconsWindow", w = 500, h = 300 })
+    local function fromX(b)
+        local point, to, toPoint, x = b:GetPoint(1)
+        T.eq(point, "RIGHT")
+        if to == f.close then
+            T.eq(toPoint, "LEFT")
+            return -x
+        end
+        if toPoint == "LEFT" then return fromX(to) + to:GetWidth() - x end
+        return fromX(to) - x
+    end
+    local function titleRight()
+        for i = 1, f.title:GetNumPoints() do
+            local p, _, _, px = f.title:GetPoint(i)
+            if p == "RIGHT" then return px end
+        end
+    end
+    local a = Win.HeaderIcon(f, "ui-swap.png", "Swap", function() end, "swap")
+    T.eq(fromX(a), 6)
+    T.eq(f.headerRoom, 26)
+    T.eq(f.headerRight, a)
+    T.eq(titleRight(), -66)
+    local b = Win.HeaderIcon(f, "ui-options.png", "Options", function() end, "options")
+    local c = Win.HeaderIcon(f, "ui-voice.png", "Voice", function() end, "voice")
+    T.eq(fromX(a), 6, "the first stays by the X")
+    T.eq(fromX(b), 32, "the second left of it")
+    T.eq(fromX(c), 58)
+    T.eq(f.headerRoom, 78)
+    T.eq(f.headerRight, c, "the leftmost is what the tabs hang on")
+    T.eq(titleRight(), -118)
+    Win.Tabs(f, { { id = "a", text = "Alpha" }, { id = "b", text = "Beta" } }, function() end)
+    local point, to, toPoint, x = f.tabs[2]:GetPoint(1)
+    T.eq(to, c)
+    T.eq(toPoint, "LEFT")
+    T.eq(x, -Win.TAB_GAP)
+    T.eq(titleRight(), -(40 + 78 + f.tabs[1]:GetWidth() + f.tabs[2]:GetWidth() + 2 * Win.TAB_GAP))
 end)
 
 T.test("windows: the stack lays blocks top to bottom, two item tiles a line, all reused", function()

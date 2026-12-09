@@ -129,6 +129,7 @@ Donators.LIST = {
     "Auld Gadgie",
     "Zak",
     "Serzhyk",
+    "Johann",
 }
 
 -- Monthly supporters (a Ko-fi subscription or an active Patreon member), shown
@@ -170,6 +171,7 @@ Donators.MONTHLY = {
     "Patrick",
     "Blazeflurryx",
     "Mik",
+    "Johann",
 }
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"

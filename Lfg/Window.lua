@@ -450,7 +450,7 @@ function Lfg.Build(mod)
     Win.AddPage(f, "who", { Build = ns.Who.Build, Fill = ns.Who.Fill, pieces = ns.Who.Pieces, w = width("who"), h = Lfg.H })
     Win.AddPage(f, "whispers", { Build = ns.Whispers.Build, Fill = ns.Whispers.Fill, pieces = ns.Whispers.Pieces, w = Lfg.W, h = Lfg.H })
     for _, id in ipairs(Lfg.PAGES) do Win.Build(f, id) end
-    f.gear = Win.HeaderIcon(f, Lfg.OPTIONS_ICON, OPTIONS or L["Options"], Lfg.OptionsMenu)
+    f.gear = Win.HeaderIcon(f, Lfg.OPTIONS_ICON, OPTIONS or L["Options"], Lfg.OptionsMenu, "options")
     if Lfg.swap then Lfg.swap.Icon(f) end   -- left of the gear: the game's own window instead
     Win.Tabs(f, { { id = "list", text = L["List yourself"] }, { id = "find", text = L["Find a group"] },
         { id = "who", text = WHO or L["Who"] }, { id = "whispers", text = L["Whispers"] } },

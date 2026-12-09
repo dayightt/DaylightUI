@@ -55,12 +55,12 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 27
+print(API.major, API.minor)   -- 1, 28
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -224,6 +224,7 @@ frames. From the smallest change to the biggest:
 - **Unit frames shaped your way:** `me.AddFrameStyle` ([Frame styles](#frame-styles-18)), with your
   own heights and pieces.
 - **Your own glow:** `me.AddGlowStyle` ([Glow styles](#glow-styles-19)).
+- **Your own class icons (1.28):** `me.AddClassIcons` ([Class icons](#class-icons-128)).
 - **Your own NPC pictures (1.27):** `me.AddNpcPortraits` ([NPC portraits](#npc-portraits-127)).
 - **Every frame's border, corners and shadow (1.20):** `me.AddShellStyle`
   ([Shell styles](#shell-styles-120)), picked by players in General.
@@ -1403,6 +1404,55 @@ Daylight UI's own touches: return a new text, `false` to leave it out, or nothin
 has `event`, `kind`, `sender`, `guid`, `body` (what they typed), `channel` and `line`. Lines the game
 keeps secret never reach you. A click on a link made by `me.ChatLink` calls your `OnChatLink`.
 
+## Icon rows (1.28)
+
+```lua
+local me = DaylightUI.API.For("Neon")
+local hidden = me.HideIcon("chat", "copy")           -- the Copy icon leaves the chat header
+local moved = me.MoveIcon("chat", "options", 1)      -- the gear goes leftmost
+local art = me.SetIcon("chat", "lock", {
+    icon = function(file)                            -- "ui-lock.png" or "ui-unlock.png"
+        return "Interface\\AddOns\\Neon\\" .. (file == "ui-lock.png" and "shut.tga" or "open.tga")
+    end,
+    tip = "Lock",                                    -- its name
+    desc = "Neon keeps the chat where it is.",       -- the line under it
+})
+DaylightUI.API.Off(hidden)                           -- back as it was
+```
+
+The small icon buttons along Daylight UI's windows sit in rows, and a plugin can hide one, give it
+another place in its row, or give it another picture and words. `API.IconRows()` lists the rows that
+exist right now; `API.Icons(row)` lists a row's icons left to right, each `{ key, shown, heldBy }`
+(`shown`: it is in the row now; `heldBy`: the plugin that hides, moves or changes it).
+
+| Row | Where | Icons, left to right |
+|---|---|---|
+| `"chat"` | the chat's header | `whispers`, `voice`, `menu`, `copy`, `lock`, `options` |
+| `"chatside"` | the second chat panel's header | `copy`, `lock`, `options` |
+| `"meter"` | every damage meter window's header | `report`, `reset`, `new`, `options` |
+| `"bags"` | the bag's tool row | `feedPet`, `pickLock`, `comprehend`, `disenchant`, `view`, `slots`, `sort` |
+| `"bank"` | the bank's tool row | `view`, `slots`, `deposit`, `sort` |
+| `"viewer"` | the bank and alts viewer's tool row | `view`, `chars` |
+| a window's name | its header, left of the X (`"DaylightUIGuild"`, `"DaylightUILfg"`, `"DaylightUIInspect"`, `"DaylightUICharacter"`...) | `swap` on every window that has a game twin; `options` (guild, group finder), `voice` (guild), `stats` (inspect) |
+
+- `me.HideIcon(row, key)` takes the icon out and the rest close the gap. It wins over the player's
+  own switch for that icon while you hold it, and nothing lets you show one the player switched off.
+- `me.MoveIcon(row, key, place)` puts it at that place from the left among the row's icons (1 is
+  leftmost; past the end is the end).
+- `me.SetIcon(row, key, { icon, tip, desc })` changes its picture, name and tooltip line. `icon` is a
+  texture path, one of Daylight UI's own files (`"ui-copy.png"`), or a function given the icon's own
+  file, for icons with two states (the chat's padlock). `tip` and `desc` are text or a function.
+  Called again, what you leave out goes back to Daylight UI's.
+- Each call returns a handle for `API.Off`, or nil when another plugin already holds that icon for
+  the same thing (one line in chat names both). Calling again from the same plugin replaces what it
+  held.
+- The click stays Daylight UI's: on some icons it is the game's own button lying over the icon (the
+  chat menu, the bags' spell buttons). To put an action somewhere else, hide its icon and make your
+  own with `API.IconButton` and, for the chat, `API.ChatAction(key)` (the chat menu:
+  `me.ChatMenuButton(frame)`).
+- A hold may come before its row does: a window not opened yet, a meter window added later and the
+  second chat panel take it when they're made.
+
 ## Quest menu rows (1.11)
 
 ```lua
@@ -1457,10 +1507,42 @@ Daylight UI's own marks (Spoken's Play button, the party count).
   room back. Calling `AddQuestSlot` again with the same key replaces it.
 - With the quest tracker off (or another tracker in its place) nothing runs.
 
+## Class icons (1.28)
+
+```lua
+local me = DaylightUI.API.For("MyPortraits")
+local dir = "Interface\\AddOns\\MyPortraits\\Media\\"
+me.AddClassIcons("cats", {
+    label = "Cats",
+    group = "Pets",                                          -- optional: a heading of its own
+    icons = {
+        WARRIOR = dir .. "warrior.png",
+        MAGE = { dir .. "sheet.png", 0.25, 0.5, 0, 0.25 },   -- one on a sheet: left, right, top, bottom
+        -- PALADIN, HUNTER, ROGUE, PRIEST, SHAMAN, WARLOCK, DRUID
+    },
+})
+```
+
+Your set joins the gallery at Unit Frames > Portrait Icons, under your plugin's title. The
+player wears it whole, or takes any of its icons for one class and mixes the rest from other sets.
+A class you leave out shows Daylight UI's own icon.
+
+Add as many sets as you like, each with its own key. They sit together under your plugin's title;
+give some the same `group` and those get their own heading there ("MyPortraits · Pets").
+`me.AddNpcPortraits` takes `group` too.
+
+Returns `true`, or `false` with a line in chat when the key, the label or every picture is missing.
+The set's key is saved as `"<your plugin>:<key>"`. With your plugin off, whoever picked it sees
+Daylight UI's icons until it's back. Register it when your addon loads; called again with the same
+key, it updates the set. Every picture is a power of two on each side.
+
+Plugins for an older Daylight UI can keep adding to its internal icon lists: those sets join the
+gallery too.
+
 ## NPC portraits (1.27)
 
 ```lua
-local dir = "Interface\AddOns\MyPortraits\Media\\"
+local dir = "Interface\\AddOns\\MyPortraits\\Media\\"
 me.AddNpcPortraits("cats", {
     label = "Cats",
     friendly = dir .. "friendly.png",      -- every NPC you can't attack
@@ -1470,8 +1552,8 @@ me.AddNpcPortraits("cats", {
 })
 ```
 
-Your set joins Unit Frames > Look > NPC portraits, after 2D portrait, 3D portrait and Daylight UI
-icons. Picked, every NPC in a portrait (target, focus, target of target, pet, any frame with one)
+Your set joins the gallery at Unit Frames > Portrait Icons, on its NPCs page, under your
+plugin's title. Picked, every NPC in a portrait (target, focus, target of target, pet, any frame with one)
 shows your pictures instead of what that frame's own portrait setting shows: `friendly` for
 anything the player can't attack, and the cell of `foes` for its creature type
 (`UnitCreatureType`'s second return; 1 Beast, 2 Dragonkin, 3 Demon, 4 Elemental, 5 Giant, 6 Undead,

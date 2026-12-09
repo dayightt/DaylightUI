@@ -835,6 +835,35 @@ T.test("dead, ghost and offline units say so and turn gray", function()
     T.eq(stub.Text(f.percentText), "60")
 end)
 
+-- The client reports health for a ghost, so a bar drawn from it shows part
+-- full on someone dead.
+T.test("a dead or ghost unit's health bar stays empty, whatever health the game reports", function()
+    local f, ns = make(TARGET, TCFG)
+    local function shown() return stub.Plain(f.health:GetValue()) end
+    stub.units.target = { name = "Ally", isPlayer = true, class = "MAGE", health = 14, maxHealth = 50, pct = 28, ghost = true }
+    ns.UF.UpdateAll(f, true)
+    T.eq(shown(), 0, "a ghost")
+    stub.units.target.health = 20
+    ns.UF.UpdateHealth(f, nil, true)
+    T.eq(shown(), 0, "its health ticking up (UNIT_HEALTH)")
+    ns.UF.UpdateHealth(f)
+    T.eq(shown(), 0, "and on the poll")
+    stub.units.target.offline = true
+    ns.UF.UpdateHealth(f)
+    T.eq(f.percentText.__text, "OFFLINE")
+    T.eq(shown(), 0, "a ghost who went offline")
+    stub.units.target = { name = "Ally", isPlayer = true, class = "MAGE", health = 9, maxHealth = 50, pct = 18, dead = true }
+    ns.UF.UpdateAll(f, true)
+    T.eq(shown(), 0, "a corpse")
+    -- A hunter feigning death is alive: their health still matters.
+    stub.units.target = { name = "Ally", isPlayer = true, class = "HUNTER", health = 30, maxHealth = 50, pct = 60, dead = true, feign = true }
+    ns.UF.UpdateAll(f, true)
+    T.eq(shown(), 30, "feigning death")
+    stub.units.target = { name = "Ally", isPlayer = true, class = "MAGE", health = 25, maxHealth = 50, pct = 50 }
+    ns.UF.UpdateHealth(f)
+    T.eq(shown(), 25, "back on their feet: the real health")
+end)
+
 T.test("NPCs never read as offline, and secret states are left alone", function()
     local f, ns = make(TARGET, TCFG)
     stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, health = 20, maxHealth = 50, pct = 40, offline = true }

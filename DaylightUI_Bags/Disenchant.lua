@@ -69,13 +69,12 @@ local function Tool(spec)
         if T.on then T.caster.Over(b, nil) else T.caster.Over(b, { type1 = "spell", spell = T.SPELL }) end
     end
 
-    -- Shown only to characters who know the spell. The search box stretches to
-    -- whichever tool is last.
+    -- Shown only to characters who know the spell (the tool row asks T.Known).
+    -- The search box stretches to whichever tool is last.
     function T.Sync()
         local f, b = ns.window, visual()
         if not b then return end
         local known = T.Known()
-        b:SetShown(known)
         if not known then
             if T.caster then T.caster.Hide() end
             T.SetOn(false)

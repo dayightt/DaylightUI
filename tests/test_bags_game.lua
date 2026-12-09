@@ -242,6 +242,50 @@ T.test("bags game: the controller radial's Bags closes the bag, in a fight too",
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game's panel manager (UIParentPanelManager.lua): a window it showed in the
+-- center keeps that spot when something else hides it, until its next ShowUIPanel.
+-- The bag functions check CanOpenPanels first (ContainerFrame_AllowedToOpenBags).
+local function centerWorld()
+    local center
+    stub.Load({ bags = true, before = function()
+        setup()
+        _G.GetUIPanel = function(key) return key == "center" and center or nil end
+        _G.CanOpenPanels = function() return center == nil end
+        local toggle = _G.ToggleAllBags
+        _G.ToggleAllBags = function() if CanOpenPanels() then toggle() end end
+    end })
+    stub.RunTimers()
+    return stub.bags, function(frame) center = frame end
+end
+
+T.test("bags game: the bag key works after Daylight UI closed the Escape menu", function()
+    local ns, setCenter = centerWorld()
+    local shown = function() return DaylightUI.Motion.Shown(ns.window) end
+    local function press() ToggleAllBags(); stub.RunTimers() end
+    local menu = CreateFrame("Frame", nil, UIParent)
+    setCenter(menu)
+    press()
+    T.falsy(shown(), "the menu really is open: the game's refusal stands")
+    menu:Hide()
+    press()
+    T.truthy(shown(), "the menu is gone: the key opens the bag")
+    T.falsy(IsAnyBagOpen(), "without touching the game's bags")
+    press()
+    T.falsy(shown(), "and closes it")
+    press()
+    T.truthy(shown(), "opened again")
+    -- The game showed another window, which cleaned up: one press, one change.
+    setCenter(nil)
+    press()
+    T.falsy(shown(), "closed on the first press")
+    T.falsy(IsAnyBagOpen())
+    press()
+    T.truthy(shown(), "and back to the game's own bags")
+    T.truthy(IsAnyBagOpen())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.GetUIPanel, _G.CanOpenPanels = nil, nil
+end)
+
 -- The game's UpdateJunkItem (ContainerFrame.lua): the coin goes on a gray item
 -- with a price only while a vendor's window is open.
 local function gameJunk(ns)

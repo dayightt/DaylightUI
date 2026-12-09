@@ -296,16 +296,25 @@ function Window.Create(spec)
     end
 
     -- Tool row: the window's buttons right to left, the search fills the rest.
+    -- A shared icon row ("bags", "bank", "viewer"), so other addons can hide,
+    -- move or redress a tool through the API. Each tool's name there is its
+    -- key without "Button". A tool with wanted(f) false is left out.
     Window.HeaderShown(f)
     local top = -(Window.Top(f) + Window.GAP)
+    f.toolRow = DUI.Widgets.IconRow(f, { name = spec.kind == "bag" and "bags" or spec.kind, size = Window.ROW, gap = 4,
+        onChange = function() if f.search and not f.layingTools then Window.LayoutTools(f) end end })
     f.tools = {}
     for _, t in ipairs(spec.tools or {}) do
-        local b = iconButton(f, t.icon)
+        local id = t.key and (string.gsub(t.key, "Button$", "")) or tostring(#f.tools + 1)
+        local b = f.toolRow.Add(id, { icon = t.icon, keep = t.keep,
+            wanted = t.wanted and function() return t.wanted(f) end or nil }, true)
+        b.hover = b.Paint
         if t.onRightClick then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
         b:SetScript("OnClick", function(_, button)
             if button == "RightButton" and t.onRightClick then t.onRightClick(f) else t.onClick(f) end
         end)
-        tip(b, t.title, t.desc, t.hint)
+        tip(b, function() return f.toolRow.Say(id, "tip", t.title) end,
+            function() return f.toolRow.Say(id, "desc", t.desc) end, t.hint)
         if t.key then f[t.key] = b end
         f.tools[#f.tools + 1] = b
     end
@@ -701,6 +710,21 @@ function Window.EnchantPicked()
     enchantAt = GetTime()
 end
 
+-- A on a spell button in the tool row (Disenchant.lua) casts it. The button
+-- itself casts nothing: the mouse clicks a secure one laid over it, which the
+-- D-pad never lands on. While Disenchant stays on, A stays a plain press, which
+-- turns it off.
+function Window.PadTool(f, b)
+    if type(b) ~= "table" then return nil end
+    for _, tool in ipairs({ ns.Disenchant, ns.Comprehend, ns.PickLock, ns.FeedPet }) do
+        if b == f[tool.KEY] then
+            if tool.on or not tool.Known() then return nil end
+            return { type = "spell", spell = tool.SPELL }
+        end
+    end
+    return nil
+end
+
 function Window.PadSetup(f)
     if not Window.enchantWatched then
         Window.enchantWatched = true
@@ -716,6 +740,8 @@ function Window.PadSetup(f)
         { key = "B", follow = true, label = FRAME_ACTION_BACK or BACK or L["Back"],
           when = function() return type(CursorHasItem) == "function" and CursorHasItem() == true end,
           run = function() ClearCursor() end },
+        { key = "A", label = CONTEXT_ACTION_LABEL_CAST or L["Cast"],
+          secure = function(b) return Window.PadTool(f, b) end },
     }
     f.padTabs = function() return padGroups(f) end
     f.padTabsLabel = L["Groups"]
@@ -736,18 +762,17 @@ function Window.FirstSlot(f)
     return best
 end
 
+-- The row starts at the window's edge, or left of the bank button with the
+-- header off; the search ends at its leftmost tool.
 function Window.LayoutTools(f)
-    local right
-    for _, b in ipairs(f.tools) do
-        b:ClearAllPoints()
-        if b:IsShown() then
-            if right then b:SetPoint("RIGHT", right, "LEFT", -4, 0)
-            elseif f.noHeader and f.bankButton then b:SetPoint("RIGHT", f.bankButton, "LEFT", -4, 0)
-            else b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Window.EDGE, -(Window.Top(f) + Window.GAP)) end
-            right = b
-        end
-    end
-    if right then f.search:SetPoint("RIGHT", right, "LEFT", -6, 0)
+    local row = f.toolRow
+    f.layingTools = true
+    row:ClearAllPoints()
+    if f.noHeader and f.bankButton then row:SetPoint("RIGHT", f.bankButton, "LEFT", -4, 0)
+    else row:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Window.EDGE, -(Window.Top(f) + Window.GAP)) end
+    row.Layout()
+    f.layingTools = nil
+    if row.first then f.search:SetPoint("RIGHT", row.first, "LEFT", -6, 0)
     elseif f.noHeader and f.bankButton then f.search:SetPoint("RIGHT", f.bankButton, "LEFT", -6, 0)
     else f.search:SetPoint("RIGHT", f, "RIGHT", -Window.EDGE, 0) end
 end
@@ -1698,7 +1723,7 @@ local function bagWindow()
               end },
             -- Last, next to the search. Each only shown to characters who know its
             -- spell (Disenchant.lua puts a secure button over it on hover).
-            { key = "disenchantButton", icon = ns.Disenchant.ICON, title = ns.Disenchant.Title,
+            { key = "disenchantButton", icon = ns.Disenchant.ICON, title = ns.Disenchant.Title, wanted = ns.Disenchant.Known,
               desc = function()
                   if ns.Disenchant.on then return L["On: every item you click is disenchanted. Click to stop."] end
                   return L["Click, then click an item to disenchant it. Not during a fight."]
@@ -1707,11 +1732,11 @@ local function bagWindow()
                   if not ns.Disenchant.on then return L["Shift-click: keep it on for every item you click"] end
               end,
               onClick = function() ns.Disenchant.Clicked() end },
-            { key = "comprehendButton", icon = ns.Comprehend.ICON, title = ns.Comprehend.Title,
+            { key = "comprehendButton", icon = ns.Comprehend.ICON, title = ns.Comprehend.Title, wanted = ns.Comprehend.Known,
               desc = L["Click, then click a scroll to comprehend it. Not during a fight."], onClick = function() end },
-            { key = "pickLockButton", icon = ns.PickLock.ICON, title = ns.PickLock.Title,
+            { key = "pickLockButton", icon = ns.PickLock.ICON, title = ns.PickLock.Title, wanted = ns.PickLock.Known,
               desc = L["Click, then click a lockbox to pick its lock. Not during a fight."], onClick = function() end },
-            { key = "feedPetButton", icon = ns.FeedPet.ICON, title = ns.FeedPet.Title,
+            { key = "feedPetButton", icon = ns.FeedPet.ICON, title = ns.FeedPet.Title, wanted = ns.FeedPet.Known,
               desc = L["Click, then click a food to feed your pet. Not during a fight."], onClick = function() end },
         },
     })

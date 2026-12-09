@@ -212,7 +212,52 @@ function A.Short(id)
     short[id] = v
     return v
 end
-local function forgetShort() for k in pairs(short) do short[k] = nil end end
+
+-- The spells a game row stands for when it lumps several together under a spell of
+-- its own (a paladin's Seals, a hunter's Aspects, a warlock's Curses): each one's
+-- family key -> the row's spell ids of it. False for any other row.
+local lumped = {}
+local function lumpedSpells(cid)
+    local v = lumped[cid]
+    if v ~= nil then return v end
+    v = false
+    local info, C = infoOf(cid), ns.CdmCustom
+    local base = info and plain(info.spellID)
+    if base and C and C.KeyOfSpell(base) == nil then
+        local out, n = {}, 0
+        for _, s in ipairs(type(info.linkedSpellIDs) == "table" and info.linkedSpellIDs or {}) do
+            local key = plain(s) and C.KeyOfSpell(s)
+            if key then
+                if not out[key] then out[key] = {}; n = n + 1 end
+                out[key][s] = true
+            end
+        end
+        if n > 1 then v = out end
+    end
+    lumped[cid] = v
+    return v
+end
+
+-- Whether the game's item for this row also lights for spells other than these ids.
+-- Its up may then be another spell's (Seal of the Crusader lights the one Seals
+-- item that answers for Seal of Righteousness too). Its down still holds for all.
+function A.Lumps(cid, ids)
+    local families = lumpedSpells(cid)
+    if not families then return false end
+    for _, list in pairs(families) do
+        local here = false
+        for s in pairs(list) do
+            if ids[s] then here = true; break end
+        end
+        if not here then return true end
+    end
+    return false
+end
+
+local function forgetShort()
+    for k in pairs(short) do short[k] = nil end
+    for k in pairs(lumped) do lumped[k] = nil end
+end
 DUI.RegisterEvent("SPELLS_CHANGED", forgetShort)
 for _, e in ipairs(ns.CdmData.INFO_EVENTS) do DUI.RegisterEvent(e, forgetShort) end
 
@@ -1151,6 +1196,15 @@ local function carried(h)
     return true
 end
 
+-- Reads the aura off the unit, and keeps the answer for when it can't be read.
+local function readPlain(h)
+    h.up = found(h)
+    moment = moment + 1
+    h.plainAt = moment
+    carry(h)
+    return h.up
+end
+
 -- Whether the holder's aura is up, for the holders that can say so themselves: the
 -- pet piece, a weapon enchant, the pieces counted from your own casts, an aura the
 -- game never hides (read by its id, in a fight too), a buff anyone's cast counts
@@ -1191,13 +1245,7 @@ function A.IsUp(h)
     if (h.anyCaster or h.selfWord) and not h.neverSecret then
         -- Anyone's copy counts (or the one buff nothing else answers for). Where
         -- auras are plain, read it.
-        if readable() then
-            h.up = found(h)
-            moment = moment + 1
-            h.plainAt = moment
-            carry(h)
-            return h.up
-        end
+        if readable() then return readPlain(h) end
         -- In a fight, whether the client's button for it is up. Its shown animation
         -- is that word, but only once it has played since the last plain read: in
         -- game it stayed silent through a fight for a buff someone else cast before
@@ -1238,8 +1286,7 @@ end
 -- sits in a row the game shows only in combat, while out of one.
 function A.Read(h)
     if type(h) ~= "table" or not readable() then return nil end
-    h.up = found(h)
-    return h.up
+    return readPlain(h)
 end
 
 -- A buff changed. Holders that care whether they're up (h.wantsUp, set by CdmRows)
@@ -1530,7 +1577,12 @@ end)
 -- final. nil = there's no such item and the holder can't tell either.
 function A.Told(h, up)
     h.up = up
-    if up == false then h.endsAt = nil end
+    if up == false then
+        h.endsAt = nil
+        -- As good as reading it plainly: a button silent from here on is a down.
+        moment = moment + 1
+        h.plainAt, h.carryEnds = moment, nil
+    end
 end
 
 function A.ReleaseExcept(used)

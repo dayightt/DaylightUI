@@ -144,10 +144,12 @@ function ns.TakePluginStyles()
     end
     if ns.StyleRowsChanged then ns.StyleRowsChanged() end
 end
--- A plugin's NPC portraits arriving or changing redraw every portrait.
-DUI.On("NpcPortraitsChanged", function()
-    if ns.module then ns.Refresh(ns.module, "portraits") end
-end)
+-- A plugin's NPC portraits or class icons arriving or changing redraw every portrait.
+for _, event in ipairs({ "NpcPortraitsChanged", "ClassIconsChanged" }) do
+    DUI.On(event, function()
+        if ns.module then ns.Refresh(ns.module, "portraits") end
+    end)
+end
 DUI.On("FrameStylesChanged", function()
     DUI.SafeCall(ns.TakePluginStyles)
     if ns.module then DUI.AfterCombat(function() ns.Refresh(ns.module) end, "UnitFrames.frameStyles") end

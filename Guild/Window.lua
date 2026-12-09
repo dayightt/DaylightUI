@@ -397,7 +397,10 @@ function Window.Voice()
     local v = f and f.voice
     if not v then return end
     local show = call(C_VoiceChat, "IsEnabled") == true and ns.Data.Club() ~= nil
-    v:SetShown(show)
+    if f.voiceShown ~= show then
+        f.voiceShown = show
+        f.headerIcons.Layout()
+    end
     if not show then return end
     v.SetOff(Window.VoiceOff() ~= nil)
     v.on = Window.VoiceActive()
@@ -687,9 +690,10 @@ function Window.Build(mod)
             function() DUI.Widgets.HideTooltip() end)
     end
     -- The gear: the guild's menu, as its card's right-click, plus Chat settings.
-    f.gear = Win.HeaderIcon(f, Window.GEAR_ICON, OPTIONS or L["Options"], function(b) ns.Menus.Club(b or f.gear, true) end)
-    f.voice = Win.HeaderIcon(f, Window.VOICE_ICON, voiceTip, function() Window.VoiceClick() end)
-    f.voice:Hide()
+    f.gear = Win.HeaderIcon(f, Window.GEAR_ICON, OPTIONS or L["Options"], function(b) ns.Menus.Club(b or f.gear, true) end, "options")
+    -- The headset only shows with voice chat on; its room stays either way.
+    f.voice = Win.HeaderIcon(f, Window.VOICE_ICON, voiceTip, function() Window.VoiceClick() end, "voice",
+        { wanted = function() return f.voiceShown == true end, keep = true })
     Win.Tabs(f, { { id = "roster", text = L["Roster"] }, { id = "chat", text = CHAT or L["Chat"] },
         { id = "news", text = L["News"] }, { id = "info", text = INFO or L["Info"] } },
         function(id) Window.ShowTab(id, true) end)
