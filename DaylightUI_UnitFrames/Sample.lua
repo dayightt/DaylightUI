@@ -200,32 +200,37 @@ Sample.INSTANT_EVERY = 2    -- seconds between two instants in the preview
 Sample.INSTANT_DROP = 2     -- the bar's gap under the frame
 Sample.INSTANT_NAME = 14    -- room between the bar's shadow and the look's name
 
-function Sample.InstantLooks(parent)
+-- Two looks of your frame with a cast bar under it (instant casts, the
+-- latency zone). looks: { key, name, line } each. every[key]: how often that
+-- look's bar plays (play(h, key)) while its card shows, none while it's away;
+-- a look missing there has no bar. show(h, key): what it shows once laid out.
+local function castLooks(parent, looks, every, play, show)
     local Style = DUI.Style
     local L = DUI.L
     local box = CreateFrame("Frame", nil, parent)
     box.frames, box.names, box.lines, box.bars = {}, {}, {}, {}
+    box.looks, box.show = looks, show
     local spec
     for _, s in ipairs(ns.SPECS) do
         if s.unit == "player" then spec = s end
     end
-    for _, look in ipairs(Sample.INSTANT_LOOKS) do
+    for _, look in ipairs(looks) do
         local holder = CreateFrame("Frame", nil, box)
         local f = CreateFrame("Button", nil, holder)
         UF.Build(f, spec)
         f:EnableMouse(false)
         holder.unitFrame = f
-        if look.key == "on" then
+        local key = look.key
+        if every[key] then
             local h = ns.CastBar.Create("player", nil, nil, { kind = "player", parent = holder, preview = true })
             h:EnableMouse(false)
-            box.bars.on = h
-            -- An instant now and again while the card shows, none while it's away.
-            local function play()
-                if h:IsVisible() then ns.CastBar.PlayInstant(h, true) end
+            box.bars[key] = h
+            local function again()
+                if h:IsVisible() then play(h, key) end
             end
             holder:SetScript("OnShow", function(self)
-                play()
-                if not self.ticker then self.ticker = C_Timer.NewTicker(Sample.INSTANT_EVERY, play) end
+                again()
+                if not self.ticker then self.ticker = C_Timer.NewTicker(every[key], again) end
             end)
             holder:SetScript("OnHide", function(self)
                 if self.ticker then self.ticker:Cancel() end
@@ -241,18 +246,51 @@ function Sample.InstantLooks(parent)
         box.lines[look.key] = line
     end
     box.HEIGHT = Sample.INSTANT_ART + Sample.INSTANT_NAME + Style.SIZE.body + 4 + Style.SIZE.small + 2
-    function box.Refresh(width) Sample.LayoutInstantLooks(box, width) end
+    function box.Refresh(width) Sample.LayoutCastLooks(box, width) end
     return box
 end
 
-function Sample.LayoutInstantLooks(box, width)
+function Sample.InstantLooks(parent)
+    return castLooks(parent, Sample.INSTANT_LOOKS, { on = Sample.INSTANT_EVERY }, function(h)
+        ns.CastBar.PlayInstant(h, true)
+    end, function(h)
+        ns.CastBar.ShowSample(h, ns.Test.CASTS.player)
+        -- Away until an instant goes off, as in play.
+        DUI.Motion.AlphaTo(h, 0, 0)
+        ns.CastBar.PlayInstant(h, true)
+    end)
+end
+
+-- The latency zone on or off (the welcome): your frame twice, each with your
+-- cast bar under it running a sample cast over and over, the On one tinted
+-- at its end.
+Sample.LATENCY_LOOKS = {
+    { key = "on", name = "Show it", line = "Once the fill reaches the tint, you can move or start your next spell." },
+    { key = "off", name = "Leave it off", line = "The bar fills to its end, as before." },
+}
+Sample.LATENCY_EVERY = ns.CastBar.PREVIEW_CAST + 0.5   -- a short rest between two sample casts
+
+function Sample.LatencyLooks(parent)
+    local cast = ns.Test.CASTS.player
+    local function run(h, key)
+        ns.CastBar.PlayCast(h, key == "on" and ns.CastBar.LAG_SAMPLE or nil)
+    end
+    local every = Sample.LATENCY_EVERY
+    return castLooks(parent, Sample.LATENCY_LOOKS, { on = every, off = every }, run, function(h, key)
+        -- A plain cast, whatever the player's channel ticks turn the sample into.
+        ns.CastBar.ShowSample(h, { text = cast.text, value = 0, icon = cast.icon })
+        run(h, key)
+    end)
+end
+
+function Sample.LayoutCastLooks(box, width)
     local D = ns.DEFAULTS
     if not (D and ns.module) then return end
     local Style = DUI.Style
     width = (type(width) == "number" and width > 0) and width or 340
     box:SetSize(width, box.HEIGHT)
     local half = width / 2
-    for i, look in ipairs(Sample.INSTANT_LOOKS) do
+    for i, look in ipairs(box.looks) do
         local holder = box.frames[look.key]
         local f = holder.unitFrame
         local cfg, text = ns.ConfigFor(D, f.spec)
@@ -284,10 +322,7 @@ function Sample.LayoutInstantLooks(box, width)
                 fitFrame = false, spell = c.spell, time = c.time, shell = c.shell })
             h:ClearAllPoints()
             h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -Sample.INSTANT_DROP)
-            ns.CastBar.ShowSample(h, ns.Test.CASTS.player)
-            -- Away until an instant goes off, as in play.
-            DUI.Motion.AlphaTo(h, 0, 0)
-            ns.CastBar.PlayInstant(h, true)
+            box.show(h, look.key)
         end
         -- Shrink it all to the card, centered on its column.
         local scale = math.min(1, (half - 24) / wide, Sample.INSTANT_ART / tall)

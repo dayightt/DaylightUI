@@ -1889,6 +1889,20 @@ function CB.PlayInstant(h, away)
     end)
 end
 
+-- A sample cast on a preview bar (the welcome's latency zone slide), filling
+-- over PREVIEW_CAST seconds with a latency zone share wide (nil for none).
+-- Call CB.ShowSample first for its name and icon.
+CB.PREVIEW_CAST = 2.5
+
+function CB.PlayCast(h, share)
+    local C = rawget(_G, "C_DurationUtil")
+    if type(C) ~= "table" or type(C.CreateDuration) ~= "function" then return end
+    local d = C.CreateDuration()
+    d:SetTimeSpan(GetTime(), GetTime() + CB.PREVIEW_CAST)
+    h.bar:SetTimerDuration(d, Enum.StatusBarInterpolation.Immediate, Enum.StatusBarTimerDirection.ElapsedTime)
+    CB.ShowLag(h, share, false)
+end
+
 function CB.LightOff(h)
     local t = h.light
     if not t then return end
