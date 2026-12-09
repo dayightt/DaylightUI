@@ -816,7 +816,7 @@ ns.OPTIONS = { pages = {
             { type = "dropdown", key = "friendly.classIcon", label = "Class icon",
               values = { none = "None", before = "Before name", after = "After name", above = "Above name" },
               order = { "none", "before", "after", "above" },
-              desc = "A friendly player's class icon by their name, the one picked for that class under Unit Frames > Look > Class icons, so you can spot the healer in a crowd. Above name needs the name over the bar (or no bar); on or under it, the icon goes before the name." },
+              desc = "A friendly player's class icon by their name, the one picked for that class under Unit Frames > Portrait Icons, so you can spot the healer in a crowd. Above name needs the name over the bar (or no bar); on or under it, the icon goes before the name." },
             { type = "slider", key = "friendly.classIconScale", label = "Class icon size", min = 0.5, max = 2.5, step = 0.05, unit = "%",
               desc = "How big the class icon is next to the name. It grows and shrinks with the name size.",
               disabled = function(get) return get("friendly.classIcon") == "none" end },

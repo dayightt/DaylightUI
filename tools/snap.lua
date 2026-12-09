@@ -296,6 +296,19 @@ local RECIPES = {
         stub.FireEvent("PLAYER_FOCUS_CHANGED")
         stub.EnterCombat()
     end },
+    portraiticons = { about = "the portrait icon gallery, Jiberish and two plugins' sets in [all|npc|a class token]", before = function()
+        stub.installedAddOns.JiberishIcons = true
+    end, open = function(DUI, arg)
+        local G = DUI:GetModule("UnitFrames").ns.IconGallery
+        stub.installedAddOns.JiberishIcons = true
+        stub.addonMeta.JiberishIcons = { Title = "Jiberish Fabled Icons" }
+        DUI.API.For("Cats").AddNpcPortraits("cats", { label = "Cats", friendly = DUI.MEDIA .. "npc/friendly.png", foes = DUI.MEDIA .. "npc/sheet.png", size = 256 })
+        stub.addonMeta.Cats = { Title = "Cat Portraits" }
+        DUI:Set("UnitFrames", "portraits.classIcons.MAGE", "fabled")
+        DUI.OptionsPanel.Show("UnitFrames.portraits")
+        G.Show(arg ~= "" and arg or "all")
+        return _G.DaylightUIOptions
+    end },
     portraitlooks = { about ="player and target faces, square portraits in a fight: [classic|socket],[normal|hairline|none],[square|wide|tall]", open = function(DUI, arg)
         local look, width, box = string.match(arg or "", "^(%a*),?(%a*),?(%a*)$")
         for _, id in ipairs({ "player", "target" }) do

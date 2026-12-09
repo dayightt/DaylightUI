@@ -2127,8 +2127,8 @@ function View.AddGlowStyle(v, key, spec)
 end
 
 -- NPC portraits (1.27): me.AddNpcPortraits(key, { label, friendly, foes,
--- foesMirror, size }) adds a set of NPC pictures to Unit Frames > Look > NPC
--- portraits as "Plugin:key". friendly = one picture for every NPC you can't
+-- foesMirror, size, group }) adds a set of NPC pictures to Unit Frames >
+-- Portrait Icons as "Plugin:key". friendly = one picture for every NPC you can't
 -- attack; foes = a 4 x 4 sheet where cell N is creature type ID N (the game
 -- picks the cell itself, so a secret type still draws); foesMirror = the same
 -- sheet flipped, for a portrait at a frame's right end; size = one cell's
@@ -2151,8 +2151,54 @@ function View.AddNpcPortraits(v, key, spec)
     end
     entry.label, entry.friendly, entry.foes = spec.label, spec.friendly, spec.foes
     entry.foesMirror, entry.size = str(spec.foesMirror), math.floor(spec.size + 0.5)
+    entry.group = str(spec.group)   -- as AddClassIcons (1.28)
     DUI.Fire("NpcPortraitsChanged")
     return true
+end
+
+-- Class icons (1.28): me.AddClassIcons(key, { label, icons, group }) adds a set of
+-- class icons to Unit Frames > Portrait Icons as "Plugin:key", to wear
+-- whole or mixed class by class. icons = { WARRIOR = path, or { path, left,
+-- right, top, bottom } for one on a sheet, ... }; a class left out keeps
+-- Daylight UI's own. Sets with the same group sit together under that name.
+-- Called again, it updates the set.
+do
+    local sets = {}
+    function Report.ClassIcons() return sets end
+
+    local function art(x)
+        if str(x) then return { x, 0, 1, 0, 1 } end
+        if type(x) ~= "table" or not str(x[1]) then return nil end
+        local out = { x[1], 0, 1, 0, 1 }
+        for i = 2, 5 do
+            if type(x[i]) == "number" then out[i] = x[i] end
+        end
+        return out
+    end
+
+    function View.AddClassIcons(v, key, spec)
+        local icons = {}
+        if type(spec) == "table" and type(spec.icons) == "table" then
+            for token, x in pairs(spec.icons) do
+                if str(token) then icons[string.upper(token)] = art(x) end
+            end
+        end
+        if not str(key) or next(icons) == nil or not str(spec.label) then
+            chat(L["%s: class icons need a key, a label and a picture for at least one class."], v.name)
+            return false
+        end
+        local full = v.name .. ":" .. key
+        local entry
+        for _, x in ipairs(sets) do if x.key == full then entry = x end end
+        if not entry then
+            entry = { key = full, owner = v.name }
+            sets[#sets + 1] = entry
+            Report.Count(v.name, "classicons")
+        end
+        entry.label, entry.icons, entry.group = spec.label, icons, str(spec.group)
+        DUI.Fire("ClassIconsChanged")
+        return true
+    end
 end
 
 -- Shell styles (1.20): me.AddShellStyle(key, { label, desc, hide, layout, lean })

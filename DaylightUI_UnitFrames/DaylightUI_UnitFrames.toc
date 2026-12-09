@@ -61,5 +61,6 @@ Sample.lua
 PageSample.lua
 Sweep.lua
 Layers.lua
+IconGallery.lua
 Options.lua
 Module.lua

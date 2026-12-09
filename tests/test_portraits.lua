@@ -296,38 +296,10 @@ T.test("party tiles follow the icon style and the class picks too", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("the Look page has a line of icons per class, only with the pack", function()
-    local function picker(DUI)
-        DUI.OptionsPanel.Show("UnitFrames.colors")
-        for _, card in ipairs(DUI.OptionsPanel.PageFrame().cards) do
-            for _, row in ipairs(card.rows) do
-                if row.item.label == "Icon per class" then return row end
-            end
-        end
-    end
-    local DUI = login()
-    local row = picker(DUI)
-    T.truthy(row, "the row exists")
-    T.falsy(row:IsShown(), "hidden without the pack")
-
-    DUI = login(function() stub.installedAddOns.JiberishIcons = true end)
-    row = picker(DUI)
-    T.truthy(row:IsShown())
-    T.eq(#row.lines, 9)
-    local warrior = row.lines[1]
-    T.truthy(warrior.cells[1].ring:IsShown(), "no pick: the first icon is ringed")
-    local fury
-    for _, b in ipairs(warrior.cells) do if b.key == "spec:72" then fury = b end end
-    fury:GetScript("OnClick")(fury)
-    T.eq(DUI:Get("UnitFrames", "portraits.classIcons.WARRIOR"), "spec:72")
-    T.truthy(fury.ring:IsShown()); T.falsy(warrior.cells[1].ring:IsShown())
-    warrior.cells[1]:GetScript("OnClick")(warrior.cells[1])
-    T.eq(DUI:Get("UnitFrames", "portraits.classIcons.WARRIOR"), nil, "first icon clears the pick")
-end)
-
 T.test("every class in the game has a row of choices", function()
     local _, ns = login()
     local UF = ns.UF
+    stub.installedAddOns.JiberishIcons = true
     T.eq(#UF.ICON_CLASSES, 9)
     local keys = UF.ClassIconChoices("DRUID")
     T.eq(keys[1], "daylight")

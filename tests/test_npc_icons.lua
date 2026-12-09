@@ -192,25 +192,6 @@ T.test("npc portraits: a backdrop style shows the pick too", function()
     T.eq(f.backdrop.model.__modelUnit, "target")
 end)
 
-T.test("npc portraits: the Look page has the switch and the pick, the pick off while the switch is", function()
-    local DUI = login()
-    local page = DUI.Options.GetPage("UnitFrames.colors")
-    local on, look
-    for _, g in ipairs(page.groups) do
-        for _, it in ipairs(g.items) do
-            if it.key == "portraits.npc" then on = it end
-            if it.key == "portraits.npcLook" then look = it end
-        end
-    end
-    T.truthy(on and on.type == "toggle", "the switch")
-    T.truthy(look and look.type == "dropdown", "the pick")
-    local get = function(k) return DUI:Get("UnitFrames", k) end
-    T.falsy(look.disabled(get))
-    set(DUI, "portraits.npc", false)
-    T.truthy(look.disabled(get))
-    T.eq(#DUI.Options.ValidatePage(page), 0)
-end)
-
 T.test("npc portraits: profiles from before keep what NPCs showed", function()
     local _, ns = login()
     T.eq(ns.DEFAULTS.portraits.npc, true, "on for new profiles")

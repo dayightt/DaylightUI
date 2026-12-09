@@ -293,7 +293,7 @@ function Options.RegisterModule(mod)
             id = mod.name .. "." .. tostring(p.id), section = p.section or section, label = p.label, desc = p.desc,
             order = p.order or (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
             preview = p.preview, sample = sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked, within = p.within,
-            onShow = p.onShow, hideLocked = p.hideLocked,
+            onShow = p.onShow, hideLocked = p.hideLocked, resetAll = p.resetAll,
         })
     end
 end
@@ -672,6 +672,7 @@ function Options.Rows(scope, target)
 end
 
 function Options.HasValues(page)
+    if page.resetAll then return true end
     for _, group in ipairs(page.groups) do
         for _, item in ipairs(group.items) do
             if VALUE[item.type] then return true end

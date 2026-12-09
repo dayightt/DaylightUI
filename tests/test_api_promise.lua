@@ -61,7 +61,7 @@ local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "Regis
     -- 1.25
     "ClickCast", "AuraRow", "SetMoverScale", "ResetMover", "SaveMover",
     -- 1.28
-    "HideIcon", "MoveIcon", "SetIcon" }
+    "HideIcon", "MoveIcon", "SetIcon", "AddClassIcons" }
 -- Internal only (DUI.APIReport), never on the public table.
 local INTERNAL = { "Made", "Unit", "Back", "Gone", "Occupant", "Styled", "Wants", "Event", "Row", "ListDone", "ListClear",
     "Painted", "Owned", "Repainter", "Painting", "KindOf", "PaintedFrame", "OwnedOn", "SetInfo", "Info", "DataTexts", "DataPanels", "TooltipLines", "BagGroups", "BuffCategories", "BuffReminders",

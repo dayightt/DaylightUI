@@ -13,7 +13,9 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Plugins", "Plugins can hide, reorder and restyle the small icon buttons in the chat, damage meter, bags and window headers" },
+        { "Plugins", "Plugins can add their own class icon sets and sort them into groups" },
     }, changed = {
+        { "Unit frames", "Class icons and NPC portraits have their own page, Unit Frames > Portrait Icons, sorted by add-on. Mix icons from any set, class by class" },
         { "Pop-up keys", "Enter no longer accepts a summon, so opening chat can't pull you away by mistake" },
     }, fixed = {
         { "Unit frames", "Health bars stay empty while you or someone else is dead or a ghost, instead of filling up part way" },

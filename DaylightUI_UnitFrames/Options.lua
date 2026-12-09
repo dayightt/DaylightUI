@@ -153,97 +153,6 @@ end
 -- The two spots on the portrait itself, which take no nudges.
 local function portraitSpot(v) return v == "ring" or v == "foot" end
 
--- Per-class icons: one line per class with every icon it can use in a row, and
--- a ring marking its pick. The first icon means "same as the Icon style".
-local PICK_LINE, PICK_SIZE, PICK_GAP, PICK_NAME = 34, 26, 5, 110
-local function UI() return DaylightUI.Widgets end
-
-local function className(token)
-    local names = LOCALIZED_CLASS_NAMES_MALE
-    local n = type(names) == "table" and names[token]
-    if type(n) == "string" then return n end
-    return token:sub(1, 1) .. token:sub(2):lower()
-end
-
-local function picksTable()
-    local t = DaylightUI:Get("UnitFrames", "portraits.classIcons")
-    return type(t) == "table" and t or {}
-end
-
-local function buildPickLine(parent, token)
-    local W, C = UI(), UI().COLORS
-    local line = CreateFrame("Frame", nil, parent)
-    line:SetHeight(PICK_LINE)
-    line.name = W.Font(line, W.BODY, 13, C.text)
-    line.name:SetPoint("LEFT", line, "LEFT", 0, 0)
-    local r, g, b = DaylightUI.Style.RawClassColor(token)
-    if r then line.name:SetTextColor(r, g, b, 1) end
-    line.name:SetText(className(token))
-    line.cells = {}
-    local keys = { "" }
-    for _, k in ipairs(UF.ClassIconChoices(token)) do keys[#keys + 1] = k end
-    for i, key in ipairs(keys) do
-        local b = CreateFrame("Button", nil, line)
-        b:SetSize(PICK_SIZE, PICK_SIZE)
-        b:SetPoint("LEFT", line, "LEFT", PICK_NAME + (i - 1) * (PICK_SIZE + PICK_GAP), 0)
-        b.icon = b:CreateTexture(nil, "ARTWORK")
-        b.icon:SetAllPoints(b)
-        b.ring = W.Round(b, "OVERLAY", 0, true)
-        b.ring:SetPoint("TOPLEFT", b, "TOPLEFT", -3, 3)
-        b.ring:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 3, -3)
-        W.TintDaylight(b.ring)
-        b.key = key
-        b:SetScript("OnClick", function()
-            DaylightUI:Set("UnitFrames", "portraits.classIcons." .. token, key ~= "" and key or nil)
-        end)
-        b:SetScript("OnEnter", function(self)
-            local style = DaylightUI:Get("UnitFrames", "portraits.icons")
-            if key == "" then
-                W.Tooltip(self, DaylightUI.L["Same as Icon style"], string.format(DaylightUI.L["Follows the Icon style above (%s)."],
-                    UF.ICON_STYLES[style] or "Daylight UI"))
-            else
-                W.Tooltip(self, UF.ClassIconName(key), className(token))
-            end
-        end)
-        b:SetScript("OnLeave", W.HideTooltip)
-        line.cells[i] = b
-    end
-    function line.Update()
-        local pick = picksTable()[token]
-        if type(pick) ~= "string" then pick = "" end
-        local style = DaylightUI:Get("UnitFrames", "portraits.icons")
-        for _, b in ipairs(line.cells) do
-            local file, l, r, t, btm = UF.ClassIcon(token, b.key == "" and style or b.key)
-            if file then
-                b.icon:SetTexture(file)
-                b.icon:SetTexCoord(l, r, t, btm)
-            end
-            b.ring:SetShown(b.key == pick)
-        end
-    end
-    return line
-end
-
-local classIconPicker = {
-    type = "custom", label = "Icon per class",
-    hidden = function() return not UF.HasIconPack() end,
-    build = function(row)
-        local W = UI()
-        row.lines = {}
-        for i, token in ipairs(UF.ICON_CLASSES) do
-            local line = buildPickLine(row, token)
-            line:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, -4 - (i - 1) * PICK_LINE)
-            line:SetPoint("TOPRIGHT", row, "TOPRIGHT", -W.PAD, -4 - (i - 1) * PICK_LINE)
-            W.Stripe(line, i % 2 == 0)
-            row.lines[i] = line
-        end
-    end,
-    update = function(row)
-        for _, line in ipairs(row.lines) do line.Update() end
-    end,
-    height = function() return #UF.ICON_CLASSES * PICK_LINE + 8 end,
-}
-
 -- Where each tile icon sits and how big it is, for raid tiles and party frames,
 -- one list per icon (role, marker, leader, dispel, ready, summon, rez) so a page can
 -- put each with its own switch. k maps a key to its setting, dis is the "page
@@ -3195,7 +3104,7 @@ ns.OPTIONS = { pages = {
         power = true, powerToggle = true, powerPos = true, portrait = true,
         showLabel = "Show pet target", showDesc = "A small frame beside your pet showing who it's attacking. Click it to target that too." }),
 
-    { id = "colors", label = "Look", desc = "The frames' shape, class icons, and the bars' and names' colors on every unit frame.", groups = {
+    { id = "colors", label = "Look", desc = "The frames' shape, and the bars' and names' colors on every unit frame.", groups = {
         { label = "Frame shape", items = {
             styleRow("look.style", false),
             { type = "slider", key = "look.slant", label = "Slant angle", min = 0.05, max = 1, step = 0.01, unit = "%",
@@ -3332,28 +3241,11 @@ ns.OPTIONS = { pages = {
               desc = "How long the ghost stays after a drop before it goes, even while more hits land.",
               disabled = function(get) return get("colors.ghost") == "off" end },
         } },
-        { label = "Class icons", desc = "On the portrait rings of the player, target and focus frames.", items = {
-            { type = "dropdown", key = "portraits.icons", label = "Icon style",
-              choices = UF.IconStyleChoices,
-              desc = "Daylight UI's own icons, the Classic class icons, or with the Jiberish Fabled Icons addon installed, its Fabled styles "
-                  .. "(art by JiberishUI and its artists, read from that addon's own folder)." },
-            { type = "text", label = function()
-                if UF.HasIconPack() then
-                    return DaylightUI.L["Jiberish Fabled Icons is installed. Pick an icon for each class below, any style or one of its specs. The first icon on each line follows the Icon style."]
-                end
-                return DaylightUI.L["Install the Jiberish Fabled Icons addon to unlock more class icon styles."]
-            end },
-            classIconPicker,
-        } },
-        { label = "NPC portraits", desc = "What NPCs show in the portrait of every frame that has one, whatever that frame's own portrait is.", items = {
-            { type = "toggle", key = "portraits.npc", label = "NPC portraits", since = "2.8",
-              desc = "NPCs show the portrait picked below on every frame. When off, each frame shows NPCs the way its own portrait setting does." },
-            { type = "dropdown", key = "portraits.npcLook", label = "NPC portrait look", since = "2.8",
-              choices = UF.NpcLookChoices,
-              desc = "The NPC's face, its 3D model, or icons: creatures you can fight show an icon for their kind (beast, undead, demon and more), "
-                  .. "and friendly NPCs a friendly one. Plugins such as Chibi Portraits add their own icons here.",
-              disabled = function(get) return get("portraits.npc") ~= true end },
-        } },
+    } },
+
+    { id = "portraits", label = "Portrait Icons", desc = "What players and NPCs show in their portrait.",
+      resetAll = function() ns.IconGallery.Reset() end, groups = {
+        { label = "Portrait icons", bare = true, items = { ns.IconGallery.Row } },
     } },
 
     { id = "castbars", label = "Cast Bars", preview = { "castbars", "target", "focus", "party" },
