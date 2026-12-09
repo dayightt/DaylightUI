@@ -48,11 +48,13 @@ CB.LIGHT_ALPHA = 0.75
 -- The latency zone (casts.latency): the part of your bar the fill reaches
 -- last, as wide as the time the server takes to hear you. Once the fill is in
 -- it you can move or press the next spell. Measured from your spell's send to
--- its start, or the game's world latency when there's no send to go by.
+-- its start, never less than the game's world latency (some clients start a
+-- cast the same frame they send it, a gap of nothing).
 CB.LAG_MAX = 0.5       -- the most of the bar a lag spike may cover
 CB.LAG_SANE = 2        -- seconds: a send older than this isn't this cast's
 CB.LAG_SAMPLE = 0.12   -- the sample bar's zone
 CB.PING_FALLBACK = 0.12 -- seconds, until the game reports latency
+CB.LAG_MIN_PX = 3      -- the thinnest zone drawn, so a tiny delay still shows
 CB.LATENCY_COLOR = { 0.8, 0.15, 0.15, 0.5 } -- when casts.latencyColor is unset
 
 -- Where each bar may sit (setting "at"), default first. The player's hangs
@@ -1993,8 +1995,26 @@ end
 -- nil for none. Your own cast's times are never secret.
 local function lagShare(h, from, to)
     if h.kind ~= "player" or CB.cfg.latency ~= true or not plain(from, to) or to <= from then return nil end
-    local lag = h.lag or CB.Ping()
+    -- Never under your world latency: a client that starts your cast in the
+    -- same frame it sends it measures no gap at all.
+    local lag = math.max(h.lag or 0, CB.Ping())
     return math.min(math.max(lag * 1000 / (to - from), 0), CB.LAG_MAX)
+end
+
+-- How much more of the bar the zone takes at end_ so share of it still shows:
+-- an angled end hides its cut (at its narrowest row), and a zone too thin to
+-- see grows to LAG_MIN_PX. A short delay on a long cast is a few pixels, which
+-- the slant alone would swallow.
+function CB.LagHidden(h, end_, share)
+    local W = h.bar:GetWidth()
+    if type(W) ~= "number" or W <= 0 then return 0 end
+    local sl = Style.GetSlant(h.into and h.attached or h)
+    local cut = 0
+    if sl and not sl.ref and (sl.side == end_ or sl.side == "both") and type(sl.cut) == "number" then
+        cut = math.max(sl.cut, 0)
+    end
+    local shown = math.max(share * W, CB.LAG_MIN_PX)
+    return (shown + cut) / W - share
 end
 
 -- The zone over the bar, share of it wide (nil hides it), where the fill
@@ -2020,7 +2040,9 @@ function CB.ShowLag(h, share, channel)
     local right = not h.bar:GetReverseFill()
     if channel then right = not right end
     z:SetReverseFill(right)
-    z:SetValue(math.min(share, CB.LAG_MAX))
+    share = math.min(share, CB.LAG_MAX)
+    h.lagShare = share
+    z:SetValue(math.min(share + CB.LagHidden(h, right and "right" or "left", share), 1))
     DUI.Palette.Paint(z:GetStatusBarTexture(), "SetVertexColor", CB.cfg.latencyColor or CB.LATENCY_COLOR)
     z:Show()
 end

@@ -2239,7 +2239,7 @@ local function lagWorld()
     function w.zone(bar)
         local z = (bar or h).lagZone
         if not (z and z:IsShown()) then return nil end
-        return z:GetValue(), z:GetReverseFill() and "right" or "left"
+        return (bar or h).lagShare, z:GetReverseFill() and "right" or "left"
     end
     -- A cast of len seconds, sent lag seconds before it starts (no send: nil),
     -- after the one before it ended.
@@ -2502,3 +2502,38 @@ T.test("latency zone: cut like the bar's empty part: " .. at, function()
     T.eq(maskSigs(tex), maskSigs(back), "after a resize")
 end)
 end
+
+T.test("latency zone: widened past an angled end, so a short delay still shows", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    local h, CB = w.h, w.CB
+    h.bar:SetWidth(285)
+    local sl = DaylightUI.Style.GetSlant(h)
+    local cut = sl and (sl.side == "right" or sl.side == "both") and sl.cut or 0
+    T.truthy(cut > 0, "your bar has an angled right end by default")
+    _G.GetNetStats = function() return 0, 0, 40, 79 end
+    w.cast(3, 0.079)
+    local share = w.zone()
+    T.near(share, 0.079 / 3, 1e-6, "the delay's share")
+    T.near(h.lagZone:GetValue(), (0.079 / 3 * 285 + cut) / 285, 1e-6, "plus the cut the slant hides")
+    -- A delay a pixel wide still draws the least zone.
+    _G.GetNetStats = function() return 0, 0, 5, 5 end
+    w.cast(10, 0.005)
+    T.near(h.lagZone:GetValue(), (CB.LAG_MIN_PX + cut) / 285, 1e-6, "never thinner than LAG_MIN_PX")
+    -- A square end hides nothing.
+    T.near(CB.LagHidden({ bar = h.bar }, "right", share), 0, 1e-9, "nothing for a square end")
+    w.restore()
+end)
+
+T.test("latency zone: a cast started the same frame it was sent uses your world latency", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    _G.GetNetStats = function() return 0, 0, 40, 79 end
+    w.cast(3, 0)
+    T.truthy(w.h.lagZone:IsShown(), "drawn, not a zero-wide zone")
+    T.near((w.zone()), 0.079 / 3, 1e-6, "79 ms of a 3 s cast")
+    -- A longer measured wait than your ping still counts.
+    w.cast(2, 0.2)
+    T.near((w.zone()), 0.1, 1e-6)
+    w.restore()
+end)
