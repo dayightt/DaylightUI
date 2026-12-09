@@ -2503,25 +2503,33 @@ T.test("latency zone: cut like the bar's empty part: " .. at, function()
 end)
 end
 
-T.test("latency zone: widened past an angled end, so a short delay still shows", function()
+T.test("latency zone: its inner edge at the fill tip's angle, met all at once", function()
     local w = lagWorld()
     w.CB.cfg.latency = true
-    local h, CB = w.h, w.CB
+    local h, CB, Style = w.h, w.CB, DaylightUI.Style
     h.bar:SetWidth(285)
-    local sl = DaylightUI.Style.GetSlant(h)
-    local cut = sl and (sl.side == "right" or sl.side == "both") and sl.cut or 0
-    T.truthy(cut > 0, "your bar has an angled right end by default")
+    local fSide, c, fUnder = Style.GetFillAngle(h.bar)
+    T.eq(fSide, "right", "your fill's tip leans like its right end by default")
+    T.truthy(c > 0)
     _G.GetNetStats = function() return 0, 0, 40, 79 end
     w.cast(3, 0.079)
-    local share = w.zone()
-    T.near(share, 0.079 / 3, 1e-6, "the delay's share")
-    T.near(h.lagZone:GetValue(), (0.079 / 3 * 285 + cut) / 285, 1e-6, "plus the cut the slant hides")
+    T.near((w.zone()), 0.079 / 3, 1e-6, "the delay's share")
+    -- The tip's leading corner reaches the zone a cut early, so it starts a cut further in.
+    T.near(h.lagZone:GetValue(), (0.079 / 3 * 285 + c) / 285, 1e-6, "one cut wider than the delay")
+    local zSide, zc, zUnder = Style.GetFillAngle(h.lagZone)
+    T.eq(zSide, "left", "its inner edge faces the tip")
+    T.eq(zc, c, "at the tip's angle")
+    T.eq(zUnder, not fUnder, "mirrored, so the two lines run parallel")
+    -- A channel drains toward its zone: the same edge as the tip, no wider.
+    w.cast(3, 0.079, true)
+    T.near(h.lagZone:GetValue(), 0.079 / 3, 1e-6)
+    zSide, zc, zUnder = Style.GetFillAngle(h.lagZone)
+    T.eq(zSide, "right")
+    T.eq(zUnder, fUnder)
     -- A delay a pixel wide still draws the least zone.
     _G.GetNetStats = function() return 0, 0, 5, 5 end
     w.cast(10, 0.005)
-    T.near(h.lagZone:GetValue(), (CB.LAG_MIN_PX + cut) / 285, 1e-6, "never thinner than LAG_MIN_PX")
-    -- A square end hides nothing.
-    T.near(CB.LagHidden({ bar = h.bar }, "right", share), 0, 1e-9, "nothing for a square end")
+    T.near(h.lagZone:GetValue(), (CB.LAG_MIN_PX + c) / 285, 1e-6, "never thinner than LAG_MIN_PX")
     w.restore()
 end)
 

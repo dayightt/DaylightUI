@@ -2001,26 +2001,35 @@ local function lagShare(h, from, to)
     return math.min(math.max(lag * 1000 / (to - from), 0), CB.LAG_MAX)
 end
 
--- How much more of the bar the zone takes at end_ so share of it still shows:
--- an angled end hides its cut (at its narrowest row), and a zone too thin to
--- see grows to LAG_MIN_PX. A short delay on a long cast is a few pixels, which
--- the slant alone would swallow.
-function CB.LagHidden(h, end_, share)
+-- The zone's inner edge, for a zone share of the bar wide at its right end
+-- (or its left): its value as a status bar, and the angle of that edge
+-- (Style.AngleFill's side, cut, under; side nil for square). On a bar whose
+-- fill has an angled tip, the edge is cut parallel to it, so the whole tip
+-- meets the zone at once, when share of the cast is left: the zone is a
+-- strip share wide at every height, the angled end included. A zone too thin
+-- to see grows to LAG_MIN_PX.
+function CB.LagEdge(h, right, share)
     local W = h.bar:GetWidth()
-    if type(W) ~= "number" or W <= 0 then return 0 end
-    local sl = Style.GetSlant(h.into and h.attached or h)
-    local cut = 0
-    if sl and not sl.ref and (sl.side == end_ or sl.side == "both") and type(sl.cut) == "number" then
-        cut = math.max(sl.cut, 0)
-    end
+    if type(W) ~= "number" or W <= 0 then return share end
     local shown = math.max(share * W, CB.LAG_MIN_PX)
-    return (shown + cut) / W - share
+    local fillSide, cut, fillUnder = Style.GetFillAngle(h.bar)
+    if not fillSide or type(cut) ~= "number" or cut <= 0 then return math.min(shown / W, 1) end
+    -- The zone grows from its end, so its moving edge faces the other way.
+    local side = right and "left" or "right"
+    if side == fillSide then
+        -- A channel: the fill's tip drains toward the zone, both edges alike.
+        return math.min(shown / W, 1), side, cut, fillUnder
+    end
+    -- Facing the tip: the same line mirrored, and a cut wider, since the
+    -- tip's leading corner meets it a cut before its trailing one would.
+    return math.min((shown + cut) / W, 1), side, cut, not fillUnder
 end
 
 -- The zone over the bar, share of it wide (nil hides it), where the fill
 -- reaches last: a cast's far end, or a channel's start, which it drains
 -- toward. A status bar of its own, so its share holds through every resize
--- (a slide, a layout), cut to the bar's angled ends like the fill.
+-- (a slide, a layout), cut to the bar's angled ends like the fill, with its
+-- inner edge at the fill tip's angle (CB.LagEdge).
 function CB.ShowLag(h, share, channel)
     local z = h.lagZone
     if not (type(share) == "number" and share > 0) then
@@ -2042,7 +2051,9 @@ function CB.ShowLag(h, share, channel)
     z:SetReverseFill(right)
     share = math.min(share, CB.LAG_MAX)
     h.lagShare = share
-    z:SetValue(math.min(share + CB.LagHidden(h, right and "right" or "left", share), 1))
+    local value, side, cut, under = CB.LagEdge(h, right, share)
+    z:SetValue(value)
+    Style.AngleFill(z, side, cut, under)
     DUI.Palette.Paint(z:GetStatusBarTexture(), "SetVertexColor", CB.cfg.latencyColor or CB.LATENCY_COLOR)
     z:Show()
 end
