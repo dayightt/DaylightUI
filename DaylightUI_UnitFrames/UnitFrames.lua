@@ -5237,17 +5237,30 @@ function UF.StateWord(f, state)
     return UF.STATE_TEXT[state]
 end
 
+-- Also returns whether the unit has no life to show: a ghost, or dead and
+-- not a hunter feigning it, offline or not.
 function UF.UnitState(u)
+    local ghost, dead = flag(UnitIsGhost, u), flag(UnitIsDead, u)
+    local lifeless = ghost or (dead and not flag(UnitIsFeignDeath, u))
     local isPlayer = UnitIsPlayer(u)
     local player = not isSecret(isPlayer) and isPlayer == true
     -- Only players go offline. The call means nothing for NPCs.
     if player then
         local on = UnitIsConnected(u)
-        if not isSecret(on) and on == false then return "offline" end
+        if not isSecret(on) and on == false then return "offline", lifeless end
     end
-    if flag(UnitIsGhost, u) then return "ghost" end
-    if flag(UnitIsDead, u) then return "dead" end
-    return nil
+    if ghost then return "ghost", lifeless end
+    if dead then return "dead", lifeless end
+    return nil, false
+end
+
+-- The health a bar shows. The game reports health for a ghost, and a bar
+-- part full on someone dead reads as alive, so a lifeless unit's bar is
+-- empty.
+function UF.ShownHealth(u, lifeless)
+    if type(lifeless) == "nil" then lifeless = select(2, UF.UnitState(u)) end
+    if lifeless then return 0 end
+    return UnitHealth(u)
 end
 
 -- Ghost bar (Look > Ghost bar): when a health or power bar drops, the part
@@ -5544,7 +5557,8 @@ function UF.UpdateHealth(f, instant, hit)
     local max = UnitHealthMax(u)
     Style.SetBarRange(f.health, 0, max)
     UF.GhostRange(f.health, max)
-    local hp = UnitHealth(u)
+    local state, lifeless = UF.UnitState(u)
+    local hp = UF.ShownHealth(u, lifeless)
     -- Arriving (Arrive.lua): the fill keeps growing whatever comes in.
     if f.arriving and GetTime() < f.arriving then
         Style.GlideBar(f.health, hp)
@@ -5563,7 +5577,6 @@ function UF.UpdateHealth(f, instant, hit)
     -- A change of state recolors the bar (gray while dead or away).
     if instant then UF.UpdatePrediction(f, max) else UF.PredictSoon(f, max) end
     if f.dotVeil then UF.UpdateDots(f) end
-    local state = UF.UnitState(u)
     -- Your target or focus dying before your eyes (not a swap to a corpse).
     local died = state == "dead" and not f.state and not instant and (u == "target" or u == "focus")
     if state ~= f.state then

@@ -13,6 +13,8 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", changed = {
         { "Pop-up keys", "Enter no longer accepts a summon, so opening chat can't pull you away by mistake" },
+    }, fixed = {
+        { "Unit frames", "Health bars stay empty while you or someone else is dead or a ghost, instead of filling up part way" },
     } },
     { version = "2.8.1", date = "2026-12-08", summary = "A reworked group finder with filters, one-click whispers and a Whispers tab, a stats panel for inspect, and a big pile of fixes.", new = {
         { "Group finder", "A calmer list with filters, saved filter sets and favorite dungeons, and friends and guild members listed first" },

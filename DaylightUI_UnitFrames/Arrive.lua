@@ -109,11 +109,12 @@ function Arrive.Start(f, fadeKey, fromHere)
     f.arriving = GetTime() + Motion.SLOW
     if not fromHere then DUI.Fade.Arrive(fadeKey or ("UnitFrames." .. u), Motion.NORMAL) end
     -- Fills start from empty and the client glides them to the real values.
+    local hp = ns.UF.ShownHealth(u)
     f.health:SetValue(0)
-    Style.GlideBar(f.health, UnitHealth(u))
+    Style.GlideBar(f.health, hp)
     -- A ghost grows in with its fill, so none shows.
     ns.UF.GhostFollow(f.health, 0)
-    ns.UF.GhostFollow(f.health, UnitHealth(u), true)
+    ns.UF.GhostFollow(f.health, hp, true)
     if f.power and f.power:IsShown() then
         f.power:SetValue(0)
         Style.GlideBar(f.power, UnitPower(u))
