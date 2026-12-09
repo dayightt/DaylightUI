@@ -2549,7 +2549,7 @@ _G.UnitChannelInfo = function(u)
     -- displayName can be missing on a mob's channel; the game's own bar tests the first value.
     local shown = c.displayName
     if shown == nil then shown = c.name elseif shown == false then shown = nil end
-    return c.name, shown, c.texture, 0, 0, false, c.notInterruptible, c.spellID or 1
+    return c.name, shown, c.texture, c.from or 0, c.to or 0, false, c.notInterruptible, c.spellID or 1
 end
 _G.UnitCastingDuration = function(u) local x = U(u); return x and x.cast and x.cast.duration end
 _G.UnitChannelDuration = function(u) local x = U(u); return x and x.channel and x.channel.duration end

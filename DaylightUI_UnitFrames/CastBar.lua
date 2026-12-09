@@ -45,6 +45,16 @@ CB.INSTANT_GAP = 0.15  -- after the global cooldown the bar waits this long for 
 CB.LIGHT_W = 68        -- the light that runs across the bar as an instant goes off
 CB.LIGHT_ALPHA = 0.75
 
+-- The latency zone (casts.latency): the part of your bar the fill reaches
+-- last, as wide as the time the server takes to hear you. Once the fill is in
+-- it you can move or press the next spell. Measured from your spell's send to
+-- its start, or the game's world latency when there's no send to go by.
+CB.LAG_MAX = 0.5       -- the most of the bar a lag spike may cover
+CB.LAG_SANE = 2        -- seconds: a send older than this isn't this cast's
+CB.LAG_SAMPLE = 0.12   -- the sample bar's zone
+CB.PING_FALLBACK = 0.12 -- seconds, until the game reports latency
+CB.LATENCY_COLOR = { 0.8, 0.15, 0.15, 0.5 } -- when casts.latencyColor is unset
+
 -- Where each bar may sit (setting "at"), default first. The player's hangs
 -- under its frame ("below", sliding out), the target's and focus's cover the
 -- power bar ("power"). Any of them can sit above or below its frame at its own
@@ -387,6 +397,8 @@ function CB.Create(unit, attachTo, into, opts)
     -- Yours counts a batch of crafts (CB.Batch).
     if h.kind == "player" and not opts.preview then
         DUI.SafeCall(h.RegisterUnitEvent, h, "UNIT_SPELLCAST_SUCCEEDED", unit)
+        -- When your spell goes out, for the latency zone.
+        DUI.SafeCall(h.RegisterUnitEvent, h, "UNIT_SPELLCAST_SENT", unit)
         DUI.SafeCall(h.RegisterEvent, h, "UPDATE_TRADESKILL_CAST_STOPPED")
     end
     -- Something else is showing your cast (QoL's fishing water).
@@ -1345,7 +1357,8 @@ end
 -- the player frame slides back under it and any other fades out FAST, instead
 -- of vanishing.
 function CB.Stop(h, glide)
-    h.duration = nil
+    h.duration, h.lag = nil, nil
+    CB.ShowLag(h, nil)
     CB.LightOff(h)
     CB.UpdateKickMark(h)
     CB.SetUp(h, false)
@@ -1399,6 +1412,10 @@ end
 -- it's held only a new cast takes it over. ... is the event's payload (an
 -- interrupt's 4th value is who kicked it, possibly secret).
 function CB.OnEvent(h, event, ...)
+    if event == "UNIT_SPELLCAST_SENT" then
+        h.sentAt = GetTime()
+        return
+    end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         CB.BatchMade(h, (select(3, ...)))
         return CB.Instant(h, select(2, ...))
@@ -1418,6 +1435,10 @@ function CB.OnEvent(h, event, ...)
     if start and h.kind == "player" then
         local guid = select(2, ...)
         if not isSecret(guid) then h.castGuid = guid end
+        -- The time from your spell's send to its start is the zone's width.
+        local gap = h.sentAt and GetTime() - h.sentAt
+        h.sentAt = nil
+        h.lag = (gap and gap >= 0 and gap < CB.LAG_SANE) and gap or nil
     end
     if event == "UNIT_SPELLCAST_INTERRUPTED" and h:IsShown() and not h.test then
         -- The stop event can arrive first and start a fade out. Bring it back
@@ -1533,6 +1554,7 @@ end
 
 function CB.Interrupted(h)
     h.duration = nil
+    CB.ShowLag(h, nil)
     CB.UpdateKickMark(h)
     h.holding = true
     -- Each hold gets its own number so an earlier kick's timer leaves a newer one alone.
@@ -1580,6 +1602,8 @@ function CB.ShowSample(h, cast)
     h.duration, h.instant = nil, nil
     CB.LightOff(h)
     CB.PlaceTicks(h, cast.ticks or 0)
+    -- Your sample shows the latency zone when it's on.
+    CB.ShowLag(h, h.kind == "player" and CB.cfg.latency == true and CB.LAG_SAMPLE or nil, type(cast.ticks) == "number")
     h.bar:SetMinMaxValues(0, 1)
     h.bar:SetValue(cast.value)
     h.text:SetText(showsName(h) and cast.text or "")
@@ -1772,6 +1796,7 @@ function CB.ShowInstant(h, refill, light)
     h.duration, h.notInterruptible, h.channel, h.spellID = nil, false, false, i.spell
     i.ended = nil
     CB.PlaceTicks(h, 0)
+    CB.ShowLag(h, nil)
     local name = C_Spell.GetSpellName and C_Spell.GetSpellName(i.spell)
     h.text:SetText(showsName(h) and name or "")
     CB.SetTime(h, "")
@@ -1836,6 +1861,7 @@ function CB.PlayInstant(h, away)
     if type(C) ~= "table" or type(C.CreateDuration) ~= "function" then return end
     local name, icon = CB.SampleInstant()
     CB.PlaceTicks(h, 0)
+    CB.ShowLag(h, nil)
     if away then DUI.Motion.AlphaTo(h, 1, DUI.Motion.FAST) end
     local d = C.CreateDuration()
     d:SetTimeSpan(GetTime(), GetTime() + CB.PREVIEW_GCD)
@@ -1934,6 +1960,51 @@ function CB.PlaceTicks(h, n)
     end
 end
 
+-- Your world latency, as a round trip in seconds (also the swing timer's).
+function CB.Ping()
+    if type(GetNetStats) ~= "function" then return CB.PING_FALLBACK end
+    local _, _, _, world = GetNetStats()
+    if isSecret(world) then return CB.PING_FALLBACK end
+    if type(world) == "number" and world > 0 and world < 2000 then return world / 1000 end
+    return CB.PING_FALLBACK
+end
+
+-- How much of your bar the latency zone covers for a cast from..to (ms), or
+-- nil for none. Your own cast's times are never secret.
+local function lagShare(h, from, to)
+    if h.kind ~= "player" or CB.cfg.latency ~= true or not plain(from, to) or to <= from then return nil end
+    local lag = h.lag or CB.Ping()
+    return math.min(math.max(lag * 1000 / (to - from), 0), CB.LAG_MAX)
+end
+
+-- The zone over the bar, share of it wide (nil hides it), where the fill
+-- reaches last: a cast's far end, or a channel's start, which it drains
+-- toward. A status bar of its own, so its share holds through every resize
+-- (a slide, a layout), cut to the bar's angled ends like the fill.
+function CB.ShowLag(h, share, channel)
+    local z = h.lagZone
+    if not (type(share) == "number" and share > 0) then
+        if z then z:Hide() end
+        return
+    end
+    if not z then
+        z = CreateFrame("StatusBar", nil, h.bar)
+        z:SetAllPoints(h.bar)
+        z:SetFrameLevel(h.bar:GetFrameLevel() + 1)
+        z:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+        z:SetMinMaxValues(0, 1)
+        clipIn(h, z:GetStatusBarTexture())
+        h.lagZone = z
+    end
+    -- A status bar fills from its left, or from its right when reversed.
+    local right = not h.bar:GetReverseFill()
+    if channel then right = not right end
+    z:SetReverseFill(right)
+    z:SetValue(math.min(share, CB.LAG_MAX))
+    DUI.Palette.Paint(z:GetStatusBarTexture(), "SetVertexColor", CB.cfg.latencyColor or CB.LATENCY_COLOR)
+    z:Show()
+end
+
 function CB.Refresh(h, glide)
     if not glide then                    -- not a cast event: a new unit or a setting
         CB.Unkick(h)
@@ -1960,7 +2031,7 @@ function CB.Refresh(h, glide)
         h.batch = nil
     end
     if type(real) == "nil" then
-        real, name, texture, _, _, _, notInterruptible, spell = UnitChannelInfo(u)
+        real, name, texture, from, to, _, notInterruptible, spell = UnitChannelInfo(u)
         channel = true
         if type(real) ~= "nil" then h.batch = nil end
     end
@@ -1990,6 +2061,7 @@ function CB.Refresh(h, glide)
     h.channel = channel
     h.spellID = spell
     CB.PlaceTicks(h, ticksOf(h, spell, channel))
+    CB.ShowLag(h, not batch and lagShare(h, from, to) or nil, channel)
     CB.UpdateKickMark(h)
     -- With the name off, a batch still shows its progress.
     if showsName(h) then h.text:SetText(name) else h.text:SetText(count or "") end

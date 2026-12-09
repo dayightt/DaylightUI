@@ -2227,3 +2227,234 @@ T.test("instant casts: Fills up runs the bar the way a cast goes", function()
     T.eq(s.bars.player.bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime)
     w.restore()
 end)
+
+-- The latency zone (casts.latency): the part of your bar the fill reaches last,
+-- as wide as your delay to the server.
+local function lagWorld()
+    local h, ns = setup()
+    local CB = ns.CastBar
+    local saved = rawget(_G, "GetNetStats")
+    local w = { h = h, ns = ns, CB = CB }
+    -- Its share of the bar and which end it hangs from, or nil when hidden.
+    function w.zone(bar)
+        local z = (bar or h).lagZone
+        if not (z and z:IsShown()) then return nil end
+        return z:GetValue(), z:GetReverseFill() and "right" or "left"
+    end
+    -- A cast of len seconds, sent lag seconds before it starts (no send: nil).
+    function w.cast(len, lag, channel)
+        if lag then
+            stub.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "guid", 116)
+            stub.Advance(lag)
+        end
+        local now = GetTime() * 1000
+        local c = { name = "Frostbolt", from = now, to = now + len * 1000, duration = stub.Duration(len) }
+        if channel then
+            stub.units.player = { channel = c }
+            stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "guid", 116)
+        else
+            stub.units.player = { cast = c }
+            stub.FireEvent("UNIT_SPELLCAST_START", "player", "guid", 116)
+        end
+    end
+    function w.restore() _G.GetNetStats = saved end
+    return w
+end
+
+T.test("latency zone: off by default, nothing on your bar", function()
+    local w = lagWorld()
+    T.eq(w.ns.DEFAULTS.casts.latency, false, "off as shipped")
+    w.cast(2, 0.2)
+    T.truthy(w.h:IsShown())
+    T.isnil(w.zone(), "no zone")
+    w.restore()
+end)
+
+T.test("latency zone: the send-to-start delay over the cast's length, at the far end", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    w.cast(2, 0.2)
+    local share, side = w.zone()
+    T.near(share, 0.1, 1e-6, "0.2 s of a 2 s cast")
+    T.eq(side, "right", "where the fill ends")
+    T.eq(w.h.lagZone:GetParent(), w.h.bar, "over the fill's area")
+    -- A pushback re-asks the cast: the same delay over its new length.
+    stub.units.player.cast.to = stub.units.player.cast.from + 4000
+    stub.FireEvent("UNIT_SPELLCAST_DELAYED", "player")
+    T.near((w.zone()), 0.05, 1e-6, "kept for the cast, over its longer length")
+    w.restore()
+end)
+
+T.test("latency zone: a bar filling right to left has it on the left", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    local cfg = {}
+    for k, v in pairs(w.ns.DEFAULTS.playerCastbar) do cfg[k] = v end
+    cfg.reverseFill = true
+    w.CB.Layout(w.h, cfg)
+    w.cast(2, 0.2)
+    local share, side = w.zone()
+    T.near(share, 0.1, 1e-6)
+    T.eq(side, "left", "where a reversed fill ends")
+    w.cast(2, 0.2, true)
+    T.eq(select(2, w.zone()), "right", "a reversed channel drains toward the right")
+    w.restore()
+end)
+
+T.test("latency zone: a channel has it where it drains last, its start", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    w.cast(3, 0.3, true)
+    local share, side = w.zone()
+    T.near(share, 0.1, 1e-6)
+    T.eq(side, "left", "the start side: a channel drains toward it")
+    w.restore()
+end)
+
+T.test("latency zone: with no send to go by, the game's world latency", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    _G.GetNetStats = function() return 0, 0, 40, 150 end
+    w.cast(1.5)
+    T.near((w.zone()), 0.1, 1e-6, "150 ms of a 1.5 s cast")
+    -- A send too long before the start isn't this cast's.
+    w.cast(1.5, 3)
+    T.near((w.zone()), 0.1, 1e-6, "a stale send is ignored")
+    -- The send is used once: the next cast with none falls back again.
+    w.cast(1.5, 0.3)
+    T.near((w.zone()), 0.2, 1e-6)
+    w.cast(1.5)
+    T.near((w.zone()), 0.1, 1e-6)
+    _G.GetNetStats = nil
+    w.cast(1.2)
+    T.near((w.zone()), w.CB.PING_FALLBACK / 1.2, 1e-6, "no latency from the game: a typical one")
+    w.restore()
+end)
+
+T.test("latency zone: a lag spike covers at most half the bar", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    w.cast(2, 1.5)
+    T.near((w.zone()), w.CB.LAG_MAX, 1e-6, "capped")
+    T.eq(w.CB.LAG_MAX, 0.5)
+    w.restore()
+end)
+
+T.test("latency zone: goes when the cast stops, fails, is interrupted or an instant takes the bar", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    w.cast(2, 0.2)
+    T.truthy(w.zone())
+    stub.units.player = {}
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player")
+    T.isnil(w.zone(), "stopped")
+    w.cast(2, 0.2)
+    stub.units.player = {}
+    stub.FireEvent("UNIT_SPELLCAST_FAILED", "player")
+    T.isnil(w.zone(), "failed")
+    w.cast(2, 0.2)
+    w.CB.cfg.flash = true
+    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
+    T.isnil(w.zone(), "interrupted: the bar is full and red")
+    w.CB.cfg.latency = false
+    stub.RunTimers()
+    w.cast(2, 0.2)
+    T.isnil(w.zone(), "switched off")
+    w.restore()
+end)
+
+T.test("latency zone: never on another unit's bar", function()
+    local w = lagWorld()
+    w.CB.cfg.latency = true
+    local CB = w.CB
+    for _, unit in ipairs({ "target", "focus" }) do
+        local t = CB.Create(unit)
+        CB.Layout(t, w.ns.DEFAULTS[unit .. "Castbar"])
+        stub.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "guid", 116)
+        stub.Advance(0.2)
+        local now = GetTime() * 1000
+        stub.units[unit] = { name = "Foe", reaction = 2, cast = { name = "Shadow Bolt", from = now, to = now + 2000, duration = stub.Duration(2) } }
+        stub.FireEvent("UNIT_SPELLCAST_START", unit)
+        T.truthy(t:IsShown(), unit .. "'s cast shows")
+        T.isnil(w.zone(t), "no zone on the " .. unit .. "'s bar")
+        T.isnil(t.lag)
+    end
+    w.restore()
+end)
+
+T.test("latency zone: your sample shows it when on", function()
+    local w = lagWorld()
+    local CB = w.CB
+    CB.ShowSample(w.h, w.ns.Test.CASTS.player)
+    T.isnil(w.zone(), "off: none")
+    CB.cfg.latency = true
+    CB.ShowSample(w.h, w.ns.Test.CASTS.player)
+    local share, side = w.zone()
+    T.near(share, CB.LAG_SAMPLE, 1e-6)
+    T.eq(side, "right")
+    CB.cfg.channelTicks = true
+    CB.ShowSample(w.h, w.ns.Test.CASTS.player)
+    T.eq(select(2, w.zone()), "left", "the channel sample has it at its start")
+    CB.PlayInstant(w.h)
+    T.isnil(w.zone(), "an instant's preview has none")
+    CB.cfg.channelTicks = false
+    w.restore()
+end)
+
+T.test("latency zone: an option on the Cast Bars page, off, with a color", function()
+    local DUI = stub.Load({ module = true })
+    stub.RunTimers()
+    local row = DUI.Options.FindRow("UnitFrames", "casts.latency")
+    T.truthy(row, "a row on the Cast Bars page")
+    T.eq(row.item.label, "Latency zone")
+    T.eq(row.item.since, "2.8.2")
+    T.eq(DUI:Get("UnitFrames", "casts.latency"), false)
+    local color = DUI.Options.FindRow("UnitFrames", "casts.latencyColor")
+    T.truthy(color and color.item.alpha, "a color with its opacity")
+    local c = DUI:Get("UnitFrames", "casts.latencyColor")
+    T.eq(#c, 4)
+    local get = function(k) return DUI:Get("UnitFrames", k) end
+    T.truthy(color.item.disabled(get), "the color waits for the zone")
+    DUI:Set("UnitFrames", "casts.latency", true)
+    T.falsy(color.item.disabled(get))
+end)
+
+-- The zone is cut to the bar's angled ends like the empty part it lies over,
+-- wherever the bar sits: hung under the frame, between the frames, on its own.
+-- Each texture's parent makes its own masks, so they're compared by where they
+-- sit and what they show.
+local function maskSigs(tex)
+    local out = {}
+    for _, m in ipairs(tex.__masks or {}) do
+        local parts = { tostring(m.__texture) }
+        for _, pt in ipairs(m.__points or {}) do
+            for _, v in ipairs(pt) do parts[#parts + 1] = tostring(v) end
+        end
+        out[#out + 1] = table.concat(parts, "|")
+    end
+    table.sort(out)
+    return table.concat(out, "\n")
+end
+for _, at in ipairs({ "below", "middle", "free" }) do
+T.test("latency zone: cut like the bar's empty part: " .. at, function()
+    local DUI, ns = stub.Load({ module = true })
+    DUI:Set("UnitFrames", "casts.latency", true)
+    DUI:Set("UnitFrames", "playerCastbar.at", at)
+    DUI:Set("UnitFrames", "playerCastbar.slant", true)
+    DUI:Set("UnitFrames", "playerCastbar.slantLeft", true)
+    stub.RunTimers()
+    local h = ns.playerCastbar
+    local now = GetTime() * 1000
+    stub.units.player = { cast = { name = "Frostbolt", from = now, to = now + 2000, duration = stub.Duration(2) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    local z = h.lagZone
+    T.truthy(z and z:IsShown(), "the zone shows")
+    local tex, back = z:GetStatusBarTexture(), DUI.Style.BarBack(h.bar)
+    T.truthy(#(back.__masks or {}) > 0, "the empty part is cut")
+    T.eq(maskSigs(tex), maskSigs(back), "the same cuts")
+    -- A new width re-cuts it with the bar.
+    DUI:Set("UnitFrames", "player.width", 260)
+    stub.RunTimers()
+    T.eq(maskSigs(tex), maskSigs(back), "after a resize")
+end)
+end
