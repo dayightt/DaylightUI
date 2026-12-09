@@ -1598,6 +1598,45 @@ T.test("chat: a link's compare can wait for Shift", function()
     _G.GameTooltip = nil
 end)
 
+T.test("chat: pressing or letting go of Shift over a link shows or hides its compare", function()
+    login()
+    local tip = fakeTooltip()
+    -- The game decides on the compare only while it draws the link.
+    local draws = 0
+    function tip:SetHyperlink(l)
+        self.link, draws = l, draws + 1
+        self.compared = IsModifiedClick("COMPAREITEMS")
+    end
+    stub.shift = false
+    callbacks["ChatFrame.OnHyperlinkEnter"](ChatFrame1, "item:19019:0")
+    T.eq(draws, 1); T.falsy(tip.compared, "no Shift: no compare")
+    stub.shift = true
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    T.eq(draws, 2, "drawn again"); T.truthy(tip.compared, "Shift mid-hover: compare")
+    T.eq(tip.link, "item:19019:0"); T.eq(tip.owner, ChatFrame1)
+    T.truthy(tip:IsShown(), "still shown")
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LCTRL", 1)
+    T.eq(draws, 2, "another key: left alone")
+    stub.shift = false
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 0)
+    T.eq(draws, 3); T.falsy(tip.compared, "let go: compare gone")
+    callbacks["ChatFrame.OnHyperlinkLeave"](ChatFrame1)
+    stub.shift = true
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    T.eq(draws, 3, "after leaving: nothing drawn")
+    stub.shift = false
+    -- Another tooltip took it over while the link was hovered.
+    callbacks["ChatFrame.OnHyperlinkEnter"](ChatFrame1, "item:1")
+    tip:SetOwner(UIParent)
+    stub.shift = true
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    T.eq(draws, 4, "someone else's tooltip: not redrawn")
+    stub.shift = false
+    callbacks["ChatFrame.OnHyperlinkLeave"](ChatFrame1)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.GameTooltip = nil
+end)
+
 T.test("chat: the hover delay waits, and leaving the link cancels it", function()
     login()
     local tip = fakeTooltip()

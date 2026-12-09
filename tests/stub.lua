@@ -2308,10 +2308,10 @@ _G.InCombatLockdown = function() return stub.combat end
 _G.IsShiftKeyDown = function() return stub.shift == true end
 _G.IsControlKeyDown = function() return stub.ctrl == true end
 _G.IsAltKeyDown = function() return stub.alt == true end
--- The game's default modified clicks (Bindings.xml): CHATLINK is Shift, DRESSUP is
--- Ctrl, as a player who never changed them has.
+-- The game's default modified clicks (Bindings.xml): CHATLINK and COMPAREITEMS are
+-- Shift, DRESSUP is Ctrl, as a player who never changed them has.
 _G.IsModifiedClick = _G.IsModifiedClick or function(action)
-    if action == "CHATLINK" then return stub.shift == true end
+    if action == "CHATLINK" or action == "COMPAREITEMS" then return stub.shift == true end
     if action == "DRESSUP" then return stub.ctrl == true end
     return false
 end
