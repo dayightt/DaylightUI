@@ -2462,7 +2462,7 @@ local function framePage(id, label, desc, opts)
             hidden = function() return not ns.PowerBar.HasMana() end }
         extras[#extras + 1] = { type = "toggle", key = k("showResting"), label = "Resting",
             desc = "Zzz on your portrait ring while you rest in an inn or city.", disabled = shown }
-        extras[#extras + 1] = { type = "toggle", key = k("showCombat"), label = "Combat icon", since = "2.8.2",
+        extras[#extras + 1] = { type = "toggle", key = k("showCombat"), label = "Combat icon", since = "2.8.3",
             desc = "Red crossed swords while you're in combat, in the resting Zzz's spot (they take its place during a fight). They move, size and layer with the Zzz.",
             disabled = shown }
         extras[#extras + 1] = { type = "slider", key = k("restSize"), label = "Resting size", min = 0.5, max = 2, step = 0.05, unit = "%",
