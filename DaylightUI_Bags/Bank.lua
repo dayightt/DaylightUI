@@ -440,7 +440,12 @@ function Bank.Build()
         kind = "bank", name = Bank.NAME, title = "Bank", set = Bank.set, prefix = "bank.",
         portrait = "Interface\\Icons\\INV_Misc_Ornatebox",
         defaultPoint = Bank.DEFAULT_POINT,
-        onClose = function() call(bankFn("CloseBankFrame")) end,
+        -- Closed here too, never only on the game's word: with the visit already
+        -- over the game has nothing to close and sends no BANKFRAME_CLOSED.
+        onClose = function()
+            call(bankFn("CloseBankFrame"))
+            Bank.Left()
+        end,
         footer = footer, updateFooter = updateFooter,
         afterLayout = function() Bank.LayoutStrip(); Bank.NoteLaid() end,
         itemsMin = function(w) return noteRoom(w) end,
@@ -507,7 +512,7 @@ function Bank.Build()
         Bank.Reread()
         Bank.openedBags = ns.OpenClose.Hold() or Bank.openedBags
     end)
-    DUI.RegisterEvent("BANKFRAME_CLOSED", function()
+    function Bank.Left()
         Bank.open = false
         closeGold()
         Bank.Close()
@@ -521,7 +526,17 @@ function Bank.Build()
             if Bank.open or (_G.BankFrame and _G.BankFrame:IsShown()) then return end
             park(hasTab)
         end)
+    end
+    DUI.RegisterEvent("BANKFRAME_CLOSED", Bank.Left)
+    -- The game's own bank closes on its interaction ending, so this one does too,
+    -- and a loading screen always ends a visit.
+    local function gone() if Bank.open or f:IsShown() then Bank.Left() end end
+    DUI.RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind)
+        local kinds = type(Enum) == "table" and Enum.PlayerInteractionType
+        if type(kinds) ~= "table" or type(kind) ~= "number" then return end
+        if kind == kinds.Banker or kind == kinds.CharacterBanker or kind == kinds.AccountBanker then gone() end
     end)
+    DUI.RegisterEvent("PLAYER_ENTERING_WORLD", gone)
     for _, e in ipairs({ "BANK_TABS_CHANGED", "PLAYERBANKSLOTS_CHANGED", "PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED",
                          "BANK_TAB_SETTINGS_UPDATED" }) do
         DUI.RegisterEvent(e, function()

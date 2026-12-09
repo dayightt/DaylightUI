@@ -881,6 +881,23 @@ T.test("npc: a page another feature answered by itself never flashes up", functi
     T.eq(N.frame:IsShown(), false)
 end)
 
+-- Auto turn-in answers the NPC's list, and the NPC sends the list again once the
+-- quest is handed in: that one is the player's to answer.
+T.test("npc: the NPC's list sent again right after an answered one shows", function()
+    local N = load()
+    NW.Gossip(GOSSIP)
+    DaylightUI.TalkAnswered("GOSSIP_SHOW")
+    frame(); settle()
+    T.eq(N.frame:IsShown(), false, "the answered list stays out of sight")
+    NW.CloseGossip(true)
+    stub.Advance(0.3)
+    NW.Gossip(GOSSIP)
+    frame(); settle()
+    T.eq(GossipFrame:IsShown(), true)
+    T.eq(N.frame:IsShown(), true, "the new list is there to pick from")
+    T.eq(N.state.mode, "gossip")
+end)
+
 T.test("npc: the sample talk works without an NPC and calls nothing of the game", function()
     local N = load()
     N.Sample()

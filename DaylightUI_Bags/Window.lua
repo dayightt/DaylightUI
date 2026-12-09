@@ -701,6 +701,21 @@ function Window.EnchantPicked()
     enchantAt = GetTime()
 end
 
+-- A on a spell button in the tool row (Disenchant.lua) casts it. The button
+-- itself casts nothing: the mouse clicks a secure one laid over it, which the
+-- D-pad never lands on. While Disenchant stays on, A stays a plain press, which
+-- turns it off.
+function Window.PadTool(f, b)
+    if type(b) ~= "table" then return nil end
+    for _, tool in ipairs({ ns.Disenchant, ns.Comprehend, ns.PickLock, ns.FeedPet }) do
+        if b == f[tool.KEY] then
+            if tool.on or not tool.Known() then return nil end
+            return { type = "spell", spell = tool.SPELL }
+        end
+    end
+    return nil
+end
+
 function Window.PadSetup(f)
     if not Window.enchantWatched then
         Window.enchantWatched = true
@@ -716,6 +731,8 @@ function Window.PadSetup(f)
         { key = "B", follow = true, label = FRAME_ACTION_BACK or BACK or L["Back"],
           when = function() return type(CursorHasItem) == "function" and CursorHasItem() == true end,
           run = function() ClearCursor() end },
+        { key = "A", label = CONTEXT_ACTION_LABEL_CAST or L["Cast"],
+          secure = function(b) return Window.PadTool(f, b) end },
     }
     f.padTabs = function() return padGroups(f) end
     f.padTabsLabel = L["Groups"]
