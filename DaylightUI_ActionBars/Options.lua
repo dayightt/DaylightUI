@@ -538,6 +538,9 @@ for _, g in ipairs({
       items = DaylightUI.Fade.Items("microMenuFade.", nil, unless("microMenu", "shown"), "Micro menu") },
     -- A tab of their own, with Controller bars fade below, shown only with the controller.
     { label = "Controller bars", tab = "Controller", desc = "The game's controller bars, in the Gamepad profile.", items = {
+        { type = "toggle", key = "padCompact", label = "Compact controller bars",
+          desc = "Puts the LT, top and RT bars side by side in one row, with the LT+RT bar under the top one and the round class buttons beside it. The bars take less height, so the frames lifted above them sit lower. Not while the game's own compact layout (Edit Mode) is on.",
+          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
         { type = "toggle", key = "padTargetMarks", label = "Targeting markers",
           desc = "The green L and red R above the controller bars, which show which shoulder button targets friends and which targets enemies. When off, they're hidden for a cleaner look; the buttons work the same.",
           hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },

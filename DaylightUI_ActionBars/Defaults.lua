@@ -58,6 +58,7 @@ ns.DEFAULTS = {
     padTargetMarks = true,  -- the green L and red R markers above the controller bars (PadSkin.lua)
     padTriggerHints = true, -- the LT, RT and LT+RT hints under the controller bars (PadSkin.lua)
     padClassHints = true,   -- the LB+LT and RB+RT hints under the class buttons (PadSkin.lua)
+    padCompact = false,     -- the controller bars in two rows: LT, top and RT, with LT+RT under the top (PadSkin.lua)
     -- The totem timers above the player frame (Totems.lua): shown, and how they fade.
     totemTimers = true,
     totemTimersFade = DaylightUI.Fade.Defaults(),
