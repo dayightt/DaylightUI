@@ -3,6 +3,7 @@
 ## Notes: The game's chat in the DaylightUI look or a chat window of our own: conversations in a side list, whispers by person, a floating mode; class-colored names, timestamps and clickable web links.
 ## Notes-ruRU: Чат игры в стиле DaylightUI или отдельное окно чата: беседы в боковом списке, шепот по собеседникам, плавающий режим; имена в цвете класса, время и ссылки, по которым можно щелкнуть.
 ## Notes-zhCN: DaylightUI风格的游戏聊天，或独立的聊天窗口：侧边会话列表、按玩家分开的密语、浮动模式；职业颜色名字、时间戳和可点击的网址。
+## Notes-zhTW: DaylightUI 風格的遊戲聊天，或獨立的聊天視窗：側邊對話列表、依玩家分開的悄悄話、浮動模式；職業顏色名字、時間標記和可點擊的網址。
 ## Notes-koKR: DaylightUI 스타일의 게임 대화창 또는 별도 대화창: 측면 대화 목록, 상대별 귓속말, 떠 있는 모드; 직업 색상 이름, 시간 표시, 클릭 가능한 웹 링크.
 ## Notes-esES: El chat del juego con el aspecto DaylightUI o una ventana de chat propia: conversaciones en una lista lateral, susurros por persona, un modo flotante; nombres con el color de clase, marcas de hora y enlaces web clicables.
 ## Notes-esMX: El chat del juego con el aspecto DaylightUI o una ventana de chat propia: conversaciones en una lista lateral, susurros por persona, un modo flotante; nombres con el color de clase, marcas de hora y enlaces web clicables.

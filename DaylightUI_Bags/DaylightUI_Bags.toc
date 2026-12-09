@@ -3,6 +3,7 @@
 ## Notes: Every bag in one window, the profession bag and keyring included: search, sort, bag slots, free slots and money, in the DaylightUI look.
 ## Notes-ruRU: Все сумки в одном окне, включая сумки для профессий и связку ключей: поиск, сортировка, ячейки сумок, свободные ячейки и деньги в стиле DaylightUI.
 ## Notes-zhCN: 所有背包合为一个窗口，包括专业背包和钥匙链：搜索、整理、背包栏位、剩余空格和金钱，DaylightUI风格。
+## Notes-zhTW: 所有背包整合在一個視窗，包括專業背包和鑰匙圈：搜尋、整理、背包欄位、剩餘空格和金錢，DaylightUI 風格。
 ## Notes-koKR: 모든 가방을 한 창에: 전문기술 가방과 열쇠고리 포함. 검색, 정렬, 가방 칸, 빈 칸, 소지금을 DaylightUI 스타일로.
 ## Notes-esES: Todas las bolsas en una ventana, incluidas la bolsa de profesión y el llavero: búsqueda, orden, huecos de bolsa, huecos libres y dinero, con el aspecto DaylightUI.
 ## Notes-esMX: Todas las bolsas en una ventana, incluidas la bolsa de profesión y el llavero: búsqueda, orden, huecos de bolsa, huecos libres y dinero, con el aspecto DaylightUI.
