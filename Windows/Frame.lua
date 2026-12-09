@@ -254,15 +254,64 @@ end
 -- A small icon button left of the close button, e.g. an options gear. Call
 -- before Win.Tabs so the tabs and title make room for it. A second one goes left
 -- of the first.
+-- The icons are a shared icon row named after the window (f.headerIcons), so
+-- other addons can hide, move or redress one through the API by its key.
+-- opts.wanted() false leaves the icon out; with opts.keep its room stays.
+-- f.headerRight is the leftmost icon in the row, which the tabs hang on, and
+-- f.headerRoom the width the icons take.
 Win.HEADER_ICON_GAP = 6
-function Win.HeaderIcon(f, icon, tip, onClick)
-    local b = DUI.Widgets.IconButton(f, icon, tip, onClick)
-    b:SetPoint("RIGHT", f.headerRight or f.close, "LEFT", -Win.HEADER_ICON_GAP, 0)
-    f.headerRight = b
-    f.headerRoom = (f.headerRoom or 0) + b:GetWidth() + Win.HEADER_ICON_GAP
-    local room = 40 + f.headerRoom
+
+-- Moves a region's anchors from one frame to another, offsets kept.
+local function rehang(region, from, to)
+    local points, hung = {}, false
+    for i = 1, region:GetNumPoints() do
+        local p, rel, relPoint, x, y = region:GetPoint(i)
+        if rel == from then rel, hung = to, true end
+        points[i] = { p, rel, relPoint, x, y }
+    end
+    if not hung then return end
+    region:ClearAllPoints()
+    for _, pt in ipairs(points) do region:SetPoint(pt[1], pt[2], pt[3], pt[4], pt[5]) end
+end
+
+-- The row's icons changed: what hung on the old leftmost icon hangs on the new
+-- one, and the title and tabs are fitted to the room that's left.
+function Win.HeaderChanged(f)
+    local row = f.headerIcons
+    if not row then return end
+    local old, new = f.headerRight or f.close, row.first or f.close
+    f.headerRight = row.first
+    f.headerRoom = row.first and row.width + Win.HEADER_ICON_GAP or 0
+    if new ~= old then
+        for _, b in ipairs(f.tabs or {}) do rehang(b, old, new) end
+        for _, r in ipairs(f.headerHung or {}) do rehang(r, old, new) end
+    end
+    if f.onHeaderRoom then f.onHeaderRoom(f) else Win.FitHeader(f) end
+end
+
+-- The title and sub line stop short of the header's icons and tabs. A window
+-- that fits its own header sets f.onHeaderRoom(f) to hear the icons change.
+function Win.FitHeader(f)
+    if f.tabs then
+        Win.FitTabs(f)
+        return
+    end
+    local room = 40 + (f.headerRoom or 0)
     f.title:SetPoint("RIGHT", f, "RIGHT", -room, 0)
     if f.sub then f.sub:SetPoint("RIGHT", f, "RIGHT", -room, 0) end
+end
+
+function Win.HeaderIcon(f, icon, tip, onClick, key, opts)
+    local row = f.headerIcons
+    if not row then
+        row = DUI.Widgets.IconRow(f, { name = f:GetName(), gap = Win.HEADER_ICON_GAP,
+            onChange = function() Win.HeaderChanged(f) end })
+        row:SetPoint("RIGHT", f.close, "LEFT", -Win.HEADER_ICON_GAP, 0)
+        f.headerIcons = row
+    end
+    local b = row.Add(key or icon, { icon = icon, tip = tip, onClick = onClick,
+        wanted = opts and opts.wanted, keep = opts and opts.keep }, true)
+    row.Layout()
     return b
 end
 

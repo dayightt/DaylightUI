@@ -1321,6 +1321,7 @@ function Npc.Build(mod)
     f.money = DUI.Style.Text(f, DUI.Style.SIZE.body, "RIGHT")
     f.money:SetPoint("RIGHT", f.headerRight or f.close, "LEFT", -10, 0)
     f.money:Hide()
+    f.headerHung = { f.money }   -- follows the header's leftmost icon if it changes
     -- Plus what the player holds of the shelf's other costs (tokens, items), left of it.
     f.wallet = DUI.Style.Text(f, DUI.Style.SIZE.body, "RIGHT")
     f.wallet:SetPoint("RIGHT", f.money, "LEFT", -12, 0)

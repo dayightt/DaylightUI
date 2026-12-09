@@ -175,7 +175,7 @@ function Panel.Build(f)
     end, function()
         DUI:Set("Inspect", "stats", not Panel.Shown())
         Panel.Apply(true)
-    end)
+    end, "stats")
     Panel.Apply(false)
 end
 

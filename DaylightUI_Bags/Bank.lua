@@ -259,7 +259,8 @@ local function updateFooter(f)
     end
     f.buyTab:SetShown(canBuy)
     -- Deposit reagents only where the bank supports it.
-    f.depositButton:SetShown(bankType ~= nil and call(bankFn("DoesBankTypeSupportAutoDeposit"), bankType) == true)
+    f.depositOn = bankType ~= nil and call(bankFn("DoesBankTypeSupportAutoDeposit"), bankType) == true
+    ns.Window.LayoutTools(f)
     -- Gold transfer only for banks that hold gold (the account bank).
     local holdsGold = bankType ~= nil and call(bankFn("DoesBankTypeSupportMoneyTransfer"), bankType) == true
     f.deposit:SetShown(holdsGold)
@@ -464,7 +465,9 @@ function Bank.Build()
                   if C_Container.SortBank and Bank.bankType then DUI.SafeCall(C_Container.SortBank, Bank.bankType)
                   elseif C_Container.SortBankBags then DUI.SafeCall(C_Container.SortBankBags) end
               end },
+            -- Left out where the bank can't take it; its room stays, as it always has.
             { key = "depositButton", icon = Bank.DEPOSIT_ICON, title = L["Deposit reagents"],
+              wanted = function(w) return w.depositOn == true end, keep = true,
               desc = L["Puts every reagent and trade good from your bags into this bank."],
               onClick = function()
                   if Bank.bankType then call(bankFn("AutoDepositItemsIntoBank"), Bank.bankType) end

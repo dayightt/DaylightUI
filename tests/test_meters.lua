@@ -814,6 +814,35 @@ T.test("meter header: the buttons fade in with the mouse, the clock gives way", 
     T.eq(h.info:GetAlpha(), 1)
 end)
 
+-- Where each button sits, in pixels left of the strip's right end: the
+-- numbers players have always seen.
+T.test("meter header: each button's spot from the right, the strip as wide as its four", function()
+    login()
+    local h = header()
+    hover(true)
+    -- A button's right edge from the strip's, whether it hangs on the strip
+    -- or on the button to its right.
+    local function fromRight(b)
+        local point, to, toPoint, x = b:GetPoint()
+        T.eq(point, "RIGHT")
+        if to == h.tools then
+            T.eq(toPoint, "RIGHT")
+            return -x
+        end
+        T.eq(toPoint, "LEFT")
+        return fromRight(to) + to:GetWidth() - x
+    end
+    local at = 0
+    for _, key in ipairs({ "options", "new", "reset", "report" }) do
+        local b = h.buttons[key]
+        T.truthy(b:IsShown(), key .. " shows")
+        T.eq(b:GetWidth(), 20, key .. " is as wide as an icon button")
+        T.eq(fromRight(b), at, key .. " from the right")
+        at = at + 20
+    end
+    T.eq(h.tools:GetWidth(), 80)
+end)
+
 T.test("meter header: the buttons open the fights, the modes, the report, reset, a new window and the options", function()
     local DUI = login()
     local M, h = stub.infopanel.Meter, header()

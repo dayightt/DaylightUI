@@ -178,6 +178,10 @@ function API.Off(handle)
         if Report.DropChatPiece then Report.DropChatPiece(handle) end
         return
     end
+    if type(handle) == "table" and handle.iconHold == true then
+        for _, h in ipairs(handle.holds) do DUI.Widgets.IconDrop(h) end
+        return
+    end
     if type(handle) == "table" and handle.standIn == true then
         if Report.DropStandIn then Report.DropStandIn(handle) end
         return
@@ -1248,6 +1252,25 @@ function API.ChatAction(name)
     local ns, fn = chatNs(), CHAT_ACTIONS[name]
     if not (ns and fn) then return false end
     return (DUI.SafeCall(fn, ns))
+end
+
+-- Icon rows (1.28): the small icon buttons in the chat's header ("chat",
+-- "chatside"), the meter's header ("meter"), the bags' tool rows ("bags",
+-- "bank", "viewer") and a window's header (the window's name). The names of
+-- the rows that exist right now, sorted.
+function API.IconRows() return DUI.Widgets.IconRowNames() end
+
+-- A row's icons left to right: { key, shown, heldBy }. shown is whether the
+-- icon is in the row now (its switch on, and no plugin hiding it); heldBy
+-- names a plugin that hides, moves or changes it. Empty for an unknown row.
+function API.Icons(row)
+    local W, out = DUI.Widgets, {}
+    local r = str(row) and W.IconRowsOf(row)[1]
+    if not r then return out end
+    for i, key in ipairs(r.Order()) do
+        out[i] = { key = key, shown = r.Wanted(key), heldBy = W.IconHeldBy(row, key) }
+    end
+    return out
 end
 
 -- Whisper conversations' unread lines, the number on the bubble.
@@ -3519,6 +3542,61 @@ function View.HideChatTabs(v, on)
     if type(B) ~= "table" or not B.HideTabs then return false end
     DUI.SafeCallAs(v.name, B.HideTabs, on)
     return true
+end
+
+-- Icon rows (1.28): hide an icon, give it another place in its row, or
+-- another picture and words. Each call holds what it changed until API.Off;
+-- one plugin per icon and thing. A row that doesn't exist yet (a second chat
+-- panel, a window not opened) takes the hold when it's made.
+-- In a block of its own: the file is at Lua's limit of 200 locals.
+do
+    local function iconHolds(v, row, key, parts)
+        if not (str(row) and str(key)) or #parts == 0 then return nil end
+        local W = DUI.Widgets
+        for _, p in ipairs(parts) do
+            local x = W.IconHeld(row, key, p[1])
+            if x and x.owner ~= v.name then
+                chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, row .. " " .. key, x.owner)
+                return nil
+            end
+        end
+        local h = { iconHold = true, owner = v.name, holds = {} }
+        for _, p in ipairs(parts) do h.holds[#h.holds + 1] = W.IconHold(row, key, p[1], p[2], v.name) end
+        return h
+    end
+    function View.HideIcon(v, row, key) return iconHolds(v, row, key, { { "hide", true } }) end
+    function View.MoveIcon(v, row, key, place)
+        if type(place) ~= "number" then return nil end
+        return iconHolds(v, row, key, { { "place", place } })
+    end
+    -- spec: icon (a texture path, one of Daylight UI's media files, or a function
+    -- given the icon's own file, so a two-state icon can have two pictures), tip
+    -- and desc (text, or a function). Called again, what's left out goes back.
+    local ICON_LOOKS = { "icon", "tip", "desc" }
+    function View.SetIcon(v, row, key, spec)
+        if type(spec) ~= "table" or not (str(row) and str(key)) then return nil end
+        local W, name, parts = DUI.Widgets, v.name, {}
+        for _, what in ipairs(ICON_LOOKS) do
+            local value = spec[what]
+            if type(value) == "function" then
+                local fn = value
+                value = function(...)
+                    local ok, r = callAs(name, fn, ...)
+                    if ok then return r end
+                end
+            end
+            if type(value) == "string" and value ~= "" or type(value) == "function" then
+                parts[#parts + 1] = { what, value }
+            end
+        end
+        local h = iconHolds(v, row, key, parts)
+        if not h then return nil end
+        for _, what in ipairs(ICON_LOOKS) do
+            local x = spec[what] == nil and W.IconHeld(row, key, what)
+            if x and x.owner == name then W.IconDrop(x) end
+        end
+        return h
+    end
 end
 
 function View.RegisterTestPart(v, key, label, available)

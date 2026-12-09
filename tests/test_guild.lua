@@ -2497,3 +2497,37 @@ T.test("header: the guild's emblem is cut from the game's sheet and centered", f
     T.eq(p, "CENTER"); T.eq(rel, f.portrait); T.eq(rp, "CENTER")
     clean()
 end)
+
+-- The header's icons are a row other addons reach through the API. Hiding the
+-- headset there closes its gap; voice chat off keeps the room it always had.
+T.test("window: the header's icons are a row named after the window, and the API can take one out", function()
+    local ns = load(chatSpec({ voice = true }))
+    local f = open(ns)
+    local API = DaylightUI.API
+    local function names()
+        local out = {}
+        for i, e in ipairs(API.Icons(ns.Window.NAME)) do out[i] = e.key .. (e.shown and "" or "-") end
+        return table.concat(out, " ")
+    end
+    T.eq(names(), "voice options swap")
+    T.eq(f.headerRight, f.voice)
+    local room = f.headerRoom
+    local h = API.For("Neon").HideIcon(ns.Window.NAME, "voice")
+    T.falsy(f.voice:IsShown())
+    T.eq(names(), "voice- options swap")
+    T.eq(f.headerRight, f.gear, "the tabs hang on the gear now")
+    T.eq(f.headerRoom, room - 26)
+    T.eq(select(2, f.tabs[#f.tabs]:GetPoint(1)), f.gear)
+    API.Off(h)
+    T.truthy(f.voice:IsShown())
+    T.eq(f.headerRoom, room)
+    T.eq(select(2, f.tabs[#f.tabs]:GetPoint(1)), f.voice)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    clean()
+    ns = load(chatSpec())
+    f = open(ns)
+    T.falsy(f.voice:IsShown(), "voice chat off: no headset")
+    T.eq(f.headerRoom, room, "its room stays")
+    T.eq(f.headerRight, f.voice)
+    clean()
+end)

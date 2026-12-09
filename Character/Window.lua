@@ -131,6 +131,8 @@ function Window.BuildHeader(f)
 
     f.tabs = {}
     for _, p in ipairs(Window.PAGES) do f.tabs[#f.tabs + 1] = tabButton(f, p) end
+    -- The tabs are laid out here, so a change to the header's icons comes here too.
+    f.onHeaderRoom = function() if ns.window == f then Window.LayoutTabs() end end
 end
 
 -- Lays out visible tabs right to left from the X.

@@ -525,3 +525,14 @@ T.test("inspect: the game's window is dressed only while it's the pick", functio
     T.truthy(Kit.ShellOf(InspectFrame), "picked: the Daylight UI look")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("inspect: the header's icons are a row named after the window, for the API", function()
+    local ns = load({})
+    local f = ns.Window.frame
+    local out = {}
+    for i, e in ipairs(DaylightUI.API.Icons(ns.Window.NAME)) do out[i] = e.key end
+    T.eq(table.concat(out, " "), "stats swap")
+    T.eq(f.headerRight, ns.StatsPanel.side.button)
+    T.eq(f.headerRoom, 52)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
