@@ -37,6 +37,15 @@ Tip.ANCHOR_NAME = "DaylightUITooltipAnchor"
 -- roughly where the game puts the tooltip.
 Tip.ANCHOR_SIZE = { 200, 80 }
 Tip.ANCHOR_DEFAULT = { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -100, 100 }
+-- In the Gamepad profile (Pad.Profile) the tooltip starts in the bottom-right
+-- corner: with the controller there's no pointer to keep clear of, and 100 in it
+-- covered the bottom of the quest tracker. A spot moved by hand still wins.
+Tip.ANCHOR_DEFAULT_PAD = { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -20, 20 }
+
+function Tip.AnchorDefault()
+    if DUI.Pad and DUI.Pad.Profile() then return Tip.ANCHOR_DEFAULT_PAD end
+    return Tip.ANCHOR_DEFAULT
+end
 
 local cfg
 
@@ -2534,7 +2543,7 @@ function Tip.Build(mod)
     if not Tip.anchor then
         Tip.anchor = CreateFrame("Frame", Tip.ANCHOR_NAME, UIParent)
         Tip.anchor:SetSize(Tip.ANCHOR_SIZE[1], Tip.ANCHOR_SIZE[2])
-        DUI.Movers.Register(Tip.anchor, Tip.MOVER_KEY, "Tooltip", Tip.ANCHOR_DEFAULT, { scale = false, corner = "BOTTOMRIGHT" }) -- the tooltips have their own scale
+        DUI.Movers.Register(Tip.anchor, Tip.MOVER_KEY, "Tooltip", Tip.AnchorDefault, { scale = false, corner = "BOTTOMRIGHT" }) -- the tooltips have their own scale
     end
     for _, name in ipairs(Tip.NAMED) do Tip.Skin(_G[name]) end
     Tip.SkinAll()
