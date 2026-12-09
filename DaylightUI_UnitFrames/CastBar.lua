@@ -1067,7 +1067,11 @@ local function paintLocked(h, pal)
         clipIn(h, o)
         h.lockTex = o
     end
-    o:SetTexture(h.bar:GetStatusBarTexture():GetTexture())
+    -- The Daylight fill is a colored picture, so tinted it would still read as the
+    -- same gradient, only darker. A bar texture picked by the player lies over it all.
+    local grain, sweep = Style.BarGrainOf(h.bar)
+    if sweep then o:SetTexture(grain and "Interface\\Buttons\\WHITE8X8" or Style.BAR.fill)
+    else o:SetTexture(h.bar:GetStatusBarTexture():GetTexture()) end
     o:SetVertexColor(pal.locked.r, pal.locked.g, pal.locked.b, 1)
     -- With a two-color fill, the "Can't interrupt" pair.
     if CB.cfg.fill == "pair" and DUI.Gradients then

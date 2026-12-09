@@ -279,6 +279,90 @@ T.test("on a controller the cursor sits on Daylight UI's tile of the same member
     padOff()
 end)
 
+-- The game's grid (SmartNavigation.lua UpdateGrid): members sorted by the x of
+-- their cursor spot, highest first in a column, and a member whose x isn't
+-- exactly the last one's starts a new column.
+local function gameGrid(buttons, spotOf)
+    local sorted = { unpack(buttons) }
+    table.sort(sorted, function(a, b)
+        local ax, ay = spotOf(a)
+        local bx, by = spotOf(b)
+        if ax == bx then return ay > by end
+        return ax < bx
+    end)
+    local grid, lastX = {}, nil
+    for _, b in ipairs(sorted) do
+        local x = spotOf(b)
+        if x ~= lastX then grid[#grid + 1] = {} end
+        table.insert(grid[#grid], b:GetAttribute("unit"))
+        lastX = x
+    end
+    return grid
+end
+
+T.test("on a controller a raid's top row shares the D-pad's columns with the members under it", function()
+    local _, ns = stub.Load({ module = true })
+    padOn()
+    local anchors = {}
+    _G.CreateAnchor = function(point, rel, relPoint) return { point = point, rel = rel, relPoint = relPoint } end
+    _G.SmartNavigation_SetCustomCursorAnchorPointForFrame = function(f, a) anchors[f] = a end
+    _G.SmartNavigation_MarkFrameIgnored = function() end
+    _G.SmartNavigation_ClearIgnoreStatus = function() end
+    local _, _, _, container = gameGroupFrames()
+    container:Show()
+    ns.Blizzard.Apply(DaylightUI.DB.MergeDefaults({}, ns.DEFAULTS))
+    local h = ns.Raid.group.header
+    ns.Raid.group.holder:Show()
+    h:Show()
+    h.GetScaledRect = function() return 100, 500, 148, 148 end
+    -- Two groups of five. The header hangs each column's first tile by its left
+    -- edge and the rest by their middle, so those land a hair off.
+    local members = {}
+    for i = 1, 10 do
+        local col, row = math.floor((i - 1) / 5), (i - 1) % 5
+        local tile = CreateFrame("Button", "DaylightUIRaidTestTile" .. i, h)
+        tile:SetAttribute("unit", "raid" .. i)
+        h.initialConfigFunction(h, tile:GetName())
+        local x = 100 + col * 76 + (row == 0 and 0 or 0.00001)
+        local y = 620 - row * 30
+        tile.GetScaledRect = function() return x, y, 72, 28 end
+        local b = CreateFrame("Button", "CompactRaidFrame" .. i, container)
+        b:SetAttribute("unit", "raid" .. i)
+        members[i] = b
+    end
+    local function spotOf(b)
+        local rel = anchors[b].rel
+        if rawget(rel, "GetScaledRect") then
+            local l, y, _, ht = rel:GetScaledRect()
+            return l, y + ht / 2
+        end
+        local point, from, relPoint, x, y = rel:GetPoint(1)
+        T.eq(point .. relPoint, "TOPLEFTTOPLEFT")
+        local l, b2, _, ht = from:GetScaledRect()
+        local scale = rel:GetEffectiveScale()
+        return l + x * scale, b2 + ht + (y - rel:GetHeight() / 2) * scale
+    end
+    local function check(why)
+        stub.RunTimers()
+        local grid = gameGrid(members, spotOf)
+        T.eq(#grid, 2, why .. ": two columns")
+        T.eq(table.concat(grid[1], " "), "raid1 raid2 raid3 raid4 raid5", why)
+        T.eq(table.concat(grid[2] or {}, " "), "raid6 raid7 raid8 raid9 raid10", why)
+        local _, y = spotOf(members[2])
+        T.near(y, 604, 0.01, why .. ": the cursor points at the middle of the tile")
+    end
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    check("as the raid forms")
+    -- The whole raid is laid out anew further right: the spots are placed again.
+    h.GetScaledRect = function() return 90, 500, 148, 148 end
+    DaylightUI.Fire("FrameLaidOut", "unitframes.raid")
+    check("after a new layout")
+    T.eq((spotOf(members[1])), 100)
+    _G.CreateAnchor, _G.SmartNavigation_SetCustomCursorAnchorPointForFrame = nil, nil
+    _G.SmartNavigation_MarkFrameIgnored, _G.SmartNavigation_ClearIgnoreStatus = nil, nil
+    padOff()
+end)
+
 -- Two pieces of the game's CompactUnitFrameTemplate ignore their parents' alpha
 -- in its XML (CompactUnitFrame.xml): the target box (selectionHighlight, atlas
 -- RaidFrame-TargetFrame, shown while the member is your target) and the ready

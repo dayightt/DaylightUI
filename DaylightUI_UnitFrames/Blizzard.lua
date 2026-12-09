@@ -4,6 +4,7 @@
 
 local _, ns = ...
 local DUI = DaylightUI
+local isSecret = DUI.IsSecret
 
 local Blizzard = {}
 ns.Blizzard = Blizzard
@@ -196,7 +197,51 @@ local function tileFor(unit)
     end
 end
 
-local aimed = setmetatable({}, { __mode = "k" }) -- game button -> the tile its cursor sits on, or false
+local aimed = setmetatable({}, { __mode = "k" }) -- game button -> the frame its cursor sits on, or false
+
+-- Where the D-pad's cursor sits on each tile. The game's navigation sorts the
+-- members into columns by the x of that spot, and only an exact match shares a
+-- column. A group header hangs a column's first tile by its left edge and the
+-- ones under it by their middle, so rounding can leave them a hair apart, and
+-- the top row was then a column of its own: up and down skipped it, left and
+-- right went diagonally. So a column's spots all hang from the one frame by the
+-- one x, which comes out the same for each.
+Blizzard.COLUMN_SLACK = 1   -- screen units two tiles of one column may differ by
+local spots = {}            -- game button -> its spot
+
+local function placeSpots(list)
+    local rows = {}
+    for _, e in ipairs(list) do
+        local left, bottom, _, height = e.tile:GetScaledRect()
+        if type(left) == "number" and not isSecret(left) then
+            rows[#rows + 1] = { b = e.b, tile = e.tile, left = left, top = bottom + height, height = height }
+        end
+    end
+    table.sort(rows, function(a, b) return a.left < b.left end)
+    local out = {}
+    local column, from, scale, x, y
+    for _, r in ipairs(rows) do
+        if not column or r.left - column > Blizzard.COLUMN_SLACK then
+            -- The header stays put while its tiles come and go in a fight.
+            from = r.tile:GetParent()
+            local l, b, _, h = from:GetScaledRect()
+            if type(l) ~= "number" or isSecret(l) then return out end
+            column, scale = r.left, from:GetEffectiveScale()
+            x, y = (column - l) / scale, b + h
+        end
+        local spot = spots[r.b]
+        if not spot then
+            spot = CreateFrame("Frame", nil, UIParent)
+            spots[r.b] = spot
+        end
+        spot:SetScale(scale / UIParent:GetEffectiveScale())
+        spot:SetSize(1, r.height / scale)
+        spot:ClearAllPoints()
+        spot:SetPoint("TOPLEFT", from, "TOPLEFT", x, (r.top - y) / scale)
+        out[r.b] = spot
+    end
+    return out
+end
 
 -- The game's group buttons draw their target box and ready check icon with
 -- ignoreParentAlpha (CompactUnitFrameTemplate), so the see-through frame didn't
@@ -240,25 +285,32 @@ function Blizzard.AimGroup()
         _G.SmartNavigation_MarkFrameIgnored, _G.SmartNavigation_ClearIgnoreStatus
     local canAim = type(setSpot) == "function" and type(ignore) == "function"
         and type(unignore) == "function" and type(CreateAnchor) == "function"
+    local list = {}
     for frame in pairs(kept) do
         mouseOff(frame)
         for _, b in ipairs(gameButtons(frame, {})) do
             seeThrough(b)
+            list[#list + 1] = { b = b, tile = tileFor(b:GetAttribute("unit")) }
         end
         hideHoverBox()
-        if canAim then
-            for _, b in ipairs(gameButtons(frame, {})) do
-                local tile = tileFor(b:GetAttribute("unit")) or false
-                if aimed[b] ~= tile then
-                    aimed[b] = tile
-                    if tile then
-                        setSpot(b, CreateAnchor("RIGHT", tile, "LEFT", 0, 0))
-                        unignore(b)
-                    else
-                        setSpot(b, nil)
-                        ignore(b)
-                    end
-                end
+    end
+    if not canAim then return end
+    local shown = {}
+    for _, e in ipairs(list) do
+        if e.tile then shown[#shown + 1] = e end
+    end
+    local spotOf = placeSpots(shown)
+    for _, e in ipairs(list) do
+        local b = e.b
+        local at = e.tile and (spotOf[b] or e.tile) or false
+        if aimed[b] ~= at then
+            aimed[b] = at
+            if at then
+                setSpot(b, CreateAnchor("RIGHT", at, "LEFT", 0, 0))
+                unignore(b)
+            else
+                setSpot(b, nil)
+                ignore(b)
             end
         end
     end
@@ -278,6 +330,10 @@ function Blizzard.WatchGroup()
         end)
     end
     for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "UNIT_PET" }) do DUI.RegisterEvent(e, soon) end
+    -- The tiles were laid out anew.
+    DUI.On("FrameLaidOut", function(key)
+        if key == "unitframes.raid" or key == "unitframes.party" then soon() end
+    end)
 end
 
 local veiled, uiWatched = {}, false   -- frames hidden by alpha (Blizzard.HideCastBar)

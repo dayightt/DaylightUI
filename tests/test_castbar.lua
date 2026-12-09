@@ -1270,6 +1270,24 @@ T.test("a cast you can't interrupt runs its own gradient", function()
     T.near(o.__gradient[2].r, lo.r, 1e-6)
 end)
 
+T.test("a secret can't-interrupt cast doesn't keep the Daylight gradient's colors", function()
+    local h, ns = setup()
+    local Style = DaylightUI.Style
+    ns.CastBar.cfg.fill = "daylight"
+    stub.units.player = { cast = { name = "X", notInterruptible = stub.Secret(true), duration = stub.Duration(1) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    local o = h.lockTex
+    T.eq(h.bar:GetStatusBarTexture().__texture, Style.GRADIENT_FILE, "a cast you can stop keeps the gradient")
+    T.eq(o.__texture, Style.BAR.fill, "the color over it isn't painted on the gradient's picture")
+    T.eq(o.__vertex[1], ns.CastBar.cfg.locked[1])
+    -- A bar texture of the player's own lies over the bar, so it isn't laid on twice.
+    local grainOf = Style.BarGrainOf
+    Style.BarGrainOf = function() return "picked", true end
+    ns.CastBar.ApplyColor(h)
+    Style.BarGrainOf = grainOf
+    T.eq(o.__texture, "Interface\\Buttons\\WHITE8X8")
+end)
+
 -- The cast bar and swing timer in the look of a power bar moved on their own, and
 -- slid out of it.
 T.test("the player's cast bar and swing timer take their own border, and can slide out of the power bar standing on its own", function()
