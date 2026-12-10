@@ -254,6 +254,38 @@ function A.Lumps(cid, ids)
     return false
 end
 
+-- Which of a row's lumped spells is up while its item is: the one you cast last, or
+-- that was last read on you. Only for spells that land on you alone. Your own casts
+-- stay plain in a fight, where the auras themselves don't.
+local lastUp, upCount, lastKey = {}, 0, nil   -- family key -> when, counted up
+local function onYouOnly(sid)
+    local facts = ns.CdmSpells and ns.CdmSpells.FACTS and ns.CdmSpells.FACTS[sid]
+    return type(facts) == "table" and facts.on == "self"
+end
+local function noteUp(sid)
+    local key = onYouOnly(sid) and ns.CdmCustom and ns.CdmCustom.KeyOfSpell(sid)
+    if not key or key == lastKey then return false end
+    upCount = upCount + 1
+    lastUp[key], lastKey = upCount, key
+    return true
+end
+
+-- Whether these ids are the ones a lit lumped row stands for, in a fight: true,
+-- false, or nil when that isn't known (or the auras can be read themselves).
+function A.LumpWord(cid, ids)
+    local families = lumpedSpells(cid)
+    if not families or A.Readable() then return nil end
+    local last
+    for key in pairs(families) do
+        if lastUp[key] and (not last or lastUp[key] > lastUp[last]) then last = key end
+    end
+    if not last then return nil end
+    for s in pairs(families[last]) do
+        if ids[s] then return true end
+    end
+    return false
+end
+
 local function forgetShort()
     for k in pairs(short) do short[k] = nil end
     for k in pairs(lumped) do lumped[k] = nil end
@@ -1082,6 +1114,7 @@ local function found(h)
             local otherDebuff = h.mineOnly and fromOther and type(a) == "table" and a.isHarmful == true
             if ok and type(a) == "table" and not otherDebuff and (k.unit == "player" or not fromOther or h.unique) then
                 learn(h, a)
+                h.foundID = sid
                 return true
             end
         end
@@ -1199,6 +1232,7 @@ end
 -- Reads the aura off the unit, and keeps the answer for when it can't be read.
 local function readPlain(h)
     h.up = found(h)
+    if h.up then noteUp(h.foundID) end
     moment = moment + 1
     h.plainAt = moment
     carry(h)
@@ -1254,12 +1288,14 @@ function A.IsUp(h)
         if shown or (h.playedAt or 0) > (h.plainAt or 0) then
             h.up = shown
             if not shown then h.carryEnds = nil end
+        elseif carried(h) then
+            h.up = true
         elseif h.selfWord and not h.anyCaster and h.plainAt == nil then
             -- Never read plainly and its button hasn't spoken: nobody knows yet, so
             -- a silent button isn't a down (it would put out Glow to recast).
             h.up = nil
         else
-            h.up = carried(h)
+            h.up = false
         end
         return h.up
     end
@@ -1401,11 +1437,22 @@ local function summonCast(h)
     if ns.CdmRows then ns.CdmRows.Refresh() end
 end
 
+-- You cast a buff that only lands on you, in a fight, and no game item answers for
+-- it: it's up for as long as it lasts, though its button may say nothing.
+local function castUp(h)
+    h.up, h.endsAt = true, h.auraLasts and h.auraLasts > 0 and GetTime() + h.auraLasts or nil
+    carry(h)
+    if h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
+end
+
 local casts = CreateFrame("Frame")
 casts:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 casts:SetScript("OnEvent", function(_, _, _, _, sid)
     if type(sid) ~= "number" or isSecret(sid) then return end
+    if noteUp(sid) and ns.CdmRows then ns.CdmRows.Refresh() end
+    local fight = not readable()
     each(function(h)
+        if fight and h.selfWord and onYouOnly(sid) and h.ids and h.ids[sid] then castUp(h) end
         -- Laying a trap down puts nothing up: its debuff comes when a mob walks in.
         if h.selfFrom and h.selfFrom[sid] and h.face and A.ShieldUnit() == "player" then
             -- Another spell puts this debuff on you (Weakened Soul from your own

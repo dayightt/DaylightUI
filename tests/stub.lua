@@ -1486,6 +1486,7 @@ function Widget:GetStatusBarTexture()
     self.__fill = self.__fill or new("Texture", nil, self)
     return self.__fill
 end
+function Widget:SetSnapToPixelGrid(on) self.__snap = on and true or false end
 function Widget:SetMinMaxValues(lo, hi) self.__min, self.__max = lo, hi end
 -- The fill texture is sized by the value, so a secret value gives it secret
 -- anchoring: its width and height read back secret, as seen in game.

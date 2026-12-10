@@ -112,6 +112,17 @@ function B.Interp()
     return I.Immediate
 end
 
+-- The client draws a fill to the nearest whole screen pixel, so a long time ran down
+-- in ticks. With Smooth bars its edge may sit between two.
+function B.Glide(bar)
+    local smooth = B.Smooth()
+    local fill = bar:GetStatusBarTexture()
+    if not fill or (not smooth and not bar.duiGlide) then return end
+    bar.duiGlide = true
+    fill:SetSnapToPixelGrid(not smooth)
+    fill:SetTexelSnappingBias(smooth and 0 or 1)
+end
+
 local function enums()
     local E = _G.Enum
     local D = type(E) == "table" and E.StatusBarTimerDirection

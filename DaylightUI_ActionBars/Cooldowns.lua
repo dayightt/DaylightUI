@@ -694,6 +694,7 @@ function CD.ColorBase(item, bar, p, mode, button, stops)
     local b = button or (Fx and Fx.ButtonOf(item)) or item.button
     local own = Fx and Fx.Get(b, "barMode")
     Style.ClearBarStops(bar)
+    ns.CdmBars.Glide(bar)
     local G = DUI.Gradients
     -- A gradient in colors picked for this spell, or for its whole group.
     if G and (own == "customGradient" or ((own == nil or own == "block") and mode == "customGradient")) then

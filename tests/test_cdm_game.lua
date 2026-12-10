@@ -1321,6 +1321,89 @@ T.test("cdm game: a seal that's down gives its spot up while another seal lights
 end)
 end
 
+-- The client draws a bar's fill to the nearest whole pixel, so a long buff's bar
+-- ticked along a pixel at a time however smooth its value was (a player's video).
+T.test("cdm bars: Smooth bars lets a bar's fill move by less than a pixel, aura and cooldown bars", function()
+    local DUI, AB, D = classWorld("PALADIN", 20154, { 20154, 853 })
+    DUI.DB.General().motion = true
+    local set = D.Current()
+    D.AddPiece(set, "s20154", "bar", 0, 0)
+    D.SetTrack(set, "s20154", "aura")
+    D.AddPiece(set, "s853", "bar", 0, -96)
+    D.SetTrack(set, "s853", "cooldown")
+    pass(AB)
+    local h, f = AB.CdmBars.AuraFrame("s20154"), AB.CdmBars.CooldownFrame("s853")
+    T.truthy(h and f, "both bars are there")
+    local btn = h.containers[1].c.__groups.a.button
+    local function snapped(bar) return bar:GetStatusBarTexture().__snap end
+    T.eq(snapped(h.parts[btn].bar), false, "the aura bar")
+    T.eq(snapped(f.Bar), false, "the cooldown bar")
+    DUI.DB.General().smoothBars = false
+    DUI:NotifyStyleChanged(); stub.RunTimers(); pass(AB)
+    T.eq(snapped(h.parts[btn].bar), true, "Smooth bars off: whole pixels again")
+    T.eq(snapped(f.Bar), true)
+    DUI.DB.General().smoothBars = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Three player videos: in a fight the client's button comes up for a new buff without
+-- playing its shown animation, so a seal cast mid-fight read as down, gave up its
+-- spot and the bar below landed on it.
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: a seal cast in a fight keeps its spot though its button says nothing (" .. shape .. ")", function()
+    local SOR, SOTC, REDOUBT, ROW = 20154, 21082, 20128, 1323522
+    local DUI, AB, D = classWorld("PALADIN", ROW, { SOR, SOTC, REDOUBT, ROW })
+    local set = D.Current()
+    local a, b, c = "s" .. SOR, "s" .. SOTC, "s" .. REDOUBT
+    for i, id in ipairs({ a, b, c }) do D.AddPiece(set, id, shape, 0, (1 - i) * 96) end
+    T.truthy(D.Hook(set, b, a, "down")); T.truthy(D.Hook(set, c, b, "down"))
+    for _, id in ipairs({ a, b, c }) do D.SetTrack(set, id, "aura") end
+    T.truthy(D.SetChainValue(set, a, "collapse", true))
+    pass(AB)
+    local top, under = D.Layout(set)[a].y, D.Layout(set)[b].y
+    local function cast(sid)
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", sid)
+        CW.Unaura("player", sid == SOR and SOTC or SOR)
+        CW.Aura("player", sid, { duration = 30 }); stub.RunTimers()
+    end
+    stub.EnterCombat(); stub.RunTimers(); pass(AB)
+    cast(SOR)
+    T.eq(pieceFrame(a).goalY, top, "Righteousness in the first spot")
+    T.truthy(pieceFrame(c).goalY < top - 10, "Redoubt below it, not on it")
+    cast(SOTC)
+    T.eq(pieceFrame(b).goalY, top, "the swap: Crusader takes the first spot")
+    T.truthy(pieceFrame(c).goalY < top - 10, "Redoubt still below")
+    cast(SOTC)
+    T.truthy(pieceFrame(c).goalY < top - 10, "cast again: still below")
+    CW.Unaura("player", SOTC); stub.RunTimers()
+    T.eq(pieceFrame(c).goalY, top, "no seal at all: Redoubt slides up")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- With the game's Seals item not there to ask: your own cast says the seal is up.
+T.test("cdm game: a buff of your own cast in a fight is up with no game item to ask (" .. shape .. ")", function()
+    local SOR, SOTC, ROW = 20154, 21082, 1323522
+    local DUI, AB, D = classWorld("PALADIN", ROW, { SOR, SOTC, ROW }, true)
+    local set = D.Current()
+    local a, b = "s" .. SOR, "s" .. SOTC
+    D.AddPiece(set, a, shape, 0, 0); D.AddPiece(set, b, shape, 0, -96)
+    T.truthy(D.Hook(set, b, a, "down"))
+    D.SetTrack(set, a, "aura"); D.SetTrack(set, b, "aura")
+    T.truthy(D.SetChainValue(set, a, "collapse", true))
+    pass(AB)
+    local top, under = D.Layout(set)[a].y, D.Layout(set)[b].y
+    CW.Aura("player", SOTC, { duration = 30 }); stub.RunTimers()
+    T.eq(pieceFrame(b).goalY, top, "out of a fight: Crusader alone, in the first spot")
+    stub.EnterCombat(); stub.RunTimers(); pass(AB)
+    T.eq(pieceFrame(b).goalY, top, "a fight starting moves nothing")
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", SOR); stub.RunTimers()
+    T.eq(pieceFrame(b).goalY, under, "Righteousness cast: Crusader is off its spot")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
 -- The piece for any seal still takes that one item as its word.
 for _, shape in ipairs({ "icon", "bar" }) do
 T.test("cdm game: the Seal piece is up while any seal is (" .. shape .. ")", function()
