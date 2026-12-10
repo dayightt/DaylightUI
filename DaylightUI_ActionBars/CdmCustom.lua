@@ -720,6 +720,10 @@ end
 
 -- The pet's spellbook. Your pet's own spells (Spell Lock, Seduction, Sacrifice)
 -- are only known there: asked without it, the client says you don't know them.
+local function playerBank()
+    local banks = Enum and Enum.SpellBookSpellBank
+    return banks and banks.Player or 0
+end
 local function petBank()
     local banks = Enum and Enum.SpellBookSpellBank
     return banks and banks.Pet or 1
@@ -738,16 +742,14 @@ function Custom.Learned(id)
         v = false
         local known = type(C_SpellBook) == "table" and C_SpellBook.IsSpellKnown
         if type(known) == "function" then
-            for i = #f.ids, 1, -1 do
-                local ok, yes = pcall(known, f.ids[i])
-                if ok and plain(yes) == true then v = f.ids[i]; break end
-            end
-            if not v and not f.pet then
-                local bank = petBank()
+            -- Your spellbook, then the pet's (not for the pet piece itself).
+            local banks = { playerBank(), not f.pet and petBank() or nil }
+            for _, bank in ipairs(banks) do
                 for i = #f.ids, 1, -1 do
                     local ok, yes = pcall(known, f.ids[i], bank)
                     if ok and plain(yes) == true then v = f.ids[i]; break end
                 end
+                if v then break end
             end
         end
         learned[id] = v
