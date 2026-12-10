@@ -2298,7 +2298,7 @@ function UF.Layout(f, cfg, text, keepSize)
     -- The crest at home: nowhere beside the dragon, on the portrait's corner with
     -- the dragon off, else on the name tab, which then keeps room for it.
     f.crestSpot = ns.Spots.Valid(cfg.crestPos) and cfg.crestPos or nil
-    f.crestNudge = { x = tonumber(cfg.crestX) or 0, y = tonumber(cfg.crestY) or 0 }
+    f.crestNudge = { x = tonumber(cfg.crestX) or 0, y = tonumber(cfg.crestY) or 0, piece = cfg.crestSpotOld ~= true }
     local ringed = ((f.portrait and f.portrait:IsShown()) or f.portraitAway) and true or false
     f.crestOnRing = ringed and not f.eliteDragon and not f.iconsStay and not f.crestSpot
     f.crestOnTab = not f.crestSpot and not f.crestOnRing and not (ringed and f.eliteDragon)
@@ -2310,13 +2310,15 @@ function UF.Layout(f, cfg, text, keepSize)
     -- ring's foot (both the frame's corner without one), else a Spots spot.
     f.levelSpot = ns.Spots.Valid(cfg.levelPos) and cfg.levelPos or nil
     f.levelFoot = cfg.levelPos == "foot"
-    f.levelNudge = { x = tonumber(cfg.levelX) or 0, y = tonumber(cfg.levelY) or 0 }
+    -- A profile that had the badge on an inside spot before those were centered
+    -- on their dot keeps the old placement (levelSpotOld) until a spot is picked.
+    f.levelNudge = { x = tonumber(cfg.levelX) or 0, y = tonumber(cfg.levelY) or 0, piece = cfg.levelSpotOld ~= true }
     -- The level number's own size (0 fits it to the badge) and color.
     f.levelPx = tonumber(cfg.levelTextSize) or 0
     f.levelColorMode, f.levelCustom = cfg.levelColor, cfg.levelCustom
     -- The resting Zzz: at home on the ring or name tab, or any Spots spot.
     f.restSpot = ns.Spots.Valid(cfg.restPos) and cfg.restPos or nil
-    f.restNudge = { x = tonumber(cfg.restX) or 0, y = tonumber(cfg.restY) or 0 }
+    f.restNudge = { x = tonumber(cfg.restX) or 0, y = tonumber(cfg.restY) or 0, piece = cfg.restSpotOld ~= true }
     f.iconScale = { leader = (cfg.leaderSize or 1), rest = (cfg.restSize or 1), pvp = (cfg.pvpSize or 1) }
     if f.tab then
         f.tabHeight = tonumber(cfg.tabHeight) or UF.TAB_HEIGHT

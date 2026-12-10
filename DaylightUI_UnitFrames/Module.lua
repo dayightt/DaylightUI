@@ -15,12 +15,14 @@ DaylightUI:RegisterModule("UnitFrames", {
     OnEnable = function(mod) ns.Build(mod) end,
     -- A list edit only changes what the aura rows match, no layout.
     OnSettingChanged = function(mod, path)
+        ns.PieceSpotPicked(path)
         if ns.AuraLists.IsListPath(path) then ns.AuraLists.Changed() else ns.Refresh(mod, path) end
     end,
     -- Several settings changed together (DUI.Batch): the frames redraw once,
     -- as far as the widest of them reaches.
     OnSettingsChanged = function(mod, paths)
         local lists, last = false, nil
+        for _, path in ipairs(paths) do ns.PieceSpotPicked(path) end
         for _, path in ipairs(paths) do
             if ns.AuraLists.IsListPath(path) then
                 lists = true

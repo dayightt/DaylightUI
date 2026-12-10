@@ -792,6 +792,43 @@ ns.UPGRADE_STEPS[32] = function(uf, _, _, run)
     if face then p.npcLook = "daylight" end
 end
 
+-- 33: a single piece on an inside spot (level badge, elite crest, resting Zzz)
+-- now sits with its middle on the spot's dot. It used to hang from the edge
+-- like a row of icons, which put a big badge in the wrong row. A profile that
+-- already has one on such a spot keeps where it was (levelSpotOld, crestSpotOld,
+-- restSpotOld) until a spot is picked for it again.
+ns.PIECE_SPOTS = { "level", "crest", "rest" }
+local MOVED_SPOT = { topleft = true, top = true, topright = true, left = true, right = true,
+                     bottomleft = true, bottom = true, bottomright = true }
+local function keepPieceSpots(t, depth)
+    for _, piece in ipairs(ns.PIECE_SPOTS) do
+        if MOVED_SPOT[t[piece .. "Pos"]] then t[piece .. "SpotOld"] = true end
+    end
+    if depth >= 3 then return end
+    for _, v in pairs(t) do
+        if type(v) == "table" then keepPieceSpots(v, depth + 1) end
+    end
+end
+ns.UPGRADE_STEPS[33] = function(uf, _, _, run)
+    if run.from <= 0 then return end
+    keepPieceSpots(uf, 1)
+end
+
+-- A spot was picked for a piece (the menu, or a drop in Design mode): from here
+-- on it sits where the spot says.
+function ns.PieceSpotPicked(path)
+    if type(path) ~= "string" then return end
+    local frame, piece = path:match("^(.+)%.(%a+)Pos$")
+    if not frame then return end
+    for _, name in ipairs(ns.PIECE_SPOTS) do
+        if name == piece then
+            local key = frame .. "." .. piece .. "SpotOld"
+            if DUI:Get("UnitFrames", key) ~= nil then DUI:Set("UnitFrames", key, nil) end
+            return
+        end
+    end
+end
+
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.
 -- Each step also gets this run: from = the last step done before it (0 for a
 -- new profile), picked = settings an earlier step set from the player's own
