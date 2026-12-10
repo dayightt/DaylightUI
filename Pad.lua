@@ -1237,11 +1237,36 @@ local function leaderCard()
     return card and card:IsShown() and card or nil
 end
 
+-- A game popup waiting for the D-pad: one the game lists without focusing it
+-- (skipGamepadAutoFocus, such as someone asking to join the group). From the
+-- game, the game's own Select goes to it; on the leader card or a piece,
+-- Select goes to it before going on.
+local function popupWaiting(m)
+    local handler = type(GamepadMode) == "table" and GamepadMode.PopupHandler or nil
+    local popups = type(handler) == "table" and handler.visiblePopups or nil
+    if type(popups) ~= "table" or type(m.shownFrames) ~= "table" then return nil end
+    for _, p in ipairs(popups) do
+        if type(p) == "table" and p.IsShown and p:IsShown() then
+            for _, f in ipairs(m.shownFrames) do
+                if f == p then return p end
+            end
+        end
+    end
+end
+
 function Pad.HudNext()
     if not hudOn() then return end
     local m = manager()
     if not m then return end
     local card = leaderCard()
+    local cur = Pad.focused
+    if cur and (cur == card or hudIndexOf(cur)) and popupWaiting(m) then
+        -- Letting go of the card or piece: the game focuses what's left on its list, the popup.
+        Pad.Leaving(cur)
+        if cur == card and card.SmartNavigationCloseHandler then card.SmartNavigationCloseHandler() end
+        Pad.HudChanged()
+        return
+    end
     if card and Pad.focused == card then
         -- From the leader card on to the first piece: the card closes as B closes it.
         local close = card.SmartNavigationCloseHandler
@@ -1260,7 +1285,8 @@ function Pad.HudNext()
 end
 
 -- Select on the leader card, added once the card is there: Next while a
--- piece has something, else nothing (the game's own Select, as before).
+-- piece has something or a game popup waits, else nothing (the game's own
+-- Select, as before).
 local leaderKey
 local function hudLeader()
     local card = _G.DaylightUILeaderCard
@@ -1268,7 +1294,10 @@ local function hudLeader()
     leaderKey = card
     card.padKeys = card.padKeys or {}
     table.insert(card.padKeys, { key = "MENU_LEFT", follow = true, label = function() return NEXT or DUI.L["Next"] end,
-        when = function() return hudOn() and hudAfter(0) ~= nil end,
+        when = function()
+            local m = manager()
+            return hudOn() and (hudAfter(0) ~= nil or (m ~= nil and popupWaiting(m) ~= nil))
+        end,
         run = function() Pad.HudNext() end })
 end
 

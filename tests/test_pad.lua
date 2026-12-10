@@ -1215,6 +1215,66 @@ T.test("pad: in a group, Select goes from the leader card through the pieces and
     clearAll()
 end)
 
+T.test("pad: a game popup that waits for the D-pad gets Select from the leader card and the pieces", function()
+    local DUI = stub.Load()
+    local m = fresh(strict(true)) or GamepadMode.FrameControlsManager
+    local Pad = DUI.Pad
+    local key = Pad.KeyOf("MENU_LEFT")
+    DUI.DB.General().padFeatures = true
+    local tab = CreateFrame("Button", "DaylightUILeaderTab", UIParent)
+    local card = CreateFrame("Frame", "DaylightUILeaderCard", tab)
+    CreateFrame("Button", nil, card):SetSize(10, 10)
+    card:Hide()
+    tab:Show()
+    Pad.Follow(card, function() Pad.Leaving(card); card:Hide() end)
+    local piece = CreateFrame("Frame", "PadHudPopupPiece", UIParent)
+    CreateFrame("Button", nil, piece):SetSize(10, 10)
+    piece.has = true
+    Pad.Follow(piece, function() Pad.Leaving(piece) end, true)
+    Pad.HudAdd(piece, function() return piece.has end)
+    piece:Show()
+    -- Someone asks to join: the game lists its popup without focusing it
+    -- (GROUP_INVITE_CONFIRMATION has skipGamepadAutoFocus).
+    local popup = CreateFrame("Frame", "PadTestJoinPopup", UIParent)
+    popup:Show()
+    GamepadMode.PopupHandler = { visiblePopups = { popup } }
+    local function ask() m:FrameShown(popup, true, false) end
+    card:Show()        -- the card was open
+    stub.RunTimers()
+    ask()
+    Pad.HudChanged()
+    T.eq(m:GetActiveFrame(), card)
+    stub.PressKey(key)
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), popup, "Select on the card goes to the popup")
+    T.falsy(card:IsShown(), "the card closes")
+    m:FrameHidden(popup)
+    -- On a piece, the same.
+    Pad.FocusManual(piece)
+    ask()
+    T.eq(m:GetActiveFrame(), piece)
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), popup, "Select on a piece goes to the popup")
+    T.falsy(has(m, piece))
+    m:FrameHidden(popup)
+    -- With no piece to go on to, the card still offers Select for the popup.
+    piece.has = false
+    card:Show()
+    stub.RunTimers()
+    ask()
+    Pad.HudChanged()
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.KEY_BUTTON .. "MENU_LEFT", "Select is bound on the card")
+    stub.PressKey(key)
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), popup)
+    m:FrameHidden(popup)
+    popup:Hide()
+    GamepadMode.PopupHandler = nil
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    clearAll()
+end)
+
 -- The controller bars' storage: 3 pages of 28 slots, the top bar's face buttons
 -- holding none (ActionBindingUtil.lua).
 local function padBars(first, page)
