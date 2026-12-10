@@ -1,8 +1,8 @@
 local stub = require("stub")
 
--- NPC portraits: one pick for what every NPC shows in a portrait, on every
--- frame with one (2D face, 3D model, Daylight UI's creature icons or a
--- plugin's), whatever the frame's own portrait setting. Off: each frame's own.
+-- NPC icons: what an NPC shows on a frame set to Icon (Daylight UI's creature
+-- icons or a plugin's, picked on the Portrait Icons page). A frame set to 2D or
+-- 3D always shows that.
 
 local function login(before)
     local DUI, ns = stub.Load({ module = true, before = before })
@@ -69,41 +69,24 @@ T.test("npc portraits: the pick works with any class icon style, and players kee
     T.eq(icon.__texture, DUI.MEDIA .. "class\\mage.tga")
 end)
 
-T.test("npc portraits: 2D shows an NPC's face on a class icon or 3D frame, players keep the frame's own", function()
+T.test("npc portraits: 2D and 3D on a frame always win over the NPC icons, the pet's too", function()
     local DUI, ns = login()
-    set(DUI, "portraits.npcLook", "2d")
-    local f, icon = show(ns, "target", wolf())
-    T.eq(icon.__portraitUnit, "target", "the face on a class icon frame")
-    T.falsy(f.portrait.model:IsShown())
-    T.eq(icon:GetWidth(), f.portrait.faceW, "sized like a face")
-    set(DUI, "target.portrait", "3d")
-    f, icon = show(ns, "target", wolf())
-    T.eq(icon.__portraitUnit, "target", "the face on a 3D frame too")
-    T.falsy(f.portrait.model:IsShown())
-    f = show(ns, "target", { name = "Bob", isPlayer = true, class = "MAGE", reaction = 2 })
-    T.truthy(f.portrait.model:IsShown(), "a player keeps the frame's 3D model")
-    T.eq(f.portrait.model.__modelUnit, "target")
-end)
-
-T.test("npc portraits: 3D shows an NPC's model on a class icon frame", function()
-    local DUI, ns = login()
-    set(DUI, "portraits.npcLook", "3d")
-    local f, icon = show(ns, "target", wolf())
-    T.truthy(f.portrait.model:IsShown())
-    T.eq(f.portrait.model.__modelUnit, "target")
-    T.falsy(icon:IsShown())
-    f, icon = show(ns, "target", { name = "Bob", isPlayer = true, class = "MAGE", reaction = 2 })
-    T.falsy(f.portrait.model:IsShown(), "a player keeps the class icon")
-    T.eq(icon.__texture, DUI.MEDIA .. "class\\mage.tga")
-end)
-
-T.test("npc portraits: icons reach a 2D or 3D frame too", function()
-    local DUI, ns = login()
-    set(DUI, "target.portrait", "3d")
-    local f, icon = show(ns, "target", wolf())
-    T.eq(icon.__cell, 1)
-    T.truthy(icon:IsShown()); T.falsy(f.portrait.model:IsShown())
-    T.eq(icon:GetWidth(), f.portrait.classSize)
+    for _, unit in ipairs({ "target", "pet" }) do
+        set(DUI, unit .. ".height", 40)
+        set(DUI, unit .. ".portrait", "2d")
+        local f, icon = show(ns, unit, wolf())
+        T.eq(icon.__portraitUnit, unit, unit .. ": its face")
+        T.falsy(f.portrait.model:IsShown())
+        set(DUI, unit .. ".portrait", "3d")
+        f, icon = show(ns, unit, wolf())
+        T.truthy(f.portrait.model:IsShown(), unit .. ": its model")
+        T.eq(f.portrait.model.__modelUnit, unit)
+        T.falsy(icon:IsShown())
+        set(DUI, unit .. ".portrait", "class")
+        f, icon = show(ns, unit, wolf())
+        T.truthy(icon.__texture:find("npc\\", 1, true), unit .. ": the NPC icon")
+        T.falsy(f.portrait.model:IsShown())
+    end
 end)
 
 T.test("npc portraits: off, every frame shows NPCs its own way", function()
@@ -114,10 +97,6 @@ T.test("npc portraits: off, every frame shows NPCs its own way", function()
     set(DUI, "target.portrait", "3d")
     f = show(ns, "target", wolf())
     T.truthy(f.portrait.model:IsShown(), "a 3D frame: the model")
-    set(DUI, "portraits.npcLook", "3d")
-    set(DUI, "target.portrait", "class")
-    f, icon = show(ns, "target", wolf())
-    T.eq(icon.__portraitUnit, "target", "the pick waits while it's off")
 end)
 
 T.test("npc portraits: an NPC turning hostile swaps to its creature icon", function()
@@ -148,7 +127,7 @@ T.test("npc portraits: a plugin's icons join the pick, and a pick whose plugin i
     T.eq(me.AddNpcPortraits("girls", { label = "Girls", friendly = dir .. "friend.png",
         foes = dir .. "foes.png", foesMirror = dir .. "foes-flip.png", size = 256 }), true)
     local values, order = ns.UF.NpcLookChoices()
-    T.deq(order, { "2d", "3d", "daylight", "Girls:girls" })
+    T.deq(order, { "daylight", "Girls:girls" })
     T.eq(values["Girls:girls"], "Girls")
     set(DUI, "portraits.npcLook", "Girls:girls")
     local f, icon = show(ns, "target", wolf())
@@ -186,7 +165,7 @@ T.test("npc portraits: a backdrop style shows the pick too", function()
     ns.UF.UpdateAll(f, true)
     T.truthy(f.backdrop.art.__texture:find("npc\\sheet", 1, true))
     T.falsy(f.backdrop.model:IsShown())
-    set(DUI, "portraits.npcLook", "3d")
+    set(DUI, "target.portrait", "3d")
     ns.UF.UpdateAll(f, true)
     T.truthy(f.backdrop.model:IsShown(), "3D: the model")
     T.eq(f.backdrop.model.__modelUnit, "target")
@@ -281,7 +260,7 @@ T.test("npc portraits: a 2.7 profile whose player picked an NPC look in 2.8 keep
     from27(saved).portraits = { npcLook = "3d" }
     local DUI = require("release_check").Load(saved)
     T.eq(DUI:Get("UnitFrames", "portraits.npc"), true, "their own pick stays on")
-    T.eq(DUI:Get("UnitFrames", "portraits.npcLook"), "3d")
+    T.eq(DUI:Get("UnitFrames", "target.npcFace"), "3d", "its NPCs still show their model")
     -- One who turned them off stays off.
     saved = savedFrom(30)
     from27(saved).portraits = { npc = false }
@@ -296,6 +275,66 @@ T.test("npc portraits: a profile made in 2.8 keeps NPC portraits on", function()
     T.eq(DUI:Get("UnitFrames", "portraits.npc"), true)
     T.eq(DUI:Get("UnitFrames", "portraits.npcLook"), "daylight")
     T.eq(DUI.DB.Active().modules.UnitFrames.groupFrames, #ns.UPGRADE_STEPS, "the new step ran on it")
+end)
+
+-- 2.8 let the NPC pick override every frame. Each frame's own menu wins now, so
+-- a frame that showed NPCs another way keeps it until its menu is used.
+local function from282(portraits, frames)
+    local saved = savedFrom(31)
+    local uf = saved.profileData["DPS/Tank"].modules.UnitFrames
+    uf.portraits = portraits
+    for id, mode in pairs(frames) do
+        uf[id] = type(uf[id]) == "table" and uf[id] or {}
+        uf[id].portrait, uf[id].height, uf[id].enabled = mode, 40, true
+    end
+    local DUI = require("release_check").Load(saved)
+    return DUI, DUI:GetModule("UnitFrames").ns
+end
+
+T.test("npc portraits: a 2.8.2 player's NPCs look the same until they use the frame's menu", function()
+    local DUI, ns = from282(nil, { target = "3d", pet = "2d", focus = "class" })
+    for _, unit in ipairs({ "target", "pet", "focus" }) do
+        local f, icon = show(ns, unit, wolf())
+        T.truthy(icon.__texture:find("npc\\", 1, true), unit .. " keeps its NPC icon")
+        T.truthy(icon:IsShown())
+        T.falsy(f.portrait.model:IsShown())
+    end
+    T.isnil(DUI:Get("UnitFrames", "focus.npcFace"), "nothing to keep on a frame that shows icons anyway")
+    local page, item = DUI.InstallerPages.Find("UnitFrames", "pet.portrait")
+    DUI.Options.Set(page, item, "2d")
+    stub.RunTimers()
+    local _, icon = show(ns, "pet", wolf())
+    T.eq(icon.__portraitUnit, "pet", "picking 2D, even again, shows its face")
+    T.eq(DUI:Get("UnitFrames", "target.npcFace"), "icons", "the target waits for its own pick")
+    T.isnil(ufError(), ufError())
+end)
+
+T.test("npc portraits: a 2.8.2 player with 2D or 3D for every NPC keeps it", function()
+    local DUI, ns = from282({ npcLook = "3d" }, { target = "class", focus = "2d", pet = "3d" })
+    for _, unit in ipairs({ "target", "focus", "pet" }) do
+        local f = show(ns, unit, wolf())
+        T.truthy(f.portrait.model:IsShown(), unit .. " keeps the model")
+    end
+    T.eq(DUI:Get("UnitFrames", "portraits.npcLook"), "daylight")
+    T.isnil(ufError(), ufError())
+end)
+
+T.test("npc portraits: a 2.8.2 player with NPC portraits off keeps faces on Icon frames", function()
+    local DUI, ns = from282({ npc = false, npcLook = "3d" }, { target = "class", pet = "3d" })
+    local _, icon = show(ns, "target", wolf())
+    T.eq(icon.__portraitUnit, "target")
+    T.truthy(show(ns, "pet", wolf()).portrait.model:IsShown())
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), false)
+    T.isnil(ufError(), ufError())
+end)
+
+T.test("npc portraits: a new profile has nothing to keep", function()
+    local _, ns = login()
+    local p = { modules = {}, positions = {}, general = {} }
+    ns.UpgradeGroupFrames(p)
+    for id, cfg in pairs(p.modules.UnitFrames) do
+        if type(cfg) == "table" then T.isnil(cfg.npcFace, id) end
+    end
 end)
 
 T.test("swing timer: a player from 2.6.2 logging in keeps one color for every queued attack", function()

@@ -1,5 +1,5 @@
 -- The Portrait Icons options page (Unit Frames > Portrait Icons): every set of
--- class icons and NPC portraits, from Daylight UI and from other addons. The
+-- class icons and NPC icons, from Daylight UI and from other addons. The
 -- icons along the top pick what is being changed: every class at once, one
 -- class (so sets can be mixed), or NPCs.
 
@@ -19,9 +19,7 @@ local GAP = 10                 -- between the tiles, the search line and the set
 local SEARCH_W = 170
 local HEAD_H = 22              -- an addon's name over its sets
 local CARD_H, CARD_GAP, CARD_PAD, CARD_ICON, CARD_MIN = 70, 8, 10, 30, 310
-local FACE_H = 54              -- a card of words, no icons
 local CELL_W, CELL_H, CELL_GAP, CELL_ICON = 82, 74, 6, 44
-local SWITCH_H = 34
 local OFF_ALPHA = 0.4
 
 -- An NPC set's icons on its card: the friendly one, then these creature types.
@@ -90,15 +88,22 @@ local function npcArt(tex, look, cell)
     tex:SetTexCoord(x, x + 0.25, y, y + 0.25)
 end
 
--- The NPC icon: the picked set's beast, or your own face for the faces.
-local function npcFace(tex)
-    local look = get("npcLook")
-    if look == "2d" or look == "3d" then
-        tex:SetTexCoord(0, 1, 0, 1)
-        DUI.SafeCall(SetPortraitTexture, tex, "player")
-    else
-        npcArt(tex, UF.NpcIconSet(look), 1)
+-- Picking an NPC set turns it on for every frame set to Icon, also one that
+-- kept showing faces from before.
+local function useNpc(key)
+    for id, d in pairs(ns.DEFAULTS) do
+        if type(d) == "table" and d.portrait ~= nil and DUI:Get("UnitFrames", id .. ".portrait") == "class"
+            and DUI:Get("UnitFrames", id .. ".npcFace") ~= nil then
+            DUI:Set("UnitFrames", id .. ".npcFace", nil)
+        end
     end
+    if get("npc") ~= true then set("npc", true) end
+    set("npcLook", key)
+end
+
+-- The NPC icon: the picked set's beast.
+local function npcFace(tex)
+    npcArt(tex, UF.NpcIconSet(get("npcLook")), 1)
     tex:SetAlpha(get("npc") == true and 1 or OFF_ALPHA)
 end
 
@@ -219,18 +224,13 @@ local function sections()
         s.items[#s.items + 1] = item
     end
     if G.view == "npc" then
-        local faces = L["Their own face"]
-        add("faces", faces, { key = "2d", name = L["2D portrait"], line = L["The game's painted face"] })
-        add("faces", faces, { key = "3d", name = L["3D portrait"], line = L["Their moving model"] })
         local values, order = UF.NpcLookChoices()
         for _, key in ipairs(order) do
-            if key ~= "2d" and key ~= "3d" then
-                local look = UF.NpcIconSet(key)
-                local source, title
-                if look.owner then source, title = UF.AddOnSource(look.owner)
-                else source, title = UF.IconSource(look.friendly) end
-                add(source, title, { key = key, name = L[values[key]], look = look }, look.group)
-            end
+            local look = UF.NpcIconSet(key)
+            local source, title
+            if look.owner then source, title = UF.AddOnSource(look.owner)
+            else source, title = UF.IconSource(look.friendly) end
+            add(source, title, { key = key, name = L[values[key]], look = look }, look.group)
         end
         return list
     end
@@ -267,9 +267,6 @@ local function newCard()
     c.use = W.Font(c, W.BODY, SIZE.small, C.dim, "RIGHT")
     c.use:SetPoint("TOPRIGHT", c, "TOPRIGHT", -CARD_PAD, -10)
     c.name:SetPoint("RIGHT", c.use, "LEFT", -8, 0)
-    c.desc = W.Font(c, W.BODY, SIZE.small, C.dim)
-    c.desc:SetPoint("TOPLEFT", c.name, "BOTTOMLEFT", 0, -4)
-    c.desc:SetPoint("RIGHT", c, "RIGHT", -CARD_PAD, 0)
     c.icons = {}
     for i, token in ipairs(UF.ICON_CLASSES) do
         local b = iconButton(c, CARD_ICON)
@@ -278,23 +275,19 @@ local function newCard()
         c.icons[i] = b
     end
     c:SetScript("OnClick", function()
-        if G.view == "npc" then set("npcLook", c.key) else useAll(c.key) end
+        if G.view == "npc" then useNpc(c.key) else useAll(c.key) end
     end)
     return c
 end
 
 local function fillCard(c, item, w)
     local npc = G.view == "npc"
-    local live = not npc or get("npc") == true
     c.key = item.key
-    c:SetSize(w, item.line and FACE_H or CARD_H)
+    c:SetSize(w, CARD_H)
     c.name:SetText(item.name)
-    c.desc:SetText(item.line or "")
-    c.desc:SetShown(item.line ~= nil)
     local step = (w - 2 * CARD_PAD - CARD_ICON) / (#c.icons - 1)
-    local whole = not npc or get("npcLook") == item.key
+    local whole = not npc or (get("npc") == true and get("npcLook") == item.key)
     for i, b in ipairs(c.icons) do
-        b:SetShown(item.line == nil)
         b:ClearAllPoints()
         b:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", math.floor(CARD_PAD + (i - 1) * step), 7)
         if item.look then
@@ -307,10 +300,8 @@ local function fillCard(c, item, w)
     end
     -- With sets mixed, each worn icon lights up on its own set.
     for _, b in ipairs(c.icons) do b.SetOn(not npc and b.worn and not whole) end
-    c:EnableMouse(live)
-    c:SetAlpha(live and 1 or OFF_ALPHA)
     c.SetOn(whole)
-    c.use:SetText(whole and live and L["In use"] or "")
+    c.use:SetText(whole and L["In use"] or "")
 end
 
 -- One icon of one class, with its set's name under it.
@@ -409,7 +400,7 @@ end
 -- The filter chips, one per addon with something in this view. Returns the
 -- height they take.
 local function layChips(list, width)
-    local cards, focus, had = {}, nil, { faces = true }
+    local cards, focus, had = {}, nil, {}
     for _, s in ipairs(list) do
         if not had[s.source] then
             had[s.source] = true
@@ -423,24 +414,6 @@ local function layChips(list, width)
     G.chips:SetShown(#cards > 1)
     local h = G.chips.Layout(width - SEARCH_W - 8)
     return #cards > 1 and h or 0
-end
-
--- The NPC view's switch, at the top of its sets.
-local function buildSwitch()
-    local r = CreateFrame("Frame", nil, G.body)
-    r:SetPoint("TOPLEFT", G.body, "TOPLEFT", 0, 0)
-    r:SetPoint("TOPRIGHT", G.body, "TOPRIGHT", 0, 0)
-    r:SetHeight(SWITCH_H)
-    local name = W.Font(r, W.BODY, SIZE.body, C.text)
-    name:SetPoint("LEFT", r, "LEFT", 0, 0)
-    name:SetText(L["NPC portraits"])
-    G.npcRow, G.npcSwitch = r, W.Switch(r)
-    G.npcSwitch:SetPoint("RIGHT", r, "RIGHT", -2, 0)
-    G.npcSwitch:SetScript("OnClick", function() set("npc", get("npc") ~= true) end)
-    local desc = W.Font(r, W.BODY, SIZE.small, C.dim)
-    desc:SetPoint("LEFT", name, "RIGHT", 10, 0)
-    desc:SetPoint("RIGHT", G.npcSwitch, "LEFT", -10, 0)
-    desc:SetText(L["Off: each frame shows NPCs its own way"])
 end
 
 -- Puts count pieces in a grid of cols, w x h with gap between, from y down.
@@ -457,11 +430,6 @@ end
 local function fill(list, width)
     local npc, all = G.view == "npc", G.view == "all"
     local y, heads, cards, cells = 0, 0, 0, 0
-    G.npcRow:SetShown(npc)
-    if npc then
-        G.npcSwitch.SetOn(get("npc") == true)
-        y = SWITCH_H
-    end
     if not npc and not all and G.query == "" and not G.source then
         cells = 1
         local b = nth(G.cells, 1, newCell)
@@ -481,13 +449,13 @@ local function fill(list, width)
             local fs = nth(G.heads, heads, newHead)
             fs:SetPoint("TOPLEFT", G.body, "TOPLEFT", 0, -y)
             fs:SetText(s.title)
-            fs.english = s.source ~= "faces"   -- an addon's name
+            fs.english = true   -- an addon's name
             W.TextAccent(fs)
             y = y + HEAD_H
             if npc or all then
                 local cols = math.max(1, math.floor((width + CARD_GAP) / (CARD_MIN + CARD_GAP)))
                 local w = math.floor((width - (cols - 1) * CARD_GAP) / cols)
-                y = grid(y, #items, cols, w, items[1].line and FACE_H or CARD_H, CARD_GAP, function(i)
+                y = grid(y, #items, cols, w, CARD_H, CARD_GAP, function(i)
                     cards = cards + 1
                     local c = nth(G.cards, cards, newCard)
                     fillCard(c, items[i], w)
@@ -526,7 +494,7 @@ G.view, G.query = "all", ""
 -- The page's one row: the whole gallery.
 G.Row = {
     type = "custom", label = "Portrait icons",
-    search = "class icons icon style jiberish fabled npc portraits npc portrait look plugin icon pack",
+    search = "class icons icon style jiberish fabled npc portraits npc icons plugin icon pack",
     alsoKeys = { "portraits.icons", "portraits.npc", "portraits.npcLook" },
     build = function(row)
         G.row = row
@@ -549,7 +517,6 @@ G.Row = {
         G.empty = W.Font(G.body, W.BODY, SIZE.body, C.dim)
         G.empty:SetPoint("TOPLEFT", G.body, "TOPLEFT", 0, -8)
         G.empty:SetText(L["No sets match."])
-        buildSwitch()
     end,
     update = function()
         local width = DUI.OptionsPanel.ContentWidth()

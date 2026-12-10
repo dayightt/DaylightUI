@@ -229,7 +229,7 @@ ns.DEFAULTS = {
              -- the raid tile's size plus the extras.
              pets = { show = false, at = "right", perLine = 5, extraWidth = 0, extraHeight = 0 } },
     raidText = { name = 10, percent = 10 },
-    portraits = { icons = "daylight", classIcons = {}, npc = true, npcLook = "daylight" },   -- classIcons: a pick per class token; npc/npcLook: what NPCs show on every portrait (UF.NpcLook)
+    portraits = { icons = "daylight", classIcons = {}, npc = true, npcLook = "daylight" },   -- classIcons: a pick per class token; npc/npcLook: whether NPCs show icons on frames set to Icon, and which set (UF.NpcLook)
     range = { enabled = true, alpha = 0.45, groupOwn = false, alphaGroup = 0.45, spell = "none" },
     -- The leader drawer beside the group frames (Leader.lua).
     leader = { enabled = true, show = "tank", opens = "auto", slim = false },

@@ -25,6 +25,7 @@
 --   reload = true  a change prompts for a reload
 --   restart = "sentence"   shown with only an Okay, for things the game reads at startup
 --   noSearch = true   leave it out of search (e.g. a row duplicated on another page)
+--   onSet(v)   runs after the row saves a value, also the same one again
 --   alsoKeys = { keys }   other settings a get/set row also writes, for jumps
 -- Value items can use get()/set(v) instead of a key, plus default() to
 -- support reset. A page's resetAll() runs first on Reset page.
@@ -456,6 +457,7 @@ setRow = function(page, item, value)
     else
         ok = DUI:Set(page.scope, Options.Key(page, item.key), value)
     end
+    if ok and item.onSet then item.onSet(value) end
     if ok and before ~= value then
         if item.reload then askReload(item) end
         if item.restart then tellRestart(item) end

@@ -1553,8 +1553,8 @@ me.AddNpcPortraits("cats", {
 ```
 
 Your set joins the gallery at Unit Frames > Portrait Icons, on its NPCs page, under your
-plugin's title. Picked, every NPC in a portrait (target, focus, target of target, pet, any frame with one)
-shows your pictures instead of what that frame's own portrait setting shows: `friendly` for
+plugin's title. Picked, every NPC (and pet) on a frame whose Portrait is set to Icon
+shows your pictures; a frame set to 2D or 3D keeps its face or model: `friendly` for
 anything the player can't attack, and the cell of `foes` for its creature type
 (`UnitCreatureType`'s second return; 1 Beast, 2 Dragonkin, 3 Demon, 4 Elemental, 5 Giant, 6 Undead,
 7 Humanoid, 8 Critter, 9 Mechanical, 10 Not specified, 11 Totem...). Cells past 16, or no type, use

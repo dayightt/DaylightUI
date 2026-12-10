@@ -768,6 +768,30 @@ ns.UPGRADE_STEPS[31] = function(uf, _, _, run)
     end
 end
 
+-- 32: a frame's own Portrait menu decides what NPCs show in it. The NPC pick
+-- used to cover every frame, so a frame where the two differ keeps what its
+-- NPCs showed (npcFace) until its menu is used.
+ns.UPGRADE_STEPS[32] = function(uf, _, _, run)
+    if run.from <= 0 then return end
+    local p = type(uf.portraits) == "table" and uf.portraits or {}
+    local look = p.npcLook
+    local face = look == "2d" or look == "3d"
+    if p.npc ~= false then
+        for id, d in pairs(ns.DEFAULTS) do
+            if type(d) == "table" and d.portrait ~= nil and id ~= "player" then
+                local cfg = type(uf[id]) == "table" and uf[id] or {}
+                local mode = cfg.portrait or d.portrait
+                local was = face and look or "icons"
+                if mode ~= "none" and was ~= (mode == "class" and "icons" or mode) then
+                    cfg.npcFace = was
+                    uf[id] = cfg
+                end
+            end
+        end
+    end
+    if face then p.npcLook = "daylight" end
+end
+
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.
 -- Each step also gets this run: from = the last step done before it (0 for a
 -- new profile), picked = settings an earlier step set from the player's own
