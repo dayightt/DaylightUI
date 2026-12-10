@@ -5889,6 +5889,7 @@ function UF.CostBar(owner, bar, clip)
     w.mask = cost:CreateMaskTexture()
     w:AddMaskTexture(w.mask)
     w:Hide()
+    if clip then Style.Clip(clip, w, "inner") end
     cost.wedge = w
     return holder, cost
 end

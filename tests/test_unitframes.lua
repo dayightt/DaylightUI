@@ -1119,6 +1119,26 @@ T.test("bar ends: the cost shade's back end is a wedge behind it, so the shade k
     T.truthy(#(w.__masks or {}) <= 3)
 end)
 
+T.test("bar ends: with both frame ends angled, the cost shade's wedge keeps the start end's clip, as the band does", function()
+    local f = make({ unit = "player", label = "Player", power = true, slant = "right", tab = true },
+        { width = 220, height = 50, powerHeight = 13, showName = true, slant = true, slantUnder = true,
+          slantOuter = true, costPreview = true })
+    local S = DaylightUI.Style
+    local tex, w = f.cost:GetStatusBarTexture(), f.cost.wedge
+    T.eq((S.ClipSpan(w)), "inner", "the wedge is clipped to the frame's inner edge")
+    T.eq((S.ClipSpan(tex)), "inner")
+    -- The band's clip mask: everything it wears but its own angled edge.
+    local edge = S.GetFillMask(f.cost)
+    local clips = {}
+    for _, m in ipairs(tex.__masks or {}) do if m ~= edge then clips[m.__texture] = true end end
+    local shared = 0
+    for _, m in ipairs(w.__masks or {}) do
+        if m ~= w.mask and m ~= edge and clips[m.__texture] then shared = shared + 1 end
+    end
+    T.eq(shared, 1, "the wedge wears the start end's clip, the band's one")
+    T.truthy(#(w.__masks or {}) <= 3)
+end)
+
 T.test("power text shows on the power bar when turned on", function()
     local cfg = {}
     for k, v in pairs(TCFG) do cfg[k] = v end
