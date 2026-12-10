@@ -24,6 +24,9 @@ DUI.PatchNotes = {
         { "Controller", "Select reaches the pop-up when someone asks to join your group" },
         { "Chat", "Pressing Shift while the mouse is on an item link compares it with what you wear" },
         { "Chat", "A whisper tile's X closes it with a middle-click too, and no longer covers the letter" },
+        { "Scenes", "The fishing and crafting scenes no longer show a bright white light before your first catch or craft" },
+        { "NPC window", "Clicking \"Daylight UI window\" in the middle of a talk brings Daylight UI's window back right away" },
+        { "Unit frames", "A level badge, elite crest or resting icon set to Top or Bottom now sits in that row. One you placed before stays where it is until you pick a spot for it again" },
     } },
     { version = "2.8.2", date = "2026-12-09", summary = "A Portrait Icons page, Enter no longer accepts summons, and fixes for the bank, bags, raid frames and cast bars.", new = {
         { "Plugins", "Plugins can hide, move and restyle the small icon buttons in the chat, damage meter, bags and windows" },
