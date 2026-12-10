@@ -2901,6 +2901,8 @@ return {
         ["casts.kickStyle"] = "D",
         ["casts.kickedBy"] = "D",
         ["casts.kickedByPos"] = "P",
+        ["casts.latency"] = "D",
+        ["casts.latencyColor"] = "L",
         ["casts.locked"] = "L",
         ["colors.absorbColor"] = "L",
         ["colors.absorbStyle"] = "L",
