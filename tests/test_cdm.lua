@@ -4682,7 +4682,7 @@ T.test("cdm custom: Frenzy is offered and watched on your pet by the pet's buff"
 end)
 
 -- Your pet's own spells are known only in the pet's spellbook: asked without it,
--- the client says you don't know Spell Lock (seen on Forever, 2026-12-08). They
+-- the client says you don't know Spell Lock. They
 -- count as learned while the pet that has them is out, at its highest rank.
 T.test("cdm custom: a warlock's pet spells count as learned from the pet's spellbook", function()
     loadWorld({ actionbars = true })
