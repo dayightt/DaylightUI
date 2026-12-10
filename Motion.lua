@@ -1194,6 +1194,7 @@ end
 -- gives a small bump. The real text is written at once (layout sees it) and only
 -- hidden while the roll draws it. Gold and item levels keep CountTo.
 Motion.ROLL_LIGHT = { 1, 0.91, 0.745 }
+DUI.Palette.Role("core.motion.rollLight", Motion.ROLL_LIGHT)   -- a theme can replace it (Palette.lua)
 
 -- A count's characters and the color code each wears (nil: the text's own), or
 -- nil when it holds any other escape (a texture, a link) and can't be rolled.
@@ -1442,7 +1443,9 @@ Motion.BLADE_CUT = 0.12 -- seconds the line takes to cross
 Motion.BLADE_SPLIT = 7 -- px each half flies
 Motion.BLADE_FOR = 0.85 -- total seconds (for every kick)
 Motion.BLADE_EDGE = { 1, 0.96, 0.88 } -- someone else's interrupt light (yours uses the accent)
+DUI.Palette.Role("core.motion.bladeEdge", Motion.BLADE_EDGE)   -- a theme can replace it (Palette.lua)
 Motion.BLADE_BURST = { 1, 0.5, 0.4 } -- the glow as it breaks
+DUI.Palette.Role("core.motion.bladeBurst", Motion.BLADE_BURST)   -- a theme can replace it (Palette.lua)
 Motion.KICK_SHARDS = 6      -- shatter's pieces
 Motion.KICK_SPARKS = 14 -- embers and sparks
 Motion.KICK_DARK = { 0.12, 0.11, 0.1 } -- fizzle's burnt-out fill

@@ -336,7 +336,7 @@ function Panel.MakeBar(parent)
     local bar = CreateFrame("StatusBar", nil, parent)
     bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
     bar.back = bar:CreateTexture(nil, "BACKGROUND", nil, 1)
-    bar.back:SetColorTexture(0, 0, 0, 0.6)
+    bar.back:SetColorTexture(DUI.Style.Shade(0.6))
     bar.edge = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
     local b = Style.BORDER
     DUI.Palette.Paint(bar.edge, "SetColorTexture", b, 1)

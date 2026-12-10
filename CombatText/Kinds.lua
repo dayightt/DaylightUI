@@ -140,6 +140,8 @@ DUI.DB.GENERAL_DEFAULTS.sct = {
     },
     kinds = kinds,
 }
+-- General's defaults just grew: a merged copy made before this is out of date.
+DUI.DB.DefaultsChanged()
 
 -- A preset is a full look. The one whose values all match is shown as picked.
 CT.PRESET_ORDER = { "daylight", "calm", "punchy", "classic" }

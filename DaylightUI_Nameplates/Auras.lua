@@ -143,7 +143,7 @@ local function initSquare(btn, what)
     btn:SetIcon(b.icon)
     b.shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
     b.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
-    b.shade:SetVertexColor(0, 0, 0, 1)
+    b.shade:SetVertexColor(DUI.Style.Shade(1))
     -- The time is a number, so no countdown numbers; the clock sweep is a setting
     -- for debuffs (swipeOf, set in fitNow).
     b.what = what
@@ -420,7 +420,7 @@ local function newSample(row, what)
     b.icon = btn:CreateTexture(nil, "ARTWORK")
     b.shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
     b.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
-    b.shade:SetVertexColor(0, 0, 0, 1)
+    b.shade:SetVertexColor(DUI.Style.Shade(1))
     -- A debuff's clock, frozen part way through (ShowSample).
     if what == "debuffs" then
         b.clock = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")

@@ -133,7 +133,7 @@ function HekiliSkin.Button(b, A, L, kind)
     if small then return end
 
     st.shade:SetTexture(A.SHADE_FILE)
-    st.shade:SetVertexColor(0, 0, 0, A.SHADE)
+    st.shade:SetVertexColor(DUI.Style.Shade(A.SHADE))
     st.shade:SetAllPoints(b.Texture)
     if type(b.Mask) == "table" and not st.shadeMasked then
         st.shade:AddMaskTexture(b.Mask)

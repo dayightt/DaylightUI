@@ -18,6 +18,7 @@ Rows.GROUP_NOTE = 62  -- group row with a note under the sub line
 Rows.PERSON = 46      -- who list row, as tall as a group row so the lists line up
 Rows.ACTIVITY = 34    -- activity row
 Rows.SEP = { 1, 1, 1, 0.07 }   -- the thin line under a row that asks for one (spec.sep)
+DUI.Palette.Role("lfg.rows.sep", Rows.SEP)   -- a theme can replace it (Palette.lua)
 Rows.SEP_INSET = 8
 Rows.BADGES = 5       -- max role badges per row (a dungeon's five)
 Rows.MEMBERS = 10     -- members listed by name, as the game's own tooltip; bigger groups get counts

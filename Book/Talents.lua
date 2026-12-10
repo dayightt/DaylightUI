@@ -43,6 +43,13 @@ Talents.WAVE = 0.8       -- seconds for the Apply wave to cross a tree
 Talents.WAVE_H = 70      -- wave band height
 
 -- Ring colors. Partly learned rings use the accent.
+-- The dark behind a talent, its rank badge and the points box.
+Talents.WELL = { 0.02, 0.02, 0.025 }
+DUI.Palette.Role("book.talent.well", Talents.WELL)
+Talents.BADGE = { 0.047, 0.047, 0.055 }
+DUI.Palette.Role("book.talent.badge", Talents.BADGE)
+Talents.BOX = { 0.06, 0.06, 0.068 }
+DUI.Palette.Role("book.talent.box", Talents.BOX)
 Talents.LOCKED = { 0.14, 0.13, 0.11 }
 DUI.Palette.Role("book.talent.locked", Talents.LOCKED)   -- a theme can replace it (Palette.lua)
 Talents.AVAIL = { 0.29, 0.28, 0.25 }
@@ -125,7 +132,7 @@ local function makeTile(parent)
     b.well = tex(b, "BACKGROUND", 1)
     b.well:SetPoint("TOPLEFT", b, "TOPLEFT", -1, 1)
     b.well:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 1, -1)
-    b.well:SetVertexColor(0.02, 0.02, 0.025, 1)
+    b.well:SetVertexColor(Talents.WELL[1], Talents.WELL[2], Talents.WELL[3], 1)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints(b)
     Style.CropIcon(b.icon)
@@ -145,7 +152,7 @@ local function makeTile(parent)
     b.badge:SetFrameLevel(b:GetFrameLevel() + 2)
     b.badge.bg = tex(b.badge, "BACKGROUND")
     b.badge.bg:SetAllPoints(b.badge)
-    b.badge.bg:SetVertexColor(0.047, 0.047, 0.055, 1)
+    b.badge.bg:SetVertexColor(Talents.BADGE[1], Talents.BADGE[2], Talents.BADGE[3], 1)
     b.rank = Style.Text(b.badge, Style.SIZE.tiny, "CENTER")
     b.rank:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
     b:SetScript("OnEnter", function(self)
@@ -575,7 +582,7 @@ function Talents.MakeTree(page)
     local box = CreateFrame("Frame", nil, page)
     box.bg = tex(box, "BACKGROUND")
     box.bg:SetAllPoints(box)
-    box.bg:SetVertexColor(0.06, 0.06, 0.068, 0.9)
+    box.bg:SetVertexColor(Talents.BOX[1], Talents.BOX[2], Talents.BOX[3], 0.9)
     box.glow = box:CreateTexture(nil, "BACKGROUND", nil, 1)
     box.glow:SetTexture(WHITE)
     box.glow:SetPoint("TOPLEFT", box, "TOPLEFT", 0, 0)

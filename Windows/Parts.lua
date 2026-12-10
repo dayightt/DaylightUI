@@ -50,6 +50,7 @@ if DUI.On then DUI.On("StyleChanged", repaintPops) end
 Parts.HI = { 1, 1, 1, 0.06 }       -- hovered row
 DUI.Palette.Role("window.rowHover", Parts.HI)   -- a theme can replace it (Palette.lua)
 Parts.PICKED = { 1, 1, 1, 0.08 }
+DUI.Palette.Role("window.parts.picked", Parts.PICKED)   -- a theme can replace it (Palette.lua)
 
 -- Shift-click links the item, Ctrl-click previews it, via the game's
 -- HandleModifiedItemClick. Returns true if the game handled the click.
@@ -217,6 +218,7 @@ end
 
 -- A faint 1 px divider line. The caller anchors it.
 Parts.RULE = { 1, 1, 1, 0.06 }
+DUI.Palette.Role("window.parts.rule", Parts.RULE)   -- a theme can replace it (Palette.lua)
 function Parts.Rule(parent, vertical)
     local t = tex(parent, "ARTWORK", Parts.RULE)
     if vertical then t:SetWidth(1) else t:SetHeight(1) end
@@ -822,7 +824,7 @@ local function roundIcon(b, on)
         b.ring:SetTexture(DUI.MEDIA .. "portrait-rim.png")
         b.ring:SetPoint("TOPLEFT", b.icon, "TOPLEFT", -1, 1)
         b.ring:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 1, -1)
-        b.ring:SetVertexColor(0, 0, 0, 0.6)
+        b.ring:SetVertexColor(DUI.Style.Shade(0.6))
     end
     if on then
         b.icon:AddMaskTexture(b.roundMask)
@@ -837,12 +839,15 @@ end
 
 -- The unread mark: an accent dot at the round icon's top right, ringed in the
 -- list's own dark so it reads apart from the icon.
+-- The disc behind a tab's dot.
+Parts.DOT_BACK = { 0.106, 0.106, 0.122 }
+DUI.Palette.Role("window.dotBack", Parts.DOT_BACK)
 local function dotOf(b)
     if b.dot then return b.dot end
     local back = b:CreateTexture(nil, "OVERLAY", nil, 2)
     back:SetTexture(DUI.MEDIA .. "shape-circle.png")
     back:SetSize(Parts.DOT + 4, Parts.DOT + 4)
-    back:SetVertexColor(0.106, 0.106, 0.122, 1)
+    back:SetVertexColor(Parts.DOT_BACK[1], Parts.DOT_BACK[2], Parts.DOT_BACK[3], 1)
     local d = b:CreateTexture(nil, "OVERLAY", nil, 3)
     d:SetTexture(DUI.MEDIA .. "shape-circle.png")
     d:SetSize(Parts.DOT, Parts.DOT)
@@ -1051,6 +1056,7 @@ end
 
 -- A warm light sweeps across the line once, e.g. after learning or buying.
 Parts.SHINE = { 1, 0.9, 0.7 }
+DUI.Palette.Role("window.parts.shine", Parts.SHINE)   -- a theme can replace it (Palette.lua)
 function Parts.Shine(b)
     if not (b and b.shine and DUI.Motion) then return end
     DUI.Motion.Sweep(b.shine, b, { width = 90, dur = 0.42, alpha = 0.32, color = Parts.SHINE, key = b.shine })

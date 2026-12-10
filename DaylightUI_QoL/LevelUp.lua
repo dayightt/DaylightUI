@@ -15,6 +15,7 @@ local LevelUp = {
     LINE = 2,           -- its thickness
     HAZE = 90,          -- the warm glow round the line
     FLARE = 110,        -- the flash when the number lands
+    FLARE_COLOR = { 1, 0.92, 0.78 },
     NUMBER = 64, LABEL = 13, GAINS = 14,
     ROLL = 34,          -- px the numbers travel in the roll
     PAD = 24,           -- room in the roll's clip above and below the number
@@ -27,6 +28,7 @@ local LevelUp = {
     SAMPLE = { 18, 15, 1, 0, 2, 0, 1, 0 },
 }
 ns.LevelUp = LevelUp
+DUI.Palette.Role("qol.levelUp.flare", LevelUp.FLARE_COLOR)
 ns.features[#ns.features + 1] = LevelUp
 
 local mod, f, holder, wired, watch
@@ -74,7 +76,7 @@ local function build()
     f.flare:SetTexture(LevelUp.GLOW)
     f.flare:SetSize(LevelUp.FLARE * 2, LevelUp.FLARE)
     f.flare:SetPoint("CENTER", f, "CENTER", 0, LevelUp.NUMBER * 0.45)
-    f.flare:SetVertexColor(1, 0.92, 0.78)
+    f.flare:SetVertexColor(LevelUp.FLARE_COLOR[1], LevelUp.FLARE_COLOR[2], LevelUp.FLARE_COLOR[3])
     f.flare:SetBlendMode("ADD")
     f.flare:Hide()
 

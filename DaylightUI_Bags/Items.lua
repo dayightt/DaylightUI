@@ -74,11 +74,16 @@ Items.FREE_SIZE = Style.SIZE.small
 -- every item reads as a slot), poor (a darker gray) and the Hearthstone (light
 -- blue, easy to spot). Everything else uses its quality color.
 Items.EMPTY = { 0.165, 0.149, 0.125 }
+DUI.Palette.Role("bags.items.empty", Items.EMPTY)   -- a theme can replace it (Palette.lua)
 Items.WELL = { 0.063, 0.063, 0.071 }   -- inside an empty slot, a shade under the window
+DUI.Palette.Role("bags.items.well", Items.WELL)   -- a theme can replace it (Palette.lua)
 Items.COMMON = { 0.6, 0.6, 0.6 }
+DUI.Palette.Role("bags.items.common", Items.COMMON)   -- a theme can replace it (Palette.lua)
 Items.POOR = { 0.36, 0.36, 0.36 }
+DUI.Palette.Role("bags.items.poor", Items.POOR)   -- a theme can replace it (Palette.lua)
 Items.POOR_ALPHA = 0.5
 Items.HEARTH = { 0.45, 0.75, 1 }
+DUI.Palette.Role("bags.items.hearth", Items.HEARTH)   -- a theme can replace it (Palette.lua)
 for _, k in ipairs({ "EMPTY", "WELL", "COMMON", "POOR", "HEARTH" }) do
     DUI.Palette.Role("bags." .. k:lower(), Items[k])   -- a theme can replace them (Palette.lua)
 end
@@ -570,7 +575,7 @@ function Items.Dress(btn)
     if clock and type(cd) == "table" and cd.SetCountdownFormatter then DUI.SafeCall(cd.SetCountdownFormatter, cd, clock) end
     p.shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
     p.shade:SetTexture(Items.SHADE)
-    p.shade:SetVertexColor(0, 0, 0, Items.SHADE_ALPHA)
+    p.shade:SetVertexColor(DUI.Style.Shade(Items.SHADE_ALPHA))
     -- Overlays: bind type top left, equipment set mark top right, gear item level
     -- bottom left (the count stays bottom right).
     p.bind = btn:CreateFontString(nil, "OVERLAY")
@@ -595,7 +600,7 @@ function Items.Dress(btn)
     -- a solid black copy a little bigger reads on any icon.
     p.lockShade = p.lockLayer:CreateTexture(nil, "OVERLAY", nil, 3)
     p.lockShade:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
-    p.lockShade:SetVertexColor(0, 0, 0, 1)
+    p.lockShade:SetVertexColor(DUI.Style.Shade(1))
     local c = Items.LOCK_COLOR
     DUI.Palette.Paint(p.lock, "SetVertexColor", c, 1)
     p.lockShade:Hide()
@@ -647,7 +652,7 @@ function Items.Dress(btn)
     local hl = btn.GetHighlightTexture and btn:GetHighlightTexture()
     if hl then hl:SetColorTexture(1, 1, 1, 0.12) end
     local pushed = btn.GetPushedTexture and btn:GetPushedTexture()
-    if pushed then pushed:SetColorTexture(0, 0, 0, 0.3) end
+    if pushed then pushed:SetColorTexture(DUI.Style.Shade(0.3)) end
     -- Alt-right-click picks this item's group (the game does nothing with that
     -- click on a bag item). A plain right click or an Alt-left-click at the
     -- Auction House puts the item on the Sell tab of Daylight UI's auction

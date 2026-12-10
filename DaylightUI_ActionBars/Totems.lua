@@ -252,7 +252,7 @@ local function skinTotem(btn, opts)
         d.ring:EnableMouse(false)
         -- Solid black under the art so the world never shows through it.
         d.back = btn:CreateTexture(nil, "BACKGROUND", nil, 0)
-        d.back:SetColorTexture(0, 0, 0, 1)
+        d.back:SetColorTexture(DUI.Style.Shade(1))
         d.back:SetAllPoints(tex)
         -- The icon is a child frame drawn over the button's own layers, so the
         -- shade and the time sit on a frame above it.
@@ -261,7 +261,7 @@ local function skinTotem(btn, opts)
         d.top:SetFrameLevel(icon:GetFrameLevel() + 3)
         d.shade = d.top:CreateTexture(nil, "ARTWORK", nil, 2)
         d.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
-        d.shade:SetVertexColor(0, 0, 0, 1)
+        d.shade:SetVertexColor(DUI.Style.Shade(1))
         d.shade:SetAllPoints(tex)
         d.time = d.top:CreateFontString(nil, "OVERLAY", nil, 7)
         d.time:SetJustifyH("CENTER")

@@ -34,6 +34,7 @@ CharacterPage.LINE_ALPHA = 0.85 -- the line under a group's header
 CharacterPage.WHEEL = 30        -- px per wheel notch in the stats
 CharacterPage.STAT_SIZE, CharacterPage.GROUP_SIZE, CharacterPage.FOOT_SIZE = Style.SIZE.body, Style.SIZE.head, Style.SIZE.small
 CharacterPage.INSET = { 0, 0, 0, 0.22 }
+DUI.Palette.Role("character.character.inset", CharacterPage.INSET)   -- a theme can replace it (Palette.lua)
 CharacterPage.LABEL = Style.INK.LABEL   -- a stat's name
 CharacterPage.DIM = Style.INK.LABEL     -- the fold +/-, the footer's words
 CharacterPage.VALUE = Style.INK.VALUE   -- a stat's plain value

@@ -25,9 +25,11 @@ Kit.TEXT = Style.INK.TEXT -- body text on dark panels
 -- focused or current items are picked out in the accent too.
 Kit.CONTROL_BORDER = { 0.24, 0.21, 0.16 }
 Kit.SELECTED = { 0.72, 0.7, 0.66 }
+DUI.Palette.Role("skins.kit.selected", Kit.SELECTED)   -- a theme can replace it (Palette.lua)
 -- Follows the accent picked in the options, read at paint time. Quest and
 -- section titles use it too, like list sections elsewhere.
 Kit.HEADER = { 0.72, 0.7, 0.66 }
+DUI.Palette.Role("skins.kit.header", Kit.HEADER)   -- a theme can replace it (Palette.lua)
 local function followAccent()
     local r, g, b = Style.Accent()
     Kit.SELECTED[1], Kit.SELECTED[2], Kit.SELECTED[3] = r, g, b
@@ -825,7 +827,7 @@ function Kit.Inset(frame)
     Kit.Strip(frame)
     local host = shadeHost(frame)
     local shade = host:CreateTexture(nil, "BACKGROUND", nil, -8)
-    shade:SetColorTexture(0, 0, 0, Kit.INSET_SHADE)
+    shade:SetColorTexture(DUI.Style.Shade(Kit.INSET_SHADE))
     shade:SetAllPoints(frame)
     shades[shade] = true
     shadeOf[frame] = shade
@@ -1982,7 +1984,7 @@ local function qualityOutline(btn)
     if kind(icon) == "Texture" then
         local shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
         shade:SetTexture(Slots.SHADE)
-        shade:SetVertexColor(0, 0, 0, Slots.SHADE_ALPHA)
+        shade:SetVertexColor(DUI.Style.Shade(Slots.SHADE_ALPHA))
         shade:SetAllPoints(icon)
         itemShades[btn] = shade
     end
@@ -2000,7 +2002,7 @@ function Kit.Item(btn)
     if btn.GetNormalTexture then Kit.Hide(btn:GetNormalTexture()) end
     if kind(btn.ItemSlotBackground) == "Texture" then Kit.Erase(btn.ItemSlotBackground) end
     local back = btn:CreateTexture(nil, "BACKGROUND", nil, -8)
-    back:SetColorTexture(0, 0, 0, 1)
+    back:SetColorTexture(DUI.Style.Shade(1))
     if kind(icon) == "Texture" and wide(btn) then back:SetAllPoints(icon) else back:SetAllPoints(btn) end
     if kind(icon) == "Texture" then itemBacks[btn] = back end
     if kind(icon) == "Texture" then Style.CropIcon(icon) end
@@ -2098,7 +2100,7 @@ function Kit.RowIcons(row)
                 Kit.Erase(cell.IconBorder)
                 local back = cell:CreateTexture(nil, "BACKGROUND", nil, -8)
                 back:SetAllPoints(cell.Icon)
-                back:SetColorTexture(0, 0, 0, 1)
+                back:SetColorTexture(DUI.Style.Shade(1))
                 edge = slots.Edge(cell.Icon, Kit.ROW_ICON_EDGE)
                 rowEdges[cell] = edge
             end
@@ -2512,7 +2514,7 @@ end
 DUI.On("StyleChanged", function()
     -- Lite shells are re-laid out here (UI scale, border alpha).
     for s in pairs(lites) do liteLayout(s) end
-    for shade in pairs(shades) do shade:SetColorTexture(0, 0, 0, Kit.INSET_SHADE) end
+    for shade in pairs(shades) do shade:SetColorTexture(DUI.Style.Shade(Kit.INSET_SHADE)) end
     for btn in pairs(looks) do paintLook(btn) end
     for _, words in pairs(stateFaces) do words() end
     for row in pairs(rows) do paintRow(row) end

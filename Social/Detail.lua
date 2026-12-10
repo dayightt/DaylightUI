@@ -42,10 +42,12 @@ Detail.RULE_GAP = 3     -- a title's rule sits this far under its text
 Detail.VALUE_GAP = 7    -- and its value this far under the rule
 Detail.AFTER = 8        -- under each line
 Detail.FILL = { 1, 1, 1, 0.035 }
+DUI.Palette.Role("social.detail.fill", Detail.FILL)   -- a theme can replace it (Palette.lua)
 Detail.PERSON = 26      -- a person's line (spec.rows[i].people): a role badge, the name, the level
 Detail.PEOPLE = 10      -- most of them
 Detail.BADGE = 16
 Detail.PERSON_RULE = { 1, 1, 1, 0.05 }
+DUI.Palette.Role("social.detail.personRule", Detail.PERSON_RULE)   -- a theme can replace it (Palette.lua)
 Detail.CHEVRON = 10     -- the small down arrow after a button's word that opens a menu
 Detail.CHEVRON_GAP = 5
 

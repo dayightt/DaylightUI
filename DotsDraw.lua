@@ -19,6 +19,7 @@ local Style = DUI.Style
 
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 Dots.TINT = { 0, 0, 0, 0.45 } -- the veil, a soft darker shade
+DUI.Palette.Role("core.dotsDraw.tint", Dots.TINT)   -- a theme can replace it (Palette.lua)
 Dots.SKULL_COLOR = { 0.92, 0.36, 0.3 } -- warm red, so it never looks like the raid marker's white skull
 DUI.Palette.Role("dots.skull", Dots.SKULL_COLOR)   -- a theme can replace it (Palette.lua)
 Dots.SKULL_BAR = 10000
@@ -62,7 +63,7 @@ function Dots.NewVeil(bar, level)
     w:Hide()
     veil.wedge = w
     veil.edge = v:CreateTexture(nil, "OVERLAY")
-    veil.edge:SetColorTexture(0, 0, 0, EDGE_ALPHA)
+    veil.edge:SetColorTexture(DUI.Style.Shade(EDGE_ALPHA))
     Dots.TintVeil(veil, Dots.TINT)
     veil:Hide()
     return veil

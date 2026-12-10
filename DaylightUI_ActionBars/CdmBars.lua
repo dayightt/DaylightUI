@@ -28,6 +28,7 @@ B.TIME_W = 40        -- width of the cooldown bar's time box at its right end
 B.UNDER_ALPHA = 0.5  -- alpha of the aura bar's own icon under the client's while the aura is down
 B.NEXT_ALPHA = 0.55  -- alpha of a charge bar's recharging piece
 B.LINE = { 0, 0, 0, 0.7 }
+DUI.Palette.Role("bars.cdmBars.line", B.LINE)   -- a theme can replace it (Palette.lua)
 
 local cooldowns = {}  -- [cooldownID] = cooldown bar
 local auras = {}      -- [cooldownID] = aura bar holder

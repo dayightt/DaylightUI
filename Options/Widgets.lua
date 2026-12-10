@@ -167,6 +167,7 @@ end
 
 -- Dark text on a light accent (rogue yellow, priest white), light otherwise.
 W.ON_LIGHT = { 0.08, 0.08, 0.09 }
+DUI.Palette.Role("options.widgets.onLight", W.ON_LIGHT)   -- a theme can replace it (Palette.lua)
 function W.OnAccent()
     local r, g, b = Style.Accent()
     if r * 0.299 + g * 0.587 + b * 0.114 > 0.55 then return W.ON_LIGHT end
@@ -2931,6 +2932,7 @@ if DUI.On then DUI.On("StyleChanged", function() for h in pairs(heads) do h.Pain
 -- W.BarColor, W.BarPair, or Style.PaintAccent(bar.fill).
 W.BAR_H = 4
 W.BAR_TRACK = { 1, 1, 1, 0.07 }
+DUI.Palette.Role("options.widgets.barTrack", W.BAR_TRACK)   -- a theme can replace it (Palette.lua)
 -- Bar textures picked on General > Appearance: the fill texture is laid over
 -- the rounded fill in MOD blend so the colors and gradient show through, and
 -- the background texture sits in the track at W.BAR_TRACK_TEXTURED. Both are
@@ -3160,6 +3162,7 @@ W.DAY_GAP = 3
 W.DAY_UP = Style.INK.MONEY
 W.DAY_DOWN = Style.INK.DAMAGE
 W.DAY_EMPTY = { 1, 1, 1, 0.12 }
+DUI.Palette.Role("options.widgets.dayEmpty", W.DAY_EMPTY)   -- a theme can replace it (Palette.lua)
 
 function W.DayBars(parent, h, opts)
     opts = opts or {}
@@ -4158,7 +4161,8 @@ local function fillRow(r, n)
     Style.SetFace(r.text, (opts.preview == "font" and file) or W.BODY, SIZE.body, "", 0.7)
     if opts.preview == "bar" and file then
         r.swatch:SetTexture(file)
-        r.swatch:SetVertexColor(0.45, 0.45, 0.5, 1)
+        local n = Style.NEUTRAL
+        r.swatch:SetVertexColor(n[1], n[2], n[3], 1)
         r.swatch:Show()
     else
         r.swatch:Hide()

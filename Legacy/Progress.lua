@@ -29,6 +29,8 @@ Progress.ICON = 56
 Progress.MEDAL = 84
 Progress.RING = DUI.MEDIA .. "portrait-band.png"   -- the unit frames' ring art
 Progress.RING_D = 1e7       -- the ring's cooldown duration, long enough that it never moves on its own
+Progress.MEDAL_BACK = { 0.04, 0.04, 0.045 }   -- the dark inside a medal
+DUI.Palette.Role("legacy.medalBack", Progress.MEDAL_BACK)
 Progress.HERO_Y = -20
 Progress.TRACK_Y = -136
 Progress.BAR_H = 6
@@ -56,7 +58,7 @@ local function makeMedal(page)
     m.back = m:CreateTexture(nil, "BACKGROUND")
     m.back:SetTexture(DUI.MEDIA .. "shape-circle.png")
     m.back:SetAllPoints(m)
-    m.back:SetVertexColor(0.04, 0.04, 0.045, 1)
+    m.back:SetVertexColor(Progress.MEDAL_BACK[1], Progress.MEDAL_BACK[2], Progress.MEDAL_BACK[3], 1)
     m.track = m:CreateTexture(nil, "BORDER")
     m.track:SetTexture(Progress.RING)
     m.track:SetAllPoints(m)

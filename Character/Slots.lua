@@ -27,11 +27,17 @@ Slots.DOT = 7
 Slots.DIM = DUI.Style.INK.LABEL     -- line under a name
 Slots.OFF = DUI.Style.INK.OFF       -- empty slot text
 Slots.EMPTY_EDGE = { 0.22, 0.22, 0.24 }
+DUI.Palette.Role("character.slots.emptyEdge", Slots.EMPTY_EDGE)   -- a theme can replace it (Palette.lua)
 Slots.EMPTY_TINT = { 0.5, 0.5, 0.52, 0.6 }   -- dimmed empty-slot texture
+DUI.Palette.Role("character.slots.emptyTint", Slots.EMPTY_TINT)   -- a theme can replace it (Palette.lua)
 Slots.AMBER = { 1, 0.69, 0.25 }
+DUI.Palette.Role("character.slots.amber", Slots.AMBER)   -- a theme can replace it (Palette.lua)
 Slots.RED = { 1, 0.35, 0.35 }
+DUI.Palette.Role("character.slots.red", Slots.RED)   -- a theme can replace it (Palette.lua)
 Slots.RING = { 1, 1, 1, 0.35 }               -- hover
+DUI.Palette.Role("character.slots.ring", Slots.RING)   -- a theme can replace it (Palette.lua)
 Slots.GLOW = { 1, 1, 1, 0.22 }               -- held item fits this slot
+DUI.Palette.Role("character.slots.glow", Slots.GLOW)   -- a theme can replace it (Palette.lua)
 for _, k in ipairs({ "EMPTY_EDGE", "EMPTY_TINT", "AMBER", "RED", "RING", "GLOW" }) do
     DUI.Palette.Role("slot." .. k:lower(), Slots[k])   -- a theme can replace them (Palette.lua)
 end
@@ -151,7 +157,7 @@ function Slots.Make(parent, key, side, size, into)
     Style.CropIcon(h.tex)
     h.shade = h.icon:CreateTexture(nil, "ARTWORK", nil, 3)
     h.shade:SetTexture(Slots.SHADE)
-    h.shade:SetVertexColor(0, 0, 0, Slots.SHADE_ALPHA)
+    h.shade:SetVertexColor(DUI.Style.Shade(Slots.SHADE_ALPHA))
     h.shade:SetAllPoints()
     h.shade:Hide()
     h.dot = h.icon:CreateTexture(nil, "OVERLAY")
@@ -162,7 +168,7 @@ function Slots.Make(parent, key, side, size, into)
     -- A dark square behind the corner's number, so it doesn't melt into the icon's art.
     h.cornerBg = h.icon:CreateTexture(nil, "OVERLAY")
     h.cornerBg:SetTexture(Slots.WHITE)
-    h.cornerBg:SetVertexColor(0, 0, 0, Slots.CORNER_BG_ALPHA)
+    h.cornerBg:SetVertexColor(DUI.Style.Shade(Slots.CORNER_BG_ALPHA))
     h.cornerBg:Hide()
     h.corner = Style.Text(h.icon, Slots.CORNER_SIZE, "CENTER")
     h.cornerBg:SetPoint("BOTTOMRIGHT", h.icon, "BOTTOMRIGHT", 0, 0)

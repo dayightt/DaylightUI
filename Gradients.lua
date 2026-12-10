@@ -588,7 +588,9 @@ end
 -- (pip.full, spanning the last point) shows it, so the whole row changes
 -- color at max points. empty: brightness of the unfilled part.
 Gradients.COMBO_COLOR = { 1.0, 0.82, 0.25 }
+DUI.Palette.Role("core.gradients.comboColor", Gradients.COMBO_COLOR)   -- a theme can replace it (Palette.lua)
 Gradients.COMBO_FULL = { 0.95, 0.22, 0.2 }
+DUI.Palette.Role("core.gradients.comboFull", Gradients.COMBO_FULL)   -- a theme can replace it (Palette.lua)
 function Gradients.PaintCombo(pips, cfg)
     cfg = type(cfg) == "table" and cfg or {}
     local mode = cfg.colorMode or "color"
@@ -706,6 +708,7 @@ end
 -- ends), and a glow over the whole row.
 Gradients.COMBO_SWEEP = { width = 80, dur = 0.55, alpha = 1, color = { 1, 0.95, 0.85 } }
 Gradients.COMBO_BURST = { 1, 0.82, 0.5 } -- the glow around a gained pip
+DUI.Palette.Role("core.gradients.comboBurst", Gradients.COMBO_BURST)   -- a theme can replace it (Palette.lua)
 Gradients.COMBO_ROWGLOW = 0.7 -- the row glow at max points, seconds
 local function glow(top, color)
     local t = top:CreateTexture(nil, "OVERLAY", nil, 6)

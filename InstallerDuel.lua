@@ -43,6 +43,7 @@ Duel.PART_X, Duel.LOGO, Duel.FINISH_RIGHT = 30, 26, 54
 Duel.FOOT = { bottom = 22, height = 44, side = 28, backW = 78, backH = 32, nextW = 190, nextH = 40, barW = 260, barH = 4,
     barGap = 8 }
 Duel.BASE = { 0.094, 0.094, 0.110 }   -- a column's own dark (#18181c)
+DUI.Palette.Role("core.installerDuel.base", Duel.BASE)   -- a theme can replace it (Palette.lua)
 Duel.STAGGER, Duel.WHAT_AFTER, Duel.LIFT = 0.1, 0.07, 10
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
@@ -71,7 +72,7 @@ local function newChoice(area)
     c.base:SetVertexColor(Duel.BASE[1], Duel.BASE[2], Duel.BASE[3], 1)
     c.wash = shape("BORDER")
     c.cover = shape("BORDER", 2)
-    c.cover:SetVertexColor(0, 0, 0, 1)
+    c.cover:SetVertexColor(DUI.Style.Shade(1))
     c.cover:SetAlpha(0)
     c.maskL = c:CreateMaskTexture()
     c.maskL:SetTexture(EDGE, "CLAMPTOWHITE", "CLAMPTOWHITE")

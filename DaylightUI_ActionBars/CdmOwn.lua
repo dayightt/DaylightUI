@@ -809,7 +809,7 @@ function Own.Placeholder(id, parent, kind, bright)
             local back = f.Bar:CreateTexture(nil, "BACKGROUND", nil, -8)
             back:SetAllPoints()
             DUI.Style.TrackBack(back, ns.MEDIA.bars.cdm)
-            back:SetVertexColor(0, 0, 0, DUI.Style.BAR_BACK_ALPHA)
+            back:SetVertexColor(DUI.Style.Shade(DUI.Style.BAR_BACK_ALPHA))
             f.Back = back
             DUI.SafeCall(DUI.Style.Shell, f, { borderPx = ns.Cooldowns and ns.Cooldowns.BarBorder or 1,
                 heavyMinPx = ns.Cooldowns and ns.Cooldowns.BAR_HEAVY_MIN })
@@ -868,7 +868,7 @@ function Own.Placeholder(id, parent, kind, bright)
         if back then
             ns.Cooldowns.PaintBack(f.Back, back, v)
         else
-            f.Back:SetVertexColor(0, 0, 0, S.BAR_BACK_ALPHA)
+            f.Back:SetVertexColor(DUI.Style.Shade(S.BAR_BACK_ALPHA))
         end
         Fx.Flash(f, f.Bar, Fx.Get(b, "inactiveFlash") == true)
     end

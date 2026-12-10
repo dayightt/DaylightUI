@@ -563,7 +563,7 @@ function Screen.New(parent, width)
     -- Dark toward the edges, clear in the middle.
     f.vignette.tex:SetTexture(DUI.MEDIA .. "portrait-vignette.png")
     f.vignette.tex:SetAllPoints(f)
-    f.vignette.tex:SetVertexColor(0, 0, 0, 0.7)
+    f.vignette.tex:SetVertexColor(DUI.Style.Shade(0.7))
     f.vignette:SetAlpha(0)
     f.pieces.vignette = f.vignette
 

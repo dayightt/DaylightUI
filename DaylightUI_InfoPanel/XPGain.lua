@@ -14,6 +14,7 @@ local XPGain = {}
 ns.XPGain = XPGain
 
 XPGain.FLASH = { 1, 1, 1, 0.6 }
+DUI.Palette.Role("info.xPGain.flash", XPGain.FLASH)   -- a theme can replace it (Palette.lua)
 XPGain.RISE = 10        -- px the "+N" climbs
 XPGain.RISE_TIME = 1.2  -- seconds it lasts
 XPGain.BAND = 0.25      -- the sweep's width, as a share of the bar

@@ -189,7 +189,7 @@ end
 local function makeVignette(p)
     p.vignette = p.top:CreateTexture(nil, "ARTWORK", nil, 0)
     p.vignette:SetTexture(Socket.VIGNETTE)
-    p.vignette:SetVertexColor(0, 0, 0, Socket.VIGNETTE_ALPHA)
+    p.vignette:SetVertexColor(DUI.Style.Shade(Socket.VIGNETTE_ALPHA))
     p.vignette:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.vignetteMask = p.top:CreateMaskTexture()
     p.vignetteMask:SetPoint("CENTER", p, "CENTER", 0, 0)
@@ -494,7 +494,7 @@ function Socket.Layout(f, geo)
     local toward = geo.outerRight and -1 or 1
     local shift = Pixel.Px(f, Socket.CAST_SHIFT)
     socket.cast:SetTexture(soft)
-    socket.cast:SetVertexColor(0, 0, 0, Socket.CAST_ALPHA)
+    socket.cast:SetVertexColor(DUI.Style.Shade(Socket.CAST_ALPHA))
     placeCrop(socket.cast, f, cx + toward * shift, cy - shift,
         half * (1 + Socket.CAST_REACH), box, D)
 

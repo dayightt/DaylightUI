@@ -59,7 +59,7 @@ function Model.Build(parent)
     h.glow:SetAlpha(Model.GLOW_ALPHA)
     h.shadow = h:CreateTexture(nil, "BORDER")
     h.shadow:SetTexture(Model.GLOW)
-    h.shadow:SetVertexColor(0, 0, 0, Model.SHADOW_ALPHA)
+    h.shadow:SetVertexColor(DUI.Style.Shade(Model.SHADOW_ALPHA))
     h:SetScript("OnSizeChanged", place)
     local ok, m = DUI.SafeReturn(CreateFrame, "PlayerModel", nil, h)
     if ok and type(m) == "table" then

@@ -27,6 +27,7 @@ Panel.LABEL_GAP = 6     -- from a control to its label
 Panel.BOX = 36          -- a level box
 Panel.REST = 2          -- s between Role Checks (LFG Forever's)
 Panel.FILL = { 1, 1, 1, 0.035 }   -- the card's
+DUI.Palette.Role("lfg.panel.fill", Panel.FILL)   -- a theme can replace it (Palette.lua)
 
 local function W() return DUI.Widgets end
 local function Card() return DUI.Social.Detail end

@@ -160,9 +160,9 @@ local function copyBar(g, tip)
         local back = gb:CreateTexture(nil, "BACKGROUND")
         back:SetAllPoints(gb)
         Style.TrackBack(back, ns.MEDIA.bars.health)
-        back:SetVertexColor(0, 0, 0, 0.6)
+        back:SetVertexColor(DUI.Style.Shade(0.6))
         gb.edge = gb:CreateTexture(nil, "BACKGROUND", nil, -8)
-        gb.edge:SetColorTexture(0, 0, 0, 1)
+        gb.edge:SetColorTexture(DUI.Style.Shade(1))
         g.bar = gb
     end
     local px = DUI.Pixel.Px(bar, 1)

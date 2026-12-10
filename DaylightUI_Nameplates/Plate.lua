@@ -554,7 +554,7 @@ function Plate.Create(parent, sample)
     local cls = CreateFrame("Frame", nil, words)
     cls.halo = cls:CreateTexture(nil, "ARTWORK")
     cls.halo:SetTexture(Plate.GLOW)
-    cls.halo:SetVertexColor(0, 0, 0, Plate.CLASS_ICON_HALO)
+    cls.halo:SetVertexColor(DUI.Style.Shade(Plate.CLASS_ICON_HALO))
     cls.halo:SetPoint("CENTER")
     cls.icon = cls:CreateTexture(nil, "OVERLAY")
     cls.icon:SetAllPoints(cls)
@@ -1361,7 +1361,7 @@ end
 function Plate.NewExecuteIcon(parent)
     local f = CreateFrame("Frame", nil, parent)
     f.back = f:CreateTexture(nil, "BACKGROUND")
-    f.back:SetColorTexture(0, 0, 0, 1)
+    f.back:SetColorTexture(DUI.Style.Shade(1))
     f.back:SetAllPoints(f)
     f.icon = f:CreateTexture(nil, "ARTWORK")
     Style.CropIcon(f.icon)
@@ -2265,6 +2265,7 @@ end
 -- an elite.
 Plate.ELITE = { elite = true, rareelite = true, worldboss = true }
 Plate.SKULL = { 1, 0.15, 0.15 }
+DUI.Palette.Role("plates.plate.skull", Plate.SKULL)   -- a theme can replace it (Palette.lua)
 
 function Plate.UpdateLevel(p)
     if not p.level:IsShown() then return end

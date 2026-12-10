@@ -229,6 +229,7 @@ end))
 -- rise. The sheet is drawn orange, so it's shown without its color: its
 -- brightness still carries the cooling, and the picked colors light it.
 BarFx.EMBER_HOT = { 1, 0.92, 0.66 }
+DUI.Palette.Role("core.barFxStyles.emberHot", BarFx.EMBER_HOT)   -- a theme can replace it (Palette.lua)
 BarFx.Add("embers", function() return L["Embers"] end, def("embers", function(hi, white)
     return mix(hi, BarFx.EMBER_HOT, white(0.25)), mix(hi, BarFx.EMBER_HOT, white(0.3)), mix(hi, BarFx.EMBER_HOT, white(0.5))
 end, nil, true))
@@ -315,7 +316,7 @@ BarFx.Add("tide", function() return L["Tide"] end, {
         local surge = BarFx.Picked(s) and lo and mix(lo, WHITE_HOT, w) or c
         p.swell:SetVertexColor(c[1], c[2], c[3], alpha * BarFx.TIDE_GLOW)
         p.surge:SetVertexColor(surge[1], surge[2], surge[3])
-        p.ebb:SetVertexColor(0, 0, 0)
+        p.ebb:SetVertexColor(DUI.Style.Shade())
     end,
     kick = function(s, p, dir, size)
         local Motion = DUI.Motion

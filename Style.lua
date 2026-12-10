@@ -392,6 +392,22 @@ Style.BAND_LIT = { 0.2, 0.185, 0.14 } -- its lit top line
 Style.HEAVY_MIN_PX = 3 -- thinner borders stay plain
 Style.BACKGROUND = { 0.078, 0.078, 0.090 }  -- #141417
 Style.BACKGROUND_ALPHA = 0.85
+-- Shadows, dims and veils, and the dark well behind an icon or a disc. Named
+-- so a theme can tint them; the alpha is each piece's own.
+Style.SHADE = { 0, 0, 0 }
+Style.WELL = { 0.02, 0.02, 0.02 }
+-- For a paint call: tex:SetVertexColor(Style.Shade(0.6)). The alpha is passed
+-- on untouched (it may be a secret value in a fight).
+function Style.Shade(alpha)
+    local c = Style.SHADE
+    if type(alpha) == "nil" then return c[1], c[2], c[3] end
+    return c[1], c[2], c[3], alpha
+end
+function Style.Well(alpha)
+    local c = Style.WELL
+    if type(alpha) == "nil" then return c[1], c[2], c[3] end
+    return c[1], c[2], c[3], alpha
+end
 
 -- The border, shadow and background settings a window or panel can have of
 -- its own, under the same names General keeps them by. Each such section saves
@@ -2710,7 +2726,7 @@ function Style.LayoutShell(s)
     s.bevelBottom:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", T, T)
     s.bevelBottom:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -T, T)
     s.bevelBottom:SetHeight(one)
-    s.bevelBottom:SetColorTexture(0, 0, 0, 0.35)
+    s.bevelBottom:SetColorTexture(Style.Shade(0.35))
     s.bevelTop:SetShown(not s.opts.noBevel)
     s.bevelBottom:SetShown(not s.opts.noBevel)
     end

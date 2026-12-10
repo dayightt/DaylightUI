@@ -70,7 +70,7 @@ function Cast.Create(p)
     -- rounded end.
     c.iconBox = CreateFrame("Frame", nil, c)
     c.iconBack = c.iconBox:CreateTexture(nil, "BACKGROUND")
-    c.iconBack:SetColorTexture(0, 0, 0, 1)
+    c.iconBack:SetColorTexture(DUI.Style.Shade(1))
     c.iconBack:SetAllPoints(c.iconBox)
     c.icon = c.iconBox:CreateTexture(nil, "ARTWORK")
     c.icon:SetTexCoord(0.1, 0.9, 0.1, 0.9)

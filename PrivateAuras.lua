@@ -19,6 +19,7 @@ DUI.PrivateAuras = PA
 PA.SAMPLE_ICON = "Interface\\Icons\\Spell_Shadow_DeathPact"
 -- The client's debuff red, softened, around the sample.
 PA.SAMPLE_EDGE = { 0.62, 0.12, 0.12 }
+DUI.Palette.Role("core.privateAuras.sampleEdge", PA.SAMPLE_EDGE)   -- a theme can replace it (Palette.lua)
 
 function PA.Available()
     return type(C_UnitAuras) == "table" and type(C_UnitAuras.AddPrivateAuraAnchor) == "function"

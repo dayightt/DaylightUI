@@ -42,6 +42,8 @@ local AT = {
     NEXT = 0.851, -- yellow = next step, or in progress
 }
 ns.Attune = AT
+AT.WELL = { 0.02, 0.02, 0.025 }   -- the dark behind a step
+DUI.Palette.Role("skins.attune.well", AT.WELL)
 AT.tiles = setmetatable({}, { __mode = "k" }) -- node -> the pieces made on it
 AT.state = {} -- node name -> its state at the last draw
 AT.boxes = setmetatable({}, { __mode = "k" }) -- frames already given a shell
@@ -84,9 +86,9 @@ local function tileOf(node)
     t.well = tex(node, "BACKGROUND", -1)
     t.well:SetPoint("TOPLEFT", node, "TOPLEFT", -1, 1)
     t.well:SetPoint("BOTTOMRIGHT", node, "BOTTOMRIGHT", 1, -1)
-    t.well:SetVertexColor(0.02, 0.02, 0.025, 1)
+    t.well:SetVertexColor(AT.WELL[1], AT.WELL[2], AT.WELL[3], 1)
     t.iconWell = tex(node, "BACKGROUND", 2)
-    t.iconWell:SetVertexColor(0, 0, 0, 1)
+    t.iconWell:SetVertexColor(DUI.Style.Shade(1))
     t.flash = tex(node, "OVERLAY", 6)
     t.flash:SetPoint("TOPLEFT", node, "TOPLEFT", -r, r)
     t.flash:SetPoint("BOTTOMRIGHT", node, "BOTTOMRIGHT", r, -r)

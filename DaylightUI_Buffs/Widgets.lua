@@ -202,7 +202,7 @@ function Widgets.Dress(btn)
     btn.Icon = btn:CreateTexture(nil, "ARTWORK")
     btn.Shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
     btn.Shade:SetTexture(Widgets.SHADE)
-    btn.Shade:SetVertexColor(0, 0, 0, 1)
+    btn.Shade:SetVertexColor(DUI.Style.Shade(1))
     btn.Caps = {}
     for _, key in ipairs(Widgets.CORNERS) do
         local c = btn:CreateTexture(nil, "ARTWORK", nil, 3)

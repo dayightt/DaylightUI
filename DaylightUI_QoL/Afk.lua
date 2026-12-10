@@ -364,11 +364,11 @@ local function build()
 
     local dim = screen:CreateTexture(nil, "BACKGROUND")
     dim:SetAllPoints(screen)
-    dim:SetColorTexture(0, 0, 0, 1)
+    dim:SetColorTexture(DUI.Style.Shade(1))
     if dim.SetGradient and CreateColor then
         dim:SetGradient("VERTICAL", CreateColor(0, 0, 0, Afk.DIM_BOTTOM), CreateColor(0, 0, 0, Afk.DIM_TOP))
     else
-        dim:SetVertexColor(0, 0, 0, (Afk.DIM_TOP + Afk.DIM_BOTTOM) / 2)
+        dim:SetVertexColor(DUI.Style.Shade((Afk.DIM_TOP + Afk.DIM_BOTTOM) / 2))
     end
     screen.dim = dim
 
@@ -378,7 +378,7 @@ local function build()
     m.glow:SetTexture(Afk.GLOW)
     m.shadow = m:CreateTexture(nil, "BORDER")
     m.shadow:SetTexture(Afk.GLOW)
-    m.shadow:SetVertexColor(0, 0, 0, 0.6)
+    m.shadow:SetVertexColor(DUI.Style.Shade(0.6))
     screen.model = m
     local ok, scene = DUI.SafeReturn(CreateFrame, "ModelScene", nil, m, "ModelSceneMixinTemplate")
     if ok and type(scene) == "table" then

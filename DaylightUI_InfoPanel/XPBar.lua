@@ -20,7 +20,9 @@ local function apiPainted(frame, info)
 end
 
 XP.COLOR = { 0.26, 0.45, 0.95 }
+DUI.Palette.Role("info.xPBar.color", XP.COLOR)   -- a theme can replace it (Palette.lua)
 XP.RESTED_DEFAULT = { 0.58, 0.32, 0.88, 1 }   -- rested: purple, seen at a glance
+DUI.Palette.Role("info.xPBar.restedDefault", XP.RESTED_DEFAULT)   -- a theme can replace it (Palette.lua)
 XP.RESTED = XP.RESTED_DEFAULT           -- both follow xp.restedColor / xp.bankedColor
 XP.BANKED = Style.INK.GOOD              -- finished quests' XP: green, done and waiting
 XP.GAIN = Style.INK.MONEY               -- the text counting up to a gain wears this

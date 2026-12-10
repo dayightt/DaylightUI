@@ -249,8 +249,11 @@ UF.DRAGON_EYE = { x = -0.0996, y = 0.285, size = 0.13, core = 0.06 }
 -- The fire is painted (BLEND), not added: adding red to gold leaves it gold,
 -- since gold's red channel is already full. The core and pulse add light on top.
 UF.EYE_FIRE = { 0.8, 0.05, 0.03 }    -- the fire around the eye
+DUI.Palette.Role("unit.unitFrames.eyeFire", UF.EYE_FIRE)   -- a theme can replace it (Palette.lua)
 UF.EYE_CORE = { 0.6, 0.15, 0.08 }    -- its hot middle, added to the fire for a bright red
+DUI.Palette.Role("unit.unitFrames.eyeCore", UF.EYE_CORE)   -- a theme can replace it (Palette.lua)
 UF.RING_COLOR = { 0.34, 0.34, 0.36 }
+DUI.Palette.Role("unit.unitFrames.ringColor", UF.RING_COLOR)   -- a theme can replace it (Palette.lua)
 -- The plain ring's color (<frame>.portraitRing, UF.PaintRing). light: the gray
 -- above. dark: the frame border's warm band, lit at the top like the shell.
 -- class: the unit's gradient pair (same as the health bars: class, else
@@ -389,6 +392,7 @@ UF.STATUS = {
 -- neither or unknown a soft gray).
 UF.PVP_COLORS = { Horde = { 0.85, 0.2, 0.2 }, Alliance = { 0.25, 0.55, 0.95 } }
 UF.PVP_NEUTRAL = { 0.65, 0.65, 0.68 }
+DUI.Palette.Role("unit.unitFrames.pvpNeutral", UF.PVP_NEUTRAL)   -- a theme can replace it (Palette.lua)
 -- Role icons (tank, healer, damage): flat badges from the role the member
 -- picked (UnitGroupRolesAssigned). Party frames and raid tiles only
 -- (spec.role). Unknown or none shows nothing.
@@ -2556,7 +2560,7 @@ function UF.CreatePortrait(f)
     p:SetFrameLevel(f:GetFrameLevel() + 6)
     p.shadow = p:CreateTexture(nil, "BACKGROUND", nil, -8)
     p.shadow:SetTexture(DUI.MEDIA .. "crest-glow.png")
-    p.shadow:SetVertexColor(0, 0, 0, 0.8)
+    p.shadow:SetVertexColor(DUI.Style.Shade(0.8))
     p.shadow:SetPoint("CENTER", p, "CENTER", 0, -1)
     -- The aggro pulse's halo, a soft red reaching past the ring (UF.Pulse).
     -- Behind the portrait, breathing in step with the band's light.
@@ -2568,7 +2572,7 @@ function UF.CreatePortrait(f)
     p.halo:Hide()
     p.disc = p:CreateTexture(nil, "BACKGROUND")
     p.disc:SetTexture(DUI.MEDIA .. "crest-disc.png")
-    p.disc:SetVertexColor(0.02, 0.02, 0.02, 1)
+    DUI.Palette.Paint(p.disc, "SetVertexColor", DUI.Style.WELL, 1)
     p.disc:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.icon = p:CreateTexture(nil, "ARTWORK")
     p.icon:SetPoint("CENTER", p, "CENTER", 0, 0)
@@ -2586,7 +2590,7 @@ function UF.CreatePortrait(f)
     p.top:SetFrameLevel(p:GetFrameLevel() + 3)
     p.rim = p.top:CreateTexture(nil, "ARTWORK", nil, 1)
     p.rim:SetTexture(DUI.MEDIA .. "portrait-rim.png")
-    p.rim:SetVertexColor(0.02, 0.02, 0.02, 1)
+    DUI.Palette.Paint(p.rim, "SetVertexColor", DUI.Style.WELL, 1)
     p.rim:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.ring = p.top:CreateTexture(nil, "OVERLAY")
     p.ring:SetTexture(UF.RING_FILE)
@@ -2977,7 +2981,7 @@ function UF.LayoutPortrait(f, cfg)
         DUI.ShellGlow.PaintOne(p.shadow, lo, hi, ringGlow.a)
         p.shadow:SetBlendMode(ringGlow.blend)
     else
-        p.shadow:SetVertexColor(0, 0, 0, 0.8)
+        p.shadow:SetVertexColor(DUI.Style.Shade(0.8))
         p.shadow:SetBlendMode("BLEND")
     end
     -- A shadow falls a pixel down; a glow is light all round, as thick on top.
@@ -3066,7 +3070,7 @@ function UF.FlatRing(f, p, spec)
     p.flatRed:SetSize(spec.outer + spec.wide, spec.outer)
     p.flatIn:SetSize(spec.inside + spec.wide, spec.inside)
     p.flatIn:SetTexture(spec.file)
-    p.flatIn:SetVertexColor(0.02, 0.02, 0.02, 1)
+    DUI.Palette.Paint(p.flatIn, "SetVertexColor", DUI.Style.WELL, 1)
     p.flat:SetShown(spec.line)
     p.flatIn:SetShown(spec.line)
     if not spec.line then p.flatRed:Hide() end

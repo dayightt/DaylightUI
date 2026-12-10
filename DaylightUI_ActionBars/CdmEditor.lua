@@ -1541,7 +1541,7 @@ function build()
     ui.overlay = o
     local dim = o:CreateTexture(nil, "BACKGROUND")
     dim:SetAllPoints(o)
-    dim:SetColorTexture(0, 0, 0, 0.25)
+    dim:SetColorTexture(DUI.Style.Shade(0.25))
     -- A click on empty space clears the selection.
     o:SetScript("OnMouseDown", function()
         pending, attach = nil, nil

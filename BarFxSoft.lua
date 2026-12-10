@@ -15,6 +15,7 @@ BarFx.DEPTH = M .. "barfx-depth.png"     -- sheen on top, shade below
 BarFx.BAND = M .. "barfx-band.png"       -- the band a heal runs along the fill
 BarFx.BLOOM = M .. "barfx-bloom.png"     -- a round light on the end, fading straight from its middle
 BarFx.HOT = { 1, 0.93, 0.70 }            -- the second color is mixed toward this to light with
+DUI.Palette.Role("core.barFxSoft.hot", BarFx.HOT)   -- a theme can replace it (Palette.lua)
 BarFx.HOT_MIX = 0.6
 BarFx.SHADE_MAX = 0.34                   -- the darkest any layer makes the fill
 BarFx.BLOOM_SPAN = 3                     -- the bloom on the end, in bar heights
