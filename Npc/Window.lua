@@ -971,6 +971,8 @@ function Npc.Changed(kind, shown, away)
         return
     end
     -- The vendor and trainer held aside still run their own OnHide, which already told the server.
+    -- So does a talk window taken back from the game's look while it was open.
+    if Win.Followers.Held(Npc.follow, kind) then S.closed[kind] = true end
     if kind == "merchant" then S.closed.merchant = true end
     if kind == "trainer" then S.closed.trainer = true; ns.Train.Closed() end
     if not S.closed[kind] then
@@ -1201,16 +1203,34 @@ function Npc.GiveAway()
     end
 end
 
+-- The page an open game window is on. The last page wanted, else read from the
+-- game's own quest panels: they are right while that window shows as itself,
+-- and nothing was heard yet when the game's windows were the pick since login.
+local QUEST_PANELS = { greeting = "QuestFrameGreetingPanel", detail = "QuestFrameDetailPanel",
+                       progress = "QuestFrameProgressPanel", reward = "QuestFrameRewardPanel" }
+local function pageOf(kind)
+    if S.last[kind] then return S.last[kind] end
+    if kind ~= "quest" then return kind end
+    for mode, name in pairs(QUEST_PANELS) do
+        local p = _G[name]
+        if type(p) == "table" and p:IsShown() then return mode end
+    end
+end
+
 -- Switched back: an open vendor or trainer is held aside again and this window
--- opens on it. An open gossip or quest window can't be parked without hiding it,
--- which would end the talk, so it stays the game's until it closes.
+-- opens on it. An open gossip or quest window would end the talk if it was
+-- hidden, so it waits on the aside holder until the talk closes it.
 function Npc.TakeBack()
     if not Npc.follow then return end
     for kind, get in pairs(Npc.frames) do
         local g = get()
-        if Npc.ASIDE[kind] and type(g) == "table" and g:IsShown() and not Win.Followers.Parked(Npc.follow, kind)
+        if type(g) == "table" and g:IsShown() and not Win.Followers.Parked(Npc.follow, kind)
             and not (kind == "trainer" and beastTraining()) then
-            if Win.Followers.Reclaim(Npc.follow, kind) then Npc.Want(S.last[kind] or kind, "swap") end
+            local mode = pageOf(kind)
+            local took
+            if Npc.ASIDE[kind] then took = Win.Followers.Reclaim(Npc.follow, kind)
+            elseif mode then took = Win.Followers.Hold(Npc.follow, kind) end
+            if took and mode then Npc.Want(mode, "swap") end
         end
     end
 end

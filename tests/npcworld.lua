@@ -45,7 +45,16 @@ local function buildFrames()
     local gm = CreateFrame("Frame")
     gm:RegisterEvent("GOSSIP_SHOW")
     gm:RegisterEvent("GOSSIP_CLOSED")
-    gm:SetScript("OnEvent", function(_, event)
+    -- Its OnHide ends the talk unless the server said another window follows
+    -- (GossipFrameSharedMixin:OnHide, interactionIsContinuing). The client only
+    -- runs OnHide for a frame that was visible, so a parked one never does.
+    gossip:SetScript("OnShow", function(self) self.seen = self:IsVisible() end)
+    gossip:SetScript("OnHide", function(self)
+        if not self.seen then return end
+        self.seen = nil
+        if self.interactionIsContinuing then self.interactionIsContinuing = nil else C_GossipInfo.CloseGossip() end
+    end)
+    gm:SetScript("OnEvent", function(_, event, continuing)
         if event == "GOSSIP_SHOW" then
             local g = S().gossip
             local opts = C_GossipInfo.GetOptions()
@@ -55,6 +64,7 @@ local function buildFrames()
             end
             if not gossip:IsShown() then ShowUIPanel(gossip) end
         else
+            gossip.interactionIsContinuing = continuing == true and gossip:IsShown() or nil
             HideUIPanel(gossip)
         end
     end)
@@ -74,7 +84,14 @@ local function buildFrames()
         end)
         panels[key] = p
     end
+    -- QuestFrame_OnHide always calls CloseQuest, for a frame that was visible.
+    quest:SetScript("OnHide", function(self)
+        if not self.seen then return end
+        self.seen = nil
+        CloseQuest()
+    end)
     quest:SetScript("OnShow", function(self)
+        self.seen = self:IsVisible()
         if not self:IsVisible() then return end
         for key, p in pairs(panels) do if key ~= "Greeting" and p:IsShown() then S().questTemplate = key end end
     end)

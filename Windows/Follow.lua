@@ -58,6 +58,7 @@ local function plain(v) return type(v) == "number" and not DUI.IsSecret(v) end
 
 local function homeOf(def, kind)
     if def.aside and def.aside[kind] then return Follow.aside end
+    if def.held[kind] then return Follow.aside end
     return Follow.hidden
 end
 
@@ -155,6 +156,7 @@ end
 local function giveBack(def, kind, f)
     f:SetParent(UIParent)
     realSize(def, kind, f)
+    def.held[kind] = nil
     def.parked[kind] = nil
     if DUI.Pad then DUI.Pad.Remember(f) end
     restoreWidth(def, kind, f)
@@ -228,6 +230,26 @@ function Follow.Reclaim(def, kind)
     if def.onPark then DUI.SafeCall(def.onPark, kind, f, true) end
     return true
 end
+
+-- Park an open window whose place is the hidden holder, without hiding it: it
+-- waits on the aside holder until it closes, then goes under the hidden one as
+-- usual. For a window whose OnHide ends its session (a talk with an NPC) that
+-- the player takes back from the game's look mid-session. Out of combat only.
+function Follow.Hold(def, kind)
+    local f = frameOf(def, kind)
+    if not (f and not def.parked[kind] and homeOf(def, kind) == Follow.hidden) then return false end
+    if InCombatLockdown() or not f:IsShown() then return false end
+    def.held[kind] = true
+    def.lent[kind] = nil
+    f:SetParent(Follow.aside)
+    def.parked[kind] = true
+    writeWidth(def, f, kind)
+    if def.onPark then DUI.SafeCall(def.onPark, kind, f, true) end
+    return true
+end
+
+-- Is this window waiting on the aside holder until it closes?
+function Follow.Held(def, kind) return def.held[kind] == true end
 
 -- Hand a parked, hidden window back for the fight about to start. Called from
 -- PLAYER_REGEN_DISABLED, where InCombatLockdown may already return true, so it
@@ -330,6 +352,12 @@ function Follow.Tick()
                 elseif on then writeWidth(def, f, kind) end
                 if def.changed then DUI.SafeCall(def.changed, kind, on, away) end
             end
+            -- A held window closed: under the hidden holder from here on. A
+            -- game window can't be moved in a fight, so there it waits.
+            if f and def.held[kind] and not f:IsShown() and not InCombatLockdown() then
+                def.held[kind] = nil
+                if def.parked[kind] and f:GetParent() == Follow.aside then f:SetParent(Follow.hidden) end
+            end
             if on and DUI.Pad then DUI.Pad.KeepOff(f) end   -- keep gamepad focus off the hidden window
             -- Game windows are protected in combat, so pinning waits.
             if on and def.pin and not InCombatLockdown() then def.pin(kind, f) end
@@ -354,7 +382,7 @@ DUI.RegisterEvent("ADDON_LOADED", function()
 end)
 
 function Win.Follow(def)
-    def.parked, def.shown, def.lent, def.home = {}, {}, {}, {}
+    def.parked, def.shown, def.lent, def.home, def.held = {}, {}, {}, {}, {}
     -- Built once. Tick queues this every frame in combat while a window is
     -- unparked, and a fresh closure and string each time would be garbage.
     def.parkFn = function() park(def) end
