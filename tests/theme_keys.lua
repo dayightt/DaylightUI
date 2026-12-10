@@ -567,7 +567,12 @@ return {
         ["viewer.showBind"] = "D",
         ["viewer.showLevel"] = "D",
         ["viewer.spacing"] = "S",
+        ["viewer.tipAccount"] = "D",
+        ["viewer.tipAlts"] = "D",
+        ["viewer.tipBags"] = "D",
+        ["viewer.tipBank"] = "D",
         ["viewer.tipCounts"] = "D",
+        ["viewer.tipTotal"] = "D",
         ["viewer.view"] = "D",
     },
     ["Book"] = {
