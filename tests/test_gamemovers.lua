@@ -601,7 +601,8 @@ T.test("loot rolls: in controller mode the roll window starts above the game's c
     padRolls(false)
 end)
 
-T.test("loot window: in controller mode it opens in the upper middle, not at the hidden pointer over the bars", function()
+-- Off until picked, so nobody's loot window moves by itself.
+T.test("loot window: in controller mode it can open in the upper middle, not at the hidden pointer over the bars", function()
     local DUI = lootWorld()
     local f = _G.LootFrame
     local uh = UIParent:GetHeight()
@@ -613,6 +614,13 @@ T.test("loot window: in controller mode it opens in the upper middle, not at the
         stub.RunTimers()
     end
     padRolls(true)
+    open()
+    stub.FireEvent("LOOT_OPENED")
+    stub.RunTimers()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "left where the game puts it until it's turned on")
+    f:Hide()
+    DUI:Set("general", "padLootHigh", true)
+    stub.RunTimers()
     open()
     local p, rel, rp, x, y = f:GetPoint(1)
     T.eq(p, "TOP"); T.eq(rel, UIParent); T.eq(rp, "TOP"); T.eq(x, 0)
@@ -640,6 +648,13 @@ T.test("loot window: in controller mode it opens in the upper middle, not at the
     open()
     T.eq((f:GetPoint(1)), "TOPLEFT", "and with mouse and keyboard")
     f:Hide()
+    padRolls(true)
+    DUI:Set("general", "padLootHigh", false)
+    stub.RunTimers()
+    open()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "turned off again: the game's spot")
+    f:Hide()
+    padRolls(false)
 end)
 
 T.test("loot rolls: with mouse and keyboard the game's controller roll window is left alone", function()

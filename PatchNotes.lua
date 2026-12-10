@@ -13,6 +13,9 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Action bars", "On a controller, you can hide the markers and button hints around the bars (Action Bars > Controller)" },
+        { "Controller", "The loot window can open in the upper middle of the screen, clear of your bars (General > Layout)" },
+        { "Tooltip", "On a controller, the tooltip can sit right in the bottom-right corner (Tooltip > Placement)" },
+        { "Language", "Daylight UI comes in Traditional Chinese. Pick it on the Home page" },
     }, changed = {
         { "Window skins", "Ready checks are in the Daylight UI look" },
     }, fixed = {

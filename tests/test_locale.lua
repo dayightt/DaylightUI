@@ -111,6 +111,28 @@ T.test("the language row on Home saves account-wide and asks for a reload", func
     T.eq(row.fetch("zhTW"), DUI.Style.ALPHABET_FONTS.traditionalchinese)
 end)
 
+-- A draft language is only for players who pick it: a Taiwan client on
+-- Automatic keeps English.
+T.test("Traditional Chinese shows only once it's picked", function()
+    local tw = K.LoadLanguage(K.LanguageFiles().zhTW, "zhTW")
+    local DUI
+    for _, pick in ipairs({ "none", "auto" }) do
+        withLocale("zhTW", function()
+            DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = pick ~= "none" and pick or nil } end }
+        end)
+        T.eq(DUI.L["Width"], "Width", pick .. ": English")
+        T.eq(next(DUI.L), nil, "no lines put on")
+        T.eq((DUI.Options.LanguageChoices()).auto, "Automatic (English)")
+    end
+    withLocale("zhTW", function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "zhTW" } end }
+    end)
+    T.eq(DUI.L["Width"], tw["Width"], "picked on a Taiwan client")
+    T.eq(DUI.LOCALE, "zhTW")
+    DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "zhTW" } end }
+    T.eq(DUI.L["Width"], tw["Width"], "and on an English one")
+end)
+
 T.test("every language file loads alone, and only for its own language", function()
     for locale, path in pairs(K.LanguageFiles()) do
         local lines, err = K.LoadLanguage(path, locale)

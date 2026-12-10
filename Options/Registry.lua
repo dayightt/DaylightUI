@@ -785,7 +785,8 @@ end
 function Options.LanguageChoices()
     local names = {}
     for _, lang in ipairs(DUI.LANGUAGES) do names[lang[1]] = lang[2] end
-    local client = names[DUI.LANGUAGE_FILE[DUI.CLIENT_LOCALE] or DUI.CLIENT_LOCALE]
+    local file = DUI.LANGUAGE_FILE[DUI.CLIENT_LOCALE] or DUI.CLIENT_LOCALE
+    local client = names[DUI.LANGUAGE_PICKED_ONLY[file] and "enUS" or file]
     local values = { auto = client and string.format(L["Automatic (%s)"], client) or L["Automatic"] }
     local order = { "auto" }
     for _, lang in ipairs(DUI.LANGUAGES) do
@@ -2326,6 +2327,11 @@ Options.RegisterPage({
             { type = "toggle", key = "magnet", label = "Snap to other frames",
               desc = "While moving frames, edges and centers line up with other frames. Hold Shift to drop anywhere." },
             RESET_POSITIONS,
+        } },
+        { label = "Controller", items = {
+            { type = "toggle", key = "padLootHigh", label = "Loot window in the upper middle", since = "2.8.3",
+              desc = "Opens the loot window in the upper middle of the screen, clear of the controller bars, or where you moved its handle in unlock mode. When off, the game opens it at the hidden mouse pointer.",
+              hidden = function() return not DUI.Pad.Features() end },
         } },
         { label = "Beta", items = {
             { type = "toggle", key = "hidePTRButton", invert = true, label = "Show the issue reporter",

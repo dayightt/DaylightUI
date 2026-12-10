@@ -119,9 +119,8 @@ T.test("tooltip: the game's art is hidden under our shell, behind the text", fun
     T.truthy(Tip.Shell(ItemRefTooltip), "linked items too")
 end)
 
--- A quick fade in (Motion.FAST) as it shows; never in combat (fight info
--- never waits), never with General's Motion off, never over a muted one.
-T.test("tooltip: in the Gamepad profile its spot starts in the bottom-right corner, clear of the quest tracker", function()
+-- Off until picked, so nobody's tooltip moves by itself.
+T.test("tooltip: in the Gamepad profile its spot can start in the bottom-right corner", function()
     local Tip = login()
     local function spot()
         local p, _, rp, x, y = _G[Tip.ANCHOR_NAME]:GetPoint(1)
@@ -134,15 +133,31 @@ T.test("tooltip: in the Gamepad profile its spot starts in the bottom-right corn
     DaylightUI.Movers.Apply(Tip.MOVER_KEY)
     stub.RunTimers()
     p, rp, x, y = spot()
+    T.eq(x, -100); T.eq(y, 100, "where it was until it's turned on")
+    DaylightUI:Set("Tooltip", "padCorner", true)
+    stub.RunTimers()
+    p, rp, x, y = spot()
     T.eq(p, "BOTTOMRIGHT"); T.eq(x, -20); T.eq(y, 20, "in the corner")
     DaylightUI.DB.Positions()[Tip.MOVER_KEY] = { 0, 0 }
     DaylightUI.Movers.Apply(Tip.MOVER_KEY)
     stub.RunTimers()
     T.eq((spot()), "CENTER", "a spot moved by hand wins")
     DaylightUI.DB.Positions()[Tip.MOVER_KEY] = nil
+    DaylightUI:Set("Tooltip", "padCorner", false)
+    stub.RunTimers()
+    p, rp, x, y = spot()
+    T.eq(x, -100); T.eq(y, 100, "turned off: back")
+    DaylightUI:Set("Tooltip", "padCorner", true)
+    DaylightUI.DB.General().padFeatures = false
+    DaylightUI.Movers.Apply(Tip.MOVER_KEY)
+    stub.RunTimers()
+    p, rp, x, y = spot()
+    T.eq(x, -100, "never outside the Gamepad profile")
     DaylightUI.DB.General().padFeatures = nil
 end)
 
+-- A quick fade in (Motion.FAST) as it shows; never in combat (fight info
+-- never waits), never with General's Motion off, never over a muted one.
 T.test("tooltip: fades in quickly as it shows, at once in combat or with motion off", function()
     login()
     local M = DaylightUI.Motion
