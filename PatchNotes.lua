@@ -11,22 +11,27 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
-        { "Action bars", "On a controller, you can hide the markers and button hints around the bars (Action Bars > Controller)" },
-        { "Controller", "The loot window can open in the upper middle of the screen, clear of your bars (General > Layout)" },
-        { "Tooltip", "On a controller, the tooltip can sit right in the bottom-right corner (Tooltip > Placement)" },
-        { "Language", "Daylight UI comes in Traditional Chinese. Pick it on the Home page" },
+    { version = "Unreleased" },
+    { version = "2.8.3", date = "2026-12-10", summary = "More control over window skins and portraits, controller tidying, Traditional Chinese, and fixes for bags, bars and professions.", new = {
+        { "Window skins", "Every game window has its own switch, so you can turn the look off for just one" },
+        { "Controller", "Open the loot window higher up, tuck the tooltip into the corner, and hide the bars' markers and button hints" },
+        { "Language", "Traditional Chinese. Pick it on the Home page" },
     }, changed = {
-        { "Window skins", "Ready checks are in the Daylight UI look" },
+        { "Unit frames", "A frame's Portrait menu now decides what NPCs and your pet show too. Yours stay the same until you use it" },
     }, fixed = {
-        { "Cooldown Manager", "Your pet's own spells, like Spell Lock and Seduction, show on your bars while that pet is out" },
-        { "Unit frames", "Your player frame can show crossed swords while you're in combat (Player > Combat icon)" },
+        { "Window skins", "Ready checks now have the Daylight UI look like the other windows" },
+        { "Unit frames", "Your player frame can show crossed swords in combat (Player > Combat icon)" },
+        { "Unit frames", "A level badge, elite crest or resting icon set to Top or Bottom now sits in that row. Yours stays put until you pick its spot again" },
+        { "Cooldown Manager", "Your pet's own spells, like Spell Lock and Seduction, show while that pet is out" },
+        { "Cooldown Manager", "With Smooth bars on, bars drain without little steps" },
+        { "Cooldown Manager", "With Slide over on, a bar no longer lands on top of a seal you cast in a fight" },
+        { "Bags", "A bigger bag can replace the one it's sitting in: it's moved out first, then you drop it again" },
+        { "Professions", "With another profession addon on, the window opens every time, with no giant red button across the screen" },
+        { "NPC window", "Clicking \"Daylight UI window\" in the middle of a talk brings it back right away" },
+        { "Chat", "Pressing Shift over an item link compares it with what you wear" },
+        { "Chat", "Middle-clicking a whisper tile's X closes it, and clicking its letter no longer does" },
         { "Controller", "Select reaches the pop-up when someone asks to join your group" },
-        { "Chat", "Pressing Shift while the mouse is on an item link compares it with what you wear" },
-        { "Chat", "A whisper tile's X closes it with a middle-click too, and no longer covers the letter" },
-        { "Scenes", "The fishing and crafting scenes no longer show a bright white light before your first catch or craft" },
-        { "NPC window", "Clicking \"Daylight UI window\" in the middle of a talk brings Daylight UI's window back right away" },
-        { "Unit frames", "A level badge, elite crest or resting icon set to Top or Bottom now sits in that row. One you placed before stays where it is until you pick a spot for it again" },
+        { "Little touches", "No stray dots on very simple tooltips, and no white light in the fishing and crafting scenes before your first catch or craft" },
     } },
     { version = "2.8.2", date = "2026-12-09", summary = "A Portrait Icons page, Enter no longer accepts summons, and fixes for the bank, bags, raid frames and cast bars.", new = {
         { "Plugins", "Plugins can hide, move and restyle the small icon buttons in the chat, damage meter, bags and windows" },
