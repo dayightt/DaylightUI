@@ -1631,3 +1631,213 @@ T.test("cdm game: Devotion Aura put in the game's buff row mid-session still goe
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 end
+
+-- Arcane Blast's debuff (400573) lands on you, so Blizzard's RefreshData clears its
+-- swipe and count, while RefreshActive still populates it through the row's linked
+-- spells and flips isActive on apply and drop in combat too. Using isActive keeps
+-- Daylight UI's stacks and timer synced across early/late drops, same-tick resets,
+-- reordered aura/cast events, and mid-fight layout refreshes.
+local AB_SPELL, AB_RANK, AB_DEBUFF = 400574, 1239700, 400573
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: Arcane Blast uses the game's buff item active state in combat (" .. shape .. ")", function()
+    local AB_ID = 199342
+    stub.neverSecretAuras = {}
+    local DUI = stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "MAGE", friend = true },
+                        target = { name = "Boar", reaction = 2 } })
+        stub.knownSpells[AB_SPELL] = true
+        stub.knownSpells[AB_RANK] = true
+        CW.Install({ with = AB_SPELL, known = { AB_SPELL, AB_RANK }, shown = { AB_ID },
+                     bars = shape == "bar" and { AB_ID } or nil })
+    end })
+    stub.RunTimers()
+    DUI.DB.General().motion = false
+    local AB = stub.actionbars
+    local D, R = AB.CdmData, AB.CdmRows
+    local set = D.Current()
+    D.AddPiece(set, AB_ID, shape, 0, 0)
+    pass(AB)
+
+    local function holder()
+        return shape == "bar" and AB.CdmBars.AuraFrame(AB_ID) or AB.CdmAuras.Frame(AB_ID)
+    end
+    local function countText(h)
+        return shape == "bar" and h.face.parts.count:GetText() or h.face.count:GetText()
+    end
+    local function cast()
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "ab-cast", AB_RANK)
+        stub.RunTimers()
+    end
+    local function updateDebuff(stacks, ends)
+        local list = stub.auras.player and stub.auras.player.HARMFUL
+        local a = list and list[1]
+        a.applications = stacks
+        a.duration = math.max(0.1, ends - GetTime())
+        a.expirationTime = ends
+        stub.FireEvent("UNIT_AURA", "player", { isFullUpdate = false, updatedAuraInstanceIDs = { a.auraInstanceID } })
+        stub.RunTimers()
+    end
+
+    local item = CW.Item(AB_ID)
+    local h = holder()
+    T.truthy(item, shape .. ": the game made an item for Arcane Blast")
+    T.eq(R.DrawnBy(AB_ID), shape == "bar" and "aura bar" or "aura icon")
+    T.eq(item:GetAlpha(), 0, "the game's item hidden while ours draws")
+    T.truthy(h and h.face, "our face draws it")
+    if shape == "bar" then
+        T.isnil(AB.BuffBars.Clock(AB_ID), "no orphaned BuffBars clock frame for Arcane Blast")
+    end
+
+    stub.EnterCombat(); stub.RunTimers()
+
+    -- 1. Early drop at 17.95 s, recast inside the old SELF_LATE window at 18.10 s.
+    cast()
+    stub.Advance(0.04); stub.RunTimers()
+    local ends1 = GetTime() + 18
+    CW.Aura("player", AB_DEBUFF, { harmful = true, duration = 18, expirationTime = ends1, applications = 1 })
+    stub.RunTimers()
+    T.eq(h.up, true, "stack 1 up")
+    T.eq(h.selfStacks, 1, "stack 1")
+    T.eq(h.selfItemUp, true, "confirmed by game item")
+    T.near(h.endsAt, ends1, 0.01, "timer aligned to aura landing")
+
+    for s = 2, 4 do
+        stub.Advance(1.5)
+        cast()
+        updateDebuff(s, ends1)
+        T.eq(h.selfStacks, s, "stack " .. s)
+    end
+    T.eq(countText(h), "4", "4 stacks shown")
+
+    stub.Advance(ends1 - GetTime() - 0.05)
+    CW.Unaura("player", AB_DEBUFF); stub.RunTimers()
+    T.eq(h.up, false, "dropped early: inactive at once without SELF_LATE wait")
+    T.eq(h.face.alphaTo, 0, "hidden at once")
+    T.isnil(h.selfStacks, "stacks cleared")
+
+    -- Recast at ~18.10 s: starts a fresh stack 1, not merged into the dead 4-stack run.
+    stub.Advance(0.15); stub.RunTimers()
+    cast()
+    stub.Advance(0.04); stub.RunTimers()
+    local ends2 = GetTime() + 18
+    CW.Aura("player", AB_DEBUFF, { harmful = true, duration = 18, expirationTime = ends2, applications = 1 })
+    stub.RunTimers()
+    T.eq(h.up, true, "fresh run up")
+    T.eq(h.selfStacks, 1, "fresh stack 1, not stuck or dropped")
+    T.eq(countText(h), "", "stack 1 has no count text")
+    T.near(h.endsAt, ends2, 0.01, "fresh 18 s end")
+    stub.Advance(1.5); stub.RunTimers()
+    T.eq(h.up, true, "still up 1.5 s into fresh run")
+    T.near(h.endsAt - GetTime(), 16.5, 0.2, "~16.5 s left")
+
+    -- 2. Late expiry: lingers at 18.05 s past run start, still adds stacks, then drops.
+    stub.Advance(ends2 - GetTime() + 0.05); stub.RunTimers()
+    T.eq(h.up, true, "lingers past 18 s while game item stays active")
+    T.eq(h.face.alphaTo, 1, "still visible")
+    cast()
+    T.eq(h.selfStacks, 2, "recast while lingering adds stack 2")
+    stub.Advance(0.10); stub.RunTimers()
+    CW.Unaura("player", AB_DEBUFF); stub.RunTimers()
+    T.eq(h.up, false, "dropped once Blizzard removes the lingering debuff")
+    T.eq(h.face.alphaTo, 0, "hidden")
+
+    -- 3. Same-tick drop + reapply in a single UNIT_AURA after cast.
+    cast()
+    local ends3 = GetTime() + 18
+    local oldInst = CW.Aura("player", AB_DEBUFF, { harmful = true, duration = 18, expirationTime = ends3, applications = 1 })
+    stub.RunTimers()
+    for s = 2, 4 do
+        stub.Advance(1)
+        cast()
+        updateDebuff(s, ends3)
+    end
+    T.eq(h.selfStacks, 4)
+    stub.Advance(ends3 - GetTime() - 0.01)
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "ab-edge", AB_RANK)
+    stub.Advance(0.02)
+    CW.auraSeq = CW.auraSeq + 1
+    local newInst = CW.auraSeq
+    local ends4 = GetTime() + 18
+    local newAura = { spellId = AB_DEBUFF, auraInstanceID = newInst, sourceUnit = "player",
+        isFromPlayerOrPlayerPet = true, duration = 18, expirationTime = ends4, applications = 1,
+        timeMod = 1, isHelpful = false, isHarmful = true }
+    stub.auras.player.HARMFUL = { newAura }
+    stub.FireEvent("UNIT_AURA", "player", { isFullUpdate = false, removedAuraInstanceIDs = { oldInst },
+        addedAuras = { { spellId = AB_DEBUFF, auraInstanceID = newInst, sourceUnit = "player",
+            isFromPlayerOrPlayerPet = true, duration = 18, expirationTime = ends4, applications = 1,
+            timeMod = 1, isHelpful = false, isHarmful = true } } })
+    stub.RunTimers()
+    T.eq(h.up, true, "reapplied on the same tick")
+    T.eq(h.selfStacks, 1, "reset to stack 1 instead of merging")
+    T.near(h.endsAt, ends4, 0.01, "fresh 18 s timer")
+
+    -- 4. UNIT_AURA arriving before UNIT_SPELLCAST_SUCCEEDED on cast #1: no double count.
+    CW.Unaura("player", AB_DEBUFF); stub.RunTimers()
+    local ends5 = GetTime() + 18
+    CW.Aura("player", AB_DEBUFF, { harmful = true, duration = 18, expirationTime = ends5, applications = 1 })
+    stub.RunTimers()
+    T.eq(h.selfStacks, 1, "aura first: stack 1")
+    stub.Advance(0.05)
+    cast()
+    T.eq(h.selfStacks, 1, "trailing cast event deduped: stays stack 1")
+
+    -- 5. Mid-combat viewer RefreshLayout preserves active stack count and end time.
+    stub.Advance(1); cast(); updateDebuff(2, ends5)
+    stub.Advance(1); cast(); updateDebuff(3, ends5)
+    T.eq(h.selfStacks, 3)
+    CW.Layout(shape == "bar" and "BuffBarCooldownViewer" or "BuffIconCooldownViewer")
+    stub.RunTimers()
+    T.eq(h.up, true, "still up after RefreshLayout")
+    T.eq(h.selfStacks, 3, "stacks kept after RefreshLayout")
+    T.near(h.endsAt, ends5, 0.01, "end time kept after RefreshLayout")
+
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- Weakened Soul on a friendly target makes Blizzard's item go active with
+-- auraDataUnit == "target". itemUp ignores target for SelfDebuff pieces, so your
+-- own Weakened Soul stays down unless it lands on you.
+T.test("cdm game: Weakened Soul ignores friendly target's debuff and tracks player's", function()
+    local SHIELD, WS, WS_ID = 17, 6788, 200059
+    stub.neverSecretAuras = {}
+    local DUI = stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "PRIEST", friend = true },
+                        target = { name = "Ally", friend = true, guid = "target-1" } })
+        stub.knownSpells[SHIELD] = true
+        stub.knownSpells[WS] = true
+        CW.Install({ with = WS, known = { SHIELD, WS }, shown = { WS_ID } })
+    end })
+    stub.RunTimers()
+    DUI.DB.General().motion = false
+    local AB = stub.actionbars
+    local D = AB.CdmData
+    local set = D.Current()
+    D.AddPiece(set, WS_ID, "icon", 0, 0)
+    pass(AB)
+
+    local h = AB.CdmAuras.Frame(WS_ID)
+    local item = CW.Item(WS_ID)
+    T.truthy(h and h.face, "Weakened Soul has our face")
+    stub.EnterCombat(); stub.RunTimers()
+
+    CW.Aura("target", WS, { harmful = true, duration = 15, applications = 1 })
+    stub.RunTimers()
+    T.eq(item.isActive, true, "game item goes active for target's debuff")
+    T.falsy(h.up, "our Weakened Soul stays down")
+    T.eq(h.face.alphaTo, 0, "stays hidden")
+
+    CW.Unaura("target", WS); stub.RunTimers()
+    CW.Aura("player", WS, { harmful = true, duration = 15, applications = 1 })
+    stub.RunTimers()
+    T.eq(h.up, true, "player's Weakened Soul goes up")
+    T.eq(h.face.alphaTo, 1, "shown")
+
+    CW.Unaura("player", WS); stub.RunTimers()
+    T.eq(h.up, false, "player's Weakened Soul drops immediately")
+    T.eq(h.face.alphaTo, 0, "hidden")
+
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

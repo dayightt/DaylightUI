@@ -325,7 +325,68 @@ local function release(item)
     end
 end
 
+-- Game items from the buff rows (the others are cooldown icons).
+local auraKind = setmetatable({}, weak)
+
+-- Whether the game's own item says its buff is up: true, false, or nil when it
+-- can't say. A buff item (Tracked Buffs, Tracked Bars) is active only while its
+-- aura is. A cooldown icon is always active and marks the aura it's showing with
+-- wasSetFromAura. Both read plain in a fight. Whether the item is shown says
+-- nothing: a row that shows inactive icons keeps it up while the buff is down.
+local function itemUp(item, auraItem)
+    local v
+    if auraItem then v = item.isActive else v = item.wasSetFromAura end
+    if isSecret(v) or type(v) ~= "boolean" then return nil end
+    -- A buff item also lights up for a linked aura it finds on your target, after
+    -- looking on you. For a buff or debuff that lands on you, that's another aura:
+    -- Touch of Weakness links the debuff on whoever hit you, Weakened Soul on a
+    -- friendly target shouldn't light up yours.
+    if v and auraItem then
+        local unit = item.auraDataUnit
+        local cid = num(item.cooldownID)
+        if cid and ns.CdmAuras and ns.CdmAuras.SelfDebuff(cid) then
+            if isSecret(unit) or unit == nil then return nil end
+            return unit == "player"
+        end
+        if unit == "target" and not isSecret(unit) then
+            local info = Data.Info(cid)
+            if type(info) == "table" and info.selfAura == true then return false end
+        end
+    end
+    return v
+end
+
 local function touch() Rows.Refresh() end
+
+local function onState(item)
+    -- Self debuffs (Arcane Blast, Weakened Soul): the game's buff item flips
+    -- active on apply and inactive on drop, even in a fight, and both can
+    -- happen in one UNIT_AURA event before the deferred pass runs. Tell
+    -- CdmAuras right away so a drop followed by a cast never merges runs.
+    if auraKind[item] and ns.CdmAuras and ns.CdmAuras.SelfState then
+        local id = num(item.cooldownID)
+        if id and ns.CdmAuras.SelfDebuff(id) then
+            local up = itemUp(item, true)
+            if up ~= nil then ns.CdmAuras.SelfState(id, up) end
+        end
+    end
+    Rows.Refresh()
+end
+
+local function onRemove(item)
+    -- When an expiring self debuff is replaced in the same UNIT_AURA event,
+    -- OnUnitAuraRemovedEvent picks up the new aura right away and isActive never
+    -- flips false. TriggerAuraRemovedAlert still fires first for the old aura,
+    -- while auraDataUnit is still set, and TriggerAuraAppliedAlert follows.
+    if auraKind[item] and ns.CdmAuras and ns.CdmAuras.SelfState then
+        local id = num(item.cooldownID)
+        local unit = item.auraDataUnit
+        if id and ns.CdmAuras.SelfDebuff(id) and unit == "player" and not isSecret(unit) then
+            ns.CdmAuras.SelfState(id, false)
+        end
+    end
+    Rows.Refresh()
+end
 
 -- The moments the game's own item changes what it says about its buff: it turns
 -- active or inactive, its aura lands or ends, its cooldown comes back. The pass
@@ -346,31 +407,14 @@ local function hook(item)
         item:HookScript("OnHide", touch)
     end
     for _, m in ipairs(STATE_HOOKS) do
-        if type(item[m]) == "function" then hooksecurefunc(item, m, touch) end
-    end
-end
-
--- Whether the game's own item says its buff is up: true, false, or nil when it
--- can't say. A buff item (Tracked Buffs, Tracked Bars) is active only while its
--- aura is. A cooldown icon is always active and marks the aura it's showing with
--- wasSetFromAura. Both read plain in a fight. Whether the item is shown says
--- nothing: a row that shows inactive icons keeps it up while the buff is down.
-local function itemUp(item, auraItem)
-    local v
-    if auraItem then v = item.isActive else v = item.wasSetFromAura end
-    if isSecret(v) or type(v) ~= "boolean" then return nil end
-    -- A buff item also lights up for a linked aura it finds on your target, after
-    -- looking on you. For a buff that lands on you, that's another aura: Touch of
-    -- Weakness links the debuff it leaves on whoever hit you, so its item stayed
-    -- active for two minutes after the buff was used up.
-    if v and auraItem then
-        local unit = item.auraDataUnit
-        if unit == "target" and not isSecret(unit) then
-            local info = Data.Info(num(item.cooldownID))
-            if type(info) == "table" and info.selfAura == true then return false end
+        local fn = touch
+        if m == "OnActiveStateChanged" or m == "TriggerAuraAppliedAlert" then
+            fn = onState
+        elseif m == "TriggerAuraRemovedAlert" then
+            fn = onRemove
         end
+        if type(item[m]) == "function" then hooksecurefunc(item, m, fn) end
     end
-    return v
 end
 
 -- A shown, held item that isn't anchored to its block, because the game laid it out
@@ -679,8 +723,6 @@ local buffItems = {}
 -- while it's out of sight. Those items answer again once a fight starts, and until
 -- then auras read plainly, so such a buff can be told all the time.
 local asleep = {}
--- Game items from the buff rows (the others are cooldown icons).
-local auraKind = setmetatable({}, weak)
 local usedOwn, usedHolders, usedHolds, usedBars = {}, {}, {}, {}
 local shown, downs, told = {}, {}, {}
 -- id -> whether anything can tell if the piece's buff is up (the game's own item, or
@@ -750,9 +792,10 @@ end
 -- game has no item for it, or has one that can't see this aura.
 local function truthUp(id, holder)
     local A = ns.CdmAuras
-    -- A piece Daylight UI draws from its own knowledge (the pet, a debuff on you)
-    -- isn't an aura the game's item looks for. Nor is a trap's debuff or a pet's buff.
-    if holder and holder.face then return nil end
+    -- A piece Daylight UI draws from its own knowledge (pet, weapon, summon)
+    -- has no game buff item to ask. Self debuffs (Arcane Blast, Weakened Soul)
+    -- do: the game's buff item still flips isActive via its linked spells.
+    if holder and holder.face and not holder.selfDebuff then return nil end
     if A and A.Unseen(id) then return nil end
     -- A buff someone else can put up too (Battle Shout): the item only counts your
     -- own cast. Where the holder can read it whoever cast it, that's the better
@@ -885,13 +928,18 @@ local function claim(item)
         cooldown = not Own.GameDraws(id, trackOf(id, set.pieces[id]), AURA_VIEWERS[name] == true)
     end
     if block and ns.CdmAuras and ns.CdmAuras.SelfDebuff(id) then
-        -- The debuff lands on you (Arcane Blast's stack). The game's item never
-        -- sees it, so it says nothing either way. Daylight UI draws it from your debuffs
-        -- and the game's stays hidden and ignored.
+        -- The debuff lands on you (Arcane Blast's stack, Weakened Soul). The game's
+        -- item clears its swipe and stacks on RefreshData, so Daylight UI draws the
+        -- icon or bar itself and hides the game's. The item still flips isActive
+        -- through RefreshLinkedSpell, in combat too, so keep it as the up/down word.
         release(item)
         faded[item] = true
         item:SetAlpha(0)
         item:EnableMouse(false)
+        if AURA_VIEWERS[name] then
+            hook(item)
+            auraItems[id] = item
+        end
     elseif cooldown then
         release(item)
         faded[item] = true
@@ -1302,6 +1350,7 @@ function Rows.Update()
                 holder.wantsClip = clip or nil
                 if up ~= nil then
                     ns.CdmAuras.Told(holder, up)
+                    if holder.selfDebuff then up = holder.up end
                 elseif knows then
                     -- Asked only when an option needs it; the holder keeps its own
                     -- answer fresh on aura and cast events.

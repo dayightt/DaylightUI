@@ -579,6 +579,7 @@ local function setup(h, id)
     end
     -- Self debuffs (Arcane Blast's stack) watch your debuffs, never the target's.
     h.selfDebuff = A.SelfDebuff(id)
+    h.selfKey = h.selfDebuff and ownKey(id) or nil
     if ns.CdmBars and ns.CdmBars.IsShield(id) then
         -- Shields (Power Word: Shield) show on a friendly target, else on you.
         -- One container whose unit follows the target (A.Retarget).
@@ -986,6 +987,14 @@ end
 -- landing in that moment still adds to the old stack. So a counted self debuff
 -- stays this long past its end before it counts as gone.
 A.SELF_LATE = 1
+-- How long after Blizzard's item lights up a trailing UNIT_SPELLCAST_SUCCEEDED
+-- still belongs to that same first cast (never double-counted as stack 2).
+A.SELF_DEDUP = 0.5
+
+local function clearSelf(h)
+    h.up, h.endsAt, h.selfStacks, h.selfRead = false, nil, nil, nil
+    h.selfItemUp, h.selfAppliedAt, h.selfCastAt = nil, nil, nil
+end
 
 -- When the holder's aura is gone: its end, plus SELF_LATE for a counted self debuff.
 local function goneAt(h)
@@ -999,7 +1008,7 @@ function paintFace(h)
     local f = h.face
     if not f then return end
     local now = GetTime()
-    local up = h.up == true and (h.endsAt == nil or goneAt(h) > now)
+    local up = h.up == true and (h.selfItemUp or h.endsAt == nil or goneAt(h) > now)
     if up then
         local dur = h.auraLasts
         if h.endsAt and dur and dur > 0 then
@@ -1268,11 +1277,14 @@ function A.IsUp(h)
     if h.selfDebuff then
         if found(h) then
             h.up, h.castAt = true, nil
-        elseif not (h.endsAt and goneAt(h) > GetTime()) or (h.selfRead and readable()) then
-            -- Not finding it by id means nothing, since Arcane Blast's stack can't be
-            -- tracked that way in game. It's down once the counted time runs out, or
-            -- when it was found before and is now gone where auras can be read.
-            h.up, h.endsAt, h.selfStacks, h.selfRead = false, nil, nil, nil
+        elseif h.selfRead and readable() then
+            clearSelf(h)
+        elseif h.selfItemUp then
+            h.up = true
+        elseif not (h.endsAt and goneAt(h) > GetTime()) then
+            -- Not finding it by id means nothing in a fight. Without Blizzard's item
+            -- confirming it, it's down once the counted time runs out.
+            clearSelf(h)
         end
         return h.up
     end
@@ -1384,20 +1396,28 @@ selfCast = function(h, sid)
     -- can arrive before the cast and would be counted twice. The cast is kept in
     -- case the fight it starts hides the aura before it's read (A.AuraChanged).
     if h.selfRead and readable() then
-        h.castSpell, h.castAt = sid, GetTime()
+        h.castSpell, h.castAt, h.selfAppliedAt = sid, GetTime(), nil
         A.AuraChangedSoon()
         return
     end
     local now = GetTime()
+    -- If Blizzard's item just saw stack 1 land moments before this cast event
+    -- arrived, this cast is that first application -- don't count it twice.
+    if h.selfAppliedAt then
+        local dt = now - h.selfAppliedAt
+        h.selfAppliedAt = nil
+        if dt <= A.SELF_DEDUP and h.up == true and h.selfStacks == 1 then return end
+    end
     local facts = A.SelfDebuffFacts(h.id) or {}
     local fact = ns.CdmCustom and ns.CdmCustom.Fact(sid)
     h.auraLasts = h.auraLasts or facts.lasts or (fact and fact.lasts)
-    if h.up == true and h.endsAt and goneAt(h) > now then
+    if h.up == true and (h.selfItemUp or (h.endsAt and goneAt(h) > now)) then
         local cap = facts.stacks or h.selfMax or (fact and fact.stacks)
         local n = (h.selfStacks or 1) + 1
         h.selfStacks = cap and math.min(n, cap) or n
     else
         h.up, h.selfStacks = true, 1
+        h.selfItemUp, h.selfCastAt = nil, now
         h.endsAt = h.auraLasts and h.auraLasts > 0 and now + h.auraLasts or nil
         watchEnd(h)
     end
@@ -1473,7 +1493,8 @@ end)
 DUI.RegisterEvent("PLAYER_DEAD", function()
     each(function(h)
         if h.face and h.up == true then
-            h.up, h.endsAt, h.selfStacks, h.summons = false, nil, nil, nil
+            clearSelf(h)
+            h.summons = nil
             paintFace(h)
             if h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
         end
@@ -1620,9 +1641,76 @@ clipCasts:SetScript("OnEvent", function(_, event, _, _, sid)
     clipCheck()
 end)
 
+local function selfItem(h, up)
+    local now = GetTime()
+    if up == true then
+        local read = readable()
+        if read and not found(h) then return end
+        local wasUp = h.up == true
+        local wasConfirmed = h.selfItemUp == true
+        h.selfItemUp = true
+        if not wasUp then
+            -- Blizzard's item saw the debuff land before selfCast ran (or on load):
+            -- start the run now and mark selfAppliedAt so the matching cast arriving
+            -- moments later isn't counted as stack 2. Out of combat found() above
+            -- already learned exact stacks and end time.
+            h.up = true
+            h.selfAppliedAt, h.selfCastAt = now, nil
+            if not read then
+                local facts = A.SelfDebuffFacts(h.id) or {}
+                h.auraLasts = h.auraLasts or facts.lasts
+                h.selfStacks = 1
+                h.endsAt = h.auraLasts and h.auraLasts > 0 and now + h.auraLasts or nil
+                watchEnd(h)
+            end
+            paintFace(h)
+        elseif not wasConfirmed and h.selfCastAt and h.selfStacks == 1
+            and not h.selfRead and now - h.selfCastAt <= A.CAST_LANDS then
+            -- selfCast started stack 1 moments before UNIT_AURA arrived: align the
+            -- timer to the actual aura landing time.
+            local lasts = h.auraLasts
+            if lasts and lasts > 0 then
+                h.endsAt = now + lasts
+                watchEnd(h)
+            end
+            h.selfCastAt = nil
+            paintFace(h)
+        end
+    elseif up == false then
+        if h.selfItemUp then
+            -- Blizzard's item saw this run up and now says it dropped: clear at once.
+            clearSelf(h)
+            paintFace(h)
+        end
+    elseif up == nil then
+        -- No Blizzard item is answering (viewer hidden): fall back to the timer.
+        h.selfItemUp = nil
+        if h.up == true and h.endsAt and goneAt(h) <= now then
+            clearSelf(h)
+            paintFace(h)
+        elseif h.up == true and h.endsAt then
+            watchEnd(h)
+        end
+    end
+end
+
+-- From CdmRows' synchronous hook on the game's buff item: a self debuff
+-- (Arcane Blast, Weakened Soul) turned active or inactive right now.
+function A.SelfState(id, up)
+    local key = ownKey(id)
+    if not key then return end
+    each(function(h)
+        if h.selfDebuff and h.selfKey == key then selfItem(h, up) end
+    end)
+end
+
 -- From CdmRows: what the game's own item for this buff says, up or down, and that's
 -- final. nil = there's no such item and the holder can't tell either.
 function A.Told(h, up)
+    if h.selfDebuff then
+        selfItem(h, up)
+        return
+    end
     h.up = up
     if up == false then
         h.endsAt = nil
