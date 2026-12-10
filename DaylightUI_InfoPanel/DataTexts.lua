@@ -44,7 +44,7 @@ DT.AMMO_WARN, DT.AMMO_BAD = 200, 50
 
 -- Test mode values, picked so every warning color shows at once.
 DT.SAMPLE = { money = 1234567, durability = 18, bagsFree = 3, bagsTotal = 80, friends = 4, guild = 17,
-              fps = 120, ms = 38, xp = 64, x = 45.2, y = 61.8, ammo = 140 }
+              fps = 120, ms = 38, xp = 64, xpRate = 14100, x = 45.2, y = 61.8, ammo = 140 }
 
 local function sample()
     return DUI.testMode == true and DUI.TestPartShown("datatexts")
@@ -234,6 +234,12 @@ function DT.FormatClock(h, m, twentyFour, s)
     return string.format("%d:%02d%s %s", h12, m, sec, h >= 12 and (TIMEMANAGER_PM or "PM") or (TIMEMANAGER_AM or "AM"))
 end
 
+-- XP this level and the level's max, for the tooltips (the sample's 64%).
+function DT.ReadXPAmounts()
+    if sample() then return 768, 1200 end
+    return num(call(_G.UnitXP, "player")), num(call(_G.UnitXPMax, "player"))
+end
+
 -- Percent through the level, or nil at the level cap.
 function DT.ReadXP()
     if sample() then return DT.SAMPLE.xp end
@@ -241,6 +247,140 @@ function DT.ReadXP()
     local cur, max = num(call(_G.UnitXP, "player")), num(call(_G.UnitXPMax, "player"))
     if max <= 0 then return nil end
     return math.floor(cur / max * 100)
+end
+
+-- Experience per hour, the session's average. Counted from login whether or
+-- not a slot shows it, so slotting it later still has the whole session. A
+-- level up counts the rest of the old level plus the start of the new one.
+-- The first minute counts as XP_RATE_MIN, so one kill right after login
+-- doesn't read as a huge rate. A click starts the count over. At the level
+-- cap the same text counts the watched faction's reputation instead.
+DT.XP_RATE_MIN = 60
+-- The tooltip's recent rate counts what came in over the last DT.RECENT
+-- seconds (the "Last 15 min" line).
+DT.RECENT = 900
+
+local function atCap() return call(_G.IsPlayerAtEffectiveMaxLevel) == true end
+
+-- The counts are kept in the character's saved table, so a /reload goes on
+-- counting. Logging in starts new ones (DT.Build). So does a count that
+-- began after the game's clock says now, which means the computer restarted.
+local function saved(key)
+    local c = DUI.DB.Character()
+    local s = c[key]
+    if type(s) == "table" and not (type(s.start) == "number" and s.start <= GetTime()) then
+        s, c[key] = nil, nil
+    end
+    return s, c
+end
+
+-- Adds a gain to a count's total and to its log of recent gains. The log
+-- drops what is older than DT.RECENT as it grows.
+local function addGain(count, n)
+    if n <= 0 then return end
+    local now = GetTime()
+    count.gained = count.gained + n
+    local log = type(count.log) == "table" and count.log or {}
+    count.log = log
+    while log[1] and now - log[1][1] > DT.RECENT do table.remove(log, 1) end
+    log[#log + 1] = { now, n }
+end
+
+-- A count's rate per hour, its rate over the last DT.RECENT seconds, the
+-- amount gained and the seconds counted.
+local function rates(count)
+    local now = GetTime()
+    local spent = now - count.start
+    local recent = 0
+    for _, g in ipairs(type(count.log) == "table" and count.log or {}) do
+        if now - g[1] <= DT.RECENT then recent = recent + g[2] end
+    end
+    local span = math.max(spent, DT.XP_RATE_MIN)
+    return count.gained / span * 3600, recent / math.min(span, DT.RECENT) * 3600, count.gained, spent
+end
+
+-- A level up shows as less XP than before, or as a higher level when one
+-- turn-in is worth more than the whole level. The level's max is taken only
+-- then: the game can report the new max a moment before the new XP, and that
+-- max must not be used for what was left of the old level.
+function DT.XPSeen()
+    if atCap() then return end
+    local cur, max = known(call(_G.UnitXP, "player")), known(call(_G.UnitXPMax, "player"))
+    if type(cur) ~= "number" or type(max) ~= "number" or max <= 0 then return end
+    local level = known(call(_G.UnitLevel, "player"))
+    if type(level) ~= "number" then level = nil end
+    local s, c = saved("xpSession")
+    if not s then
+        c.xpSession = { start = GetTime(), gained = 0, cur = cur, max = max, level = level }
+        return
+    end
+    if cur < s.cur or (level and s.level and level > s.level) then
+        addGain(s, math.max(0, s.max - s.cur) + cur)
+        s.max, s.level = max, level or s.level
+    else
+        addGain(s, cur - s.cur)
+    end
+    s.cur = cur
+end
+
+-- The watched faction: its data, id and standing, or nil.
+local function watched()
+    local d = call(api("C_Reputation", "GetWatchedFactionData"))
+    if type(d) ~= "table" then return nil end
+    local id, standing = known(d.factionID), known(d.currentStanding)
+    if type(id) ~= "number" or type(standing) ~= "number" then return nil end
+    return d, id, standing
+end
+
+-- Each faction is counted from when it was first seen watched. Watching one
+-- again picks up what it gained meanwhile, since a standing only adds up
+-- (across ranks too). A loss isn't counted.
+function DT.RepSeen()
+    local d, id, standing = watched()
+    if not d then return end
+    local s, c = saved("repSession")
+    if not s then
+        s = { start = GetTime(), factions = {} }
+        c.repSession = s
+    end
+    local f = s.factions[id]
+    if not f then
+        s.factions[id] = { start = GetTime(), gained = 0, cur = standing }
+        return
+    end
+    addGain(f, standing - f.cur)
+    f.cur = standing
+end
+
+-- A click, or a new login: both counts start over.
+function DT.ResetRates()
+    local c = DUI.DB.Character()
+    c.xpSession, c.repSession = nil, nil
+    DT.XPSeen()
+    DT.RepSeen()
+end
+
+-- XP an hour, the last 15 minutes' rate, XP gained and seconds counted. Nil
+-- at the level cap or before anything is counted.
+function DT.ReadXPRate()
+    if sample() then
+        local r = DT.SAMPLE.xpRate
+        return r, r * 1.2, r / 2, 1800
+    end
+    local s = saved("xpSession")
+    if not s or atCap() then return nil end
+    return rates(s)
+end
+
+-- The same for the watched faction's reputation, then the faction's data.
+-- Nil with no faction watched.
+function DT.ReadRepRate()
+    local d, id = watched()
+    local s = d and saved("repSession")
+    local f = s and type(s.factions) == "table" and s.factions[id]
+    if type(f) ~= "table" then return nil end
+    local rate, recent, gained, spent = rates(f)
+    return rate, recent, gained, spent, d
 end
 
 function DT.ReadLocation()
@@ -1321,12 +1461,66 @@ DT.TEXTS = {
             tipTitle(L["Experience"])
             local pct = DT.ReadXP()
             if not pct then hint(L["At the level cap."]) return end
-            local cur, max = num(call(_G.UnitXP, "player")), num(call(_G.UnitXPMax, "player"))
-            if sample() then cur, max = 768, 1200 end
+            local cur, max = DT.ReadXPAmounts()
             line(L["This level"], thousands(cur) .. " / " .. thousands(max) .. " (" .. pct .. "%)")
             line(L["To go"], thousands(math.max(0, max - cur)))
             local rested = call(_G.GetXPExhaustion)
             if type(rested) == "number" and rested > 0 then line(L["Rested"], thousands(rested)) end
+        end },
+    -- Polled as well, since the rate falls while nothing is gained. DT.Build
+    -- does the counting, from PLAYER_XP_UPDATE and UPDATE_FACTION; these
+    -- events just redraw. At the level cap it shows reputation per hour.
+    xprate = { name = "Experience per hour", events = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "UPDATE_FACTION" },
+        poll = true,
+        icon = "xp",   -- the experience text's art
+        text = function()
+            local rate, label = DT.ReadXPRate(), L["XP/h"]
+            if not rate and atCap() then rate, label = DT.ReadRepRate(), L["Rep/h"] end
+            local v = value(rate and ns.Meter.Short(rate) or "-")   -- 12345 as "12.3K"
+            return v .. word(" " .. label), v .. word(L["/h"])
+        end,
+        tip = function()
+            -- The lines both counts share. The recent rate shows once the
+            -- count is longer than it, as until then the two are the same.
+            local function rateLines(rate, recent, gained, spent)
+                line(L["Per hour"], thousands(rate))
+                if spent > DT.RECENT then line(L["Last 15 min"], thousands(recent)) end
+                line(L["This session"], thousands(gained))
+                line(L["Counted for"], DT.Long(spent))
+            end
+            local function timeTo(left, rate)
+                return rate > 0 and DT.Long(math.max(0, left) / rate * 3600) or "-"
+            end
+            if sample() or not atCap() then
+                tipTitle(L["Experience per hour"])
+                local rate, recent, gained, spent = DT.ReadXPRate()
+                if not rate then line(L["Per hour"], "-") return end
+                rateLines(rate, recent, gained, spent)
+                local cur, max = DT.ReadXPAmounts()
+                line(L["Level up in"], timeTo(max - cur, rate))
+            else
+                tipTitle(L["Reputation per hour"])
+                local rate, recent, gained, spent, d = DT.ReadRepRate()
+                if not rate then
+                    hint(L["At the level cap."])
+                    hint(L["Watch a faction to count its reputation per hour."])
+                    return
+                end
+                local name = known(d.name)
+                if type(name) == "string" then line(L["Faction"], name) end
+                rateLines(rate, recent, gained, spent)
+                local nextAt, standing = known(d.nextReactionThreshold), known(d.currentStanding)
+                if type(nextAt) == "number" and type(standing) == "number" and nextAt > standing then
+                    line(L["Next standing in"], timeTo(nextAt - standing, rate))
+                end
+            end
+            gap()
+            hint(L["Click: start over"])
+        end,
+        click = function(button)
+            if button == "RightButton" then return end
+            DT.ResetRates()
+            DT.Redraw("xprate")
         end },
     location = { name = "Location", events = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" },
         text = function()
@@ -1606,7 +1800,7 @@ DT.TEXTS = {
         end,
         tip = setsTip, click = setsClick },
 }
-DT.ORDER = { "gold", "durability", "bags", "social", "friends", "guild", "system", "time", "xp", "location", "coords",
+DT.ORDER = { "gold", "durability", "bags", "social", "friends", "guild", "system", "time", "xp", "xprate", "location", "coords",
              "combat", "volume", "ilvl", "played", "professions", "hearth",
              "crit", "ap", "sp", "hit", "shards", "ammo", "speed", "equipset" }
 DT.NAMES = {}
@@ -2065,7 +2259,7 @@ function DT.New(S, opts)
             return
         end
         s.icon:SetTexCoord(0, 1, 0, 1)
-        s.icon:SetTexture(DUI.MEDIA .. "ui-data-" .. s.key .. ".png")
+        s.icon:SetTexture(DUI.MEDIA .. "ui-data-" .. (t.icon or s.key) .. ".png")
         s.icon:SetVertexColor(DT.Ink(s))
     end
 
@@ -2141,17 +2335,29 @@ function DT.Build(parent, mod)
     -- Save gold even when the gold text isn't shown, so the tooltip has
     -- every character once it is.
     DUI.RegisterEvent("PLAYER_MONEY", DT.SaveMoney)
+    -- Count experience and reputation from login too, for the same reason.
+    DUI.RegisterEvent("PLAYER_XP_UPDATE", DT.XPSeen)
+    DUI.RegisterEvent("UPDATE_FACTION", DT.RepSeen)
     if ns.Broker then
         ns.Broker.Watch()
         ns.Broker.TakePlugins()
         ns.Broker.TakePanels()
     end
-    DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isInitialLogin)
         if ns.Broker then ns.Broker.Watch() end
         DT.SaveMoney()
+        -- A new login starts the counts over; a /reload goes on.
+        if isInitialLogin == true then
+            DT.ResetRates()
+        else
+            DT.XPSeen()
+            DT.RepSeen()
+        end
         DT.Update()
     end)
     DT.SaveMoney()
+    DT.XPSeen()
+    DT.RepSeen()
 end
 
 -- What a painter is told about a slot: its text's key, and the color
