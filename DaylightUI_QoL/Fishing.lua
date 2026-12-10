@@ -466,7 +466,9 @@ end
 local function dress()
     paint(f.deep, theme.deepColor)
     paint(f.shine, theme.shineColor)
-    paint(f.flare, theme.foam)
+    -- A texture has one alpha, so coloring the bloom at full alpha would
+    -- light it until the first catch. It stays dark until a bloom plays.
+    DUI.Palette.Paint(f.flare, "SetVertexColor", theme.foam, bloomAt and f.flare:GetAlpha() or 0)
     f.tide:SetVertexColor(1, 1, 1)
     f.tide:SetGradient("VERTICAL", CreateColor(unpack(theme.tideLow)), CreateColor(unpack(theme.tideTop)))
     for _, t in ipairs(f.ends) do paint(t, theme.crest) end

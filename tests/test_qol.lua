@@ -1537,6 +1537,44 @@ T.test("qol: fishing water: a catch splashes, a line pulled in empty doesn't", f
     T.eq(#sounds, 1, "loot long after isn't this line's")
 end)
 
+-- The bloom's alpha as the game draws it: a texture has one alpha, and a color
+-- given after SetAlpha(0) lights it again.
+local function bloom() return (select(4, frame().flare:GetVertexColor())) end
+
+T.test("qol: fishing water: no bloom until a catch, on the first cast and on a later fresh one", function()
+    local Scene = water(true)
+    stub.AlphaRule = true
+    local ok, err = pcall(function()
+        cast()
+        T.eq(bloom(), 0, "dark as the first line goes in")
+        play(1)
+        T.eq(bloom(), 0, "dark while the bobber sits")
+        stop()
+        stub.FireEvent("LOOT_READY", true)
+        play(Scene.BLOOM / 2)
+        T.eq(bloom() > 0, true, "the catch blooms")
+        play(Scene.BLOOM)
+        T.eq(bloom(), 0, "and fades out")
+        play(Scene.LINGER + 0.1)
+        stub.RunTimers()
+        play(Scene.GLOW_OUT + 0.2)
+        T.eq(frame():IsShown(), false, "the water left")
+        cast()
+        play(1)
+        T.eq(bloom(), 0, "dark on the next fresh cast too")
+        stop()
+        play(Scene.LINGER + 0.1)
+        stub.RunTimers()
+        play(Scene.GLOW_OUT + 0.2)
+        Scene.PreviewCraft("sewing")
+        T.eq(bloom(), 0, "dark while the first craft is being made")
+        play(Scene.CRAFT_SECS / 2)
+        T.eq(bloom(), 0, "still dark before the first item")
+    end)
+    stub.AlphaRule = nil
+    if not ok then error(err, 0) end
+end)
+
 T.test("qol: fishing water: the next cast keeps the water, then it leaves by itself", function()
     local Scene = water(true)
     cast()
