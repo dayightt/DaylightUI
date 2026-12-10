@@ -88,6 +88,7 @@ DB.GENERAL_DEFAULTS = {
     -- by the Gamepad profile (and kept in copies of it); no switch of its own, so
     -- a profile's controller additions come with the profile.
     padFeatures = false,
+    padLootHigh = false, -- Gamepad profile: the loot window opens in the upper middle (GM.PlacePadLoot)
     magnet = true, -- unlock mode: frames snap to other frames' edges and centers (Movers.Magnet)
     hidePTRButton = false, -- beta/PTR only: hide Blizzard's Issue Reporter bug button
     smoothBars = true,

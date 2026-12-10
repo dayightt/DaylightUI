@@ -11,8 +11,19 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", changed = {
+    { version = "Unreleased", new = {
+        { "Action bars", "On a controller, you can hide the markers and button hints around the bars (Action Bars > Controller)" },
+        { "Controller", "The loot window can open in the upper middle of the screen, clear of your bars (General > Layout)" },
+        { "Tooltip", "On a controller, the tooltip can sit right in the bottom-right corner (Tooltip > Placement)" },
+        { "Language", "Daylight UI comes in Traditional Chinese. Pick it on the Home page" },
+    }, changed = {
         { "Window skins", "Ready checks are in the Daylight UI look" },
+    }, fixed = {
+        { "Cooldown Manager", "Your pet's own spells, like Spell Lock and Seduction, show on your bars while that pet is out" },
+        { "Unit frames", "Your player frame can show crossed swords while you're in combat (Player > Combat icon)" },
+        { "Controller", "Select reaches the pop-up when someone asks to join your group" },
+        { "Chat", "Pressing Shift while the mouse is on an item link compares it with what you wear" },
+        { "Chat", "A whisper tile's X closes it with a middle-click too, and no longer covers the letter" },
     } },
     { version = "2.8.2", date = "2026-12-09", summary = "A Portrait Icons page, Enter no longer accepts summons, and fixes for the bank, bags, raid frames and cast bars.", new = {
         { "Plugins", "Plugins can hide, move and restyle the small icon buttons in the chat, damage meter, bags and windows" },

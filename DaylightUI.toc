@@ -3,6 +3,7 @@
 ## Notes: A soft, minimal UI suite. This is the core; load the modules you want alongside it.
 ## Notes-ruRU: Мягкий минималистичный интерфейс. Это ядро: включите нужные модули вместе с ним.
 ## Notes-zhCN: 柔和简约的界面套件。这是核心插件，请同时启用你需要的模块。
+## Notes-zhTW: 柔和簡約的介面套件。這是核心插件，請一併啟用你需要的模組。
 ## Notes-koKR: 부드럽고 깔끔한 UI 모음입니다. 핵심 애드온이며, 원하는 모듈을 함께 사용하세요.
 ## Notes-esES: Un conjunto de interfaz suave y minimalista. Este es el núcleo; carga junto a él los módulos que quieras.
 ## Notes-esMX: Un conjunto de interfaz suave y minimalista. Este es el núcleo; carga junto a él los módulos que quieras.
@@ -23,6 +24,7 @@ Libs\LibSharedMedia-3.0\lib.xml
 Locales\Locales.lua
 Locales\ruRU.lua
 Locales\zhCN.lua
+Locales\zhTW.lua
 Locales\koKR.lua
 Locales\frFR.lua
 Locales\esES.lua

@@ -601,6 +601,62 @@ T.test("loot rolls: in controller mode the roll window starts above the game's c
     padRolls(false)
 end)
 
+-- Off until picked, so nobody's loot window moves by itself.
+T.test("loot window: in controller mode it can open in the upper middle, not at the hidden pointer over the bars", function()
+    local DUI = lootWorld()
+    local f = _G.LootFrame
+    local uh = UIParent:GetHeight()
+    -- What the game's Open does in controller mode: the window at the pointer, then Show.
+    local function open()
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", nil, "BOTTOMLEFT", 600, 350)
+        f:Show()
+        stub.RunTimers()
+    end
+    padRolls(true)
+    open()
+    stub.FireEvent("LOOT_OPENED")
+    stub.RunTimers()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "left where the game puts it until it's turned on")
+    f:Hide()
+    DUI:Set("general", "padLootHigh", true)
+    stub.RunTimers()
+    open()
+    local p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(p, "TOP"); T.eq(rel, UIParent); T.eq(rp, "TOP"); T.eq(x, 0)
+    T.eq(y, -uh * DUI.GameMovers.PAD_LOOT_TOP, "its top 30% down from the screen's top")
+    -- Opened again while still shown: only the event comes.
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", nil, "BOTTOMLEFT", 600, 350)
+    stub.FireEvent("LOOT_OPENED")
+    stub.RunTimers()
+    T.eq((f:GetPoint(1)), "TOP", "placed again")
+    f:Hide()
+    -- Where the Loot Window handle was moved wins.
+    DUI.DB.Positions()["game.LootFrame"] = { -300, 120 }
+    open()
+    p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(x, -300); T.eq(y, 120, "on the handle")
+    f:Hide()
+    DUI.DB.Positions()["game.LootFrame"] = nil
+    -- Another profile, or mouse and keyboard: the game's spot.
+    padRolls(true, false)
+    open()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "left at the pointer outside the Gamepad profile")
+    f:Hide()
+    padRolls(false)
+    open()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "and with mouse and keyboard")
+    f:Hide()
+    padRolls(true)
+    DUI:Set("general", "padLootHigh", false)
+    stub.RunTimers()
+    open()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "turned off again: the game's spot")
+    f:Hide()
+    padRolls(false)
+end)
+
 T.test("loot rolls: with mouse and keyboard the game's controller roll window is left alone", function()
     local DUI = stub.Load({ before = function()
         local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)
