@@ -166,6 +166,9 @@ function W.TextDaylight(fs)
 end
 
 -- Dark text on a light accent (rogue yellow, priest white), light otherwise.
+-- A bar texture shown as a strip in a menu row.
+W.SWATCH_TINT = { 0.45, 0.45, 0.5 }
+DUI.Palette.Role("options.widgets.swatchTint", W.SWATCH_TINT)
 W.ON_LIGHT = { 0.08, 0.08, 0.09 }
 DUI.Palette.Role("options.widgets.onLight", W.ON_LIGHT)   -- a theme can replace it (Palette.lua)
 function W.OnAccent()
@@ -4161,8 +4164,7 @@ local function fillRow(r, n)
     Style.SetFace(r.text, (opts.preview == "font" and file) or W.BODY, SIZE.body, "", 0.7)
     if opts.preview == "bar" and file then
         r.swatch:SetTexture(file)
-        local n = Style.NEUTRAL
-        r.swatch:SetVertexColor(n[1], n[2], n[3], 1)
+        r.swatch:SetVertexColor(W.SWATCH_TINT[1], W.SWATCH_TINT[2], W.SWATCH_TINT[3], 1)
         r.swatch:Show()
     else
         r.swatch:Hide()
