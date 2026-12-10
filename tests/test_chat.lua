@@ -7752,6 +7752,45 @@ T.test("chat daylight: a tab's refill adds only the lines the box keeps", functi
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The X sits on the tile's corner and takes the mouse there, so a middle-click
+-- on it closes the tile too, the same as a left click.
+T.test("chat whispers: a middle-click on a tile's X closes the tile", function()
+    daylight()
+    local CH = stub.chatModule
+    whisper("hi", "Thornwick")
+    stub.RunTimers()
+    local tile = shownTiles()[1]
+    fakeTooltip()
+    tile:GetScript("OnEnter")(tile)
+    runMotion(0.5)
+    local takes = {}
+    for _, kind in ipairs(tile.close.__clickTypes or {}) do takes[kind] = true end
+    T.truthy(takes.MiddleButtonUp, "the X takes a middle-click")
+    T.truthy(takes.LeftButtonUp, "and a left click, as before")
+    tile.close:Click("MiddleButton")
+    stub.RunTimers()
+    runMotion(1)
+    T.eq(#shownTiles(), 0, "gone")
+    T.truthy(CH.Talk.Get("w:Thornwick"), "still in the hub")
+    T.falsy(CH.Convo.Showing("w:Thornwick"), "its conversation didn't open")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The window X's reach (W.CloseReach) ran past the tile's top and left edges
+-- and over its letter. The tile's X is clickable only on its own box.
+T.test("chat whispers: a tile's X is clickable only on its own box", function()
+    daylight()
+    whisper("hi", "Thornwick")
+    stub.RunTimers()
+    local tile = shownTiles()[1]
+    T.deq(tile.close.__hitRect or { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, "no reach past the box")
+    local w, h = tile.close:GetSize()
+    T.eq(w, stub.chatModule.Tiles.CLOSE, "the box is Tiles.CLOSE wide")
+    T.eq(h, stub.chatModule.Tiles.CLOSE, "and high")
+    T.truthy(w < tile:GetWidth() / 2, "well inside the tile")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Like a browser's tab (#330): the same as the tile's X, no confirm.
 T.test("chat whispers: a middle-click closes a tile, the conversation kept", function()
     daylight()
