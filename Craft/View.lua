@@ -84,6 +84,7 @@ end
 -- Re-read. Another person or profession starts from the top with a fresh search.
 local function read(keepScroll)
     if ns.Data.Changing() then return end   -- TRADE_SKILL_LIST_UPDATE comes back here
+    ns.Data.ForgetWaits()
     View.data = ns.Data.Read()
     local prof, owner = View.data.prof, ns.Data.Viewing()
     local who = tostring(owner) .. ":" .. tostring(prof and prof.id)
@@ -154,7 +155,11 @@ function View.Build()
     Win.Drag(f, { save = ns.Window.SaveSpot, reset = ns.Window.ResetSpot })
     Win.WheelScale(f, function() return ns.Setting("scale") end, function(v) DUI:Set("Professions", "scale", v) end)
     DUI.RegisterEvent("TRADE_SKILL_LIST_UPDATE", function() View.Soon(0) end)
-    DUI.RegisterEvent("GET_ITEM_INFO_RECEIVED", function() View.Soon(View.ITEM_WAIT) end)
+    -- Only an item the list waits for (Data.Arrived): this event comes for every
+    -- item anywhere, and reading the whole list for each one stuttered.
+    DUI.RegisterEvent("GET_ITEM_INFO_RECEIVED", function(_, itemID, success)
+        if open() and ns.Data.Arrived(itemID, success) then View.Soon(View.ITEM_WAIT) end
+    end)
     View.Apply()
     return f
 end

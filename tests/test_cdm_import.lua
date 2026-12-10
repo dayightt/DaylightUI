@@ -339,3 +339,22 @@ T.test("cdm export: another class's layout, a newer one or a damaged string is r
     T.eq((I.ReadOwn(I.PREFIX .. "garbage")), nil)
     T.eq((I.Export("nope")), nil, "no profile, nothing to share")
 end)
+
+-- A player's report: taking in a shared layout wrote its look one key at a time, and
+-- every key redrew all the bars, the controller's included (with a plugin hooked on
+-- that redraw, each one errored again). The look goes in as one batch: one redraw.
+T.test("cdm export: taking in a layout's look redraws the bars once, not once a key", function()
+    local I = world()
+    local AB = _G.DaylightUITestDUI
+    local Bars = stub.actionbars.Bars
+    local real, n = Bars.Refresh, 0
+    Bars.Refresh = function(...) n = n + 1; return real(...) end
+    local t = { v = 1, name = "Shared", class = "MAGE", set = { v = 2, pieces = {}, chains = {} },
+                look = { cdmKeybinds = true, ["barLooks.cdm"] = { zoom = 20 } } }
+    local id = I.TakeOwn(t, 1)
+    Bars.Refresh = real
+    T.truthy(id)
+    T.eq(n, 1, "one redraw for the whole look")
+    T.eq(AB:Get("ActionBars", "cdmKeybinds"), true, "the look still comes along")
+    T.eq(AB:Get("ActionBars", "barLooks.cdm").zoom, 20)
+end)

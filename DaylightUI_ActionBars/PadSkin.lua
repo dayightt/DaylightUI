@@ -24,6 +24,22 @@ PadSkin.BLANK = { "CircleShadow", "CircleShadowFocus", "SquareShadow", "SquareSh
 PadSkin.BAR_BLANK = { "BackgroundFocus", "BackgroundWatermark" }
 PadSkin.SINGLES = { "LeftClassAction", "RightClassAction" }
 PadSkin.ROUND_FROM = 5     -- buttons from this index on are a bar's face buttons
+-- The green L and red R targeting markers above the bars, hidden with the padTargetMarks
+-- setting. The game only changes their atlas and shows or hides the pressed highlight,
+-- never their alpha, so an alpha of 0 holds.
+PadSkin.MARKS = { "LeftShoulderBackground", "RightShoulderBackground", "LeftShoulderIcon",
+                  "RightShoulderIcon", "LeftShoulderHighlight", "RightShoulderHighlight" }
+-- The LT, RT and LT+RT hints under the left, right and bottom bars, hidden with the
+-- padTriggerHints setting. The game shows and hides them and plays its glows on
+-- their own textures, never setting the frames' alpha, so an alpha of 0 holds.
+-- An override bar borrows these same frames (GamepadOverrideBarMixin).
+PadSkin.HINTS = { "LeftIcon", "RightIcon", "CenteredIcons" }
+-- The LB+LT and RB+RT hints under the class buttons (paladin, druid and warrior
+-- flyouts, hunter and warlock pets), hidden with the padClassHints setting. The game
+-- only shows them with their button and hides them with it, so an alpha of 0 holds.
+PadSkin.CLASS_HINTS = { "LeftInputPrompt", "RightInputPrompt" }
+-- The game's two shape masks, which its template also puts on the auto attack flash.
+PadSkin.FLASH_MASKS = { "CircleMask", "SquareMask" }
 
 local hooked = false
 
@@ -56,7 +72,25 @@ local function hook()
     hooksecurefunc(GamepadActionBarStyleUtil, "ApplyCollapsedActionBarStyle", redressBar)
 end
 
+-- Daylight UI paints the auto attack flash itself, as a wash over the icon in the
+-- button's own shape (the icon already drops these masks). Left on, the game's two
+-- plus the shape's filled the client's limit of three masks on a face button, so
+-- nothing else could mask it. Only the game's are taken, and only while they're on.
+function PadSkin.FreeFlash(b)
+    local flash = b.Flash
+    if type(flash) ~= "table" or not (flash.GetNumMaskTextures and flash.RemoveMaskTexture) then return end
+    for _, key in ipairs(PadSkin.FLASH_MASKS) do
+        local m = b[key]
+        if type(m) == "table" then
+            for n = flash:GetNumMaskTextures(), 1, -1 do
+                if flash:GetMaskTexture(n) == m then flash:RemoveMaskTexture(m) end
+            end
+        end
+    end
+end
+
 local function dress(b, i, bar)
+    PadSkin.FreeFlash(b)
     for _, key in ipairs(PadSkin.BLANK) do
         local tex = b[key]
         if type(tex) == "table" and tex.SetTexture then tex:SetTexture(nil) end
@@ -68,7 +102,9 @@ local function dress(b, i, bar)
     if type(dot) == "table" and dot.SetAlpha then dot:SetAlpha(0) end
     if bar.isGamepadPossessBar then ns.Skin.SetPet(b) end
     ns.Skin.SetPad(b, i >= PadSkin.ROUND_FROM)
-    ns.Skin.Apply(b)
+    -- Plugins may hook Apply too. An error there is reported, and the buttons after
+    -- this one still get dressed.
+    DUI.SafeCall(ns.Skin.Apply, b)
 end
 
 -- Every bar's buttons, redone on a look change. Controller UI only; for a mouse
@@ -89,6 +125,21 @@ function PadSkin.Apply()
             local tex = type(bar) == "table" and bar[k]
             if type(tex) == "table" and tex.SetTexture then tex:SetTexture(nil) end
         end
+    end
+    local alpha = DUI:Get("ActionBars", "padTargetMarks") == false and 0 or 1
+    for _, key in ipairs(PadSkin.MARKS) do
+        local tex = unit[key]
+        if type(tex) == "table" and tex.SetAlpha then tex:SetAlpha(alpha) end
+    end
+    alpha = DUI:Get("ActionBars", "padTriggerHints") == false and 0 or 1
+    for _, key in ipairs(PadSkin.HINTS) do
+        local hint = unit[key]
+        if type(hint) == "table" and hint.SetAlpha then hint:SetAlpha(alpha) end
+    end
+    alpha = DUI:Get("ActionBars", "padClassHints") == false and 0 or 1
+    for _, key in ipairs(PadSkin.CLASS_HINTS) do
+        local hint = unit[key]
+        if type(hint) == "table" and hint.SetAlpha then hint:SetAlpha(alpha) end
     end
     -- The shoulder and trigger buttons that open a class's flyouts have no bar of their own.
     for _, key in ipairs(PadSkin.SINGLES) do

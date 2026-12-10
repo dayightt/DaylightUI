@@ -568,6 +568,95 @@ T.test("loot rolls: in controller mode the game's roll window stands on the Loot
     padRolls(false)
 end)
 
+T.test("loot rolls: in controller mode the roll window starts above the game's controller bars, until the slot is moved", function()
+    local DUI = stub.Load({ before = function()
+        CreateFrame("Frame", "GroupLootContainer", UIParent)
+        local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)
+        w:SetSize(300, 345)
+        w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 38, -347)
+        w:Hide()
+    end })
+    stub.RunTimers()
+    padRolls(true)
+    -- The game's bars, 656 wide and 202 high across the bottom middle.
+    local uw, uh = UIParent:GetWidth(), UIParent:GetHeight()
+    local bars = CreateFrame("Frame", "GamepadMainActionBarFrame", UIParent)
+    function bars:GetLeft() return uw / 2 - 328 end
+    function bars:GetRight() return uw / 2 + 328 end
+    function bars:GetBottom() return 0 end
+    function bars:GetTop() return 202 end
+    bars:Show()
+    local w = _G.GamepadGroupLootRollFrame
+    w:Show()
+    local _, sy, _, h = DUI.GameMovers.RollSlot()
+    T.truthy(sy - h / 2 < 202 - uh / 2, "the slot's own spot is on the bars")
+    T.eq(select(5, w:GetPoint(1)), 202 - uh / 2 + DUI.Movers.PAD_GAP, "its bottom just above them")
+    local _, hy = DUI.Movers.Get("game.GroupLootContainer").home()
+    T.eq(hy - h / 2, 202 - uh / 2 + DUI.Movers.PAD_GAP, "the unlock-mode handle stands with it")
+    DUI.DB.Positions()["game.GroupLootContainer"] = { 0, -uh / 2 + 100 }
+    DUI.Fire("RollSlotMoved")
+    T.eq(select(5, w:GetPoint(1)), -uh / 2 + 100 - h / 2, "a slot placed by hand is kept")
+    T.eq(select(2, DUI.Movers.Get("game.GroupLootContainer").home()), -uh / 2 + 100, "and its handle")
+    bars:Hide()
+    padRolls(false)
+end)
+
+-- Off until picked, so nobody's loot window moves by itself.
+T.test("loot window: in controller mode it can open in the upper middle, not at the hidden pointer over the bars", function()
+    local DUI = lootWorld()
+    local f = _G.LootFrame
+    local uh = UIParent:GetHeight()
+    -- What the game's Open does in controller mode: the window at the pointer, then Show.
+    local function open()
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", nil, "BOTTOMLEFT", 600, 350)
+        f:Show()
+        stub.RunTimers()
+    end
+    padRolls(true)
+    open()
+    stub.FireEvent("LOOT_OPENED")
+    stub.RunTimers()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "left where the game puts it until it's turned on")
+    f:Hide()
+    DUI:Set("general", "padLootHigh", true)
+    stub.RunTimers()
+    open()
+    local p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(p, "TOP"); T.eq(rel, UIParent); T.eq(rp, "TOP"); T.eq(x, 0)
+    T.eq(y, -uh * DUI.GameMovers.PAD_LOOT_TOP, "its top 30% down from the screen's top")
+    -- Opened again while still shown: only the event comes.
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", nil, "BOTTOMLEFT", 600, 350)
+    stub.FireEvent("LOOT_OPENED")
+    stub.RunTimers()
+    T.eq((f:GetPoint(1)), "TOP", "placed again")
+    f:Hide()
+    -- Where the Loot Window handle was moved wins.
+    DUI.DB.Positions()["game.LootFrame"] = { -300, 120 }
+    open()
+    p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(x, -300); T.eq(y, 120, "on the handle")
+    f:Hide()
+    DUI.DB.Positions()["game.LootFrame"] = nil
+    -- Another profile, or mouse and keyboard: the game's spot.
+    padRolls(true, false)
+    open()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "left at the pointer outside the Gamepad profile")
+    f:Hide()
+    padRolls(false)
+    open()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "and with mouse and keyboard")
+    f:Hide()
+    padRolls(true)
+    DUI:Set("general", "padLootHigh", false)
+    stub.RunTimers()
+    open()
+    T.eq((f:GetPoint(1)), "TOPLEFT", "turned off again: the game's spot")
+    f:Hide()
+    padRolls(false)
+end)
+
 T.test("loot rolls: with mouse and keyboard the game's controller roll window is left alone", function()
     local DUI = stub.Load({ before = function()
         local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)

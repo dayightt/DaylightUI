@@ -10,7 +10,7 @@ DUI:RegisterModule("GroupFinder", {
     order = 129,
     section = "QoL", pageOrder = 133, windowCard = true,   -- a card on Extras > Windows
     ns = ns,
-    parts = { "Data", "Rows", "Browse", "Listing", "Who", "Window" },
+    parts = { "Data", "Lookup", "Names", "Say", "Order", "Filters", "Rows", "Panel", "Browse", "Listing", "Who", "Whispers", "Window" },
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)

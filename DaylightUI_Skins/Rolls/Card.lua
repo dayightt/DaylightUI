@@ -30,9 +30,11 @@ local RollCard = {
     LINES_TOP = 10, -- above the first line, clear of the timer
     TICK_W = 4,    -- a pip: one per player at the end of the summary line
     TICK_GAP = 3,
+    TICKS_GAP = 8, -- between the summary line and the pips
     GRID_COLS = 10, -- past this many players the pips sit in rows of ten
     CELL = 3,      -- a pip in the grid: a square
     CELL_GAP = 1,
+    SUM_LINES = 3, -- rows the summary line takes at most
     MAX_LINES = 2, -- rows of names a pick line takes at most; the rest are "+N"
     SEP = "   ",   -- between two names on a line
     DIM = 0.6,     -- the Pass line
@@ -136,7 +138,7 @@ local function setPickIcon(tex, kind, settings)
     if settings.icons == "game" and kind ~= "disenchant" then
         tex:SetAtlas("lootroll-toast-icon-" .. kind .. "-up")
     else
-        tex:SetTexture(DUI.MEDIA .. "roll-" .. kind .. ".png")
+        tex:SetTexture(DUI.Art(DUI.MEDIA .. "roll-" .. kind .. ".png"))
     end
 end
 
@@ -208,25 +210,39 @@ function RollCard.PieceLeft(card)
     if card.onPieceLeave then card.onPieceLeave(card) end
 end
 
+local topEdge
+
 function RollCard.New(parent)
     local W, Kit = DUI.Widgets, ns.Kit
     local P = RollCard.PAD
     local card = CreateFrame("Frame", nil, parent)
     card:SetSize(260, RollCard.HEAD)
-    Style.Shell(card, { window = true })
+    -- Every paint of the shell puts the corners back to the border's: the
+    -- quality line's ends go back on them straight after.
+    Style.Shell(card, { window = true, onPaint = function()
+        if card.drop and card.line then topEdge(card, card.drop, true) end
+    end })
     card.boxes = {}
 
-    -- The quality pair along the top, inside the border.
-    local edge = Pixel.Px(card, 1)
+    -- The quality pair along the top, in place of the top border (topEdge):
+    -- on the border's own spot and as thick as it, so it follows every layout
+    -- of the shell and meets the top corners it rounds into.
+    local shell = Style.GetShell(card)
+    local top = shell and shell.border and shell.border.TOP
     card.line = card:CreateTexture(nil, "OVERLAY", nil, 6)
     card.line:SetTexture("Interface\\Buttons\\WHITE8X8")
-    card.line:SetPoint("TOPLEFT", card, "TOPLEFT", edge, -edge)
-    card.line:SetPoint("TOPRIGHT", card, "TOPRIGHT", -edge, -edge)
-    card.line:SetHeight(Pixel.Px(card, ns.LootRoll.LINE))
+    if top then
+        card.line:SetPoint("TOPLEFT", top, "TOPLEFT")
+        card.line:SetPoint("BOTTOMRIGHT", top, "BOTTOMRIGHT")
+    else
+        card.line:SetPoint("TOPLEFT", card, "TOPLEFT")
+        card.line:SetPoint("TOPRIGHT", card, "TOPRIGHT")
+        card.line:SetHeight(Pixel.Px(card, ns.LootRoll.LINE))
+    end
 
     -- The light that crosses a won roll.
     card.sweep = card:CreateTexture(nil, "OVERLAY", nil, 7)
-    card.sweep:SetTexture(DUI.MEDIA .. "glow.png")
+    card.sweep:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     card.sweep:SetBlendMode("ADD")
     card.sweep:SetHeight(RollCard.HEAD * 1.6)
     card.sweep:Hide()
@@ -257,13 +273,25 @@ function RollCard.New(parent)
         end
         GameTooltip:Show()
     end)
-    icon:SetScript("OnEnter", itemTip)
+    icon:SetScript("OnEnter", function(self)
+        itemTip(self)
+        DUI.Win.Parts.TryOnCursor(self)
+    end)
     icon:SetScript("OnLeave", function(self)
         self.UpdateTooltip = nil
+        DUI.Win.Parts.TryOnLeave(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         RollCard.PieceLeft(card)
     end)
-    icon:SetScript("OnClick", function() if card.drop then DUI.Win.Parts.ItemClick(card.drop.link) end end)
+    -- Asked of the game at the click, as its own popup does: the link taken
+    -- when the roll started can be missing while the client hadn't the item yet.
+    icon:SetScript("OnClick", function()
+        local drop = card.drop
+        if not drop then return end
+        local link = not drop.done and drop.rollID > 0 and type(GetLootRollItemLink) == "function" and GetLootRollItemLink(drop.rollID)
+        if type(link) ~= "string" then link = drop.link end
+        DUI.Win.Parts.ItemClick(link)
+    end)
     card.icon = icon
 
     card.dup = Style.Text(head, Style.SIZE.tiny, "RIGHT")
@@ -347,7 +375,7 @@ function RollCard.New(parent)
     card.ticks:SetPoint("BOTTOMRIGHT", card.sumBox, "BOTTOMRIGHT", -P, 0)
     card.ticks:SetWidth(1)
     card.tickBars = {}
-    card.sum:SetPoint("RIGHT", card.ticks, "LEFT", -8, 0)
+    card.sum:SetPoint("RIGHT", card.ticks, "LEFT", -RollCard.TICKS_GAP, 0)
     card.sum:SetWordWrap(false)
     Style.InkText(card.sum, "LABEL")
     return card
@@ -377,14 +405,15 @@ local function groupFor(card, kind)
 end
 
 -- One player on a pick line, as text: the name in its class color, then the
--- roll; the winner both in the accent. Plain is the same without colors, to
--- measure.
+-- roll, the winner's in the accent. The name stays in its class color even for
+-- the winner, since the accent can be your own class's colors. Plain is the
+-- same without colors, to measure.
 local function entry(p, drop)
     local T, INK = RollCard.TEXT, Style.INK
     local name = p.self and T.you or shownName(p, drop)
     local won = drop.winner == p.key
     local pop = { Style.Pop() }
-    local text = hex(won and pop or { Style.ClassTextColor(p.class) }) .. name .. "|r"
+    local text = hex({ Style.ClassTextColor(p.class) }) .. name .. "|r"
     local plain = name
     if p.roll then
         text = text .. " " .. hex(won and pop or INK.VALUE) .. p.roll .. "|r"
@@ -706,14 +735,24 @@ local function layButtons(card, drop, settings, first)
 end
 
 -- The line saying where the roll stands, whole: a long one ("Naharian ganó con Codicia 85.
--- Sacaste 40.") shrinks (to SUM_MIN of its size), and one still too long takes a second
--- row, its box growing by what that needs (card.sumExtra).
+-- Sacaste 40.") shrinks (to SUM_MIN of its size), and one still too long takes more
+-- rows, its box growing by what they need (card.sumExtra).
 local function fitSum(card)
     local fs = card.sum
     local text = fs:GetText()
     if type(text) ~= "string" or DUI.IsSecret(text) then return end
     local P = RollCard.PAD
-    local ticks = card.ticks:IsShown() and (card.ticks:GetWidth() + 8) or 0
+    local pips = card.ticks:IsShown()
+    -- Hidden pips keep their width, so once they're gone the line runs to the
+    -- card's edge instead of stopping where they were.
+    if card.sumPips ~= pips then
+        card.sumPips = pips
+        fs:ClearAllPoints()
+        fs:SetPoint("LEFT", card.sumBox, "LEFT", P, 0)
+        if pips then fs:SetPoint("RIGHT", card.ticks, "LEFT", -RollCard.TICKS_GAP, 0)
+        else fs:SetPoint("RIGHT", card.sumBox, "RIGHT", -P, 0) end
+    end
+    local ticks = pips and (card.ticks:GetWidth() + RollCard.TICKS_GAP) or 0
     local room = (card:GetWidth() or 0) - 2 * P - ticks
     if room <= 0 then return end
     local key = table.concat({ text, math.floor(room + 0.5) }, "|")
@@ -731,7 +770,7 @@ local function fitSum(card)
         wide = fs:GetUnboundedStringWidth()
         if type(wide) == "number" and wide > room then
             fs:SetWordWrap(true)
-            fs:SetMaxLines(2)
+            fs:SetMaxLines(RollCard.SUM_LINES)
             local h = fs:GetStringHeight()
             if type(h) ~= "number" or h <= 0 then h = 2 * (size + 3) end
             extra = math.max(0, math.ceil(h + 8 - RollCard.SUM))
@@ -751,6 +790,39 @@ end
 
 local function qualityColor(drop)
     return ns.LootRoll.QualityColor(drop.quality) or { Style.INK.VALUE[1], Style.INK.VALUE[2], Style.INK.VALUE[3] }
+end
+
+-- A top corner fades from the line's color at its top to its side's color at
+-- its bottom, so the line runs down into the side with no hard edge. The side
+-- has just been painted with the shell's own colors.
+local function fadeCorner(corner, side, c)
+    local r, g, b, a = side:GetVertexColor()
+    if type(r) ~= "number" then r, g, b, a = c[1], c[2], c[3], 1 end
+    corner:SetVertexColor(1, 1, 1, 1)
+    Style.Gradient(corner, "VERTICAL", r, g, b, a or 1, c[1], c[2], c[3], 1)
+end
+
+-- The quality line is the card's top edge: no border line runs above it, and
+-- the top corners take its two ends so it rounds into the sides. Painting the
+-- shell puts the corners back to the border's, so this runs on every fill and
+-- after every paint of the shell (painting: the shell has just been painted).
+function topEdge(card, drop, painting)
+    local s = Style.GetShell(card)
+    local b = s and s.border
+    if not (b and b.TOP) then return end
+    local on = card.line:IsShown()
+    b.TOP:SetAlpha(on and 0 or 1)
+    local tint = on and not owned("line")
+    local was = card.cornersTinted
+    card.cornersTinted = tint
+    if tint then
+        local lo, hi = DUI.Gradients.PairFrom(qualityColor(drop))
+        local a, z = DUI.Gradients.PaintRGBOf(lo, hi)
+        fadeCorner(b.TOPLEFT, b.LEFT, a)
+        fadeCorner(b.TOPRIGHT, b.RIGHT, z)
+    elseif was and not painting then
+        Style.PaintShellColors(s)
+    end
 end
 
 -- The item's quality on the icon's edge, the name and the top line.
@@ -825,7 +897,7 @@ function RollCard.Fill(card, drop, look)
     -- Item, quality and sub line.
     local color = qualityColor(drop)
     if first then
-        card.icon.icon:SetTexture(drop.icon)
+        card.icon.icon:SetTexture(DUI.Art(drop.icon))
         card.name:SetText(drop.name)
         card.nameKey = nil
         card.sub:SetText(ns.LootRoll.Sub(ns.LootRoll.Words(drop.link), drop.bop))
@@ -836,6 +908,7 @@ function RollCard.Fill(card, drop, look)
         card.opened = nil
     end
     card.line:SetShown(s.qualityLine ~= false)
+    topEdge(card, drop)
     local i, n
     if drop.twin then i, n = drop.twin[1], drop.twin[2] else i, n = ns.RollData.TwinIndex(drop) end
     card.dup:SetText((s.twins ~= false and n > 1) and RollCard.TEXT.twin:format(i, n) or "")
@@ -965,6 +1038,7 @@ end
 function RollCard.Repaint(card)
     if not card.drop then return end
     paintHead(card, card.drop)
+    topEdge(card, card.drop)
     card.timer.painted = nil
     RollCard.Tick(card, GetTime())
 end

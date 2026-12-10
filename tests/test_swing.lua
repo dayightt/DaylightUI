@@ -1279,6 +1279,103 @@ T.test("swing: Auto Shot on, a late shot keeps the ranged bar up until it stops"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game: swing, cast a spell, and the bar sat full long after the cast.
+-- A cast holds the swing back, so the bar's timing is off and "ready, waiting"
+-- is no longer true.
+local function fight(speeds)
+    local _, ns = login(function() stub.swing.speeds = speeds or { 2.0, 0, 0 } end, "default")
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.FireEvent("PLAYER_ENTER_COMBAT")
+    return ns, ns.swing, rows(ns.swing)
+end
+
+local function pass(h, row, seconds)
+    for _ = 1, math.floor(seconds / 0.1 + 0.5) do
+        stub.Advance(0.1)
+        stub.RunOnUpdate(row, 0.1)
+        stub.RunOnUpdate(h.slide.driver, 0.1)
+    end
+end
+
+T.test("swing: a cast during a swing lets the bar go when it runs out, instead of sitting full", function()
+    local _, h, r = fight()
+    local main = r.main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    -- A short cast right after the swing, over before the swing is due.
+    pass(h, main, 0.3)
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 1464)
+    T.truthy(main.start, "the bar runs on through the cast")
+    pass(h, main, 1.0)
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "Cast-1", 1464)
+    pass(h, main, 1.5)
+    T.falsy(main.waiting, "not waiting full: the cast pushed the swing back")
+    T.falsy(h:IsShown(), "gone until the next swing")
+    -- The next swing runs as usual, and with no cast a late one waits again.
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    T.truthy(h:IsShown() and main.start, "the next swing shows")
+    pass(h, main, 2.5)
+    T.truthy(main.waiting, "no cast this time: a late swing waits full")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: a cast that outlasts the swing, and a channel, never leave the bar full", function()
+    local _, h, r = fight()
+    local main = r.main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    pass(h, main, 0.5)
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 2060)
+    pass(h, main, 3.0)
+    T.falsy(main.waiting, "due mid-cast: not waiting full")
+    T.falsy(h:IsShown(), "gone")
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "Cast-1", 2060)
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    pass(h, main, 0.5)
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-2", 740)
+    pass(h, main, 3.0)
+    T.falsy(main.waiting, "a channel counts too")
+    T.falsy(h:IsShown(), "gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: a cast started while the bar waits full lets it go", function()
+    local _, h, r = fight()
+    local main = r.main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    pass(h, main, 2.5)
+    T.truthy(main.waiting, "out of reach: waiting full")
+    -- Someone else's cast changes nothing.
+    stub.FireEvent("UNIT_SPELLCAST_START", "target", "Cast-9", 133)
+    pass(h, main, 0.5)
+    T.truthy(main.waiting, "the target's cast: still waiting")
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 2060)
+    pass(h, main, 0.5)
+    T.falsy(main.waiting, "your own cast: no longer waiting")
+    T.falsy(h:IsShown(), "gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: a cast during a shot lets the ranged bar go, Auto Shot's own cast doesn't", function()
+    local ns, h, r = fight({ 2.6, 0, 3.0 })
+    local ranged = r.ranged
+    local late = 3.0 + 2 * ns.Swing.RANGED_GRACE
+    stub.FireEvent("START_AUTOREPEAT_SPELL")
+    stub.FireEvent("PLAYER_SWING", 3.0, Enum.PlayerSwingType.Ranged)
+    pass(h, ranged, 1.0)
+    -- Auto Shot and a wand's Shoot are the swing itself, not a cast over it.
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 75)
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-2", 5019)
+    pass(h, ranged, late)
+    T.truthy(ranged.waiting, "Auto Shot's own cast: a late shot still waits full")
+    stub.FireEvent("PLAYER_SWING", 3.0, Enum.PlayerSwingType.Ranged)
+    pass(h, ranged, 1.0)
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-3", 19434)
+    pass(h, ranged, late)
+    T.falsy(ranged.waiting, "a cast held the shot back: not waiting full")
+    T.falsy(ranged:IsShown(), "gone until the next shot")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Seen in game on the cast bar above it: hung under the player frame each bar's
 -- angled end carries on the frame's slope, well inside the bar this far down,
 -- and a fill run to the bar's border looked full before the swing landed.
@@ -1296,5 +1393,709 @@ T.test("swing: a full hung bar ends at its angled edge", function()
     T.truthy(want - B > 2, "the edge is well inside the bar")
     local _, _, _, x = r.main.bar:GetPoint(2)
     T.near(-x, want, 0.01, "a full fill ends at the edge, not behind it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The swing timer inside the cast bar (swing.inCast): one bar in the cast
+-- bar's spot. The main hand fills it, an off hand splits it in two, a shot
+-- takes all of it and a cast covers it.
+local function merged(before, visibility)
+    local DUI, ns = login(before, visibility)
+    DaylightUI:Set("UnitFrames", "swing.inCast", true)
+    stub.RunTimers()
+    return DUI, ns
+end
+
+local function settle(h)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    stub.RunOnUpdate(h.split.driver, 1)
+    stub.RunOnUpdate(h.cover.driver, 1)
+end
+
+T.test("swing in the cast bar: off by default; on, one bar in the cast bar's spot and size", function()
+    local _, ns = login()
+    local h, cb, player = ns.swing, ns.playerCastbar, ns.frames.player
+    local Style, Pixel = DaylightUI.Style, DaylightUI.Pixel
+    T.eq(DaylightUI:Get("UnitFrames", "swing.inCast"), false, "off unless picked")
+    T.truthy(h.attached and not h.merge, "a profile that never picked it: the hung stack as before")
+    local r = rows(h)
+    local was = { r.main:GetHeight(), select(2, h:GetPoint(1)) }
+    DaylightUI:Set("UnitFrames", "swing.inCast", true)
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(h.merge, "hung", "in the hung cast bar's spot")
+    T.falsy(h.attached); T.falsy(h.fan); T.falsy(h.together)
+    T.eq(r.main:GetParent(), h.inner, "its bars on the piece a cast fades")
+    settle(h)
+    local f, inL, lift, W, H = ns.CastBar.BoxOut(cb)
+    T.eq(f, player)
+    local p, rel, rp, x, y = h:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, player); T.eq(rp, "BOTTOMLEFT")
+    T.near(x, inL, 1e-6); T.near(y, lift, 1e-6, "where the cast bar sits when it is out")
+    T.near(h:GetWidth(), W, 1e-6, "as wide as it")
+    T.near(r.main:GetHeight(), H, 1e-6, "as tall as it")
+    T.near(r.main:GetWidth(), W, 1e-6, "one hand: the whole bar")
+    T.truthy(DaylightUI.Movers.Get("unitframes.swing").suspended, "no handle of its own")
+    T.eq(h:GetScale(), cb:GetScale(), "the cast bar's scale")
+    T.eq(h:GetFrameStrata(), cb:GetFrameStrata(), "its layer")
+    -- Its angled end is the frame's own line, as a box of its own.
+    local sl = Style.GetSlant(r.main)
+    T.eq(sl.side, "right"); T.falsy(sl.ref, "a box of its own")
+    local fH = player:GetHeight()
+    local k = (player.endCut or player.cut) / fH
+    T.near(sl.cut, Pixel.Snap(r.main, H * k), 1e-6, "at the frame's angle")
+    local _, inR = ns.CastBar.EdgeInset(player, cb.column.fH - cb.column.lift)
+    T.near(player:GetWidth() - (inL + W), inR, 1e-6, "its top corner on the frame's edge line")
+    T.falsy(r.off:IsShown()); T.falsy(r.ranged:IsShown())
+    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+    T.truthy(r.main.start, "the main hand's swing fills it")
+    -- Off again: exactly the hung stack.
+    DaylightUI:Set("UnitFrames", "swing.inCast", false)
+    stub.RunTimers()
+    T.falsy(h.merge); T.truthy(h.attached and h.column, "hung under the frame again")
+    T.eq(r.main:GetParent(), h); T.eq(h.inner:GetAlpha(), 1)
+    T.truthy(Style.GetSlant(r.main).ref, "on the frame's line again")
+    T.eq(r.main:GetHeight(), was[1], "its own height again")
+    T.eq(select(2, h:GetPoint(1)), was[2], "hung from the same piece")
+    T.falsy(h.mergeBox:IsShown()); T.falsy(h.mergeSeam:IsShown())
+    T.falsy(Style.GetShell(r.main).opts.noBorder, "its own border again")
+    -- The cast bar switched off: nothing to sit in.
+    DaylightUI:Set("UnitFrames", "swing.inCast", true)
+    DaylightUI:Set("UnitFrames", "playerCastbar.enabled", false)
+    stub.RunTimers()
+    T.falsy(h.merge, "no cast bar: its own bars")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: one handle, the cast bar's, in every cast bar spot", function()
+    for _, at in ipairs({ "above", "middle", "free" }) do
+        local _, ns = merged()
+        DaylightUI:Set("UnitFrames", "playerCastbar.at", at)
+        if at == "free" then
+            DaylightUI:Set("UnitFrames", "playerCastbar.slant", true)
+            DaylightUI:Set("UnitFrames", "playerCastbar.slantUnder", true)
+        end
+        stub.RunTimers()
+        local h, cb = ns.swing, ns.playerCastbar
+        local Style = DaylightUI.Style
+        T.eq(h.merge, "box", at)
+        local _, rel = h:GetPoint(1)
+        T.eq(rel, cb, at .. ": laid on the cast bar's own box")
+        T.eq(h:GetNumPoints(), 2, at)
+        T.eq(h:GetFrameStrata(), cb:GetFrameStrata(), at .. ": its layer")
+        T.eq(h:GetScale(), cb:GetScale(), at .. ": its scale")
+        T.near(rows(h).main:GetHeight(), cb:GetHeight(), 1e-6, at .. ": its height")
+        T.truthy(DaylightUI.Movers.Get("unitframes.swing").suspended, at .. ": no handle of its own")
+        local sl, cs = Style.GetSlant(rows(h).main), Style.GetSlant(cb)
+        T.eq(sl and sl.side, cs and cs.side, at .. ": its ends")
+        T.eq(sl and sl.under, cs and cs.under, at .. ": leaning its way")
+        if at ~= "above" then T.truthy(sl and sl.side, at .. ": angled") end
+        T.eq(h:GetParent(), h.boxClip, at .. ": it comes out of its own box")
+        T.falsy(ns.UF.BarUnder(ns.frames.player), at .. ": nothing hangs under the player frame for its icons to clear")
+        T.eq(#stub.errors, 0, at .. ": " .. tostring(stub.errors[1]))
+    end
+end)
+
+T.test("swing in the cast bar: an off hand splits it in two at the bar's angle, borders overlapping", function()
+    local _, ns = merged(function() stub.swing.speeds = { 2.6, 1.8, 0 } end)
+    local h = ns.swing
+    local r = rows(h)
+    local Style, Pixel = DaylightUI.Style, DaylightUI.Pixel
+    T.truthy(r.main:IsShown() and r.off:IsShown(), "both hands")
+    T.falsy(r.ranged:IsShown())
+    settle(h)
+    T.eq(h.split.p, 1, "split")
+    local W, H = h:GetWidth(), r.main:GetHeight()
+    local B = Pixel.Px(h, ns.Swing.BorderOf(h))
+    local sm, so = Style.GetSlant(r.main), Style.GetSlant(r.off)
+    local cut = sm.cut
+    T.truthy(cut > 0, "an angled seam")
+    T.near(cut, Pixel.Snap(h, H * (ns.frames.player.endCut or ns.frames.player.cut) / ns.frames.player:GetHeight()), 1e-6, "at the bar's angle")
+    local _, _, _, offLeft = r.off:GetPoint(1)
+    local mainRight = r.main:GetWidth()
+    T.near(mainRight - offLeft, cut + B, 1, "the two slanted borders lie on each other")
+    T.near((mainRight + offLeft) / 2, W / 2, 1, "the seam in the middle")
+    T.near(offLeft + r.off:GetWidth(), W, 1e-6, "the off hand runs to the bar's end")
+    T.eq(sm.side, "right"); T.falsy(sm.under, "the main hand ends in the seam")
+    T.eq(so.side, "both"); T.eq(so.under, "left", "the off hand starts parallel to it and ends as the bar does")
+    T.eq(so.cut, cut, "one angle")
+    T.falsy(sm.ref); T.falsy(so.ref)
+    -- One frame draws the whole bar's border, back, glow and shadow, as the
+    -- cast bar draws its own. The halves are only their fills.
+    local box, cbShell = h.mergeBox, Style.GetShell(ns.playerCastbar)
+    T.truthy(box and box:IsShown(), "one border for the whole bar")
+    T.near(box:GetWidth(), W, 1e-6); T.near(box:GetHeight(), H, 1e-6)
+    local bs = Style.GetShell(box)
+    T.falsy(bs.opts.noBorder); T.falsy(bs.opts.noBackground)
+    T.truthy(type(cbShell.opts.glowFrom) == "table", "the cast bar names its glow part")
+    T.eq(bs.opts.glowFrom, cbShell.opts.glowFrom, "the cast bar's own border glow")
+    T.eq(bs.opts.borderPx, cbShell.opts.borderPx); T.eq(bs.opts.shadowPx, cbShell.opts.shadowPx)
+    T.eq(Style.GetSlant(box).side, "right", "shaped like the whole bar")
+    T.near(Style.GetSlant(box).cut, cut, 1e-6)
+    T.truthy(box:GetFrameLevel() < r.main:GetFrameLevel(), "under the fills")
+    for _, row in ipairs({ r.main, r.off }) do
+        local o = Style.GetShell(row).opts
+        T.truthy(o.noBorder and o.noBackground and o.glowOff, row.def.key .. ": a fill, no border or glow of its own")
+        T.eq(o.shadowPx, 0, row.def.key .. ": no shadow over its neighbor")
+    end
+    -- The seam: one border wide, where the two fills' edges lie on each other.
+    local seam = h.mergeSeam
+    T.truthy(seam and seam:IsShown(), "a seam between them")
+    local _, _, _, seamX = seam:GetPoint(1)
+    T.near(seamX, offLeft, 1e-6); T.near(seam:GetWidth(), cut + B, 1e-6, "its two edges are one line")
+    local ss = Style.GetSlant(seam)
+    T.eq(ss.side, "both"); T.eq(ss.under, "left"); T.near(ss.cut, cut, 1e-6, "leaning like the bar's end")
+    local so2 = Style.GetShell(seam).opts
+    T.truthy(so2.noBackground and so2.noLit and so2.glowOff, "only its border shows")
+    -- Cut off at the bar's own border: it never crosses the top or bottom band.
+    local cut2 = seam:GetParent()
+    T.truthy(cut2 ~= h.inner and rawget(cut2, "__clips"), "inside a piece that cuts it")
+    local one = Pixel.Px(h, 1)
+    local _, _, _, _, top = cut2:GetPoint(1)
+    T.near(-top, B - one, 1e-6, "from the top border's inner line")
+    T.near(cut2:GetHeight(), H - 2 * (B - one), 1e-6, "to the bottom border's")
+    T.eq(so2.shadowPx, 0)
+    T.truthy(r.main.label:IsShown() and r.off.label:IsShown() and r.off.time:IsShown(), "a name and a time in each half")
+    T.eq(r.main.label:GetNumPoints(), 2, "the name ends before the time")
+    T.truthy(r.off.textOn ~= false, "the off hand's text is up")
+    stub.FireEvent("PLAYER_SWING", 1.8, Enum.PlayerSwingType.OffHand)
+    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+    T.truthy(r.main.start and r.off.start, "each swing on its own half")
+    -- A queued attack and reach still show on the halves.
+    stub.swing.current["Heroic Strike"] = true
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    T.eq(r.main.label:GetText(), "Heroic Strike")
+    stub.swing.current["Heroic Strike"] = nil
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    stub.FireEvent("PLAYER_SWING_RANGE_UPDATE", Enum.PlayerSwingType.OffHand, false, true)
+    T.truthy(r.off.outOfRange, "out of reach on its half")
+    T.falsy(r.main.outOfRange)
+    -- A bar on its own with a flipped right end: the seam leans with it.
+    DaylightUI:Set("UnitFrames", "playerCastbar.at", "free")
+    DaylightUI:Set("UnitFrames", "playerCastbar.slant", true)
+    DaylightUI:Set("UnitFrames", "playerCastbar.slantUnder", true)
+    stub.RunTimers()
+    settle(h)
+    sm, so = Style.GetSlant(r.main), Style.GetSlant(r.off)
+    T.eq(sm.side, "right"); T.eq(sm.under, "right", "the main hand's end leans under like the bar's")
+    T.eq(so.side, "both"); T.eq(so.under, "right", "the off hand: a normal left end, the bar's flipped right end")
+    -- No angles anywhere: a straight seam, one border wide.
+    DaylightUI:Set("UnitFrames", "playerCastbar.slant", false)
+    DaylightUI:Set("UnitFrames", "look.slant", 0)
+    stub.RunTimers()
+    settle(h)
+    T.isnil(Style.GetSlant(r.main).side, "straight")
+    local _, _, _, ox = r.off:GetPoint(1)
+    T.near(r.main:GetWidth() - ox, Pixel.Px(h, ns.Swing.BorderOf(h)), 1, "overlapping by the border")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: the off half grows in from the right and closes again, fast", function()
+    local _, ns = merged(function() stub.swing.speeds = { 2.6, 1.8, 0 } end, "default")
+    local h = ns.swing
+    local r = rows(h)
+    local M = DaylightUI.Motion
+    local T_ = Enum.PlayerSwingType
+    stub.FireEvent("PLAYER_SWING", 2.6, T_.MainHand)
+    settle(h)
+    T.truthy(h:IsShown() and r.main:IsShown()); T.falsy(r.off:IsShown())
+    T.eq(h.split.p, 0); T.near(r.main:GetWidth(), h:GetWidth(), 1e-6, "one hand: the whole bar")
+    T.falsy(h.mergeSeam:IsShown(), "no seam on one bar")
+    stub.FireEvent("PLAYER_SWING", 1.8, T_.OffHand)
+    T.truthy(r.off:IsShown())
+    T.truthy(h.mergeSeam:IsShown(), "the seam comes in with the off hand")
+    T.eq(h.split.goal, 1, "heading apart at once")
+    T.eq(h.split.dur, M.FAST, "fast: a fight never waits")
+    stub.RunOnUpdate(h.split.driver, M.FAST / 2)
+    local w = r.off:GetWidth()
+    T.truthy(w > 0 and w < h:GetWidth() / 2, "partway: " .. tostring(w))
+    T.eq(r.off.textOn, false, "no text on a sliver")
+    stub.RunOnUpdate(h.split.driver, 1)
+    T.eq(r.off.textOn, true, "its name and time once there's room")
+    T.falsy(h.split.driver:IsShown(), "nothing runs once it has settled")
+    -- The off-hand weapon comes off mid-swing: the bar closes over it.
+    stub.swing.speeds = { 2.6, 0, 0 }
+    stub.FireEvent("WEAPON_SLOT_CHANGED")
+    T.eq(h.split.goal, 0, "closing")
+    T.truthy(r.off:IsShown(), "still there while it closes")
+    T.falsy(r.off.start, "its swing is over")
+    stub.RunOnUpdate(h.split.driver, 1)
+    T.falsy(r.off:IsShown(), "gone")
+    T.falsy(h.mergeSeam:IsShown(), "and the seam with it")
+    T.near(r.main:GetWidth(), h:GetWidth(), 1e-6, "the main hand has the bar")
+    T.truthy(r.main.start, "its swing kept running")
+    -- Motion off: no slide.
+    stub.swing.speeds = { 2.6, 1.8, 0 }
+    DaylightUI:Set("general", "motion", false)
+    stub.RunTimers()
+    stub.FireEvent("WEAPON_SLOT_CHANGED")
+    stub.FireEvent("PLAYER_SWING", 1.8, T_.OffHand)
+    T.eq(h.split.p, 1, "snapped apart")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: in a PvP match both swings land in one frame, off hand first, speeds hidden", function()
+    -- Real weapons in both hands: in a match the speeds are hidden, so the slots decide.
+    local undo = gear({ [16] = { "sword", 2 }, [17] = { "dagger", 2 } })
+    local _, ns = merged(nil, "default")
+    local h = ns.swing
+    local r = rows(h)
+    stub.SetRestriction("PvPMatch", true)
+    stub.EnterCombat()
+    stub.swing.speeds = { stub.Secret(2.6), stub.Secret(1.8), stub.Secret(0) }
+    stub.FireEvent("UNIT_ATTACK_SPEED", "player")
+    stub.FireEvent("PLAYER_SWING", 1.8, Enum.PlayerSwingType.OffHand)
+    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+    settle(h)
+    undo()
+    stub.SetRestriction("PvPMatch", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(r.main:IsShown() and r.off:IsShown(), "both halves")
+    T.truthy(r.main.start and r.off.start, "both running")
+    T.eq(h.split.p, 1)
+    local _, _, _, ox = r.off:GetPoint(1)
+    T.truthy(ox > 0 and ox < r.main:GetWidth(), "the main hand on the left, whichever swung first")
+end)
+
+T.test("swing in the cast bar: a shot takes the whole bar, a melee swing takes it back", function()
+    local _, ns = merged(function()
+        stub.units.player.class = "HUNTER"
+        stub.swing.speeds = { 2.6, 1.8, 3.0 }
+    end)
+    DaylightUI:Set("UnitFrames", "swing.stopCue", true)
+    stub.RunTimers()
+    local h = ns.swing
+    local r = rows(h)
+    local T_ = Enum.PlayerSwingType
+    settle(h)
+    T.truthy(r.main:IsShown() and r.off:IsShown(), "melee until a shot is fired")
+    T.falsy(r.ranged:IsShown())
+    stub.FireEvent("PLAYER_SWING", 3.0, T_.Ranged)
+    settle(h)
+    T.truthy(r.ranged:IsShown()); T.falsy(r.main:IsShown()); T.falsy(r.off:IsShown())
+    T.near(r.ranged:GetWidth(), h:GetWidth(), 1e-6, "the whole bar")
+    T.eq(h.split.p, 0, "one bar")
+    T.truthy(r.ranged.start, "the shot runs")
+    T.truthy(r.ranged.windLine.on, "its Auto Shot line across the whole bar")
+    stub.FireEvent("PLAYER_SWING", 2.6, T_.MainHand)
+    settle(h)
+    T.truthy(r.main:IsShown() and r.main.start, "the newest swing's side")
+    T.falsy(r.ranged:IsShown())
+    stub.FireEvent("PLAYER_SWING", 3.0, T_.Ranged)
+    settle(h)
+    T.truthy(r.ranged:IsShown() and r.ranged.start, "and back")
+    T.falsy(r.main:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: a cast covers it in place and it comes back; an interrupt's hold keeps it covered", function()
+    local _, ns = merged(nil, "always")
+    local h, cb = ns.swing, ns.playerCastbar
+    local M = DaylightUI.Motion
+    settle(h)
+    T.truthy(h:IsShown(), "up")
+    local _, _, _, x0, y0 = h:GetPoint(1)
+    local cast = { name = "X", notInterruptible = false, duration = stub.Duration(1) }
+    stub.units.player.cast = cast
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    T.truthy(cb:IsShown())
+    T.eq(cb.slide.p, 1, "out at once: no slide across the swings")
+    T.eq(h.cover.goal, 1, "the swings give way")
+    T.eq(h.cover.dur, M.FAST)
+    stub.RunOnUpdate(h.cover.driver, 1)
+    T.eq(h.inner:GetAlpha(), 0, "faded under the cast")
+    local _, _, _, x1, y1 = h:GetPoint(1)
+    T.eq(x1, x0); T.eq(y1, y0, "never pushed down")
+    stub.units.player.cast = nil
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player")
+    T.eq(cb.slide.goal, 1, "the cast bar goes in place, not back across them")
+    T.eq(h.cover.goal, 0)
+    stub.RunOnUpdate(h.cover.driver, 1)
+    T.eq(h.inner:GetAlpha(), 1, "the swings are back")
+    -- Interrupted: the red hold stays over them, a swing landing meanwhile too.
+    stub.units.player.cast = cast
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    stub.RunOnUpdate(h.cover.driver, 1)
+    stub.units.player.cast = nil
+    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
+    T.truthy(cb.holding, "held")
+    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+    T.eq(h.cover.goal, 1, "still covered")
+    T.eq(h.inner:GetAlpha(), 0)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: a cast with no swing up slides out from under the frame as before", function()
+    local _, ns = merged(nil, "default")
+    local h, cb = ns.swing, ns.playerCastbar
+    T.falsy(h:IsShown(), "nothing swinging")
+    stub.units.player.cast = { name = "X", notInterruptible = false, duration = stub.Duration(1) }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    T.truthy(cb:IsShown())
+    T.eq(cb.slide.goal, 1); T.truthy(cb.slide.p < 1, "sliding out")
+    stub.RunOnUpdate(cb.slide.driver, 1)
+    stub.units.player.cast = nil
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player")
+    T.eq(cb.slide.goal, 0, "and back under")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: test mode shows the two halves and the sample cast steps aside", function()
+    local DUI, ns = merged(function() stub.swing.speeds = { 2.6, 1.8, 3.0 } end, "default")
+    local h, cb = ns.swing, ns.playerCastbar
+    local r = rows(h)
+    T.truthy(DUI.SetTestMode(true))
+    T.truthy(h:IsShown(), "up in test mode")
+    T.truthy(r.main:IsShown() and r.off:IsShown(), "both hands")
+    T.falsy(r.ranged:IsShown(), "melee has the bar")
+    T.eq(h.split.goal, 1, "split")
+    T.near(r.main.bar:GetValue(), ns.Swing.SAMPLE.main[1], 1e-6)
+    T.near(r.off.bar:GetValue(), ns.Swing.SAMPLE.off[1], 1e-6)
+    T.falsy(cb.test, "no sample cast over it")
+    T.eq(h.inner:GetAlpha(), 1, "not covered")
+    DUI.SetTestMode(false)
+    T.falsy(r.main.start)
+    -- Out of the cast bar the sample cast is back.
+    DaylightUI:Set("UnitFrames", "swing.inCast", false)
+    stub.RunTimers()
+    T.truthy(DUI.SetTestMode(true))
+    T.truthy(cb.test, "the sample cast as before")
+    T.truthy(r.ranged:IsShown(), "and every bar in the stack")
+    DUI.SetTestMode(false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- An instant that starts the global cooldown (Forever's spell 29515). Returns
+-- a function that puts the game's own calls back.
+local function instants()
+    local saved = { C_Spell.GetSpellCooldown, C_Spell.GetSpellCooldownDuration, C_Spell.IsAutoRepeatSpell,
+                    C_Spell.GetSpellTexture, stub.spells }
+    stub.spells = { [2136] = { name = "Fire Blast" } }
+    C_Spell.GetSpellCooldown = function(id)
+        local on = id == 29515
+        return { isActive = on, isEnabled = true, startTime = on and GetTime() or 0, duration = on and 1.5 or 0 }
+    end
+    C_Spell.GetSpellCooldownDuration = function(id)
+        if id ~= 29515 then return nil end
+        local d = C_DurationUtil.CreateDuration()
+        d:SetTimeSpan(GetTime(), GetTime() + 1.5)
+        return d
+    end
+    C_Spell.IsAutoRepeatSpell = function() return false end
+    C_Spell.GetSpellTexture = function(id) return 1000 + id end
+    stub.units.player.cast, stub.units.player.channel = nil, nil
+    return function()
+        C_Spell.GetSpellCooldown, C_Spell.GetSpellCooldownDuration, C_Spell.IsAutoRepeatSpell = saved[1], saved[2], saved[3]
+        C_Spell.GetSpellTexture, stub.spells = saved[4], saved[5]
+    end
+end
+
+T.test("swing in the cast bar: a swing on the bar keeps an instant off it", function()
+    local _, ns = merged(nil, "always")
+    local h, cb = ns.swing, ns.playerCastbar
+    DaylightUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    settle(h)
+    local undo = instants()
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 2136)
+    local shown, instant, cover = cb:IsShown(), cb.instant, h.cover.goal
+    -- Out of the cast bar the same press shows, as before.
+    DaylightUI:Set("UnitFrames", "swing.inCast", false)
+    stub.RunTimers()
+    stub.Advance(1)
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 2136)
+    local outside = cb.instant
+    undo()
+    T.isnil(instant, "no instant over the swings")
+    T.falsy(shown, "the cast bar stays away")
+    T.eq(cover, 0, "the swings stay up")
+    T.truthy(outside, "with its own bars the instant shows as before")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: an instant shows while the bar is empty, and a swing takes the bar back", function()
+    local _, ns = merged(nil, "default")
+    local h, cb = ns.swing, ns.playerCastbar
+    DaylightUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    settle(h)
+    T.falsy(h:IsShown(), "nothing swinging: the bar is empty")
+    local undo = instants()
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 2136)
+    local shown, instant = cb:IsShown(), cb.instant
+    -- The first swing lands in the middle of the global cooldown.
+    stub.Advance(0.4)
+    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+    local after, up, cover, swings = cb.instant, cb.up, h.cover.goal, h:IsShown()
+    -- A failed press while it swings must not bring the instant back.
+    stub.FireEvent("UNIT_SPELLCAST_FAILED", "player", "Cast-9", 2136)
+    local again = cb.instant
+    -- And the next instant, pressed mid-swing, stays off the bar.
+    stub.Advance(1)
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 2136)
+    local second = cb.instant
+    undo()
+    T.truthy(instant, "the instant has the empty bar")
+    T.truthy(shown, "the cast bar is out for it")
+    T.isnil(after, "the swing took the bar")
+    T.falsy(up, "the cast bar is leaving")
+    T.eq(cover, 0, "nothing covers the swing")
+    T.truthy(swings, "the swing is up")
+    T.isnil(again, "a failed press doesn't bring it back")
+    T.isnil(second, "nor does the next instant, mid-swing")
+    stub.RunOnUpdate(h.cover.driver, 1)
+    T.eq(h.inner:GetAlpha(), 1, "the swing at full")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: hands detached on their own join the one bar, and go back when it is switched off", function()
+    local _, ns = login(function() stub.swing.speeds = { 2.6, 1.8, 0 } end, "default")
+    local h, cb = ns.swing, ns.playerCastbar
+    local r = rows(h)
+    local Movers = DaylightUI.Movers
+    -- Both hands on handles of their own, sized by hand, and instants on.
+    DaylightUI:Set("UnitFrames", "swing.bars.main.detach", true)
+    DaylightUI:Set("UnitFrames", "swing.bars.main.width", 200)
+    DaylightUI:Set("UnitFrames", "swing.bars.off.detach", true)
+    DaylightUI:Set("UnitFrames", "swing.bars.off.width", 110)
+    DaylightUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    T.truthy(r.main.alone and r.off.alone, "on their own to start with")
+    T.eq(r.main:GetParent(), r.main.pod)
+    DaylightUI:Set("UnitFrames", "swing.inCast", true)
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.falsy(r.main.alone, "the main hand is in the one bar"); T.falsy(r.off.alone, "and the off hand")
+    T.eq(r.main:GetParent(), h.inner); T.eq(r.off:GetParent(), h.inner)
+    T.falsy(r.main.pod:IsShown()); T.falsy(r.off.pod:IsShown(), "their own pieces are away")
+    T.truthy(Movers.Get(ns.Swing.MOVERS.main).suspended, "no handle of its own while inside")
+    T.truthy(Movers.Get(ns.Swing.MOVERS.off).suspended)
+    -- Mid swing with both hands: the bar is theirs, split in two.
+    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+    stub.FireEvent("PLAYER_SWING", 1.8, Enum.PlayerSwingType.OffHand)
+    settle(h)
+    T.truthy(h:IsShown(), "the one bar is up")
+    T.truthy(r.main:IsShown() and r.off:IsShown(), "both halves")
+    T.eq(h.split.p, 1, "split")
+    T.near(r.main:GetHeight(), select(5, ns.CastBar.BoxOut(cb)), 1e-6, "at the cast bar's height, not its own")
+    T.truthy(DaylightUI.Style.GetShell(r.main).opts.noBorder, "a fill inside the box's one border")
+    -- An instant pressed mid swing stays off the bar.
+    local undo = instants()
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 2136)
+    local instant, cover = cb.instant, h.cover.goal
+    undo()
+    T.isnil(instant, "no instant over the swings")
+    T.eq(cover, 0, "the swings stay up")
+    -- Switched off: each hand is back on its own handle, as it was set.
+    DaylightUI:Set("UnitFrames", "swing.inCast", false)
+    stub.RunTimers()
+    T.eq(DaylightUI:Get("UnitFrames", "swing.bars.main.detach"), true, "its detach switch was never touched")
+    T.truthy(r.main.alone and r.off.alone, "on their own again")
+    T.eq(r.main:GetParent(), r.main.pod); T.eq(r.off:GetParent(), r.off.pod)
+    T.near(r.main.pod:GetWidth(), 200, 1, "its own width"); T.near(r.off.pod:GetWidth(), 110, 1)
+    T.isnil(DaylightUI.Style.GetShell(r.main).opts.noBorder, "its own border again")
+    T.falsy(Movers.Get(ns.Swing.MOVERS.main).suspended, "and its handle")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Which end a bar's moving fill edge is angled at ("left", "right" or nil).
+local function fillEdge(bar)
+    local tex = bar:GetStatusBarTexture()
+    for i = 1, tex:GetNumMaskTextures() do
+        local m = tex:GetMaskTexture(i)
+        if m.cutting and m.added and m.side then return m.side end
+    end
+end
+
+T.test("swing in the cast bar: the weapon icon and fill right to left work in the one bar", function()
+    local _, ns = merged(function() stub.swing.speeds = { 2.6, 1.8, 0 } end)
+    local h = ns.swing
+    local r = rows(h)
+    local Pixel = DaylightUI.Pixel
+    settle(h)
+    T.eq(h.split.p, 1, "two hands share the bar")
+    -- Hung under the frame on its own bars, neither applies. Inside the cast bar both do.
+    T.falsy(r.main.icon:IsShown(), "no icon until it is switched on")
+    T.eq(r.main.bar.__reverse, false)
+    T.eq(fillEdge(r.main.bar), "right", "the main hand's fill runs toward the seam")
+    DaylightUI:Set("UnitFrames", "swing.showIcon", true)
+    stub.RunTimers()
+    settle(h)
+    local B = Pixel.Px(h, ns.Swing.BorderOf(h))
+    local H = r.main:GetHeight()
+    T.truthy(r.main.icon:IsShown(), "the main hand's weapon"); T.truthy(r.off.icon:IsShown(), "and the off hand's")
+    T.eq(r.main.icon.__texture, "tex:16"); T.eq(r.off.icon.__texture, "tex:17")
+    T.near(r.main.icon:GetWidth(), H - 2 * B, 1e-6, "as tall as the fill"); T.near(r.main.icon:GetHeight(), H - 2 * B, 1e-6)
+    local p, rel, rp, x, y = r.main.icon:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, r.main); T.eq(rp, "TOPLEFT")
+    T.near(x, B + (r.main.leftCut or 0), 1e-6, "at the start of its half"); T.near(y, -B, 1e-6)
+    -- The off hand's half starts at the seam: its icon stands past the seam's angle.
+    local seam = DaylightUI.Style.GetSlant(r.off).cut
+    T.truthy(seam > 0 and r.off.leftCut == seam, "the off hand's left end is the seam")
+    local _, orel, _, ox = r.off.icon:GetPoint(1)
+    T.eq(orel, r.off); T.near(ox, B + seam, 1e-6, "past the seam")
+    -- Each name starts past its icon.
+    local _, _, _, lx = r.off.label:GetPoint(1)
+    T.near(lx, ns.CastBar.PAD + r.off.iconLead + seam, 1e-6, "the name clears the icon")
+    T.near(r.off.iconLead, H - 2 * B, 1e-6)
+    -- Right to left: both halves fill from their right, the moving edge at the left end's angle.
+    DaylightUI:Set("UnitFrames", "swing.reverseFill", true)
+    stub.RunTimers()
+    settle(h)
+    T.eq(r.main.bar.__reverse, true); T.eq(r.off.bar.__reverse, true)
+    T.eq(fillEdge(r.off.bar), "left", "the off hand's fill runs toward the seam")
+    local ml = DaylightUI.Style.GetSlant(r.main)
+    local mainLeft = ml and (ml.side == "left" or ml.side == "both")
+    T.eq(fillEdge(r.main.bar), mainLeft and "left" or nil, "the main hand's toward the bar's own left end")
+    -- One hand alone, and a shot: the same switches on the whole bar.
+    stub.swing.speeds = { 2.6, 0, 0 }
+    stub.FireEvent("UNIT_ATTACK_SPEED", "player")
+    stub.RunTimers()
+    settle(h)
+    T.truthy(r.main.icon:IsShown()); T.eq(r.main.bar.__reverse, true)
+    -- Out of the cast bar, hung under the frame: neither applies, as before.
+    DaylightUI:Set("UnitFrames", "swing.inCast", false)
+    stub.RunTimers()
+    T.falsy(r.main.icon:IsShown(), "hung on its own bars: no icon, as before")
+    T.eq(r.main.bar.__reverse, false, "and left to right, as before")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: the cast bar leaves at its fast fade, and the next cast is up at once", function()
+    local _, ns = merged(nil, "always")
+    local h, cb = ns.swing, ns.playerCastbar
+    local function run(n)
+        local d = DaylightUI.Motion.Driver()
+        for _ = 1, n do if d then stub.RunOnUpdate(d, 1 / 60) end end
+    end
+    settle(h)
+    local cast = { name = "X", notInterruptible = false, duration = stub.Duration(1) }
+    stub.units.player.cast = cast
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    T.eq(cb:GetAlpha(), 1, "up at once")
+    stub.units.player.cast = nil
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player")
+    T.truthy(cb:IsShown(), "still going")
+    run(3)
+    T.truthy(cb:GetAlpha() > 0 and cb:GetAlpha() < 1, "fading where it stands: " .. tostring(cb:GetAlpha()))
+    T.eq(cb.slide.p, 1, "never sliding back across the swings")
+    stub.units.player.cast = cast
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    T.eq(cb:GetAlpha(), 1, "the next cast: at once, at full")
+    T.eq(h.cover.goal, 1)
+    run(30)
+    T.truthy(cb:IsShown()); T.eq(cb:GetAlpha(), 1, "the old fade doesn't finish it off")
+    stub.units.player.cast = nil
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player")
+    run(30)
+    stub.RunOnUpdate(h.cover.driver, 1)
+    T.falsy(cb:IsShown(), "gone")
+    T.eq(h.inner:GetAlpha(), 1, "and the swings have the bar again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing in the cast bar: settings saved before it existed keep their own swing bars", function()
+    local DUI, ns = stub.Load({ module = true, before = function()
+        stub.units.player = { name = "Daylight", isPlayer = true, class = "WARRIOR", health = 50, maxHealth = 50 }
+        DaylightUIDB = { version = 1, general = {}, positions = {},
+                         modules = { UnitFrames = { swing = { visibility = "combat", height = 12 } } } }
+    end })
+    stub.RunTimers()
+    local h = ns.swing
+    T.eq(DUI:Get("UnitFrames", "swing.inCast"), false, "never switched on for them")
+    T.falsy(h.merge)
+    T.truthy(h.attached and h.column, "hung under the frame as before")
+    T.eq(rows(h).main:GetParent(), h)
+    T.falsy(ns.playerCastbar.covers, "the cast bar slides and shows instants as before")
+    T.falsy(DaylightUI.Movers.Get("unitframes.swing").suspended ~= true and h.attached, "no handle while hung, as before")
+    stub.FireEvent("PLAYER_LOGOUT")
+    local saved
+    for _, p in pairs(DaylightUIDB.profileData or {}) do
+        local s = p.modules and p.modules.UnitFrames and p.modules.UnitFrames.swing
+        if s then saved = s end
+    end
+    T.truthy(saved, "their swing settings are still there")
+    T.eq(saved.height, 12); T.isnil(saved.inCast, "nothing written for them")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing timer options: inside the cast bar grays the rows it replaces; Show instant casts stays live", function()
+    local DUI = login()
+    local O = DUI.Options
+    local function row(key)
+        local r = O.FindRow("UnitFrames", key)
+        T.truthy(r, key .. ": a row")
+        return r
+    end
+    local function gray(key)
+        local r = row(key)
+        return O.IsDisabled(r.page, r.item)
+    end
+    local sw = row("swing.inCast").item
+    T.eq(sw.type, "toggle"); T.eq(sw.label, "Swing timer inside the cast bar")
+    T.truthy(type(sw.desc) == "string" and sw.desc:find("cast bar", 1, true), "it says what it does")
+    local items = O.GetPage("UnitFrames.swing").groups[1].items
+    for i, item in ipairs(items) do
+        if item.key == "swing.visibility" then T.eq(items[i + 1].key, "swing.inCast", "right under the visibility menu") end
+    end
+    T.falsy(gray("swing.inCast"))
+    -- Detached as a group with angled ends and a border of its own: every row of its own is live.
+    DUI:Set("UnitFrames", "swing.attach", false)
+    DUI:Set("UnitFrames", "swing.slant", true)
+    DUI:Set("UnitFrames", "swing.shell.own", true)
+    DUI:Set("UnitFrames", "casts.instant", true)
+    local replaced = { "swing.attach", "swing.width", "swing.height", "swing.spacing", "swing.growUp", "swing.slantLeft",
+                       "swing.slant", "swing.ownAngle", "swing.strata",
+                       "swing.shell.own", "swing.shell.borderPx", "swing.shell.shadowPx" }
+    local kept = { "swing.visibility", "swing.textSize", "swing.media.bar", "swing.media.font", "swing.fill",
+                   "swing.mainHand", "swing.offHand", "swing.ranged", "swing.showText", "swing.queue",
+                   "swing.showIcon", "swing.reverseFill" }
+    for _, key in ipairs(replaced) do T.falsy(gray(key), key .. ": live with the swing timer on its own") end
+    DUI:Set("UnitFrames", "swing.inCast", true)
+    for _, key in ipairs(replaced) do T.truthy(gray(key), key .. ": the cast bar decides it now") end
+    for _, key in ipairs(kept) do T.falsy(gray(key), key .. ": still the swing timer's own") end
+    T.falsy(gray("casts.instant"), "instants still show while the bar is empty")
+    -- The icon and fill direction rest while the bars hang under the frame, and work inside the cast bar.
+    DUI:Set("UnitFrames", "swing.attach", true)
+    T.falsy(gray("swing.showIcon"), "the weapon icon works in the one bar"); T.falsy(gray("swing.reverseFill"))
+    T.truthy(row("swing.showIcon").item.desc:find("inside the cast bar", 1, true), "and its row says so")
+    T.truthy(row("swing.reverseFill").item.desc:find("inside the cast bar", 1, true))
+    DUI:Set("UnitFrames", "swing.inCast", false)
+    T.truthy(gray("swing.showIcon"), "hung under the frame: no icon, as before"); T.truthy(gray("swing.reverseFill"))
+    DUI:Set("UnitFrames", "swing.inCast", true)
+    DUI:Set("UnitFrames", "swing.attach", false)
+    T.truthy(row("casts.instant").item.desc:find("no swing is on it", 1, true), "Show instant casts says when")
+    T.truthy(gray("personal.swing"), "nothing of its own to follow the personal display")
+    -- A hand detached on its own is in the one bar too: its detach row rests,
+    -- its own size rows hide, and its name and time switches stay.
+    T.truthy(gray("swing.bars.off.detach"), "every hand is in the one bar")
+    T.truthy(row("swing.bars.off.detach").item.desc:find("inside the cast bar", 1, true), "and the row says why")
+    DUI:Set("UnitFrames", "swing.inCast", false)
+    DUI:Set("UnitFrames", "swing.bars.off.detach", true)
+    DUI:Set("UnitFrames", "swing.bars.main.detach", true)
+    -- The card shows the main hand's rows.
+    local wide = row("swing.bars.main.width")
+    T.falsy(O.IsHidden(wide.page, wide.item), "detached: its own width row shows")
+    DUI:Set("UnitFrames", "swing.inCast", true)
+    T.truthy(O.IsHidden(wide.page, wide.item), "inside the cast bar it has no size of its own")
+    T.truthy(gray("swing.shell.own")); T.truthy(gray("swing.shell.borderPx")); T.truthy(gray("swing.strata"))
+    T.falsy(gray("swing.bars.off.showName"), "its name switch still applies")
+    T.truthy(row("swing.inCast").item.desc:find("detached", 1, true), "the switch says detached bars join it")
+    DUI:Set("UnitFrames", "swing.bars.off.detach", false)
+    DUI:Set("UnitFrames", "swing.bars.main.detach", false)
+    -- Nothing to sit in, or nothing to put there.
+    DUI:Set("UnitFrames", "playerCastbar.enabled", false)
+    T.truthy(gray("swing.inCast"), "no cast bar")
+    T.falsy(gray("swing.width"), "so the swing timer's own rows are back")
+    DUI:Set("UnitFrames", "playerCastbar.enabled", true)
+    DUI:Set("UnitFrames", "swing.enabled", false)
+    T.truthy(gray("swing.inCast"), "no swing timer")
+    for _, id in ipairs({ "UnitFrames.swing", "UnitFrames.castbars" }) do
+        local page = O.GetPage(id)
+        if page then
+            local errors = O.ValidatePage(page)
+            T.eq(#errors, 0, errors[1])
+        end
+    end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

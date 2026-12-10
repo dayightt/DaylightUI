@@ -100,7 +100,8 @@ Dots.LOCALES = {
         heal = "^Cura",
         over = "(%d+) p%. de daño([^%d]-) durante (%d+%.?%d*) s",
         drain = "(%d+) p%. de salud.-cada (%d+%.?%d*) s",
-        lasts = "durante (%d+%.?%d*) s",
+        -- Siphon Life ends "cada 3 s. Dura 30 s.", other spells "durante 30 s".
+        lasts = "[Dd]ura%a* (%d+%.?%d*) s",
         awards = "[Oo]torga (%d+) p[^%s]* de combo",
         thousands = { "%." }, decimal = ",",
     },

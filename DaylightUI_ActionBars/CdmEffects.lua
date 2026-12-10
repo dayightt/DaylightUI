@@ -680,98 +680,59 @@ function Fx.Dip(item)
 end
 
 -- A buff landing on Daylight UI's aura icons and bars (CdmAuras, CdmBars) slides in like the
--- buff bar's (Buffs Feel.lua). It's an animation group handed to the client in
--- initializeFrame and played as the button comes up for a new aura, in fights too.
--- Translation and alpha only. The button locks once initializeFrame returns, so
--- retuning it (motion toggled) waits for the holders' after-restrictions layout.
+-- buff bar's (Buffs Feel.lua). The client plays a button's shown animations as it
+-- comes up for an aura, in fights too, but the button and everything on it lock
+-- in a fight, so the slide itself runs on the button's container, a frame of
+-- Daylight UI's own that never locks. An empty looping group handed to the button
+-- only says when it came up and when it went.
+-- The client also lets every button go and hands it its aura again when it rebuilds
+-- (a fight's start and end, entering the world, the unit's flags, a full aura
+-- update: FullAuraRefreshEvents in Blizzard_CustomAuraContainer.lua), which plays the
+-- shown animations too, so a buff up all along slid in again, a fight's start
+-- included, where nothing on the button can be changed any more. A button that
+-- comes up within Fx.REBUILD of one in the same container going is that rebuild,
+-- not a buff landing, and doesn't slide.
 -- Over Daylight UI's own cooldown icon ("Cooldown and buff", CdmAuras.Over) it only fades in
 -- place: the same spell's icon is already there, so a drop looked like the icon
 -- jumping (Shield Block).
 Fx.SLIDE = 6   -- px it drops in from
-Fx.SLIDE_HOLD = 0.3   -- seconds the slide stays still while the client rebuilds its buttons
-local slides = setmetatable({}, weak)   -- every client button given a slide
+Fx.REBUILD = 0.25   -- seconds between a button going and one coming up that count as a rebuild
+local goneAt = setmetatable({}, weak)   -- container -> when one of its buttons last went
+
+-- The slide for a button that just came up. Returns whether it ran.
+function Fx.SlideUp(s)
+    local box, h = s.box, s.holder
+    if type(box) ~= "table" or type(h) ~= "table" then return false end
+    local gone = goneAt[box]
+    if gone and GetTime() - gone <= Fx.REBUILD then return false end
+    -- Hidden while up (Buff up Hide): the container is see-through and stays so.
+    if h.hideUp or not Motion.On() then return false end
+    local drop = h.overIcon ~= true
+    Motion.SlideIn(box, 0, drop and Fx.SLIDE or 0, Motion.NORMAL)
+    s.slid = (s.slid or 0) + 1
+    return true
+end
 
 function Fx.MakeSlide(btn, h)
     -- No OnShow/OnHide on a Daylight UI frame inside the button: the client refuses them
     -- there ("blocked by secret aspects").
     if type(btn.AddAuraShownAnimation) ~= "function" then return end
+    -- Read now: the button refuses every call once initializeFrame returns.
+    local s = { holder = h, box = btn:GetParent() }
     local ag = btn:CreateAnimationGroup()
-    local s = {}
-    s.up = ag:CreateAnimation("Translation")
-    s.up:SetOrder(1); s.up:SetDuration(0)
-    s.hide = ag:CreateAnimation("Alpha")
-    s.hide:SetOrder(1); s.hide:SetDuration(0)
-    s.down = ag:CreateAnimation("Translation")
-    s.down:SetOrder(2); s.down:SetSmoothing("OUT")
-    s.show = ag:CreateAnimation("Alpha")
-    s.show:SetOrder(2); s.show:SetSmoothing("OUT"); s.show:SetToAlpha(1)
-    btn.cdmSlide, btn.cdmSlideHolder = s, h
-    slides[btn] = true
-    Fx.TuneSlide(btn)
+    local still = ag:CreateAnimation("Translation")
+    still:SetOffset(0, 0)
+    still:SetDuration(3600)
+    ag:SetLooping("REPEAT")
+    ag:SetScript("OnPlay", function()
+        DUI.SafeCall(Fx.SlideUp, s)
+        -- An aura bar eases its fill from here on (CdmBars).
+        if type(h) == "table" and h.onShown then DUI.SafeCall(h.onShown, h, btn) end
+    end)
+    ag:SetScript("OnStop", function() if s.box then goneAt[s.box] = GetTime() end end)
+    btn.cdmSlide = s
     DUI.SafeCall(btn.AddAuraShownAnimation, btn, ag)
 end
-
-local function tune(s, on, drop)
-    local d = on and drop and Fx.SLIDE or 0
-    s.up:SetOffset(0, d)
-    s.down:SetOffset(0, -d)
-    s.down:SetDuration(on and Motion.NORMAL or 0)
-    s.show:SetDuration(on and Motion.NORMAL or 0)
-    s.hide:SetFromAlpha(on and 0 or 1); s.hide:SetToAlpha(on and 0 or 1)
-    s.show:SetFromAlpha(on and 0 or 1)
-end
-
--- A locked button (in a fight, under restrictions) refuses on purpose; retried next
--- layout. Returns whether it took.
-local function tryTune(s, on, drop) return pcall(tune, s, on, drop) end
-
-function Fx.TuneSlide(btn)
-    local s = btn.cdmSlide
-    if not s or btn.cdmSlideHeld then return end
-    local on = Motion.On()
-    local h = btn.cdmSlideHolder
-    local drop = not (type(h) == "table" and h.overIcon == true)
-    local key = on and (drop and "slide" or "fade") or false
-    if btn.cdmSlideKey == key then return end
-    if tryTune(s, on, drop) then btn.cdmSlideOn, btn.cdmSlideKey = on, key end
-end
-
--- The client's aura containers rebuild every button on a fight's end, entering the
--- world, a spec change and the unit's flags or faction changing (FullAuraRefreshEvents
--- in Blizzard_CustomAuraContainer.lua): each button is let go and handed its aura
--- again, which plays its shown animation, so a buff that had been up all along slid
--- in as if it had just landed. The rebuild waits for the container's next update, so
--- the slide is stilled before it and tuned back after. Only out of a fight: the
--- buttons are locked in one, and stilled there they would stay still for the whole
--- fight, when a proc landing is what the slide is for. A fight's start is the one
--- rebuild left: its buttons lock as it begins.
-function Fx.HoldSlides()
-    if InCombatLockdown() then return end
-    local any = false
-    for btn in pairs(slides) do
-        if not btn.cdmSlideHeld and tryTune(btn.cdmSlide, false) then
-            btn.cdmSlideHeld, btn.cdmSlideKey = true, nil
-            any = true
-        end
-    end
-    if not any then return end
-    C_Timer.After(Fx.SLIDE_HOLD, function()
-        for btn in pairs(slides) do
-            if btn.cdmSlideHeld then
-                btn.cdmSlideHeld = nil
-                Fx.TuneSlide(btn)
-            end
-        end
-    end)
-end
-for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "PLAYER_SPECIALIZATION_CHANGED" }) do
-    DUI.RegisterEvent(e, function() DUI.SafeCall(Fx.HoldSlides) end)
-end
--- A unit event takes two units at most: the holders watch you and your target.
-local flags = CreateFrame("Frame")
-flags:RegisterUnitEvent("UNIT_FLAGS", "player", "target")
-flags:RegisterUnitEvent("UNIT_FACTION", "player", "target")
-flags:SetScript("OnEvent", function() DUI.SafeCall(Fx.HoldSlides) end)
 
 -- Sounds ---------------------------------------------------------------
 -- Like a proc addon: a per-spell sound the moment it matters. Each fires on the
@@ -781,7 +742,7 @@ flags:SetScript("OnEvent", function() DUI.SafeCall(Fx.HoldSlides) end)
 -- with its icons.
 Fx.SOUND_GAP = 0.5
 Fx.ARM_MIN = 2           -- seconds; a cast's OnCooldownDone sooner than this was only the GCD
-Fx.SETTLE = 2            -- seconds after entering the world; buffs already up aren't news
+Fx.SETTLE = 2            -- seconds after entering the world or a loading screen: states read again aren't news
 Fx.END_QUIET = 0.5       -- seconds after a new target; its debuffs leaving view didn't end
 
 local heard = setmetatable({}, weak)      -- piece -> when it last sounded
@@ -790,11 +751,18 @@ local wasDown = setmetatable({}, weak)    -- piece -> its buff's last plain down
 local realCool = setmetatable({}, weak)   -- item -> true when this cooldown is real (not a wand shot's)
 local armed = setmetatable({}, weak)      -- item -> when you cast it while its cooldown was unreadable
 local castAt = setmetatable({}, weak)     -- item -> when you last cast its spell (one with a cooldown)
-local enteredAt, targetAt = GetTime(), 0
+local enteredAt, targetAt, loading = nil, 0, false
+
+-- While a loading screen is up and for SETTLE after it (login and /reload too),
+-- spells can read not castable or on cooldown and buffs gone, then come back. The
+-- new state is kept, but coming back from a loading screen isn't something to ring for.
+local function settling()
+    return loading or (enteredAt ~= nil and GetTime() - enteredAt < Fx.SETTLE)
+end
 
 local function playSound(item, button, key)
     local s = Fx.Get(button, key)
-    if s == "none" or type(button) ~= "table" or away[item] then return end
+    if s == "none" or type(button) ~= "table" or away[item] or settling() then return end
     local now = GetTime()
     if heard[button] and now - heard[button] < Fx.SOUND_GAP then return end
     heard[button] = now
@@ -827,10 +795,9 @@ function Fx.BuffMoment(piece, item, isDown, id)
     if was ~= nil and was ~= isDown then tell(isDown and "CooldownBuffDown" or "CooldownBuffUp", item, id) end
     if was == true and not isDown then playSound(item, piece, "buffSound")
     elseif was == false and isDown then
-        -- Really ended, not a new target's debuffs leaving view or a zone change
-        -- or death clearing them all.
-        local now = GetTime()
-        if now - targetAt < Fx.END_QUIET or now - enteredAt < Fx.SETTLE then return end
+        -- Really ended, not a new target's debuffs leaving view or death clearing
+        -- them all (a zone change: playSound waits while settling).
+        if GetTime() - targetAt < Fx.END_QUIET then return end
         local dead = UnitIsDeadOrGhost("player")
         if plainOf(dead) == true then return end
         playSound(item, piece, "buffEndSound")
@@ -838,6 +805,8 @@ function Fx.BuffMoment(piece, item, isDown, id)
 end
 
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() enteredAt = GetTime() end)
+DUI.RegisterEvent("LOADING_SCREEN_ENABLED", function() loading = true end)
+DUI.RegisterEvent("LOADING_SCREEN_DISABLED", function() loading, enteredAt = false, GetTime() end)
 DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() targetAt = GetTime() end)
 
 -- cdState changed from was to now (both plain): ready or on cooldown. quiet = the
@@ -1142,11 +1111,13 @@ end
 DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
     if dodgedAt then dodgedAt = nil; Fx.Soon(false) end
 end)
-DUI.On("TargetDodgedYou", function(now)
-    dodgedAt = now
+DUI.On("TargetDodgedYou", function(at)
+    dodgedAt = at
     Fx.Soon(false)
-    -- A secret count never says when the window ends.
-    C_Timer.After(Fx.OVERPOWER_WINDOW + 0.05, function() Fx.Soon(false) end)
+    -- A secret count never says when the window ends. It started at the point,
+    -- which can be up to a second before the dodge was reported.
+    local left = math.max(0, at + Fx.OVERPOWER_WINDOW - GetTime())
+    C_Timer.After(left + 0.05, function() Fx.Soon(false) end)
 end)
 DUI.On("DodgeWindowEnded", function()
     if dodgedAt then dodgedAt = nil; Fx.Soon(false) end

@@ -162,6 +162,7 @@ function Tabs.TalkHere(i)
     if id then eb:SetAttribute("channelTarget", id) end
     eb:SetAttribute("stickyType", talk.type)
     eb:SetAttribute("chatType", talk.type)
+    DUI.Fire("ChatChannelChanged")
 end
 
 function Tabs.Rename(i, name)

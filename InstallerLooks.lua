@@ -145,7 +145,86 @@ Looks.KINDS = {
         box = function(parent) return Looks.Reminders(parent) end,
         apply = function(k, set) set("Buffs", "settings.reminder.enabled", k == "on") end,
     },
+    -- New in 2.7.0, off for everyone until picked. Soft only switches it on: a
+    -- style picked already (Neon) stays.
+    borderGlow = {
+        title = "Border glow",
+        desc = "New: a soft light around Daylight UI's frames and windows, in your border's colors, in place of the dark shadow. Want it on?",
+        keys = { "soft", "off" }, new = "soft",
+        ref = { "general", "glow" },
+        shown = function(v) return (v == nil or v == "off") and "off" or "soft" end,
+        available = function() return DUI.ShellGlow ~= nil end,
+        box = function(parent) return Looks.Glow(parent) end,
+        apply = function(k, set)
+            local now = DUI:Get("general", "glow")
+            if k == "off" then
+                if now ~= "off" then set("general", "glow", "off") end
+            elseif now == "off" or now == nil then
+                set("general", "glow", "soft")
+            end
+        end,
+    },
+    -- New in 2.8, off for everyone until picked: your cast bar shows spells
+    -- with no cast time too.
+    instantCasts = {
+        title = "Instant casts",
+        desc = "New: your cast bar can show spells with no cast time too. It comes out full and empties over the global cooldown. Want it on?",
+        keys = { "on", "off" }, new = "on",
+        ref = { "UnitFrames", "casts.instant" },
+        shown = function(v) return v == true and "on" or "off" end,
+        available = function()
+            local ns = moduleNs("UnitFrames")
+            return type(ns) == "table" and type(ns.Sample) == "table" and type(ns.Sample.InstantLooks) == "function"
+        end,
+        box = function(parent) return moduleNs("UnitFrames").Sample.InstantLooks(parent) end,
+        apply = function(k, set) set("UnitFrames", "casts.instant", k == "on") end,
+    },
+    -- New in 2.8: creature icons on NPC portraits. Profiles from before kept
+    -- NPC faces, so only players whose frames show class icons in Daylight
+    -- UI's or a Jiberish style are asked; with a 2D or 3D face on any frame
+    -- the icons would clash, so those keep faces without a question.
+    npcIcons = {
+        title = "NPC icons",
+        desc = "New: NPCs can show an icon for what they are (beast, undead, demon and more) in your class icon portraits, and friendly NPCs a friendly one, in place of their face. Want them?",
+        rail = "NPC icons",
+        keys = { "on", "off" }, new = "on",
+        ref = { "UnitFrames", "portraits.npc" },
+        shown = function(v) return v == true and "on" or "off" end,
+        available = function() return Looks.NpcIconsFit() end,
+        box = function(parent) return Looks.NpcIcons(parent) end,
+        apply = function(k, set)
+            set("UnitFrames", "portraits.npc", k == "on")
+            if k == "on" and DUI:Get("UnitFrames", "portraits.npcLook") == nil then
+                set("UnitFrames", "portraits.npcLook", "daylight")
+            end
+        end,
+    },
 }
+
+-- The frames an NPC can show up in.
+Looks.NPC_FRAMES = { target = true, targettarget = true, focus = true, pet = true }
+
+-- Whether the NPC icons question fits the profile in use: icons still off, a
+-- frame an NPC shows up in showing class icons in Daylight UI's own or a
+-- Jiberish style, and no frame showing 2D or 3D faces.
+function Looks.NpcIconsFit()
+    local ns = moduleNs("UnitFrames")
+    local UF = type(ns) == "table" and ns.UF
+    if type(UF) ~= "table" or type(UF.NPC_ICONS) ~= "table" then return false end
+    if DUI:Get("UnitFrames", "portraits.npc") == true then return false end
+    local style = DUI:Get("UnitFrames", "portraits.icons")
+    if type(style) ~= "string" or not UF.ICON_STYLES[style] then return false end
+    if style ~= "daylight" and UF.ICON_BUILT_IN[style] then return false end
+    local icons = false
+    for _, id in ipairs(Looks.PORTRAIT_FRAMES) do
+        if id ~= "player" then
+            local mode = DUI:Get("UnitFrames", id .. ".portrait")
+            if mode == "2d" or mode == "3d" then return false end
+            if mode == "class" and Looks.NPC_FRAMES[id] then icons = true end
+        end
+    end
+    return icons
+end
 
 -- The nameplates' preview: a few friendly players' names over the world, in
 -- their class colors at the standard name size, with or without the default
@@ -184,7 +263,7 @@ function Looks.Crowd(parent)
             p.name = Style.Text(f, size, "CENTER")
             p.name:SetText(who.name)
             p.icon = f:CreateTexture(nil, "ARTWORK")
-            p.icon:SetTexture(DUI.MEDIA .. "class\\" .. string.lower(who.class) .. ".tga")
+            p.icon:SetTexture(DUI.Art(DUI.MEDIA .. "class\\" .. string.lower(who.class) .. ".tga"))
             p.icon:SetSize(iconSize, iconSize)
             p.icon:SetPoint("BOTTOM", p.name, "TOP", 0, Looks.ICON_LIFT)
             p.icon:SetShown(look.key ~= "none")
@@ -267,7 +346,7 @@ function Looks.Costs(parent)
             local icon = b:CreateTexture(nil, "ARTWORK")
             icon:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
             icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
-            icon:SetTexture(spell.icon)
+            icon:SetTexture(DUI.Art(spell.icon))
             Style.CropIcon(icon)
             if spell.short then icon:SetAlpha(Skin.OUT_OF_RANGE or 0.4) end
             if look.key == "on" then
@@ -384,6 +463,71 @@ function Looks.Reminders(parent)
         local p = Row.Preview(f)
         p:SetPoint("CENTER", f, "CENTER", 0, 0)
         return p
+    end)
+end
+
+-- The NPC icons' preview: an enemy beast (the sheet's first square) and a
+-- friendly NPC as icons, or as faces (your own stands in for theirs).
+Looks.NPC_H = 64
+Looks.NPC_TILE, Looks.NPC_GAP = 56, 12
+Looks.NPC_LOOKS = {
+    { key = "on", name = "NPC icons", line = "What each NPC is, in your icon style's place." },
+    { key = "off", name = "Faces", line = "Each NPC's own face, as before." },
+}
+function Looks.NpcIcons(parent)
+    local set = moduleNs("UnitFrames").UF.NPC_ICONS.daylight
+    return pair(parent, Looks.NPC_LOOKS, Looks.NPC_H, function(key, f)
+        local size, gap = Looks.NPC_TILE, Looks.NPC_GAP
+        local row = CreateFrame("Frame", nil, f)
+        row:SetSize(size * 2 + gap, size)
+        row:SetPoint("CENTER", f, "CENTER", 0, 0)
+        for i = 1, 2 do
+            local b = CreateFrame("Frame", nil, row)
+            b:SetSize(size, size)
+            b:SetPoint("LEFT", row, "LEFT", (i - 1) * (size + gap), 0)
+            Style.Shell(b, { lean = true })
+            local tex = b:CreateTexture(nil, "ARTWORK")
+            tex:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
+            tex:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
+            if key == "off" then
+                SetPortraitTexture(tex, "player")
+                Style.CropIcon(tex)
+            elseif i == 1 then
+                tex:SetTexture(DUI.Art(set.foes))
+                tex:SetTexCoord(0, 0.25, 0, 0.25)
+            else
+                tex:SetTexture(DUI.Art(set.friendly))
+            end
+        end
+        return row
+    end)
+end
+
+-- The border glow's preview: a frame in the standard look with the Soft glow,
+-- and the same frame with its plain shadow.
+Looks.GLOW_H = 64
+Looks.GLOW_FRAME_W, Looks.GLOW_FRAME_H = 168, 30
+Looks.GLOW_FILL = 0.72
+Looks.GLOW_LOOKS = {
+    { key = "soft", name = "Soft glow", line = "Borders light up, with a soft light around them." },
+    { key = "off", name = "Off", line = "The dark shadow, as before." },
+}
+function Looks.Glow(parent)
+    return pair(parent, Looks.GLOW_LOOKS, Looks.GLOW_H, function(key, f)
+        local fr = CreateFrame("Frame", nil, f)
+        fr:SetSize(Looks.GLOW_FRAME_W, Looks.GLOW_FRAME_H)
+        fr:SetPoint("CENTER", f, "CENTER", 0, 0)
+        -- The standard look with its own Border glow, whatever the player's is.
+        local part = DUI.DB.GlowDefaults()
+        part.glowPart = key == "soft" and "soft" or "off"
+        Style.Shell(fr, { colorsFrom = Style.LookDefaults({}), glowFrom = part })
+        local bar = Style.Bar(fr)
+        bar:SetAllPoints(fr)
+        bar:SetValue(Looks.GLOW_FILL)
+        local _, token = UnitClass("player")
+        local r, g, b = Style.ClassColor(token)
+        if r then Style.SetBarColor(bar, r, g, b) end
+        return fr
     end)
 end
 

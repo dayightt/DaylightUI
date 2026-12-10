@@ -26,7 +26,6 @@ Npc.REWARD_WAIT = 0.5 -- s a reward page with no choices waits before hand-in (c
 Npc.WATCH_STEP = 0.1 -- s between checks while a quest page is new
 Npc.WATCH_FOR = 5    -- s a new quest page keeps checking
 Npc.STUCK_AFTER = 2  -- s before a page missing the log's choices says to talk again
-Npc.ANSWERED = 1     -- s: pages another feature answered (QoL's auto accept) aren't shown
 Npc.FOOT = 52        -- footer height under the page
 Npc.TITLE_SIZE = DUI.Style.SIZE.title
 Npc.COIN = DUI.MEDIA .. "coin-gold.png"   -- marks the reward that sells for the most
@@ -71,13 +70,15 @@ end
 local function cur() return Npc.open or Npc.frame end
 
 -- Pages other features answered automatically (QoL's auto accept, turn-in, skip
--- gossip) never flash up.
+-- gossip) never flash up. The answer counts for that one page, so a page of the same
+-- kind the server sends right after still shows.
 
 local answered = {}
 function DUI.TalkAnswered(event) answered[event] = now() end
-local function wasAnswered(event)
+-- Answered in the frame the page came, or since.
+local function wasAnswered(event, at)
     local t = answered[event]
-    return t ~= nil and now() - t < Npc.ANSWERED
+    return t ~= nil and t >= at
 end
 
 -- State
@@ -753,7 +754,7 @@ local function apply()
     pending = nil
     local want = S.want
     if not want or not gameShown(Npc.KIND[want.mode]) then return end
-    if wasAnswered(want.event) then S.want = nil; return end   -- answered after the event fired
+    if wasAnswered(want.event, want.at) then S.want = nil; return end   -- answered after the event fired
     S.want = nil
     local D = ns.Data
     local m = want.mode
@@ -762,10 +763,10 @@ local function apply()
 end
 
 function Npc.Want(mode, event)
-    if wasAnswered(event) then return end
+    if wasAnswered(event, now()) then return end
     S.last[Npc.KIND[mode]] = mode
     if not DUI.npcOwnWindow then return end   -- the game's own windows are the pick
-    S.want = { mode = mode, event = event }
+    S.want = { mode = mode, event = event, at = now() }
     if not pending then
         pending = true
         C_Timer.After(0, apply)
@@ -970,6 +971,8 @@ function Npc.Changed(kind, shown, away)
         return
     end
     -- The vendor and trainer held aside still run their own OnHide, which already told the server.
+    -- So does a talk window taken back from the game's look while it was open.
+    if Win.Followers.Held(Npc.follow, kind) then S.closed[kind] = true end
     if kind == "merchant" then S.closed.merchant = true end
     if kind == "trainer" then S.closed.trainer = true; ns.Train.Closed() end
     if not S.closed[kind] then
@@ -1150,6 +1153,37 @@ function Npc.TrainerFit(f)
     end)
 end
 
+-- The game's vendor, like its trainer, fills itself as it shows while still
+-- shrunk under the aside holder: its tabs grew wider than the screen, and
+-- prices dropped their silver and copper for want of room. Once lent back, each tab and price is sized
+-- again by the game's own rule. The whole shop isn't refilled: that writes the
+-- item buttons' prices from Daylight UI's code, and the game's buy click then
+-- reads them back tainted.
+function Npc.MerchantFit(f)
+    if type(f) ~= "table" or not f:IsShown() then return end
+    local name = f.GetName and f:GetName()
+    if type(PanelTemplates_TabResize) == "function" and type(f.numTabs) == "number" then
+        for i = 1, f.numTabs do
+            local tab = (type(f.Tabs) == "table" and f.Tabs[i]) or (type(name) == "string" and _G[name .. "Tab" .. i]) or nil
+            -- As the tab's own OnShow does (PanelTabButtonMixin).
+            if type(tab) == "table" and type(tab.Text) == "table" and tab:IsVisible() then
+                local p = tab:GetParent() or f
+                DUI.SafeCall(PanelTemplates_TabResize, tab, p.tabPadding, nil, p.minTabWidth, p.maxTabWidth)
+            end
+        end
+    end
+    if type(MoneyFrame_Update) ~= "function" then return end
+    -- Each price again with the money and choices the game last gave it.
+    local function money(m)
+        if type(m) == "table" and m:IsShown() and type(m.lastArgMoney) == "number" then
+            DUI.SafeCall(MoneyFrame_Update, m, m.lastArgMoney, m.lastArgForceShow)
+        end
+    end
+    for i = 1, 12 do money(_G["MerchantItem" .. i .. "MoneyFrame"]) end
+    money(_G.MerchantBuyBackItemMoneyFrame)
+    money(_G.MerchantMoneyFrame)
+end
+
 local function beastTraining()
     local T = Enum and Enum.TrainerType
     return T ~= nil and C_Trainer ~= nil and C_Trainer.GetTrainerType ~= nil and C_Trainer.GetTrainerType() == T.Pet
@@ -1162,22 +1196,41 @@ function Npc.GiveAway()
     Npc.Close()
     for kind in pairs(Npc.frames) do
         local open = Win.Followers.Parked(Npc.follow, kind)
-        if Win.Followers.Release(Npc.follow, kind) and open and kind == "trainer" then
-            Npc.TrainerFit(_G.ClassTrainerFrame)
+        if Win.Followers.Release(Npc.follow, kind) and open then
+            if kind == "trainer" then Npc.TrainerFit(_G.ClassTrainerFrame) end
+            if kind == "merchant" then Npc.MerchantFit(_G.MerchantFrame) end
         end
     end
 end
 
+-- The page an open game window is on. The last page wanted, else read from the
+-- game's own quest panels: they are right while that window shows as itself,
+-- and nothing was heard yet when the game's windows were the pick since login.
+local QUEST_PANELS = { greeting = "QuestFrameGreetingPanel", detail = "QuestFrameDetailPanel",
+                       progress = "QuestFrameProgressPanel", reward = "QuestFrameRewardPanel" }
+local function pageOf(kind)
+    if S.last[kind] then return S.last[kind] end
+    if kind ~= "quest" then return kind end
+    for mode, name in pairs(QUEST_PANELS) do
+        local p = _G[name]
+        if type(p) == "table" and p:IsShown() then return mode end
+    end
+end
+
 -- Switched back: an open vendor or trainer is held aside again and this window
--- opens on it. An open gossip or quest window can't be parked without hiding it,
--- which would end the talk, so it stays the game's until it closes.
+-- opens on it. An open gossip or quest window would end the talk if it was
+-- hidden, so it waits on the aside holder until the talk closes it.
 function Npc.TakeBack()
     if not Npc.follow then return end
     for kind, get in pairs(Npc.frames) do
         local g = get()
-        if Npc.ASIDE[kind] and type(g) == "table" and g:IsShown() and not Win.Followers.Parked(Npc.follow, kind)
+        if type(g) == "table" and g:IsShown() and not Win.Followers.Parked(Npc.follow, kind)
             and not (kind == "trainer" and beastTraining()) then
-            if Win.Followers.Reclaim(Npc.follow, kind) then Npc.Want(S.last[kind] or kind, "swap") end
+            local mode = pageOf(kind)
+            local took
+            if Npc.ASIDE[kind] then took = Win.Followers.Reclaim(Npc.follow, kind)
+            elseif mode then took = Win.Followers.Hold(Npc.follow, kind) end
+            if took and mode then Npc.Want(mode, "swap") end
         end
     end
 end
@@ -1288,6 +1341,7 @@ function Npc.Build(mod)
     f.money = DUI.Style.Text(f, DUI.Style.SIZE.body, "RIGHT")
     f.money:SetPoint("RIGHT", f.headerRight or f.close, "LEFT", -10, 0)
     f.money:Hide()
+    f.headerHung = { f.money }   -- follows the header's leftmost icon if it changes
     -- Plus what the player holds of the shelf's other costs (tokens, items), left of it.
     f.wallet = DUI.Style.Text(f, DUI.Style.SIZE.body, "RIGHT")
     f.wallet:SetPoint("RIGHT", f.money, "LEFT", -12, 0)

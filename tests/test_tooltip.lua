@@ -119,6 +119,43 @@ T.test("tooltip: the game's art is hidden under our shell, behind the text", fun
     T.truthy(Tip.Shell(ItemRefTooltip), "linked items too")
 end)
 
+-- Off until picked, so nobody's tooltip moves by itself.
+T.test("tooltip: in the Gamepad profile its spot can start in the bottom-right corner", function()
+    local Tip = login()
+    local function spot()
+        local p, _, rp, x, y = _G[Tip.ANCHOR_NAME]:GetPoint(1)
+        return p, rp, x, y
+    end
+    local p, rp, x, y = spot()
+    T.eq(p, "BOTTOMRIGHT"); T.eq(rp, "BOTTOMRIGHT"); T.eq(x, -100); T.eq(y, 100, "100 in for other profiles")
+    Tip = login(function() DaylightUIDB.profiles = nil end)
+    DaylightUI.DB.General().padFeatures = true
+    DaylightUI.Movers.Apply(Tip.MOVER_KEY)
+    stub.RunTimers()
+    p, rp, x, y = spot()
+    T.eq(x, -100); T.eq(y, 100, "where it was until it's turned on")
+    DaylightUI:Set("Tooltip", "padCorner", true)
+    stub.RunTimers()
+    p, rp, x, y = spot()
+    T.eq(p, "BOTTOMRIGHT"); T.eq(x, -20); T.eq(y, 20, "in the corner")
+    DaylightUI.DB.Positions()[Tip.MOVER_KEY] = { 0, 0 }
+    DaylightUI.Movers.Apply(Tip.MOVER_KEY)
+    stub.RunTimers()
+    T.eq((spot()), "CENTER", "a spot moved by hand wins")
+    DaylightUI.DB.Positions()[Tip.MOVER_KEY] = nil
+    DaylightUI:Set("Tooltip", "padCorner", false)
+    stub.RunTimers()
+    p, rp, x, y = spot()
+    T.eq(x, -100); T.eq(y, 100, "turned off: back")
+    DaylightUI:Set("Tooltip", "padCorner", true)
+    DaylightUI.DB.General().padFeatures = false
+    DaylightUI.Movers.Apply(Tip.MOVER_KEY)
+    stub.RunTimers()
+    p, rp, x, y = spot()
+    T.eq(x, -100, "never outside the Gamepad profile")
+    DaylightUI.DB.General().padFeatures = nil
+end)
+
 -- A quick fade in (Motion.FAST) as it shows; never in combat (fight info
 -- never waits), never with General's Motion off, never over a muted one.
 T.test("tooltip: fades in quickly as it shows, at once in combat or with motion off", function()
@@ -557,6 +594,36 @@ T.test("tooltip: Very simple keeps a thin plain border and puts the color in a l
     T.eq(Style.BorderPx(GameTooltip), 3)
     T.near(s.opts.borderColor[1], 0.3, 1e-6, "Simple: rare's border again")
     T.falsy(s.tipLight:IsShown(), "and no top line")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("tooltip: Very simple's top line takes the place of the top border", function()
+    local Tip = login(function() stub.qualities = { rare = 3 } end)
+    local s = Tip.Shell(GameTooltip)
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "rare" end)
+    local b, t = s.border, s.tipLight
+    T.eq(b.TOP:GetAlpha(), 0, "no border line above the color")
+    local _, rel, _, _, y = t:GetPoint(1)
+    T.eq(rel, b.TOP, "the color lies where the top border was")
+    T.eq(y or 0, 0)
+    -- Tinted, a one pixel corner curve beside the thicker line was a loose dot.
+    local function corners(what)
+        local side = b.LEFT:GetVertexColor()
+        T.near((b.TOPLEFT:GetVertexColor()), side, 1e-6, what .. ": the top left corner is plain border")
+        T.near((b.TOPRIGHT:GetVertexColor()), side, 1e-6, what .. ": the top right too")
+    end
+    corners("shown")
+    -- A General change repaints every shell's colors, then the tooltip's.
+    DaylightUI:Set("general", "borderAlpha", 0.8)
+    stub.RunTimers()
+    corners("after a repaint")
+    T.eq(b.TOP:GetAlpha(), 0)
+    DaylightUI:Set("Tooltip", "style", "simple")
+    stub.RunTimers()
+    T.eq(b.TOP:GetAlpha(), 1, "Simple: the top border is back")
+    T.near(b.TOPLEFT:GetVertexColor(), 0.3, 1e-6, "in rare's color, corners too")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1583,6 +1650,24 @@ T.test("tooltip: short item stats, on out of the box, procs left alone", functio
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Forever writes some percents with a decimal (Ban'thok Sash: "by 1.0%."),
+-- seen in a player's picture: the sentence stayed long beside short stats.
+T.test("tooltip: short item stats read a percent with a decimal", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 11662, hyperlink = "sash" }, {
+        "Ban'thok Sash",
+        "Equip: Improves your chance to hit by 1.0%.",
+        "Equip: Improves your chance to get a critical strike with spells by 1.5%.",
+    })
+    local function words(i) return (at(i):GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+    T.eq(words(2), "+1.0% Hit")
+    T.eq(words(3), "+1.5% Spell Crit")
+    local Tip = stub.tooltip.Tooltip
+    T.eq(Tip.ShortText("Improves your chance to hit by 1.0%."), "+1.0% Hit", "the Rich card reads it the same way")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Pawn (and stat or price addons like it) fills a hidden tooltip of its own,
 -- owned by UIParent with ANCHOR_NONE and never placed, to read an item's
 -- stats from the game's sentences. Shortened lines there read as no stats.
@@ -1698,17 +1783,19 @@ T.test("tooltip: the game's money lines wear Daylight UI's coins, and Sell Price
         "Sells for 2 coins",
     })
     local W = DaylightUI.Widgets
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(200) .. " " .. W.Money(76))
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(200) .. " " .. W.Money(76))
     T.eq(at(3):GetText(), W.Money(12340000) .. " " .. W.Money(500), "a thousands separator")
     T.eq(at(4):GetText(), W.Money(12340000), "a locale's separator")
-    T.falsy(at(2):GetText():find("|A:", 1, true), "none of the game's coins left")
+    T.falsy(at(2, "Right"):GetText():find("|A:", 1, true), "none of the game's coins left")
     T.eq(at(5):GetText(), "Sells for 2 coins", "other lines stay")
     DaylightUI:Set("Tooltip", "greenStats", false)
     stub.RunTimers()
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1001, hyperlink = "paw" }, {
         "Small Furry Paw", "Sell Price: " .. coin(76, "copper"),
     })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(76), "whatever the other switches")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(76), "whatever the other switches")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1739,32 +1826,39 @@ T.test("tooltip: Shift over a stack shows one item's vendor price", function()
     end
 
     potions(20)
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "the stack, as the game says")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(500), "the stack, as the game says")
     shift = true
     potions(20)
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25) .. " each", "Shift: one of them")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "Shift: one of them, coins alone like the Auction line")
     T.eq(GameTooltip:NumLines(), 2, "the line changes, none added")
     potions(1)
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25), "a single one has no 'each'")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "a single one")
     shift = false
     potions(20)
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "let go: the stack again")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(500), "let go: the stack again")
 
     -- A quest reward of five potions.
     GameTooltip.infoList = { { getterName = "GetQuestItem", getterArgs = { "reward", 1 } } }
     _G.GetQuestItemInfo = function() return "Potion", 1, 5, 1, true, 1003 end
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(125), "a reward: the five")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(125), "a reward: the five")
     shift = true
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25) .. " each", "a reward with Shift: one")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "a reward with Shift: one")
     GameTooltip.infoList = nil
 
     -- A price the game hides keeps the game's line.
     potions(20)
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
         lines = { {}, { type = 11, price = stub.Secret(500) } } }, { "Potion", "Sell Price: " .. coin(500, "copper") })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "a secret price: the stack's")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(500), "a secret price: the stack's")
     Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown = unpack(was, 1, 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -1791,11 +1885,13 @@ T.test("tooltip: quest rewards show their sell price, the whole stack, once", fu
     asked("GetQuestLogItem", "choice", 1, 99)
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1001, hyperlink = "sword" }, { "Sword" })
     T.eq(GameTooltip:NumLines(), 2, "the price added")
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(1554), "in the quest log")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(1554), "in the quest log")
 
     asked("GetQuestItem", "reward", 1)
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(125), "at the NPC, five potions")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(125), "at the NPC, five potions")
 
     local coin = function(n, what) return n .. "|A:coin-" .. what .. ":14:14:2:0|a" end
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
@@ -1813,6 +1909,70 @@ T.test("tooltip: quest rewards show their sell price, the whole stack, once", fu
     T.eq(GameTooltip:NumLines(), 1, "nothing for an item vendors won't buy")
     GameTooltip.infoList = nil
     Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestLogChoiceInfo, _G.GetQuestItemInfo = unpack(was, 1, 4)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The Simple looks put "Vendor" on the left and its coins on the right, lined
+-- up with the Auction House's price lines under it. Every place a tooltip
+-- shows a vendor price: the game's line, Shift's one item, a quest reward.
+T.test("tooltip: Vendor on the left and its coins on the right, like the Auction lines", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local was = { Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown }
+    _G.SELL_PRICE = "Sell Price"
+    Enum.TooltipDataLineType = { SellPrice = 11 }
+    C_Item.GetItemInfo = function(link)
+        if link == "potion" then return link, link, 2, 10, 1, "", "", 20, "", 1, 25 end
+    end
+    local shift = false
+    _G.IsShiftKeyDown = function() return shift end
+    local W, INK = DaylightUI.Widgets, DaylightUI.Style.INK
+    local coin = function(n, what) return n .. "|A:coin-" .. what .. ":14:14:2:0|a" end
+    local function potions(n)
+        fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
+            lines = { {}, { type = 11, price = 25 * n, maxPrice = 0 } } },
+            { "Potion", "Sell Price: " .. coin(25 * n, "copper") })
+    end
+
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor", "the word alone on the left")
+    T.eq(at(2, "Right"):GetText(), W.Money(500), "the stack's coins on the right")
+    T.rgb({ at(2):GetTextColor() }, INK.TEXT, "the word in the Auction line's color")
+    T.eq(GameTooltip:NumLines(), 2, "the game's line split, none added")
+    shift = true
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "Shift: one of them, on the right")
+    shift = false
+
+    -- A quest reward of five potions, which the game prints no price for.
+    GameTooltip.infoList = { { getterName = "GetQuestItem", getterArgs = { "reward", 1 } } }
+    _G.GetQuestItemInfo = function() return "Potion", 1, 5, 1, true, 1003 end
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
+    T.eq(at(2):GetText(), "Vendor", "a reward's price too")
+    T.eq(at(2, "Right"):GetText(), W.Money(125))
+    for _, fn in ipairs(post[Enum.TooltipDataType.Item] or {}) do
+        fn(GameTooltip, { type = Enum.TooltipDataType.Item, id = 1003, hyperlink = "potion" })
+    end
+    T.eq(GameTooltip:NumLines(), 2, "never added twice")
+    shift = true
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "a reward with Shift: one")
+    GameTooltip.infoList = nil
+
+    -- Very simple is the same line.
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    shift = false
+    potions(1)
+    T.eq(at(2):GetText(), "Vendor", "Very simple too")
+    T.eq(at(2, "Right"):GetText(), W.Money(25))
+    -- Other money lines keep their one side.
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" },
+        { "Potion", "Repair cost: " .. coin(3, "silver") })
+    T.eq(at(2):GetText(), "Repair cost: " .. W.Money(300))
+    T.falsy(at(2, "Right"):GetText(), "nothing on the right")
+    Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown = unpack(was, 1, 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2373,6 +2533,67 @@ T.test("tooltip: a quest Questie or the game already shows is not put back", fun
         { "Legashi Satyr", "Level 51", "Satyr Slaying!", "0/5 Legashi Satyr slain" })
     update(GameTooltip, 0.02)
     T.eq(GameTooltip:NumLines(), 4, "the game's own lines stay the only ones")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game (Burning Steppes, Dragonkin Menace): Questie picks a mob's row
+-- by its own database's objective number and reads that number's text from the
+-- quest log. Forever lists the objectives in another order, so a Black Wyrmkin
+-- said "Black Drake slain" and a Black Drake "Black Wyrmkin slain 0/4". The
+-- game's own lines for the mob say which objective it is.
+local MENACE = "|cFFFF8040[54+] Dragonkin Menace|r"
+local function menaceData(row, done)
+    return satyrData({
+        { type = 17, id = 4182, leftText = "Dragonkin Menace" },
+        { type = 8, leftText = row, completed = done },
+    })
+end
+
+T.test("tooltip: Questie's row for another objective of the quest becomes the game's own", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local Parts, Style = DaylightUI.Win.Parts, DaylightUI.Style
+    local update = GameTooltip:GetScript("OnUpdate")
+    -- A Black Wyrmkin: the game counts it for the Wyrmkin, Questie wrote the Drake's row.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, menaceData("0/4 Black Wyrmkin slain", false), { "Black Wyrmkin", "Level 53" })
+    GameTooltip:AddLine(MENACE)
+    GameTooltip:AddLine("   |cFF40C040Black Drake slain: 1/1  |cFF999999[12%]|r")
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4, "no row added: Questie's is rewritten")
+    T.eq(at(3):GetText(), MENACE, "Questie's title stays")
+    T.eq(at(4):GetText(), "   " .. Parts.Hex(Style.INK.TEXT) .. "0/4 Black Wyrmkin slain|r", "the Wyrmkin's own count")
+    -- A Black Drake: the other way round, a finished one.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, menaceData("Black Drake slain: 1/1", true), { "Black Drake", "Level 52" })
+    GameTooltip:AddLine(MENACE)
+    GameTooltip:AddLine("   |cFFEEEEEE0/4 Black Wyrmkin slain")
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4)
+    T.truthy(at(4):GetText():find("Black Drake slain", 1, true), "the Drake's own row")
+    T.falsy(at(4):GetText():find("Wyrmkin", 1, true), "not the Wyrmkin's")
+    T.truthy(at(4):GetText():find(DaylightUI.L["Complete"], 1, true), "finished, painted like Questie's")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("tooltip: Questie's rows that name the game's objective, and party rows, are kept", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local Style = DaylightUI.Style
+    local pop = DaylightUI.Win.Parts.Hex({ Style.Accent() })
+    local update = GameTooltip:GetScript("OnUpdate")
+    -- The same objective in Questie's words: its drop chance stays.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, menaceData("Black Wyrmkin slain: 0/4", false), { "Black Wyrmkin", "Level 53" })
+    GameTooltip:AddLine(MENACE)
+    GameTooltip:AddLine("   |cFFEEEEEE0/4 Black Wyrmkin slain  |cFF999999[100%]|r")
+    update(GameTooltip, 0.02)
+    T.eq(at(4):GetText(), "   |cFFEEEEEE0/4 Black Wyrmkin slain  " .. pop .. "[100%]|r", "Questie's row as it was")
+    -- A party member's row (their name after it) is theirs: the game's data
+    -- here is only your own count, so it isn't swapped.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, menaceData("0/4 Black Wyrmkin slain", false), { "Black Wyrmkin", "Level 53" })
+    GameTooltip:AddLine(MENACE)
+    GameTooltip:AddLine("   |cFFEEEEEEBlack Drake slain: 0/1 (|cFFC79C6ESomeone|r|cFFEEEEEE)|r")
+    update(GameTooltip, 0.02)
+    T.truthy(at(4):GetText():find("Someone", 1, true), "their row stays")
+    T.eq(GameTooltip:NumLines(), 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

@@ -3,13 +3,14 @@
 ## Notes: Soft, minimal player, target, target of target, pet and focus frames with cast bars, swing timers and target debuffs.
 ## Notes-ruRU: Мягкие минималистичные рамки игрока, цели, цели цели, питомца и фокуса с полосами заклинаний, таймерами атаки и эффектами на цели.
 ## Notes-zhCN: 柔和简约的玩家、目标、目标的目标、宠物和焦点框体，带施法条、攻击计时和目标减益。
+## Notes-zhTW: 柔和簡約的玩家、目標、目標的目標、寵物和專注目標框架，附施法條、攻擊計時和目標減益效果。
 ## Notes-koKR: 부드럽고 깔끔한 플레이어, 대상, 대상의 대상, 소환수, 주시 대상 프레임: 시전 바, 공격 타이머, 대상 약화 효과 포함.
 ## Notes-esES: Marcos suaves y minimalistas de jugador, objetivo, objetivo del objetivo, mascota y foco, con barras de lanzamiento, temporizadores de golpe y perjuicios del objetivo.
 ## Notes-esMX: Marcos suaves y minimalistas de jugador, objetivo, objetivo del objetivo, mascota y foco, con barras de lanzamiento, temporizadores de golpe y perjuicios del objetivo.
 ## Notes-deDE: Sanfte, schlichte Rahmen für Spieler, Ziel, Ziel des Ziels, Begleiter und Fokus, mit Zauberleisten, Schlagtimern und Schwächungszaubern des Ziels.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 2.6.3
+## Version: 2.8.3
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 ## OptionalDeps: Clique
@@ -28,6 +29,7 @@ Texts.lua
 Looks.lua
 Combo.lua
 Happiness.lua
+HealLook.lua
 Blizzard.lua
 GroupParts.lua
 GroupPrivate.lua
@@ -52,6 +54,7 @@ Personal.lua
 Arrive.lua
 Moments.lua
 Socket.lua
+Ignite.lua
 Upgrade.lua
 Units.lua
 TestMode.lua
@@ -59,5 +62,6 @@ Sample.lua
 PageSample.lua
 Sweep.lua
 Layers.lua
+IconGallery.lua
 Options.lua
 Module.lua

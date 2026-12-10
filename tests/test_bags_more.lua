@@ -1352,6 +1352,7 @@ local function swapWorld()
         if not stub.HardwareOnly("PutItemInBag()") then return end
         world.puts = world.puts + 1
         local bag, h = inv - 30, world.held
+        if h and h.bag == bag then return end          -- nor a bag into the slot of the one it's inside
         if next(world.items[bag]) then return end      -- the game refuses: "that bag isn't empty"
         world.items[h.bag][h.slot] = { itemID = 99, hyperlink = "|Hitem:99|h", stackCount = 1, iconFileID = 1 }
         world.sizes[bag] = 16
@@ -1422,6 +1423,47 @@ T.test("bags: a bag at least as big as the old one is left to the game", functio
     T.falsy(ns.Swap.Try(1, 31), "left to the game")
     T.eq(#world.printed, 0, tostring(world.printed[1]))
     T.eq(world.puts, 0, "Daylight UI moved nothing")
+    restore()
+end)
+
+-- The game won't swap in a bag that sits inside the one it replaces: the drop just
+-- put it back, and it only worked once Clean Up happened to move it.
+T.test("bags: a bigger bag inside the bag it replaces is moved out for the next drop", function()
+    local ns = login()
+    swapWorld()
+    world.items[1][4], world.items[0][3] = world.items[0][3], nil
+    local restore = bagTooltip(14)
+    C_Container.PickupContainerItem(1, 4)
+    T.truthy(ns.Swap.Try(1, 31), "handled here")
+    stub.RunTimers()
+    T.isnil(world.items[1][4], "out of the old bag")
+    local at
+    for s = 1, 16 do if world.items[0][s] and world.items[0][s].itemID == 50 then at = s end end
+    T.truthy(at, "and in the backpack")
+    T.isnil(world.held, "nothing on the cursor")
+    T.eq(#world.printed, 1)
+    T.truthy(world.printed[1] and world.printed[1]:find("drop it on the bag again", 1, true), tostring(world.printed[1]))
+    C_Container.PickupContainerItem(0, at)
+    T.falsy(ns.Swap.Try(1, 31), "the second drop is the game's")
+    restore()
+end)
+
+T.test("bags: a bigger bag inside the bag it replaces asks for room when every other bag is full", function()
+    local ns = login()
+    swapWorld()
+    world.items[1][4], world.items[0][3] = world.items[0][3], nil
+    fillBackpack(0)
+    for b = 2, 4 do
+        for s = 1, world.sizes[b] or 0 do
+            world.items[b][s] = world.items[b][s] or { itemID = 70, hyperlink = "|Hitem:70|h", stackCount = 1, iconFileID = 1 }
+        end
+    end
+    local restore = bagTooltip(14)
+    C_Container.PickupContainerItem(1, 4)
+    T.truthy(ns.Swap.Try(1, 31), "handled here")
+    T.eq(world.items[1][4] and world.items[1][4].itemID, 50, "it stays where it was")
+    T.isnil(world.held, "nothing on the cursor")
+    T.truthy(world.printed[1] and world.printed[1]:find("free a slot in another bag", 1, true), tostring(world.printed[1]))
     restore()
 end)
 
@@ -4286,6 +4328,64 @@ T.test("bags: the Feed Pet button: shown to hunters who know it, beside the othe
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Where each tool sits, in pixels left of the row's start (the window's
+-- edge, or the bank button with the header off): the numbers players have
+-- always seen.
+T.test("bags: each tool's spot from the right, with and without the header, with a spell tool", function()
+    local ns = login()
+    local known = {}
+    _G.IsPlayerSpell = function(id) return known[id] == true end
+    stub.FireEvent("SPELLS_CHANGED")
+    local f = open(ns)
+    local W = ns.Window
+    local function fromRight(b)
+        local point, to, toPoint, x = b:GetPoint()
+        if to == f then
+            T.eq(point, "TOPRIGHT"); T.eq(toPoint, "TOPRIGHT")
+            return -x - W.EDGE
+        end
+        T.eq(point, "RIGHT")
+        if to == f.bankButton then
+            T.eq(toPoint, "LEFT")
+            return -x
+        end
+        if toPoint == "LEFT" then return fromRight(to) + to:GetWidth() - x end
+        return fromRight(to) - x
+    end
+    local function check(start, list, note)
+        local at = start
+        for _, key in ipairs(list) do
+            local b = f[key]
+            T.truthy(b:IsShown(), note .. ": " .. key .. " shows")
+            T.eq(b:GetWidth(), W.ROW, note .. ": " .. key .. " is as tall as the search")
+            T.eq(fromRight(b), at, note .. ": " .. key)
+            at = at + W.ROW + 4
+        end
+        local point, to, toPoint, x = f.search:GetPoint(2)
+        T.eq(point, "RIGHT"); T.eq(toPoint, "LEFT")
+        T.eq(to, f[list[#list]], note .. ": the search ends at the leftmost tool")
+        T.eq(x, -6)
+    end
+    check(0, { "sort", "slotsButton", "viewButton" }, "no spells")
+    for _, key in ipairs({ "disenchantButton", "comprehendButton", "pickLockButton", "feedPetButton" }) do
+        T.falsy(f[key]:IsShown(), key .. " is hidden")
+    end
+    known[ns.PickLock.SPELL] = true
+    stub.FireEvent("SPELLS_CHANGED")
+    check(0, { "sort", "slotsButton", "viewButton", "pickLockButton" }, "a rogue")
+    known[ns.Disenchant.SPELL] = true
+    stub.FireEvent("SPELLS_CHANGED")
+    check(0, { "sort", "slotsButton", "viewButton", "disenchantButton", "pickLockButton" }, "an enchanter rogue")
+    DaylightUI:Set("Bags", "showHeader", false)
+    stub.RunTimers()
+    check(4, { "sort", "slotsButton", "viewButton", "disenchantButton", "pickLockButton" }, "no header")
+    DaylightUI:Set("Bags", "showHeader", true)
+    stub.RunTimers()
+    check(0, { "sort", "slotsButton", "viewButton", "disenchantButton", "pickLockButton" }, "the header back")
+    _G.IsPlayerSpell = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The Auction House addon takes a bag item on its Sell tab. A plain right
 -- click and an Alt-left-click both reach it, each saying which click it was;
 -- Alt-right-click stays the group menu and other modifiers reach nothing.
@@ -4543,4 +4643,134 @@ T.test("bags: a relayout after loot only places slots whose size or look changed
     stub.RunTimers()
     T.truthy(placed > 0, "so does a new look (fonts, colors)")
     ns.Items.ScaleArt = scaleArt
+end)
+
+-- Each craft grows a stack, and a closed categories bag is laid out again for it
+-- (a combined stack's total can move). That layout hid every slot, anchored it
+-- again and showed it, so the client laid out every piece of every slot once a
+-- craft: a dropped frame each time with full bags.
+T.test("bags: a craft that only grows a stack lays the closed bag out without moving a slot", function()
+    local ns = login({ view = "categories" })
+    quietly(ns)
+    local f = open(ns)
+    f:Hide()
+    quietly(ns)
+    local shownBefore, kept = {}, {}
+    local moved, hidden = 0, 0
+    for _, s in ipairs(f.set.Slots()) do
+        local b = s.button
+        shownBefore[b] = b:IsShown()
+        local sp, hd = b.SetPoint, b.Hide
+        kept[b] = { sp, hd }
+        b.SetPoint = function(...) moved = moved + 1; return sp(...) end
+        b.Hide = function(...) hidden = hidden + 1; return hd(...) end
+    end
+    local relayouts, relayout = 0, ns.Window.Relayout
+    ns.Window.Relayout = function(...) relayouts = relayouts + 1; return relayout(...) end
+    world.items[0][1].stackCount = 6   -- one more made onto a stack
+    bagChanged(0)
+    quietly(ns)
+    ns.Window.Relayout = relayout
+    for b, k in pairs(kept) do b.SetPoint, b.Hide = k[1], k[2] end
+    T.truthy(relayouts >= 1, "the closed bag is laid out again")
+    T.eq(moved .. " / " .. hidden, "0 / 0", "no slot is hidden or anchored again")
+    local same = true
+    for b, was in pairs(shownBefore) do if b:IsShown() ~= was then same = false end end
+    T.truthy(same, "the same slots show")
+    open(ns)
+    T.eq(ns.Bags.buttons[0][1].count, 6, "the stack shows its new count")
+    -- Loot in a new slot still moves what it has to.
+    f:Hide()
+    world.items[0][3] = { iconFileID = 103, stackCount = 1, quality = 4, hyperlink = "|Hitem:3|h" }
+    bagChanged(0)
+    quietly(ns)
+    open(ns)
+    T.truthy(ns.Bags.buttons[0][3]:IsShown(), "the new item is placed and shown")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- DaylightUI.API 1.28: the tool row is an icon row other addons can change.
+T.test("bags: the tool row takes the API's icon calls: hide, move, another picture and name", function()
+    local ns = login()
+    local known = {}
+    _G.IsPlayerSpell = function(id) return known[id] == true end
+    stub.FireEvent("SPELLS_CHANGED")
+    local f = open(ns)
+    local API, me = DaylightUI.API, DaylightUI.API.For("Neon")
+    local function keys()
+        local out = {}
+        for i, e in ipairs(API.Icons("bags")) do out[i] = e.key .. (e.shown and "" or "-") end
+        return table.concat(out, " ")
+    end
+    local function searchEnd() return select(2, f.search:GetPoint(2)) end
+    T.eq(keys(), "feedPet- pickLock- comprehend- disenchant- view slots sort", "left to right; unknown spells aren't in the row")
+
+    local hide = me.HideIcon("bags", "view")
+    T.falsy(f.viewButton:IsShown(), "gone")
+    T.eq(searchEnd(), f.slotsButton, "the search grows to the next tool")
+    local move = me.MoveIcon("bags", "sort", 1)
+    T.eq(searchEnd(), f.sort, "sort moved leftmost: the search ends at it")
+    T.eq(-select(4, f.slotsButton:GetPoint()), 0, "and the bag slots button is at the right end")
+    API.Off(move)
+    T.eq(-select(4, f.sort:GetPoint()), 0)
+
+    -- A spell learned while the row is held: it still joins.
+    known[ns.PickLock.SPELL] = true
+    stub.FireEvent("SPELLS_CHANGED")
+    T.truthy(f.pickLockButton:IsShown())
+    T.eq(searchEnd(), f.pickLockButton)
+
+    -- Every tool away: the search runs to the window's edge.
+    local all = { me.HideIcon("bags", "sort"), me.HideIcon("bags", "slots"), me.HideIcon("bags", "pickLock") }
+    T.eq(searchEnd(), f, "nothing left: the window's edge")
+    for _, h in ipairs(all) do API.Off(h) end
+    API.Off(hide)
+    T.truthy(f.viewButton:IsShown(), "back")
+    T.eq(searchEnd(), f.pickLockButton)
+
+    -- Another picture and name; the click and the right-click stay the bag's.
+    local art = me.SetIcon("bags", "sort", { icon = "Interface/AddOns/Neon/sort.tga", tip = "Neon sort", desc = "Neon's line" })
+    T.eq(f.sort.icon:GetTexture(), "Interface/AddOns/Neon/sort.tga")
+    local Tips = DaylightUI.Tips
+    local saved, got = { Title = Tips.Title, Text = Tips.Text }, {}
+    Tips.Title = function(t) got.title = t end
+    Tips.Text = function(t) got.text = t end
+    f.sort:GetScript("OnEnter")(f.sort)
+    T.eq(got.title, "Neon sort")
+    T.eq(got.text, "Neon's line")
+    f.sort:GetScript("OnLeave")(f.sort)
+    Tips.Title, Tips.Text = saved.Title, saved.Text
+    local sorted = world.sorted
+    f.sort:GetScript("OnClick")(f.sort, "LeftButton")
+    T.eq(world.sorted, sorted + 1, "still sorts")
+    API.Off(art)
+    T.truthy(tostring(f.sort.icon:GetTexture()):find("ui%-sort%.png"))
+    _G.IsPlayerSpell = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: the bank and the alts viewer have rows of their own", function()
+    local ns, bank = bankLogin()
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    local API = DaylightUI.API
+    local function keys(row)
+        local out = {}
+        for i, e in ipairs(API.Icons(row)) do out[i] = e.key end
+        return table.concat(out, " ")
+    end
+    T.eq(keys("bank"), "view slots deposit sort")
+    local me = API.For("Neon")
+    local f = ns.Bank.window
+    local h = me.HideIcon("bank", "slots")
+    T.falsy(f.slotsButton:IsShown())
+    T.truthy(ns.window == nil or ns.window.slotsButton == nil or ns.window.slotsButton:IsShown(), "the bag's own is untouched")
+    API.Off(h)
+    T.truthy(f.slotsButton:IsShown())
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    ns.Viewer.Open()
+    stub.RunTimers()
+    T.eq(keys("viewer"), "view chars")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

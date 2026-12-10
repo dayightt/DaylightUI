@@ -1019,7 +1019,7 @@ end
 local function paintPiece(f, set, id, b)
     local p = set.pieces[id]
     local bar = p.shape == "bar"
-    f.icon:SetTexture(Ed.SpellTexture(id))
+    f.icon:SetTexture(DUI.Art(Ed.SpellTexture(id)))
     f.icon:ClearAllPoints()
     if f.shell then f.shell:SetShown(not bar) end
     if bar and not f.sample then
@@ -1231,7 +1231,7 @@ local function drawTray()
         n = n + 1
         local e, c = list[i], cellFor(n)
         c.id, c.e = e.id, e
-        c.icon:SetTexture(Ed.SpellTexture(e.id))
+        c.icon:SetTexture(DUI.Art(Ed.SpellTexture(e.id)))
         c.icon:SetDesaturated(e.unlearned == true)
         c:SetAlpha((e.placed or e.unlearned) and 0.45 or 1)
         c.mark:SetShown(e.placed)
@@ -1260,7 +1260,7 @@ local function drawChooser()
     ui.chooser:SetShown(p ~= nil)
     if not p then return end
     DUI.Style.InkText(ui.chooser.ask, "pop")   -- accent, read when it shows
-    ui.chooser.icon:SetTexture(Ed.SpellTexture(p.id))
+    ui.chooser.icon:SetTexture(DUI.Art(Ed.SpellTexture(p.id)))
     ui.chooser.title:SetText(Ed.SpellName(p.id) or L["Unknown spell"])
     ui.chooser.icon_.text:SetText(p.kind == "icon" and L["Icon (the game's)"] or L["Icon"])
     ui.chooser.bar.text:SetText(p.kind == "bar" and L["Bar (the game's)"] or L["Bar"])
@@ -1385,9 +1385,41 @@ end
 function Ed.LeadRing() return ui and ui.leadRing end
 function Ed.LeadShown() return ui and ui.leadShown end
 
+-- Each group's background behind its previews, dressed by the live panels' own code.
+local function drawPanels(set, boxes)
+    ui.panels = ui.panels or {}
+    local rects = {}
+    for id, box in pairs(boxes) do
+        local root = Data.Root(set, id)
+        if box.w > 0 and box.h > 0 and Data.ChainValue(set, root, "panel") == true then
+            rects[root] = rects[root] or {}
+            Rows.CoverPanel(rects[root], box)
+        end
+    end
+    for root, rect in pairs(rects) do
+        local f = ui.panels[root]
+        if not f then
+            f = CreateFrame("Frame", nil, ui.overlay)
+            f:SetFrameLevel(ui.overlay:GetFrameLevel() + 1)
+            f:EnableMouse(false)
+            ui.panels[root] = f
+        end
+        local pad = Data.ChainValue(set, root, "panelPad")
+        Rows.PaintPanel(f, set, root)
+        placePiece(f, { x = rect.left - pad, y = rect.top + pad,
+            w = rect.right - rect.left + 2 * pad, h = rect.top - rect.bottom + 2 * pad })
+        f:Show()
+    end
+    for root, f in pairs(ui.panels) do
+        if not rects[root] then f:Hide() end
+    end
+end
+function Ed.Panels() return ui and ui.panels or {} end
+
 local function drawPieces()
     local set = Ed.Set()
     local boxes = Data.Layout(set)
+    drawPanels(set, boxes)
     for id, f in pairs(ui.pieces) do
         if not set.pieces[id] then f:Hide() end
     end
@@ -1423,7 +1455,7 @@ local function drawPieces()
     local a = drag and drag.moved and not drag.tray and Ed.FADED or 1
     ui.tray:SetAlpha(a); ui.pill:SetAlpha(a); ui.banner:SetAlpha(a)
     if carry then
-        ui.carry.icon:SetTexture(Ed.SpellTexture(drag.id))
+        ui.carry.icon:SetTexture(DUI.Art(Ed.SpellTexture(drag.id)))
         ui.carry:ClearAllPoints()
         ui.carry:SetPoint("CENTER", ui.overlay, "CENTER", drag.cx, drag.cy)
     end
@@ -1509,7 +1541,7 @@ function build()
     ui.overlay = o
     local dim = o:CreateTexture(nil, "BACKGROUND")
     dim:SetAllPoints(o)
-    dim:SetColorTexture(0, 0, 0, 0.25)
+    dim:SetColorTexture(DUI.Style.Shade(0.25))
     -- A click on empty space clears the selection.
     o:SetScript("OnMouseDown", function()
         pending, attach = nil, nil

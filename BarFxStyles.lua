@@ -103,9 +103,9 @@ local function layout(s, p, w, h)
         p.art = art
         -- CLAMP, or the game blends each edge with the far one.
         if p.pixel then
-            p.sheet:SetTexture(sheetFile(p.name, thin, left), "CLAMP", "CLAMP", "NEAREST")
+            p.sheet:SetTexture(DUI.Art(sheetFile(p.name, thin, left)), "CLAMP", "CLAMP", "NEAREST")
         else
-            p.sheet:SetTexture(sheetFile(p.name, thin, left), "CLAMP", "CLAMP")
+            p.sheet:SetTexture(DUI.Art(sheetFile(p.name, thin, left)), "CLAMP", "CLAMP")
         end
         p.flare:SetTexCoord(left and 1 or 0, left and 0 or 1, 0, 1)
     end
@@ -152,10 +152,10 @@ local function build(s, name, sheet, gray)
     p.sheet = layer(p, s)
     if gray then p.sheet:SetDesaturated(true) end
     p.flare = layer(p, s)
-    p.flare:SetTexture(BarFx.FLARE, "CLAMP", "CLAMP")
+    p.flare:SetTexture(DUI.Art(BarFx.FLARE), "CLAMP", "CLAMP")
     p.flare:SetAlpha(0)
     p.line = layer(p, s)
-    p.line:SetTexture(WHITE)
+    p.line:SetTexture(DUI.Art(WHITE))
     p.anim = s.bar:CreateAnimationGroup()
     p.anim:SetLooping("REPEAT")
     local a = p.anim:CreateAnimation("FlipBook")
@@ -194,7 +194,9 @@ end
 -- Shared with the soft styles (BarFxSoft.lua).
 BarFx.SheetFile, BarFx.Pin, BarFx.Lean, BarFx.Mix, BarFx.LightOf = sheetFile, pin, lean, mix, lightOf
 
--- tints(hi) returns the sheet's, the line's and the flash's color.
+-- tints(hi, white) returns the sheet's, the line's and the flash's color;
+-- white(k) is how much white to mix in where the style's own amount is k.
+-- Picked colors: the head and flash in the second, the end's line in the first.
 local function def(name, tints, sheet, gray)
     return {
         layout = layout, show = show, kick = kick,
@@ -202,7 +204,12 @@ local function def(name, tints, sheet, gray)
         paint = function(s, p, lo, hi, alpha)
             local fill = s.bar:GetStatusBarTexture()
             for _, t in ipairs(p.layers) do Style.SameMasks(t, fill, true) end
-            local sheet, line, flash = tints(lightOf(hi))
+            local white = function(k) return BarFx.White(s, k) end
+            local sheet, line, flash = tints(lightOf(hi), white)
+            if BarFx.Picked(s) and lo then
+                local _
+                _, line = tints(lo, white)
+            end
             p.sheet:SetVertexColor(sheet[1], sheet[2], sheet[3], alpha)
             p.lineColor, p.lineAlpha = line, BarFx.LINE_ALPHA * alpha
             paintLine(p)
@@ -214,22 +221,23 @@ end
 
 -- A white-hot head riding the fill's end, with streaks racing back behind it.
 local WHITE_HOT = { 1, 1, 1 }
-BarFx.Add("comet", function() return L["Comet"] end, def("comet", function(hi)
-    return mix(hi, WHITE_HOT, 0.6), mix(hi, WHITE_HOT, 0.3), mix(hi, WHITE_HOT, 0.8)
+BarFx.Add("comet", function() return L["Comet"] end, def("comet", function(hi, white)
+    return mix(hi, WHITE_HOT, white(0.6)), mix(hi, WHITE_HOT, white(0.3)), mix(hi, WHITE_HOT, white(0.8))
 end))
 
 -- A glowing, flickering end with sparks lifting off it and cooling as they
 -- rise. The sheet is drawn orange, so it's shown without its color: its
 -- brightness still carries the cooling, and the picked colors light it.
 BarFx.EMBER_HOT = { 1, 0.92, 0.66 }
-BarFx.Add("embers", function() return L["Embers"] end, def("embers", function(hi)
-    return mix(hi, BarFx.EMBER_HOT, 0.25), mix(hi, BarFx.EMBER_HOT, 0.3), mix(hi, BarFx.EMBER_HOT, 0.5)
+DUI.Palette.Role("core.barFxStyles.emberHot", BarFx.EMBER_HOT)   -- a theme can replace it (Palette.lua)
+BarFx.Add("embers", function() return L["Embers"] end, def("embers", function(hi, white)
+    return mix(hi, BarFx.EMBER_HOT, white(0.25)), mix(hi, BarFx.EMBER_HOT, white(0.3)), mix(hi, BarFx.EMBER_HOT, white(0.5))
 end, nil, true))
 
 -- Chunky pixel art at the fill's end (sparks, a stepped flame, a crackling
 -- bolt), kept on whole screen pixels so it stays crisp at any bar height.
-local function pixelTints(hi)
-    return mix(hi, WHITE_HOT, 0.6), mix(hi, WHITE_HOT, 0.3), mix(hi, WHITE_HOT, 0.8)
+local function pixelTints(hi, white)
+    return mix(hi, WHITE_HOT, white(0.6)), mix(hi, WHITE_HOT, white(0.3)), mix(hi, WHITE_HOT, white(0.8))
 end
 BarFx.Add("pixelsparks", function() return L["Pixel Sparks"] end, def("pixelsparks", pixelTints, BarFx.PIXEL))
 BarFx.Add("pixelblaze", function() return L["Pixel Blaze"] end, def("pixelblaze", pixelTints, BarFx.PIXEL))
@@ -260,7 +268,7 @@ end
 
 local function over(s, blend)
     local t = s.bar:CreateTexture(nil, "ARTWORK", nil, BarFx.FX_SUB)
-    t:SetTexture(WHITE)
+    t:SetTexture(DUI.Art(WHITE))
     t:SetBlendMode(blend)
     Style.FollowFill(s.bar, t)
     return t
@@ -271,7 +279,7 @@ BarFx.Add("tide", function() return L["Tide"] end, {
         local p = {}
         p.swell = over(s, "ADD")
         -- CLAMP, or the game blends the top edge with the bottom one.
-        p.swell:SetTexture(BarFx.TIDE, "CLAMP", "CLAMP")
+        p.swell:SetTexture(DUI.Art(BarFx.TIDE), "CLAMP", "CLAMP")
         p.surge = over(s, "ADD")
         p.surge:SetAlpha(0)
         p.ebb = over(s, "BLEND")
@@ -302,10 +310,13 @@ BarFx.Add("tide", function() return L["Tide"] end, {
         local fill = s.bar:GetStatusBarTexture()
         -- Laid exactly over the fill, so its own masks are all it needs.
         for _, t in ipairs({ p.swell, p.surge, p.ebb }) do Style.SameMasks(t, fill) end
-        local c = mix(lightOf(hi), WHITE_HOT, 0.35)
+        local w = BarFx.White(s, 0.35)
+        local c = mix(lightOf(hi), WHITE_HOT, w)
+        -- Picked colors: the swell in the second, a heal's surge in the first.
+        local surge = BarFx.Picked(s) and lo and mix(lo, WHITE_HOT, w) or c
         p.swell:SetVertexColor(c[1], c[2], c[3], alpha * BarFx.TIDE_GLOW)
-        p.surge:SetVertexColor(c[1], c[2], c[3])
-        p.ebb:SetVertexColor(0, 0, 0)
+        p.surge:SetVertexColor(surge[1], surge[2], surge[3])
+        p.ebb:SetVertexColor(DUI.Style.Shade())
     end,
     kick = function(s, p, dir, size)
         local Motion = DUI.Motion

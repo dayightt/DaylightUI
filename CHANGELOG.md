@@ -1,3 +1,196 @@
+# DaylightUI 2.8.3
+
+More control over window skins and portraits, controller tidying, Traditional Chinese, and fixes for bags, bars and professions.
+
+## New
+- Window skins: Every game window has its own switch, so you can turn the look off for just one
+- Controller: Open the loot window higher up, tuck the tooltip into the corner, and hide the bars' markers and button hints
+- Language: Traditional Chinese. Pick it on the Home page
+
+## Changed
+- Unit frames: A frame's Portrait menu now decides what NPCs and your pet show too. Yours stay the same until you use it
+
+## Fixed
+- Window skins: Ready checks now have the Daylight UI look like the other windows
+- Unit frames: Your player frame can show crossed swords in combat (Player > Combat icon)
+- Unit frames: A level badge, elite crest or resting icon set to Top or Bottom now sits in that row. Yours stays put until you pick its spot again
+- Cooldown Manager: Your pet's own spells, like Spell Lock and Seduction, show while that pet is out
+- Cooldown Manager: With Smooth bars on, bars drain without little steps
+- Cooldown Manager: With Slide over on, a bar no longer lands on top of a seal you cast in a fight
+- Bags: A bigger bag can replace the one it's sitting in: it's moved out first, then you drop it again
+- Professions: With another profession addon on, the window opens every time, with no giant red button across the screen
+- NPC window: Clicking "Daylight UI window" in the middle of a talk brings it back right away
+- Chat: Pressing Shift over an item link compares it with what you wear
+- Chat: Middle-clicking a whisper tile's X closes it, and clicking its letter no longer does
+- Controller: Select reaches the pop-up when someone asks to join your group
+- Little touches: No stray dots on very simple tooltips, and no white light in the fishing and crafting scenes before your first catch or craft
+
+# DaylightUI 2.8.2
+
+A Portrait Icons page, Enter no longer accepts summons, and fixes for the bank, bags, raid frames and cast bars.
+
+## New
+- Plugins: Plugins can hide, move and restyle the small icon buttons in the chat, damage meter, bags and windows
+- Plugins: Plugins can add their own class icon sets
+
+## Changed
+- Unit frames: Class icons and NPC portraits have their own page, Unit Frames > Portrait Icons, where you can mix icons from any set, class by class
+- Pop-up keys: Enter no longer accepts a summon, so opening chat can't pull you away by mistake
+
+## Fixed
+- Unit frames: Health bars stay empty while you or someone else is dead or a ghost, instead of filling up part way
+- Unit frames: On a controller, the D-pad reaches the top row of the raid frames and moves straight up, down, left and right
+- Unit frames: With the Daylight gradient on cast bars, a cast you can't interrupt now shows its own color in every fight
+- Cooldown Manager: With several seals on your bar, the one you have up now slides into the first spot
+- Bags: Your bag key works again after opening Daylight UI or the Cooldown Manager from the Escape menu
+- Bags: The bank no longer gets stuck open when you click its X or walk away
+- Bags: On a controller, A on the bag's Disenchant, Comprehend Scroll, Pick Lock and Feed Pet buttons casts them
+- NPC window: With auto turn-in on, an NPC's other quests show right after you hand one in, instead of staying hidden
+- World map: Dragging the corner resizes the map even when another add-on blocks it
+- Loot rolls: The line under a finished roll is no longer cut off before your number
+- Windows: Hiding the UI with Alt+Z while a window closes no longer brings the window back or leaves it stuck open
+
+# DaylightUI 2.8.1
+
+A reworked group finder with filters, one-click whispers and a Whispers tab, a stats panel for inspect, and a big pile of fixes.
+
+## New
+- Group finder: A calmer list with filters, saved filter sets and favorite dungeons, and friends and guild members listed first
+- Group finder: Ask to join or invite with one click and your own message (Extras > Group Finder > Whispers)
+- Group finder: A Whispers tab lists everyone who whispered you, with their zone and an Invite button
+- Inspect: A stats panel beside the inspect window adds up their gear: hit, crit, attack and spell power, armor and health
+
+## Changed
+- Unit frames: Portrait size goes up to 250%. With class icon portraits, you're asked once whether NPCs get NPC icons too
+
+## Fixed
+- Cooldown Manager: Bars slide smoothly, don't fade in again at every pull, and seals and other iconless buffs slide over
+- Action bars: Controller buttons no longer stop with an error mid-fight when another add-on draws on them
+- Action bars: An imported profile's bars land where its maker put them, instead of piling up at the bottom
+- Unit frames: NPC portraits are off again for players from before 2.8, as they were meant to be
+- Unit frames: Party and raid frames no longer stay blank after a loading screen, and left-click targets again
+- Unit frames: Debuffs you can remove no longer go missing on a friendly target when its debuff rows are full
+- Nameplates: The enemy's target line shows on every mob in a pull and follows when one switches targets
+- Unlock mode: Dragging your player frame no longer makes it vanish until you reload
+- Fonts: Russian and other non-Latin letters show with the Game font instead of empty boxes
+- Mailbox: Works with Postal and Postalmax again: the mailbox opens as the game's own
+- NPC window: Items the vendor shows in red, like food above your level, can be bought again
+- Auction House: Switching to the game's own Auction House no longer stretches its Buy tab across the screen
+- QoL: Quest item sparkles no longer switch off your character's Self Highlight outline
+- Little touches: A key to search the group finder again, roll winners in their own class color, group frame corner icons over the rounded corner, Target of Target's name clear of its health text, steadier item tooltip prices, minimap drawer icons over the clock clickable again, and the Scarlet Hearthstone in the Hearthstone data text
+
+# DaylightUI 2.8
+
+NPC portraits, a swing timer inside the cast bar, instant casts, red combat glows, new heal looks and a big pile of fixes.
+
+## New
+- Unit frames: NPC portraits: pick what NPCs show in every portrait, whatever the frame's own portrait is: their face, their 3D model, or Daylight UI's icons, where enemies show what they are (beast, undead, demon and more) and friendly NPCs a friendly one. Plugins like Chibi Portraits add their own (Unit Frames > Look > NPC portraits)
+- Unit frames: Red glow in combat: your player frame's border glow and your portrait's glow can each turn red in a fight, whatever their glow color, apart from the red ring. The red runs out from your portrait along the glow like a lit fuse, and cools back after the fight (Unit Frames > Player)
+- Unit frames: New looks for a heal on its way: Glow tip fades in to a bright line that turns gold when the heal is bigger than the health missing, and Flow shows arrows drifting toward where the health will land. The flat block stays unless you pick one (Unit Frames > Look > Heals and shields > Incoming heal look)
+- Unit frames: Instant casts: your cast bar can show spells with no cast time too, emptying from full (or filling up, if you pick) over the global cooldown. Off unless you switch it on (Unit Frames > Cast Bars)
+- Swing timer: Swing timer inside the cast bar: one bar for your swings and casts, so there is only one to place. Your main hand fills it, an off hand splits it in two, a ranged shot takes all of it, and a cast covers it until the cast ends. The weapon icon and right-to-left fill work in it too. Off unless you switch it on (Unit Frames > Swing Timer)
+- Unit frames: Level number: pick its own font, size and color on each frame. Besides the usual difficulty colors it can be white, the class color or a color of your own (Unit Frames > Player, Target and the other frames with a level)
+- Unit frames: Show DEAD: turn it off and a dead target's health text goes blank instead of saying DEAD (Unit Frames > Target)
+- General: Border glow: a new Light the border switch. Turn it off to keep your own border color, with only the glow around it lit (General > Appearance > Border glow)
+- Battlegrounds: The battleground timers and start countdown bar can have their own borders, shadows and background (QoL > Battlegrounds)
+- Info panel: At the level cap with no reputation watched, the empty experience bar can step aside and the minimap moves up into its place. On for new profiles, off for yours until you switch it on (Info Panel > Experience bar > Hide when there's nothing to show)
+
+## Changed
+- Unit frames: A name too long for its frame no longer ends in "...": it shows as many letters as fit
+- General: Name styles like F. Last now work on NPC names too: an NPC's last word counts as its last name
+- Unit frames: The leader tools and pull timer settings moved from the Raid 10 page to their own page under Extras, since they work in a party too
+- Proc Alerts: The proc you're setting up is picked at the top of the Proc Alerts page, above the settings it changes
+
+## Fixed
+- Unit frames: Overheal shows again: a heal bigger than the health missing runs a little past the end of the frame, leaning with it, instead of stopping at the frame's angled end
+- General: Borders with a lot of corner rounding no longer show a see-through line at the ends of each corner, or a dark wedge inside it on thick borders
+- General: Border glow no longer shows as a colored square inside each rounded corner of a see-through frame, like an action bar's background
+- Unit frames: With a frame's Layers changed, the power bar no longer covers the rounded corners of the frame's border
+- Unit frames: A classic portrait on a thick, rounded border no longer has bits of the frame's corners drawn over it, and its glow is as thick on top as below
+- Unit frames: The outline around your target's party and raid frame now curves around the frame's rounded corners instead of sitting square outside them
+- Unit frames: With the portrait moved off its frame, the options preview no longer shows the elite crest on the bar: like in play, it stays with the portrait
+- Unit frames: Your portrait's red ring in combat turns red when a fight starts and back when it ends, instead of the other way round
+- Swing timer: The swing timer no longer sits full after you cast a spell mid-swing: it goes until your next swing
+- Proc Alerts: Overpower's alert no longer lights up for warriors who haven't learned Overpower yet
+- Character: Stats like critical strike now update while the character window is open when a buff, talent point or weapon skill changes them
+- Cooldown Manager: A spell added by ID times the rank you've trained, so Prayer of Mending added by another rank's ID shows its cooldown
+- Cooldown Manager: Buffs no longer slide in again when the game rebuilds its buff list, though the buff never dropped
+- General: Fixed errors in boss fights and battlegrounds from the game's close buttons, the group finder listing and stat tooltips
+- Mailbox: The gold ledger no longer counts a buy twice when a stack came from several sellers, and won letters still find their buy after hundreds of posts
+- Mailbox: Widening the mailbox now widens the letter list too, not only the letter
+- Chat: Hidden words and alert words now match in Chinese, Japanese and Korean chat
+- Vendor: The vendor's tab underline no longer stretches across the screen, and prices no longer hide their silver and copper
+- Quests: The quest journal steps aside for another addon's tab in the quest log, and other addons' panels there stay visible
+- Bags: A recipe taken out of the bank no longer stays marked as unlearnable in your bags until a reload
+- Bags: Baganator imports bring over more groups: mounts, pets, ore, fish and other short type words, and long lists of names
+- Bar animations: Flow and the other bar animations no longer draw over a health, power or cast bar a plugin paints itself
+- Loot rolls: A roll card's quality line fills its whole top edge on a thick border, with no gap under it, and its corners fade into the sides
+- Damage meter: The meter's total and per second options now say the order it really uses: per second first
+- Damage over time: On Spanish clients, the damage left on spells like Siphon Life shows again
+
+# DaylightUI 2.7
+
+Border glow, a ghost bar on unit frames, nameplate borders and cast text, and lots of fixes.
+
+## New
+- General: Border glow: borders can light up with a soft or neon glow, for everything or frame by frame (General > Appearance)
+- Unit frames: Ghost bar: health or power you just lost lingers behind the bar, then drains away (Unit Frames > Look)
+- Unit frames: Turn off the target's elite dragon or a 2.0 portrait's dark edge, and move the elite crest in Design mode
+- Unit frames: A portrait or power bar moved off its frame can fade on its own, and a lone power bar can fade when empty or full
+- Nameplates: Nameplates get their own borders and shadows, an empty-bar color, and settings for the cast bar's spell name and time
+- Cooldown Manager: Group background: a panel behind a whole group of spells, with its own color and border
+- Chat: Middle-click a whisper tile to close it, like a browser tab
+- Plugins: Plugins can show Daylight UI's settings in their own windows and draw the whole chat their own way
+
+## Changed
+- Cooldown Manager: The Cooldown Manager's icon settings have their own options page, apart from the action bars
+- General: Color softness now softens your accent color; class, reaction and power colors keep the softness they had
+- Tooltip: Very simple tooltips and loot roll cards use their class or item color as the top edge, with no line above it
+
+## Fixed
+- General: Opening the world map or a profession window no longer gives a blocked-action error after using some of Daylight UI's windows
+- Unit frames: Fixed errors on party and raid frames after someone left, in dungeons with frame parts reordered, and when re-sorting raid frames
+- Unit frames: Players in a battleground show their class icon on the portrait instead of their face
+- Unit frames: The level tag and the target's inside cast bar no longer cover or hide under other parts of the frame
+- Options: Picking a color no longer freezes the game for a moment
+- Talents: Switching talent sets no longer puts relearned spells (Mind Flay, Devouring Plague...) over your macros
+- Overpower: Overpower no longer lights up when a mob you aren't targeting dodged your Cleave or Whirlwind
+- Guild: The guild window's chat shows what was said while you were offline again
+- Auction House: Item tooltips say whether the Auction price is for the stack or each item, and show it next to Auctionator's
+- Bar animations: Animation colors show on every style, not just Flow, without being washed out to white
+- Action bars: A button border thicker than 2px keeps the color you picked all the way through
+- Tooltips: After a dungeon fight, the little labels at the top of an item tooltip no longer run into each other
+- Loot rolls: Ctrl-clicking a roll's item in a fight opens the dressing room once the fight ends
+- Loot feed: Each profession's skill-up shows its own icon instead of a purple gem
+- Controller: Bind from a menu, chat hints, new spell ranks, missing-buff icons, the roll window and the minimap drawer all work as they should
+
+# DaylightUI 2.6.4
+
+Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.
+
+## Changed
+- Bar animations: Slosh is now liquid in glass: hits and heals send a wave along the bar, with bubbles and foam
+- Quality of Life: A battleground capture's line now fills up in the taker's color instead of draining away
+
+## Fixed
+- General: The angled end of health, power, cast and other bars is a crisp line instead of a blurry haze
+- Quality of Life: Shift-clicking a battleground capture really tells your team its time left now, and its tooltip counts down while you hover it
+- Quality of Life: The flight timer no longer counts from a time saved over an older, longer route
+- Quality of Life: Quest item sparkles no longer turn your character's outline back off after you set it yourself
+- Unit frames: The Personal Display set to "Only when something changes" now comes up when you spend mana and stays while it refills
+- Unit frames: The party and raid dispel icon no longer shows debuffs nobody can dispel, like the bonus XP one
+- Cooldown Manager: A Seals bar no longer calls every seal "Seal of the Crusader"
+- Cooldown Manager: Ready and usable sounds no longer ring as a loading screen ends
+- Professions: The profession window and bags no longer stutter while you craft, or while other addons load item data
+- Auction House: A stack's Auction price now agrees with its Vendor price: the whole stack, and one item while you hold Shift
+- Bags: Turning off "Clean Up skips this bag" or "Sell junk skips this bag" now works on the first click
+- Guild: Switching communities in the guild window during a boss fight no longer causes an error
+- Chat: Clicking a community invite in Daylight UI's chat opens it, instead of asking you to switch chat styles
+- Info Panel: With the minimap's addon drawer open, the icons above the clock take your clicks instead of the clock
+- Tooltips: With Questie, a mob's tooltip no longer shows another objective of the same quest (Black Wyrmkin showing Black Drake)
+- Skins: Attune's quest chains keep their step boxes with Window Skins on
+- Loot rolls: In a raid, the little marks showing who has picked sit in neat rows of ten instead of a smudge
+
 # DaylightUI 2.6.3
 
 Distances in meters, loot roll cards that show who picked what, and lots of fixes.

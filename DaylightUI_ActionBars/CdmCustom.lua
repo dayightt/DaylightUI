@@ -435,6 +435,27 @@ end
 -- (its cooldown, or its use spell's buff). Items with unloaded data aren't cached,
 -- so they're retried. A spell on no class list is treated like a group buff
 -- someone else puts on you (onYou), e.g. a totem's Mana Spring (5677).
+-- The listed spell an added one is: by one of its ranks, or by its name (an id
+-- from another version of the game, the one a spell site lists), else nil. Its
+-- ranks then let it time the rank you know, as the listed piece does: the id
+-- typed may be a rank you haven't trained, which never runs a cooldown.
+local function listedLike(sid)
+    local key = Custom.KeyOfSpell(sid)
+    local nameOf = C_Spell and C_Spell.GetSpellName
+    if not key and type(nameOf) == "function" then
+        local name = plain(nameOf(sid))
+        if type(name) == "string" and name ~= "" then
+            for k, f in pairs(index) do
+                if not (f.merged or f.pet or f.item) and f.ids[1] and plain(nameOf(f.ids[1])) == name
+                    and (not key or k < key) then
+                    key = k
+                end
+            end
+        end
+    end
+    return key and index[key] or nil
+end
+
 local function addedFamily(id)
     local f = added[id]
     if f then return f end
@@ -446,9 +467,16 @@ local function addedFamily(id)
     else
         local sid = tonumber(id:match("^s(%d+)$"))
         if not sid then return nil end
-        local harm = Custom.SELF_DEBUFF[sid] ~= nil or nil
-        f = { ids = { sid }, cd = true, aura = true, user = true, onYou = not classSpell(sid) or nil,
-              self = harm, harm = harm }
+        local like = listedLike(sid)
+        if like then
+            f = {}
+            for k, v in pairs(like) do f[k] = v end
+            f.user = true
+        else
+            local harm = Custom.SELF_DEBUFF[sid] ~= nil or nil
+            f = { ids = { sid }, cd = true, aura = true, user = true, onYou = not classSpell(sid) or nil,
+                  self = harm, harm = harm }
+        end
     end
     added[id] = f
     return f
@@ -690,7 +718,19 @@ function Custom.KeyOfAuraSpell(sid)
     return auraKeys[sid]
 end
 
--- The highest rank you know, or nil.
+-- The pet's spellbook. Your pet's own spells (Spell Lock, Seduction, Sacrifice)
+-- are only known there: asked without it, the client says you don't know them.
+local function playerBank()
+    local banks = Enum and Enum.SpellBookSpellBank
+    return banks and banks.Player or 0
+end
+local function petBank()
+    local banks = Enum and Enum.SpellBookSpellBank
+    return banks and banks.Pet or 1
+end
+
+-- The highest rank you know, or nil. A pet spell counts while the pet that has it
+-- is out.
 function Custom.Learned(id)
     local f = Custom.Family(id)
     if not f then return nil end
@@ -702,9 +742,14 @@ function Custom.Learned(id)
         v = false
         local known = type(C_SpellBook) == "table" and C_SpellBook.IsSpellKnown
         if type(known) == "function" then
-            for i = #f.ids, 1, -1 do
-                local ok, yes = pcall(known, f.ids[i])
-                if ok and plain(yes) == true then v = f.ids[i]; break end
+            -- Your spellbook, then the pet's (not for the pet piece itself).
+            local banks = { playerBank(), not f.pet and petBank() or nil }
+            for _, bank in ipairs(banks) do
+                for i = #f.ids, 1, -1 do
+                    local ok, yes = pcall(known, f.ids[i], bank)
+                    if ok and plain(yes) == true then v = f.ids[i]; break end
+                end
+                if v then break end
             end
         end
         learned[id] = v

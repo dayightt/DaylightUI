@@ -23,6 +23,7 @@ Shop.CONFIRM = DUI.Widgets.CONFIRM
 Shop.BAD = Style.INK.BAD          -- unaffordable or unusable (text)
 Shop.PRICE = Style.INK.MONEY       -- affordable price
 Shop.BAD_ICON = { 0.95, 0.15, 0.12 } -- unusable, tinted over the icon (a softer tint disappears on the art; the game uses 0.9, 0, 0)
+DUI.Palette.Role("npc.shop.badIcon", Shop.BAD_ICON)   -- a theme can replace it (Palette.lua)
 Shop.GONE_ICON = Style.INK.OFF        -- sold out: dimmed, as the game grays it
 Shop.ROLL = 0.45                    -- s for the money to roll to its new value
 Shop.DOWN = Style.INK.TEXT         -- money going down
@@ -391,7 +392,10 @@ function Shop.Buy(it, tile, n)
         BuybackItem(it.index)
         return
     end
-    if cost > money() or Shop.SoldOut(it) or it.purchasable == false then
+    -- Not purchasable stays a red warning, not a block: the client marks food above
+    -- your level that way too, yet the vendor sells it, and the game's own shop
+    -- still asks for it. The server refuses what it really won't sell.
+    if cost > money() or Shop.SoldOut(it) then
         if tile and DUI.Motion then DUI.Motion.Bump(tile, 0.97) end
         return
     end
@@ -719,7 +723,8 @@ local function tiles(list)
                 nameColor = red and Shop.BAD or gone and Style.INK.OFF or nil, quest = it.quest,
                 tooltip = tileTip, compare = not it.buyback and "always" or nil,
                 leave = tileLeave, link = it.link,
-                onClick = tileClick, onReceive = Shop.SellCursor, shopItem = it,
+                onClick = tileClick,   -- either button: a click with a key held links or dresses up first (Parts)
+                onReceive = Shop.SellCursor, shopItem = it,
                 onDrag = not ns.Window.state.sample and tileDrag or nil }
         end
     end

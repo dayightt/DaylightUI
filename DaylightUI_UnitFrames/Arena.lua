@@ -80,7 +80,7 @@ function Arena.Layout(d)
     local cfg, text = d.arena, d.arenaText
     local step = cfg.height + (tonumber(cfg.spacing) or 0)
     for i, b in ipairs(Arena.buttons) do
-        b.iconStyle, b.classIcons = d.portraits.icons, d.portraits.classIcons
+        UF.WearIcons(b, d.portraits)
         b.rangeFade, b.rangeAlpha = d.range.enabled, UF.RangeAlpha(d.range, false)
         b.rangePick = UF.RangePick(d.range)
         UF.Layout(b, cfg, text)

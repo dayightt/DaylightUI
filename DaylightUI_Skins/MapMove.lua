@@ -26,6 +26,8 @@ MapMove.BAR_HEIGHT = 22
 MapMove.BUTTONS = 70 -- room at the bar's right end for maximize and close
 MapMove.MIN, MapMove.MAX = 0.6, 1.4 -- grip scale range
 MapMove.GRIP = 16
+MapMove.GRIP_COLOR = { 0.62, 0.62, 0.65 }   -- the resize grip at rest
+DUI.Palette.Role("map.grip", MapMove.GRIP_COLOR)
 MapMove.GRIP_LEVEL = 700 -- above the quest log's corner; the quest journal covers that side at 500 (Journal.LEVEL)
 -- The top in one row. The game reserves 67 px above the map
 -- (TITLE_CANVAS_SPACER_FRAME_HEIGHT: title row, then the zone buttons). The skin's is
@@ -64,6 +66,19 @@ function MapMove.Scale()
     local s = cfg and cfg.mapScale
     if type(s) ~= "number" then return 1 end
     return math.max(MapMove.MIN, math.min(MapMove.MAX, s))
+end
+
+-- Sizes the map. Another addon may have put its own SetScale on the map, one
+-- that drops or undoes the size. A player who has used the grip asked for this
+-- size, so it's then set with the plain method, taken from the grip. A map
+-- never sized by the grip keeps whatever the other addon gives it.
+local function setScale(f, want)
+    f:SetScale(want)
+    if math.abs((f:GetScale() or 1) - want) <= 0.001 then return end
+    local grip = MapMove.grip
+    if not grip or not (MapMove.forced or type(cfg and cfg.mapScale) == "number") then return end
+    MapMove.forced = true   -- so forgetting the size puts it back to 1 too
+    grip.SetScale(f, want)
 end
 
 local function isFrame(x) return type(x) == "table" and type(x.SetPoint) == "function" end
@@ -172,7 +187,7 @@ function MapMove.Apply()
     local big = maximized(f)
     MapMove.Slim(f, MapMove.slim)
     local want = big and 1 or MapMove.Scale()
-    if math.abs((f:GetScale() or 1) - want) > 0.001 then f:SetScale(want) end
+    if math.abs((f:GetScale() or 1) - want) > 0.001 then setScale(f, want) end
     if MapMove.grip then MapMove.grip:SetShown(not big) end
     local spot = savedSpot()
     if not spot or big then return end
@@ -223,11 +238,11 @@ local function makeGrip(f)
     grip:SetFrameStrata("HIGH")
     grip:SetFrameLevel(math.max(border:GetFrameLevel() + 20, MapMove.GRIP_LEVEL))
     grip.icon = grip:CreateTexture(nil, "OVERLAY")
-    grip.icon:SetTexture(DUI.MEDIA .. "ui-grip.png")
+    grip.icon:SetTexture(DUI.Art(DUI.MEDIA .. "ui-grip.png"))
     grip.icon:SetAllPoints(grip)
-    grip.icon:SetVertexColor(0.62, 0.62, 0.65, 0.8)
+    grip.icon:SetVertexColor(MapMove.GRIP_COLOR[1], MapMove.GRIP_COLOR[2], MapMove.GRIP_COLOR[3], 0.8)
     grip:SetScript("OnEnter", function() grip.icon:SetVertexColor(1, 1, 1, 1) end)
-    grip:SetScript("OnLeave", function() if not grip.grab then grip.icon:SetVertexColor(0.62, 0.62, 0.65, 0.8) end end)
+    grip:SetScript("OnLeave", function() if not grip.grab then grip.icon:SetVertexColor(MapMove.GRIP_COLOR[1], MapMove.GRIP_COLOR[2], MapMove.GRIP_COLOR[3], 0.8) end end)
     grip:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" or maximized(f) or (InCombatLockdown() and f:IsProtected()) then return end
         -- From here on this file places it: save the spot first, then scale from there.
@@ -242,7 +257,7 @@ local function makeGrip(f)
         MapMove.SizeStep()
         grip.grab = nil
         grip:SetScript("OnUpdate", nil)
-        if not grip:IsMouseOver() then grip.icon:SetVertexColor(0.62, 0.62, 0.65, 0.8) end
+        if not grip:IsMouseOver() then grip.icon:SetVertexColor(MapMove.GRIP_COLOR[1], MapMove.GRIP_COLOR[2], MapMove.GRIP_COLOR[3], 0.8) end
         save(f)
     end)
 end

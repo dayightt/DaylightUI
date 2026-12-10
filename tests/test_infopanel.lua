@@ -1548,6 +1548,103 @@ T.test("info panel: the experience bar stays locked to the panel by default", fu
     T.falsy(DUI.Movers.Get("infopanel.xp").frame == nil)
 end)
 
+-- At the level cap with no reputation watched the bar has nothing to show:
+-- it steps aside and the map glides up, then comes back for a watched faction.
+local function capped(rep)
+    _G.IsPlayerAtEffectiveMaxLevel = function() return true end
+    _G.C_Reputation = { GetWatchedFactionData = function()
+        if not rep() then return nil end
+        return { name = "Darnassus", reaction = 7, currentReactionThreshold = 0,
+                 nextReactionThreshold = 1000, currentStanding = 400 }
+    end }
+end
+local function uncapped()
+    _G.IsPlayerAtEffectiveMaxLevel = function() return false end
+    _G.C_Reputation = nil
+end
+
+T.test("info panel: an empty experience bar at the level cap steps aside and the map glides up", function()
+    local DUI = login()
+    local P, XP = stub.infopanel.Panel, stub.infopanel.XP
+    local function glide() local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end end
+    T.eq(DUI:Get("InfoPanel", "xp.hideEmpty"), true, "on for a new profile")
+    local tall = P.holder:GetHeight()
+    local panelH = P.panel:GetHeight()
+    T.truthy(tall > panelH, "the bar's room on top")
+    local watched = false
+    capped(function() return watched end)
+    stub.FireEvent("PLAYER_LEVEL_UP")
+    T.truthy(P.holder:GetHeight() > panelH, "starts where it was: no jump")
+    local d = DUI.Motion.Driver()
+    stub.RunOnUpdate(d, DUI.Motion.NORMAL / 3)
+    local mid = P.holder:GetHeight()
+    T.truthy(mid < tall and mid > panelH, "part way up")
+    glide()
+    T.near(P.holder:GetHeight(), panelH, 0.5, "the map in the bar's place")
+    T.falsy(P.xp:IsShown(), "the empty bar is gone")
+    T.eq(P.holder:GetPoint(1), "TOPRIGHT", "pinned by its top: the map moved up")
+    -- Watching a faction brings it back.
+    watched = true
+    stub.FireEvent("UPDATE_FACTION")
+    T.truthy(P.xp:IsShown(), "back for the reputation")
+    glide()
+    T.near(P.holder:GetHeight(), tall, 0.5, "the room is back")
+    T.truthy(XP.bar:IsShown(), "drawing the faction")
+    -- Switched off, the empty bar stays.
+    watched = false
+    DUI:Set("InfoPanel", "xp.hideEmpty", false)
+    stub.FireEvent("UPDATE_FACTION")
+    glide()
+    T.truthy(P.xp:IsShown(), "kept with the switch off")
+    T.near(P.holder:GetHeight(), tall, 0.5)
+    uncapped()
+end)
+
+T.test("info panel: below the level cap the experience bar never steps aside", function()
+    local DUI = login()
+    local P = stub.infopanel.Panel
+    stub.FireEvent("PLAYER_XP_UPDATE")
+    T.truthy(P.xp:IsShown())
+    T.truthy(P.holder:GetHeight() > P.panel:GetHeight())
+end)
+
+T.test("info panel: already capped at login, the empty bar is never drawn", function()
+    local DUI = login(function() capped(function() return false end) end)
+    local P = stub.infopanel.Panel
+    T.falsy(P.xp:IsShown())
+    T.near(P.holder:GetHeight(), P.panel:GetHeight(), 0.5)
+    uncapped()
+end)
+
+T.test("info panel: a separate empty experience bar steps aside too", function()
+    local DUI = login()
+    local P = stub.infopanel.Panel
+    DUI:Set("InfoPanel", "xp.detached", true)
+    capped(function() return false end)
+    stub.FireEvent("PLAYER_LEVEL_UP")
+    T.falsy(P.xp:IsShown())
+    uncapped()
+    stub.FireEvent("PLAYER_LEVEL_UP")
+    T.truthy(P.xp:IsShown())
+end)
+
+T.test("info panel: a profile from before keeps its empty experience bar", function()
+    local DUI = stub.Load({ infopanel = true, before = function()
+        PW.world()
+        capped(function() return false end)
+        DaylightUIDB = { version = 2, profileData = {
+            ["DPS/Tank"] = { modules = { Tooltip = { textSize = 13 } } },
+            Picked = { modules = { InfoPanel = { xp = { hideEmpty = true } } } } } }
+    end })
+    local pd = DaylightUIDB.profileData
+    T.eq(pd["DPS/Tank"].modules.InfoPanel.xp.hideEmpty, false, "an existing profile keeps the bar")
+    T.eq(pd.Picked.modules.InfoPanel.xp.hideEmpty, true, "one already picked keeps its pick")
+    T.truthy(stub.infopanel.Panel.xp:IsShown(), "drawn as before")
+    DUI.Profiles.Create("Fresh")
+    T.eq(pd.Fresh.xpEmpty1, true, "a new profile is marked")
+    uncapped()
+end)
+
 T.test("info panel: free to move, the experience bar gets its own place and size", function()
     local DUI = login()
     local P = stub.infopanel.Panel
@@ -2771,6 +2868,47 @@ T.test("info panel: addon minimap buttons go in a drawer in the map's corner", f
     T.truthy(not D.glyph:IsShown(), "option off: no corner button")
 end)
 
+T.test("info panel: the open drawer's buttons sit over the clock after the map is raised", function()
+    login()
+    local D, Map = stub.infopanel.Drawer, stub.infopanel.Minimap
+    local btn = CreateFrame("Button", "LibDBIcon10_OverClock", Minimap)
+    btn.icon = btn:CreateTexture(nil, "ARTWORK")
+    D.Collect()
+    -- The game's map cluster is a toplevel frame: a click on it raises the map
+    -- and everything on it, the clock too, past the drawer's build-time levels.
+    Minimap:SetFrameLevel(Minimap:GetFrameLevel() + 60)
+    Map.clock:SetFrameLevel(Minimap:GetFrameLevel() + Map.TEXT_LIFT)
+    D.Toggle()
+    settleDrawer(D)
+    T.eq(D.strip:GetFrameStrata(), Map.clock:GetFrameStrata(), "same strata as the clock")
+    T.truthy(btn:GetFrameLevel() > Map.clock:GetFrameLevel(), "the addon's button is over the clock")
+    T.truthy(D.CellOf(btn):GetFrameLevel() > Map.clock:GetFrameLevel(), "and its square")
+    D.Close(true)
+end)
+
+-- A ticket: with the drawer open over the clock, the mouse fell through the
+-- strip's background and the gaps between squares onto the clock. Its hover
+-- then laid the Time text's secure button over it a strata up, over the
+-- drawer's squares too, so a click on them opened the alarm window instead.
+T.test("info panel: the open drawer's background takes the mouse over the clock", function()
+    login()
+    local D, Map = stub.infopanel.Drawer, stub.infopanel.Minimap
+    local btn = CreateFrame("Button", "LibDBIcon10_OverClockBack", Minimap)
+    btn.icon = btn:CreateTexture(nil, "ARTWORK")
+    D.Collect()
+    T.falsy(D.strip:IsShown(), "closed at first")
+    D.Toggle()
+    settleDrawer(D)
+    T.truthy(D.strip:IsShown(), "open")
+    T.truthy(D.strip:IsMouseEnabled(), "the strip takes the mouse, gaps included")
+    T.eq(D.strip:GetFrameStrata(), Map.clock:GetFrameStrata(), "same strata as the clock")
+    T.truthy(D.strip:GetFrameLevel() > Map.clock:GetFrameLevel(), "and over it: the clock never sees the mouse there")
+    D.Toggle()
+    T.falsy(D.strip:IsMouseEnabled(), "closing lets the map have the mouse back at once")
+    settleDrawer(D)
+    T.falsy(D.strip:IsShown(), "closed")
+end)
+
 T.test("info panel: an addon's button made late goes in the drawer without opening it", function()
     login()
     local D = stub.infopanel.Drawer
@@ -2957,6 +3095,22 @@ T.test("info panel: the drawer stays open while its addon menu is", function()
     stub.Advance(D.LINGER + 1)
     D.Watch()
     T.falsy(D.IsOpen(), "closes after")
+    DaylightUI:Set("InfoPanel", "map.drawer", false)
+end)
+
+T.test("info panel: the drawer stays open while the controller's D-pad is in the panel", function()
+    login(withCompartment)
+    local D, P = stub.infopanel.Drawer, stub.infopanel.Panel
+    D.Collect()
+    P.PadFocus(P.holder, true)
+    D.Toggle()
+    stub.Advance(D.LINGER + 1)
+    D.Watch()
+    T.truthy(D.IsOpen(), "no mouse over it, but the D-pad is on its squares")
+    P.PadFocus(P.holder, false)
+    stub.Advance(D.LINGER + 1)
+    D.Watch()
+    T.falsy(D.IsOpen(), "closes once the D-pad leaves the panel")
     DaylightUI:Set("InfoPanel", "map.drawer", false)
 end)
 

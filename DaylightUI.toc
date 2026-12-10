@@ -3,6 +3,7 @@
 ## Notes: A soft, minimal UI suite. This is the core; load the modules you want alongside it.
 ## Notes-ruRU: Мягкий минималистичный интерфейс. Это ядро: включите нужные модули вместе с ним.
 ## Notes-zhCN: 柔和简约的界面套件。这是核心插件，请同时启用你需要的模块。
+## Notes-zhTW: 柔和簡約的介面套件。這是核心插件，請一併啟用你需要的模組。
 ## Notes-koKR: 부드럽고 깔끔한 UI 모음입니다. 핵심 애드온이며, 원하는 모듈을 함께 사용하세요.
 ## Notes-esES: Un conjunto de interfaz suave y minimalista. Este es el núcleo; carga junto a él los módulos que quieras.
 ## Notes-esMX: Un conjunto de interfaz suave y minimalista. Este es el núcleo; carga junto a él los módulos que quieras.
@@ -11,7 +12,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 2.6.3
+## Version: 2.8.3
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -23,6 +24,7 @@ Libs\LibSharedMedia-3.0\lib.xml
 Locales\Locales.lua
 Locales\ruRU.lua
 Locales\zhCN.lua
+Locales\zhTW.lua
 Locales\koKR.lua
 Locales\frFR.lua
 Locales\esES.lua
@@ -32,8 +34,11 @@ Core.lua
 DB.lua
 Pixel.lua
 Style.lua
+ShellGlow.lua
 Palette.lua
+Themes.lua
 Tips.lua
+ItemStats.lua
 GameFonts.lua
 DamageText.lua
 Motion.lua
@@ -57,6 +62,7 @@ WorldWatch.lua
 Gradients.lua
 BarFx.lua
 BarFxStyles.lua
+BarFxWave.lua
 BarFxSoft.xml
 BarFxSoft.lua
 BarFxDaybreak.lua
@@ -109,6 +115,7 @@ Windows\Room.lua
 Windows\Follow.lua
 Windows\Swap.lua
 Windows\Parts.lua
+Windows\Side.lua
 Windows\Keys.lua
 Windows\Cast.lua
 Tour.lua
@@ -161,6 +168,8 @@ Inspect\Defaults.lua
 Inspect\Model.lua
 Inspect\Gear.lua
 Inspect\Talents.lua
+Inspect\Stats.lua
+Inspect\StatsPanel.lua
 Inspect\Window.lua
 Inspect\Options.lua
 Inspect\Module.lua
@@ -182,10 +191,17 @@ Craft\Options.lua
 Craft\Module.lua
 Lfg\Defaults.lua
 Lfg\Data.lua
+Lfg\Lookup.lua
+Lfg\Names.lua
+Lfg\Say.lua
+Lfg\Order.lua
+Lfg\Filters.lua
 Lfg\Rows.lua
+Lfg\Panel.lua
 Lfg\Browse.lua
 Lfg\Listing.lua
 Lfg\Who.lua
+Lfg\Whispers.lua
 Lfg\Window.lua
 Lfg\Options.lua
 Lfg\Module.lua

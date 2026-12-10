@@ -44,7 +44,8 @@ DB.GENERAL_DEFAULTS = {
     fontScale = 1,
     scale = 1, -- every DaylightUI frame and window (Movers.Scale, Win.Scale)
     frameScales = {}, -- [mover key] = one piece's own size, set with the wheel in unlock mode
-    softness = 0.15,
+    softness = 0.15, -- class, reaction and power colors eased toward gray (no slider)
+    accentSoftness = 0, -- Color softness: the accent eased toward gray
     brightness = 0.95,
     borderAlpha = 1,
     shadowAlpha = 0.35,
@@ -54,6 +55,23 @@ DB.GENERAL_DEFAULTS = {
     borderCustom = { 0.72, 0.70, 0.66 },
     shadowColor = "black",
     shadowCustom = { 0.72, 0.70, 0.66 },
+    -- The border glow (ShellGlow.lua): "off", "soft" or "neon". The border
+    -- itself is lit, with a tight light around it, in glowColor: "border"
+    -- (match it), "accent", "class", "classGradient", "daylight", "custom"
+    -- (glowCustom) or "custom2" (glowCustom to glowCustom2).
+    glow = "off",
+    glowColor = "border",
+    glowCustom = { 0.184, 0.420, 1.000 },
+    glowCustom2 = { 1.000, 0.227, 0.549 },
+    glowPx = 8,
+    glowAlpha = 0.5,
+    glowBlend = "normal",
+    -- Light the border: off, the border keeps its own color and only the glow
+    -- around it is lit.
+    glowLit = true,
+    glowShadow = false,
+    glowCore = 0,
+    glowTight = 0.6,
     windowAlpha = 0.85, -- every window's background, Daylight UI's and skinned game ones (Shell opts.window)
     windowTint = "daylight", -- their color: "daylight" (the look's own), "class" (a dark class tint), "custom"
     windowTintColor = { 0.078, 0.078, 0.090 }, -- the color when windowTint is "custom"
@@ -70,6 +88,7 @@ DB.GENERAL_DEFAULTS = {
     -- by the Gamepad profile (and kept in copies of it); no switch of its own, so
     -- a profile's controller additions come with the profile.
     padFeatures = false,
+    padLootHigh = false, -- Gamepad profile: the loot window opens in the upper middle (GM.PlacePadLoot)
     magnet = true, -- unlock mode: frames snap to other frames' edges and centers (Movers.Magnet)
     hidePTRButton = false, -- beta/PTR only: hide Blizzard's Issue Reporter bug button
     smoothBars = true,
@@ -188,6 +207,195 @@ local function copy(v)
     return out
 end
 DB.Copy = copy
+
+-- Themes. A profile on a theme keeps the theme's values it was last drawn with
+-- (themeData: general and one part per module, shaped like the settings). They
+-- lie over Daylight UI's defaults, so for that profile "untouched" means
+-- "what the theme says": filled in at login, left out of the saved file at
+-- logout, and swapped for the new values when the theme changes.
+
+-- A color or a gradient stop, an array of numbers, swaps whole.
+local function atom(v)
+    if type(v) ~= "table" then return true end
+    if #v == 0 then return false end
+    for k, x in pairs(v) do
+        if type(k) ~= "number" or type(x) ~= "number" then return false end
+    end
+    return true
+end
+DB.ThemeAtom = atom
+
+local function same(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, x in pairs(a) do if not same(x, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+DB.Same = same
+
+local function layOver(dest, part)
+    for k, v in pairs(part) do
+        if atom(v) then
+            dest[k] = copy(v)
+        else
+            if type(dest[k]) ~= "table" then dest[k] = {} end
+            layOver(dest[k], v)
+        end
+    end
+    return dest
+end
+
+local function baseDefaults(scope)
+    if scope == "general" then return DB.GENERAL_DEFAULTS end
+    return moduleDefaults[scope]
+end
+
+local function themePart(p, scope)
+    local td = type(p) == "table" and p.themeData
+    if type(td) ~= "table" then return nil end
+    local part
+    if scope == "general" then part = td.general
+    elseif type(td.modules) == "table" then part = td.modules[scope] end
+    if type(part) == "table" and next(part) ~= nil then return part end
+end
+
+-- A part's merged defaults are built once and kept until the part is
+-- replaced (a theme change stores a new table) or the defaults themselves
+-- change (DB.DefaultsChanged).
+local merged = setmetatable({}, { __mode = "k" })
+-- Every scope with defaults loaded: "general" and each module's name.
+function DB.Scopes()
+    local out = { "general" }
+    for name in pairs(moduleDefaults) do out[#out + 1] = name end
+    table.sort(out)
+    return out
+end
+
+function DB.DefaultsChanged() merged = setmetatable({}, { __mode = "k" }) end
+
+-- What an untouched setting is for profile p: Daylight UI's defaults, with
+-- the profile's theme over them. nil for a module whose defaults aren't loaded.
+function DB.Defaults(p, scope)
+    local base = baseDefaults(scope)
+    local part = themePart(p, scope)
+    if not (base and part) then return base end
+    local m = merged[part]
+    if not m or m.base ~= base then
+        m = { base = base, defaults = layOver(copy(base), part) }
+        merged[part] = m
+    end
+    return m.defaults
+end
+
+-- The same for a defaults table someone holds (an options page's): the
+-- active profile's version of it, or the table itself when it isn't a scope's.
+function DB.EffectiveOf(defaults)
+    if defaults == DB.GENERAL_DEFAULTS then return DB.Defaults(DB.Active(), "general") end
+    for name, d in pairs(moduleDefaults) do
+        if d == defaults then return DB.Defaults(DB.Active(), name) end
+    end
+    return defaults
+end
+
+-- A setting's default on the active profile.
+function DB.Default(scope, path)
+    local d = DB.Defaults(DB.Active(), scope)
+    return d and DB.GetPath(d, path)
+end
+
+local function getIn(t, path)
+    for i = 1, #path do
+        if type(t) ~= "table" then return nil end
+        t = t[path[i]]
+    end
+    return t
+end
+
+local function setIn(t, path, value)
+    for i = 1, #path - 1 do
+        local k = path[i]
+        if type(t[k]) ~= "table" then
+            if value == nil then return end
+            t[k] = {}
+        end
+        t = t[k]
+    end
+    t[path[#path]] = value
+end
+
+local function leaves(t, path, out)
+    for k, v in pairs(t) do
+        local at = {}
+        for i = 1, #path do at[i] = path[i] end
+        at[#at + 1] = k
+        if atom(v) then out[#out + 1] = at else leaves(v, at, out) end
+    end
+    return out
+end
+
+-- Set by Themes.lua: fn(key, scope) -> the theme's values for that scope
+-- (nil for none), and whether the theme is registered at all.
+DB.ThemePart = nil
+
+-- What the profile's theme says for a scope right now. nil while its pack
+-- isn't loaded: the profile then keeps what it was last drawn with.
+local function themeTarget(p, scope)
+    if p.theme == nil then return {} end
+    if not DB.ThemePart then return nil end
+    local part, known = DB.ThemePart(p.theme, scope)
+    if not known then return nil end
+    return part or {}
+end
+
+local function storePart(p, scope, part)
+    if next(part) == nil then part = nil end
+    if part == nil and type(p.themeData) ~= "table" then return end
+    if type(p.themeData) ~= "table" then p.themeData = {} end
+    local td = p.themeData
+    if scope == "general" then
+        td.general = part
+    else
+        if type(td.modules) ~= "table" then td.modules = {} end
+        td.modules[scope] = part
+        if next(td.modules) == nil then td.modules = nil end
+    end
+    if td.general == nil and td.modules == nil then p.themeData = nil end
+end
+
+-- Brings one scope of a profile from the theme values it was drawn with to
+-- the ones its theme has now. live is that scope's settings, already filled
+-- with the old values. A setting still at its old theme value takes the new
+-- one; one the player changed stays. Calls changed(scope, path) for each
+-- setting it wrote (path: the list of keys). True if anything differed.
+function DB.SyncTheme(p, scope, live, changed)
+    local base = baseDefaults(scope)
+    local target = themeTarget(p, scope)
+    if not (base and target) then return false end
+    local old = themePart(p, scope) or {}
+    if same(old, target) then return false end
+    local seen = {}
+    local function each(list)
+        for _, path in ipairs(list) do
+            local id = table.concat(path, "\0")
+            if not seen[id] then
+                seen[id] = true
+                local was = getIn(old, path)
+                if was == nil then was = getIn(base, path) end
+                local now = getIn(target, path)
+                if now == nil then now = getIn(base, path) end
+                local cur = getIn(live, path)
+                if (cur == nil or same(cur, was)) and not same(cur, now) then
+                    setIn(live, path, copy(now))
+                    if changed then changed(scope, path) end
+                end
+            end
+        end
+    end
+    each(leaves(old, {}, {}))
+    each(leaves(target, {}, {}))
+    storePart(p, scope, copy(target))
+    return true
+end
 
 -- This character's last name (UnitFullName's second value on this client),
 -- or nil before it's available (early in loading) or if there is none.
@@ -495,7 +703,20 @@ DB.BACKS = { { "Chat", "panelAlpha" }, { "InfoPanel", "panelAlpha" }, { "Quests"
 -- its own (Style.LookOf), under General's names.
 DB.LOOK_KEYS = { "heavyBorder", "gradientBorder", "borderPx", "cornerPx", "borderAlpha",
                  "shadowPx", "shadowAlpha", "windowAlpha", "windowTint", "windowTintColor",
-                 "borderColor", "borderCustom", "shadowColor", "shadowCustom" }
+                 "borderColor", "borderCustom", "shadowColor", "shadowCustom",
+                 "glow", "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha", "glowBlend",
+                 "glowLit", "glowShadow", "glowCore", "glowTight" }
+-- A part's own border glow (a unit frame piece, a bar, a window section):
+-- glowPart is "general" (follow General > Appearance), "off", "soft" or
+-- "neon", and the rest is its own color, size and strength for the last two.
+DB.GLOW_PART_KEYS = { "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha" }
+-- Puts a part's glow defaults into its settings table's defaults.
+function DB.GlowDefaults(t)
+    t = t or {}
+    t.glowPart = "general"
+    for _, k in ipairs(DB.GLOW_PART_KEYS) do t[k] = DB.Copy(DB.GENERAL_DEFAULTS[k]) end
+    return t
+end
 
 -- Every section with a "Use Daylight UI global style" switch ({ scope, path of
 -- its look table }). General's Apply turns them all back on
@@ -506,7 +727,8 @@ DB.WINDOW_SCOPES = { "Bags", "Character", "NPC", "Book", "Inspect", "Professions
 DB.LOOKS = { { "Chat", "frameStyle" }, { "InfoPanel", "frameStyle" }, { "InfoPanel", "map.frameStyle" },
              { "InfoPanel", "databar.frameStyle" }, { "InfoPanel", "meter.frameStyle" }, { "InfoPanel", "threat.frameStyle" },
              { "Quests", "frameStyle" }, { "Tooltip", "frameStyle" }, { "Buffs", "settings.frameStyle" },
-             { "Buffs", "settings.debuff.frameStyle" }, { "QoL", "lootFeedFrame" }, { "QoL", "flightFrame" } }
+             { "Buffs", "settings.debuff.frameStyle" }, { "QoL", "lootFeedFrame" }, { "QoL", "flightFrame" },
+             { "QoL", "bgFrame" }, { "Nameplates", "frameStyle" } }
 for _, scope in ipairs(DB.WINDOW_SCOPES) do DB.LOOKS[#DB.LOOKS + 1] = { scope, "frameStyle" } end
 function DB.OwnBacks(p)
     if type(p.modules) ~= "table" then return end
@@ -797,6 +1019,24 @@ function DB.KeepQuestItems(p)
     if p.modules.Bags.questDone == nil then p.modules.Bags.questDone = false end
 end
 
+-- The experience bar now steps aside at the level cap when no reputation is
+-- watched. A profile from before keeps its empty bar where it was.
+function DB.KeepEmptyXPBar(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.InfoPanel) ~= "table" then p.modules.InfoPanel = {} end
+    local ip = p.modules.InfoPanel
+    if type(ip.xp) ~= "table" then ip.xp = {} end
+    if ip.xp.hideEmpty == nil then ip.xp.hideEmpty = false end
+end
+
+-- The inspect window's stats panel came after these profiles were made: theirs
+-- opens as it did, without it, until the player turns it on from the window.
+function DB.InspectStatsOff(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.Inspect) ~= "table" then p.modules.Inspect = {} end
+    if p.modules.Inspect.stats == nil then p.modules.Inspect.stats = false end
+end
+
 -- Bar ends became one setting per end. Where one switch covered both ends,
 -- the saved choice is split so each end looks as it did: the data bar's
 -- angled (now its left end) gives its right end the same, and the loot
@@ -892,6 +1132,14 @@ local function migrate(sv)
             p.bgTimersOff1 = true
             DB.BgTimersOff(p)
         end
+        if type(p) == "table" and not p.xpEmpty1 then
+            p.xpEmpty1 = true
+            DB.KeepEmptyXPBar(p)
+        end
+        if type(p) == "table" and not p.inspectStats1 then
+            p.inspectStats1 = true
+            DB.InspectStatsOff(p)
+        end
         if type(p) == "table" and not p.barEnds1 then
             p.barEnds1 = true
             DB.SplitBarEnds(p)
@@ -963,14 +1211,27 @@ local function fill(p)
     DB.WindowBackFix(p)
     DB.NameStyles(p)
     DB.SectionLooks(p)
-    DB.MergeDefaults(p.general, DB.GENERAL_DEFAULTS)
-    for name, defaults in pairs(moduleDefaults) do
+    DB.MergeDefaults(p.general, DB.Defaults(p, "general"))
+    DB.SyncTheme(p, "general", p.general)
+    for name in pairs(moduleDefaults) do
         if type(p.modules[name]) ~= "table" then p.modules[name] = {} end
-        DB.MergeDefaults(p.modules[name], defaults)
+        DB.MergeDefaults(p.modules[name], DB.Defaults(p, name))
+        DB.SyncTheme(p, name, p.modules[name])
     end
     return p
 end
 DB.Fill = fill
+
+-- The active profile again after its theme or the theme's values changed.
+-- changed(scope, path) hears each setting written.
+function DB.SyncActiveTheme(changed)
+    local p = DB.Active()
+    local any = DB.SyncTheme(p, "general", p.general, changed)
+    for name in pairs(moduleDefaults) do
+        if type(p.modules[name]) == "table" and DB.SyncTheme(p, name, p.modules[name], changed) then any = true end
+    end
+    return any
+end
 
 -- Where every new standard setup starts on top of the defaults: the info
 -- panel closed (its tab opens the meter), the chat floating (only its
@@ -991,7 +1252,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil
@@ -1030,6 +1291,9 @@ function DB.OnLogin()
     DB.Root()
     DB.specKnown = true
     DB.loggedIn = true
+    -- Files loaded since the first fill may have added defaults (combat text adds
+    -- its own), so merged copies made before now are rebuilt.
+    DB.DefaultsChanged()
     DB.AdoptOldKeys()
     -- A setup guide cut short by a crash or reload gets its preview undone
     -- (InstallerDraft.lua) before anything is built from the settings.
@@ -1095,9 +1359,11 @@ end
 
 function DB.Module(name, defaults)
     moduleDefaults[name] = defaults
-    local mods = DB.Active().modules
+    local p = DB.Active()
+    local mods = p.modules
     if type(mods[name]) ~= "table" then mods[name] = {} end
-    DB.MergeDefaults(mods[name], defaults)
+    DB.MergeDefaults(mods[name], DB.Defaults(p, name))
+    DB.SyncTheme(p, name, mods[name])
     return mods[name]
 end
 
@@ -1123,10 +1389,10 @@ function DB.OnLogout()
         if type(p) == "table" and p.unsaved then
             sv.profileData[name] = nil
         elseif type(p) == "table" then
-            if type(p.general) == "table" then DB.StripDefaults(p.general, DB.GENERAL_DEFAULTS) end
-            for name, defaults in pairs(moduleDefaults) do
+            if type(p.general) == "table" then DB.StripDefaults(p.general, DB.Defaults(p, "general")) end
+            for name in pairs(moduleDefaults) do
                 local t = type(p.modules) == "table" and p.modules[name]
-                if type(t) == "table" then DB.StripDefaults(t, defaults) end
+                if type(t) == "table" then DB.StripDefaults(t, DB.Defaults(p, name)) end
             end
         end
     end

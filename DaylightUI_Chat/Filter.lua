@@ -95,7 +95,7 @@ local function makeRow(parent, kind, words)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(Filter.COL_W, Filter.ROW)
     b.hi = b:CreateTexture(nil, "BACKGROUND")
-    b.hi:SetTexture(Win.Parts.WHITE)
+    b.hi:SetTexture(DUI.Art(Win.Parts.WHITE))
     local hi = Win.Parts.HI
     DUI.Palette.Paint(b.hi, "SetVertexColor", hi)
     b.hi:SetPoint("TOPLEFT", b, "TOPLEFT", -6, 0)

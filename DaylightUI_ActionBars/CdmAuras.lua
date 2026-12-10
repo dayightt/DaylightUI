@@ -2,10 +2,11 @@
 -- layout slot with a client AuraContainer inside: given a unit, filter and spell ids,
 -- the client finds the aura and draws the button only while it's up. Its buttons are
 -- never read. Whether the aura is up is the game's own Cooldown Manager item's to
--- say (CdmRows asks it). A holder answers by itself only for what it really knows:
--- the pet, a debuff it counts from your own casts, an aura the game never hides, and
--- a buff or debuff anyone's cast counts for (its own button says, A.WatchShown).
--- Any other buff with no item of the game's is drawn and nothing more.
+-- say (CdmRows asks it). A holder answers by itself for what it really knows: the
+-- pet, a debuff it counts from your own casts, an aura the game never hides, and a
+-- buff or debuff anyone's cast counts for. A buff no item of the game's answers for
+-- (h.selfWord) is answered the same way as that last one: read plainly where auras
+-- are, and in a fight its own button says (A.WatchShown).
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -211,7 +212,84 @@ function A.Short(id)
     short[id] = v
     return v
 end
-local function forgetShort() for k in pairs(short) do short[k] = nil end end
+
+-- The spells a game row stands for when it lumps several together under a spell of
+-- its own (a paladin's Seals, a hunter's Aspects, a warlock's Curses): each one's
+-- family key -> the row's spell ids of it. False for any other row.
+local lumped = {}
+local function lumpedSpells(cid)
+    local v = lumped[cid]
+    if v ~= nil then return v end
+    v = false
+    local info, C = infoOf(cid), ns.CdmCustom
+    local base = info and plain(info.spellID)
+    if base and C and C.KeyOfSpell(base) == nil then
+        local out, n = {}, 0
+        for _, s in ipairs(type(info.linkedSpellIDs) == "table" and info.linkedSpellIDs or {}) do
+            local key = plain(s) and C.KeyOfSpell(s)
+            if key then
+                if not out[key] then out[key] = {}; n = n + 1 end
+                out[key][s] = true
+            end
+        end
+        if n > 1 then v = out end
+    end
+    lumped[cid] = v
+    return v
+end
+
+-- Whether the game's item for this row also lights for spells other than these ids.
+-- Its up may then be another spell's (Seal of the Crusader lights the one Seals
+-- item that answers for Seal of Righteousness too). Its down still holds for all.
+function A.Lumps(cid, ids)
+    local families = lumpedSpells(cid)
+    if not families then return false end
+    for _, list in pairs(families) do
+        local here = false
+        for s in pairs(list) do
+            if ids[s] then here = true; break end
+        end
+        if not here then return true end
+    end
+    return false
+end
+
+-- Which of a row's lumped spells is up while its item is: the one you cast last, or
+-- that was last read on you. Only for spells that land on you alone. Your own casts
+-- stay plain in a fight, where the auras themselves don't.
+local lastUp, upCount, lastKey = {}, 0, nil   -- family key -> when, counted up
+local function onYouOnly(sid)
+    local facts = ns.CdmSpells and ns.CdmSpells.FACTS and ns.CdmSpells.FACTS[sid]
+    return type(facts) == "table" and facts.on == "self"
+end
+local function noteUp(sid)
+    local key = onYouOnly(sid) and ns.CdmCustom and ns.CdmCustom.KeyOfSpell(sid)
+    if not key or key == lastKey then return false end
+    upCount = upCount + 1
+    lastUp[key], lastKey = upCount, key
+    return true
+end
+
+-- Whether these ids are the ones a lit lumped row stands for, in a fight: true,
+-- false, or nil when that isn't known (or the auras can be read themselves).
+function A.LumpWord(cid, ids)
+    local families = lumpedSpells(cid)
+    if not families or A.Readable() then return nil end
+    local last
+    for key in pairs(families) do
+        if lastUp[key] and (not last or lastUp[key] > lastUp[last]) then last = key end
+    end
+    if not last then return nil end
+    for s in pairs(families[last]) do
+        if ids[s] then return true end
+    end
+    return false
+end
+
+local function forgetShort()
+    for k in pairs(short) do short[k] = nil end
+    for k in pairs(lumped) do lumped[k] = nil end
+end
 DUI.RegisterEvent("SPELLS_CHANGED", forgetShort)
 for _, e in ipairs(ns.CdmData.INFO_EVENTS) do DUI.RegisterEvent(e, forgetShort) end
 
@@ -309,7 +387,6 @@ local function placeButton(h, btn)
     if not parts then return end
     local function try(fn, ...) pcall(fn, ...) end
     local size = h.size
-    ns.CdmEffects.TuneSlide(btn)
     local T = Pixel.Px(h, Skin.BORDER_PX)
     try(parts.box.ClearAllPoints, parts.box)
     try(parts.box.SetPoint, parts.box, "TOPLEFT", btn, "TOPLEFT", 0, 0)
@@ -387,7 +464,8 @@ local function initButton(h, btn)
     if parts.box then placeButton(h, btn) end
     if btn.SetMouseMotionEnabled then try(btn.SetMouseMotionEnabled, btn, false) end
     ns.CdmEffects.MakeSlide(btn, h)
-    if h.anyCaster then A.WatchShown(h, btn) end
+    -- Any holder may come to need its button's word (A.CanSay), so every one listens.
+    A.WatchShown(h, btn)
 end
 
 -- The client plays a button's shown animations as it comes up for an aura and stops
@@ -629,8 +707,8 @@ function A.Acquire(id, parent, always, size, text)
         h.under:SetTexCoord(Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4])
         h.underShade = h.underBox:CreateTexture(nil, "ARTWORK", nil, 3)
         h.underShade:SetAllPoints(h.under)
-        h.underShade:SetTexture(Skin.SHADE_FILE)
-        h.underShade:SetVertexColor(0, 0, 0, Skin.SHADE)
+        h.underShade:SetTexture(DUI.Art(Skin.SHADE_FILE))
+        h.underShade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
         placeUnder(h)
         holders[id] = h
         DUI.SafeCall(setup, h, id)
@@ -647,8 +725,8 @@ function A.Acquire(id, parent, always, size, text)
         end
         if type(tex) ~= "nil" then
             h.sid = sid
-            h.under:SetTexture(tex)
-            if h.face then h.face.icon:SetTexture(tex) end
+            h.under:SetTexture(DUI.Art(tex))
+            if h.face then h.face.icon:SetTexture(DUI.Art(tex)) end
         end
     end
     -- The grayed icon only shows with Show missing buffs. While the aura is up
@@ -668,7 +746,7 @@ function A.Over(h, icon, size, text)
     h.under:Hide()
     h.underBox:Hide()
     h.underOn = false
-    h.overIcon = true    -- buff fades in over the icon without the drop (Fx.TuneSlide)
+    h.overIcon = true    -- buff fades in over the icon without the drop (Fx.SlideUp)
     -- Anchor to the icon's parent, not the icon. Fx.Dip resizes the icon when it
     -- goes on cooldown, and the locked client button just slid along with it.
     local spot = icon:GetParent() or icon
@@ -744,7 +822,7 @@ end
 local function makeAmount(h)
     local g = CreateFrame("StatusBar", nil, h)
     g:SetAllPoints(h)
-    g:SetStatusBarTexture(Style.BarFile("fill"))
+    g:SetStatusBarTexture(DUI.Art(Style.BarFile("fill")))
     g:GetStatusBarTexture():SetAlpha(0)
     g:SetMinMaxValues(0, 1)
     g:SetValue(0)
@@ -862,8 +940,8 @@ function makeFace(h)
     Skin.StyleCooldown(f.cd)
     f.shade = f.box:CreateTexture(nil, "ARTWORK", nil, 3)
     f.shade:SetAllPoints(f.icon)
-    f.shade:SetTexture(Skin.SHADE_FILE)
-    f.shade:SetVertexColor(0, 0, 0, Skin.SHADE)
+    f.shade:SetTexture(DUI.Art(Skin.SHADE_FILE))
+    f.shade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
     -- Stack count above the swipe.
     f.top = CreateFrame("Frame", nil, f.box)
     f.top:SetAllPoints(f.box)
@@ -876,7 +954,7 @@ function makeFace(h)
     end
     h.face = f
     local tex = h.under and h.under:GetTexture()
-    if type(tex) ~= "nil" then f.icon:SetTexture(tex) end
+    if type(tex) ~= "nil" then f.icon:SetTexture(DUI.Art(tex)) end
     placeFace(h)
 end
 
@@ -939,8 +1017,8 @@ function paintFace(h)
         if type(icon) ~= "nil" and icon ~= false and f.shownIcon ~= icon then
             f.shownIcon = icon
             local tex = f.icon or (f.parts and f.parts.icon)
-            if tex then tex:SetTexture(icon) end
-            if h.under then h.under:SetTexture(icon) end
+            if tex then tex:SetTexture(DUI.Art(icon)) end
+            if h.under then h.under:SetTexture(DUI.Art(icon)) end
         end
     end
     local a = (up and not h.hideUp) and 1 or 0
@@ -1036,6 +1114,7 @@ local function found(h)
             local otherDebuff = h.mineOnly and fromOther and type(a) == "table" and a.isHarmful == true
             if ok and type(a) == "table" and not otherDebuff and (k.unit == "player" or not fromOther or h.unique) then
                 learn(h, a)
+                h.foundID = sid
                 return true
             end
         end
@@ -1150,10 +1229,21 @@ local function carried(h)
     return true
 end
 
--- Whether the holder's aura is up, for the few holders that can say so themselves:
--- the pet piece, a weapon enchant, the pieces counted from your own casts, and an
--- aura the game never hides (read by its id, in a fight too). Every other buff is the game's own item's
--- to answer (CdmRows); without one nobody knows, and this returns nil.
+-- Reads the aura off the unit, and keeps the answer for when it can't be read.
+local function readPlain(h)
+    h.up = found(h)
+    if h.up then noteUp(h.foundID) end
+    moment = moment + 1
+    h.plainAt = moment
+    carry(h)
+    return h.up
+end
+
+-- Whether the holder's aura is up, for the holders that can say so themselves: the
+-- pet piece, a weapon enchant, the pieces counted from your own casts, an aura the
+-- game never hides (read by its id, in a fight too), a buff anyone's cast counts
+-- for, and a buff no game item answers for (h.selfWord, set by CdmRows). Every other
+-- buff is the game's own item's to answer (CdmRows), and this returns nil.
 function A.IsUp(h)
     if type(h) ~= "table" then return nil end
     if h.petWatch then
@@ -1186,15 +1276,10 @@ function A.IsUp(h)
         end
         return h.up
     end
-    if h.anyCaster and not h.neverSecret then
-        -- Anyone's copy counts. Where auras are plain, read it.
-        if readable() then
-            h.up = found(h)
-            moment = moment + 1
-            h.plainAt = moment
-            carry(h)
-            return h.up
-        end
+    if (h.anyCaster or h.selfWord) and not h.neverSecret then
+        -- Anyone's copy counts (or the one buff nothing else answers for). Where
+        -- auras are plain, read it.
+        if readable() then return readPlain(h) end
         -- In a fight, whether the client's button for it is up. Its shown animation
         -- is that word, but only once it has played since the last plain read: in
         -- game it stayed silent through a fight for a buff someone else cast before
@@ -1203,8 +1288,14 @@ function A.IsUp(h)
         if shown or (h.playedAt or 0) > (h.plainAt or 0) then
             h.up = shown
             if not shown then h.carryEnds = nil end
+        elseif carried(h) then
+            h.up = true
+        elseif h.selfWord and not h.anyCaster and h.plainAt == nil then
+            -- Never read plainly and its button hasn't spoken: nobody knows yet, so
+            -- a silent button isn't a down (it would put out Glow to recast).
+            h.up = nil
         else
-            h.up = carried(h)
+            h.up = false
         end
         return h.up
     end
@@ -1218,13 +1309,20 @@ function A.Knows(h)
     return type(h) == "table" and (h.face ~= nil or h.neverSecret == true or h.anyCaster == true)
 end
 
+-- Whether the holder can answer for its buff when no game item does: it has the
+-- client's containers, so its aura reads plainly where auras are and its own button
+-- says up or down in a fight (A.WatchShown). A custom piece placed mid-fight has
+-- none until the fight ends.
+function A.CanSay(h)
+    return type(h) == "table" and h.face == nil and type(h.containers) == "table" and h.containers[1] ~= nil
+end
+
 -- The aura read straight off the unit: true or false where auras read plainly,
 -- nil in a fight or under the client's restrictions. For a buff whose game icon
 -- sits in a row the game shows only in combat, while out of one.
 function A.Read(h)
     if type(h) ~= "table" or not readable() then return nil end
-    h.up = found(h)
-    return h.up
+    return readPlain(h)
 end
 
 -- A buff changed. Holders that care whether they're up (h.wantsUp, set by CdmRows)
@@ -1246,7 +1344,7 @@ function A.AuraChanged()
             end
             paintFace(h)
             if h.wantsUp and h.up ~= was then moved = true end
-        elseif h.wantsUp and (h.neverSecret or h.anyCaster) and h:IsShown() then
+        elseif h.wantsUp and (h.neverSecret or h.anyCaster or h.selfWord) and h:IsShown() then
             local was = h.up
             if A.IsUp(h) ~= was then moved = true end
         elseif h.reads and readable() then
@@ -1339,11 +1437,22 @@ local function summonCast(h)
     if ns.CdmRows then ns.CdmRows.Refresh() end
 end
 
+-- You cast a buff that only lands on you, in a fight, and no game item answers for
+-- it: it's up for as long as it lasts, though its button may say nothing.
+local function castUp(h)
+    h.up, h.endsAt = true, h.auraLasts and h.auraLasts > 0 and GetTime() + h.auraLasts or nil
+    carry(h)
+    if h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
+end
+
 local casts = CreateFrame("Frame")
 casts:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 casts:SetScript("OnEvent", function(_, _, _, _, sid)
     if type(sid) ~= "number" or isSecret(sid) then return end
+    if noteUp(sid) and ns.CdmRows then ns.CdmRows.Refresh() end
+    local fight = not readable()
     each(function(h)
+        if fight and h.selfWord and onYouOnly(sid) and h.ids and h.ids[sid] then castUp(h) end
         -- Laying a trap down puts nothing up: its debuff comes when a mob walks in.
         if h.selfFrom and h.selfFrom[sid] and h.face and A.ShieldUnit() == "player" then
             -- Another spell puts this debuff on you (Weakened Soul from your own
@@ -1515,7 +1624,12 @@ end)
 -- final. nil = there's no such item and the holder can't tell either.
 function A.Told(h, up)
     h.up = up
-    if up == false then h.endsAt = nil end
+    if up == false then
+        h.endsAt = nil
+        -- As good as reading it plainly: a button silent from here on is a down.
+        moment = moment + 1
+        h.plainAt, h.carryEnds = moment, nil
+    end
 end
 
 function A.ReleaseExcept(used)

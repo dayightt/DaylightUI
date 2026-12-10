@@ -64,19 +64,65 @@ end
 -- The player's own "ignore this bag" for clean up, the same flag the game's bag
 -- menu sets (saved by the game). The game's sort skips such a bag whole, so its
 -- items stay where they are, gaps and all.
+--
+-- The game saves these flags on the server: right after a write, its own read
+-- still gives the old value until the answer comes back (BAG_SLOT_FLAGS_UPDATED).
+-- The menus below stay open and read back at once, so a click seemed to do
+-- nothing and the next one flipped the old value back. What the player asked
+-- for is held here until the game agrees, or Keep.FLAG_WAIT passes (then the
+-- game's own value shows again), and the open menu is drawn again either way.
+Keep.FLAG_WAIT = 3
+local asked = {}        -- "clean:5" -> the value asked for, until the game agrees
+local asking = 0        -- write count, so only the last write's wait lets go
+local shownMenu         -- { owner, draw } of the bag menu that's open
+
+local function refresh()
+    local m = shownMenu
+    if m and DUI.Widgets.menuOwner == m.owner then m.draw() else shownMenu = nil end
+end
+
+-- The game's value, or what was asked for while the game hasn't caught up.
+function Keep.Held(kind, bag, real)
+    local k = kind .. ":" .. bag
+    local want = asked[k]
+    if want == nil then return real end
+    if real == want then asked[k] = nil end
+    return want
+end
+
+local function ask(kind, bag, on)
+    asked[kind .. ":" .. bag] = on
+    asking = asking + 1
+    local n = asking
+    C_Timer.After(Keep.FLAG_WAIT, function()
+        if asking ~= n then return end
+        asked = {}
+        refresh()
+    end)
+end
+
+-- The game's answer: reads agree now, so the ticks are drawn from them.
+function Keep.Register()
+    DUI.RegisterEvent("BAG_SLOT_FLAGS_UPDATED", refresh)
+end
+
 function Keep.Skipped(bag)
     local C = C_Container
+    local real
     if bag == 0 then
-        return type(C.GetBackpackAutosortDisabled) == "function" and C.GetBackpackAutosortDisabled() == true
+        real = type(C.GetBackpackAutosortDisabled) == "function" and C.GetBackpackAutosortDisabled() == true
+    else
+        local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags.DisableAutoSort
+        real = flag ~= nil and type(C.GetBagSlotFlag) == "function" and C.GetBagSlotFlag(bag, flag) == true
     end
-    local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags.DisableAutoSort
-    return flag ~= nil and type(C.GetBagSlotFlag) == "function" and C.GetBagSlotFlag(bag, flag) == true
+    return Keep.Held("clean", bag, real)
 end
 local skipped = Keep.Skipped
 
 function Keep.SetSkipped(bag, on)
     local C = C_Container
     on = on == true
+    ask("clean", bag, on)
     if bag == 0 then
         if type(C.SetBackpackAutosortDisabled) == "function" then DUI.SafeCall(C.SetBackpackAutosortDisabled, on) end
         return
@@ -138,6 +184,7 @@ end
 function Keep.SetSellSkipped(bag, on)
     local C = C_Container
     on = on == true
+    ask("sell", bag, on)
     if bag == 0 then
         if type(C.SetBackpackSellJunkDisabled) == "function" then DUI.SafeCall(C.SetBackpackSellJunkDisabled, on) end
         return
@@ -173,12 +220,13 @@ end
 function Keep.Holds(bag, name)
     local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags[name]
     local get = C_Container.GetBagSlotFlag
-    return flag ~= nil and type(get) == "function" and get(bag, flag) == true
+    return Keep.Held(name, bag, flag ~= nil and type(get) == "function" and get(bag, flag) == true)
 end
 
 function Keep.SetHolds(bag, name, on)
     local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags[name]
     local set = C_Container.SetBagSlotFlag
+    ask(name, bag, on == true)
     if flag ~= nil and type(set) == "function" then DUI.SafeCall(set, bag, flag, on == true) end
 end
 
@@ -197,6 +245,7 @@ end
 -- menus are the only way to see or change them. The Clean Up button's lists
 -- every bag, backpack first: ticked when Clean Up, then Sell junk, leaves it alone.
 function Keep.CleanupMenu(owner)
+    shownMenu = { owner = owner, draw = function() Keep.CleanupMenu(owner) end }
     local keys, values, titles = { "head" }, { head = L["Clean Up skips"] }, { head = true, sellhead = true }
     local bags = Keep.CleanupBags()
     for _, bag in ipairs(bags) do
@@ -229,6 +278,7 @@ end
 -- what it holds (a plain bag only), then whether Clean Up and Sell junk skip it.
 function Keep.BagMenu(owner, bag)
     if ns.Bags.NumSlots(bag) <= 0 then return end
+    shownMenu = { owner = owner, draw = function() Keep.BagMenu(owner, bag) end }
     local name = Keep.BagName(bag)
     local keys, values, titles = {}, {}, { holds = true, skips = true }
     if Keep.CanHold(bag) then

@@ -393,6 +393,9 @@ function Motion.Window(frame, rise, ownEscape)
     end
     if DUI.Pad then DUI.Pad.Follow(frame, function() Motion.Vanish(frame) end) end
     frame:HookScript("OnShow", function(self)
+        -- The whole UI came back (Alt+Z) during the fade out: it goes on closing.
+        -- Shown on purpose, the Show hook below stops the fade.
+        if self.__duiVanishing then return end
         if esc then esc:Show() end
         if DUI.Sound then DUI.Sound.Play("open", self.duiGameSounds and self.duiGameSounds.open) end
         Motion.Appear(self, rise)
@@ -401,8 +404,13 @@ function Motion.Window(frame, rise, ownEscape)
         if self.__duiVanishing then
             self.__duiVanishing = nil
             local Feel = feel()
-            if Feel then Feel.Cancel(fadeKey(self), "vanish") end
+            if Feel then
+                Feel.Cancel(fadeKey(self), "vanish")
+                Feel.Cancel(self, "pluginMotion")
+            end
             self:SetAlpha(1)
+            -- Hidden along with the whole UI mid-fade: it was closing, so it stays closed.
+            if self:IsShown() then self:Hide() end
         end
         if esc then esc:Hide() end
     end)
@@ -484,8 +492,10 @@ end
 -- fading out over CLOSE. Nothing of the game's is touched, only read.
 -- dress(ghost) styles a new ghost once (the skin's window look). Call from
 -- the window's OnHide.
+-- unhooked: leaves the window without an OnShow hook, for one that mustn't run
+-- addon code as it opens. Reopened mid-fade, the ghost then finishes under it.
 local ghosts = {}
-function Motion.Ghost(frame, dress)
+function Motion.Ghost(frame, dress, unhooked)
     if not Motion.On() then return end
     -- Still shown, so only the UI around it was hidden (Alt+Z), not closed.
     if frame:IsShown() or not UIParent:IsVisible() then return end
@@ -520,7 +530,7 @@ function Motion.Ghost(frame, dress)
         g.fade = fade
         ghosts[frame] = g
         -- Reopened mid-fade: the real window is back, so the ghost goes.
-        frame:HookScript("OnShow", function() fade:Stop(); g:Hide() end)
+        if not unhooked then frame:HookScript("OnShow", function() fade:Stop(); g:Hide() end) end
     end
     local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
     g:SetFrameStrata(frame:GetFrameStrata())
@@ -602,6 +612,27 @@ function Motion.Spring(key, dur, step, done)
         local s, q = 1.70158, p - 1
         step(1 + (s + 1) * q * q * q + s * q * q)
     end, done)
+end
+
+-- A plain clock for a move that shapes its own curves (a fuse running along a
+-- glow): step gets the seconds so far and the plain progress (0 to 1).
+function Motion.Clock(key, dur, step, done)
+    Motion.Tween(key, 0, 1, dur, function(e)
+        local p = 1 - (1 - math.min(1, math.max(0, e))) ^ (1 / 3)
+        step(p * dur, p)
+    end, done)
+end
+
+-- Ease in and out (cubic): slow away, quick through the middle, slow to rest.
+function Motion.InOut(p)
+    if p < 0.5 then return 4 * p * p * p end
+    local q = -2 * p + 2
+    return 1 - q * q * q / 2
+end
+
+-- Ease out (cubic): quick away, settling into place.
+function Motion.Out(p)
+    return 1 - (1 - p) ^ 3
 end
 
 -- The shared tween driver (nil until the first tween). Tests run it.
@@ -779,7 +810,7 @@ function Motion.EdgeRun(frame, opts)
     opts = opts or {}
     local run = {}
     local light = frame:CreateTexture(nil, "OVERLAY", nil, 6)
-    light:SetTexture(DUI.MEDIA .. "glow.png")
+    light:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     light:SetBlendMode("ADD")
     local size = opts.size or 12
     light:SetSize(size, size)
@@ -1163,6 +1194,7 @@ end
 -- gives a small bump. The real text is written at once (layout sees it) and only
 -- hidden while the roll draws it. Gold and item levels keep CountTo.
 Motion.ROLL_LIGHT = { 1, 0.91, 0.745 }
+DUI.Palette.Role("core.motion.rollLight", Motion.ROLL_LIGHT)   -- a theme can replace it (Palette.lua)
 
 -- A count's characters and the color code each wears (nil: the text's own), or
 -- nil when it holds any other escape (a texture, a link) and can't be rolled.
@@ -1411,7 +1443,9 @@ Motion.BLADE_CUT = 0.12 -- seconds the line takes to cross
 Motion.BLADE_SPLIT = 7 -- px each half flies
 Motion.BLADE_FOR = 0.85 -- total seconds (for every kick)
 Motion.BLADE_EDGE = { 1, 0.96, 0.88 } -- someone else's interrupt light (yours uses the accent)
+DUI.Palette.Role("core.motion.bladeEdge", Motion.BLADE_EDGE)   -- a theme can replace it (Palette.lua)
 Motion.BLADE_BURST = { 1, 0.5, 0.4 } -- the glow as it breaks
+DUI.Palette.Role("core.motion.bladeBurst", Motion.BLADE_BURST)   -- a theme can replace it (Palette.lua)
 Motion.KICK_SHARDS = 6      -- shatter's pieces
 Motion.KICK_SPARKS = 14 -- embers and sparks
 Motion.KICK_DARK = { 0.12, 0.11, 0.1 } -- fizzle's burnt-out fill
@@ -1427,16 +1461,16 @@ function Motion.NewBlade(parent)
     for i = 1, Motion.KICK_SHARDS do
         local h = CreateFrame("Frame", nil, k)
         h.edge = h:CreateTexture(nil, "BORDER", nil, 0)
-        h.edge:SetTexture(WHITE8)
+        h.edge:SetTexture(DUI.Art(WHITE8))
         h.fill = h:CreateTexture(nil, "BORDER", nil, 1)
-        h.fill:SetTexture(WHITE8)
+        h.fill:SetTexture(DUI.Art(WHITE8))
         h:Hide()
         k.pieces[i] = h
     end
     k.halves = { k.pieces[1], k.pieces[2] }
     local function add(file, sub)
         local t = k:CreateTexture(nil, "OVERLAY", nil, sub)
-        t:SetTexture(file)
+        t:SetTexture(DUI.Art(file))
         t:SetBlendMode("ADD")
         t:SetAlpha(0)
         return t

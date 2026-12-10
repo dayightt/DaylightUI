@@ -1354,6 +1354,37 @@ local function chatTab(ns)
     return ns.Chat.page
 end
 
+T.test("chat: the game font preserves Russian letters on an English client", function()
+    local originalLocale, originalFace, originalFactory = _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily
+    local ok, err = pcall(function()
+        _G.GetLocale = function() return "enUS" end
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+        local ns = load(chatSpec({ enabled = true }))
+        _G.CreateFontFamily = function(name, definitions)
+            local family = CreateFont(name)
+            local members = {}
+            for _, definition in ipairs(definitions) do
+                local member = CreateFont(nil)
+                member:SetFont(definition.file, definition.height, definition.flags)
+                members[definition.alphabet] = member
+            end
+            family:SetFont(definitions[1].file, definitions[1].height, definitions[1].flags)
+            rawset(family, "GetFontObjectForAlphabet", function(_, alphabet) return members[alphabet] end)
+            return family
+        end
+        DaylightUI:Set("general", "font", "game")
+        DaylightUI.Style.PickFont()
+        local page = chatTab(ns)
+        local family = page.log:GetFontObject()
+        T.truthy(family and family.GetFontObjectForAlphabet, "the chat log uses an alphabet font family")
+        T.eq(family:GetFontObjectForAlphabet("roman"):GetFont(), "Fonts\\FRIZQT__.TTF")
+        T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+    end)
+    _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily = originalLocale, originalFace, originalFactory
+    if not ok then error(err, 0) end
+    clean()
+end)
+
 T.test("chat: hovering an item link in a line shows its tooltip; a name link or a secret one doesn't", function()
     local ns = load(chatSpec())
     local page = chatTab(ns)
@@ -1502,6 +1533,50 @@ T.test("chat: older lines come 100 at a time when scrolled near the top, never p
     clean()
 end)
 
+-- What was said while you were offline: the client holds none of it until asked,
+-- and the game asks once the channel is connected (RequestInitialMessages).
+local function hasHistory(page)
+    local all = table.concat(lines(page), " | ")
+    return all:find("raid at eight", 1, true) ~= nil and all:find("count me in", 1, true) ~= nil, all
+end
+
+T.test("chat: lines from while you were offline come in once the channel connects after opening", function()
+    local ns = load(chatSpec({ held = 0, lateSubscribe = true }))
+    local page = chatTab(ns)
+    tick(5)
+    local ok, all = hasHistory(page)
+    T.truthy(ok, "the offline lines show: " .. all)
+    -- Officer connects the same way when picked.
+    page.chips.byId[2]:Click()
+    tick(5)
+    T.truthy(table.concat(lines(page), " | "):find("officers only", 1, true), "Officer's lines too")
+    clean()
+end)
+
+T.test("chat: an empty range the client holds is asked for, as the game's RangeIsEmpty does", function()
+    local ns = load(chatSpec({ held = 0, emptyRange = true }))
+    local page = chatTab(ns)
+    tick(5)
+    local ok, all = hasHistory(page)
+    T.truthy(ok, "the offline lines show: " .. all)
+    clean()
+end)
+
+T.test("chat: opened in chat lockdown, the offline lines are asked for once it ends", function()
+    local ns = load(chatSpec({ held = 0, lateSubscribe = true }))
+    stub.SetRestriction("Chat", true)
+    local page = chatTab(ns)
+    tick(5)
+    T.eq(#GW.Calls("RequestMore"), 0, "nothing asked while locked")
+    stub.SetRestriction("Chat", false)
+    GW.Presence("Odessa", "Online")   -- the roster changes, so the page draws again
+    tick(5)
+    local ok, all = hasHistory(page)
+    T.truthy(ok, "the offline lines show: " .. all)
+    T.eq(#GW.Calls("RequestMore"), 1, "asked once")
+    clean()
+end)
+
 T.test("chat: Enter sends from the key press, empties the box and lets go of the keyboard; empty sends nothing", function()
     local ns = load(chatSpec())
     local page = chatTab(ns)
@@ -1562,6 +1637,27 @@ T.test("chat: a name click whispers, a right-click opens the member's menu; othe
     T.eq(refs[1], "item:19019")
     T.eq(#refs, 1, "never SetItemRef for a name: from Daylight UI's code it taints the game's menu")
     S.Whisper, _G.SetItemRef = realW, realRef
+    clean()
+end)
+
+T.test("chat: a community invite never goes to SetItemRef from the guild page; Shift pastes it", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    local club = stub.Communities()
+    local realRef = _G.SetItemRef
+    _G.SetItemRef = stub.ClubTicketLink
+    local onLink = page.log:GetScript("OnHyperlinkClick")
+    onLink(page.log, "clubTicket:ABC123", "[Join: Friends]", "LeftButton")
+    T.eq(club.taint, nil, "the game's invite listener isn't made from Daylight UI's click")
+    T.eq(#club.requested, 0)
+    local pasted
+    local realInsert = DaylightUI.InsertLink
+    DaylightUI.InsertLink = function(text) pasted = text return true end
+    local realMod = _G.IsModifiedClick
+    _G.IsModifiedClick = function(what) return what == "CHATLINK" end
+    onLink(page.log, "clubTicket:ABC123", "[Join: Friends]", "LeftButton")
+    T.eq(pasted, "[Join: Friends]")
+    _G.IsModifiedClick, DaylightUI.InsertLink, _G.SetItemRef = realMod, realInsert, realRef
     clean()
 end)
 
@@ -2399,5 +2495,39 @@ T.test("header: the guild's emblem is cut from the game's sheet and centered", f
     T.near(e:GetWidth(), h * 7 / 8, 0.01, "7/8 as wide, as the game draws it")
     local p, rel, rp = e:GetPoint(1)
     T.eq(p, "CENTER"); T.eq(rel, f.portrait); T.eq(rp, "CENTER")
+    clean()
+end)
+
+-- The header's icons are a row other addons reach through the API. Hiding the
+-- headset there closes its gap; voice chat off keeps the room it always had.
+T.test("window: the header's icons are a row named after the window, and the API can take one out", function()
+    local ns = load(chatSpec({ voice = true }))
+    local f = open(ns)
+    local API = DaylightUI.API
+    local function names()
+        local out = {}
+        for i, e in ipairs(API.Icons(ns.Window.NAME)) do out[i] = e.key .. (e.shown and "" or "-") end
+        return table.concat(out, " ")
+    end
+    T.eq(names(), "voice options swap")
+    T.eq(f.headerRight, f.voice)
+    local room = f.headerRoom
+    local h = API.For("Neon").HideIcon(ns.Window.NAME, "voice")
+    T.falsy(f.voice:IsShown())
+    T.eq(names(), "voice- options swap")
+    T.eq(f.headerRight, f.gear, "the tabs hang on the gear now")
+    T.eq(f.headerRoom, room - 26)
+    T.eq(select(2, f.tabs[#f.tabs]:GetPoint(1)), f.gear)
+    API.Off(h)
+    T.truthy(f.voice:IsShown())
+    T.eq(f.headerRoom, room)
+    T.eq(select(2, f.tabs[#f.tabs]:GetPoint(1)), f.voice)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    clean()
+    ns = load(chatSpec())
+    f = open(ns)
+    T.falsy(f.voice:IsShown(), "voice chat off: no headset")
+    T.eq(f.headerRoom, room, "its room stays")
+    T.eq(f.headerRight, f.voice)
     clean()
 end)

@@ -304,7 +304,7 @@ local makers = {
         f.edge = f:CreateTexture(nil, "ARTWORK", nil, -1)
         f.edge:SetTexture("Interface\\Buttons\\WHITE8X8")
         f.glow = f:CreateTexture(nil, "BACKGROUND")
-        f.glow:SetTexture(DUI.MEDIA .. "glow.png")
+        f.glow:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
         f.glow:SetBlendMode("ADD")
         Style.CutCorner(f, Panel.ICON_CUT, f.art, f.tile)
         return f
@@ -336,7 +336,7 @@ function Panel.MakeBar(parent)
     local bar = CreateFrame("StatusBar", nil, parent)
     bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
     bar.back = bar:CreateTexture(nil, "BACKGROUND", nil, 1)
-    bar.back:SetColorTexture(0, 0, 0, 0.6)
+    bar.back:SetColorTexture(DUI.Style.Shade(0.6))
     bar.edge = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
     local b = Style.BORDER
     DUI.Palette.Paint(bar.edge, "SetColorTexture", b, 1)
@@ -409,10 +409,7 @@ end
 -- come back secret, and inline icons like coins don't draw (seen in game).
 -- SetToDefaults clears that, and takes the font and shadow with it.
 local function unsecret(fs)
-    if type(fs.HasAnySecretAspect) ~= "function" or fs:HasAnySecretAspect() ~= true then return end
-    fs:SetToDefaults()
-    fs:SetShadowOffset(Style.TEXT_SHADOW[1], Style.TEXT_SHADOW[2])
-    fs:SetDrawLayer("OVERLAY")
+    if not Style.ClearSecret(fs) then return end
     fs:Show()
     fs.slot = nil
 end
@@ -532,7 +529,7 @@ function Panel.Header(p, spec)
             DUI.SafeCall(SetPortraitTexture, ic.art, spec.portrait, true)
             Panel.FaceLater(p)
         else
-            ic.art:SetTexture(spec.icon)
+            ic.art:SetTexture(DUI.Art(spec.icon))
         end
         local c = spec.iconCoords
         if c then ic.art:SetTexCoord(c[1], c[2], c[3], c[4]) else Style.CropIcon(ic.art) end
@@ -690,7 +687,7 @@ function Panel.Icons(p, icons, n)
     local item = add(p, { kind = "icons", list = {} })
     for i = 1, n or #icons do
         local f = take(p, "buff")
-        f.art:SetTexture(icons[i])
+        f.art:SetTexture(DUI.Art(icons[i]))
         Style.CropIcon(f.art)
         item.list[i] = f
     end

@@ -50,12 +50,21 @@ if DUI.On then DUI.On("StyleChanged", repaintPops) end
 Parts.HI = { 1, 1, 1, 0.06 }       -- hovered row
 DUI.Palette.Role("window.rowHover", Parts.HI)   -- a theme can replace it (Palette.lua)
 Parts.PICKED = { 1, 1, 1, 0.08 }
+DUI.Palette.Role("window.parts.picked", Parts.PICKED)   -- a theme can replace it (Palette.lua)
 
 -- Shift-click links the item, Ctrl-click previews it, via the game's
 -- HandleModifiedItemClick. Returns true if the game handled the click.
 -- link may be the item link or a function returning it; location, for an item
 -- the player owns, its ItemLocation (or a function returning it), so Ctrl tries
 -- on its own look as the game's bag and gear buttons do.
+function Parts.DressingRoomOpen()
+    for _, name in ipairs({ "DressUpFrame", "SideDressUpFrame" }) do
+        local f = _G[name]
+        if type(f) == "table" and f.IsShown and f:IsShown() then return true end
+    end
+    return false
+end
+
 function Parts.ItemClick(link, location)
     if type(HandleModifiedItemClick) ~= "function" then return false end
     if type(link) == "function" then link = link() end
@@ -64,6 +73,20 @@ function Parts.ItemClick(link, location)
     -- The game's own link step, through DUI.InsertLink: the game's insert would
     -- hand a chat box the keyboard from inside this click (Pad.lua says why).
     if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") and DUI.InsertLink(link) then return true end
+    -- The game opens the dressing room through its window manager, which turns
+    -- every addon away in a fight. A closed one opens with the item once the
+    -- fight ends; an open one takes the item at once.
+    if InCombatLockdown() and type(IsModifiedClick) == "function" and IsModifiedClick("DRESSUP") and not Parts.DressingRoomOpen() then
+        local dressable = C_Item and C_Item.IsDressableItemByID
+        if type(dressable) == "function" and type(link) == "string" and not dressable(link) then return false end
+        DUI.AfterCombat(function()
+            if type(DressUpLink) ~= "function" then return end
+            DUI.SafeCall(function()
+                if not (location and type(DressUpItemLocation) == "function" and DressUpItemLocation(location)) then DressUpLink(link) end
+            end)
+        end, "dressUp")
+        return true
+    end
     return HandleModifiedItemClick(link, location) == true
 end
 
@@ -188,13 +211,14 @@ Parts.WHITE = "Interface\\Buttons\\WHITE8X8"
 
 local function tex(parent, layer, color)
     local t = parent:CreateTexture(nil, layer)
-    t:SetTexture(Parts.WHITE)
+    t:SetTexture(DUI.Art(Parts.WHITE))
     if color then DUI.Palette.Paint(t, "SetVertexColor", color, color[4] or 1) end
     return t
 end
 
 -- A faint 1 px divider line. The caller anchors it.
 Parts.RULE = { 1, 1, 1, 0.06 }
+DUI.Palette.Role("window.parts.rule", Parts.RULE)   -- a theme can replace it (Palette.lua)
 function Parts.Rule(parent, vertical)
     local t = tex(parent, "ARTWORK", Parts.RULE)
     if vertical then t:SetWidth(1) else t:SetHeight(1) end
@@ -564,7 +588,7 @@ local function makeRow(parent)
     b.icon:SetSize(Parts.ICON, Parts.ICON)
     -- Tree node open/closed marker (spec.chevron).
     b.chevron = b:CreateTexture(nil, "ARTWORK")
-    b.chevron:SetTexture(DUI.MEDIA .. "ui-chevron.png")
+    b.chevron:SetTexture(DUI.Art(DUI.MEDIA .. "ui-chevron.png"))
     b.chevron:SetSize(Parts.CHEVRON, Parts.CHEVRON)
     b.chevron:SetPoint("RIGHT", b, "RIGHT", -8, 0)
     b.chevron:Hide()
@@ -648,7 +672,7 @@ function Stack:Row(spec)
     local c = spec.color or Style.INK.TEXT
     DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
     if spec.atlas and b.icon.SetAtlas then b.icon:SetAtlas(spec.atlas)
-    else b.icon:SetTexture(spec.icon or nil) end
+    else b.icon:SetTexture(DUI.Art(spec.icon or nil)) end
     local ic = spec.iconColor or { 1, 1, 1 }
     DUI.Palette.Paint(b.icon, "SetVertexColor", ic, 1)
     b.icon:SetShown(spec.icon ~= nil or spec.atlas ~= nil)
@@ -753,7 +777,7 @@ local function makeLine(parent)
     popped[b] = true
     -- For Parts.Shine.
     b.shine = b:CreateTexture(nil, "OVERLAY", nil, 7)
-    b.shine:SetTexture(Parts.WHITE)
+    b.shine:SetTexture(DUI.Art(Parts.WHITE))
     b.shine:SetBlendMode("ADD")
     b.shine:SetHeight(Parts.LINE)
     b.shine:Hide()
@@ -794,13 +818,13 @@ local function roundIcon(b, on)
     b.isRound = on
     if on and not b.roundMask then
         b.roundMask = b:CreateMaskTexture()
-        b.roundMask:SetTexture(Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        b.roundMask:SetTexture(DUI.Art(Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         b.roundMask:SetAllPoints(b.icon)
         b.ring = b:CreateTexture(nil, "OVERLAY", nil, 1)
-        b.ring:SetTexture(DUI.MEDIA .. "portrait-rim.png")
+        b.ring:SetTexture(DUI.Art(DUI.MEDIA .. "portrait-rim.png"))
         b.ring:SetPoint("TOPLEFT", b.icon, "TOPLEFT", -1, 1)
         b.ring:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 1, -1)
-        b.ring:SetVertexColor(0, 0, 0, 0.6)
+        b.ring:SetVertexColor(DUI.Style.Shade(0.6))
     end
     if on then
         b.icon:AddMaskTexture(b.roundMask)
@@ -815,14 +839,17 @@ end
 
 -- The unread mark: an accent dot at the round icon's top right, ringed in the
 -- list's own dark so it reads apart from the icon.
+-- The disc behind a tab's dot.
+Parts.DOT_BACK = { 0.106, 0.106, 0.122 }
+DUI.Palette.Role("window.dotBack", Parts.DOT_BACK)
 local function dotOf(b)
     if b.dot then return b.dot end
     local back = b:CreateTexture(nil, "OVERLAY", nil, 2)
-    back:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    back:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
     back:SetSize(Parts.DOT + 4, Parts.DOT + 4)
-    back:SetVertexColor(0.106, 0.106, 0.122, 1)
+    back:SetVertexColor(Parts.DOT_BACK[1], Parts.DOT_BACK[2], Parts.DOT_BACK[3], 1)
     local d = b:CreateTexture(nil, "OVERLAY", nil, 3)
-    d:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    d:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
     d:SetSize(Parts.DOT, Parts.DOT)
     d:SetPoint("TOPRIGHT", b.icon, "TOPRIGHT", 0, 1)
     back:SetPoint("CENTER", d, "CENTER", 0, 0)
@@ -844,7 +871,7 @@ function Stack:Line(spec)
     b.lineSpec = spec
     b.stackKey = spec.id   -- stable key for Stack:Ease
     roundIcon(b, spec.round == true)
-    if spec.paint then spec.paint(b.icon, b) else b.icon:SetTexture(spec.icon or nil) end
+    if spec.paint then spec.paint(b.icon, b) else b.icon:SetTexture(DUI.Art(spec.icon or nil)) end
     if spec.dot ~= nil or b.dot then
         local d = dotOf(b)
         d:SetShown(spec.dot == true)
@@ -1029,6 +1056,7 @@ end
 
 -- A warm light sweeps across the line once, e.g. after learning or buying.
 Parts.SHINE = { 1, 0.9, 0.7 }
+DUI.Palette.Role("window.parts.shine", Parts.SHINE)   -- a theme can replace it (Palette.lua)
 function Parts.Shine(b)
     if not (b and b.shine and DUI.Motion) then return end
     DUI.Motion.Sweep(b.shine, b, { width = 90, dur = 0.42, alpha = 0.32, color = Parts.SHINE, key = b.shine })
@@ -1082,7 +1110,7 @@ end
 -- (item not cached), uses a faint outline rather than guessing white.
 -- Returns the quality color.
 function Parts.SetItemIcon(b, texture, quality)
-    b.icon:SetTexture(texture)
+    b.icon:SetTexture(DUI.Art(texture))
     local r, g, bl = Parts.QualityColor(quality)
     if type(quality) == "number" then b.edge:SetVertexColor(r, g, bl, 1)
     else DUI.Palette.Paint(b.edge, "SetVertexColor", Parts.FAINT, 1) end
@@ -1128,7 +1156,7 @@ local function makeTile(parent)
     -- The game's "starts a quest" mark over the icon (ItemButton's IconQuestTexture).
     b.quest = b:CreateTexture(nil, "OVERLAY", nil, 2)
     b.quest:SetAllPoints(b.well)
-    b.quest:SetTexture(TEXTURE_ITEM_QUEST_BANG or Parts.QUEST_BANG)
+    b.quest:SetTexture(DUI.Art(TEXTURE_ITEM_QUEST_BANG or Parts.QUEST_BANG))
     b.quest:Hide()
     b:SetScript("OnEnter", function(self)
         self.bg:SetVertexColor(1, 1, 1, 0.07)
@@ -1196,7 +1224,7 @@ function Stack:Items(items)
         Parts.PaintPick(b, it.picked == true)
         -- Text stops short of the mark. The mark fades in, but hides instantly
         -- when the tile is reused for an item without one.
-        if it.mark then b.mark:SetTexture(it.mark) end
+        if it.mark then b.mark:SetTexture(DUI.Art(it.mark)) end
         local room = it.mark and -(Parts.ITEM_MARK + 14) or -6
         b.name:SetPoint("RIGHT", b, "RIGHT", room, 0)
         b.sub:SetPoint("RIGHT", b, "RIGHT", room, 0)
@@ -1323,7 +1351,7 @@ local function makeTableRow(t, kind)
     b.pick:SetAllPoints(b)
     b.pick:Hide()
     b.shine = b:CreateTexture(nil, "OVERLAY", nil, 7)   -- Parts.Shine
-    b.shine:SetTexture(Parts.WHITE)
+    b.shine:SetTexture(DUI.Art(Parts.WHITE))
     b.shine:SetBlendMode("ADD")
     b.shine:SetHeight(Parts.LINE)
     b.shine:Hide()

@@ -3,13 +3,14 @@
 ## Notes: The game's own windows in the DaylightUI style.
 ## Notes-ruRU: Окна игры в стиле DaylightUI.
 ## Notes-zhCN: DaylightUI风格的游戏窗口。
+## Notes-zhTW: DaylightUI 風格的遊戲視窗。
 ## Notes-koKR: DaylightUI 스타일의 게임 창.
 ## Notes-esES: Las ventanas del propio juego al estilo DaylightUI.
 ## Notes-esMX: Las ventanas del propio juego al estilo DaylightUI.
 ## Notes-deDE: Die eigenen Fenster des Spiels im DaylightUI-Stil.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 2.6.3
+## Version: 2.8.3
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 

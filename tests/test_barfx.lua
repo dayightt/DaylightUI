@@ -764,3 +764,44 @@ T.test("a hit kicks only the bars of the unit it landed on, and costs nothing fo
     T.eq(#kicked, 0, "a power bar never reacts")
     DUI.BarFx.Kick = realKick
 end)
+
+-- A player's report: the color pick only showed on Flow. Every other style lit
+-- itself in the second color mixed mostly with white, so a picked pair came out
+-- pale and its first color never showed. Picked, both colors must read as themselves.
+T.test("every style shows both picked colors, not just Flow", function()
+    local BLUE, PINK = { 0.1, 0.3, 1 }, { 1, 0.2, 0.5 }
+    local function painted(bar)
+        local fill, out = bar:GetStatusBarTexture(), {}
+        local _, fillSub = fill:GetDrawLayer()
+        for _, r in ipairs({ bar:GetRegions() }) do
+            local layer, sub = r:GetDrawLayer()
+            if r ~= fill and r:GetObjectType() == "Texture" and layer == "ARTWORK" and sub > fillSub then
+                local g = r.__gradient
+                if g then
+                    local c = (g[2].a or 0) >= (g[3].a or 0) and g[2] or g[3]
+                    out[#out + 1] = { c.r, c.g, c.b }
+                else
+                    out[#out + 1] = { r:GetVertexColor() }
+                end
+            end
+        end
+        return out
+    end
+    -- Near a color: the same lean between channels, most of the way there.
+    local function shows(list, want)
+        for _, c in ipairs(list) do
+            local d = math.abs(c[1] - want[1]) + math.abs(c[2] - want[2]) + math.abs(c[3] - want[3])
+            if d < 0.6 then return true end
+        end
+        return false
+    end
+    local missing = {}
+    for _, style in ipairs({ "comet", "embers", "pixelsparks", "pixelblaze", "pixelarc", "tide", "slosh", "molten", "cinders", "daybreak" }) do
+        local DUI, bar, _, read = setup({ style = style, colors = "custom", colorA = BLUE, colorB = PINK })
+        DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
+        local list = painted(bar)
+        if not shows(list, PINK) then missing[#missing + 1] = style .. " (second)" end
+        if not shows(list, BLUE) then missing[#missing + 1] = style .. " (first)" end
+    end
+    T.eq(table.concat(missing, ", "), "", "styles whose picked colors don't show")
+end)

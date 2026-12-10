@@ -68,6 +68,27 @@ local parked = setmetatable({}, { __mode = "k" }) -- game frame -> its original 
 -- With the game's controller UI on, chat is Classic whatever the setting: the
 -- game's chat windows carry its own controller buttons, the Daylight box doesn't.
 function Box.On() return cfg ~= nil and cfg.style ~= "classic" and not DUI.Pad.On() end
+
+-- A plugin drawing the chat its own way (API StandIn "chat"): the panels, tab
+-- rows, header icons and the typing box's shell step aside, and the message
+-- frames stay wherever the plugin put them. Everything underneath keeps working.
+local R = DUI.APIReport
+function Box.StoodIn()
+    return Box.On() and R ~= nil and R.StoodIn ~= nil and R.StoodIn("chat") or false
+end
+
+-- A plugin's own frames for the typing box and the game's chat menu button
+-- (API ChatInput, ChatMenuButton), nil for Daylight UI's own.
+local inputFrame, menuFrame
+function Box.InputFrame() return inputFrame end
+function Box.SetInputFrame(f)
+    inputFrame = f
+    if ns.Chat.Hold then DUI.SafeCall(ns.Chat.Hold, true) end
+end
+function Box.SetMenuFrame(f)
+    menuFrame = f
+    DUI.SafeCall(ns.ChatMenu.Pass)
+end
 function Box.LineFadeIn() return cfg ~= nil and cfg.lineFadeIn ~= false end
 function Box.Frame() return main.frame end
 function Box.Panes() return panes end
@@ -625,10 +646,12 @@ function Box.Unpark(f) if parked[f] then give(f, parked[f]) end end
 
 -- The edit boxes are the windows' children and keep their own alpha (Chat.Input)
 -- regardless of the window's.
+-- Once the game's box has gone secret its answer is secret too and can't be
+-- tested; setting it again does no harm.
 local function ownAlpha(eb)
-    if type(eb) == "table" and eb.SetIgnoreParentAlpha and not eb:IsIgnoringParentAlpha() then
-        eb:SetIgnoreParentAlpha(true)
-    end
+    if type(eb) ~= "table" or not eb.SetIgnoreParentAlpha then return end
+    local own = eb:IsIgnoringParentAlpha()
+    if secret(own) or own ~= true then eb:SetIgnoreParentAlpha(true) end
 end
 
 -- ---------------------------------------------------------------------
@@ -638,6 +661,7 @@ end
 local function dot(b, on)
     if not b.dot then return end
     if on and cfg and cfg.tabDots == false then on = false end
+    local was = b.unread or 0
     b.unread = on and (b.unread or 0) + 1 or 0
     -- Only re-layout the row when the tab's width can change: the count appearing,
     -- disappearing or gaining a digit, not on every line in a busy chat.
@@ -667,6 +691,7 @@ local function dot(b, on)
     if on and M.On() then M.Pop(b.dot) end
     if relay then Box.LayoutTabs(b.pane) end
     DUI.Fire("ChatTabsChanged")
+    if b.unread ~= was then DUI.Fire("ChatUnreadChanged") end
 end
 
 function Box.Alert(b, on)
@@ -813,7 +838,7 @@ local function buildStrip(P)
     strip:SetClipsChildren(true)
     strip:SetPoint("TOPLEFT", P.row, "TOPLEFT", 0, Box.STRIP_TOP)
     strip:SetPoint("BOTTOMLEFT", P.row, "BOTTOMLEFT")
-    strip:SetPoint("RIGHT", P.actions, "LEFT", -Box.ACTION_GAP, 0)
+    strip:SetPoint("RIGHT", P.actions, "LEFT", -2 * Box.ACTION_GAP, 0)
     strip:EnableMouse(true) -- right-click on empty space: Tabs.NewMenu
     strip:SetScript("OnMouseUp", function(self, button)
         if button == "RightButton" then ns.Tabs.NewMenu(self, P == side) end
@@ -1260,8 +1285,11 @@ end
 
 -- Links only the game's own click may open: names (their menu, a whisper) and
 -- channel tags (they open the chat box), and a linked profession or recipe (from
--- Daylight UI's click the game opens nothing). A secret link counts too.
-Box.GAME_ONLY = { player = true, BNplayer = true, playerCommunity = true, channel = true, trade = true, enchant = true }
+-- Daylight UI's click the game opens nothing), and a community invite (from
+-- Daylight UI's click the game refuses every invite's answer all session). A
+-- secret link counts too.
+Box.GAME_ONLY = { player = true, BNplayer = true, playerCommunity = true, channel = true, trade = true, enchant = true,
+                  clubTicket = true }
 function Box.GameOnly(link)
     if type(link) ~= "string" then return false end
     if secret(link) then return true end
@@ -1330,10 +1358,21 @@ end
 -- Header icons: whispers (with unread count), copy, lock, options
 -- ---------------------------------------------------------------------
 
+-- Which icons the settings want. Copy and the bubble have their own switches, and
+-- the bubble opens the whisper window, so "The chat only" has none.
+local function iconWanted(name)
+    if not cfg then return true end
+    if name == "copy" then return cfg.copyButton ~= false end
+    if name == "whispers" then return cfg.whispersIn ~= "chat" and cfg.whispersButton ~= false end
+    if name == "menu" then return cfg.menuButton ~= false end
+    if name == "voice" then return cfg.voiceButton == true end
+    return true
+end
+
+-- The icons are a shared icon row ("chat", and "chatside" on the second
+-- panel), so other addons can hide, move or redress one through the API.
 function Box.BuildActions(P)
     local W, L = DUI.Widgets, DUI.L
-    P.actions = CreateFrame("Frame", nil, P.row)
-    P.actions:SetSize(1, ns.Chat.TAB_ROOM)
     -- The bubble belongs to the main panel, where the whisper tiles are.
     local list = {
         P == main and { "whispers", "ui-chat.png", L["Whispers"], function() ns.Hub.Toggle() end,
@@ -1350,30 +1389,35 @@ function Box.BuildActions(P)
         { "options", "ui-options.png", L["Chat options"], function() DUI.OptionsPanel.Show("Chat.chat") end,
           L["Tabs, look, filters and the rest of the chat's settings."] },
     }
-    P.icons, P.iconOrder = {}, {}
+    -- A newly wanted icon fades in, an unwanted one fades out, the rest glide
+    -- to close the gap, and the tab strip ends at the row's left so tabs get
+    -- the room. A change from outside a layout (another addon's hold) lays the
+    -- tabs out again and seats the game's chat menu button again.
+    local row
+    row = W.IconRow(P.row, { name = P == main and "chat" or "chatside", gap = Box.ACTION_GAP, motion = true,
+        onChange = function()
+            if not row.laying and P.strip then
+                Box.LayoutTabs(P)
+                DUI.SafeCall(ns.ChatMenu.Pass)
+            end
+        end })
+    row:SetHeight(ns.Chat.TAB_ROOM)
+    P.actions = row
     for i = 1, #list do
         local a = list[i]
         if a then
-            P.icons[a[1]] = W.IconButton(P.actions, a[2], a[3], a[4], nil, a[5])
-            P.iconOrder[#P.iconOrder + 1] = a[1]
+            local key = a[1]
+            row.Add(key, { icon = a[2], tip = a[3], onClick = a[4], desc = a[5],
+                wanted = function() return iconWanted(key) end })
         end
     end
+    P.icons, P.iconOrder = row.icons, row.order
     -- Unread whisper count, parented to the bubble so it moves with it.
     local bubble = P.icons.whispers
     if bubble then
         bubble.count = Style.Text(bubble, Style.SIZE.tiny, "LEFT")
         bubble.count:SetPoint("BOTTOMLEFT", bubble, "TOPRIGHT", -6, -10)
     end
-end
-
--- Which icons the settings want. Copy and the bubble have their own switches, and
--- the bubble opens the whisper window, so "The chat only" has none.
-local function iconWanted(name)
-    if name == "copy" then return cfg.copyButton ~= false end
-    if name == "whispers" then return cfg.whispersIn ~= "chat" and cfg.whispersButton ~= false end
-    if name == "menu" then return cfg.menuButton ~= false end
-    if name == "voice" then return cfg.voiceButton == true end
-    return true
 end
 
 -- The headset opens the game's voice chat and channels window, same as its hidden
@@ -1386,43 +1430,19 @@ end
 
 -- The icon the game's chat menu button sits over (ChatMenu.lua), when enabled.
 function Box.MenuIcon()
-    if not cfg or not Box.On() or not main.icons or not iconWanted("menu") then return nil end
+    if menuFrame and Box.On() then return menuFrame end
+    if not cfg or not Box.On() or not main.icons or not main.actions.Wanted("menu") then return nil end
     return main.icons.menu
 end
 
--- Icons in a row from the right edge. A newly wanted one fades in, an unwanted
--- one fades out, the rest glide to close the gap. The tab strip ends at the row's
--- left so tabs get the room. The first layout is instant.
+-- Lays the icons out for the settings as they are now. The first layout is
+-- instant.
 function Box.PlaceActions(P)
     P = P or main
     if not P.icons then return end
-    local M, W = DUI.Motion, DUI.Widgets
-    local x = 0
-    for i = #P.iconOrder, 1, -1 do
-        local b = P.icons[P.iconOrder[i]]
-        local want, from, first = iconWanted(P.iconOrder[i]), b.at, b.placed == nil
-        b.placed = true
-        if want then
-            b:ClearAllPoints()
-            b:SetPoint("RIGHT", P.actions, "RIGHT", -x, 0)
-            b.at = x
-            if from and from ~= x then M.Glide(b, x - from, 0, M.FAST) end
-            if not from and not first then
-                b:Show()
-                M.Tween(b, b:GetAlpha(), 1, M.FAST, function(a) b:SetAlpha(a) end)
-            end
-            x = x + W.ICON_BUTTON + Box.ACTION_GAP
-        else
-            b.at = nil
-            if first then
-                b:Hide()
-            elseif from then
-                M.Tween(b, b:GetAlpha(), 0, M.FAST, function(a) b:SetAlpha(a) end,
-                    function() if not b.at then b:Hide() end end)
-            end
-        end
-    end
-    P.actions:SetWidth(x)
+    P.actions.laying = true
+    P.actions.Layout()
+    P.actions.laying = nil
 end
 
 -- From Tiles.Refresh for the whisper count, from Apply for the lock icon.
@@ -1433,7 +1453,9 @@ function Box.PaintActions(unread)
         c:SetText(unread > 0 and tostring(unread) or "")
         Style.InkText(c, "pop")
         if unread > (Box.lastUnread or 0) and DUI.Motion.On() then DUI.Motion.Pop(c) end
+        local changed = unread ~= (Box.lastUnread or 0)
         Box.lastUnread = unread
+        if changed then DUI.Fire("ChatWhispersChanged") end
     end
     for _, P in ipairs(panes) do
         if P.icons then P.icons.lock.SetIcon(cfg and cfg.locked and "ui-lock.png" or "ui-unlock.png") end
@@ -1535,9 +1557,13 @@ function Box.Place()
     local frame = main.frame
     if not frame then return end
     local area = ns.Chat.Area()
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", area, "TOPLEFT")
-    frame:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, lift)
+    local stood = Box.StoodIn()
+    -- Held by a plugin, the lines stay where it put them.
+    if not stood then
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", area, "TOPLEFT")
+        frame:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, lift)
+    end
     if foot then
         -- Only visible while typing; fades and rises in with the lines.
         local k = math.min(1, lift / (Box.FOOT + 6))
@@ -1548,7 +1574,7 @@ function Box.Place()
         foot:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, y)
         foot:SetHeight(Box.FOOT)
         foot:SetAlpha(k)
-        foot:SetShown(Box.On() and Box.HasFooter() and k > 0)
+        foot:SetShown(Box.On() and not stood and Box.HasFooter() and k > 0)
     end
 end
 
@@ -1639,7 +1665,8 @@ function Box.SideLayout()
     local C, panel, area = ns.Chat, side.panel, side.area
     local inset = C.inset or 0
     if not C.sideSizing then side.holder:SetSize(2 * inset + cfg.sideWidth, 2 * inset + cfg.sideHeight) end
-    panel:SetShown(cfg.panelShown)
+    local stood = Box.StoodIn()
+    panel:SetShown(cfg.panelShown and not stood)
     panel:ClearAllPoints()
     panel:SetAllPoints(side.body)
     local s = Style.GetShell(panel)
@@ -1653,8 +1680,11 @@ function Box.SideLayout()
     side.rule:ClearAllPoints()
     side.rule:SetPoint("TOPLEFT", panel, "TOPLEFT", inset, -(inset + C.TAB_ROOM))
     side.rule:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -inset, -(inset + C.TAB_ROOM))
-    side.frame:ClearAllPoints()
-    side.frame:SetAllPoints(area)
+    if not stood then
+        side.frame:ClearAllPoints()
+        side.frame:SetAllPoints(area)
+    end
+    side.row:SetShown(not stood)
     layoutRow(side, panel, inset)
 end
 
@@ -1732,7 +1762,8 @@ function Box.Apply(c)
     local on = Box.On()
     local tab = Box.Tabs()[Box.Picked()]
     main.frame:SetShown(on and not (tab and tab.combat))
-    main.row:SetShown(on)
+    main.row:SetShown(on and not Box.StoodIn())
+    ns.Feel.ShowInputBacks(not Box.StoodIn())
     if not on then ns.Tabs.ShowCombatLog(false) end
     Box.Font()
     for _, P in ipairs(panes) do ns.Chat.LineTime(P.frame) end

@@ -3,13 +3,14 @@
 ## Notes: Nameplates in the DaylightUI style: our bars, casts with interruptible highlights, your debuffs, crowd control and quest marks.
 ## Notes-ruRU: Индикаторы здоровья в стиле DaylightUI: полосы, заклинания с подсветкой прерываемых, ваши отрицательные эффекты, контроль и метки заданий.
 ## Notes-zhCN: DaylightUI风格的姓名板：血条、可打断施法高亮、你的减益效果、控制效果和任务标记。
+## Notes-zhTW: DaylightUI 風格的名條：血條、可打斷施法醒目提示、你的減益效果、控場效果和任務標記。
 ## Notes-koKR: DaylightUI 스타일의 이름표: 바, 차단 가능한 시전 강조, 내 약화 효과, 군중 제어, 퀘스트 표시.
 ## Notes-esES: Placas de nombre al estilo DaylightUI: barras propias, lanzamientos con resaltado de interrumpibles, tus perjuicios, control de masas y marcas de misión.
 ## Notes-esMX: Placas de nombre al estilo DaylightUI: barras propias, lanzamientos con resaltado de interrumpibles, tus perjuicios, control de masas y marcas de misión.
 ## Notes-deDE: Namensplaketten im DaylightUI-Stil: eigene Leisten, Zauber mit Hervorhebung für Unterbrechbares, deine Schwächungszauber, Kontrolleffekte und Questmarkierungen.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 2.6.3
+## Version: 2.8.3
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 

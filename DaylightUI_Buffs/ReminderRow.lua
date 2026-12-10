@@ -274,16 +274,16 @@ local function paintTile(t)
     t.edge:SetShown(not shaped)
     -- A shape: the action bars' art, the icon masked once.
     if shaped then
-        t.shapeOuter:SetTexture(shapeFile(shaped))
+        t.shapeOuter:SetTexture(DUI.Art(shapeFile(shaped)))
         DUI.Palette.Paint(t.shapeOuter, "SetVertexColor", bc, 1)
         t.shapeOuter:ClearAllPoints()
         t.shapeOuter:SetAllPoints(t)
         t.shapeOuter:SetShown(T > 0)
-        t.shapeHole:SetTexture(shapeFile(shaped, "hole"), "CLAMPTOWHITE", "CLAMPTOWHITE")
+        t.shapeHole:SetTexture(DUI.Art(shapeFile(shaped, "hole")), "CLAMPTOWHITE", "CLAMPTOWHITE")
         t.shapeHole:ClearAllPoints()
         t.shapeHole:SetPoint("TOPLEFT", t, "TOPLEFT", T, -T)
         t.shapeHole:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -T, T)
-        t.shapeMask:SetTexture(shapeFile(shaped), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        t.shapeMask:SetTexture(DUI.Art(shapeFile(shaped)), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         t.shapeMask:ClearAllPoints()
         t.shapeMask:SetAllPoints(t.icon)
         if not t.masked then
@@ -382,7 +382,7 @@ local function strip(t)
     v:SetClipsChildren(true)
     v:SetAllPoints(t.icon)
     local bar = CreateFrame("StatusBar", nil, v)
-    bar:SetStatusBarTexture(WHITE)
+    bar:SetStatusBarTexture(DUI.Art(WHITE))
     bar:GetStatusBarTexture():SetAlpha(0)
     bar:SetMinMaxValues(1, 7)
     bar:SetReverseFill(true)
@@ -391,7 +391,7 @@ local function strip(t)
     for i, id in ipairs(BL.ReminderData.TRACKING) do
         local tex = row:CreateTexture(nil, "ARTWORK")
         local icon = C_Spell and C_Spell.GetSpellTexture and BL.Plain(C_Spell.GetSpellTexture(id))
-        tex:SetTexture(icon or 134400)
+        tex:SetTexture(DUI.Art(icon or 134400))
         v.icons[i] = tex
     end
     t.strip = v
@@ -427,7 +427,7 @@ end
 local function fill(t, e)
     t.entry = e
     t.key = e.key
-    t.icon:SetTexture(e.icon or 134400)
+    t.icon:SetTexture(DUI.Art(e.icon or 134400))
     t.icon:SetDesaturated(e.count == 0 or e.gray == true)
     if e.secretType ~= nil then
         t.icon:Hide()
@@ -892,8 +892,10 @@ end
 -- The row isn't a window, so the game's Select (left menu button, "focus the
 -- interface") finds nothing to focus while it shows by itself (leaving an inn).
 -- It's one of Daylight UI's pieces Select steps through (Pad.HudAdd), while it
--- has icons you can click: the D-pad steps through the icons, A clicks the
--- cast button over the one picked (the same as a left click), B goes back.
+-- shows icons. Every icon is a stop, buffs someone else gives too: the D-pad
+-- steps through them, A clicks the cast button over the one picked when it has
+-- one (the same as a left click), X hides it (the same as a middle click), B
+-- goes back.
 -- Set up only in the Gamepad profile (Pad.Profile; changing profile needs a
 -- reload): every other profile gets none of this, not even the HudChanged
 -- call each time the row places its buttons.
@@ -905,10 +907,14 @@ function Row.ButtonOf(tile)
     end
 end
 
+-- Every icon the row shows is a stop, also one you can't cast yourself (a
+-- buff someone else in the group gives, missing after you died): X hides it,
+-- as a middle click does, and A casts the ones with a cast button.
 local function padTiles()
     local list = {}
     for _, t in ipairs(Row.active) do
-        if t:IsShown() and not t.leaving and Row.ButtonOf(t) then list[#list + 1] = t end
+        local e = t.entry
+        if t:IsShown() and not t.leaving and e and not e.sample then list[#list + 1] = t end
     end
     return list
 end
@@ -932,10 +938,14 @@ function Row.SetupPad()
               if not e then return nil end
               return e.item and (USE or L["Use"]) or (CONTEXT_ACTION_LABEL_CAST or L["Cast"])
           end,
+          when = function(t) return t ~= nil and Row.ButtonOf(t) ~= nil end,
           secure = function(t)
               local b = t and Row.ButtonOf(t)
               return b and { type = "click", clickbutton = b } or nil
           end },
+        { key = "X", label = function() return HIDE or L["Hide"] end,
+          when = function(t) return t ~= nil and t.entry ~= nil end,
+          run = function(t) if t and t.entry then hideKey(t.entry.key) end end },
     }
     DUI.Pad.Follow(holder, function() DUI.Pad.Leaving(holder) end, true)
     DUI.Pad.HudAdd(holder, function() return #padTiles() > 0 end, DUI.Pad.HUD_ORDER.reminders)

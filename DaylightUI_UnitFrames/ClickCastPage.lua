@@ -104,7 +104,7 @@ end
 local function updateLine(line, i, b)
     line.index = i
     local icon = C_Spell and type(C_Spell.GetSpellTexture) == "function" and C_Spell.GetSpellTexture(b.spell)
-    line.icon:SetTexture(icon or 134400)   -- the question mark
+    line.icon:SetTexture(DUI.Art(icon or 134400))   -- the question mark
     local name = C_Spell and type(C_Spell.GetSpellName) == "function" and C_Spell.GetSpellName(b.spell)
     line.name:SetText(type(name) == "string" and name or b.name or string.format(L["Spell %s"], tostring(b.spell)))
     local known = CC.Known(b.spell)
@@ -130,6 +130,8 @@ local bindingList = {
         row.empty:SetText(L["No spells bound yet."])
     end,
     update = function(row)
+        -- What's listed here is what the frames do (they follow after a fight).
+        CC.Sync()
         local n = 0
         for i, b in ipairs(CC.List()) do
             if type(b) == "table" and type(b.spell) == "number" and CC.SUFFIX[b.button] then

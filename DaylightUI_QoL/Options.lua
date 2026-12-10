@@ -11,6 +11,7 @@ ns.CAMERA_SLIDER = setmetatable({ type = "slider", key = "cameraZoom", label = "
 
 -- Battleground timer rows do nothing while the whole feature is off.
 local function bgOff(get) return get("bgTimers") ~= true end
+local bgLook = DaylightUI.Options.LookRows("bgFrame", bgOff, "2.8")
 
 -- The loot feed page's pieces.
 local LOOT_MOVER = "qol.loot"
@@ -125,7 +126,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "fastLoot", label = "Faster looting",
               desc = "When auto loot is on, everything is picked up at once instead of one item at a time." },
             { type = "toggle", key = "lootSparkles", label = "Show quest item sparkles",
-              desc = "Lootable quest objects sparkle, and so do quest givers (the game has no setting for one alone). The game only sparkles with its outline around what you point at off, so this keeps that outline off. Turning this off puts the outline back; the sparkle may stay until you restart the game." },
+              desc = "Lootable quest objects sparkle, and so do quest givers (the game has no setting for one alone). Your outline mode and Self Highlight are left as you set them. Turning this off may leave the sparkle until you restart the game." },
         } },
         { label = "Cursor ring", items = {
             { type = "toggle", key = "cursorRing", label = "Ring around the cursor",
@@ -280,6 +281,7 @@ ns.OPTIONS = { pages = {
               desc = "The chips' short names and seconds.",
               disabled = function(get) return bgOff(get) or get("bgChips") == false end },
         } },
+        { label = "Battleground borders and background", items = bgLook },
         { label = "Error messages", items = {
             { type = "toggle", key = "quietErrors", label = "Quiet error messages",
               desc = "Hides the red text and voice line from pressing a button too soon: not enough rage, mana or energy, not ready yet, out of range, no target. The useful ones still show: bags full, interrupted, line of sight, quest messages." },

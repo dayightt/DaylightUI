@@ -29,7 +29,9 @@ Listing.ROW_GAP = 10
 Listing.IN = 12          -- inside the settings panel, from its edges
 Listing.ROLE_ICON, Listing.ROLE_GAP = 16, 6   -- a role button's badge, and the space before its word
 Listing.PANEL = { 1, 1, 1, 0.035 }
+DUI.Palette.Role("lfg.listing.panel", Listing.PANEL)   -- a theme can replace it (Palette.lua)
 Listing.RULE = { 1, 1, 1, 0.07 }
+DUI.Palette.Role("lfg.listing.rule", Listing.RULE)   -- a theme can replace it (Palette.lua)
 Listing.COUNT_W = 60     -- the "0 / 255" counter on the note box's right
 Listing.MAX_NOTE = 255
 Listing.EVENTS = { "LFG_LIST_ACTIVE_ENTRY_UPDATE", "LFG_LIST_ROLE_UPDATE", "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED",
@@ -57,7 +59,8 @@ function Listing.Load()
     Listing.cat = a and a.categoryID or Listing.cat
     Listing.sel = {}
     for _, id in ipairs(e.activityIDs) do Listing.sel[id] = true end
-    Listing.npf = e.newPlayerFriendly == true
+    -- In chat lockdown the listing's switches read secret; Plain gives nil then.
+    Listing.npf = Data().Plain(e.newPlayerFriendly) == true
     local style = Data().Plain(e.generalPlaystyle)
     if Data().PlaystyleWord(style) then Listing.style = style end
     return true
@@ -80,7 +83,7 @@ function Listing.Changed()
     local was = {}
     for _, id in ipairs(e.activityIDs) do was[id] = true end
     for _, id in ipairs(ids) do if not was[id] then return true end end
-    if (e.newPlayerFriendly == true) ~= (Listing.npf == true) then return true end
+    if (Data().Plain(e.newPlayerFriendly) == true) ~= (Listing.npf == true) then return true end
     if Data().Plain(e.generalPlaystyle) ~= Listing.style then return true end
     local note = Data().Plain(e.comment)
     if type(note) == "string" and note ~= Listing.NoteText() then return true end
@@ -586,7 +589,9 @@ function Listing.PaintFooter()
     local list = { { text = listed and (LFG_LIST_UPDATE or L["Update"]) or L["List me"], primary = true,
         off = why ~= nil or not Listing.Changed(), onClick = Listing.Post } }
     if listed then
-        list[2] = { text = L["Unlist"], tone = "no", off = not can, onClick = Listing.Unlist }
+        -- Unlist shares the short rest with Ask to Join and Invite, as on the Find card.
+        list[2] = { text = L["Unlist"], tone = "no", off = not can,
+            onClick = function() if ns.Say.Rested() then Listing.Unlist() end end }
     else
         list[2] = { text = L["Clear"], off = next(Listing.sel) == nil, onClick = Listing.Clear }
     end

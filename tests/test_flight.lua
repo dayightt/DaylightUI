@@ -295,11 +295,12 @@ T.test("flight: a route with no direct path is timed over the paths that join it
     T.eq(F.Routes()["2>7"], 62, "a flight landing at the first stop isn't learned either")
 end)
 
-T.test("flight: a whole flight longer than the path is trusted", function()
+T.test("flight: without the map's stops, a whole flight longer than the paths is trusted", function()
     local F = login()
+    noHops()
     stub.qol.FlightPaths = { ["2>6"] = 60 }
     fly(F)
-    stub.Advance(360)   -- the game flew the long way round
+    stub.Advance(360)   -- the game flew the long way round, over points the map didn't name
     land(F)
     T.eq(F.Routes()["2>6"], 360, "learned")
     leave()
@@ -308,6 +309,103 @@ T.test("flight: a whole flight longer than the path is trusted", function()
     stub.Advance(300)
     F.Tick()
     T.eq(bar().f.time:GetText(), F.FormatTime(60), "minutes still shown as minutes")
+end)
+
+T.test("flight: a time learned over a longer way isn't used once the map flies a short one", function()
+    local F = login()
+    -- Menethil Harbor by way of Ironforge: six minutes, learned on landing.
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["6>7"] = 300, ["2>7"] = 20 }
+    fly(F, 3)
+    stub.Advance(360)
+    land(F)
+    T.eq(F.Routes()["2>7"], 360, "the long way's time is learned")
+    leave()
+    -- A new point learned: the map now flies straight there, twenty seconds.
+    hops[3] = { { 1, 3 } }
+    fly(F, 3)
+    local box = bar().f
+    T.eq(box.time:GetText(), "0:20", "the map's own route, not 6:00")
+    stub.Advance(20)
+    land(F)
+    T.eq(F.Routes()["2>7"], 20, "the short way's time replaces it")
+end)
+
+T.test("flight: a saved time far over the route's path is not counted down from", function()
+    local F = login()
+    undercity()
+    local path = stub.qol.FlightPaths["11>21"]
+    -- Saved by an older release, which trusted any longer time.
+    F.Routes()["11>21"] = path * 3
+    fly(F, 3)
+    local box = bar().f
+    T.eq(box.time:GetText(), F.FormatTime(path), "the path's time, not minutes too many")
+    stub.Advance(path)
+    land(F)
+    T.eq(F.Routes()["11>21"], path, "the real flight fixes the saved time")
+end)
+
+T.test("flight: a route the path table has wrong is learned once two flights agree", function()
+    local F = login()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    fly(F)
+    stub.Advance(360)
+    land(F)
+    leave()
+    T.isnil(F.Routes()["2>6"], "one flight far off the map's own route isn't trusted yet")
+    fly(F)
+    T.eq(bar().f.time:GetText(), "1:00", "still the path's time")
+    stub.Advance(350)
+    land(F)
+    leave()
+    fly(F)
+    T.eq(bar().f.time:GetText(), F.FormatTime(350), "two flights that agree beat the table")
+    stub.Advance(355)
+    land(F)
+    leave()
+    fly(F)
+    T.eq(bar().f.time:GetText(), F.FormatTime(355), "the newest of them")
+    stub.Advance(62)
+    land(F)
+    leave()
+    fly(F)
+    T.eq(bar().f.time:GetText(), "1:02", "a flight that fits the path again wins")
+end)
+
+T.test("flight: times that agreed against the table only count over that same route", function()
+    local F = login()
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["2>7"] = 10, ["7>6"] = 10 }
+    F.Doubts()["2>6"] = { t = 350, n = 2, g = 60 }
+    fly(F)
+    T.eq(bar().f.time:GetText(), "5:50", "two flights over this route agreed")
+    stub.Advance(1)
+    TaxiRequestEarlyLanding()
+    land(F)
+    leave()
+    -- A new point: the map now flies by way of Menethil Harbor, twenty seconds.
+    hops[2] = { { 1, 3 }, { 3, 2 } }
+    fly(F)
+    T.eq(bar().f.time:GetText(), "0:20", "the new route's time, not the old one's")
+end)
+
+T.test("flight: a /reload mid-flight keeps checking against the map's route", function()
+    local F = login()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    fly(F)
+    local s = {}
+    for k, v in pairs(DaylightUI.DB.Character().flight) do s[k] = v end
+    -- A /reload ten seconds in: the flight is read back from what was saved.
+    F = login()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    s.wall = time() - 10
+    DaylightUI.DB.Character().flight = s
+    onTaxi = true
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    settle()
+    T.truthy(shown(), "carried on")
+    T.eq(s.sure, true, "the saved flight says its guess is the map's own route")
+    stub.Advance(350)
+    land(F)
+    T.isnil(F.Routes()["2>6"], "a time far over the map's route isn't learned after a /reload either")
 end)
 
 T.test("flight: without the client's flight point list, names are the key", function()

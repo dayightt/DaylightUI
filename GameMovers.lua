@@ -137,7 +137,31 @@ end
 -- game keeps it hidden. The game makes it with its other loot frames, before
 -- any addon loads (GroupLootFrame.xml in Blizzard_UIPanels_Game, which isn't
 -- load-on-demand), hidden until the first roll, so it's there for Setup.
+-- While the slot was never moved by hand it starts above the game's controller
+-- bars, like the pieces Movers lifts (Movers.PadLift): the slot's usual spot
+-- is the bottom middle, where those bars are.
 GM.PAD_ROLLS = "GamepadGroupLootRollFrame"
+
+-- How far the controller roll window, its bottom at y (CENTER offsets in
+-- UIParent units) and centered on x, goes up to clear the controller bars: 0
+-- once the slot was moved by hand, or with nothing under it.
+function GM.PadRollLift(x, bottom)
+    local f = _G[GM.PAD_ROLLS]
+    if type(f) ~= "table" or not (DUI.Pad and DUI.Pad.Features()) or GM.Spot("GroupLootContainer") then return 0 end
+    local bars = DUI.Movers.PadBars and DUI.Movers.PadBars()
+    if not bars then return 0 end
+    local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local half = (f:GetWidth() or 0) * r / 2
+    if x - half >= bars.r or x + half <= bars.l then return 0 end
+    return math.max(0, bars.t + DUI.Movers.PAD_GAP - bottom)
+end
+
+-- The Loot Rolls handle's spot: the slot's, raised with the controller roll
+-- window so the two match in unlock mode.
+function GM.RollHome()
+    local x, y, w, h = GM.RollSlot()
+    return x, y + GM.PadRollLift(x, y - h / 2), w, h
+end
 
 function GM.PlacePadRolls()
     local f = _G[GM.PAD_ROLLS]
@@ -150,10 +174,58 @@ function GM.PlacePadRolls()
     local x, y, _, h = GM.RollSlot()
     local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
     if not (r and r > 0) then return end
+    local bottom = y - h / 2
+    bottom = bottom + GM.PadRollLift(x, bottom)
     f:SetFrameStrata("DIALOG")
     f:ClearAllPoints()
-    f:SetPoint("BOTTOM", UIParent, "CENTER", x / r, (y - h / 2) / r)
+    f:SetPoint("BOTTOM", UIParent, "CENTER", x / r, bottom / r)
 end
+
+-- In controller mode the game opens the loot window where the hidden mouse
+-- pointer is (LootFrame.lua Open: at least 350 up from the bottom, its items
+-- hanging down from there), not on its Edit Mode spot, so it usually opened over
+-- the controller bars. In the Gamepad profile (Pad.Features), with General's
+-- padLootHigh on, it opens in the upper middle of the screen instead, its top PAD_LOOT_TOP of the screen's height down
+-- from the top, or centered where the Loot Window handle was moved. The game
+-- places it again each time it opens, and with mouse and keyboard it goes back
+-- to its Edit Mode spot, so nothing has to be put back.
+GM.PAD_LOOT_TOP = 0.3
+
+function GM.PlacePadLoot()
+    local f = _G.LootFrame
+    if type(f) ~= "table" or not f.SetPoint or not (DUI.Pad and DUI.Pad.Features()) then return end
+    if DUI.DB.General().padLootHigh ~= true then return end
+    if f.IsForbidden and f:IsForbidden() then return end
+    if f.IsProtected and f:IsProtected() and InCombatLockdown() then return end
+    local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    if not (r and r > 0) then return end
+    local x, y = GM.Spot("LootFrame")
+    f:ClearAllPoints()
+    if x then
+        f:SetPoint("CENTER", UIParent, "CENTER", x / r, y / r)
+    else
+        f:SetPoint("TOP", UIParent, "TOP", 0, -UIParent:GetHeight() * GM.PAD_LOOT_TOP / r)
+    end
+end
+
+-- The loot window is placed as it opens (OnShow runs inside the game's Open,
+-- right after it put the window at the pointer); a loot window opened again
+-- while still shown only gets the event. Nothing is hooked until the setting
+-- is on.
+local lootHooked = false
+local function hookPadLoot()
+    local loot = _G.LootFrame
+    if lootHooked or DUI.DB.General().padLootHigh ~= true then return end
+    if type(loot) ~= "table" or not loot.HookScript then return end
+    lootHooked = true
+    loot:HookScript("OnShow", function() DUI.SafeCall(GM.PlacePadLoot) end)
+    DUI.RegisterEvent("LOOT_OPENED", function()
+        C_Timer.After(0, function() DUI.SafeCall(GM.PlacePadLoot) end)
+    end)
+end
+DUI.On("SettingChanged", function(scope, path)
+    if scope == "general" and path == "padLootHigh" then hookPadLoot() end
+end)
 
 -- name -> { parent, points }: where the game had a frame before it was moved,
 -- so a reset can put it back (the game only re-places it when it shows).
@@ -485,7 +557,7 @@ function GM.Setup()
                 minW = spec.minW, minH = spec.minH,
                 scale = function(s) sized(spec, s) end,
                 home = spec.fit and function() return fitHome(spec) end
-                    or spec.slot and function() return GM.RollSlot() end
+                    or spec.slot and function() return GM.RollHome() end
                     or spec.homed and function() return homeSpot(spec) end or nil,
                 size = spec.slot and function() return select(3, GM.RollSlot()) end or nil,
                 onDrag = spec.slot and rollDrag or nil,
@@ -510,6 +582,7 @@ function GM.Setup()
         DUI.On("RollSlotMoved", function() DUI.SafeCall(GM.PlacePadRolls) end)
         DUI.SafeCall(GM.PlacePadRolls)
     end
+    hookPadLoot()
     local em = _G.EditModeManagerFrame
     if type(em) == "table" and em.HookScript then em:HookScript("OnHide", soon) end
 end

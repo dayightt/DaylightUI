@@ -78,7 +78,7 @@ local function place(p, b, cfg)
 end
 
 local function layout(p, b, cfg, text, d)
-    p.iconStyle, p.classIcons = d.portraits.icons, d.portraits.classIcons
+    UF.WearIcons(p, d.portraits)
     p.rangeFade, p.rangeAlpha = d.range.enabled, UF.RangeAlpha(d.range, false)
     p.rangePick = UF.RangePick(d.range)
     p:SetSize(2 * Pixel.Snap(p, cfg.width / 2), 2 * Pixel.Snap(p, cfg.height / 2))

@@ -221,10 +221,24 @@ function Feed.GearIcon(name)
     return near
 end
 
--- A skill's ribbon: its spell's icon (a profession) or its gear's (a
--- weapon, a shield), and its cap from the skill list when it's there.
+-- Icon of one of the player's professions by its name, from the game's own
+-- profession list, or nil. Never by spell name: on Forever another spell is
+-- also called "Cooking" (1240967, a gem icon), and a lookup by name finds it.
+function Feed.ProfessionIcon(name)
+    if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then return nil end
+    local list = { GetProfessions() }
+    for i = 1, table.maxn(list) do
+        if list[i] then
+            local n, icon = GetProfessionInfo(list[i])
+            if n == name and icon then return icon end
+        end
+    end
+end
+
+-- A skill's ribbon: its profession's icon, or its gear's (a weapon, a
+-- shield), else its spell's, and its cap from the skill list when it's there.
 function Feed.SkillOf(name, rank)
-    local icon = Feed.GearIcon(name)
+    local icon = Feed.ProfessionIcon(name) or Feed.GearIcon(name)
     local tex = (C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture
     if not icon and type(tex) == "function" then
         local ok, t = pcall(tex, name)
@@ -390,11 +404,11 @@ local function makeRow()
     -- The icon in an outline of its quality, a dark well under it (the
     -- item tiles' way: Parts).
     row.edge = row:CreateTexture(nil, "ARTWORK")
-    row.edge:SetTexture(DUI.Win.Parts.WHITE)
+    row.edge:SetTexture(DUI.Art(DUI.Win.Parts.WHITE))
     row.edge:SetSize(Feed.ICON + 2, Feed.ICON + 2)
     row.well = row:CreateTexture(nil, "ARTWORK", nil, 1)
-    row.well:SetTexture(DUI.Win.Parts.WHITE)
-    row.well:SetVertexColor(0, 0, 0, 1)
+    row.well:SetTexture(DUI.Art(DUI.Win.Parts.WHITE))
+    row.well:SetVertexColor(DUI.Style.Shade(1))
     row.well:SetPoint("TOPLEFT", row.edge, "TOPLEFT", 1, -1)
     row.well:SetPoint("BOTTOMRIGHT", row.edge, "BOTTOMRIGHT", -1, 1)
     row.icon = row:CreateTexture(nil, "OVERLAY")
@@ -405,14 +419,14 @@ local function makeRow()
     row.count = Style.Text(row, textSize() - 1, "LEFT", Feed.FONT)
     -- The light that runs across as it lands, kept inside the angled ends.
     row.shine = row:CreateTexture(nil, "OVERLAY", nil, 7)
-    row.shine:SetTexture(DUI.Win.Parts.WHITE)
+    row.shine:SetTexture(DUI.Art(DUI.Win.Parts.WHITE))
     row.shine:SetBlendMode("ADD")
     row.shine:SetHeight(Feed.ROW_H)
     row.shine:Hide()
     Style.Clip(row, row.shine, "inner")
     -- An epic's burst, spreading out from the icon past the ribbon.
     row.burst = row:CreateTexture(nil, "ARTWORK", nil, -8)
-    row.burst:SetTexture(Feed.BURST)
+    row.burst:SetTexture(DUI.Art(Feed.BURST))
     row.burst:SetBlendMode("ADD")
     row.burst:SetPoint("CENTER", row.edge, "CENTER", 0, 0)
     row.burst:Hide()
@@ -439,18 +453,18 @@ local function fill(row)
     local c = qualityColor(e)
     DUI.Palette.Paint(row.edge, "SetVertexColor", c, 1)
     if e.money then
-        row.icon:SetTexture(Feed.CoinIcon(e.money))
+        row.icon:SetTexture(DUI.Art(Feed.CoinIcon(e.money)))
         row.name:SetText("+ " .. DUI.MoneyString(e.money))
         Style.InkText(row.name, "MONEY")
         row.count:SetText("")
     elseif e.skill then
-        row.icon:SetTexture(e.icon)
+        row.icon:SetTexture(DUI.Art(e.icon))
         row.name:SetText(e.name)
         Style.InkText(row.name, "VALUE")
         row.count:SetText(skillText(e, e.rank))
         Style.InkText(row.count, "pop")
     else
-        row.icon:SetTexture(e.icon or 134400)
+        row.icon:SetTexture(DUI.Art(e.icon or 134400))
         row.name:SetText(e.name)
         if db("lootFeedNameColor") == "white" then
             Style.InkText(row.name, "VALUE")

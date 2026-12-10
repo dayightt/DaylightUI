@@ -585,6 +585,7 @@ T.test("dev mem: walks our namespaces and saved settings once each and names the
     DUI.memProbeBig = {}
     for i = 1, 2000 do DUI.memProbeBig[i] = { "x" .. i } end
     DUI.memProbeAgain = DUI.memProbeBig            -- reached twice, counted once
+    ns.Mem.TOP = 60   -- deep enough to list a module's branch whatever the core's sizes are
     local lines = ns.Mem.Run()
     T.truthy(lines[1]:find("the walk reached", 1, true), lines[1])
     local all = table.concat(lines, "\n")
@@ -1200,6 +1201,38 @@ T.test("dev: padlog writes presses, stops, windows and taint only when they chan
     local _, count = text:gsub("press", "")
     T.eq(count, 2, text)
     back()
+end)
+
+T.test("dev: /dui healcheck look answers the heal looks' three game checks, plain and secret", function()
+    local DUI, UF = stub.Load({ module = true })
+    _G.DaylightUIDevDB = nil
+    stub.HealCalc()
+    stub.units.player = { name = "Me", isPlayer = true, class = "PRIEST", health = 90, maxHealth = 100, incoming = 40, guid = "Player-1-1" }
+    stub.FireEvent("UNIT_HEAL_PREDICTION", "player")
+    stub.RunTimers()
+    local ns = loadDev()
+    DUI.RunCommand("healcheck look")
+    T.truthy(stub.ChatContains("watching your own frame"), table.concat(stub.chat, "\n"))
+    stub.FireEvent("UNIT_HEAL_PREDICTION", "player")
+    stub.Advance(ns.HealCheck.LOOK + 1)
+    stub.RunTimers()
+    local out = DaylightUIDevDB and DaylightUIDevDB.healcheckLook
+    T.truthy(out, table.concat(stub.chat, "\n"))
+    T.truthy(out[2]:find("1 line at rest", 1, true), out[2])
+    T.truthy(out[3]:find("2 overheal flag", 1, true), out[3])
+    T.truthy(out[4]:find("3 two calculators", 1, true), out[4])
+    T.truthy(stub.ChatContains("3 two calculators"), "the lines reach chat too")
+    -- Under the client's restrictions every answer is secret: said, never compared.
+    stub.SetRestriction("PvPMatch", true)
+    DUI.RunCommand("healcheck look")
+    stub.FireEvent("UNIT_HEAL_PREDICTION", "player")
+    stub.Advance(ns.HealCheck.LOOK + 1)
+    stub.RunTimers()
+    stub.SetRestriction("PvPMatch", false)
+    out = DaylightUIDevDB.healcheckLook
+    T.truthy(out[3]:find("secret", 1, true), out[3])
+    T.truthy(out[4]:find("secret", 1, true), out[4])
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("dev: /dui healcheck counts the heal events each raid tile gets in a battleground and saves a line per tile", function()

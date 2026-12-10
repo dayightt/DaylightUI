@@ -3,13 +3,14 @@
 ## Notes: The game's action bars in the DaylightUI style: framed buttons, a centred layout with fading side grids, movable in unlock mode.
 ## Notes-ruRU: Панели команд в стиле DaylightUI: кнопки в рамках, раскладка по центру с исчезающими боковыми сетками, перемещение в режиме разблокировки.
 ## Notes-zhCN: DaylightUI风格的动作条：带边框的按钮，居中布局与渐隐的侧边网格，可在解锁模式中移动。
+## Notes-zhTW: DaylightUI 風格的快捷列：有邊框的按鈕、置中排列與淡出的側邊按鈕區，可在解鎖模式中移動。
 ## Notes-koKR: DaylightUI 스타일의 행동 단축바: 테두리 버튼, 가운데 배치와 서서히 사라지는 측면 격자, 잠금 해제 모드에서 이동 가능.
 ## Notes-esES: Las barras de acción del juego al estilo DaylightUI: botones enmarcados, una disposición centrada con cuadrículas laterales que se desvanecen, movibles en el modo desbloqueo.
 ## Notes-esMX: Las barras de acción del juego al estilo DaylightUI: botones enmarcados, una disposición centrada con cuadrículas laterales que se desvanecen, movibles en el modo desbloqueo.
 ## Notes-deDE: Die Aktionsleisten des Spiels im DaylightUI-Stil: gerahmte Tasten, eine mittige Anordnung mit verblassenden Seitenrastern, im Entsperrmodus verschiebbar.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 2.6.3
+## Version: 2.8.3
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 

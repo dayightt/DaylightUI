@@ -73,13 +73,13 @@ function Window.Tabard(tex, emblem)
         else
             emblem:SetTexCoord(0, 1, 0, 1)
             emblem:SetAllPoints(tex)
-            emblem:SetTexture(t.emblemFileID)
+            emblem:SetTexture(DUI.Art(t.emblemFileID))
         end
         if type(t.emblemColor) == "table" and t.emblemColor.GetRGB then emblem:SetVertexColor(t.emblemColor:GetRGB()) end
         emblem:Show()
         return
     end
-    tex:SetTexture(Window.ICON)
+    tex:SetTexture(DUI.Art(Window.ICON))
     Style.CropIcon(tex)
     emblem:Hide()
 end
@@ -227,7 +227,7 @@ local function makeAlert(f)
     a.edge:SetPoint("TOPLEFT", a, "TOPLEFT", 0, 0)
     a.edge:SetPoint("BOTTOMLEFT", a, "BOTTOMLEFT", 0, 0)
     a.edge:SetWidth(Window.MOTD_EDGE)
-    a.edge:SetTexture(Win.Parts.WHITE)
+    a.edge:SetTexture(DUI.Art(Win.Parts.WHITE))
     a.text = Style.Text(a, Style.SIZE.body, "LEFT")
     a.text:SetPoint("LEFT", a, "LEFT", Window.MOTD_PAD_X, 0)
     a.text:SetPoint("RIGHT", a, "RIGHT", -Window.MOTD_PAD_X, 0)
@@ -268,12 +268,12 @@ local function makeMotd(f)
     m.edge:SetPoint("TOPLEFT", m, "TOPLEFT", 0, 0)
     m.edge:SetPoint("BOTTOMLEFT", m, "BOTTOMLEFT", 0, 0)
     m.edge:SetWidth(Window.MOTD_EDGE)
-    m.edge:SetTexture(Win.Parts.WHITE)
+    m.edge:SetTexture(DUI.Art(Win.Parts.WHITE))
     m.key = Style.Text(m, Style.SIZE.tiny, "LEFT")
     m.key:SetPoint("TOPLEFT", m, "TOPLEFT", Window.MOTD_PAD_X, -Window.MOTD_PAD_Y - 2)
     m.key:SetText(Style.Upper and Style.Upper(L["Today"]) or string.upper(L["Today"]))
     m.new = m:CreateTexture(nil, "ARTWORK")
-    m.new:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    m.new:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
     m.new:SetSize(DUI.Widgets.CHIP_DOT, DUI.Widgets.CHIP_DOT)
     m.new:SetPoint("LEFT", m.key, "RIGHT", 5, 0)
     m.edit = DUI.Widgets.Link(m, Style.SIZE.small)
@@ -397,7 +397,10 @@ function Window.Voice()
     local v = f and f.voice
     if not v then return end
     local show = call(C_VoiceChat, "IsEnabled") == true and ns.Data.Club() ~= nil
-    v:SetShown(show)
+    if f.voiceShown ~= show then
+        f.voiceShown = show
+        f.headerIcons.Layout()
+    end
     if not show then return end
     v.SetOff(Window.VoiceOff() ~= nil)
     v.on = Window.VoiceActive()
@@ -489,7 +492,7 @@ local function shut(f)
     DUI.Fire("GuildClosed")
 end
 
--- Close this one now; the game's closes its own way (HideUIPanel). The game's frame
+-- Close this one now and the game's with it (Win.HideGame). The game's frame
 -- isn't protected (seen in game), so this works in a fight too.
 function Window.Close()
     local f = Window.frame
@@ -498,7 +501,7 @@ function Window.Close()
     if P and P.Leave then P.Leave() end
     shut(f)
     local g = Window.Game()
-    if g and g:IsShown() then HideUIPanel(g) end
+    if g and g:IsShown() then Win.HideGame(g) end
 end
 
 -- Which window opens, Daylight UI's or the game's own (Win.Swap): the header's swap
@@ -512,7 +515,7 @@ function Window.GiveAway()
     local f, g = Window.frame, Window.Game()
     if f and Win.IsOpen(f) then shut(f) end
     if not (Window.follow and g) or InCombatLockdown() then return end
-    if g:IsShown() then HideUIPanel(g) end
+    if g:IsShown() then Win.HideGame(g) end
     Win.Followers.Release(Window.follow, "guild")
 end
 
@@ -529,7 +532,7 @@ function Window.Lend()
     local f, g = Window.frame, Window.Game()
     if f and Win.IsOpen(f) then shut(f) end
     if not (Window.follow and g) or InCombatLockdown() then return false end
-    if g:IsShown() then HideUIPanel(g) end
+    if g:IsShown() then Win.HideGame(g) end
     return Win.Followers.Hand(Window.follow, "guild")
 end
 
@@ -568,10 +571,10 @@ end
 function Window.TakeBack()
     local g = Window.Game()
     if not (Window.follow and g and g:IsShown()) or Win.Followers.Parked(Window.follow, "guild") then return end
-    HideUIPanel(g)
+    Win.HideGame(g)
     Win.Followers.Tick()
     if not Win.Followers.Parked(Window.follow, "guild") then return end
-    ShowUIPanel(g)
+    g:Show()
 end
 
 -- The game's window sits under this one (or will when it opens), so the Skins
@@ -687,9 +690,10 @@ function Window.Build(mod)
             function() DUI.Widgets.HideTooltip() end)
     end
     -- The gear: the guild's menu, as its card's right-click, plus Chat settings.
-    f.gear = Win.HeaderIcon(f, Window.GEAR_ICON, OPTIONS or L["Options"], function(b) ns.Menus.Club(b or f.gear, true) end)
-    f.voice = Win.HeaderIcon(f, Window.VOICE_ICON, voiceTip, function() Window.VoiceClick() end)
-    f.voice:Hide()
+    f.gear = Win.HeaderIcon(f, Window.GEAR_ICON, OPTIONS or L["Options"], function(b) ns.Menus.Club(b or f.gear, true) end, "options")
+    -- The headset only shows with voice chat on; its room stays either way.
+    f.voice = Win.HeaderIcon(f, Window.VOICE_ICON, voiceTip, function() Window.VoiceClick() end, "voice",
+        { wanted = function() return f.voiceShown == true end, keep = true })
     Win.Tabs(f, { { id = "roster", text = L["Roster"] }, { id = "chat", text = CHAT or L["Chat"] },
         { id = "news", text = L["News"] }, { id = "info", text = INFO or L["Info"] } },
         function(id) Window.ShowTab(id, true) end)

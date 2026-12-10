@@ -108,6 +108,9 @@ function Profiles.Snapshot(name)
             if v then p.positions[key] = v end
         end
     end
+    -- The theme's name rides along; its values are in the settings above (they
+    -- differ from Daylight UI's defaults), so the look arrives without the pack too.
+    p.theme = src.theme
     p.layout = EditMode.Export(name) or src.pendingLayout
     -- The screen's shape it was made on, so an import on a wider or narrower
     -- screen can bring the frames to the same places. That's the play area's
@@ -835,7 +838,8 @@ function Profiles.Build(shared, from, keep)
     local p
     if shared then
         p = { general = copy(shared.general) or {}, modules = copy(shared.modules) or {},
-              positions = copy(shared.positions) or {}, pendingLayout = shared.layout }
+              positions = copy(shared.positions) or {}, pendingLayout = shared.layout,
+              theme = type(shared.theme) == "string" and shared.theme or nil }
         local mine = keep or current
         for mod, paths in pairs(Profiles.SKIP) do
             local from = mine.modules[mod]
@@ -858,7 +862,8 @@ function Profiles.Build(shared, from, keep)
     else
         local src = from and DB.Fill(data()[from]) or current
         p = { general = copy(src.general), modules = copy(src.modules), positions = copy(src.positions),
-              pendingLayout = EditMode.Export(from) or src.pendingLayout }
+              pendingLayout = EditMode.Export(from) or src.pendingLayout,
+              theme = src.theme, themeData = copy(src.themeData) }
     end
     -- Created now, so it's already past the one-time gradient swap (DB.lua).
     -- Without this the next load would turn its plain "class" picks into
@@ -875,6 +880,8 @@ function Profiles.Build(shared, from, keep)
     p.plateLow1 = true     -- and with nameplates at today's height
     p.questDone1 = true    -- and with the bags' done quest item mark on
     p.bgTimersOff1 = true  -- and with the battleground timers on, never asked about them
+    p.xpEmpty1 = true      -- and with an empty experience bar stepping aside
+    p.inspectStats1 = true -- and with the inspect window's stats panel on
     -- A shared or blank profile picks up this client's font now, like a brand
     -- new profile does (DB.lua). A copy keeps the pick of the one it copies.
     if shared and DB.NonLatinClient() and p.general.localFont == nil then p.general.localFont = true end
@@ -1390,9 +1397,13 @@ function Profiles.ImportInto(shared, take)
     local new = Profiles.Build(Profiles.Take(shared, take), nil, old)
     -- What the profile carries besides its settings stays: the pack it came
     -- from, the upgrades it already had.
+    -- The theme comes with the Appearance part: taken, the profile is on the
+    -- shared one's theme (or none); left, it stays on its own.
+    local theme, themeData = new.theme, new.themeData
     for k, v in pairs(old) do
         if new[k] == nil and k ~= "pendingLayout" then new[k] = v end
     end
+    if take[Profiles.GENERAL] then new.theme, new.themeData = theme, themeData end
     new.pendingLayout = old.pendingLayout
     Profiles.Replace(name, new)
     local layout = take[Profiles.LAYOUT] and shared.layout
@@ -1506,6 +1517,10 @@ function Profiles.CopyActionBarPositions(from, to)
         local bar = string.match(k, "^actionbars%.([^%.]+)$")
         if bar and src.positions["actionbars.old." .. bar] == nil then dst.positions["actionbars.old." .. bar] = nil end
     end
+    -- Whether the spots were already converted to the new bars goes with them.
+    local bars = type(src.modules.ActionBars) == "table" and src.modules.ActionBars or {}
+    if type(dst.modules.ActionBars) ~= "table" then dst.modules.ActionBars = {} end
+    dst.modules.ActionBars.spotsConverted = bars.spotsConverted
 end
 
 -- Adds a ready-made profile (Profiles.AddPreset). It always starts from the

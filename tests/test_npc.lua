@@ -881,6 +881,23 @@ T.test("npc: a page another feature answered by itself never flashes up", functi
     T.eq(N.frame:IsShown(), false)
 end)
 
+-- Auto turn-in answers the NPC's list, and the NPC sends the list again once the
+-- quest is handed in: that one is the player's to answer.
+T.test("npc: the NPC's list sent again right after an answered one shows", function()
+    local N = load()
+    NW.Gossip(GOSSIP)
+    DaylightUI.TalkAnswered("GOSSIP_SHOW")
+    frame(); settle()
+    T.eq(N.frame:IsShown(), false, "the answered list stays out of sight")
+    NW.CloseGossip(true)
+    stub.Advance(0.3)
+    NW.Gossip(GOSSIP)
+    frame(); settle()
+    T.eq(GossipFrame:IsShown(), true)
+    T.eq(N.frame:IsShown(), true, "the new list is there to pick from")
+    T.eq(N.state.mode, "gossip")
+end)
+
 T.test("npc: the sample talk works without an NPC and calls nothing of the game", function()
     local N = load()
     N.Sample()
@@ -941,6 +958,35 @@ T.test("npc: the header's swap icon hands the talk to the game's window and it s
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game fills its vendor as it shows, while it still waits shrunk under the
+-- aside holder, where words measure far too wide. Seen in game: after the swap
+-- the Merchant tab's line ran across the whole screen and prices were missing.
+T.test("npc: the swap hands over the open vendor with its tabs and prices at their real size", function()
+    stub.Load({ before = NW.world({}), skins = true })
+    local N = stub.npc.Window
+    NW.Merchant()
+    frame()
+    T.eq(MerchantFrame:GetParent(), DaylightUI.Win.Followers.aside, "held aside while ours shows")
+    T.truthy(MerchantFrameTab1:GetWidth() > 200, "the game sized its tab while shrunk")
+    N.frame.swap:Click()
+    frame(10)
+    T.eq(MerchantFrame:GetParent(), UIParent, "the game's vendor is back")
+    T.eq(#NW.Calls("CloseMerchant"), 0, "the same vendor")
+    for i, words in ipairs(NW.TAB_NAMES) do
+        T.eq(_G["MerchantFrameTab" .. i]:GetWidth(), #words * 7 + NW.TAB_SIDES, words .. " tab fits its word")
+    end
+    local water = MerchantItem1MoneyFrame   -- 25 copper
+    T.truthy(water.CopperButton:IsShown(), "a copper price shows")
+    T.eq(water.CopperButton:GetWidth(), 2 * 7 + NW.COIN_ICON)
+    local pack = MerchantItem3MoneyFrame    -- 2 gold 50 silver
+    T.truthy(pack.GoldButton:IsShown() and pack.SilverButton:IsShown(), "gold and silver both show")
+    T.truthy(MerchantMoneyFrame:GetWidth() < NW.MONEY_MAX, "your money is its real width")
+    local s = stub.skins.Kit.ShellOf(MerchantFrame)
+    T.truthy(s, "dressed in the Daylight UI look")
+    if s and s.radius then T.truthy(s.radius < 40, "its border and corners stay thin") end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("npc: switched off, the game's vendor's link switches back to Daylight UI's at once", function()
     local N = loadOff()
     T.isnil(N.frame, "nothing built while the game's are picked")
@@ -965,24 +1011,109 @@ T.test("npc: switched off, the game's vendor's link switches back to Daylight UI
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("npc: switched back mid-gossip, the game's gossip finishes the talk and the next one is ours", function()
+T.test("npc: switched back mid-gossip, Daylight UI's window takes the open talk over", function()
     local N = loadOff()
+    local aside, hidden = DaylightUI.Win.Followers.aside, DaylightUI.Win.Followers.hidden
     NW.Gossip(GOSSIP)
     frame()
     T.truthy(GossipFrame:IsVisible())
     N.swap.link:Click()
     frame(); settle()
     T.eq(DaylightUI:Get("NPC", "enabled"), true)
-    T.eq(GossipFrame:GetParent(), UIParent, "hiding it would end the talk")
-    T.falsy(DaylightUI.Win.IsOpen(N.frame))
+    T.eq(GossipFrame:GetParent(), aside, "held aside, never hidden: hiding it would end the talk")
+    T.truthy(GossipFrame:IsShown(), "still open underneath")
+    T.eq(#NW.Calls("CloseGossip"), 0, "the same talk")
+    T.truthy(N.frame and DaylightUI.Win.IsOpen(N.frame), "ours opens on it at once")
+    T.eq(N.state.mode, "gossip")
+    T.truthy(N.Covers("gossip"))
+    T.falsy(N.swap.link:IsShown(), "the link goes with the game's look")
+    frame(10)
+    T.truthy(DaylightUI.Win.IsOpen(N.frame), "and it stays up")
     T.eq(#NW.Calls("CloseGossip"), 0)
-    T.falsy(N.Covers("gossip"), "still dressed while it shows as itself")
+    -- The talk ends (walked away): the game's window goes back under the hidden holder.
     NW.CloseGossip()
-    frame(5)
-    T.eq(GossipFrame:GetParent(), DaylightUI.Win.Followers.hidden, "parked once it closed")
+    frame(5); settle()
+    T.eq(GossipFrame:GetParent(), hidden, "parked as usual once it closed")
+    T.falsy(DaylightUI.Win.IsOpen(N.frame), "ours closed with the talk")
+    T.eq(#NW.Calls("CloseGossip"), 1, "only the game's own goodbye, not a second one")
+    NW.Gossip(GOSSIP)
+    frame(); settle()
+    T.truthy(DaylightUI.Win.IsOpen(N.frame), "the next talk is ours")
+    frame(10)
+    T.truthy(DaylightUI.Win.IsOpen(N.frame), "and stays ours")
+    T.eq(GossipFrame:GetParent(), hidden)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("npc: switched back on a quest page, Daylight UI's window opens on that page", function()
+    local N = loadOff()
+    local aside, hidden = DaylightUI.Win.Followers.aside, DaylightUI.Win.Followers.hidden
+    NW.Quest("DETAIL", NW.Candles())
+    frame()
+    T.truthy(QuestFrame:IsVisible(), "the game's quest window, picked before login")
+    N.links[1].link:Click()
+    frame(); settle()
+    T.eq(QuestFrame:GetParent(), aside, "held aside while the offer is open")
+    T.eq(#NW.Calls("CloseQuest"), 0, "the offer is still there")
+    T.truthy(N.frame and DaylightUI.Win.IsOpen(N.frame), "ours opens")
+    T.eq(N.state.mode, "detail", "on the page the game's window was on")
+    stub.FireEvent("QUEST_FINISHED")
+    frame(5); settle()
+    T.eq(QuestFrame:GetParent(), hidden, "parked once the offer closed")
+    T.falsy(DaylightUI.Win.IsOpen(N.frame))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("npc: taken back mid-gossip, a quest page that follows is ours and the gossip is let go", function()
+    local N = loadOff()
+    local aside, hidden = DaylightUI.Win.Followers.aside, DaylightUI.Win.Followers.hidden
     NW.Gossip(GOSSIP)
     frame()
-    T.truthy(DaylightUI.Win.IsOpen(N.frame), "the next talk is ours")
+    N.swap.link:Click()
+    frame(); settle()
+    T.eq(GossipFrame:GetParent(), aside)
+    NW.CloseGossip(true)
+    NW.Quest("DETAIL", NW.Candles())
+    frame(5); settle()
+    T.eq(#NW.Calls("CloseGossip"), 0, "the talk went on to the quest")
+    T.eq(GossipFrame:GetParent(), hidden, "the gossip window is parked again")
+    T.eq(QuestFrame:GetParent(), hidden, "the quest window was parked all along")
+    T.truthy(DaylightUI.Win.IsOpen(N.frame), "ours shows the quest")
+    T.eq(N.state.mode, "detail")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("npc: taken back mid-gossip then given to the game again, the same talk shows there", function()
+    local N = loadOff()
+    NW.Gossip(GOSSIP)
+    frame()
+    N.swap.link:Click()
+    frame(); settle()
+    T.truthy(DaylightUI.Win.IsOpen(N.frame))
+    N.frame.swap:Click()
+    frame(10)
+    T.eq(GossipFrame:GetParent(), UIParent, "the game's gossip is back on screen")
+    T.truthy(GossipFrame:IsVisible())
+    T.falsy(DaylightUI.Win.IsOpen(N.frame))
+    T.eq(#NW.Calls("CloseGossip"), 0, "still the same talk")
+    T.truthy(N.swap.link:IsShown(), "with its way back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("npc: the link clicked in a fight takes the talk back once the fight ends", function()
+    local N = loadOff()
+    NW.Gossip(GOSSIP)
+    frame()
+    stub.EnterCombat()
+    N.swap.link:Click()
+    frame(5)
+    T.eq(GossipFrame:GetParent(), UIParent, "nothing moves in a fight")
+    T.eq(#NW.Calls("CloseGossip"), 0)
+    stub.LeaveCombat()
+    frame(5); settle()
+    T.eq(GossipFrame:GetParent(), DaylightUI.Win.Followers.aside, "held aside after it")
+    T.truthy(N.frame and DaylightUI.Win.IsOpen(N.frame), "and ours opens on the talk")
+    T.eq(#NW.Calls("CloseGossip"), 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2253,6 +2384,44 @@ T.test("npc shop game: a quest-starting item wears the !, one you can't buy is r
     T.truthy(sr < 0.7 and sg < 0.7 and sb < 0.7 and sr - sg < 0.1, "sold out: dimmed, not red")
     t[3]:Click("LeftButton")
     T.eq(#NW.Calls("BuyMerchantItem"), 0, "and a click doesn't try")
+end)
+
+-- The client marks food above your level not purchasable as well as not usable,
+-- yet the vendor sells it (the game's own shop only colors it red). Right-click
+-- buys, as in the game's shop.
+T.test("npc shop game: an item marked red still buys, on a left or right click", function()
+    local N = load()
+    NW.Merchant({ items = { { name = "Alterac Swiss", price = 4000, stack = 5, usable = false, purchasable = false },
+        { name = "Jerky", price = 10 } } })
+    frame(); settle()
+    local t = tilesOf(N)
+    local r, g = t[1].icon:GetVertexColor()
+    T.truthy(r > 0.85 and g < 0.25, "still red")
+    t[1]:Click("LeftButton")
+    T.deq(NW.Calls("BuyMerchantItem"), { { 1 } }, "a left-click buys it")
+    t[2]:Click("RightButton")
+    T.deq(NW.Calls("BuyMerchantItem")[2], { 2 }, "a right-click buys too")
+end)
+
+-- In the game's shop a click with a key held never buys, on either button:
+-- Ctrl+right-click shows the item on you, Shift+right-click links it.
+T.test("npc shop game: Ctrl+right-click on a tile dresses up, it doesn't buy", function()
+    local N = load()
+    NW.Merchant({ items = { { name = "Fine Robe", price = 10 } } })
+    frame(); settle()
+    local t = tilesOf(N)
+    local dressed
+    local was = _G.HandleModifiedItemClick
+    _G.HandleModifiedItemClick = function(link)
+        if IsModifiedClick("DRESSUP") then dressed = link; return true end
+        return false
+    end
+    stub.ctrl = true
+    t[1]:Click("RightButton")
+    stub.ctrl = false
+    _G.HandleModifiedItemClick = was
+    T.truthy(dressed, "it goes on you")
+    T.eq(#NW.Calls("BuyMerchantItem"), 0, "and nothing is bought")
 end)
 
 T.test("npc shop game: a currency sold in a container shows the container", function()

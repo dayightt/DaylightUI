@@ -13,6 +13,7 @@ DaylightUI:RegisterModule("Skins", {
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)
+        DaylightUI.SafeCall(ns.UpgradeSwitches, DaylightUI.DB.Active())
         ns.MapMove.Start(mod.db)
         ns.MapReveal.Start(mod.db)
         ns.MapPins.Start(mod.db)
@@ -24,6 +25,7 @@ DaylightUI:RegisterModule("Skins", {
         DaylightUI.Fire("QuestMapsChanged")
     end,
     OnSettingChanged = function(mod)
+        DaylightUI.SafeCall(ns.UpgradeSwitches, DaylightUI.DB.Active()) -- another profile may be in use now
         ns.MapMove.Start(mod.db)
         ns.MapReveal.Start(mod.db)
         ns.MapPins.Start(mod.db)

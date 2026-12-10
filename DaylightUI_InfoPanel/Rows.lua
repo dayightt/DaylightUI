@@ -40,7 +40,7 @@ end
 function Rows.PaintClassIcon(tex, token)
     local file, l, r, t, b = Rows.ClassIcon(token)
     if file then
-        tex:SetTexture(file)
+        tex:SetTexture(DUI.Art(file))
         tex:SetTexCoord(l, r, t, b)
     end
     tex:SetShown(file ~= nil)
@@ -137,7 +137,7 @@ function Rows.SetIcon(row, src, cfg)
     if key ~= row.iconKey then
         row.iconKey = key
         if file then
-            row.icon:SetTexture(file)
+            row.icon:SetTexture(DUI.Art(file))
             row.icon:SetTexCoord(l, r, t, b)
         end
     end

@@ -20,7 +20,9 @@ local function apiPainted(frame, info)
 end
 
 XP.COLOR = { 0.26, 0.45, 0.95 }
+DUI.Palette.Role("info.xPBar.color", XP.COLOR)   -- a theme can replace it (Palette.lua)
 XP.RESTED_DEFAULT = { 0.58, 0.32, 0.88, 1 }   -- rested: purple, seen at a glance
+DUI.Palette.Role("info.xPBar.restedDefault", XP.RESTED_DEFAULT)   -- a theme can replace it (Palette.lua)
 XP.RESTED = XP.RESTED_DEFAULT           -- both follow xp.restedColor / xp.bankedColor
 XP.BANKED = Style.INK.GOOD              -- finished quests' XP: green, done and waiting
 XP.GAIN = Style.INK.MONEY               -- the text counting up to a gain wears this
@@ -176,7 +178,7 @@ function XP.Build(frame)
     XP.restedSpan = CreateFrame("Frame", nil, frame)
     XP.restedSpan:SetFrameLevel(XP.bar:GetFrameLevel() + 1)
     XP.shimmer = XP.restedSpan:CreateTexture(nil, "OVERLAY")
-    XP.shimmer:SetTexture(DUI.MEDIA .. "glow.png")
+    XP.shimmer:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     XP.shimmer:SetBlendMode("ADD")
     XP.shimmer:Hide()
     -- The segment lines (xp.ticks): over the fill, under the rested light.
@@ -197,7 +199,7 @@ function XP.Build(frame)
     XP.repBar:SetFrameLevel(XP.restedSpan:GetFrameLevel() + 1)
     XP.repBar:SetAlpha(0)
     XP.repShine = XP.repBar:CreateTexture(nil, "OVERLAY")
-    XP.repShine:SetTexture(DUI.MEDIA .. "glow.png")
+    XP.repShine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     XP.repShine:SetBlendMode("ADD")
     XP.repShine:Hide()
     frame:EnableMouse(true)
@@ -604,6 +606,7 @@ end
 
 function XP.Update()
     if XP.resting == nil then XP.resting = call(IsResting) == true end   -- seeded: no shimmer at login
+    XP.FollowEmpty()
     if not (XP.frame and XP.frame:IsShown()) then
         if ns.XPGain then ns.XPGain.last = nil end   -- shown again: no effect for what happened meanwhile
         ns.XPOrbs.Drop()
@@ -646,6 +649,17 @@ function XP.Update()
         XP.painted = nil
         apiPainted(XP.frame, { which = p.rep and "rep" or "xp", rep = p.rep, color = { p.color[1], p.color[2], p.color[3] } })
     end
+end
+
+-- An empty bar set to step aside: the panel is laid out again when it empties
+-- (the level cap, a reputation unwatched) or fills again.
+function XP.FollowEmpty()
+    local mod, Panel = ns.module, ns.Panel
+    if not (mod and Panel and Panel.xpGoal ~= nil) then return end
+    local cfg = mod.db.xp
+    if cfg.enabled ~= true or cfg.hideEmpty ~= true then return end
+    if (XP.Read() == nil) == Panel.xpEmpty then return end
+    ns.RefreshMeters(mod)
 end
 
 -- Hides a game bar now and whenever the game shows it. Uses HookScript on
@@ -750,7 +764,7 @@ function Rep.Build(mod)
     Rep.text = Style.Text(Rep.bar, 9, "CENTER", ns.MEDIA.fonts.xp)
     Rep.text:SetPoint("CENTER", f, "CENTER", 0, 0)
     Rep.shine = Rep.bar:CreateTexture(nil, "OVERLAY")
-    Rep.shine:SetTexture(DUI.MEDIA .. "glow.png")
+    Rep.shine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     Rep.shine:SetBlendMode("ADD")
     Rep.shine:Hide()
     f:EnableMouse(true)

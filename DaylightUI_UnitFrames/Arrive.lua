@@ -38,7 +38,7 @@ local function light(p)
     top:SetAllPoints(p)
     top:SetFrameLevel(cd:GetFrameLevel() + 1)
     local head = top:CreateTexture(nil, "OVERLAY")
-    head:SetTexture(DUI.MEDIA .. "glow.png")
+    head:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     head:SetBlendMode("ADD")
     cd.head = head
     p.arriveLight = cd
@@ -67,7 +67,7 @@ end
 
 -- The tab's corner icons (leader, rest, PvP) hang off the tab, so they come
 -- in with it instead of over the body.
-local TAB_ICONS = { "leader", "rest", "pvp" }
+local TAB_ICONS = { "leader", "rest", "combat", "pvp" }
 local function tabIcons(f, a)
     local icons = f.status and f.status.icons
     if not icons then return end
@@ -109,11 +109,17 @@ function Arrive.Start(f, fadeKey, fromHere)
     f.arriving = GetTime() + Motion.SLOW
     if not fromHere then DUI.Fade.Arrive(fadeKey or ("UnitFrames." .. u), Motion.NORMAL) end
     -- Fills start from empty and the client glides them to the real values.
+    local hp = ns.UF.ShownHealth(u)
     f.health:SetValue(0)
-    Style.GlideBar(f.health, UnitHealth(u))
+    Style.GlideBar(f.health, hp)
+    -- A ghost grows in with its fill, so none shows.
+    ns.UF.GhostFollow(f.health, 0)
+    ns.UF.GhostFollow(f.health, hp, true)
     if f.power and f.power:IsShown() then
         f.power:SetValue(0)
         Style.GlideBar(f.power, UnitPower(u))
+        ns.UF.GhostFollow(f.power, 0)
+        ns.UF.GhostFollow(f.power, UnitPower(u), true)
     end
     local k = keys(f)
     local p = f.portrait
@@ -121,7 +127,7 @@ function Arrive.Start(f, fadeKey, fromHere)
         -- A flat ring has no band to light: its sweep would cover the picture.
         if not p.flatOn then
             local cd = light(p)
-            cd:SetSwipeTexture(p.fillFile or ns.UF.RING_FILE)
+            cd:SetSwipeTexture(DUI.Art(p.fillFile or ns.UF.RING_FILE))
             cd:SetSize(p.ring:GetWidth(), p.ring:GetHeight())
             cd.head:SetSize(0.4 * p:GetWidth(), 0.4 * p:GetWidth())
         end

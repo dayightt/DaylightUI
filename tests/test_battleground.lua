@@ -27,7 +27,15 @@ local function login(before)
         stub.SetUnits({ player = { name = "Daylight", class = "WARRIOR", isPlayer = true, health = 100, maxHealth = 100 } })
         _G.C_ChatInfo = _G.C_ChatInfo or {}
         C_ChatInfo.InChatMessagingLockdown = function() return stub.chatLocked == true end
-        C_ChatInfo.SendChatMessage = function(text, kind) sent[#sent + 1] = { text = text, kind = kind } end
+        -- HasRestrictions: in chat lockdown (a whole battleground) addon code is
+        -- refused with ADDON_ACTION_BLOCKED "UNKNOWN()", seen in game; a secure
+        -- macro click (the player's own /i) still sends.
+        C_ChatInfo.SendChatMessage = function(text, kind)
+            if stub.chatLocked and (stub.inSecure or 0) == 0 then
+                error("ADDON_ACTION_BLOCKED: SendChatMessage in chat lockdown", 2)
+            end
+            sent[#sent + 1] = { text = text, kind = kind }
+        end
         stub.chatLocked = nil
         if before then before() end
     end })
@@ -503,29 +511,41 @@ T.test("no win line in AV; a tie or an unreadable score shows none", function()
     T.falsy(holder().win:IsShown())
 end)
 
+-- In a battleground chat lockdown holds the whole time, and addon code can't
+-- send then. The click goes through a secure /i macro button laid over the
+-- chip while Shift is held, as the player's own macro would.
+local function sayButton() return _G.DaylightUIBgSay end
+local function shiftOver(chip)
+    stub.shift = true
+    chip:GetScript("OnEnter")(chip)
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+end
+
 T.test("Shift-click on a base tells the team in instance chat", function()
-    local _, Bg = login()
+    local _, Bg = login(function() stub.secure = true end)
     enterAB({ lumber = "h" })
-    fight()
+    stub.chatLocked = true
     stub.SetPoi(AB_MAP, 102, { textureIndex = TEX.lumber.ac })
     run(19)
     local chip = shownChips()[1]
-    local click = chip:GetScript("OnMouseUp")
-    T.truthy(click, "a chip takes clicks")
-    click(chip, "LeftButton")
-    T.eq(#sent, 0, "a plain click says nothing")
-    stub.shift = true
-    click(chip, "LeftButton")
+    chip:GetScript("OnEnter")(chip)
+    T.falsy(sayButton() and sayButton():IsShown(), "no Shift, the chip keeps its own mouse")
+    shiftOver(chip)
+    local b = sayButton()
+    T.truthy(b and b:IsShown(), "Shift over a chip lays the button on it")
+    stub.SecureClick(b, "LeftButton", false)
     T.eq(#sent, 1)
     T.eq(sent[1].kind, "INSTANCE_CHAT")
     T.eq(sent[1].text, "Lumber Mill: Alliance takes it in 0:42")
-    click(chip, "LeftButton")
+    stub.SecureClick(b, "LeftButton", false)
     T.eq(#sent, 1, "not twice within a few seconds")
     run(6)
-    click(chip, "LeftButton")
+    stub.SecureClick(b, "LeftButton", false)
     T.eq(sent[2].text, "Lumber Mill: Alliance takes it in 0:36", "again once the gap has passed")
-    T.eq(Bg.Line(find(Bg, "Blacksmith")), "Blacksmith: nobody holds it")
     stub.shift = false
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 0)
+    T.falsy(b:IsShown(), "letting go of Shift takes it away")
+    T.eq(Bg.Line(find(Bg, "Blacksmith")), "Blacksmith: nobody holds it")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -549,9 +569,8 @@ T.test("a chip's tooltip names the base and its time, with no Shift-click note",
     T.truthy(all:find("Farm"))
 end)
 
--- Chat lockdown holds for a whole battleground, so a check for it kept the
--- line from ever going out. Battleground timer addons send it anyway.
-T.test("Shift-click in a battleground's chat lockdown still tells the team", function()
+-- The player's error: the chip's own click sent from addon code and was blocked.
+T.test("Shift-click on the chip itself never sends from addon code", function()
     login()
     enterAB()
     stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
@@ -560,36 +579,68 @@ T.test("Shift-click in a battleground's chat lockdown still tells the team", fun
     local chip = shownChips()[1]
     chip:GetScript("OnMouseUp")(chip, "LeftButton")
     stub.shift = false
-    T.eq(#sent, 1)
-    T.eq(sent[1].kind, "INSTANCE_CHAT")
-    T.truthy(sent[1].text:find("^Farm: Horde takes it in"), tostring(sent[1].text))
+    T.eq(#sent, 0)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A fight's lockdown keeps the secure button off (moving it would lock the
+-- strip in place), so Shift-click then says how to share it.
+T.test("in a fight Shift-click puts nothing protected over the chip and says why", function()
+    local DUI = login(function() stub.secure = true end)
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    stub.chatLocked = true
+    local chip = shownChips()[1]
+    shiftOver(chip)
+    T.truthy(sayButton():IsShown())
+    fight()
+    T.falsy(sayButton():IsShown(), "off the chip before the lockdown")
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    chip:GetScript("OnEnter")(chip)
+    T.falsy(sayButton():IsShown(), "not laid on in a fight")
+    local said = {}
+    local showError = DUI.ShowError
+    DUI.ShowError = function(text) said[#said + 1] = text end
+    chip:GetScript("OnMouseUp")(chip, "LeftButton")
+    DUI.ShowError = showError
+    T.eq(#sent, 0)
+    T.eq(#said, 1, "the player learns why nothing went out")
+    stub.shift = false
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("Shift-click with the chat box open puts the line in it", function()
-    login()
+    login(function() stub.secure = true end)
     local chat = stub.GameChat()
     enterAB()
     stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
     stub.chatLocked = true
     chat.Open()
-    stub.shift = true
     local chip = shownChips()[1]
-    chip:GetScript("OnMouseUp")(chip, "LeftButton")
-    stub.shift = false
+    shiftOver(chip)
+    stub.SecureClick(sayButton(), "LeftButton", false)
     local text = chat.box:GetText()
-    chat.done()
     T.eq(#sent, 0, "the player sends it with Enter")
     T.truthy(text:find("^Farm: Horde takes it in %d:%d%d$"), text)
+    -- In a fight the chip's own click still fills an open box.
+    chat.box:SetText("")
+    fight()
+    chip:GetScript("OnMouseUp")(chip, "LeftButton")
+    T.truthy(chat.box:GetText():find("^Farm: Horde takes it in"), chat.box:GetText())
+    stub.shift = false
+    chat.done()
+    T.eq(#sent, 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("only a left Shift-click tells the team", function()
-    login()
+    login(function() stub.secure = true end)
     enterAB()
     stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
-    stub.shift = true
     local chip = shownChips()[1]
+    shiftOver(chip)
+    T.eq(sayButton():GetAttribute("type"), "macro")
+    T.eq(table.concat(sayButton().__clicks or {}, ","), "LeftButtonUp", "left clicks only")
     chip:GetScript("OnMouseUp")(chip, "RightButton")
     stub.shift = false
     T.eq(#sent, 0)
@@ -924,4 +975,46 @@ T.test("options: Size scales the halves and chips with the unlock handle's own",
     local base = DUI.Movers.Scale(Bg.MOVER)
     DUI:Set("QoL", "bgScale", 1.5)
     T.near(holder():GetScale(), base * 1.5, 0.001)
+end)
+
+T.test("options: the halves and chips wear their own borders once off the global style", function()
+    local DUI = login()
+    enterAV()
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc })
+    stub.RunTimers()
+    local chip, half = shownChips()[1], holder().sides.Alliance
+    T.truthy(chip and chip.shell and half.shell, "both have a shell")
+    local RED = { 0.9, 0.1, 0.1 }
+    local function border(s) local r, g, b = s.border.LEFT:GetVertexColor(); return { r, g, b } end
+    local before = border(chip.shell)
+    DUI:Set("QoL", "bgFrame.global", false)
+    stub.RunTimers()
+    T.rgb(border(chip.shell), before, "switching off changes nothing by itself")
+    DUI:Set("QoL", "bgFrame.borderColor", "custom")
+    DUI:Set("QoL", "bgFrame.borderCustom", RED)
+    DUI:Set("QoL", "bgFrame.borderPx", 4)
+    stub.RunTimers()
+    T.rgb(border(chip.shell), RED, "the chip's own color")
+    T.rgb(border(half.shell), RED, "the half's own color")
+    T.eq(chip.shell.opts.look[2], "bgFrame")
+    DUI:Set("QoL", "bgFrame.global", true)
+    stub.RunTimers()
+    T.rgb(border(chip.shell), before, "back on General's")
+end)
+
+T.test("options: the start bar wears the same borders as the halves and chips", function()
+    local DUI = login()
+    gameTimer()
+    enterAV()
+    startIn(60)
+    stub.RunTimers()
+    local bar = holder().start
+    T.truthy(bar and bar.shell, "the start bar has a shell")
+    local RED = { 0.9, 0.1, 0.1 }
+    DUI:Set("QoL", "bgFrame.global", false)
+    DUI:Set("QoL", "bgFrame.borderColor", "custom")
+    DUI:Set("QoL", "bgFrame.borderCustom", RED)
+    stub.RunTimers()
+    local r, g, b = bar.shell.border.LEFT:GetVertexColor()
+    T.rgb({ r, g, b }, RED, "the start bar's own color")
 end)

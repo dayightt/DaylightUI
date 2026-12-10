@@ -539,7 +539,7 @@ local function dress(Kit, f)
 
     -- The light that sweeps across when a roll opens.
     r.sweep = f:CreateTexture(nil, "OVERLAY", nil, 7)
-    r.sweep:SetTexture(DUI.MEDIA .. "glow.png")
+    r.sweep:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     r.sweep:SetBlendMode("ADD")
     r.sweep:SetHeight((f:GetHeight() or 67) * 1.6)
     r.sweep:Hide()
@@ -903,6 +903,103 @@ Engine.Window({ key = "rolecheck", pack = "system", frame = "LFDRoleCheckPopup",
         local desc = _G.LFDRoleCheckPopupDescription
         if type(desc) == "table" then Kit.Font(desc.SubText, DUI.Style.SIZE.small, DUI.Style.INK.LABEL) end
     end })
+
+-- The ready check, laid out like a Daylight UI window with the asker's face.
+-- The asker's name can be secret, and the game compares it just after showing
+-- the frame. Addon code run by that show would taint the comparison and the
+-- check would never appear, so nothing here hooks an OnShow: it opens from the
+-- READY_CHECK event, and `up`, a frame of its own, says whether one is open.
+local READY = { W = 300, H = 138, TEXT_TOP = 70, TEXT_EDGE = 16, BUTTON_W = 130, BUTTON_H = 28, BUTTON_Y = 14 }
+ns.ReadyCheckLook = READY
+
+Engine.Register({ key = "readycheck", pack = "system", apply = function(Kit)
+    local f, l = _G.ReadyCheckFrame, _G.ReadyCheckListenerFrame
+    if type(f) ~= "table" or type(l) ~= "table" then return false end
+    if (f.IsForbidden and f:IsForbidden()) or (l.IsForbidden and l:IsForbidden()) then return false end
+    local Style, Win, W = DUI.Style, DUI.Win, DUI.Widgets
+    local face = type(l.PortraitContainer) == "table" and l.PortraitContainer.Portrait
+    local title = type(l.TitleContainer) == "table" and l.TitleContainer.TitleText
+    Kit.Window(l, { unhooked = true, keep = { "PortraitContainer" } })
+    if type(l.FrameGlow) == "table" then Kit.Hide(l.FrameGlow.HeaderGlowTexture) end
+
+    local up = CreateFrame("Frame", nil, UIParent)
+    up:Hide()
+    local rim
+    if type(face) == "table" then
+        face:ClearAllPoints()
+        face:SetSize(Win.PORTRAIT, Win.PORTRAIT)
+        face:SetPoint("TOPLEFT", l, "TOPLEFT", Win.EDGE, -8)
+        rim = l.PortraitContainer:CreateTexture(nil, "OVERLAY")
+        rim:SetTexture(DUI.Art(DUI.MEDIA .. "portrait-rim.png"))
+        rim:SetPoint("TOPLEFT", face, "TOPLEFT", -3, 3)
+        rim:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", 3, -3)
+    end
+    if type(title) == "table" then
+        title:ClearAllPoints()
+        title:SetPoint("TOPLEFT", l, "TOPLEFT", Win.EDGE + Win.PORTRAIT + 12, Win.TITLE_Y)
+        title:SetPoint("RIGHT", l, "RIGHT", -Win.EDGE, 0)
+    end
+    local rule = l:CreateTexture(nil, "ARTWORK")
+    rule:SetColorTexture(1, 1, 1, 0.06)
+    rule:SetHeight(1)
+    rule:SetPoint("TOPLEFT", l, "TOPLEFT", Win.EDGE, -Win.HEADER)
+    rule:SetPoint("TOPRIGHT", l, "TOPRIGHT", -Win.EDGE, -Win.HEADER)
+
+    Kit.Font(l.Text, Style.SIZE.body, Style.INK.TEXT)
+    l.Text:ClearAllPoints()
+    l.Text:SetPoint("TOP", l, "TOP", 0, -READY.TEXT_TOP)
+    l.Text:SetWidth(READY.W - 2 * READY.TEXT_EDGE)
+
+    local yes, no = l.YesButton, l.NoButton
+    Kit.Button(yes, up, Style.INK.GOOD)
+    Kit.Button(no, up)
+    yes:SetSize(READY.BUTTON_W, READY.BUTTON_H)
+    yes:ClearAllPoints()
+    yes:SetPoint("BOTTOMLEFT", l, "BOTTOMLEFT", Win.EDGE, READY.BUTTON_Y)
+    no:SetSize(READY.BUTTON_W, READY.BUTTON_H)
+    no:ClearAllPoints()
+    no:SetPoint("BOTTOMRIGHT", l, "BOTTOMRIGHT", -Win.EDGE, READY.BUTTON_Y)
+
+    -- Ready is the main button: the lit band and the circling glow.
+    local look = Kit.ButtonOf(yes)
+    look.main = true
+    look.Paint()
+    local glow = CreateFrame("Frame", nil, l)
+    glow:SetAllPoints(yes)
+    glow:SetFrameLevel(yes:GetFrameLevel() + 1)
+    glow:EnableMouse(false)
+    yes:HookScript("OnEnter", function() if glow.GlowHover then glow.GlowHover(true) end end)
+    yes:HookScript("OnLeave", function() if glow.GlowHover then glow.GlowHover(false) end end)
+
+    -- Taller when the words wrap (a raid's difficulty is a line of its own).
+    local function fit()
+        local h = l.Text:GetStringHeight()
+        if isSecret(h) or type(h) ~= "number" then h = 0 end
+        local more = math.max(0, math.ceil(h) - Style.SIZE.body)
+        -- One line's font height isn't a wrap.
+        if more < Style.SIZE.body / 2 then more = 0 end
+        f:SetSize(READY.W, READY.H + more)
+    end
+    fit()
+    local function open()
+        if not l:IsVisible() then return end
+        fit()
+        if up:IsShown() then return end
+        up:Show()
+        if rim then DUI.Palette.Paint(rim, "SetVertexColor", Style.BAND, 1) end
+        local style = W.ButtonGlowStyle()
+        W.GlowAround(glow, style ~= "none", { style = style, frame = yes })
+        DUI.Motion.FadeIn(l)
+    end
+    l:HookScript("OnHide", function()
+        if not up:IsShown() then return end
+        up:Hide()
+        DUI.Motion.Ghost(f, Kit.GhostDress, true)
+    end)
+    -- The game's own handler may come after this one, so it looks again next frame.
+    local soon = DUI.Soon(open)
+    DUI.RegisterEvent("READY_CHECK", function() open(); soon() end)
+end })
 
 -- The stack split box (Shift-click a stack in your bags): the window look, arrows and
 -- buttons, the amount in the accent. The game moves its pieces and shows one of
@@ -1297,7 +1394,7 @@ local MENU_LINE = "Interface\\Buttons\\WHITE8x8"
 -- on every following frame.
 local menuLineIDs = {}
 local function paintMenuLine(tex)
-    tex:SetTexture(MENU_LINE)
+    tex:SetTexture(DUI.Art(MENU_LINE))
     local id = tex.GetTexture and tex:GetTexture()
     if type(id) == "number" then menuLineIDs[id] = true end
 end
@@ -1414,7 +1511,7 @@ end
 local function menuMarkerArt(tex, frame)
     local index = menuMarkerNumber(tex, frame)
     if not index then return false end
-    tex:SetTexture((DUI.MEDIA .. "marker-%d.png"):format(index))
+    tex:SetTexture(DUI.Art((DUI.MEDIA .. "marker-%d.png"):format(index)))
     if tex.SetBlendMode then tex:SetBlendMode("BLEND") end
     if tex.SetTexCoord then tex:SetTexCoord(0, 1, 0, 1) end
     tex:SetVertexColor(1, 1, 1, 1)
@@ -1513,7 +1610,7 @@ local function dressEntry(frame)
         if menuSelectKind(frame.leftTexture2) == "radio" then radial = true end
         picked = true
         frame.leftTexture2:SetAlpha(1)
-        frame.leftTexture2:SetTexture(MENU_TICK)
+        frame.leftTexture2:SetTexture(DUI.Art(MENU_TICK))
         if frame.leftTexture2.SetTexCoord then frame.leftTexture2:SetTexCoord(0, 1, 0, 1) end
         if frame.leftTexture2.SetSize then frame.leftTexture2:SetSize(14, 14) end
         Style.PaintAccent(frame.leftTexture2)
@@ -1528,7 +1625,7 @@ local function dressEntry(frame)
                 if tex.SetBlendMode then tex:SetBlendMode("ADD") end
                 Style.PaintAccent(tex, ns.Kit.ROW_PICK)
             elseif menuIsArrow(frame, tex) then
-                tex:SetTexture(MENU_CHEVRON)
+                tex:SetTexture(DUI.Art(MENU_CHEVRON))
                 if tex.SetTexCoord then tex:SetTexCoord(0, 1, 0, 1) end
                 if tex.SetSize then tex:SetSize(10, 10) end
                 if tex.SetRotation then tex:SetRotation(MENU_CHEVRON_RIGHT) end

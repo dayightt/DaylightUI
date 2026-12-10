@@ -3,13 +3,14 @@
 ## Notes: The top-right panel: an experience bar across the top, a damage meter and a square minimap beneath it.
 ## Notes-ruRU: Панель справа сверху: полоса опыта поверху, измеритель урона и квадратная мини-карта под ней.
 ## Notes-zhCN: 右上角面板：顶部的经验条，下方的伤害统计和方形小地图。
+## Notes-zhTW: 右上角面板：頂部的經驗條，下方的傷害統計和方形小地圖。
 ## Notes-koKR: 오른쪽 위 패널: 위쪽의 경험치 바, 그 아래 피해 측정기와 사각형 미니맵.
 ## Notes-esES: El panel superior derecho: una barra de experiencia arriba, un medidor de daño y un minimapa cuadrado debajo.
 ## Notes-esMX: El panel superior derecho: una barra de experiencia arriba, un medidor de daño y un minimapa cuadrado debajo.
 ## Notes-deDE: Das Feld oben rechts: eine Erfahrungsleiste oben, darunter ein Schadensmesser und eine eckige Minikarte.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 2.6.3
+## Version: 2.8.3
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 

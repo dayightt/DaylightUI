@@ -28,6 +28,7 @@ B.TIME_W = 40        -- width of the cooldown bar's time box at its right end
 B.UNDER_ALPHA = 0.5  -- alpha of the aura bar's own icon under the client's while the aura is down
 B.NEXT_ALPHA = 0.55  -- alpha of a charge bar's recharging piece
 B.LINE = { 0, 0, 0, 0.7 }
+DUI.Palette.Role("bars.cdmBars.line", B.LINE)   -- a theme can replace it (Palette.lua)
 
 local cooldowns = {}  -- [cooldownID] = cooldown bar
 local auras = {}      -- [cooldownID] = aura bar holder
@@ -82,25 +83,51 @@ local function fill(f, id)
     f.cooldownInfo.spellID = sid
     local tex = spellAPI("GetSpellTexture")
     tex = tex and tex(sid)
-    if type(tex) ~= "nil" then f.Icon.Icon:SetTexture(tex) end
+    if type(tex) ~= "nil" then f.Icon.Icon:SetTexture(DUI.Art(tex)) end
     local nameOf = spellAPI("GetSpellName")
     local ok, name = false, nil
     if nameOf then ok, name = pcall(nameOf, sid) end
     if C and C.Is(id) then   -- custom entries may have their own name and icon (the Seal)
         local own, look = C.Look(id)
         name, ok = own, true
-        if type(look) ~= "nil" then f.Icon.Icon:SetTexture(look) end
+        if type(look) ~= "nil" then f.Icon.Icon:SetTexture(DUI.Art(look)) end
     end
     if ok and type(name) == "string" and not secret(name) then f.Bar.Name:SetText(name) end
 end
 
 -- Cooldown bars ----------------------------------------------------------
 
+-- Smooth bars (General > Appearance, with Motion effects) eases every Daylight UI bar
+-- here, as Style.SetBarValue does for the rest. The client does the easing, so a
+-- secret value or a duration object is fine.
+function B.Smooth()
+    local g = DUI.DB and DUI.DB.General and DUI.DB.General()
+    return type(g) == "table" and g.smoothBars and g.motion ~= false and true or false
+end
+
+-- How the client should move a bar to its next value: eased with Smooth bars, else at once.
+function B.Interp()
+    local I = type(_G.Enum) == "table" and _G.Enum.StatusBarInterpolation
+    if type(I) ~= "table" then return nil end
+    if B.Smooth() and I.ExponentialEaseOut then return I.ExponentialEaseOut end
+    return I.Immediate
+end
+
+-- The client draws a fill to the nearest whole screen pixel, so a long time ran down
+-- in ticks. With Smooth bars its edge may sit between two.
+function B.Glide(bar)
+    local smooth = B.Smooth()
+    local fill = bar:GetStatusBarTexture()
+    if not fill or (not smooth and not bar.duiGlide) then return end
+    bar.duiGlide = true
+    fill:SetSnapToPixelGrid(not smooth)
+    fill:SetTexelSnappingBias(smooth and 0 or 1)
+end
+
 local function enums()
     local E = _G.Enum
-    local I = type(E) == "table" and E.StatusBarInterpolation
     local D = type(E) == "table" and E.StatusBarTimerDirection
-    return type(I) == "table" and I.Immediate or nil, type(D) == "table" and D.ElapsedTime or nil
+    return B.Interp(), type(D) == "table" and D.ElapsedTime or nil
 end
 
 -- Charge lines cut the bar into one piece per charge. The bar's own fill is the
@@ -140,7 +167,8 @@ local function segmented(f, most, count, d)
         f.next:SetMinMaxValues(0, 1)
     end
     f.Bar:SetMinMaxValues(0, most)
-    f.Bar:SetValue(count)
+    -- A charge used or back glides with Smooth bars, the recharge piece riding its edge.
+    Style.SetBarValue(f.Bar, count)
     local edge = f.Bar:GetStatusBarTexture()
     f.next:ClearAllPoints()
     f.next:SetPoint("TOPLEFT", edge, "TOPRIGHT", 0, 0)
@@ -342,7 +370,7 @@ end
 function B.PaintSample(f, block, button, w, h, texture, name)
     f.button = button
     f.cooldownInfo.spellID = ns.CdmOwn and ns.CdmOwn.SpellOf(f.cooldownID) or f.cooldownInfo.spellID
-    if type(texture) ~= "nil" then f.Icon.Icon:SetTexture(texture) end
+    if type(texture) ~= "nil" then f.Icon.Icon:SetTexture(DUI.Art(texture)) end
     f.Bar.Name:SetText(name or "")
     CD.StyleText(f, block)
     ns.BuffBars.LayoutSample(f, w, h, block)
@@ -481,7 +509,7 @@ local function layoutShield(h)
     s:SetPoint("TOPLEFT", h, "TOPLEFT", icon and (hh + Pixel.Px(h.Bar, 1) + T) or T, -T)
     s:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -T, T)
     s:SetFrameLevel(h.over:GetFrameLevel() - 1)
-    s:SetStatusBarTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm))
+    s:SetStatusBarTexture(DUI.Art(Style.BarFile("fill", ns.MEDIA.bars.cdm)))
     Style.SetBarGradient(s, false)
     s.spellColor = nil
     CD.ColorBase(h, s, s, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button,
@@ -514,7 +542,7 @@ local function makeShield(h)
     -- The same kind of gate for the whole bar, used while "Hide when missing" is on.
     local g = CreateFrame("StatusBar", nil, h)
     g:SetAllPoints(h)
-    g:SetStatusBarTexture(Style.BarFile("fill"))
+    g:SetStatusBarTexture(DUI.Art(Style.BarFile("fill")))
     g:GetStatusBarTexture():SetAlpha(0)
     g:SetMinMaxValues(0, 1)
     g:SetValue(0)
@@ -529,7 +557,7 @@ local function makeShield(h)
     -- takes the secret amount and the text sits in a clip on its fill.
     s.gate = CreateFrame("StatusBar", nil, s)
     s.gate:SetAllPoints(s)
-    s.gate:SetStatusBarTexture(Style.BarFile("fill"))
+    s.gate:SetStatusBarTexture(DUI.Art(Style.BarFile("fill")))
     s.gate:GetStatusBarTexture():SetAlpha(0)
     s.gate:SetMinMaxValues(0, 1)
     s.gate:SetValue(0)
@@ -578,12 +606,48 @@ local function layoutFor(h)
     return { layoutIndex = 1, elementWidth = h.w, elementHeight = h.h, elementSpacing = 0 }
 end
 
+-- The bar handed to the client, emptying as the aura runs out like the game's buff
+-- bars, eased with Smooth bars. The client's own code takes the ease only when it
+-- updates an aura already shown, never as one lands or after a rebuild (Assignment
+-- in Blizzard_CustomAuraButton.lua ApplyDurationBar), and handing the bar over
+-- again counts as an update. So it's handed over again once a buff is up and the
+-- button is free (after restrictions), and when Smooth bars changes.
+local function handBar(h, btn, parts)
+    local smooth = B.Smooth()
+    local opts = {}
+    local E = type(Enum) == "table" and Enum or {}
+    local D, I = E.StatusBarTimerDirection, E.StatusBarInterpolation
+    if type(D) == "table" and D.RemainingTime then opts.direction = D.RemainingTime end
+    if smooth and type(I) == "table" and I.ExponentialEaseOut then opts.interpolation = I.ExponentialEaseOut end
+    local U = _G.C_AuraContainerUtil
+    if type(U) == "table" and type(U.ProcessCustomAuraButtonDurationBarOptions) == "function" then
+        local ok, o = pcall(U.ProcessCustomAuraButtonDurationBarOptions, opts)
+        if ok and type(o) == "table" then opts = o end
+    end
+    local ok = DUI.SafeCall(btn.SetDurationBar, btn, parts.bar, opts)
+    if not ok then h.err = "SetDurationBar failed"; return end
+    parts.smooth = smooth
+end
+
+-- A buff came up on one of the bar's buttons (told by its slide, CdmEffects.MakeSlide):
+-- ease its fill from now on. Waits a frame so it never runs inside the client's own
+-- update.
+local function shownUp(h, btn)
+    local parts = h.parts and h.parts[btn]
+    if not (parts and parts.smooth) then return end
+    C_Timer.After(0, function()
+        DUI.AfterRestrictions(function() DUI.SafeCall(handBar, h, btn, parts) end,
+            "cdm:aurabar:ease:" .. tostring(btn))
+    end)
+end
+
 -- Places the button's pieces to match the holder's (the BuffBars layout): icon inside
 -- its border, bar after it inside its border, time at the bar's right, fill in the
 -- block's color. Only inside initializeFrame or after restrictions, since the client
 -- locks the button otherwise.
 function B.LayoutButton(h, btn, parts)
-    ns.CdmEffects.TuneSlide(btn)
+    -- Smooth bars switched since the bar was handed to the client.
+    if parts.smooth ~= nil and parts.smooth ~= B.Smooth() then handBar(h, btn, parts) end
     local w, hh = h.w, h.h
     btn:SetSize(w, hh)
     local p = CD.Parts(h)
@@ -624,7 +688,7 @@ function B.LayoutButton(h, btn, parts)
     DUI.Palette.Paint(parts.count, "SetTextColor", cc, 1)
     -- The fill: bar texture, then the block's or spell's color.
     local tex = parts.bar:GetStatusBarTexture()
-    if tex then tex:SetTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm)) end
+    if tex then tex:SetTexture(DUI.Art(Style.BarFile("fill", ns.MEDIA.bars.cdm))) end
     -- Filled by the shield left (Daylight UI's h.shield on top), so the client's fill, time
     -- and name step aside.
     local shield = byShield(h)
@@ -722,7 +786,7 @@ local function makeParts(btn)
     parts.slot = CreateFrame("Frame", nil, btn)
     parts.slot:SetAlpha(0)
     parts.slot:SetFrameLevel(math.max(0, parts.bar:GetFrameLevel() - 1))
-    parts.slotShell = Style.Shell(parts.slot, { borderPx = CD.BarBorder, heavyMinPx = CD.BAR_HEAVY_MIN })
+    parts.slotShell = Style.Shell(parts.slot, { borderPx = CD.BarBorder, heavyMinPx = CD.BAR_HEAVY_MIN, glowFrom = Skin.CdmLook })
     if parts.slotShell then Style.Untrack(parts.slotShell) else parts.slotShell = { opts = {} } end
     parts.name = parts.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     parts.name:SetWordWrap(false)
@@ -739,23 +803,14 @@ local function initButton(h, btn)
     h.parts = h.parts or {}
     h.parts[btn] = parts
     try(btn.SetIcon, btn, parts.icon)
-    -- Empties as the aura runs out, like the game's buff bars.
-    local opts = {}
-    local D = type(Enum) == "table" and Enum.StatusBarTimerDirection
-    if type(D) == "table" and D.RemainingTime then opts.direction = D.RemainingTime end
-    local U = _G.C_AuraContainerUtil
-    if type(U) == "table" and type(U.ProcessCustomAuraButtonDurationBarOptions) == "function" then
-        local ok, o = pcall(U.ProcessCustomAuraButtonDurationBarOptions, opts)
-        if ok and type(o) == "table" then opts = o end
-    end
-    local ok = try(btn.SetDurationBar, btn, parts.bar, opts)
-    if not ok then h.err = "SetDurationBar failed" end
+    handBar(h, btn, parts)
+    h.onShown = shownUp
     -- The client's time as M:SS, like every other bar.
     try(Style.SetAuraTime, btn, parts.time, nil, Style.ClockFormatter())
     try(btn.SetApplicationCount, btn, parts.count)
     ns.CdmEffects.MakeSlide(btn, h)
     if h.isShield then watchShown(h, btn) end
-    if h.anyCaster then ns.CdmAuras.WatchShown(h, btn) end
+    ns.CdmAuras.WatchShown(h, btn)
     DUI.SafeCall(B.LayoutButton, h, btn, parts)
 end
 
@@ -790,9 +845,8 @@ function B.MakeFace(h)
             f.span = f.span or U.CreateDuration()
             f.span:SetTimeFromStart(start, dur)
             local E = type(Enum) == "table" and Enum or {}
-            local I = E.StatusBarInterpolation and E.StatusBarInterpolation.Immediate
             local D = E.StatusBarTimerDirection and E.StatusBarTimerDirection.RemainingTime
-            DUI.SafeCall(bar.SetTimerDuration, bar, f.span, I, D)
+            DUI.SafeCall(bar.SetTimerDuration, bar, f.span, B.Interp(), D)
             t:SetCooldown(start, dur)
         else
             bar:SetMinMaxValues(0, 1)
@@ -808,7 +862,7 @@ function B.LayoutFace(h)
     local f = h.face
     if not (f and f.parts) then return end
     local tex = h.Icon.Icon:GetTexture()
-    if type(tex) ~= "nil" then f.parts.icon:SetTexture(tex) end
+    if type(tex) ~= "nil" then f.parts.icon:SetTexture(DUI.Art(tex)) end
     B.LayoutButton(h, f, f.parts)
     f.parts.time:SetText("")
     dressTimer(f, ns.CdmRows and ns.CdmRows.BlockOf(h))

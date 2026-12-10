@@ -183,6 +183,74 @@ T.test("the Gradients page: a row per pair, swatches, resets", function()
     T.eq(#stub.errors, 0)
 end)
 
+-- Saving a pair repaints the whole UI, a big hitch each time. The game's picker
+-- calls the save on open and on Okay as well as on each move, so an unchanged
+-- color must not be saved again.
+T.test("a pair picked in the game's color picker repaints the UI once", function()
+    local DUI = stub.Load({ nameplates = true })
+    stub.RunTimers()
+    DUI:Set("Nameplates", "threat", true)
+    DUI:Set("Nameplates", "threatFill", "pair")
+    stub.RunTimers()
+    local cp = stub.ColorPicker()
+    DUI.OptionsPanel.Show("Nameplates.threat")
+    stub.RunTimers()
+    local row
+    for _, card in ipairs(DUI.OptionsPanel.PageFrame().cards) do
+        for _, r in ipairs(card.rows) do
+            if not row and r.item.type == "gradient" then row = r end
+        end
+    end
+    T.truthy(row, "a threat pair row")
+    local repaints = 0
+    DUI.On("RepaintCore", function() repaints = repaints + 1 end)
+    local held, oldDown = false, _G.IsMouseButtonDown
+    _G.IsMouseButtonDown = function() return held end
+    local W = DUI.Widgets
+    local function release()
+        held = false
+        if W.colorWait:GetScript("OnUpdate") then stub.RunOnUpdate(W.colorWait, 0.016) end
+        stub.RunTimers()
+    end
+    local startHi = row.item.get().hi
+
+    row.control.hi:GetScript("OnClick")()
+    stub.RunTimers()
+    T.eq(repaints, 0, "opening the picker saves nothing")
+    held = true
+    cp:Move(0.2, 0.4, 0.6); cp:Move(0.3, 0.5, 0.7)
+    release()
+    T.eq(repaints, 1, "the drag is saved once, on release")
+    T.deq(row.item.get().hi, { 0.3, 0.5, 0.7 }, "the dragged color")
+    cp:Okay()
+    stub.RunTimers()
+    T.eq(repaints, 1, "Okay on the same color saves nothing more")
+
+    -- A drag then Cancel: the color it opened on stays, nothing is saved, and
+    -- the swatch shows that color again.
+    row.control.hi:GetScript("OnClick")()
+    held = true
+    cp:Move(0.9, 0.9, 0.9)
+    cp:Cancel()
+    release()
+    T.eq(repaints, 1, "a cancelled drag saves nothing")
+    T.deq(row.item.get().hi, { 0.3, 0.5, 0.7 }, "cancel kept the color it opened on")
+    T.near(row.control.hi.fill.__vertex[1], 0.3, 1e-6, "the swatch shows it again")
+
+    -- Cancel after a saved change puts the old color back.
+    row.control.hi:GetScript("OnClick")()
+    cp:Move(0.1, 0.1, 0.1)
+    stub.RunTimers()
+    T.eq(repaints, 2, "a click on the wheel saves")
+    cp:Cancel()
+    stub.RunTimers()
+    T.eq(repaints, 3, "cancel puts the old color back")
+    T.deq(row.item.get().hi, { 0.3, 0.5, 0.7 })
+    T.truthy(startHi, "the pair had a color to start")
+    _G.IsMouseButtonDown = oldDown
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("power types get their own pair; secret or unknown ones mana's", function()
     local DUI = stub.Load()
     local G = DUI.Gradients

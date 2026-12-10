@@ -2404,6 +2404,43 @@ T.test("bags: Move what you searched for keeps locked and priceless items from t
     C_Item.GetItemInfo = getInfo
 end)
 
+-- The game has nothing left to close once the visit is over, so its close call
+-- then sends no BANKFRAME_CLOSED. bank.calls counts the call and stays silent.
+T.test("bank: the X closes it and its bag with no word from the game", function()
+    local ns, bank = bankLogin()
+    gameOpensBank()
+    T.truthy(ns.bank:IsShown(), "open at the banker")
+    T.truthy(ns.window:IsShown(), "the bag came with it")
+    ns.bank.close:GetScript("OnClick")(ns.bank.close)
+    stub.RunTimers(); runMotion(20, 0.05)
+    T.eq(bank.calls.close, 1, "the game's bank is told once")
+    T.falsy(ns.bank:IsShown(), "closed")
+    T.falsy(ns.window:IsShown(), "and the bag it opened")
+    T.falsy(ns.Bank.open, "the visit is over")
+    gameOpensBank()
+    T.truthy(ns.bank:IsShown(), "opens again at the next visit")
+    T.truthy(ns.Bank.open)
+end)
+
+T.test("bank: walking away closes it on the game's interaction ending or a loading screen", function()
+    local ns = bankLogin()
+    Enum.PlayerInteractionType = Enum.PlayerInteractionType or {}
+    local kinds = Enum.PlayerInteractionType
+    kinds.Banker, kinds.CharacterBanker, kinds.AccountBanker, kinds.MailInfo = 8, 67, 68, 17
+    local function leave(...)
+        gameOpensBank()
+        stub.FireEvent(...)
+        stub.RunTimers(); runMotion(20, 0.05)
+        return ns.bank:IsShown()
+    end
+    T.truthy(leave("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kinds.MailInfo), "some other visit ending: stays")
+    T.falsy(leave("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kinds.Banker), "a banker")
+    T.falsy(leave("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kinds.CharacterBanker), "a character banker")
+    T.falsy(leave("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kinds.AccountBanker), "an account banker")
+    T.falsy(leave("PLAYER_ENTERING_WORLD"), "a loading screen")
+    T.falsy(ns.window:IsShown(), "its bag too")
+end)
+
 T.test("bags: Move what you searched for sends matches to the open bank", function()
     local ns, f, used = moveWorld({ bank = true })
     stub.FireEvent("BANKFRAME_OPENED")

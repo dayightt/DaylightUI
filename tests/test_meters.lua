@@ -504,7 +504,7 @@ local function raid(n, me)
     return list
 end
 
-T.test("meters: a row shows its rank, the player's spec icon, the name and \"total (rate, share)\"", function()
+T.test("meters: a row shows its rank, the player's spec icon, the name and \"rate (total, share)\"", function()
     login()
     local M = stub.infopanel.Meter
     stub.meter.sources = { { name = "Kaladin", classFilename = "WARRIOR", specIconID = 132355,
@@ -812,6 +812,35 @@ T.test("meter header: the buttons fade in with the mouse, the clock gives way", 
     hover(false)
     T.falsy(h.tools:IsShown())
     T.eq(h.info:GetAlpha(), 1)
+end)
+
+-- Where each button sits, in pixels left of the strip's right end: the
+-- numbers players have always seen.
+T.test("meter header: each button's spot from the right, the strip as wide as its four", function()
+    login()
+    local h = header()
+    hover(true)
+    -- A button's right edge from the strip's, whether it hangs on the strip
+    -- or on the button to its right.
+    local function fromRight(b)
+        local point, to, toPoint, x = b:GetPoint()
+        T.eq(point, "RIGHT")
+        if to == h.tools then
+            T.eq(toPoint, "RIGHT")
+            return -x
+        end
+        T.eq(toPoint, "LEFT")
+        return fromRight(to) + to:GetWidth() - x
+    end
+    local at = 0
+    for _, key in ipairs({ "options", "new", "reset", "report" }) do
+        local b = h.buttons[key]
+        T.truthy(b:IsShown(), key .. " shows")
+        T.eq(b:GetWidth(), 20, key .. " is as wide as an icon button")
+        T.eq(fromRight(b), at, key .. " from the right")
+        at = at + 20
+    end
+    T.eq(h.tools:GetWidth(), 80)
 end)
 
 T.test("meter header: the buttons open the fights, the modes, the report, reset, a new window and the options", function()
@@ -2140,6 +2169,19 @@ T.test("meter options: one Meters page; the second meter's and threat meter's pa
     T.eq(metersPage().label, "Meters")
     T.eq(DaylightUI.Movers.OptionsOf("infopanel.threat"), "InfoPanel.meter", "the threat meter's handle opens it")
     T.eq(stub.infopanel.ThreatMeter.PAGE, "InfoPanel.meter")
+end)
+
+-- A player's report (#184): the options said the total is the first number and
+-- per second follows in brackets, while a bar reads "330 (2.6K, 18%)".
+T.test("meter options: the totals and per second texts tell the order a bar shows", function()
+    login()
+    local M = stub.infopanel.Meter
+    stub.meter.sources = { { name = "Kaladin", classFilename = "WARRIOR", totalAmount = 2640, amountPerSecond = 330 } }
+    stub.meter.total = 14667
+    M.Draw()
+    T.eq(stub.Text(mainRows()[1].amount), "330 (2.6K, 18%)", "per second first")
+    T.truthy(row("win.showRate").desc:find("the first number", 1, true), "per second says it comes first")
+    T.truthy(row("win.showTotal").desc:find("in brackets after the per second", 1, true), "the total says it follows")
 end)
 
 T.test("meter options: every row checks out (defaults, kinds, descriptions)", function()

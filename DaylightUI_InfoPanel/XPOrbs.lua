@@ -129,7 +129,7 @@ local function texture(file, on)
         t.pool, t.layer = pool, on
         XPOrbs.textures[#XPOrbs.textures + 1] = t
     end
-    t:SetTexture(file)
+    t:SetTexture(DUI.Art(file))
     t:SetBlendMode("ADD")
     t:SetAlpha(1)
     t:Show()

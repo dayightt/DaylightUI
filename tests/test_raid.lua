@@ -129,12 +129,42 @@ T.test("the dispel highlight: border and tint on the tile, and the any-debuff gr
     T.eq(gb.__groups.glow.max, 1, "the border alone keeps the glow's group")
     DUI:Set("UnitFrames", "raid.dispelOnlyMine", false)
     T.eq(gb.__groups.glow.max, 0)
-    T.eq(gb.__groups.glowAll.filter, "HARMFUL")
+    T.eq(gb.__groups.glowAll.filter, "HARMFUL|DISPELLABLE")
     T.eq(gb.__groups.glowAll.max, 1)
     DUI:Set("UnitFrames", "raid.dispelHighlight", "none")
     T.eq(gb.__groups.glowAll.max, 0, "nothing left on")
     DUI:Set("UnitFrames", "raid.dispelGlow", true)
     T.eq(gb.__groups.glowAll.max, 1, "the glow alone")
+end)
+
+-- A player's report (a priest in a raid, only the dispel icon on): a debuff with
+-- no dispel type, the bonus XP one, sat in the dispel icon's corner. With "Only
+-- debuffs I can dispel" off, the icon, tint and glow promise any debuff with a
+-- type, so a typeless one stays out, in a fight and a battleground too (the
+-- client judges the filter string itself, secret auras included).
+T.test("dispel icon, tint and glow: a debuff with no dispel type never shows, whoever can dispel", function()
+    local shows = require("aura_rules")
+    local DUI, ns = login()
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton2c", ns.Raid.header)
+    b:SetAttribute("unit", "raid5")
+    stub.units.raid5 = { name = "Rena", isPlayer = true, class = "PRIEST", health = 10, maxHealth = 10 }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    DUI:Set("UnitFrames", "raid.dispelHighlight", "both")
+    DUI:Set("UnitFrames", "raid.dispelOnlyMine", false)
+    local member = { canAssist = true, groupMember = true }
+    local bonusXP = { spellId = 1229451, harmful = true, duration = 3600, dispellable = false, secret = true }
+    local curse = { spellId = 702, harmful = true, duration = 120, dispellable = true, secret = true }
+    for _, it in ipairs({ { b.dispel, "dispelAll" }, { b.tint, "tintAll" }, { b.glowBox, "glowAll" } }) do
+        local g = it[1].__groups[it[2]]
+        T.truthy(g, it[2] .. " is in use")
+        T.eq(g.max, 1, it[2])
+        T.eq(shows(g, member, bonusXP), false, it[2] .. ": a typeless debuff stays out")
+        T.eq(shows(g, member, curse), true, it[2] .. ": a curse a priest can't remove still shows")
+    end
+    -- The default, only what someone can dispel, never took a typeless one.
+    DUI:Set("UnitFrames", "raid.dispelOnlyMine", true)
+    T.eq(b.dispel.__groups.dispel.filter, "HARMFUL|RAID_PLAYER_DISPELLABLE")
+    T.eq(b.dispel.__groups.dispelAll.max, 0, "the any-type group stops")
 end)
 
 T.test("raid tiles show the raid marker in the bar's corner and a leader crown", function()
@@ -261,6 +291,22 @@ T.test("raid tiles show a role icon from the role a member picked", function()
     T.truthy(b.roleIcon:IsShown())
     DUI:Set("UnitFrames", "raid.showRole", false)
     T.falsy(b.roleIcon:IsShown(), "the option turns it off")
+end)
+
+T.test("raid tile corner icons draw over the shell's rounded corner caps", function()
+    local DUI, ns = login()
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton7", ns.Raid.header)
+    b:SetAttribute("unit", "raid13")
+    stub.units.raid13 = { name = "Shallan", isPlayer = true, class = "MAGE", role = "TANK" }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    local caps = DUI.Style.GetShell(b).over
+    T.truthy(caps, "the tile has corner caps")
+    for _, k in ipairs({ "roleIcon", "leaderIcon", "marker", "readyIcon", "summonIcon", "rezIcon" }) do
+        if b[k] then
+            T.truthy(b[k]:GetParent():GetFrameLevel() > caps:GetFrameLevel(), k .. " over the corner caps")
+        end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("raid tile icons: spot, size, and hide options", function()
@@ -1048,6 +1094,14 @@ T.test("raid sizes: Raid 10, 20 and 40 pages; one that's the same as Raid 10 is 
     T.eq(O.IsHidden(page, show), true, "Show: on Raid 10's page")
     T.falsy(find(page, function(it) return it.key == "raid.fade.mode" end), "no fade card")
     T.falsy(find(page, function(it) return it.key == "leader.enabled" end), "no leader tools")
+    -- The leader tools work in a party too, so they live under Extras, not on a raid page.
+    T.falsy(find(ten, function(it) return it.key == "leader.enabled" end), "not on Raid 10 either")
+    local lead = O.GetPage("UnitFrames.leader")
+    T.eq(lead.section, "QoL", "an Extras page")
+    T.eq(#O.ValidatePage(lead), 0)
+    for _, key in ipairs({ "leader.enabled", "leader.show", "leader.opens", "leader.slim", "pull.enabled" }) do
+        T.truthy(find(lead, function(it) return it.key == key end), key)
+    end
     T.truthy(find(ten, function(it) return it.key == "raid.fade.mode" end), "Raid 10 keeps the fade")
     -- Same as Raid 10: grayed out, nothing written.
     T.eq(O.IsDisabled(page, width), true, "follows 10: grayed out")
@@ -1545,4 +1599,38 @@ T.test("a raid spot saved by its center keeps the tiles where they were", functi
     T.eq(saved.at, "TOPLEFT")
     T.near(saved.ax, 100 - fw / 2, 1, "the old box's left edge")
     T.near(saved.ay, 50 + fh / 2, 1, "and its top")
+end)
+
+-- After a loading screen the game's own group frames (CompactUnitFrame,
+-- PLAYER_ENTERING_WORLD) redraw in full: members the client only learns about
+-- once you're in send no event of their own.
+T.test("raid tiles after a loading screen: a member drawn before the client knew them is drawn in full", function()
+    local _, ns = login()
+    stub.HealCalc()
+    stub.SetGroup(true, true, 10)
+    -- Drawn while the client still had nothing on them (the game's "Unknown").
+    stub.units.raid3 = { name = "Unknown", isPlayer = true, class = "PRIEST", health = 1, maxHealth = 1, incoming = 0 }
+    local b = tile(ns, "raid3")
+    T.eq(b.nameText.__text, "Unknown")
+    -- Known once the loading screen is gone, a heal on its way, and no unit event.
+    local m = stub.units.raid3
+    m.name, m.health, m.maxHealth, m.incoming = "Teft", 60, 100, 20
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.eq(b.nameText.__text, "Teft", "the name")
+    T.eq(stub.Plain(b.health.__value), 60, "the health")
+    T.eq(stub.Plain(b.heals.__value), 20, "the heal on its way")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("raid tiles after a loading screen: a tile the header emptied stays quiet", function()
+    local _, ns = login()
+    stub.SetGroup(true, true, 10)
+    stub.units.raid3 = { name = "Teft", isPlayer = true, class = "PRIEST", health = 50, maxHealth = 100 }
+    local b = tile(ns, "raid3")
+    b:SetAttribute("unit", nil)
+    stub.units.raid3 = nil
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

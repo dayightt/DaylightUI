@@ -129,6 +129,8 @@ local function barTextures(f)
         add(f.overshield:GetStatusBarTexture())
         add(f.overshield.glow)
     end
+    -- A heal look's own pieces (HealLook.lua loads after this file).
+    if f.healLook then ns.HealLook.Clipped(f, add) end
     return t
 end
 
@@ -314,7 +316,7 @@ local function moodFace(face, mood)
             l, r, t, b = unpack(Happiness.SHEET_COORD[mood])
             file = Happiness.SHEET
         end
-        face:SetTexture(file)
+        face:SetTexture(DUI.Art(file))
         face:SetTexCoord(l, r, t, b)
     else
         face:SetTexCoord(0, 1, 0, 1)

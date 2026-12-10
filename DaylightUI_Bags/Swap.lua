@@ -7,7 +7,8 @@
 -- chat line says how many). A chat line also says when there still isn't room.
 -- Never in combat. The new bag must come from the bags themselves (not the bank
 -- or another bag slot); anything else is left to the game. So is a plain bag at
--- least as big as the old one: the game swaps it and carries the items over.
+-- least as big as the old one: the game swaps it and carries the items over,
+-- unless it sits inside the old one (moveOut).
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -195,6 +196,24 @@ local function step(t)
     C_Timer.After(Swap.DELAY, function() step(t) end)
 end
 
+-- The game won't swap in a bag that sits inside the one it replaces: the drop
+-- just puts it back. So the held bag goes into another bag, and the next drop
+-- is the game's own swap.
+local function moveOut(bag)
+    local to
+    for _, spot in ipairs(freeSlots(bag)) do
+        if spot.family == 0 and not spot.bank then to = spot; break end
+    end
+    if to then
+        C_Container.PickupContainerItem(to.bag, to.slot)
+        finish(L["The new bag was inside that one, so it's been moved out: drop it on the bag again to swap them."])
+    else
+        finish(L["The new bag is inside that one: free a slot in another bag, then try again."])
+    end
+    if type(ClearCursor) == "function" and cursorBusy() then ClearCursor() end
+    return true
+end
+
 -- A bag on the cursor was dropped on bag `bag` (inventory slot inv). Returns
 -- true if handled here (swapping, or reporting no room); false leaves the drop
 -- to the game.
@@ -209,7 +228,10 @@ function Swap.Try(bag, inv)
     -- A plain bag at least as big as the old one: the game swaps them and moves the
     -- items in. A smaller one goes through the emptying, even when the items would fit.
     local size = plainBag(id) and bagSize(from.bag, from.slot)
-    if size and size >= ns.Bags.Size(bag) then return false end
+    if size and size >= ns.Bags.Size(bag) then
+        if from.bag ~= bag then return false end
+        return moveOut(bag)
+    end
     local t = { bag = bag, inv = inv, id = id, new = from, tries = 0, used = {}, banked = 0 }
     local _, short = plan(bag, nil, id)
     if short > 0 and not ns.Stack.Next() then

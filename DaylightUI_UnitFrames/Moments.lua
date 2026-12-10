@@ -57,7 +57,7 @@ local function holder(f, kind)
         h:SetAllPoints(f)
     end
     local t = h:CreateTexture(nil, "OVERLAY")
-    t:SetTexture(Moments.FILE)
+    t:SetTexture(DUI.Art(Moments.FILE))
     t:SetBlendMode("ADD")
     t:Hide()
     h.light = t
@@ -252,8 +252,13 @@ Moments.LOGIN_SEEN = 0.5
 local function fills(f, v)
     local u = f.unitToken
     if type(u) ~= "string" or not UnitExists(u) then return end
-    f.health:SetValue(v or UnitHealth(u))
-    if f.power and f.power:IsShown() then f.power:SetValue(v or UnitPower(u)) end
+    local hp = v or ns.UF.ShownHealth(u)
+    f.health:SetValue(hp)
+    ns.UF.GhostFollow(f.health, hp)
+    if f.power and f.power:IsShown() then
+        f.power:SetValue(v or UnitPower(u))
+        ns.UF.GhostFollow(f.power, v or UnitPower(u))
+    end
 end
 
 function Moments.Login()

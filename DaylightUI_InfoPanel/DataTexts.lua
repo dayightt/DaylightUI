@@ -491,7 +491,10 @@ local function padUI() return DUI.Pad ~= nil and DUI.Pad.On() == true end
 local function socialHint(guild)
     gap()
     local fight = InCombatLockdown()
-    if not padUI() or DT.OpenClick("social") then
+    -- Friends opens only through the game's own button (DT.WindowOver, DT.GuildOver):
+    -- ToggleFriendsFrame from here would run its panel code under Daylight UI's
+    -- taint, and the world map opened next would have its protected calls blocked.
+    if DT.OpenClick("social") then
         hint(fight and L["Click: friends (after combat)"] or L["Click: friends"])
     end
     if guild then hint(fight and L["Right-click: guild (after combat)"] or L["Right-click: guild"]) end
@@ -520,12 +523,14 @@ local function openCharacter()
         if charInFight() then DUI.Char.Follow.ToggleInFight() end
         return
     end
-    if not padUI() then call(_G.ToggleCharacter, "PaperDollFrame") end
+    -- Out of a fight the click is the game button's own (DT.WindowOver). Without
+    -- it, Daylight UI's window opens by itself: the game's opened from here would
+    -- run its panel code under Daylight UI's taint, and the world map opened next
+    -- would have its protected calls blocked.
+    local follow = DUI.Char and DUI.Char.Follow
+    if not padUI() and follow and follow.TogglePage then follow.TogglePage("PaperDollFrame") end
 end
-local function openFriends()
-    if InCombatLockdown() or padUI() then return end
-    call(_G.ToggleFriendsFrame)
-end
+
 -- The game's clock window (alarm and stopwatch). Its own minimap clock sits in
 -- the hidden minimap cluster, so Daylight UI's clocks take its click: open the
 -- window, or turn a ringing alarm off. Out of a fight that click is the game
@@ -826,17 +831,28 @@ end
 -- ---------------------------------------------------------------------
 
 DT.HEARTH = 6948
+-- Every item that takes you to your home location, the plain one first:
+-- Forever added the Scarlet Hearthstone, which a player may carry instead.
+DT.HEARTHS = { DT.HEARTH, 284163 }
+
+-- The hearthstone in the bags (the first of DT.HEARTHS found), or nil.
+function DT.HearthItem()
+    local count = api("C_Item", "GetItemCount") or _G.GetItemCount
+    for _, id in ipairs(DT.HEARTHS) do
+        if num(call(count, id)) > 0 then return id end
+    end
+end
 
 function DT.ReadHearth()
     if sample() then return L["Goldshire"], 754, true end
     local home = call(_G.GetBindLocation)
     home = type(known(home)) == "string" and home or nil
-    local start, dur = call(api("C_Container", "GetItemCooldown"), DT.HEARTH)
+    local item = DT.HearthItem()
+    local start, dur = call(api("C_Container", "GetItemCooldown"), item or DT.HEARTH)
     start, dur = num(start), num(dur)
     -- ignore the global cooldown (1.5 s max), which the item also reports
     local left = (dur > 1.5 and start > 0) and math.max(0, start + dur - GetTime()) or 0
-    local have = num(call(api("C_Item", "GetItemCount") or _G.GetItemCount, DT.HEARTH)) > 0
-    return home, left, have
+    return home, left, item ~= nil, item
 end
 
 local caster
@@ -851,12 +867,14 @@ end
 -- Places the secure button on mouseover. Skipped in combat or without a
 -- Hearthstone in the bags.
 function DT.HearthOver(slot)
-    local _, _, have = DT.ReadHearth()
+    local _, _, have, item = DT.ReadHearth()
     if not have or sample() then return end
     local c = hearthCaster()
-    if not c or (c.button and c.button.row == slot and c.button:IsShown()) then return end
+    local use = "/use item:" .. item
+    local b = c and c.button
+    if not c or (b and b.row == slot and b:IsShown() and b:GetAttribute("macrotext1") == use) then return end
     c.over = slot
-    c.Over(slot, { type1 = "macro", macrotext1 = "/use item:" .. DT.HEARTH })
+    c.Over(slot, { type1 = "macro", macrotext1 = use })
 end
 
 -- The guild window only ever opens through a secure /click on the guild micro
@@ -874,10 +892,7 @@ function DT.GuildOver(slot)
         guildCaster = DUI.Win.Caster({ name = "DaylightUIDataGuild",
             above = function() return guildCaster and guildCaster.over end,
             enter = function(s) if s.enter then s.enter(s) end end,
-            leave = function(s) if s.leave then s.leave(s) end end,
-            post = function(s, button)
-                if s.key == "social" and button ~= "RightButton" and not guildCaster.friends then openFriends() end
-            end })
+            leave = function(s) if s.leave then s.leave(s) end end })
     end
     local c = guildCaster
     if c.button and c.button.row == slot and c.button:IsShown() then return end
@@ -885,7 +900,6 @@ function DT.GuildOver(slot)
     if slot.key == "social" then
         -- A left-click is friends, through the game's own button when it has one.
         local friends = DT.OpenClick("social")
-        c.friends = friends ~= nil
         c.Over(slot, { type1 = friends and "macro" or nil, macrotext1 = friends,
                        type2 = "macro", macrotext2 = DT.GUILD_CLICK })
     else
@@ -1222,9 +1236,6 @@ DT.TEXTS = {
             end
             socialHint(inGuild)
         end,
-        click = function(button)
-            if button ~= "RightButton" then openFriends() end
-        end,
         over = function(slot) DT.GuildOver(slot) end },
     friends = { name = "Friends", events = { "FRIENDLIST_UPDATE", "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE",
                                              "BN_CONNECTED", "BN_DISCONNECTED" },
@@ -1233,7 +1244,7 @@ DT.TEXTS = {
             local v = value(tostring(n or DT.ReadFriends()))
             return word(L["Friends"] .. " ") .. v, v
         end,
-        tip = function() friendsTip(); socialHint(false) end, click = openFriends, opens = "social" },
+        tip = function() friendsTip(); socialHint(false) end, opens = "social" },
     guild = { name = "Guild", events = { "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE" },
         count = function() return DT.ReadGuild() end,
         text = function(n)
@@ -2047,14 +2058,14 @@ function DT.New(S, opts)
         -- Broker icons keep their colors; built-in icons take the accent.
         if t.iconOf then
             local file, coords, tint = t.iconOf()
-            s.icon:SetTexture(file)
+            s.icon:SetTexture(DUI.Art(file))
             if type(coords) == "table" then s.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
             else s.icon:SetTexCoord(0, 1, 0, 1) end
             s.icon:SetVertexColor(tint and tint[1] or 1, tint and tint[2] or 1, tint and tint[3] or 1)
             return
         end
         s.icon:SetTexCoord(0, 1, 0, 1)
-        s.icon:SetTexture(DUI.MEDIA .. "ui-data-" .. s.key .. ".png")
+        s.icon:SetTexture(DUI.Art(DUI.MEDIA .. "ui-data-" .. s.key .. ".png"))
         s.icon:SetVertexColor(DT.Ink(s))
     end
 

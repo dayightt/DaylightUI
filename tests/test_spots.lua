@@ -87,6 +87,37 @@ T.test("the power bar, a corner icon and a name tab push spots clear", function(
     T.eq(S.Layout("below", "right", box({ below = 5 }), {}).y, -(S.GAP + 5))
 end)
 
+-- A level badge is about as tall as the frame. Hung from the edge like a row
+-- of icons, Bottom ended up above Top and a corner hung half off the side.
+T.test("one piece sits with its middle on the spot's dot: Top above Middle above Bottom at any size", function()
+    local S = spots()
+    local b = box({ h = 43, padX = 9, padY = 9, cutR = 9, bottomInset = 12, topInset = 3 })
+    local dots = {}
+    for _, d in ipairs(S.Dots(b)) do dots[d.spot] = d end
+    local COL = { LEFT = 0, RIGHT = b.w }
+    local ROW = { TOP = 0, BOTTOM = b.h }
+    for _, spot in ipairs({ "topleft", "top", "topright", "left", "center", "right", "bottomleft", "bottom", "bottomright" }) do
+        local L = S.Layout(spot, "center", b, { piece = true })
+        T.eq(L.point, "CENTER", spot .. ": held by its middle")
+        local x, y = b.w / 2, b.h / 2
+        for word, at in pairs(COL) do if L.relPoint:find(word) then x = at end end
+        for word, at in pairs(ROW) do if L.relPoint:find(word) then y = at end end
+        T.eq(x + L.x, dots[spot].x, spot .. ": on its dot, across")
+        T.eq(y - L.y, dots[spot].y, spot .. ": on its dot, down")
+    end
+    local top = S.Layout("top", "center", b, { piece = true })
+    local bottom = S.Layout("bottom", "center", b, { piece = true })
+    T.truthy(0 - top.y < b.h / 2, "Top is above the middle")
+    T.truthy(b.h - bottom.y > b.h / 2, "Bottom is below it")
+    local L = S.Layout("topright", "center", b, { piece = true, x = 4, y = -2 })
+    T.eq(L.x, -(9 + 9) + 4); T.eq(L.y, -9 - 2, "the nudge adds on")
+    -- A row is laid out as before, and so is a piece outside the frame.
+    L = S.Layout("bottom", "center", b, {})
+    T.eq(L.point, "BOTTOM"); T.eq(L.y, 9 + 12)
+    local out, same = S.Layout("outtopleft", "center", b, { piece = true }), S.Layout("outtopleft", "center", b, {})
+    T.eq(out.point, same.point); T.eq(out.x, same.x); T.eq(out.y, same.y)
+end)
+
 T.test("nudges add on; unknown spots and grows fall back to the middle, growing right", function()
     local S = spots()
     local L = S.Layout("center", "center", box(), { x = 5, y = -4 })
@@ -151,4 +182,91 @@ T.test("a portrait ring past the outer end: beside spots clear it, rows over and
     for _, d in ipairs(dots) do
         if d.spot == "outleft" then T.eq(d.x, -S.DOT_OUT - 30, "its dot past the ring too") end
     end
+end)
+
+-- On the unit frames: the level badge, elite crest and resting Zzz are single pieces.
+local function login(before)
+    local DUI, ns = stub.Load({ module = true, before = before })
+    return DUI, ns
+end
+
+T.test("the level badge on Top, Middle and Bottom sits in that row, a corner inside its corner", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 8 }
+    end)
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    stub.RunTimers()
+    local f = ns.frames.player
+    local level = f.status.icons.level
+    local function at(spot)
+        DUI:Set("UnitFrames", "player.levelPos", spot)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        local point, rel, relPoint, x, y = level:GetPoint(1)
+        T.eq(rel, f, spot .. ": on the frame")
+        T.eq(point, "CENTER", spot .. ": held by its middle")
+        return relPoint, x, y
+    end
+    local relPoint, _, y = at("top")
+    T.eq(relPoint, "TOP"); T.truthy(y < 0 and -y < f:GetHeight() / 2, "Top: in the top half")
+    relPoint, _, y = at("center")
+    T.eq(relPoint, "CENTER"); T.eq(y, 0, "Middle: the middle")
+    relPoint, _, y = at("bottom")
+    T.eq(relPoint, "BOTTOM"); T.truthy(y > 0 and y < f:GetHeight() / 2, "Bottom: in the bottom half, below Top")
+    local x
+    relPoint, x, y = at("topright")
+    T.eq(relPoint, "TOPRIGHT"); T.truthy(x < 0 and y < 0, "Top right: its middle inside the corner")
+    T.isnil(DUI:Get("UnitFrames", "player.levelSpotOld"), "a new profile has nothing kept from before")
+end)
+
+T.test("a profile from before keeps its level badge, crest and Zzz where they were until a spot is picked", function()
+    local _, ns = login()
+    local p = { modules = { UnitFrames = { groupFrames = 32,
+        target = { levelPos = "bottom", crestPos = "topright" },
+        player = { restPos = "top", levelPos = "center" },
+        focus = { levelPos = "outleft" },
+        party = { levelPos = "topleft" } } }, positions = {}, general = {} }
+    ns.UpgradeGroupFrames(p)
+    local uf = p.modules.UnitFrames
+    T.eq(uf.target.levelSpotOld, true, "an inside spot keeps the old placement")
+    T.eq(uf.target.crestSpotOld, true)
+    T.eq(uf.player.restSpotOld, true)
+    T.eq(uf.party.levelSpotOld, true)
+    T.isnil(uf.player.levelSpotOld, "Middle never moved")
+    T.isnil(uf.focus.levelSpotOld, "nor did a spot outside the frame")
+    local fresh = { modules = { UnitFrames = { target = { levelPos = "bottom" } } }, positions = {}, general = {} }
+    ns.UpgradeGroupFrames(fresh)
+    T.isnil(fresh.modules.UnitFrames.target.levelSpotOld, "a new profile gets the fixed spots")
+end)
+
+T.test("a kept level badge spot draws as before, and picking a spot again puts it on the dot", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 8 }
+    end)
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    DUI:Set("UnitFrames", "player.levelPos", "bottom")
+    DUI:Set("UnitFrames", "player.levelSpotOld", true)
+    stub.RunTimers()
+    local f = ns.frames.player
+    local level = f.status.icons.level
+    ns.UF.UpdateAll(f, true)
+    local point, _, relPoint = level:GetPoint(1)
+    T.eq(point, "BOTTOM", "hung from the edge, as it was")
+    T.eq(relPoint, "BOTTOM")
+    -- A nudge is not a new pick.
+    DUI:Set("UnitFrames", "player.levelY", 3)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.eq(DUI:Get("UnitFrames", "player.levelSpotOld"), true, "a nudge leaves it")
+    T.eq((level:GetPoint(1)), "BOTTOM")
+    -- Design mode drops the spot and its nudge together.
+    DUI.Batch(function()
+        DUI:Set("UnitFrames", "player.levelPos", "bottom")
+        DUI:Set("UnitFrames", "player.levelX", 0)
+        DUI:Set("UnitFrames", "player.levelY", 0)
+    end)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.isnil(DUI:Get("UnitFrames", "player.levelSpotOld"), "a picked spot lets go of the old placement")
+    T.eq((level:GetPoint(1)), "CENTER", "now on the spot's dot")
 end)

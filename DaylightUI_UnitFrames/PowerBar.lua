@@ -95,6 +95,8 @@ function PB.Pick(f, cfg)
     elseif f.powerLine then
         where = "line"
     end
+    -- Read by its own fade (ns.OwnFade): only a bar out on its own has one.
+    if f.freePower then f.powerFree = where == "free" end
     local holders = { free = f.freePower, line = f.line }
     local h = holders[where]
     if where ~= "inside" and not h then return where end
@@ -125,6 +127,9 @@ function PB.Layout(f, cfg, text)
     if not h then return end
     local show = cfg.enabled ~= false and UF.ShowsPower(cfg)
     h:SetScale(DUI.Movers.Scale(h.key))
+    -- The power bar's own Border glow menu.
+    local hs = Style.GetShell(h)
+    if hs then hs.opts.glowFrom = type(cfg.glowPower) == "table" and cfg.glowPower or nil end
     local T = Pixel.Px(h, Style.BorderPx(h))
     local H = Pixel.Snap(h, cfg.powerHeight) + 2 * T
     h:SetSize(2 * Pixel.Snap(h, (tonumber(cfg.powerWidth) or tonumber(cfg.width) or 187) / 2), H)
@@ -307,16 +312,16 @@ local function makeSweep(bar)
     s.holder:SetClipsChildren(true)
     s.holder:Hide()
     s.timer = CreateFrame("StatusBar", nil, s.holder)
-    s.timer:SetStatusBarTexture(WHITE)
+    s.timer:SetStatusBarTexture(DUI.Art(WHITE))
     s.timer:SetMinMaxValues(0, 1)
     s.fill = s.timer:GetStatusBarTexture()
     s.spark = s.timer:CreateTexture(nil, "OVERLAY")
-    s.spark:SetTexture(DUI.MEDIA .. "glow.png")
+    s.spark:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     s.spark:SetBlendMode("ADD")
     s.trail = s.timer:CreateTexture(nil, "OVERLAY")
-    s.trail:SetTexture(WHITE)
+    s.trail:SetTexture(DUI.Art(WHITE))
     s.head = s.timer:CreateTexture(nil, "OVERLAY")
-    s.head:SetTexture(WHITE)
+    s.head:SetTexture(DUI.Art(WHITE))
     local fill = bar:GetStatusBarTexture()
     for _, tex in ipairs({ s.fill, s.spark, s.trail, s.head }) do Style.ClipLike(tex, fill) end
     regen.sweeps[bar] = s

@@ -235,7 +235,7 @@ function Meter.Total(sources, session)
     return sum > 0 and sum or nil
 end
 
--- A row's amount as SetFormattedText arguments, e.g. "2.6K (330, 18%)".
+-- A row's amount as SetFormattedText arguments, e.g. "330 (2.6K, 18%)".
 -- Pieces come from the client's shortener so secret amounts pass through.
 -- The share is computed here, so only from plain numbers (never in combat).
 local SHAPES = { "%s", "%s (%s)", "%s (%s, %s)" }

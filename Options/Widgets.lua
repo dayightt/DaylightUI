@@ -110,20 +110,24 @@ local function fileOf(t)
     return t[1] == "TITLE" and W.TITLE or W.BODY
 end
 
-function W.TrackFont(fs, font, size, parent)
+function W.TrackFont(fs, font, size, parent, shadow)
     local slot = parent and Style.WindowSlotOf(parent) or nil
-    if font == W.BODY then tracked[fs] = { "BODY", size, slot }
-    elseif font == W.TITLE then tracked[fs] = { "TITLE", size, slot } end
+    if font == W.BODY then tracked[fs] = { "BODY", size, slot, shadow }
+    elseif font == W.TITLE then tracked[fs] = { "TITLE", size, slot, shadow } end
     return tracked[fs] and fileOf(tracked[fs]) or font
 end
 
 DUI.On("RepaintCore", function()
-    for fs, t in pairs(tracked) do fs:SetFont(fileOf(t), t[2], "") end
+    for fs, t in pairs(tracked) do Style.SetFace(fs, fileOf(t), t[2], "", t[4]) end
 end)
+
+local function setTrackedFont(fs, font, size, parent, shadow)
+    Style.SetFace(fs, W.TrackFont(fs, font, size, parent, shadow), size, "", shadow)
+end
 
 function W.Font(parent, font, size, color, justify, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY")
-    fs:SetFont(W.TrackFont(fs, font, size, parent), size, "")
+    setTrackedFont(fs, font, size, parent, 0.7)
     fs:SetShadowOffset(1, -1)
     fs:SetShadowColor(0, 0, 0, 0.7)
     -- Through the palette, so a theme's color reaches text made before it.
@@ -162,7 +166,11 @@ function W.TextDaylight(fs)
 end
 
 -- Dark text on a light accent (rogue yellow, priest white), light otherwise.
+-- A bar texture shown as a strip in a menu row.
+W.SWATCH_TINT = { 0.45, 0.45, 0.5 }
+DUI.Palette.Role("options.widgets.swatchTint", W.SWATCH_TINT)
 W.ON_LIGHT = { 0.08, 0.08, 0.09 }
+DUI.Palette.Role("options.widgets.onLight", W.ON_LIGHT)   -- a theme can replace it (Palette.lua)
 function W.OnAccent()
     local r, g, b = Style.Accent()
     if r * 0.299 + g * 0.587 + b * 0.114 > 0.55 then return W.ON_LIGHT end
@@ -183,7 +191,7 @@ end
 local SLICE = 10
 function W.Round(parent, layer, sublevel, outline)
     local t = parent:CreateTexture(nil, layer or "BACKGROUND", nil, sublevel or 0)
-    t:SetTexture(MEDIA .. (outline and "ui-round-line.png" or "ui-round.png"))
+    t:SetTexture(DUI.Art(MEDIA .. (outline and "ui-round-line.png" or "ui-round.png")))
     if t.SetTextureSliceMargins then
         t:SetTextureSliceMargins(SLICE, SLICE, SLICE, SLICE)
         if t.SetTextureSliceMode and Enum and Enum.UITextureSliceMode then
@@ -195,7 +203,7 @@ end
 
 function W.Icon(parent, file, size, color, layer)
     local t = parent:CreateTexture(nil, layer or "ARTWORK")
-    t:SetTexture(MEDIA .. file)
+    t:SetTexture(DUI.Art(MEDIA .. file))
     t:SetSize(size, size)
     W.Tint(t, color or C.dim)
     return t
@@ -304,7 +312,7 @@ function W.Trace(frame, inset, thick, layer, quiet)
     local tr = { p = 0 }
     for _, key in ipairs({ "top", "right", "left", "bottom" }) do
         local t = frame:CreateTexture(nil, layer or "BORDER", nil, 6)
-        t:SetTexture(WHITE)
+        t:SetTexture(DUI.Art(WHITE))
         t:Hide()
         tr[key] = t
     end
@@ -320,7 +328,7 @@ function W.Trace(frame, inset, thick, layer, quiet)
     local G = BTN.gleam
     for i = 1, 2 do
         local g = frame:CreateTexture(nil, layer or "BORDER", nil, 7)
-        g:SetTexture(MEDIA .. "glow.png")
+        g:SetTexture(DUI.Art(MEDIA .. "glow.png"))
         g:SetBlendMode("ADD")
         g:SetSize(G.size, G.size)
         DUI.Palette.Paint(g, "SetVertexColor", G.color, 1)
@@ -453,7 +461,7 @@ function W.ButtonLook(b, s, text, quiet)
     local T = band - one
     local function layer(sub, inset)
         local t = b:CreateTexture(nil, "BACKGROUND", nil, sub)
-        t:SetTexture(WHITE)
+        t:SetTexture(DUI.Art(WHITE))
         t:SetPoint("TOPLEFT", b, "TOPLEFT", inset, -inset)
         t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -inset, inset)
         return t
@@ -463,7 +471,7 @@ function W.ButtonLook(b, s, text, quiet)
     s.band = layer(-7, one)
     s.fill = layer(-6, band)
     s.lit = b:CreateTexture(nil, "BACKGROUND", nil, -5)
-    s.lit:SetTexture(WHITE)
+    s.lit:SetTexture(DUI.Art(WHITE))
     s.lit:SetPoint("TOPLEFT", s.fill, "TOPLEFT", 0, 0)
     s.lit:SetPoint("TOPRIGHT", s.fill, "TOPRIGHT", 0, 0)
     s.lit:SetHeight(one)
@@ -675,9 +683,9 @@ local function glowTex(b, pool, kind)
     if not t then
         t = b.glowOn:CreateTexture(nil, b.glowLayer, nil, b.glowSub)
         if kind == "corner" then
-            t:SetTexture(Style.SHELL_ART.SHADOW, "CLAMP", "CLAMP")
+            t:SetTexture(DUI.Art(Style.SHELL_ART.SHADOW), "CLAMP", "CLAMP")
         else
-            t:SetTexture(kind == true and MEDIA .. "glow.png" or WHITE)
+            t:SetTexture(DUI.Art(kind == true and MEDIA .. "glow.png" or WHITE))
         end
         t:SetBlendMode("ADD")
         if not kind and CreateColor then t.glowFrom, t.glowTo = CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1) end
@@ -1513,7 +1521,7 @@ function W.Link(parent, size, opts)
     b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
     if own then b.text:SetAlpha(W.LINK_DIM) end
     b.line = b:CreateTexture(nil, "ARTWORK")
-    b.line:SetTexture(WHITE)
+    b.line:SetTexture(DUI.Art(WHITE))
     b.line:SetHeight(1)
     b.line:SetPoint("TOPLEFT", b.text, "BOTTOMLEFT", 0, -2)
     b.line:SetWidth(0.01)
@@ -1702,7 +1710,7 @@ function W.Close(parent, onClick, size, icon)
     W.CloseReach(b)
     W.PadSkip(b)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetTexture(MEDIA .. "ui-close.png")
+    b.icon:SetTexture(DUI.Art(MEDIA .. "ui-close.png"))
     b.icon:SetSize(icon or W.CLOSE_ICON, icon or W.CLOSE_ICON)
     b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
     function b.Paint(over)
@@ -1737,18 +1745,20 @@ function W.DressClose(b)
     W.CloseReach(b)
     local x = b:CreateTexture(nil, "OVERLAY")
     dressedClose[b] = x
-    x:SetTexture(MEDIA .. "ui-close.png")
+    x:SetTexture(DUI.Art(MEDIA .. "ui-close.png"))
     x:SetSize(W.CLOSE_ICON, W.CLOSE_ICON)
     x:SetPoint("CENTER", b, "CENTER", 0, 0)
-    local down = false
-    local function paint(over)
-        if over then W.Tint(x, { Style.Accent() }) else W.Tint(x, Style.INK.LABEL) end
+    local down, over = false, false
+    local function paint(lit)
+        if lit then W.Tint(x, { Style.Accent() }) else W.Tint(x, Style.INK.LABEL) end
         x:SetAlpha(down and 0.6 or 1)
     end
-    b:HookScript("OnEnter", function() paint(true) end)
-    b:HookScript("OnLeave", function() down = false; paint(false) end)
+    -- Hover is kept from enter and leave: while the game's window shows a secret,
+    -- its button's IsMouseOver answers a secret that can't be tested.
+    b:HookScript("OnEnter", function() over = true; paint(true) end)
+    b:HookScript("OnLeave", function() over, down = false, false; paint(false) end)
     b:HookScript("OnMouseDown", function() down = true; paint(true) end)
-    b:HookScript("OnMouseUp", function() down = false; paint(b:IsMouseOver() == true) end)
+    b:HookScript("OnMouseUp", function() down = false; paint(over) end)
     b:HookScript("PostClick", function() if DUI.Sound then DUI.Sound.Play("click") end end)
     paint(false)
     return x
@@ -1768,7 +1778,7 @@ function W.MapButton(parent, icon, onClick)
     b.rim = W.Round(b, "BORDER", 0, true)
     b.rim:SetAllPoints(b)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetTexture(MEDIA .. icon)
+    b.icon:SetTexture(DUI.Art(MEDIA .. icon))
     b.icon:SetSize(W.MAP_BUTTON_ICON, W.MAP_BUTTON_ICON)
     b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
     function b.Paint(over)
@@ -1806,7 +1816,11 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(W.ICON_BUTTON_ICON, W.ICON_BUTTON_ICON)
     b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
-    function b.SetIcon(file) b.icon:SetTexture(MEDIA .. file) end
+    -- b.art, when a row sets it, may answer with another picture for this file.
+    function b.SetIcon(file)
+        b.file = file
+        b.icon:SetTexture(DUI.Art(b.art and b.art(file) or MEDIA .. file))
+    end
     b.SetIcon(icon)
     b.over = 0
     local function paint(p)
@@ -1883,6 +1897,247 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
     return b
 end
 
+-- A row of icon buttons that lays itself out: the chat header's icons, the
+-- meter's tools, the bags' tool row, a window header's icons. The owner anchors
+-- the row by its right end; the icons sit left to right in the order added,
+-- the last one at the right end, and the row is as wide as what shows.
+-- opts: name (a public name other addons reach the row by through the API;
+-- several rows may share one), gap (pixels between icons), size (each icon's
+-- hit box), motion (a leaving icon fades, the rest glide into place; without
+-- it they snap), onChange(row) after a layout that changed the width or the
+-- order.
+-- row.Add(key, spec, first) makes an icon: spec.icon, tip, desc, onClick as
+-- W.IconButton takes them, spec.wanted() false leaves it out (the rest close
+-- up, or with spec.keep its room stays empty). first puts it leftmost.
+-- row.Layout(snap) places them; run it again when a wanted() answer changes.
+-- row.icons[key] is the button, row.order Daylight UI's own order, row.Order()
+-- the order drawn, row.Wanted(key) whether one shows, row.width the width,
+-- row.first the leftmost button in the row (nil when it's empty).
+--
+-- Holds: W.IconHold(name, key, what, value, owner) changes an icon of every
+-- row with that name for as long as it's held. what is "hide" (value true),
+-- "place" (its place from the left among the row's icons), "icon" (a texture
+-- path, one of Daylight UI's media files, or a function given the icon's own
+-- file), "tip" or "desc" (text, or a function). One owner per icon and thing:
+-- a second one gets nil and the holder's name. W.IconDrop(handle) lets go.
+-- A hold may come before its row does.
+W.IconRows = {}
+local iconHolds = {}   -- name -> key -> what -> handle
+local holdCount = 0
+local HOLD_KINDS = { "hide", "place", "icon", "tip", "desc" }
+
+local function iconHeld(name, key, what)
+    local byKey = name and iconHolds[name]
+    local whats = byKey and byKey[key]
+    return whats and whats[what] or nil
+end
+
+function W.IconRow(parent, opts)
+    opts = opts or {}
+    local size, gap = opts.size or W.ICON_BUTTON, opts.gap or 0
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetSize(1, size)
+    row.name, row.icons, row.order, row.width = opts.name, {}, {}, 0
+    local specs = {}
+
+    -- A held value, with a function already run. Nil when nothing is held or
+    -- the function has nothing to say.
+    local function heldValue(key, what, ...)
+        local h = iconHeld(row.name, key, what)
+        if not h then return nil end
+        local v = h.value
+        if type(v) == "function" then v = v(...) end
+        return v
+    end
+
+    -- The words for an icon: what's held, else the owner's (text or function).
+    function row.Say(key, what, own)
+        local v = heldValue(key, what)
+        if type(v) == "string" and v ~= "" then return v end
+        if type(own) == "function" then return own() end
+        return own
+    end
+
+    function row.Add(key, spec, first)
+        spec = spec or {}
+        specs[key] = spec
+        -- The owner's tip may answer with its second line too; a held line wins.
+        local function tip()
+            local words, more
+            if type(spec.tip) == "function" then words, more = spec.tip() else words = spec.tip end
+            local mine = heldValue(key, "tip")
+            if type(mine) == "string" and mine ~= "" then words = mine end
+            local line = heldValue(key, "desc")
+            if type(line) == "string" and line ~= "" then more = line end
+            return words, more
+        end
+        local function desc() return row.Say(key, "desc", spec.desc) end
+        local b = W.IconButton(row, spec.icon, tip, spec.onClick, spec.size or size, desc)
+        b.key = key
+        function b.art(file)
+            local v = heldValue(key, "icon", file)
+            if type(v) ~= "string" or v == "" then return nil end
+            -- A bare file name is one of Daylight UI's media files.
+            if string.find(v, "[/\\]") then return v end
+            return MEDIA .. v
+        end
+        b.SetIcon(b.file)
+        row.icons[key] = b
+        if first then table.insert(row.order, 1, key) else row.order[#row.order + 1] = key end
+        return b
+    end
+
+    local function ownWant(key)
+        local spec = specs[key]
+        return not spec or spec.wanted == nil or spec.wanted() ~= false
+    end
+    function row.Wanted(key)
+        return row.icons[key] ~= nil and ownWant(key) and iconHeld(row.name, key, "hide") == nil
+    end
+
+    -- Daylight UI's order with each held place applied, oldest hold first.
+    function row.Order()
+        local out, moves = {}, nil
+        for i, key in ipairs(row.order) do
+            out[i] = key
+            local h = iconHeld(row.name, key, "place")
+            if h then moves = moves or {}; moves[#moves + 1] = h end
+        end
+        if not moves then return out end
+        table.sort(moves, function(a, b) return a.count < b.count end)
+        for _, h in ipairs(moves) do
+            for i = #out, 1, -1 do
+                if out[i] == h.key then table.remove(out, i) end
+            end
+            local at = type(h.value) == "number" and math.floor(h.value) or #out + 1
+            table.insert(out, math.max(1, math.min(at, #out + 1)), h.key)
+        end
+        return out
+    end
+
+    -- Repaints each icon's picture, after a hold on one came or went.
+    function row.Dress()
+        for _, b in pairs(row.icons) do b.SetIcon(b.file) end
+    end
+
+    local last
+    function row.Layout(snap)
+        local M = DUI.Motion
+        local moving = opts.motion and not snap and M ~= nil
+        local order = row.Order()
+        local x, shown = 0, 0
+        row.first = nil
+        for i = #order, 1, -1 do
+            local key = order[i]
+            local b = row.icons[key]
+            local want, from, first = row.Wanted(key), b.at, b.placed == nil
+            -- An icon that keeps its room stays in line while only its owner hides it.
+            local room = want or (specs[key].keep and iconHeld(row.name, key, "hide") == nil)
+            b.placed = true
+            if room then
+                b:ClearAllPoints()
+                b:SetPoint("RIGHT", row, "RIGHT", -x, 0)
+                if moving and want and from and from ~= x then M.Glide(b, x - from, 0, M.FAST) end
+                x = x + b:GetWidth() + gap
+                shown = shown + 1
+                row.first = b
+            end
+            if want then
+                b.at = room and (x - b:GetWidth() - gap) or nil
+                if b.gone then
+                    b.gone = nil
+                    b:Show()
+                    if moving then M.Tween(b, b:GetAlpha(), 1, M.FAST, function(a) b:SetAlpha(a) end) else b:SetAlpha(1) end
+                end
+            else
+                b.at = nil
+                if not b.gone then
+                    b.gone = true
+                    if moving and not first then
+                        M.Tween(b, b:GetAlpha(), 0, M.FAST, function(a) b:SetAlpha(a) end,
+                            function() if b.gone then b:Hide() end end)
+                    else
+                        b:Hide()
+                    end
+                end
+            end
+        end
+        local width = shown > 0 and x - gap or 0
+        row.width = width
+        row:SetWidth(math.max(width, 0.01))
+        local now = table.concat(order, " ") .. ":" .. tostring(width)
+        if now ~= last then
+            last = now
+            if opts.onChange then opts.onChange(row) end
+        end
+    end
+
+    if row.name then
+        local list = W.IconRows[row.name]
+        if not list then list = {}; W.IconRows[row.name] = list end
+        list[#list + 1] = row
+    end
+    return row
+end
+
+local function iconRefresh(name)
+    local list = W.IconRows[name]
+    if not list then return end
+    for _, row in ipairs(list) do
+        row.Dress()
+        if next(row.icons) then row.Layout() end
+    end
+end
+
+function W.IconHold(name, key, what, value, owner)
+    if type(name) ~= "string" or type(key) ~= "string" then return nil end
+    local byKey = iconHolds[name]
+    if not byKey then byKey = {}; iconHolds[name] = byKey end
+    local whats = byKey[key]
+    if not whats then whats = {}; byKey[key] = whats end
+    local h = whats[what]
+    if h then
+        if h.owner ~= owner then return nil, h.owner end
+        h.value = value
+    else
+        holdCount = holdCount + 1
+        h = { row = name, key = key, what = what, value = value, owner = owner, count = holdCount }
+        whats[what] = h
+    end
+    iconRefresh(name)
+    return h
+end
+
+function W.IconDrop(h)
+    if type(h) ~= "table" then return false end
+    local whats = iconHolds[h.row] and iconHolds[h.row][h.key]
+    if not whats or whats[h.what] ~= h then return false end
+    whats[h.what] = nil
+    iconRefresh(h.row)
+    return true
+end
+
+-- The handle holding one thing on an icon, or nil.
+function W.IconHeld(name, key, what) return iconHeld(name, key, what) end
+
+-- Who holds anything on an icon, or nil.
+function W.IconHeldBy(name, key)
+    for _, what in ipairs(HOLD_KINDS) do
+        local h = iconHeld(name, key, what)
+        if h then return h.owner end
+    end
+    return nil
+end
+
+function W.IconRowsOf(name) return W.IconRows[name] or {} end
+
+function W.IconRowNames()
+    local out = {}
+    for name in pairs(W.IconRows) do out[#out + 1] = name end
+    table.sort(out)
+    return out
+end
+
 -- An icon beside a button's word, the pair centered (the loot roll buttons'
 -- die, coin and cross). b is a W.Button or W.DressButton. The icon keeps its
 -- own colors, unlike W.IconButton's; under the mouse it grows a little and
@@ -1926,7 +2181,7 @@ function W.ButtonIcon(b, file, opts)
         lay()
     end
     function b.SetIcon(what, atlas)
-        if atlas or opts.atlas then icon:SetAtlas(what) else icon:SetTexture(MEDIA .. what) end
+        if atlas or opts.atlas then icon:SetAtlas(what) else icon:SetTexture(DUI.Art(MEDIA .. what)) end
     end
     function b.SetWords(words)
         b.text:SetText(words or "")
@@ -2037,8 +2292,7 @@ function W.Input(parent, opts)
     inputs[e] = true
     e:SetHeight(h)
     e:SetAutoFocus(false)
-    e:SetFont(W.BODY, size, "")
-    W.TrackFont(e, W.BODY, size)
+    setTrackedFont(e, W.BODY, size, nil, 0)
     W.TextColor(e, C.text)
     e:SetJustifyH(opts.justify or "LEFT")
     -- The client lets a full box delete a selection but then drops the key that
@@ -2276,8 +2530,7 @@ function W.TextArea(parent, opts)
     end
     edit:SetMultiLine(true)
     edit:SetAutoFocus(false)
-    edit:SetFont(W.BODY, SIZE.body, "")
-    W.TrackFont(edit, W.BODY, SIZE.body)
+    setTrackedFont(edit, W.BODY, SIZE.body, nil, 0)
     W.TextColor(edit, C.text)
     edit:SetWidth(opts.width or 400)
     if opts.maxLetters then edit:SetMaxLetters(opts.maxLetters) end
@@ -2375,7 +2628,7 @@ function W.TabLook(b, s, text, opts)
     if opts.under then s.lineRest:SetPoint("TOP", text, "BOTTOM", 0, -opts.under)
     else s.lineRest:SetPoint("BOTTOM", b, "BOTTOM", inset / 2, 0) end
     s.line = b:CreateTexture(nil, "ARTWORK")
-    s.line:SetTexture(WHITE)
+    s.line:SetTexture(DUI.Art(WHITE))
     s.line:SetAllPoints(s.lineRest)
     s.line:Hide()
     s.litKey, s.growKey = {}, {}
@@ -2444,6 +2697,10 @@ function W.TabLook(b, s, text, opts)
     return s
 end
 
+-- b.Glow()'s light: how far it reaches past the tab, how tall, how bright, and
+-- how long it rests lit between rising and fading (Motion.SLOW each way).
+W.TAB_GLOW_OUT, W.TAB_GLOW_H, W.TAB_GLOW_ALPHA, W.TAB_GLOW_REST = 6, 22, 0.55, 1.2
+
 function W.Tab(parent, text, opts)
     opts = opts or {}
     local b = CreateFrame("Button", nil, parent)
@@ -2457,6 +2714,36 @@ function W.Tab(parent, text, opts)
         b.off = on and true or nil
         b:SetEnabled(not on)
         b.Paint(false)
+    end
+    -- Something new arrived on the tab's page (a whisper): a soft light under the
+    -- label rises, rests and fades, about 2 s, each time this is called, picked
+    -- or not. Nothing runs while it rests dark.
+    function b.Glow()
+        local g = b.glow
+        if not g then
+            g = b:CreateTexture(nil, "BACKGROUND")
+            g:SetTexture(DUI.Art(MEDIA .. "glow.png"))
+            g:SetBlendMode("ADD")
+            g:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", -W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
+            g:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
+            g:SetHeight(W.TAB_GLOW_H)
+            g:SetAlpha(0)
+            b.glow = g
+        end
+        local M = DUI.Motion
+        local function set(a) g:SetAlpha(a * W.TAB_GLOW_ALPHA) end
+        Style.PaintAccent(g, 1)
+        g:Show()
+        -- A newer call takes over: the older one's rest ends without fading.
+        b.glowGen = (b.glowGen or 0) + 1
+        local gen = b.glowGen
+        local from = (g:GetAlpha() or 0) / W.TAB_GLOW_ALPHA
+        M.Tween(g, from, 1, M.SLOW, set, function()
+            C_Timer.After(W.TAB_GLOW_REST, function()
+                if b.glowGen ~= gen then return end
+                M.Tween(g, 1, 0, M.SLOW, set, function() if b.glowGen == gen then g:Hide() end end)
+            end)
+        end)
     end
     -- Width fits the text plus padding. The line follows resizes.
     function b.FitWidth(pad, min)
@@ -2491,7 +2778,7 @@ function W.ColumnHead(parent, cols, onSort)
     head:SetHeight(W.COLUMN_H)
     head.cols, head.cells = cols or {}, {}
     head.rule = head:CreateTexture(nil, "ARTWORK")
-    head.rule:SetTexture(WHITE)
+    head.rule:SetTexture(DUI.Art(WHITE))
     head.rule:SetVertexColor(1, 1, 1, 0.06)
     head.rule:SetHeight(1)
     head.rule:SetPoint("BOTTOMLEFT", head, "BOTTOMLEFT", 0, 0)
@@ -2648,6 +2935,7 @@ if DUI.On then DUI.On("StyleChanged", function() for h in pairs(heads) do h.Pain
 -- W.BarColor, W.BarPair, or Style.PaintAccent(bar.fill).
 W.BAR_H = 4
 W.BAR_TRACK = { 1, 1, 1, 0.07 }
+DUI.Palette.Role("options.widgets.barTrack", W.BAR_TRACK)   -- a theme can replace it (Palette.lua)
 -- Bar textures picked on General > Appearance: the fill texture is laid over
 -- the rounded fill in MOD blend so the colors and gradient show through, and
 -- the background texture sits in the track at W.BAR_TRACK_TEXTURED. Both are
@@ -2661,7 +2949,7 @@ local function capped(bar, over, layer, sub)
     t:SetAllPoints(over)
     for _, side in ipairs({ "l", "r" }) do
         local m = bar:CreateMaskTexture()
-        m:SetTexture(MEDIA .. "mask-cap-" .. side .. ".png", "CLAMP", "CLAMP")
+        m:SetTexture(DUI.Art(MEDIA .. "mask-cap-" .. side .. ".png"), "CLAMP", "CLAMP")
         m:SetPoint(side == "l" and "LEFT" or "RIGHT", over, side == "l" and "LEFT" or "RIGHT", 0, 0)
         t:AddMaskTexture(m)
         t["cap" .. side] = m
@@ -2693,7 +2981,7 @@ function W.PaintBarTexture(bar)
         -- which keeps the round caps (the client ignores masks on MOD).
         local shade = Style.ShadeOf(fg)
         if fg then
-            bar.grain:SetTexture(shade or fg)
+            bar.grain:SetTexture(DUI.Art(shade or fg))
             bar.grain:SetBlendMode(shade and "BLEND" or "MOD")
         end
         if shade then
@@ -2705,7 +2993,7 @@ function W.PaintBarTexture(bar)
     end
     if bar.trackGrain then
         if bg then
-            bar.trackGrain:SetTexture(bg)
+            bar.trackGrain:SetTexture(DUI.Art(bg))
             local c = W.BAR_TRACK
             DUI.Palette.Paint(bar.trackGrain, "SetVertexColor", c, W.BAR_TRACK_TEXTURED)
         end
@@ -2817,7 +3105,7 @@ function W.SegmentBar(parent, h, opts)
         -- under the caps' clamped white edge, so it stays square.
         for _, side in ipairs({ "l", "r" }) do
             local m = s:CreateMaskTexture()
-            m:SetTexture(MEDIA .. "mask-cap-" .. side .. ".png", "CLAMP", "CLAMP")
+            m:SetTexture(DUI.Art(MEDIA .. "mask-cap-" .. side .. ".png"), "CLAMP", "CLAMP")
             m:SetPoint(side == "l" and "LEFT" or "RIGHT", s, side == "l" and "LEFT" or "RIGHT", 0, 0)
             local ch = s:GetHeight()
             m:SetSize(ch, ch)
@@ -2877,6 +3165,7 @@ W.DAY_GAP = 3
 W.DAY_UP = Style.INK.MONEY
 W.DAY_DOWN = Style.INK.DAMAGE
 W.DAY_EMPTY = { 1, 1, 1, 0.12 }
+DUI.Palette.Role("options.widgets.dayEmpty", W.DAY_EMPTY)   -- a theme can replace it (Palette.lua)
 
 function W.DayBars(parent, h, opts)
     opts = opts or {}
@@ -3001,7 +3290,7 @@ function W.Scroll(sf, opts)
     bar.track:SetAllPoints(bar)
     W.Tint(bar.track, S.track)
     bar.thumb = bar:CreateTexture(nil, "ARTWORK")
-    bar.thumb:SetTexture(DUI.MEDIA .. "ui-pill.png")
+    bar.thumb:SetTexture(DUI.Art(DUI.MEDIA .. "ui-pill.png"))
     bar.thumb:SetWidth(S.width)
     W.Tint(bar.thumb, S.thumb)
     bar:SetAlpha(0)
@@ -3380,11 +3669,11 @@ function W.SwitchLook(b, s, width)
     local k = w / SWITCH_W
     local knob, margin = KNOB * k, 2 * k
     s.track = b:CreateTexture(nil, "ARTWORK")
-    s.track:SetTexture(MEDIA .. "ui-pill.png")
+    s.track:SetTexture(DUI.Art(MEDIA .. "ui-pill.png"))
     s.track:SetSize(w, SWITCH_H * k)
     s.track:SetPoint("CENTER", b, "CENTER", 0, 0)
     s.knob = b:CreateTexture(nil, "OVERLAY")
-    s.knob:SetTexture(MEDIA .. "ui-knob.png")
+    s.knob:SetTexture(DUI.Art(MEDIA .. "ui-knob.png"))
     s.knob:SetSize(knob, knob)
     local OFF, ON = margin, w - knob - margin
     local function place(x)
@@ -3466,17 +3755,17 @@ end
 function W.SliderLook(sl, s)
     s = s or {}
     s.track = sl:CreateTexture(nil, "BACKGROUND")
-    s.track:SetTexture(MEDIA .. "ui-pill.png")
+    s.track:SetTexture(DUI.Art(MEDIA .. "ui-pill.png"))
     s.track:SetPoint("LEFT", sl, "LEFT", 0, 0)
     s.track:SetPoint("RIGHT", sl, "RIGHT", 0, 0)
     s.track:SetHeight(4)
     W.Tint(s.track, C.track)
     s.fill = sl:CreateTexture(nil, "BORDER")
-    s.fill:SetTexture(MEDIA .. "ui-pill.png")
+    s.fill:SetTexture(DUI.Art(MEDIA .. "ui-pill.png"))
     s.fill:SetPoint("LEFT", s.track, "LEFT", 0, 0)
     s.fill:SetHeight(4)
     W.TintDaylight(s.fill)
-    sl:SetThumbTexture(MEDIA .. "ui-knob.png")
+    sl:SetThumbTexture(DUI.Art(MEDIA .. "ui-knob.png"))
     local thumb = sl:GetThumbTexture()
     -- Knob grows on hover and shrinks back FAST.
     local knobSize
@@ -3872,10 +4161,10 @@ local function fillRow(r, n)
     r.text:SetText(values[k])
     -- Previews: a font in its own face, a texture as a strip.
     local file = opts.fetch and opts.fetch(k)
-    r.text:SetFont((opts.preview == "font" and file) or W.BODY, SIZE.body, "")
+    Style.SetFace(r.text, (opts.preview == "font" and file) or W.BODY, SIZE.body, "", 0.7)
     if opts.preview == "bar" and file then
-        r.swatch:SetTexture(file)
-        r.swatch:SetVertexColor(0.45, 0.45, 0.5, 1)
+        r.swatch:SetTexture(DUI.Art(file))
+        r.swatch:SetVertexColor(W.SWATCH_TINT[1], W.SWATCH_TINT[2], W.SWATCH_TINT[3], 1)
         r.swatch:Show()
     else
         r.swatch:Hide()
@@ -3902,11 +4191,11 @@ local function fillRow(r, n)
     -- The player's accent, read now, not the fixed Daylight sweep.
     if picked then Style.PaintAccent(r.check) end
     if title then
-        r.text:SetFont(W.BODY, SIZE.small, "")
+        Style.SetFace(r.text, W.BODY, SIZE.small, "", 0.7)
         r.text:SetText(DUI.Style.Upper(values[k] or ""))
         W.TextAccent(r.text)
     elseif hint then
-        r.text:SetFont(W.BODY, SIZE.small, "")
+        Style.SetFace(r.text, W.BODY, SIZE.small, "", 0.7)
         W.TextColor(r.text, Style.INK.LABEL)
     elseif open.armed == k then
         r.text:SetText(L["Click again"])
@@ -4315,7 +4604,7 @@ function W.dropdown(row, page, item)
             Options.Set(page, item, k)
             -- Extra action for this choice (the accent's "Custom color" opens the
             -- color picker).
-            if item.onPick then item.onPick(k) end
+            if item.onPick then item.onPick(k, page) end
             W.Redraw(row, page, item)
         end, nil, (item.preview or item.hover or titles) and { preview = item.preview, fetch = item.fetch, onHover = item.hover, titles = titles } or nil)
     end)
@@ -4353,6 +4642,14 @@ local function colorRelease()
     if p then p.save(p.color) end
 end
 
+local function sameColor(a, b)
+    for i = 1, 4 do
+        local x, y = a[i], b[i]
+        if (x == nil) ~= (y == nil) or (x and math.abs(x - y) > 1e-4) then return false end
+    end
+    return true
+end
+
 -- Opens the game's color picker. onChange({ r, g, b }) fires on change (once,
 -- on release, for a drag; onPreview(c) shows each step if given). Cancel
 -- restores the starting color.
@@ -4363,6 +4660,16 @@ function W.OpenColorPicker(start, onChange, hasAlpha, onPreview)
     local startA = start[4] or 1
     local previous = { start[1], start[2], start[3] }
     if hasAlpha then previous[4] = startA end
+    -- The game's picker calls back on open and on Okay too, with the color
+    -- unchanged. A General color repaints the whole UI when saved, so only a
+    -- color that differs from the last one saved is passed on.
+    local saved = previous
+    local realChange = onChange
+    onChange = function(c)
+        if sameColor(c, saved) then return end
+        saved = c
+        realChange(c)
+    end
     local function current()
         local r, g, b = cp:GetColorRGB()
         if not hasAlpha then return { r, g, b } end
@@ -4408,7 +4715,11 @@ function W.OpenColorPicker(start, onChange, hasAlpha, onPreview)
         opacity = startA,
         swatchFunc = moved,
         opacityFunc = hasAlpha and moved or nil,
-        cancelFunc = function() colorPending = nil; onChange(previous) end,
+        cancelFunc = function()
+            colorPending = nil
+            if onPreview then onPreview(previous) end
+            onChange(previous)
+        end,
     }
     if cp.SetupColorPickerAndShow then
         cp:SetupColorPickerAndShow(info)
@@ -4534,8 +4845,7 @@ end
 -- A full-width paragraph with no control.
 function W.text(row, page, item)
     local fs = row.label
-    fs:SetFont(W.BODY, SIZE.body, "")
-    W.TrackFont(fs, W.BODY, SIZE.body)
+    setTrackedFont(fs, W.BODY, SIZE.body, nil, 0.7)
     W.TextColor(fs, C.dim)
     fs:ClearAllPoints()
     fs:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, -8)
@@ -5210,6 +5520,9 @@ function W.Tag(parent, font)
     t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
     t.text:SetWordWrap(false)
     function t.Set(text, color, edge)
+        -- Pooled on the tooltip card: a mob's secret creature type left the
+        -- text unmeasurable, and every later tag came out the same width.
+        Style.ClearSecret(t.text)
         t.text:SetText(Style.Upper(text or ""))
         local c = color or Style.INK.LABEL
         DUI.Palette.Paint(t.text, "SetTextColor", c, 1)
@@ -5265,10 +5578,10 @@ function W.HeroButton(parent, text, h)
     b:SetHeight(h)
     local s = Style.Shell(b, { borderPx = 2, flat = true, noBevel = true, cornerPx = 0, bgAlpha = 0.9 })
     b.fill = b:CreateTexture(nil, "ARTWORK")
-    b.fill:SetTexture(WHITE)
+    b.fill:SetTexture(DUI.Art(WHITE))
     b.fill:SetAllPoints(b)
     b.shine = b:CreateTexture(nil, "OVERLAY")
-    b.shine:SetTexture(WHITE)
+    b.shine:SetTexture(DUI.Art(WHITE))
     b.shine:SetBlendMode("ADD")
     b.shine:SetHeight(h)
     b.shine:Hide()
@@ -5451,7 +5764,7 @@ function W.Chip(parent, text)
         if not b.dot and not on then return end
         if not b.dot then
             b.dot = b:CreateTexture(nil, "OVERLAY")
-            b.dot:SetTexture(DUI.MEDIA .. "shape-circle.png")
+            b.dot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
             b.dot:SetSize(W.CHIP_DOT, W.CHIP_DOT)
             b.dot:SetPoint("CENTER", b, "TOPRIGHT", -4, -4)
         end
@@ -5546,7 +5859,7 @@ function W.Role(parent, size)
     b:SetSize(size or W.ROLE, size or W.ROLE)
     b.art = b:CreateTexture(nil, "ARTWORK")
     b.art:SetAllPoints(b)
-    b.art:SetTexture(MEDIA .. W.ROLE_SHEET)
+    b.art:SetTexture(DUI.Art(MEDIA .. W.ROLE_SHEET))
     function b.Set(role, open)
         local c = W.ROLE_COORDS[role]
         b:SetShown(c ~= nil)
@@ -6069,7 +6382,7 @@ local function iconDraw(f)
             if icon then
                 b:ClearAllPoints()
                 b:SetPoint("TOPLEFT", f.grid, "TOPLEFT", c * pitch, -((row + r) * pitch - f.at))
-                b.icon:SetTexture(W.IconFile(icon))
+                b.icon:SetTexture(DUI.Art(W.IconFile(icon)))
                 b.current = f.spec ~= nil and icon == f.spec.current
                 DUI.Win.Parts.FitItemIcon(b)
                 iconPaintTile(b)
@@ -6209,7 +6522,7 @@ local function buildRing()
     ring.center = CreateFrame("Frame", nil, ring)
     ring.center:SetSize(1, 1)
     ring.dot = ring.center:CreateTexture(nil, "ARTWORK")
-    ring.dot:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    ring.dot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
     ring.dot:SetSize(W.ICON_RING.dot, W.ICON_RING.dot)
     ring.dot:SetPoint("CENTER")
     ring.pool, ring.cells = {}, {}
@@ -6277,7 +6590,7 @@ function W.IconRing(spec)
     for i, it in ipairs(items) do
         local c = ringCell(i)
         c.key, c.picked = it.key, it.picked == true
-        c.art:SetTexture(it.icon or 134400)
+        c.art:SetTexture(DUI.Art(it.icon or 134400))
         c.badge:SetText(it.badge ~= nil and tostring(it.badge) or "")
         Style.PaintAccent(c.ring, 1)
         c.ring:SetShown(c.picked)

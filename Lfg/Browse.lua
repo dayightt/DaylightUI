@@ -1,6 +1,8 @@
 -- Find a group: category buttons and an activity button with Refresh on top, then the
--- last search's listings in the game's order. The player's own first, then groups and
--- solo players (reversed while in a group). Hovering a listing shows the whole party in
+-- last search's listings, person first (Rows.Row), friends and guild members before
+-- the rest (Order.Sort). The player's own first, then groups and solo players
+-- (reversed while in a group). Each row ends in one button: Ask to Join on a group,
+-- Invite on a player listed alone. Hovering a listing shows the whole party in
 -- a tooltip. Clicking picks it and opens a detail card beside the list (Social's,
 -- DUI.Social.Detail: the leader, the activity, the note, the members and open spots,
 -- Whisper and Invite); click again to close it. Right-click gives Whisper / Invite at
@@ -28,16 +30,28 @@ Browse.SEEK = 0.8        -- s for the searching bar to fill, repeated
 Browse.SEEK_W = 140
 Browse.SPLIT_W = 800      -- list width from which groups and solo players sit side by side
 Browse.WAIT = 3          -- s to wait for the game's own search first
-Browse.need = {}         -- role -> true: only the groups that still want it (or the players who offer it)
+Browse.TIMEOUT = 15      -- s before a search with no answer counts as failed (LFG Forever's wait)
 Browse.EVENTS = { "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED", "LFG_LIST_SEARCH_RESULT_UPDATED",
-    "LFG_LIST_AVAILABILITY_UPDATE", "GROUP_ROSTER_UPDATE", "LFG_LIST_ACTIVE_ENTRY_UPDATE" }
+    "LFG_LIST_AVAILABILITY_UPDATE", "GROUP_ROSTER_UPDATE", "LFG_LIST_ACTIVE_ENTRY_UPDATE", "ADDON_RESTRICTION_STATE_CHANGED" }
 
 local function W() return DUI.Widgets end
 local function Data() return ns.Data end
 local function Card() return DUI.Social.Detail end
-local ROLE_ICON = 16   -- a role square's badge
 
 -- Searching
+
+-- The last search's listings. In a boss fight the client hides every listing
+-- (Browse.hidden): the list then says so instead of showing nothing.
+function Browse.Read()
+    local list, hidden = Data().Results()
+    Browse.hidden = hidden == true
+    Browse.sortedBy = Browse.SortKey()
+    return list
+end
+
+-- What the order depends on among the settings: a change sorts the shown list again
+-- without a new search.
+function Browse.SortKey() return tostring(ns.Setting("soloSort")) .. "|" .. tostring(ns.Setting("marks")) end
 
 -- Category to show: the selected one, else the listing's, else the first.
 function Browse.PickCategory()
@@ -51,22 +65,52 @@ function Browse.PickCategory()
     return cats[1] and cats[1].id or nil
 end
 
--- Like LFGBrowse_DoSearch: every activity in the category at the player's level.
--- Picking an activity only narrows what's shown (Browse.Render) and never searches
--- again, because the game blocked a search from the menu's click.
+-- Like LFGBrowse_DoSearch: the ticked activities, else every activity in the category
+-- at the player's level. only: the activities to ask for while nothing is ticked (your
+-- listing's); ticked ones always win, as LFG Forever's Search sends them. Picking an
+-- activity only narrows what's shown (Browse.Render) and never searches again,
+-- because the game blocked a search from the menu's click.
+local function sentWas(acts)
+    Browse.sent = {}
+    for _, id in ipairs(acts or {}) do Browse.sent[id] = true end
+end
+
 function Browse.Search(only)
+    Browse.Restore()
     local cat = Browse.PickCategory()
+    if cat ~= Browse.cat then Browse.acts = {} end
     Browse.cat = cat
     if not cat then return Browse.Render() end
-    local acts = only or Data().Filtered(cat)
+    if #Browse.acts > 0 then only = nil end
+    local acts = only or (#Browse.acts > 0 and { unpack(Browse.acts) }) or Data().Filtered(cat)
+    sentWas(acts)
     Browse.searching, Browse.failed, Browse.open = true, false, nil
     Browse.searched, Browse.ours, Browse.narrow, Browse.stale = true, true, only, nil
-    Data().Ask("Search", cat, 0, 0, nil, false, nil, acts)
+    -- No answer at all (the server dropped it): failed after Browse.TIMEOUT, so the
+    -- searching bar never runs for good. A late answer is still drawn.
+    Browse.waitFor = (Browse.waitFor or 0) + 1
+    local mine = Browse.waitFor
+    C_Timer.After(Browse.TIMEOUT, function()
+        if Browse.waitFor == mine and Browse.searching then Browse.Received(true) end
+    end)
+    Browse.languages = ns.Filters.LanguageArg()
+    Data().Ask("Search", cat, 0, 0, Browse.languages, false, nil, acts)
     Browse.Render()
 end
 
--- Refresh repeats what's shown (only the listing's activities while narrowed to them);
--- Show all searches the whole category. Two buttons, never one that changes meaning.
+-- The languages picked changed. The server answers only the languages it's asked
+-- for, so what's shown is out of date: Refresh lights, as for a level change.
+function Browse.LanguagesChanged()
+    if not Browse.page then return end
+    if Browse.searched then
+        Browse.stale = true
+        Browse.PaintChips()
+    end
+end
+
+-- Refresh repeats what's shown (the ticked activities, else only the listing's while
+-- narrowed to them); Show all searches the whole category. Two buttons, never one that
+-- changes meaning.
 function Browse.Refresh() Browse.Search(Browse.narrow) end
 function Browse.ShowAll() Browse.Search() end
 
@@ -91,14 +135,16 @@ function Browse.Listed(acts)
     Browse.narrow = plainIDs(acts) or plainIDs(e and e.activityIDs)
     local a = Data().Activity(Browse.narrow and Browse.narrow[1])
     if a then Browse.cat = a.categoryID end
-    Browse.act, Browse.open = nil, nil
+    Browse.acts, Browse.open = {}, nil
+    Browse.Remember()
+    sentWas(Browse.narrow)
     Browse.searching, Browse.failed, Browse.searched = true, false, true
     Browse.waitFor = (Browse.waitFor or 0) + 1
     local mine = Browse.waitFor
     C_Timer.After(Browse.WAIT, function()
         if Browse.waitFor == mine and Browse.searching then
             Browse.searching = false
-            Browse.results = Data().Results()
+            Browse.results = Browse.Read()
             Browse.fresh = true
             Browse.Render(nil, true)
         end
@@ -106,13 +152,13 @@ function Browse.Listed(acts)
     Browse.Render()
 end
 
-local function received(failed)
+function Browse.Received(failed)
     Browse.searching = false
     Browse.failed = failed == true
     Browse.waitFor = (Browse.waitFor or 0) + 1
     -- Closed while the game's finder searched: read when it opens (Browse.Fill).
     if not (Browse.page and Browse.page:IsVisible()) then return end
-    Browse.results = failed and {} or Data().Results()
+    if failed then Browse.results, Browse.hidden = {}, false else Browse.results = Browse.Read() end
     if Browse.open then
         local still = false
         for _, r in ipairs(Browse.results) do if r.id == Browse.open then still = true end end
@@ -131,9 +177,24 @@ function Browse.Soon()
     C_Timer.After(0, function()
         Browse.pending = nil
         if not page:IsVisible() or Browse.searching then return end
-        Browse.results = Data().Results()
+        Browse.results = Browse.Read()
         Browse.Render(nil, true)
     end)
+end
+
+-- Chat lockdown (a boss fight): the client tells us just before it hides the
+-- listings, so the rows go at once, before they read secret. Once it ends, the
+-- results the client already holds are read again: never a new search, which the
+-- game only allows from a click (C_LFGList.Search has restrictions).
+function Browse.Lockdown(kind, state)
+    local R, S = Enum and Enum.AddOnRestrictionType, Enum and Enum.AddOnRestrictionState
+    kind, state = Data().Plain(kind), Data().Plain(state)
+    if not (R and S and kind == R.Chat) then return end
+    if state == S.Inactive then return Browse.Soon() end
+    if Browse.searching or #(Browse.results or {}) == 0 then return end
+    Browse.hidden, Browse.results, Browse.open = true, {}, nil
+    local page = Browse.page
+    if page and page:IsVisible() then Browse.Render(nil, true) end
 end
 
 -- Chips: categories, activity, Refresh
@@ -167,14 +228,14 @@ local function layoutChips(page)
     page.act:SetPoint("TOPLEFT", page, "TOPLEFT", Browse.EDGE, -(Browse.TOOLS_Y + down))
     page.refresh:ClearAllPoints()
     page.refresh:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Browse.EDGE - (Browse.room or 0), -(Browse.TOOLS_Y + down))
-    local after = page.refresh
-    for i = #page.needs, 1, -1 do
-        local b = page.needs[i]
-        b:ClearAllPoints()
-        b:SetPoint("RIGHT", after, "LEFT", -(after == page.refresh and W_.CHIP_GAP * 2 or W_.CHIP_GAP / 2), 0)
-        after = b
-    end
     page.stack.scroll:SetPoint("TOPLEFT", page, "TOPLEFT", Win.Parts.EDGE, -(Browse.TOP + down))
+end
+
+-- The funnel before the Filters button's words, in the accent while a filter narrows.
+function Browse.FilterIcon(lit)
+    local c = lit and { Style.Accent() } or Style.INK.LABEL
+    local function byte(v) return math.floor((v or 0) * 255 + 0.5) end
+    return string.format("|T%sui-filter.png:14:14:0:0:32:32:0:32:0:32:%d:%d:%d|t ", DUI.MEDIA, byte(c[1]), byte(c[2]), byte(c[3]))
 end
 
 function Browse.PaintChips(page)
@@ -194,8 +255,11 @@ function Browse.PaintChips(page)
     end
     for i = #cats + 1, #page.chips do page.chips[i]:Hide() end
     layoutChips(page)
-    local narrow = not Browse.act and Browse.narrow
-    local name = Browse.act and Data().ActivityName(Browse.act)
+    local ticked = Browse.acts
+    local narrow = #ticked == 0 and Browse.narrow
+    local name
+    if #ticked == 1 then name = Data().ActivityName(ticked[1])
+    elseif #ticked > 1 then name = string.format(L["%d activities"], #ticked) end
     if narrow then
         name = #narrow == 1 and Data().ActivityName(narrow[1]) or string.format(L["%d activities"], #narrow)
     end
@@ -203,36 +267,215 @@ function Browse.PaintChips(page)
     page.act.FitWidth(0)
     page.act.SetActive(name ~= nil)
     page.act:SetShown(Browse.cat ~= nil)
-    DUI.Motion.AlphaTo(page.all, (narrow and Browse.cat) and 1 or 0, DUI.Motion.FAST, true)
+    local showAll = (narrow and Browse.cat) and true or false
+    DUI.Motion.AlphaTo(page.all, showAll and 1 or 0, DUI.Motion.FAST, true)
+    -- Filters, after the activity (and Show all while it shows): "Filters 2" and lit
+    -- while any filter narrows the list.
+    local n = ns.Filters.Count()
+    page.filters.text:SetText(Browse.FilterIcon(n > 0) .. (n > 0 and string.format(L["Filters %d"], n) or L["Filters"]))
+    page.filters.FitWidth(0)
+    page.filters.SetActive(n > 0)
+    page.filters:ClearAllPoints()
+    page.filters:SetPoint("LEFT", showAll and page.all or page.act, "RIGHT", W().CHIP_GAP, 0)
     page.all.SetOff(Browse.searching == true)
     page.refresh.SetOff(Browse.searching == true or Browse.cat == nil)
     page.refresh.SetActive(Browse.stale == true)   -- the level filter changed since the search: searching again shows the change
 end
 
--- Category chip: search that category (clicking the lit one refreshes).
+-- Category chip: search that category (clicking the lit one refreshes). A new
+-- category starts with nothing ticked, as the game's.
 function Browse.PickCat(id)
-    if id ~= Browse.cat then Browse.act = nil end
+    if id ~= Browse.cat then Browse.acts = {} end
     Browse.cat = id
+    Browse.Remember()
     Browse.Search()
 end
 
-function Browse.PickActivity(id)
-    if id == Browse.act then return end
-    Browse.act, Browse.open = id, nil
+-- Ticked activities (Browse.acts, in tick order) narrow the list at once; the next
+-- search (a click on Refresh or a category) asks for only them. Never a search from
+-- the menu's click itself: the game blocked one there.
+Browse.acts = {}
+
+function Browse.Ticked(id) return tContains(Browse.acts, id) end
+
+local function untick(id)
+    for i = #Browse.acts, 1, -1 do
+        if Browse.acts[i] == id then table.remove(Browse.acts, i) end
+    end
+end
+
+local function ticksChanged()
+    Browse.open = nil
+    -- A ticked activity the last search didn't ask for: Refresh shows its groups.
+    if Browse.searched and Browse.sent then
+        for _, id in ipairs(Browse.acts) do
+            if not Browse.sent[id] then Browse.stale = true end
+        end
+    end
+    Browse.Remember()
     Browse.Render()
 end
 
-function Browse.ActivityMenu(owner)
-    if not Browse.cat then return end
-    local keys, values = { 0 }, { [0] = L["All activities"] }
-    for _, g in ipairs(Data().Groups(Browse.cat)) do
-        for _, a in ipairs(g.acts) do
-            keys[#keys + 1] = a.id
-            values[a.id] = a.name
+function Browse.Tick(id, on)
+    if on == nil then on = not Browse.Ticked(id) end
+    if on == Browse.Ticked(id) then return end
+    if on then Browse.acts[#Browse.acts + 1] = id else untick(id) end
+    ticksChanged()
+end
+
+-- A group's row: none of its activities ticked ticks them all, else unticks them all.
+function Browse.TickGroup(g)
+    local any = false
+    for _, a in ipairs(g.acts) do if Browse.Ticked(a.id) then any = true end end
+    for _, a in ipairs(g.acts) do
+        if any then untick(a.id)
+        elseif not Browse.Ticked(a.id) then Browse.acts[#Browse.acts + 1] = a.id end
+    end
+    ticksChanged()
+end
+
+-- The category and ticks are kept per character once the saved ones were read back.
+function Browse.Remember()
+    if Browse.restored then ns.Filters.SaveSelection(Browse.cat, Browse.acts) end
+end
+
+-- Once a session: the filters, and the category and ticks saved last time. A category
+-- no longer offered stays saved (the first one shows instead); nothing is offered yet
+-- at all: tried again on the next availability update.
+function Browse.Restore()
+    if Browse.restored then return end
+    if not ns.Filters.loaded then ns.Filters.Load() end
+    local cats = Data().Categories()
+    if #cats == 0 then return end
+    Browse.restored = true
+    local cat, acts = ns.Filters.Selection()
+    if not cat then return end
+    for _, c in ipairs(cats) do
+        if c.id == cat then
+            Browse.cat, Browse.acts = cat, acts
+            Browse.Prune()
+            return
         end
     end
-    local narrow = Browse.narrow
-    W().OpenMenu(owner, keys, values, Browse.act or (narrow and #narrow == 1 and narrow[1]) or 0, function(k) Browse.PickActivity(k ~= 0 and k or nil) end, 180)
+end
+
+-- "A and B", "A, B and C", "A, B, C and 2 more".
+function Browse.JoinNames(names)
+    local n = #names
+    if n == 1 then return names[1] end
+    if n > 3 then
+        return string.format(L["%s and %s"], table.concat(names, ", ", 1, 3), string.format(L["%d more"], n - 3))
+    end
+    return string.format(L["%s and %s"], table.concat(names, ", ", 1, n - 1), names[n])
+end
+
+-- Ticks the menu no longer offers (a level-up, a listing that ended) are unticked, with
+-- one chat line naming them. One the game no longer describes goes without a word.
+function Browse.Prune()
+    if not Browse.cat or #Browse.acts == 0 then return end
+    local offered = {}
+    for _, id in ipairs(Data().Offered(Browse.cat)) do offered[id] = true end
+    local kept, gone = {}, {}
+    for _, id in ipairs(Browse.acts) do
+        if offered[id] then kept[#kept + 1] = id
+        else
+            local name = Data().Activity(id) and Data().ActivityName(id)
+            if name and name ~= "" then gone[#gone + 1] = name end
+        end
+    end
+    if #kept == #Browse.acts then return end
+    Browse.acts = kept
+    Browse.Remember()
+    local setting = LFG_LIST_IGNORE_SUGGESTED_LEVEL or L["Show all levels"]
+    if #gone == 1 then
+        DUI.Print(string.format(L["Group finder: %s is no longer offered at your level and was unselected. If you still want to join %s, turn on \"%s\" in the group finder's options."], gone[1], gone[1], setting))
+    elseif #gone > 1 then
+        DUI.Print(string.format(L["Group finder: %s are no longer offered at your level and were unselected. If you still want to join them, turn on \"%s\" in the group finder's options."], Browse.JoinNames(gone), setting))
+    end
+    return true
+end
+
+-- A row's words: the name and, as the game's Listing tab shows them, the suggested levels.
+function Browse.ActivityText(a)
+    local lo, hi = a.info.minLevelSuggestion or 0, a.info.maxLevelSuggestion or 0
+    local range
+    if lo == hi or hi == 0 then
+        if lo ~= 0 then range = string.format(LFD_LEVEL_FORMAT_SINGLE or "(%d)", lo) end
+    else
+        range = string.format(LFD_LEVEL_FORMAT_RANGE or "(%d - %d)", lo, hi)
+    end
+    local name = a.name:gsub("|", "||")
+    return range and (name .. " " .. Win.Parts.Hex(Style.INK.LABEL) .. range .. "|r") or name
+end
+
+-- The favorite star on a dungeon's or raid's row: the gold (accent) star always shows
+-- on a favorite, an empty one only while the row is hovered. A click stars it; the rows
+-- keep their places until the menu opens again.
+local function paintStar(star, hover)
+    local fav = ns.Filters.Favorites()[star.id] == true
+    star.SetLit(fav)
+    if hover == nil then hover = star.row:IsMouseOver() or star:IsMouseOver() end
+    star:SetShown(fav or hover)
+end
+
+local function starOver(row, key)
+    local star = row.lfgStar
+    local want = type(key) == "number" and Browse.cat and ns.Filters.STARRED[Browse.cat]
+    if not want then
+        if star then star:Hide(); star.id = nil end
+        return
+    end
+    if not star then
+        star = W().IconButton(row, "ui-star.png", function()
+            if ns.Filters.Favorites()[star.id] then return AUCTION_HOUSE_DROPDOWN_REMOVE_FAVORITE or L["Remove Favorite"] end
+            return AUCTION_HOUSE_DROPDOWN_SET_FAVORITE or L["Set Favorite"]
+        end, function(self)
+            ns.Filters.SetFavorite(self.id, not ns.Filters.Favorites()[self.id])
+            if W().HideTooltip then W().HideTooltip() elseif GameTooltip then GameTooltip:Hide() end
+            paintStar(self, true)
+        end, 16, L["Favorites are listed at the top of this list."])
+        star.row = row
+        row.lfgStar = star
+        row:HookScript("OnEnter", function() if star.id then paintStar(star, true) end end)
+        row:HookScript("OnLeave", function() if star.id then paintStar(star) end end)
+        star:HookScript("OnLeave", function() if star.id then paintStar(star) end end)
+    end
+    star.id = key
+    star:ClearAllPoints()
+    star:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+    star:SetFrameLevel(row:GetFrameLevel() + 2)
+    paintStar(star)
+end
+
+-- The activity menu: ticks that keep it open. One group: its row then its activities
+-- indented under it; activities with no group straight on the list. Several groups:
+-- each group's row with its activities indented under it (LFG Forever puts them in
+-- submenus; Daylight UI's menu keeps one list).
+function Browse.ActivityMenu(owner)
+    if not Browse.cat then return end
+    if W().menuOwner == owner then return W().CloseMenu() end
+    if Browse.Prune() then Browse.Render() end
+    local keys, values, groups = {}, {}, {}
+    for _, g in ipairs(Data().Groups(Browse.cat, true)) do
+        local indent = ""
+        if g.id ~= 0 then
+            local key = "g" .. g.id
+            keys[#keys + 1], values[key], groups[key] = key, (g.name:gsub("|", "||")), g
+            indent = LFG_LIST_INDENT or "  %s"
+        end
+        for _, a in ipairs(g.acts) do
+            keys[#keys + 1] = a.id
+            values[a.id] = indent ~= "" and string.format(indent, Browse.ActivityText(a)) or Browse.ActivityText(a)
+        end
+    end
+    W().OpenMenu(owner, keys, values, nil, function(k)
+        if groups[k] then Browse.TickGroup(groups[k]) else Browse.Tick(k) end
+    end, 200, { keepOpen = true, over = starOver, checked = function(k)
+        local g = groups[k]
+        if not g then return Browse.Ticked(k) end
+        for _, a in ipairs(g.acts) do if Browse.Ticked(a.id) then return true end end
+        return false
+    end })
 end
 
 -- The list
@@ -241,34 +484,46 @@ local acts = {}
 function acts.whisper(r) Data().Whisper(r.leader.name) end
 function acts.invite(r) Data().Invite(r.leader.name) end
 function acts.edit() if ns.Window then ns.Window.ShowTab("list") end end
-function acts.unlist() if ns.Listing then ns.Listing.Unlist() end end
+-- Unlist shares the short rest with Ask to Join and Invite.
+function acts.unlist() if ns.Listing and ns.Say.Rested() then ns.Listing.Unlist() end end
 
--- Does a listing pass the role filter: a group with an open spot for one of the roles asked
--- for, a player listed alone who can be one of them.
-local function wanted(r)
-    if next(Browse.need) == nil or r.mine then return true end
+-- The one button at a row's end: a speech bubble that asks a group's leader to
+-- join, a plus that invites a player listed alone (off when the game wouldn't let
+-- you). None on your own listing or one no longer listed.
+function Browse.Action(r)
+    if r.mine or r.delisted or type(r.leader.name) ~= "string" then return nil end
+    local function done() Browse.Render(nil, true) end
+    -- Both share a short rest (Say.REST), dimmed while it lasts.
+    local resting = ns.Say.Rest() > 0
     if r.solo then
-        local can = r.roles or {}
-        for role in pairs(Browse.need) do if can[Data().ROLE_KEY[role]] then return true end end
-        return false
+        return { icon = "ui-plus.png", tip = INVITE or L["Invite"], off = resting or not Data().CanInvite(r),
+            onClick = function() ns.Say.Invite(r, done) end }
     end
-    local _, open, free = Data().Places(r)
-    if free > 0 then return true end
-    for role in pairs(Browse.need) do if (open[role] or 0) > 0 then return true end end
-    return false
+    if ns.Say.Asked(r.id) then return { icon = "ui-chat.png", done = true, tip = L["Asked"] } end
+    return { icon = "ui-chat.png", tip = L["Ask to Join"], desc = function() return ns.Say.Preview(r) end,
+        off = resting or nil, onClick = function() ns.Say.Ask(r, done) end }
+end
+
+-- A friend's or guild member's mark (plain names only: the friend and guild calls
+-- refuse a secret one), unless marks are switched off.
+local MARK_ICON = { friend = "ui-friend.png", guild = "ui-guild.png" }
+local function markOf(r)
+    if r.mine or ns.Setting("marks") == false or type(r.leader.name) ~= "string" then return nil end
+    local kind = ns.Order.Kind(r.leader.name)
+    return kind and MARK_ICON[kind], kind and ns.Order.Word(kind)
 end
 
 local function rowOf(s, r)
-    local who = ns.Rows.Named(r.leader.name, r.leader.class)
-    local sub = who
-    local hex = Win.Parts.Hex
-    if type(r.leader.level) == "number" then sub = sub .. "  " .. hex({ Style.Accent() }) .. r.leader.level .. "|r" end
-    if r.leader.zone then sub = sub .. "  ·  " .. hex(Style.INK.WARN) .. r.leader.zone .. "|r" end
-    if r.style then sub = sub .. "  ·  " .. hex(r.styleInk or Style.INK.LABEL) .. r.style .. "|r" end
-    return ns.Rows.Row(s, { kind = "group", height = r.note and ns.Rows.GROUP_NOTE or ns.Rows.GROUP, result = r, sep = true,
-        text = r.mine and (L["Your listing"] .. ": " .. r.text) or r.text,
-        color = Style.INK.VALUE,
-        sub = sub, note = r.note, roles = ns.Rows.Badges(r), value = ns.Rows.RoleCounts(r), age = ns.Rows.Age(r.age), dim = r.delisted,
+    local note = ns.Setting("showNotes") ~= false and r.note or nil
+    local lead = ns.Rows.Named(r.leader.name, r.leader.class)
+    if lead == "" then lead = r.text or "" end
+    local mark, markTip = markOf(r)
+    return ns.Rows.Row(s, { kind = "group", height = note and ns.Rows.GROUP_NOTE or ns.Rows.GROUP, result = r, sep = true, id = r.id,
+        lead = lead, color = Style.INK.VALUE,
+        level = type(r.leader.level) == "number" and tostring(r.leader.level) or nil,
+        newcomers = r.newcomers == true, mark = mark, markTip = markTip,
+        sub = ns.Rows.Line2(r), note = note, roles = ns.Rows.Badges(r), value = ns.Rows.RoleCounts(r), dim = r.delisted,
+        action = Browse.Action(r),
         picked = Browse.open == r.id,
         onEnter = function(b) ns.Rows.Tip(b, r) end,
         onClick = function() Browse.Toggle(r.id) end,
@@ -351,6 +606,7 @@ function Browse.PaintDetail()
     if not (page and page.detail) then return end
     local r = Browse.open and Browse.shown and Browse.shown[Browse.open]
     local changed = page.detail:Set(r and Browse.Spec(r) or nil)
+    if changed then ns.Panel.Covered(page.detail:IsOpen()) end
     if ns.Window.PadChanged then ns.Window.PadChanged() end   -- the controller's X follows the card's button
     return changed
 end
@@ -366,6 +622,11 @@ function Browse.Fit(page, p)
 end
 
 -- keep: keep the scroll (a refill).
+local function ticked(r)
+    for _, id in ipairs(r.acts or {}) do if Browse.Ticked(id) then return true end end
+    return false
+end
+
 function Browse.Render(page, keep)
     page = page or Browse.page
     if not page then return end
@@ -374,26 +635,33 @@ function Browse.Render(page, keep)
     local at = keep and s:Scrolled() or 0
     s:Begin()
     Browse.shown, Browse.rowList = {}, {}
-    local list = Browse.searching and {} or (Browse.results or {})
+    -- In a boss fight nothing is shown, your own listing neither: one line says why.
+    local hidden = Browse.hidden == true and not Browse.searching
+    if Browse.results and Browse.sortedBy ~= Browse.SortKey() then
+        Data().Sort(Browse.results)
+        Browse.sortedBy = Browse.SortKey()
+    end
+    local list = (Browse.searching or hidden) and {} or (Browse.results or {})
     local mine, groups, solo = {}, {}, {}
     -- Delisted: the last search still includes the player's listing until the next one.
     local listed = Data().Entry() ~= nil
     -- Listed but missing from the search's answer (made a moment before it): read it from
     -- the listing itself.
-    if listed and not Browse.searching then
+    if listed and not Browse.searching and not hidden then
         local found = false
-        for _, r in ipairs(list) do if r.mine then found = true; break end end
+        for _, r in ipairs(list) do if r.mine and not r.delisted then found = true; break end end
         local r = not found and Data().Mine()
         if r then
             list = { r, unpack(list) }
         end
     end
     for _, r in ipairs(list) do
-        if Browse.act and not tContains(r.acts, Browse.act) then
-            -- not the selected activity
-        elseif not wanted(r) then
-            -- not a role asked for
-        elseif r.mine and not listed then
+        if #Browse.acts > 0 and not ticked(r) then
+            -- none of the ticked activities
+        elseif not ns.Filters.Keep(r) then
+            -- filtered out (the panel)
+        elseif r.mine and (r.delisted or not listed) then
+            -- Your own listing once unlisted leaves the list; another's stays, dimmed.
             if Browse.open == r.id then Browse.open = nil end
         elseif r.mine then mine[#mine + 1] = r elseif r.solo then solo[#solo + 1] = r else groups[#groups + 1] = r end
     end
@@ -421,10 +689,12 @@ function Browse.Render(page, keep)
     if Browse.open and not Browse.shown[Browse.open] then Browse.open = nil end
     -- Nothing to show: explain why, in the label color.
     local note
+    local shown = #mine + #groups + #solo
     if Browse.searching then note = L["Searching..."]
-    elseif Browse.failed then note = L["The search failed. Try Refresh."]
+    elseif hidden then note = L["Listings are hidden during a boss fight."]
+    elseif Browse.failed and shown == 0 then note = L["The search failed. Try Refresh."]
     elseif not Browse.cat then note = L["Nothing to find at your level yet."]
-    elseif #mine + #groups + #solo == 0 and Browse.searched then note = L["No groups match."]
+    elseif shown == 0 and Browse.searched then note = L["No groups match."]
     elseif #list == 0 then note = L["Pick a category to look for groups."] end
     page.note:SetText(note or "")
     page.note:SetShown(note ~= nil)
@@ -478,27 +748,10 @@ function Browse.Build(page)
     page.refresh = W().Button(page, REFRESH or L["Refresh"], W().CHIP_HEIGHT)
     page.refresh.FitWidth(80)
     page.refresh:SetScript("OnClick", function() Browse.Refresh() end)
-    -- Role squares: show only the groups that still want a tank, a healer or damage (any of
-    -- those lit), or the players who offer it.
-    page.needs = {}
-    for i, role in ipairs(Data().ROLES) do
-        local b = W().Button(page, "", W().CHIP_HEIGHT)
-        b:SetWidth(W().CHIP_HEIGHT + 6)
-        b.icon = W().Role(b, ROLE_ICON)
-        b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
-        b.icon.Set(role)
-        b.role = role
-        b:SetScript("OnClick", function(self)
-            Browse.need[role] = (not Browse.need[role]) or nil
-            self.SetActive(Browse.need[role] == true)
-            Browse.Render(nil, true)
-        end)
-        b:HookScript("OnEnter", function(self)
-            W().Tooltip(self, ns.Listing.ROLE_WORD[role](), L["Groups with an open spot for this role, and solo players who can play it."])
-        end)
-        b:HookScript("OnLeave", function() W().HideTooltip() end)
-        page.needs[i] = b
-    end
+    -- Filters: the panel beside the list (Panel.lua), in the group card's slot.
+    page.filters = W().Button(page, L["Filters"], W().CHIP_HEIGHT)
+    page.filters.FitWidth(0)
+    page.filters:SetScript("OnClick", function() ns.Panel.Toggle() end)
     page.stack = Win.Parts.Stack(page, { top = Browse.TOP, bottom = Card().REST })
     page.note = Style.Text(page, Style.SIZE.body, "CENTER")
     page.note:SetPoint("CENTER", page, "CENTER", 0, 10)
@@ -510,16 +763,29 @@ function Browse.Build(page)
     page.seek:SetMinMaxValues(0, 1)
     W().BarAccent(page.seek)
     page.seek:Hide()
+    -- The card and the filter panel share the slot: the window keeps its room while
+    -- either wants it, and the list's edge keeps to the one that has moved it the most.
     page.detail = Card().New(page, { refill = function() Browse.Render(nil, true) end,
-        side = function(open) ns.Window.SetSide("find", open) end, fit = function(p) Browse.Fit(page, p) end })
+        side = function(open) ns.Panel.Side(open) end,
+        fit = function(p) Browse.Fit(page, math.max(p, ns.Panel.slide or 0)) end })
+    ns.Panel.Build(page)
     for _, e in ipairs(Browse.EVENTS) do
-        DUI.RegisterEvent(e, function(event)
-            if event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" then received(false)
-            elseif event == "LFG_LIST_SEARCH_FAILED" then received(true)
-            elseif event == "LFG_LIST_AVAILABILITY_UPDATE" then Data().Forget(); Browse.Soon()
+        DUI.RegisterEvent(e, function(event, ...)
+            if event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" then Browse.Received(false)
+            elseif event == "LFG_LIST_SEARCH_FAILED" then Browse.Received(true)
+            elseif event == "ADDON_RESTRICTION_STATE_CHANGED" then Browse.Lockdown(...)
+            elseif event == "LFG_LIST_AVAILABILITY_UPDATE" then
+                Data().Forget()
+                Browse.Restore()
+                if Browse.Prune() then Browse.Render() end
+                Browse.Soon()
             else Browse.Soon() end
         end)
     end
+    -- The shared rest began or ended: the row buttons it dims show it.
+    DUI.On("LfgRest", function()
+        if page:IsVisible() then Browse.Render(nil, true) end
+    end)
 end
 
 -- On show: the last search's results (the game's or this window's). A search needs a
@@ -527,8 +793,9 @@ end
 -- searches; a tab click does (Window.ShowTab).
 function Browse.Fill(page)
     page = page or Browse.page
+    Browse.Restore()
     Browse.cat = Browse.PickCategory()
-    if not Browse.searching then Browse.results = Data().Results() end
+    if not Browse.searching then Browse.results = Browse.Read() end
     if #(Browse.results or {}) > 0 then Browse.searched = true end
     -- Listed at login: the game's page searched the listing's activities
     -- (LFGBrowseMixin:OnLoad), not the whole category.
@@ -545,7 +812,7 @@ function Browse.Pieces(page)
     for _, b in ipairs(page.chips) do if b:IsShown() then out[#out + 1] = b end end
     out[#out + 1] = page.act
     if page.all:IsShown() then out[#out + 1] = page.all end
-    for _, b in ipairs(page.needs) do out[#out + 1] = b end
+    out[#out + 1] = page.filters
     out[#out + 1] = page.refresh
     for i, p in ipairs(page.pieces or {}) do
         if i > 10 then break end

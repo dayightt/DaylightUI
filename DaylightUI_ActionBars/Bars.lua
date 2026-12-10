@@ -325,6 +325,8 @@ function Bars.PaintBack(def, rect)
     f.opts.borderPx = (not L.backBorder) and 0 or nil
     f.opts.shadowAlpha = (not L.backBorder) and 0 or nil
     f.opts.noBevel = true
+    -- With a border it wears the bar's own Border glow in its buttons' place.
+    f.opts.glowFrom, f.opts.glowOff = L, (not L.backBorder) or nil
     f.shell = DUI.Style.Shell(f, f.opts)
     f:Show()
 end
@@ -566,6 +568,10 @@ end
 -- middle of the game's hidden buttons as its spot. The old value is kept as
 -- "actionbars.old.<bar>", which also marks the bar as done. Bars never moved have
 -- no spot to convert, and the small bars and totem bar mean the same spot in both.
+-- Converting happens once per profile: a bar first moved after that has no old
+-- spot, yet its spot is already one of these bars', so the profile is marked
+-- (spotsConverted, shared along with it). A profile holding any old spot went
+-- through it too, even without the mark (shared before the mark existed).
 -- ---------------------------------------------------------------------
 
 Bars.OLD_PREFIX = "actionbars.old."
@@ -605,8 +611,23 @@ end
 -- Converts this profile's moved bars, once each. Returns true when a spot changed.
 function Bars.Convert()
     if not (DUI.EditMode and DUI.EditMode.IsActive()) then return false end
-    local pos = DUI.DB.Positions()
-    local changed = false
+    local p = DUI.DB.Active()
+    local pos = p.positions
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.ActionBars) ~= "table" then p.modules.ActionBars = {} end
+    local ab = p.modules.ActionBars
+    if ab.spotsConverted == true then return false end
+    -- false: converted but for a bar whose buttons weren't placed yet, so
+    -- that bar's old spot is still waiting.
+    if ab.spotsConverted == nil then
+        for _, def in ipairs(Bars.DEFS) do
+            if type(pos[Bars.OLD_PREFIX .. def.key]) == "table" then
+                ab.spotsConverted = true
+                return false
+            end
+        end
+    end
+    local changed, left = false, false
     for _, def in ipairs(Bars.DEFS) do
         local key, old = Bars.MoverKey(def), Bars.OLD_PREFIX .. def.key
         if def.twinPrefix and type(pos[key]) == "table" and type(pos[old]) ~= "table" then
@@ -615,9 +636,12 @@ function Bars.Convert()
                 pos[old] = pos[key]
                 pos[key] = { DUI.Pixel.Snap(UIParent, x), DUI.Pixel.Snap(UIParent, y) }
                 changed = true
+            else
+                left = true   -- its buttons aren't placed yet: try again next time
             end
         end
     end
+    ab.spotsConverted = not left
     return changed
 end
 

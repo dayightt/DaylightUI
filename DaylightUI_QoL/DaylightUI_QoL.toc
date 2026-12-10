@@ -3,13 +3,14 @@
 ## Notes: Quality of Life: small helpers for looting, quests, trainers and more.
 ## Notes-ruRU: Удобства: небольшие помощники для добычи, заданий, учителей и не только.
 ## Notes-zhCN: 便利功能：拾取、任务、训练师等方面的小助手。
+## Notes-zhTW: 便利功能：拾取、任務、訓練師等方面的小幫手。
 ## Notes-koKR: 편의 기능: 전리품, 퀘스트, 기술 전문가 등을 위한 작은 도우미.
 ## Notes-esES: Calidad de vida: pequeñas ayudas para el botín, las misiones, los instructores y más.
 ## Notes-esMX: Calidad de vida: pequeñas ayudas para el botín, las misiones, los instructores y más.
 ## Notes-deDE: Komfort: kleine Helfer für Beute, Quests, Lehrer und mehr.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 2.6.3
+## Version: 2.8.3
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 

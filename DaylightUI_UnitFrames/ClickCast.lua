@@ -482,25 +482,43 @@ function CC.Changed()
     end
 end
 
--- Once the frames are built (Units.lua). A talent set swap brings the other
--- list, a spell's name can arrive late (SPELLS_CHANGED), and key bindings can
--- move a forwarded mouse button (UPDATE_BINDINGS). Frames are only rewritten
--- when something actually changed.
+-- Whether the frames carry exactly what this character's list holds now, the
+-- list the options page shows. A later binding on the same click wins, as in
+-- CC.ApplyNow.
+function CC.InSync()
+    local want = {}
+    for _, a in ipairs(CC.Stepped() and EMPTY or CC.Attributes(CC.List())) do want[a[1]] = a[2] end
+    for k, v in pairs(want) do
+        if CC.applied[k] ~= v then return false end
+    end
+    for k in pairs(CC.applied) do
+        if want[k] == nil then return false end
+    end
+    return true
+end
+
+-- Rewrites the frames (after a fight) when they no longer match the list.
+-- The frames are first dressed early in loading, when the game may not give
+-- the last name or realm yet, so the saved entry found then can be another
+-- one (an older key, or another character with the same first name). Its
+-- bindings must not stay on the frames once this character's list is read: a
+-- left-click spell nobody can see on the page stops every frame targeting.
 local started
+function CC.Sync()
+    if started and not CC.InSync() then CC.Apply() end
+end
+
+-- Once the frames are built (Units.lua). A talent set swap brings the other
+-- list, a spell's name can arrive late (SPELLS_CHANGED), key bindings can move
+-- a forwarded mouse button (UPDATE_BINDINGS), and entering the world is a
+-- second look once the character is known. Frames are only rewritten when
+-- something actually changed.
 function CC.Start()
     CC.ApplyNow()
     if started then return end
     started = true
-    for _, e in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "UPDATE_BINDINGS" }) do
-        DUI.RegisterEvent(e, function()
-            local want = CC.Stepped() and EMPTY or CC.Attributes(CC.List())
-            local same = 0
-            for _, a in ipairs(want) do
-                if CC.applied[a[1]] == a[2] then same = same + 1 end
-            end
-            local had = 0
-            for _ in pairs(CC.applied) do had = had + 1 end
-            if same ~= #want or had ~= #want then CC.Apply() end
-        end)
+    for _, e in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED",
+                         "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD" }) do
+        DUI.RegisterEvent(e, CC.Sync)
     end
 end

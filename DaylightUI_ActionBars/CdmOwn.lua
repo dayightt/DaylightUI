@@ -308,11 +308,15 @@ function Own.TimedSpell(id)
     if key == nil then
         key = C.KeyOfSpell(sid)
         if not key then
+            -- A row linking one spell's ranks (Vanish) times that spell. A row linking
+            -- several spells (the paladin's Seals, Curses, Aspects) is none of them, so
+            -- it keeps its own spell and the name the game gives the row.
             local info = infoOf(id)
             local linked = info and info.linkedSpellIDs
             for _, s in ipairs(type(linked) == "table" and linked or {}) do
-                key = plainNumber(s) and C.KeyOfSpell(s)
-                if key then break end
+                local k = plainNumber(s) and C.KeyOfSpell(s)
+                if k and key and k ~= key then key = nil; break end
+                key = k or key
             end
         end
         familyOf[id] = key or false
@@ -673,7 +677,7 @@ function Own.FollowSlot(f, icon)
     f.slotSpell, f.slotPhase = sid, phase
     local tex = sid and C_Spell.GetSpellTexture(sid)
     if type(tex) == "nil" then tex = C.Element(f.cooldownID).icon end
-    icon:SetTexture(tex)
+    icon:SetTexture(DUI.Art(tex))
     return phase, d
 end
 
@@ -758,7 +762,7 @@ function Own.Acquire(id, parent)
     if not f.cooldownInfo.spellID or (sid and sid ~= f.cooldownInfo.spellID and not element) then
         f.cooldownInfo.spellID = sid
         local _, tex = Own.Look(id)
-        if type(tex) ~= "nil" then f.Icon:SetTexture(tex) end
+        if type(tex) ~= "nil" then f.Icon:SetTexture(DUI.Art(tex)) end
     end
     -- Coming back from "Hide out of combat" (Rows set it to 0). The effects set
     -- their own alpha after this.
@@ -805,7 +809,7 @@ function Own.Placeholder(id, parent, kind, bright)
             local back = f.Bar:CreateTexture(nil, "BACKGROUND", nil, -8)
             back:SetAllPoints()
             DUI.Style.TrackBack(back, ns.MEDIA.bars.cdm)
-            back:SetVertexColor(0, 0, 0, DUI.Style.BAR_BACK_ALPHA)
+            back:SetVertexColor(DUI.Style.Shade(DUI.Style.BAR_BACK_ALPHA))
             f.Back = back
             DUI.SafeCall(DUI.Style.Shell, f, { borderPx = ns.Cooldowns and ns.Cooldowns.BarBorder or 1,
                 heavyMinPx = ns.Cooldowns and ns.Cooldowns.BAR_HEAVY_MIN })
@@ -828,7 +832,7 @@ function Own.Placeholder(id, parent, kind, bright)
     if not f.set then
         local name, tex = Own.Look(id)
         if type(tex) ~= "nil" then
-            f.Icon:SetTexture(tex)
+            f.Icon:SetTexture(DUI.Art(tex))
             if kind == "bar" and name then f.Text:SetText(name) end
             f.set = true
         end
@@ -864,7 +868,7 @@ function Own.Placeholder(id, parent, kind, bright)
         if back then
             ns.Cooldowns.PaintBack(f.Back, back, v)
         else
-            f.Back:SetVertexColor(0, 0, 0, S.BAR_BACK_ALPHA)
+            f.Back:SetVertexColor(DUI.Style.Shade(S.BAR_BACK_ALPHA))
         end
         Fx.Flash(f, f.Bar, Fx.Get(b, "inactiveFlash") == true)
     end

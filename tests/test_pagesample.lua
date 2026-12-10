@@ -543,6 +543,17 @@ T.test("party and target preview aura pieces move and resize in Design mode, by 
     T.eq(by["Buffs"].size.keys.s, "targetAuras.buffSize")
 end)
 
+T.test("the target's elite crest shows on its preview with the dragon off and drags in Design mode", function()
+    local DUI, ns = load()
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    local s = sample(ns, "target")
+    local part
+    for _, p in ipairs(s.Parts()) do if p.label == "Elite crest" then part = p end end
+    T.truthy(part, "the crest is on the preview")
+    T.truthy(part.move and part.move.spotKey == "target.crestPos", "it moves by crestPos")
+    T.eq(part.move.xKey, "target.crestX"); T.eq(part.move.yKey, "target.crestY")
+end)
+
 T.test("the player's level badge shows on its preview and drags in Design mode", function()
     local DUI, ns = load()
     DUI:Set("UnitFrames", "player.showLevel", true)
@@ -564,6 +575,34 @@ T.test("the resting Zzz drags in Design mode", function()
     T.truthy(part, "the Zzz is on the preview")
     T.truthy(part.move and part.move.spotKey == "player.restPos", "it moves by restPos")
     T.eq(part.move.xKey, "player.restX"); T.eq(part.move.yKey, "player.restY")
+end)
+
+-- With Combat icon on, the sample is in a fight: its swords show in the Zzz's
+-- place, and a click on them opens the Zzz's rows.
+T.test("the player's sample shows the combat swords while Combat icon is on", function()
+    local DUI, ns = load()
+    local function restingPart(s)
+        local out = {}
+        for _, p in ipairs(s.Parts()) do if p.label == "Resting" then out[#out + 1] = p end end
+        return out
+    end
+    local s = sample(ns, "player")
+    local icons = s.f.status.icons
+    T.falsy(icons.combat:IsShown(), "off: no swords")
+    T.truthy(icons.rest:IsShown(), "off: the Zzz")
+    DUI:Set("UnitFrames", "player.showCombat", true)
+    s.Refresh(600, 120)
+    T.truthy(icons.combat:IsShown(), "on: the swords")
+    T.falsy(icons.rest:IsShown(), "in the Zzz's place")
+    local parts = restingPart(s)
+    T.eq(#parts, 1, "one spot to pick")
+    local part = parts[1]
+    T.eq(part.region, icons.combat, "the swords themselves")
+    local have = {}
+    for _, k in ipairs(part.keys) do have[k] = true end
+    T.truthy(have["player.showResting"] and have["player.restSize"] and have["player.showCombat"], "the Zzz's rows")
+    T.truthy(part.move and part.move.spotKey == "player.restPos", "and they drag by the Zzz's spot")
+    T.eq(#s.missing, 0, tostring(s.missing[1]))
 end)
 
 -- A Cast bar chip next to the Frame one: the bar on its own, drawn from its settings.
@@ -675,5 +714,31 @@ T.test("the Cast Bars page's bar keeps room for the chips above it, and never to
     s.Refresh(600, 200)
     T.eq(ns.frames, frames, "ns.frames is not swapped out")
     T.falsy(h.under, "not hung under the real player frame")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("the options preview leaves a portrait on its own off, and the crest that rides with it", function()
+    local DUI, ns = load()
+    DUI:Set("UnitFrames", "target.portraitAt", "free")
+    stub.RunTimers()
+    for _, dragon in ipairs({ false, true }) do
+        DUI:Set("UnitFrames", "target.eliteDragon", dragon)
+        stub.RunTimers()
+        local s = ns.PageSample.New("target", UIParent)
+        s.Refresh(400, 200)
+        local f = s.f
+        T.falsy(f.portrait:IsShown(), "no holder in a preview: the portrait drops off")
+        T.eq(f.test.classification, "elite", "the sample is an elite")
+        T.falsy(f.crest:IsShown(), "dragon " .. tostring(dragon) .. ": the crest goes with the portrait, never onto the bar")
+        T.falsy(f.crestOnTab, "the name tab keeps no room for it")
+        T.isnil(f.eliteEdge, "no gold outline in its place")
+    end
+    -- Icons kept on the frame: the crest stays too, in play and in the preview.
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    DUI:Set("UnitFrames", "target.portraitIconsStay", true)
+    stub.RunTimers()
+    local s = ns.PageSample.New("target", UIParent)
+    s.Refresh(400, 200)
+    T.truthy(s.f.crest:IsShown(), "kept on the frame with the icons")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

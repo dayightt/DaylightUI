@@ -237,9 +237,9 @@ local function matches(fam, unit, action, flag)
     return fam.blockedHit == true and action == "WOUND" and not secret(flag) and flag == "BLOCK"
 end
 
-local function renewed(unit, action, flag)
+local function renewed(unit, action, flag, when)
     if secret(action) then return end
-    local now = GetTime()
+    local now = when or GetTime()
     for key, at in pairs(openedAt) do
         if now - at >= CW.LENGTH then
             openedAt[key] = nil
@@ -285,7 +285,10 @@ events:SetScript("OnEvent", function(_, event, unit, action, flag)
     if idle() then return end
     renewed(unit, action, flag)
 end)
-DUI.On("TargetDodgedYou", function()
-    if idle() then return end
-    renewed("target", "DODGE")
+-- at = when the point came: the game's 5 s start there, up to a second before
+-- the dodge is reported. Kept even with nothing lit, so a count starting from
+-- it on the next refresh starts from the point.
+DUI.On("TargetDodgedYou", function(at)
+    openedAt.overpower = at
+    renewed("target", "DODGE", nil, at)
 end)

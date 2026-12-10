@@ -703,6 +703,45 @@ T.test("nameplates: the mob's target name follows every change, in a fight too",
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The client leaves out UNIT_TARGET for some plates' mobs (ticket: a pull of
+-- harpies, only one showing who it was on). The mob's other events ask again.
+T.test("nameplates: the mob's target shows though the client never sends UNIT_TARGET for it", function()
+    login()
+    DaylightUI:Set("Nameplates", "mobTarget", true)
+    stub.RunTimers()
+    stub.units.party1 = { name = "Jaina", class = "MAGE", isPlayer = true, reaction = 5 }
+    local p1, p2 = added("nameplate1"), added("nameplate2")
+    T.falsy(p1.mobTarget:IsShown(), "not on anyone yet")
+    -- Both pull at once: health and threat arrive, no UNIT_TARGET.
+    stub.EnterCombat()
+    stub.units.nameplate1target = stub.units.player
+    stub.units.nameplate2target = stub.units.player
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    stub.FireEvent("UNIT_HEALTH", "nameplate2")
+    stub.FireEvent("UNIT_HEALTH", "nameplate1")
+    stub.RunTimers()
+    T.truthy(p1.mobTarget:IsShown(), "found after a threat update")
+    T.eq(stub.Plain(p1.mobTarget:GetText()), "Me")
+    T.truthy(p2.mobTarget:IsShown(), "found after a health tick")
+    T.eq(stub.Plain(p2.mobTarget:GetText()), "Me")
+    -- One turns on the mage, the other drops its target: still no UNIT_TARGET.
+    stub.units.nameplate1target = stub.units.party1
+    stub.units.nameplate2target = nil
+    stub.FireEvent("UNIT_HEALTH", "nameplate2")
+    stub.FireEvent("UNIT_FLAGS", "nameplate1")
+    stub.RunTimers()
+    T.eq(stub.Plain(p1.mobTarget:GetText()), "Jaina", "the new target, not the old name")
+    T.falsy(p2.mobTarget:IsShown(), "no target: the old name is gone")
+    -- A plate taken away before its ask runs leaves nothing on the next mob there.
+    stub.units.nameplate2target = stub.units.player
+    stub.FireEvent("UNIT_HEALTH", "nameplate2")
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+    stub.RunTimers()
+    T.falsy(p2.mobTarget:IsShown(), "gone with its plate")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: the mob's target in a PvP match, where an enemy's name and class are secret", function()
     login()
     stub.units.nameplate1 = { name = "Horde Rogue", hostile = true, reaction = 2, isPlayer = true, class = "ROGUE",
@@ -765,5 +804,105 @@ T.test("nameplates: the mob's target lives on Health & Names with its own color,
     -- Its own size.
     DaylightUI:Set("Nameplates", "mobTargetSize", 18); stub.RunTimers()
     T.truthy(select(2, fs:GetFont()) ~= base, "its own size")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The cast bar's spell name and time, each set on its own (castSpell, castTime),
+-- the unit frames' cast bar text way.
+local function fontSize(fs) return select(2, fs:GetFont()) end
+local function plain(v) while type(v) == "table" do v = stub.Plain(v) end return v end
+
+T.test("nameplates: cast bar text left as shipped looks as it always did", function()
+    local NP = login()
+    local p = added("nameplate1")
+    local c = p.cast
+    T.eq(NP.DEFAULTS.castSpell.show, true)
+    T.eq(NP.DEFAULTS.castTime.show, true)
+    T.eq(NP.DEFAULTS.castTime.format, "left")
+    local auto = math.max(8, math.floor(NP.cfg.castHeight * NP.Cast.TEXT + 0.5))
+    T.eq(fontSize(c.text), auto, "spell name from the bar's height")
+    T.eq(fontSize(c.time), auto, "time from the bar's height")
+    T.eq(select(1, c.text:GetPoint(1)), "LEFT")
+    T.eq(select(1, c.time:GetPoint(1)), "RIGHT")
+    T.eq(select(2, c.text:GetPoint(2)), c.time, "the spell name runs to the time")
+    T.near(plain((c.text:GetTextColor())), 1, 1e-6, "white")
+    stub.units.nameplate1.cast = { name = "Frostbolt", texture = 1, duration = stub.Duration(2) }
+    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
+    T.eq(stub.Text(c.time), "2.0", "time left")
+    stub.units.nameplate1.cast = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplates: cast bar spell name and time each have their own switch, size, spot, nudge, color and format", function()
+    local NP = login()
+    local p = added("nameplate1")
+    local c = p.cast
+    local function set(k, v) DaylightUI:Set("Nameplates", k, v); stub.RunTimers() end
+    set("castSpell.size", 15)
+    set("castTime.size", 11)
+    T.eq(fontSize(c.text), 15, "spell name's own size")
+    T.eq(fontSize(c.time), 11, "time's own size")
+    set("castSpell.color", { 0.2, 0.4, 0.6 })
+    local r, g = c.text:GetTextColor()
+    T.near(plain(g), 0.4, 1e-6, "spell name's own color")
+    set("castTime.color", { 0.9, 0.1, 0.1 })
+    T.near(plain((c.time:GetTextColor())), 0.9, 1e-6, "time's own color")
+    set("castSpell.pos", "center")
+    T.eq(c.text:GetJustifyH(), "CENTER", "centered")
+    set("castSpell.x", 7); set("castSpell.y", -3)
+    local _, _, _, x, y = c.text:GetPoint(1)
+    local _, _, _, x0 = c.text:GetPoint(2)
+    T.eq(y, -3, "nudged down")
+    set("castSpell.x", 0)
+    local _, _, _, x1 = c.text:GetPoint(1)
+    T.eq(x - x1, 7, "nudged right")
+    set("castTime.pos", "left")
+    T.eq(select(1, c.time:GetPoint(1)), "LEFT", "time on the left")
+    -- The time's format, in a fight where the client hands the times over secret.
+    set("castTime.pos", "right")
+    set("castTime.format", "total")
+    stub.EnterCombat()
+    local d = C_DurationUtil.CreateDuration()
+    d:SetTimeSpan(stub.Secret(GetTime()), stub.Secret(GetTime() + 2))
+    stub.units.nameplate1.cast = { name = "Frostbolt", texture = 1, duration = d }
+    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(stub.Text(c.time), "2.0 / 2.0", "left out of the whole cast")
+    stub.LeaveCombat()
+    -- Off: hidden, and they stay hidden through a new cast and an interrupt.
+    set("castTime.show", false)
+    set("castSpell.show", false)
+    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
+    T.falsy(c.time:IsShown(), "time off")
+    T.falsy(c.text:IsShown(), "spell name off")
+    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1")
+    T.falsy(c.text:IsShown(), "no Interrupted text either")
+    stub.units.nameplate1.cast = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplates: the cast target keeps clear when the time moves or goes", function()
+    login()
+    local p = added("nameplate1")
+    local c = p.cast
+    local function set(k, v) DaylightUI:Set("Nameplates", k, v); stub.RunTimers() end
+    set("castTarget", true)
+    T.eq(select(2, c.target:GetPoint(1)), c.time, "left of the time")
+    T.eq(select(2, c.text:GetPoint(2)), c.target, "the spell name stops at the target")
+    set("castTime.show", false)
+    T.eq(select(2, c.target:GetPoint(1)), c.bar, "time off: at the bar's end itself")
+    set("castTime.show", true)
+    set("castTime.pos", "left")
+    T.eq(select(2, c.target:GetPoint(1)), c.bar, "time on the left: at the bar's end")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplates: the options preview's cast follows the text settings", function()
+    local NP = login()
+    local p = added("nameplate1")
+    DaylightUI:Set("Nameplates", "castTime.show", false); stub.RunTimers()
+    NP.Cast.ShowSample(p, { text = "Shadow Bolt", icon = 1, value = 0.4, time = "1.4" })
+    T.falsy(p.cast.time:IsShown(), "the preview's time is off too")
+    T.truthy(p.cast.text:IsShown())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

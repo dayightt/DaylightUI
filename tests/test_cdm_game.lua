@@ -659,8 +659,9 @@ end
 -- no icon to ask until a fight starts, but out of one auras read plainly, so the
 -- buff can be told all the time: its options work and the card keeps offering them.
 -- A row that's hidden for good, or a buff the game's layout still hides, has no icon
--- in a fight either. Those stay drawn and nothing more, in town too, since an option
--- that works in town and not in a fight reads as broken.
+-- in a fight either. There the holder's own client button is the word: the aura
+-- read plainly in town, and in a fight its button coming up or going (the same tell
+-- a buff anyone can cast uses), so the options work there too.
 local THORNS = 467
 local PACK = 17007   -- Leader of the Pack: on no group list, so only the game's icon can tell it
 local NO_ICON = {
@@ -688,10 +689,29 @@ T.test("cdm game: a buff with no game icon to ask right now, " .. case[1] .. " (
         return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
     end
     if not case[2] then
-        T.eq(R.Tracked(id), false, "nothing can tell in a fight: the card leaves the rows out")
-        T.falsy(Fx.GlowShown(holder()), "and no glow in town either")
-        CW.Aura("player", PACK, { duration = 600 }); stub.RunTimers()
-        T.eq(R.Tracked(id), false, "the same while it's up")
+        local function button()
+            for _, k in ipairs(holder().containers) do
+                if k.unit == "player" and k.filter == "HELPFUL" then return k.c.__groups.a.button end
+            end
+        end
+        T.truthy(R.Tracked(id), "its own button answers: the card offers Hide, the glows and the sounds")
+        T.truthy(Fx.GlowShown(holder()), "not up, read plainly in town: the missing glow")
+        CW.Aura("player", PACK, { duration = 600 }); stub.AuraVisible(button(), true); stub.RunTimers()
+        T.truthy(R.Tracked(id), "still offered while it's up")
+        T.falsy(Fx.GlowShown(holder()), "up: no glow")
+        stub.Advance(1)
+        stub.EnterCombat(); stub.FireEvent("PLAYER_IN_COMBAT_CHANGED", true)
+        -- The client hands every button its aura again as a fight starts.
+        stub.AuraVisible(button(), false); stub.AuraVisible(button(), true); stub.RunTimers()
+        T.falsy(Fx.GlowShown(holder()), "up in a fight: no glow")
+        stub.Advance(5)
+        CW.Unaura("player", PACK); stub.AuraVisible(button(), false); stub.RunTimers()
+        T.truthy(Fx.GlowShown(holder()), "dropped in a fight: its button went, so the glow")
+        stub.Advance(5)
+        CW.Aura("player", PACK, { duration = 600 }); stub.AuraVisible(button(), true); stub.RunTimers()
+        T.falsy(Fx.GlowShown(holder()), "back up in the fight: no glow")
+        stub.LeaveCombat(); stub.FireEvent("PLAYER_IN_COMBAT_CHANGED", false); stub.RunTimers()
+        T.truthy(R.Tracked(id), "still offered after the fight")
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
         return
     end
@@ -731,9 +751,9 @@ end
 end
 
 -- A spell placed a moment ago has its card drawn before a pass has looked at it.
--- Once the pass finds nothing can tell its buff, the card is drawn again, so it
--- shows the same rows now as when the spell is picked again later.
-T.test("cdm game: the card is drawn again once a just-placed buff has been looked at", function()
+-- With no game icon for its buff, the pass finds its own button answers, so the
+-- rows the card already offers stay and it isn't drawn again for nothing.
+T.test("cdm game: a just-placed buff with no game icon keeps its card's rows once looked at", function()
     local DUI, AB, D, R = classWorld("DRUID", PACK, { PACK }, true)
     local id = CW.ID(PACK, BUFFS)
     local Ed, Card = AB.CdmEditor, AB.CdmCard
@@ -746,11 +766,10 @@ T.test("cdm game: the card is drawn again once a just-placed buff has been looke
     local draws, draw = 0, Card.Draw
     Card.Draw = function(...) draws = draws + 1; return draw(...) end
     R.Refresh(); stub.RunTimers()
-    T.eq(R.Tracked(id), false, "the pass found nothing to ask")
-    T.truthy(draws > 0, "and the card was drawn again")
-    local n = draws
+    T.eq(R.Tracked(id), true, "the pass found its own button to ask")
+    T.eq(draws, 0, "the card already offered its rows")
     R.Refresh(); stub.RunTimers()
-    T.eq(draws, n, "not again while nothing changed")
+    T.eq(draws, 0, "nor again while nothing changed")
     Card.Draw = draw
     Ed.Close()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -789,12 +808,11 @@ T.test("cdm game: a set glow color shows the row's reset arrow, and the arrow pu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- With nothing to tell the buff, the card says why its up and missing options are
--- gone. Without a word, a buff row hidden in Edit Mode looked like options that had
--- vanished in an update.
-for _, case in ipairs({ { "its row is hidden", "Tracked Buffs row is set to Hidden" },
-                        { "the game's layout hides the buff", "makes no icon for this buff" } }) do
-T.test("cdm game: the card says why a buff has no up or missing options, " .. case[1], function()
+-- A buff row hidden in Edit Mode, or a buff the game's layout leaves out, once left
+-- the card with a note in place of its up and missing options. Its own button
+-- answers now, so the options are there and the note isn't.
+for _, case in ipairs({ { "its row is hidden" }, { "the game's layout hides the buff" } }) do
+T.test("cdm game: the card keeps a buff's up and missing options with no game icon, " .. case[1], function()
     local DUI, AB, D, R = classWorld("DRUID", PACK, { PACK }, case[1] ~= "its row is hidden")
     if case[1] == "its row is hidden" then
         CW.Setting("BuffIconCooldownViewer", "VisibleSetting", Enum.CooldownViewerVisibleSetting.Hidden); stub.RunTimers()
@@ -806,13 +824,16 @@ T.test("cdm game: the card says why a buff has no up or missing options, " .. ca
     D.Changed()
     Ed.Select(id)
     R.Refresh(); stub.RunTimers()
-    T.eq(R.Tracked(id), false)
+    T.eq(R.Tracked(id), true)
     Card.SetTab("show")
-    local note
-    for _, r in ipairs(Card.ROWS.show) do if r.box == "note" then note = r.frame end end
-    T.truthy(note and note:IsShown(), "the note is on the Behavior tab")
-    local text = note.text:GetText() or ""
-    T.truthy(text:find(case[2], 1, true), text)
+    local set = D.Current()
+    local note, up
+    for _, r in ipairs(Card.ROWS.show) do
+        if r.box == "note" then note = r end
+        if r.item and r.item.key == "cdm.card.buffUp" then up = r end
+    end
+    T.falsy(note.show(set, id, set.pieces[id]), "no note on the Behavior tab")
+    T.truthy(up.show(set, id, set.pieces[id]), "Buff up's Visibility is offered")
     Ed.Close()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -864,7 +885,7 @@ T.test("cdm game: Touch of Weakness from a rank the game's row doesn't list isn'
     local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
     T.truthy(h.ids[TOUCH_3], "watching rank 3's buff")
     T.falsy(Fx.GlowShown(h), "the buff is up: no missing glow from the item's silence")
-    T.eq(R.Tracked(id), false, "nothing can tell in a fight, so the card leaves the state rows out")
+    T.truthy(R.Tracked(id), "its own button answers in a fight, so the card keeps the state rows")
     stub.LeaveCombat()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -1249,6 +1270,224 @@ T.test("cdm game: Prayer of Mending times the rank you cast after training it ("
 end)
 end
 end
+
+-- Seal of Righteousness with Seal of the Crusader hooked below it and Slide over on.
+-- The game has one Seals item for every seal, so with either one up both pieces took
+-- it as theirs, and the one that was down kept its spot.
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: a seal that's down gives its spot up while another seal lights the game's Seals item (" .. shape .. ")", function()
+    local SOR, SOTC, ROW = 20154, 21082, 1323522
+    local DUI, AB, D, R = classWorld("PALADIN", ROW, { SOR, SOTC, ROW })
+    local set = D.Current()
+    local a, b = "s" .. SOR, "s" .. SOTC
+    D.AddPiece(set, a, shape, 0, 0)
+    D.AddPiece(set, b, shape, 0, -96)
+    T.truthy(D.Hook(set, b, a, "down"))
+    D.SetTrack(set, a, "aura"); D.SetTrack(set, b, "aura")
+    T.truthy(D.SetChainValue(set, a, "collapse", true))
+    pass(AB)
+    local spot = { [a] = D.Layout(set)[a].y, [b] = D.Layout(set)[b].y }
+    T.truthy(spot[a] ~= spot[b], "one below the other")
+    local function button(id)
+        local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+        return h.containers[1].c.__groups.a.button
+    end
+    local function on(id, sid)
+        CW.Aura("player", sid, { duration = 30 })
+        stub.AuraVisible(button(id), true); stub.RunTimers()
+    end
+    local function off(id, sid)
+        CW.Unaura("player", sid)
+        stub.AuraVisible(button(id), false); stub.RunTimers()
+    end
+    local function lit() return CW.Item(CW.ID(ROW, BUFFS)).isActive end
+    local function check(what)
+        on(b, SOTC)
+        T.eq(lit(), true, what .. ": the game's Seals item is lit")
+        T.eq(pieceFrame(b).goalY, spot[a], what .. ": Crusader alone takes the first spot")
+        -- The swap: the new seal lands as the old one goes, the item lit throughout.
+        on(a, SOR); off(b, SOTC)
+        T.eq(lit(), true, what .. ": still lit")
+        T.eq(pieceFrame(a).goalY, spot[a], what .. ": Righteousness in the first spot")
+        on(b, SOTC); off(a, SOR)
+        T.eq(pieceFrame(b).goalY, spot[a], what .. ": back to Crusader, first spot again")
+        off(b, SOTC)
+    end
+    check("out of a fight")
+    stub.EnterCombat(); stub.RunTimers()
+    check("in a fight")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- The client draws a bar's fill to the nearest whole pixel, so a long buff's bar
+-- ticked along a pixel at a time however smooth its value was (a player's video).
+T.test("cdm bars: Smooth bars lets a bar's fill move by less than a pixel, aura and cooldown bars", function()
+    local DUI, AB, D = classWorld("PALADIN", 20154, { 20154, 853 })
+    DUI.DB.General().motion = true
+    local set = D.Current()
+    D.AddPiece(set, "s20154", "bar", 0, 0)
+    D.SetTrack(set, "s20154", "aura")
+    D.AddPiece(set, "s853", "bar", 0, -96)
+    D.SetTrack(set, "s853", "cooldown")
+    pass(AB)
+    local h, f = AB.CdmBars.AuraFrame("s20154"), AB.CdmBars.CooldownFrame("s853")
+    T.truthy(h and f, "both bars are there")
+    local btn = h.containers[1].c.__groups.a.button
+    local function snapped(bar) return bar:GetStatusBarTexture().__snap end
+    T.eq(snapped(h.parts[btn].bar), false, "the aura bar")
+    T.eq(snapped(f.Bar), false, "the cooldown bar")
+    DUI.DB.General().smoothBars = false
+    DUI:NotifyStyleChanged(); stub.RunTimers(); pass(AB)
+    T.eq(snapped(h.parts[btn].bar), true, "Smooth bars off: whole pixels again")
+    T.eq(snapped(f.Bar), true)
+    DUI.DB.General().smoothBars = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Three player videos: in a fight the client's button comes up for a new buff without
+-- playing its shown animation, so a seal cast mid-fight read as down, gave up its
+-- spot and the bar below landed on it.
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: a seal cast in a fight keeps its spot though its button says nothing (" .. shape .. ")", function()
+    local SOR, SOTC, REDOUBT, ROW = 20154, 21082, 20128, 1323522
+    local DUI, AB, D = classWorld("PALADIN", ROW, { SOR, SOTC, REDOUBT, ROW })
+    local set = D.Current()
+    local a, b, c = "s" .. SOR, "s" .. SOTC, "s" .. REDOUBT
+    for i, id in ipairs({ a, b, c }) do D.AddPiece(set, id, shape, 0, (1 - i) * 96) end
+    T.truthy(D.Hook(set, b, a, "down")); T.truthy(D.Hook(set, c, b, "down"))
+    for _, id in ipairs({ a, b, c }) do D.SetTrack(set, id, "aura") end
+    T.truthy(D.SetChainValue(set, a, "collapse", true))
+    pass(AB)
+    local top, under = D.Layout(set)[a].y, D.Layout(set)[b].y
+    local function cast(sid)
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", sid)
+        CW.Unaura("player", sid == SOR and SOTC or SOR)
+        CW.Aura("player", sid, { duration = 30 }); stub.RunTimers()
+    end
+    stub.EnterCombat(); stub.RunTimers(); pass(AB)
+    cast(SOR)
+    T.eq(pieceFrame(a).goalY, top, "Righteousness in the first spot")
+    T.truthy(pieceFrame(c).goalY < top - 10, "Redoubt below it, not on it")
+    cast(SOTC)
+    T.eq(pieceFrame(b).goalY, top, "the swap: Crusader takes the first spot")
+    T.truthy(pieceFrame(c).goalY < top - 10, "Redoubt still below")
+    cast(SOTC)
+    T.truthy(pieceFrame(c).goalY < top - 10, "cast again: still below")
+    CW.Unaura("player", SOTC); stub.RunTimers()
+    T.eq(pieceFrame(c).goalY, top, "no seal at all: Redoubt slides up")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- With the game's Seals item not there to ask: your own cast says the seal is up.
+T.test("cdm game: a buff of your own cast in a fight is up with no game item to ask (" .. shape .. ")", function()
+    local SOR, SOTC, ROW = 20154, 21082, 1323522
+    local DUI, AB, D = classWorld("PALADIN", ROW, { SOR, SOTC, ROW }, true)
+    local set = D.Current()
+    local a, b = "s" .. SOR, "s" .. SOTC
+    D.AddPiece(set, a, shape, 0, 0); D.AddPiece(set, b, shape, 0, -96)
+    T.truthy(D.Hook(set, b, a, "down"))
+    D.SetTrack(set, a, "aura"); D.SetTrack(set, b, "aura")
+    T.truthy(D.SetChainValue(set, a, "collapse", true))
+    pass(AB)
+    local top, under = D.Layout(set)[a].y, D.Layout(set)[b].y
+    CW.Aura("player", SOTC, { duration = 30 }); stub.RunTimers()
+    T.eq(pieceFrame(b).goalY, top, "out of a fight: Crusader alone, in the first spot")
+    stub.EnterCombat(); stub.RunTimers(); pass(AB)
+    T.eq(pieceFrame(b).goalY, top, "a fight starting moves nothing")
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", SOR); stub.RunTimers()
+    T.eq(pieceFrame(b).goalY, under, "Righteousness cast: Crusader is off its spot")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- The piece for any seal still takes that one item as its word.
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: the Seal piece is up while any seal is (" .. shape .. ")", function()
+    local SOR, SOTC, ROW = 20154, 21082, 1323522
+    local DUI, AB, D, R, Fx = classWorld("PALADIN", ROW, { SOR, SOTC, ROW })
+    local set = D.Current()
+    D.AddPiece(set, "seal", shape, 0, 0)
+    set.pieces.seal.missingGlow = true
+    pass(AB)
+    local h = shape == "bar" and AB.CdmBars.AuraFrame("seal") or AB.CdmAuras.Frame("seal")
+    T.truthy(Fx.GlowShown(h), "no seal up: the missing glow")
+    for _, sid in ipairs({ SOR, SOTC }) do
+        CW.Aura("player", sid); stub.RunTimers()
+        T.falsy(Fx.GlowShown(h), sid .. " up: no glow")
+        CW.Unaura("player", sid); stub.RunTimers()
+        T.truthy(Fx.GlowShown(h), sid .. " gone: the glow again")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- A player's paladin: the game's Seals row placed as a bar read "Seal of the
+-- Crusader" whichever seal was up, while the client's icon over it showed the real
+-- one. The row links every seal, and the bar took the first linked seal's name. A
+-- row linking several spells (Seals, Curses, Aspects) is none of them: it keeps
+-- its own spell, as the game's settings name it. A row linking one spell's ranks
+-- (Vanish) still times the rank you know.
+local SEALS, CRUSADER, COMMAND, RIGHTEOUS = 1323522, 21082, 20375, 20154
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: the Seals row is named and timed as Seals, not the first seal it links (" .. shape .. ")", function()
+    stub.neverSecretAuras = {}
+    local DUI = stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "PALADIN", friend = true },
+                        target = { name = "Boar", reaction = 2 } })
+        stub.knownSpells = { [SEALS] = true, [CRUSADER] = true, [COMMAND] = true, [RIGHTEOUS] = true }
+        stub.spells = { [SEALS] = { name = "Seals" }, [CRUSADER] = { name = "Seal of the Crusader" },
+                        [COMMAND] = { name = "Seal of Command" }, [RIGHTEOUS] = { name = "Seal of Righteousness" } }
+        CW.Install({ with = SEALS, known = { RIGHTEOUS, CRUSADER, COMMAND, SEALS }, showAll = true })
+    end })
+    stub.RunTimers()
+    DUI.DB.General().motion = false
+    local AB = stub.actionbars
+    local D = AB.CdmData
+    local id = CW.ID(SEALS, ESSENTIAL)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    pass(AB)
+    T.eq(AB.CdmOwn.TimedSpell(id), SEALS, "the row's own spell, not Seal of the Crusader's rank")
+    if shape == "bar" then
+        local f = AB.CdmBars.AuraFrame(id) or AB.CdmBars.CooldownFrame(id)
+        T.truthy(f, "Daylight UI draws it (drawn by " .. tostring(AB.CdmRows.DrawnBy(id)) .. ")")
+        if not f then return end
+        T.eq(f.Bar.Name:GetText(), "Seals", "named as the game names the row")
+        T.eq(f.cooldownInfo.spellID, SEALS)
+    end
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+T.test("cdm game: a row linking one spell's ranks still times the rank you know (Vanish)", function()
+    local VANISH_ROW, VANISH_1, VANISH_2 = 11327, 1856, 1857
+    stub.neverSecretAuras = {}
+    local opts = { with = VANISH_ROW, known = { VANISH_1, VANISH_2 }, showAll = true, info = {} }
+    local DUI = stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "ROGUE", friend = true },
+                        target = { name = "Boar", reaction = 2 } })
+        stub.knownSpells = { [VANISH_1] = true, [VANISH_2] = true }
+        CW.Install(opts)
+    end })
+    stub.RunTimers()
+    local AB = stub.actionbars
+    local id = CW.ID(VANISH_ROW, UTILITY)
+    T.truthy(id, "the game's Vanish row")
+    -- The row names its buff's spell, in no family of its own: only its links
+    -- (Vanish's ranks and its buffs) say which spell it is.
+    opts.info[id] = { spellID = VANISH_ROW }
+    stub.FireEvent("SPELLS_CHANGED")
+    pass(AB)
+    T.eq(AB.CdmData.Info(id).spellID, VANISH_ROW)
+    T.eq(AB.CdmOwn.TimedSpell(id), VANISH_2, "the highest Vanish rank you know")
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 -- A player's paladin: Devotion Aura and Righteous Fury placed as reminders, Buff up
 -- Hide, so each shows only while its buff is missing. With both buffs up they

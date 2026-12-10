@@ -37,6 +37,15 @@ Tip.ANCHOR_NAME = "DaylightUITooltipAnchor"
 -- roughly where the game puts the tooltip.
 Tip.ANCHOR_SIZE = { 200, 80 }
 Tip.ANCHOR_DEFAULT = { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -100, 100 }
+-- In the Gamepad profile (Pad.Profile), with padCorner on, the tooltip starts in
+-- the bottom-right corner: with the controller there's no pointer to keep clear of, and 100 in it
+-- covered the bottom of the quest tracker. A spot moved by hand still wins.
+Tip.ANCHOR_DEFAULT_PAD = { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -20, 20 }
+
+function Tip.AnchorDefault()
+    if DUI.Pad and DUI.Pad.Profile() and DUI:Get("Tooltip", "padCorner") == true then return Tip.ANCHOR_DEFAULT_PAD end
+    return Tip.ANCHOR_DEFAULT
+end
 
 local cfg
 
@@ -335,31 +344,40 @@ function Tip.LightOf(s, c, pair)
     return m.out
 end
 
--- Lays the top light along a shell's top, inside its border (nil hides it).
--- owner: the frame the shell dresses, for its border thickness.
+-- Lays the top light along a shell's top in place of its top border, so the
+-- color is the only line there (nil hides it and gives the border back). It
+-- runs straight between the corners, which stay the border's: a one pixel
+-- curve in the light's color beside the thicker line showed as a loose dot.
 function Tip.PaintLight(s, owner, pair)
     s.lightPair = pair
     local t = s.tipLight
+    local b = s.border
     if not pair then
-        if t and t:IsShown() then t:Hide() end
+        if t and t:IsShown() then
+            t:Hide()
+            if b and b.TOP then b.TOP:SetAlpha(1) end
+        end
         return
     end
     if not t then
         t = s:CreateTexture(nil, "OVERLAY", nil, 7)
-        t:SetTexture(Tip.WHITE)
+        t:SetTexture(DUI.Art(Tip.WHITE))
         s.tipLight = t
-    end
-    local edge = DUI.Pixel.Px(owner, Style.BorderPx(owner))
-    if t.edge ~= edge then
-        t.edge = edge
-        t:ClearAllPoints()
-        t:SetPoint("TOPLEFT", s, "TOPLEFT", edge, -edge)
-        t:SetPoint("TOPRIGHT", s, "TOPRIGHT", -edge, -edge)
+        -- Along the top edge's own spot: it runs between the corner curves
+        -- and follows every layout of the shell.
+        if b and b.TOP then
+            t:SetPoint("TOPLEFT", b.TOP, "TOPLEFT")
+            t:SetPoint("TOPRIGHT", b.TOP, "TOPRIGHT")
+        else
+            t:SetPoint("TOPLEFT", s, "TOPLEFT")
+            t:SetPoint("TOPRIGHT", s, "TOPRIGHT")
+        end
         t:SetHeight(ns.RichPanel.LIGHT_H)
     end
+    if b and b.TOP then b.TOP:SetAlpha(0) end
+    local lo, hi = pair[1], pair[2]
     if t.pair ~= pair then
         t.pair = pair
-        local lo, hi = pair[1], pair[2]
         Style.Gradient(t, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
     end
     if not t:IsShown() then t:Show() end
@@ -516,11 +534,11 @@ function Tip.StyleBar()
         local back = bar:CreateTexture(nil, "BACKGROUND")
         back:SetAllPoints(bar)
         Style.TrackBack(back, ns.MEDIA.bars.health)
-        back:SetVertexColor(0, 0, 0, 0.6)
+        back:SetVertexColor(DUI.Style.Shade(0.6))
         -- A plain 1 px black edge; a bar this thin is too small for the
         -- rounded shell.
         local edge = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
-        edge:SetColorTexture(0, 0, 0, 1)
+        edge:SetColorTexture(DUI.Style.Shade(1))
         Tip.barEdge = edge
         -- The game recolors it by health as the value changes, so Daylight UI's color (class
         -- or reaction) is put back after. Use a script hook, never a hook on
@@ -1012,35 +1030,9 @@ function Tip.AddID(tip, label, id)
 end
 
 -- Short green stats, an idea from EasyGreenStats: an item's "Equip:" sentence in
--- a few words, "Equip: Improves your chance to hit by 1%." -> "+1% Hit".
--- English only (matches the game's sentences). Anything else (procs, use
--- effects, set bonuses) is left as is. Each entry is a pattern for the text
--- after "Equip: " and its short form (%1, %2 = captures).
-Tip.GREEN_STATS = {
-    { "^Improves your chance to hit with spells by (%d+)%%%.$", "+%1%% Spell Hit" },
-    { "^Improves your chance to get a critical strike with spells by (%d+)%%%.$", "+%1%% Spell Crit" },
-    { "^Improves your chance to hit by (%d+)%%%.$", "+%1%% Hit" },
-    { "^Improves your chance to get a critical strike by (%d+)%%%.$", "+%1%% Crit" },
-    { "^Increases your attack speed by (%d+)%%%.$", "+%1%% Attack Speed" },
-    { "^Increases damage and healing done by magical spells and effects by up to (%d+)%.$", "+%1 Spell Power" },
-    { "^Increases healing done by spells and effects by up to (%d+)%.$", "+%1 Healing" },
-    { "^Increases healing done by up to (%d+) and damage done by up to (%d+) for all magical spells and effects%.$", "+%1 Healing\n+%2 Spell Damage" },
-    { "^Increases damage done by (%a+) spells and effects by up to (%d+)%.$", "+%2 %1 Damage" },
-    { "^Restores (%d+) mana per 5 sec%.$", "+%1 Mana per 5 sec" },
-    { "^Restores (%d+) health per 5 sec%.$", "+%1 Health per 5 sec" },
-    { "^Restores (%d+) health every 5 sec%.$", "+%1 Health per 5 sec" },
-    { "^Increases attack power by (%d+)%.$", "+%1 Attack Power" },
-    { "^Increases ranged attack power by (%d+)%.$", "+%1 Ranged Attack Power" },
-    { "^%+(%d+) Attack Power%.$", "+%1 Attack Power" },
-    { "^%+(%d+) ranged Attack Power%.$", "+%1 Ranged Attack Power" },
-    { "^Increased Defense %+(%d+)%.$", "+%1 Defense" },
-    { "^Increases your chance to dodge an attack by (%d+)%%%.$", "+%1%% Dodge" },
-    { "^Increases your chance to parry an attack by (%d+)%%%.$", "+%1%% Parry" },
-    { "^Increases your chance to block attacks with a shield by (%d+)%%%.$", "+%1%% Block" },
-    { "^Increases the block value of your shield by (%d+)%.$", "+%1 Block Value" },
-    { "^Decreases the magical resistances of your spell targets by (%d+)%.$", "+%1 Spell Penetration" },
-    { "^Increased ([%a%- ]+) %+(%d+)%.$", "+%2 %1 Skill" },
-}
+-- a few words, "Equip: Improves your chance to hit by 1%." -> "+1% Hit". The list is
+-- the core's (DUI.ItemStats), shared with the inspect window's stats panel.
+Tip.GREEN_STATS = DUI.ItemStats.SENTENCES
 
 -- Short form of one tooltip line (plain text; ShortenStats colors it), or nil to leave it.
 function Tip.ShortStat(text)
@@ -1050,12 +1042,7 @@ function Tip.ShortStat(text)
 end
 
 -- The same for an effect's own words (after "Equip:", or a set bonus's), or nil.
-function Tip.ShortText(rest)
-    if type(rest) ~= "string" then return nil end
-    for _, s in ipairs(Tip.GREEN_STATS) do
-        if rest:find(s[1]) then return (rest:gsub(s[1], s[2])) end
-    end
-end
+function Tip.ShortText(rest) return DUI.ItemStats.Short(rest) end
 
 -- A color per stat: each school (damage and resistance) by its element, melee
 -- stats warm, caster stats blue and violet, defense steel, healing and health
@@ -1359,26 +1346,43 @@ function Tip.OwnCoins(text)
     return (text:gsub("(%d[%d,%. \194\160]*)|A:coin%-(%a+):[^|]*|a", ownCoin))
 end
 
--- The game's "Sell Price:" line reads "Vendor:", shorter and the word players use.
-function Tip.VendorText(text)
-    local word = SELL_PRICE
-    if type(word) == "string" and word ~= "" and text:sub(1, #word) == word then
-        return L["Vendor"] .. text:sub(#word + 1)
-    end
-    return text
-end
-
--- "Vendor: 25c each": what one of a stack sells for, shown while Shift is held.
-function Tip.EachText(each)
-    return ("%s: %s"):format(L["Vendor"], L["%s each"]:format(DUI.Widgets.Money(each)))
-end
-
 local function isSellText(text)
     local word = SELL_PRICE
     return type(word) == "string" and word ~= "" and text:sub(1, #word) == word
 end
 
--- each: one item's price when Shift asks for it (Tip.EachPrice), else nil.
+-- Puts a vendor price on line i: "Vendor" (shorter than the game's "Sell Price"
+-- and the word players use) on the left, its coins on the right, lined up with
+-- the Auction House's price lines under it.
+function Tip.PutVendor(tip, i, coins)
+    local left, right = Tip.Line(tip, i), Tip.Line(tip, i, "Right")
+    if not (left and right and left.SetText and right.SetText) then return false end
+    local word, value = Style.INK.TEXT, Style.INK.VALUE
+    left:SetText(L["Vendor"])
+    left:SetTextColor(word[1], word[2], word[3])
+    right:SetText(coins)
+    right:SetTextColor(value[1], value[2], value[3])
+    right:Show()
+    return true
+end
+
+-- The game's "Sell Price: 2s 76c" line's coins alone, in Daylight UI's coins.
+local sellMemo = newMemo()
+local function sellCoins(text)
+    local out = memoGet(sellMemo, text)
+    if out == nil then
+        local coins = Tip.OwnCoins(text)
+        local word = SELL_PRICE
+        if coins and type(word) == "string" and coins:sub(1, #word) == word then
+            coins = (coins:sub(#word + 1):gsub("^%s*:?%s*", ""))
+        end
+        out = memoSet(sellMemo, text, coins or false)
+    end
+    return out or nil
+end
+
+-- each: one item's price when Shift asks for it (Tip.EachPrice), else nil:
+-- the whole stack's, as the game prints it.
 local coinsMemo = newMemo()
 function Tip.PaintCoins(tip, each)
     local n = tip.NumLines and plain(tip:NumLines())
@@ -1389,13 +1393,16 @@ function Tip.PaintCoins(tip, each)
         -- Most lines have no coins: only those are remembered.
         if type(text) == "string" and text:find("|A:coin-", 1, true) then
             local out
-            if each and isSellText(text) then
-                out = Tip.EachText(each)
+            if isSellText(text) then
+                -- One item's price, coins alone, read the same way as the Auction
+                -- House's line for it.
+                local coins = each and DUI.Widgets.Money(each) or sellCoins(text)
+                if coins then Tip.PutVendor(tip, i, coins) end
             else
                 out = memoGet(coinsMemo, text)
                 if out == nil then
                     local coins = Tip.OwnCoins(text)
-                    out = memoSet(coinsMemo, text, coins and Tip.VendorText(coins) or false)
+                    out = memoSet(coinsMemo, text, coins or false)
                 end
             end
             if out then line:SetText(out) end
@@ -1508,11 +1515,10 @@ function Tip.AddQuestPrice(tip, data)
     if not price then return end
     -- Shift over a stack: one of them, as the bags show it.
     local one = price > each and IsShiftKeyDown and IsShiftKeyDown()
-    local coins = one and L["%s each"]:format(DUI.Widgets.Money(each)) or DUI.Widgets.Money(price)
-    local text = ("%s: %s"):format(L["Vendor"], coins)
-    if Tip.HasLine(tip, text) then return end
-    local c = Style.INK.VALUE
-    tip:AddLine(text, c[1], c[2], c[3])
+    local coins = DUI.Widgets.Money(one and each or price)
+    if Tip.HasLine(tip, L["Vendor"], coins) then return end
+    local a, b = Style.INK.TEXT, Style.INK.VALUE
+    tip:AddDoubleLine(L["Vendor"], coins, a[1], a[2], a[3], b[1], b[2], b[3])
     -- Marked as the sell price, so the Rich card puts it at its foot by what
     -- it is: another addon's line can start with the same word.
     ns.Rich.Piece(tip, { kind = "row", label = L["Vendor"], value = coins, sell = true })
@@ -2249,16 +2255,73 @@ function Tip.HiddenQuests(data)
     return out
 end
 
--- Whether a drawn line already shows this title (Questie's may lead with "[51]"
--- or end with the quest's id).
-local function titleShown(tip, title)
+-- The drawn line that already shows this title (Questie's may lead with "[51]"
+-- or end with the quest's id), or nil.
+local function titleAt(tip, title)
     local want = ns.Rich.Bare(title):lower()
     for i = 1, plain(tip:NumLines()) or 0 do
         local line = Tip.Line(tip, i)
         local text = line and plain(line:GetText())
-        if type(text) == "string" and ns.Rich.Bare(text):lower():find(want, 1, true) then return true end
+        if type(text) == "string" and ns.Rich.Bare(text):lower():find(want, 1, true) then return i end
     end
-    return false
+    return nil
+end
+
+-- A quest row as the game writes it, in Questie's indent and Daylight UI's color.
+local function rowText(row)
+    local Hex, INK = DUI.Win.Parts.Hex, Style.INK
+    -- A finished count gets Complete from Tip.PaintQuestRow, as Questie's do.
+    local dim = row.done and not row.text:find("%d+%s*/%s*%d+")
+    return "   " .. Hex(dim and INK.OFF or INK.TEXT) .. row.text .. "|r"
+end
+
+-- What an objective row is about, its count and drop chance left off, and
+-- whether it ends in a group member's name ("(Name)").
+local function rowName(text)
+    local Rich = ns.Rich
+    local bare = Rich.Bare(text):gsub("%s*%[[%d%.]+%%%]", "")
+    local party = bare:find("%s%([^%(%)]+%)$") ~= nil
+    bare = bare:gsub("%s%([^%(%)]+%)$", "")
+    local name = Rich.Objective({ left = bare })
+    return (name or bare):lower(), party
+end
+Tip.QuestRowName = rowName
+
+-- Questie picks a mob's row by its own database's objective number and reads
+-- that number's text from the quest log. Where Forever lists a quest's
+-- objectives in another order, a mob got another objective's row (a Black
+-- Wyrmkin said "Black Drake slain"). The game's own lines for the mob are the
+-- truth: each of your rows under the title that names none of them becomes
+-- one the rows don't show yet. Returns whether a row changed.
+function Tip.FixQuestRows(tip, at, q)
+    local want, used = {}, {}
+    for k, row in ipairs(q.rows) do want[k] = rowName(row.text) end
+    local wrong = {}
+    local n = plain(tip:NumLines()) or 0
+    for i = at + 1, n do
+        local fs = Tip.Line(tip, i)
+        local text = fs and plain(fs:GetText())
+        -- Questie's rows are indented; the first line that isn't ends the quest.
+        if type(text) ~= "string" or not text:find("^%s") then break end
+        local name, party = rowName(text)
+        if not party then
+            local hit
+            for k, w in ipairs(want) do
+                if not used[k] and w == name then hit = k break end
+            end
+            if hit then used[hit] = true else wrong[#wrong + 1] = fs end
+        end
+    end
+    local changed = false
+    for _, fs in ipairs(wrong) do
+        local k = 1
+        while used[k] do k = k + 1 end
+        if not q.rows[k] then break end
+        used[k] = true
+        fs:SetText(rowText(q.rows[k]))
+        changed = true
+    end
+    return changed
 end
 
 function Tip.RestoreQuests(tip)
@@ -2267,17 +2330,16 @@ function Tip.RestoreQuests(tip)
     Tip.questData = nil
     local quests = Tip.HiddenQuests(data)
     if not quests then return end
-    local Hex, INK = DUI.Win.Parts.Hex, Style.INK
+    local INK = Style.INK
     local added = false
     for _, q in ipairs(quests) do
-        if #q.rows > 0 and not titleShown(tip, q.title) then
+        local at = #q.rows > 0 and titleAt(tip, q.title)
+        if at then
+            if Tip.FixQuestRows(tip, at, q) then added = true end
+        elseif #q.rows > 0 then
             local c = ns.Rich.QuestColor(q.id, q.title) or INK.VALUE
             tip:AddLine(ns.Rich.Bare(q.title), c[1], c[2], c[3])
-            for _, row in ipairs(q.rows) do
-                -- A finished count gets Complete from Tip.PaintQuestRow, as Questie's do.
-                local dim = row.done and not row.text:find("%d+%s*/%s*%d+")
-                tip:AddLine("   " .. Hex(dim and INK.OFF or INK.TEXT) .. row.text .. "|r")
-            end
+            for _, row in ipairs(q.rows) do tip:AddLine(rowText(row)) end
             added = true
         end
     end
@@ -2476,7 +2538,7 @@ function Tip.Build(mod)
     if not Tip.anchor then
         Tip.anchor = CreateFrame("Frame", Tip.ANCHOR_NAME, UIParent)
         Tip.anchor:SetSize(Tip.ANCHOR_SIZE[1], Tip.ANCHOR_SIZE[2])
-        DUI.Movers.Register(Tip.anchor, Tip.MOVER_KEY, "Tooltip", Tip.ANCHOR_DEFAULT, { scale = false, corner = "BOTTOMRIGHT" }) -- the tooltips have their own scale
+        DUI.Movers.Register(Tip.anchor, Tip.MOVER_KEY, "Tooltip", Tip.AnchorDefault, { scale = false, corner = "BOTTOMRIGHT" }) -- the tooltips have their own scale
     end
     for _, name in ipairs(Tip.NAMED) do Tip.Skin(_G[name]) end
     Tip.SkinAll()
@@ -2677,8 +2739,14 @@ function Tip.StyleAuraTooltip()
     })
 end
 
+local cornerWas = false
 function Tip.Refresh(mod)
     cfg = mod.db
+    local corner = cfg.padCorner == true
+    if corner ~= cornerWas then
+        cornerWas = corner
+        if DUI.Movers.Get(Tip.MOVER_KEY) then DUI.Movers.Apply(Tip.MOVER_KEY) end
+    end
     paintGen = paintGen + 1
     Tip.ApplyFonts()
     Tip.StyleBar()

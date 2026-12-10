@@ -252,14 +252,18 @@ function Auras.BorderLook(cfg)
     local px = tonumber(cfg.px)
     px = px and math.max(0, math.min(Auras.BORDER_MAX, math.floor(px + 0.5))) or d.px
     local c = type(cfg.color) == "table" and type(cfg.color[1]) == "number" and cfg.color or nil
+    -- part: the settings table itself, where the icons' Border glow menu lives
+    -- (read live by the glow, so a change there needs no restyle).
     return { px = px, debuff = DEBUFF_LOOKS[cfg.debuff] and cfg.debuff or d.debuff,
              noType = cfg.noType == "plain" and "plain" or d.noType,
              buff = BUFF_LOOKS[cfg.buff] and cfg.buff or d.buff,
-             color = c and { c[1], c[2], c[3] } or nil, glow = cfg.glow ~= false }
+             color = c and { c[1], c[2], c[3] } or nil, glow = cfg.glow ~= false,
+             part = cfg.glowPart ~= nil and cfg or nil }
 end
 
 local function sameLook(a, b)
-    if a.px ~= b.px or a.debuff ~= b.debuff or a.noType ~= b.noType or a.buff ~= b.buff or a.glow ~= b.glow then
+    if a.px ~= b.px or a.debuff ~= b.debuff or a.noType ~= b.noType or a.buff ~= b.buff or a.glow ~= b.glow
+        or a.part ~= b.part then
         return false
     end
     if a.buff ~= "custom" then return true end   -- the color counts only for a custom border
@@ -330,7 +334,11 @@ local function dressBorder(btn, parts, again)
     local shell = Style.Shell(btn, {
         noBackground = true, noBevel = true, borderPx = look.px > 0 and look.px or Auras.BORDER_PX, lean = true,
         noBorder = not buff, borderAlpha = look.px == 0 and 0 or nil,
+        -- A buff's plain border is lit by the border glow (the frame's own
+        -- menu for its icons); a debuff keeps its type's color.
+        glowFrom = look.part,
     })
+    shell.opts.glowFrom = look.part
     -- Kept out of the global style repaint sets: the client owns the button.
     Style.Untrack(shell)
     if buff and not auraOwned(btn, "border") then Style.SetShellColors(shell, Auras.BuffBorderColor(look)) end
@@ -392,8 +400,8 @@ function Auras.InitButton(btn, kind, container, cure)
     -- Soft dark edges fading inward give the icon depth.
     local shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
     shade:SetAllPoints(icon)
-    shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
-    shade:SetVertexColor(0, 0, 0, 1)
+    shade:SetTexture(DUI.Art(DUI.MEDIA .. "inner-shadow.png"))
+    shade:SetVertexColor(DUI.Style.Shade(1))
     -- The clock sweep, off unless the container asks for it (Auras.SetSwipe).
     local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
     cd:SetAllPoints(icon)
@@ -814,15 +822,56 @@ local function perRowOf(set, kind)
     return math.max(1, math.floor(((set[kind .. "Row"] or s[1]) + gap) / (s[1] + gap)))
 end
 
--- The wanted counts per group in turn, cut to what `rows` lines can hold.
-local function capCounts(set, kind, want, rows)
+-- The wanted counts per group, cut to what `rows` lines can hold. Groups claim
+-- room in turn: in list order, or in `order` (group indexes) when given.
+local function capCounts(set, kind, want, rows, order)
     local room = rows and rows * perRowOf(set, kind) or math.huge
     local out = {}
-    for i, n in ipairs(want) do
+    for i = 1, #want do out[i] = 0 end
+    if not order then
+        order = {}
+        for i = 1, #want do order[i] = i end
+    end
+    for _, i in ipairs(order) do
+        local n = want[i] or 0
         out[i] = math.min(n, room)
         room = room - out[i]
     end
     return out
+end
+
+-- Whether the row's unit is one you can't attack and that exists: a friend,
+-- yourself. Nil when it can't be read (no container, a stand-in, a secret).
+local function helpable(set)
+    local c = set.debuffs
+    if not c or plain[c] or type(c.GetUnit) ~= "function" then return nil end
+    local unit = c:GetUnit()
+    if type(unit) ~= "string" then return nil end
+    local exists = UnitExists(unit)
+    if DUI.IsSecret(exists) then return nil end
+    if exists ~= true then return false end
+    local enemy = UnitCanAttack("player", unit)
+    if DUI.IsSecret(enemy) then return nil end
+    return enemy ~= true
+end
+
+-- The order the debuff groups claim room in. The list's own order lets the
+-- rest go before the ones you can dispel, so an enemy (nothing to dispel)
+-- keeps every icon. On someone you can help the ones you can dispel go
+-- first: with the rows short the rest took all the room, and a curse a mage
+-- can remove showed on a warrior's frame but not on the mage's.
+local function debuffOrder(set)
+    if not set.helpable then return nil end
+    local groups = groupsOf(set, "debuff")
+    local cure, rest
+    for i, g in ipairs(groups) do
+        if g.key == "cure" then cure = i elseif g.key == "rest" then rest = i end
+    end
+    if not (cure and rest) or cure < rest then return nil end
+    local order = {}
+    for i = 1, #groups do order[i] = i end
+    order[rest], order[cure] = cure, rest
+    return order
 end
 
 -- Sets how many of each group can show (Auras.Height reserves their rows).
@@ -830,8 +879,10 @@ end
 function Auras.Limit(set)
     if not set or not set.want then return end
     local rows = set.rows or {}
+    local h = helpable(set)
+    if h ~= nil then set.helpable = h end
     set.counts = {
-        debuff = capCounts(set, "debuff", set.want.debuff, rows.debuff),
+        debuff = capCounts(set, "debuff", set.want.debuff, rows.debuff, debuffOrder(set)),
         buff = capCounts(set, "buff", set.want.buff, rows.buff),
     }
     local d = set.debuffs
@@ -928,6 +979,10 @@ end
 -- Call this whenever the unit behind "target" changes.
 function Auras.Refresh(set)
     if not set then return end
+    -- A friend or an enemy now: which debuff group claims the room first.
+    -- Only the two groups' counts swap, so the rows keep their height.
+    local h = helpable(set)
+    if h ~= nil and h ~= set.helpable then Auras.Limit(set) end
     for _, c in ipairs({ set.debuffs, set.buffs }) do
         if c and c.UpdateAllAuras then DUI.SafeCall(c.UpdateAllAuras, c) end
     end
@@ -1128,8 +1183,8 @@ local function sampleButton(parent, kind)
     btn.kind = kind
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
     btn.shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
-    btn.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
-    btn.shade:SetVertexColor(0, 0, 0, 1)
+    btn.shade:SetTexture(DUI.Art(DUI.MEDIA .. "inner-shadow.png"))
+    btn.shade:SetVertexColor(DUI.Style.Shade(1))
     btn.shade:SetAllPoints(btn.icon)
     btn.cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
     btn.cd:SetAllPoints(btn.icon)
@@ -1146,7 +1201,7 @@ local function sampleButton(parent, kind)
     btn.count:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
     if HALO_KINDS[kind] or kind == "debuff" then
         btn.halo = btn:CreateTexture(nil, "BACKGROUND", nil, -8)
-        btn.halo:SetTexture(Style.AURA_HALO)
+        btn.halo:SetTexture(DUI.Art(Style.AURA_HALO))
         btn.halo:SetBlendMode("ADD")
     end
     if BUFF_KINDS[kind] then
@@ -1182,7 +1237,7 @@ local function fitSample(btn, s, sample, c)
     btn.icon:SetPoint("TOPLEFT", btn, "TOPLEFT", T, -T)
     btn.icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -T, T)
     btn.icon:SetTexCoord(iconCoords(s[1], s[2]))
-    btn.icon:SetTexture(sample.icon)
+    btn.icon:SetTexture(DUI.Art(sample.icon))
     btn.time:SetText(sample.time or "")
     btn.count:SetText(sample.count or "")
     if btn.edge then

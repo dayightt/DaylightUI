@@ -101,6 +101,7 @@ local function tip(b)
     if last then Tips.Text((last.me and (L["You"] .. ": ") or "") .. last.text) end
     Tips.Hint(L["Click: open the conversation"])
     Tips.Hint(L["Right-click: pin, invite, note, ignore, close"])
+    Tips.Hint(L["Middle-click: close"])
     Tips.Flush()
 end
 
@@ -139,7 +140,7 @@ local function tile(i)
     if b then return b end
     b = CreateFrame("Button", nil, column)
     b:SetSize(Tiles.SIZE, Tiles.SIZE)
-    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
     Style.Shell(b, { flat = true, borderPx = 1 })
     b.wash = b:CreateTexture(nil, "ARTWORK")
     b.wash:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -147,7 +148,7 @@ local function tile(i)
     b.wash:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
     -- Unread light, pulsing in the whisper's color (Tiles.Breathe).
     b.glow = b:CreateTexture(nil, "ARTWORK", nil, -1)
-    b.glow:SetTexture(DUI.MEDIA .. "glow.png")
+    b.glow:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     b.glow:SetBlendMode("ADD")
     b.glow:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
     b.glow:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
@@ -181,12 +182,21 @@ local function tile(i)
     b.pin:SetHeight(2)
     b.pin:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, 1)
     b.pin:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+    -- A middle-click closes the tile, like a browser's tab: the same as its X,
+    -- so no confirm (the conversation stays in the hub).
     b:SetScript("OnClick", function(self, button)
-        if button == "RightButton" then menu(self) else ns.Convo.Toggle(self.key) end
+        if button == "RightButton" then menu(self)
+        elseif button == "MiddleButton" then Tiles.CloseTile(self)
+        else ns.Convo.Toggle(self.key) end
     end)
     -- A small X on hover closes the tile. The conversation stays in the hub and a
     -- new whisper brings the tile back.
     b.close = W().Close(b, function() Tiles.CloseTile(b) end, Tiles.CLOSE, 8)
+    -- A middle-click on the X closes the tile too, as it does on the rest of it.
+    b.close:RegisterForClicks("LeftButtonUp", "MiddleButtonUp")
+    -- The window X's wider reach (W.CloseReach) is for headers. Here it ran past
+    -- the tile's top and left edges and over its letter: the X takes its own box.
+    b.close:SetHitRectInsets(0, 0, 0, 0)
     b.close:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
     b.close:SetFrameLevel(b:GetFrameLevel() + Tiles.SLICES + 1)
     b.close:SetAlpha(0)
@@ -231,7 +241,7 @@ local function paintLetter(b, c)
     end
     b.icon:SetShown(file ~= nil)
     if file then
-        b.icon:SetTexture(file)
+        b.icon:SetTexture(DUI.Art(file))
         b.icon:SetTexCoord(l, r, top, bt)
         b.letter:Hide()
         for _, fs in ipairs(b.slices) do fs:Hide() end
@@ -641,7 +651,7 @@ function Tiles.Build()
     Tiles.edge:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -1)
     Tiles.edge:SetHeight(4)
     sweep = Tiles.edge:CreateTexture(nil, "OVERLAY")
-    sweep:SetTexture(DUI.MEDIA .. "glow.png")
+    sweep:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     sweep:SetBlendMode("ADD")
     sweep:SetHeight(12)
     sweep:Hide()

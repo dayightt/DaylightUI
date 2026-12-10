@@ -293,6 +293,50 @@ T.test("windows: header tabs: the picked one lit, a click picks and tells, the t
     T.truthy(x and x < -40, "the title's right end moved in past the tabs")
 end)
 
+T.test("windows: a tab's glow rises, rests about 2 s, fades, and a new one takes over", function()
+    local DUI = stub.Load()
+    local Win, M = DUI.Win, DUI.Motion
+    local f = Win.New({ name = "DaylightUIGlowTabWindow", w = 400, h = 300 })
+    Win.Tabs(f, { { id = "a", text = "Alpha" }, { id = "b", text = "Whispers" } }, function() end)
+    Win.PickTab(f, "a")
+    local tab = f.tabs[2]
+    T.truthy(tab.Glow, "every tab can glow")
+    local function step(seconds)
+        for _ = 1, math.floor(seconds * 30 + 0.5) do
+            local d = M.Driver()
+            if d then stub.RunOnUpdate(d, 1 / 30) end
+        end
+    end
+    tab.Glow()
+    local g = tab.glow
+    T.truthy(g and g:IsShown(), "the light shows")
+    T.eq(g:GetBlendMode(), "ADD")
+    step(M.SLOW + 0.1)
+    T.near(g:GetAlpha(), DUI.Widgets.TAB_GLOW_ALPHA, 0.01, "risen at the slow speed")
+    stub.RunTimers()   -- its rest ends: the fade starts
+    step(M.SLOW / 2)
+    local mid = g:GetAlpha()
+    T.truthy(mid > 0.05 and mid < DUI.Widgets.TAB_GLOW_ALPHA - 0.05, "fading: " .. mid)
+    -- A second whisper while it fades: it rises again from where it is, and the
+    -- first fade's end must not hide it.
+    tab.Glow()
+    step(M.SLOW + 0.1)
+    T.near(g:GetAlpha(), DUI.Widgets.TAB_GLOW_ALPHA, 0.01, "lit again for the newer whisper")
+    T.truthy(g:IsShown(), "still shown")
+    stub.RunTimers()   -- the newer one's rest
+    step(M.SLOW + 0.1)
+    T.near(g:GetAlpha(), 0, 0.01, "faded")
+    T.falsy(g:IsShown(), "hidden once dark")
+    -- Motion off: no easing, the same rest, nothing left running.
+    DUI:Set("general", "motion", false)
+    stub.RunTimers()
+    tab.Glow()
+    T.near(g:GetAlpha(), DUI.Widgets.TAB_GLOW_ALPHA, 0.01, "lit at once")
+    stub.RunTimers()
+    T.falsy(g:IsShown(), "dark at once after its rest")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("windows: tabs refit their labels on show and on a style change, so a wide font never overlaps them", function()
     local DUI = stub.Load()
     local Win = DUI.Win
@@ -317,7 +361,8 @@ T.test("windows: a header icon sits left of the X; tabs and the title start left
     local f = Win.New({ name = "DaylightUIIconWindow", w = 400, h = 300 })
     local clicked = 0
     local b = Win.HeaderIcon(f, "ui-options.png", "Options", function() clicked = clicked + 1 end)
-    T.eq(select(2, b:GetPoint(1)), f.close, "left of the X")
+    T.eq(select(2, b:GetPoint(1)), f.headerIcons, "in the header's icon row")
+    T.eq(select(2, f.headerIcons:GetPoint(1)), f.close, "which sits left of the X")
     b:GetScript("OnClick")(b, "LeftButton")
     T.eq(clicked, 1)
     local function titleRight()
@@ -329,6 +374,49 @@ T.test("windows: a header icon sits left of the X; tabs and the title start left
     T.truthy(titleRight() < -40, "no tabs: the title stops short of the icon")
     Win.Tabs(f, { { id = "a", text = "Alpha" } }, function() end)
     T.eq(select(2, f.tabs[1]:GetPoint(1)), b, "the tabs start left of the icon")
+end)
+
+-- Where each header icon sits, in pixels left of the X, and the room the
+-- title and tabs leave for them: the numbers players have always seen.
+T.test("windows: each header icon's spot from the X, the room kept, the tabs hung on the leftmost", function()
+    local DUI = stub.Load()
+    local Win = DUI.Win
+    local f = Win.New({ name = "DaylightUIIconsWindow", w = 500, h = 300 })
+    local function fromX(b)
+        local point, to, toPoint, x = b:GetPoint(1)
+        T.eq(point, "RIGHT")
+        if to == f.close then
+            T.eq(toPoint, "LEFT")
+            return -x
+        end
+        if toPoint == "LEFT" then return fromX(to) + to:GetWidth() - x end
+        return fromX(to) - x
+    end
+    local function titleRight()
+        for i = 1, f.title:GetNumPoints() do
+            local p, _, _, px = f.title:GetPoint(i)
+            if p == "RIGHT" then return px end
+        end
+    end
+    local a = Win.HeaderIcon(f, "ui-swap.png", "Swap", function() end, "swap")
+    T.eq(fromX(a), 6)
+    T.eq(f.headerRoom, 26)
+    T.eq(f.headerRight, a)
+    T.eq(titleRight(), -66)
+    local b = Win.HeaderIcon(f, "ui-options.png", "Options", function() end, "options")
+    local c = Win.HeaderIcon(f, "ui-voice.png", "Voice", function() end, "voice")
+    T.eq(fromX(a), 6, "the first stays by the X")
+    T.eq(fromX(b), 32, "the second left of it")
+    T.eq(fromX(c), 58)
+    T.eq(f.headerRoom, 78)
+    T.eq(f.headerRight, c, "the leftmost is what the tabs hang on")
+    T.eq(titleRight(), -118)
+    Win.Tabs(f, { { id = "a", text = "Alpha" }, { id = "b", text = "Beta" } }, function() end)
+    local point, to, toPoint, x = f.tabs[2]:GetPoint(1)
+    T.eq(to, c)
+    T.eq(toPoint, "LEFT")
+    T.eq(x, -Win.TAB_GAP)
+    T.eq(titleRight(), -(40 + 78 + f.tabs[1]:GetWidth() + f.tabs[2]:GetWidth() + 2 * Win.TAB_GAP))
 end)
 
 T.test("windows: the stack lays blocks top to bottom, two item tiles a line, all reused", function()

@@ -1,4 +1,4 @@
--- A fake Attune (Attune.lua, 16001-41), only what its skin reads. Attune_Frame
+-- A fake Attune (Attune.lua, 16001-50), only what its skin reads. Attune_Frame
 -- makes its AceGUI-style window with the bronze PortraitFrameTemplate
 -- "AttuneBronzeChrome" over it. Attune_Select draws a chain on "Attune_GraphRoot",
 -- each step through Attune_CreateNode: a BackdropTemplate button
@@ -24,18 +24,21 @@ AW.CHAIN = {
     { id = "5", state = "goal", from = "4", level = 0, title = "Not attuned" },
 }
 
--- BackdropTemplate: no colors to read back until SetBackdrop has made its pieces.
+-- BackdropTemplate, as the client's BackdropTemplateMixin: no colors to read back
+-- until SetBackdrop has made its pieces, and the color is its Center's vertex
+-- color, so hiding the Center by alpha shows in GetBackdropColor (stub.AlphaRule).
 local function backdrop(f)
     f.SetBackdrop = function(self, info)
         self.__info = info
         for _, k in ipairs({ "TopLeftCorner", "TopEdge", "Center" }) do self[k] = self[k] or self:CreateTexture() end
     end
     f.GetBackdrop = function(self) return self.__info end
-    f.SetBackdropColor = function(self, r, g, b, a) self.__bd = { r, g, b, a or 1 } end
+    f.SetBackdropColor = function(self, r, g, b, a)
+        if self.__info and self.Center then self.Center:SetVertexColor(r, g, b, a or 1) end
+    end
     f.GetBackdropColor = function(self)
-        if not self.Center then return nil end
-        local c = self.__bd or { 1, 1, 1, 1 }
-        return c[1], c[2], c[3], c[4]
+        if not self.__info or not self.Center then return nil end
+        return self.Center:GetVertexColor()
     end
     f.SetBackdropBorderColor = function() end
 end
@@ -65,6 +68,14 @@ function AW.Install()
             node:Show()
             return
         end
+        -- Each draw sets new hover scripts (which drops hooks); a goal step's
+        -- hover makes its backdrop a little stronger and puts it back after.
+        node:SetScript("OnEnter", function()
+            if state == "goal" then node:SetBackdropColor(0.557, 0.055, 0.075, 0.875) end
+        end)
+        node:SetScript("OnLeave", function()
+            if state == "goal" then node:SetBackdropColor(unpack(AW.COLORS.goal)) end
+        end)
         local icon = _G["Attune_Icon_" .. step.id] or CreateFrame("Button", "Attune_Icon_" .. step.id, node)
         icon:SetSize(32, 32)
         icon:SetPoint("TOPLEFT", node, "TOPLEFT", 8, -8)

@@ -243,7 +243,7 @@ T.test("every unit frames page is valid", function()
         T.eq(#DUI.Options.ValidatePage(page), 0, id)
         if page.section == "UnitFrames" then n = n + 1 end
     end
-    T.eq(n, 21, "no Healer Frames page, no Target Auras page; Click-casting is one; Raid 10, 20 and 40; the Personal Display; PvP Frames; Focus Target; Party Targets; Aura Lists; Druid Form Bars; Pet Target")
+    T.eq(n, 22, "Portrait Icons; no Healer Frames page, no Target Auras page; Click-casting is one; Raid 10, 20 and 40; the Personal Display; PvP Frames; Focus Target; Party Targets; Aura Lists; Druid Form Bars; Pet Target")
     T.falsy(stub.ChatContains("Options ("))
 end)
 
@@ -410,17 +410,17 @@ end)
 
 T.test("sliders snap, show units and take typed values", function()
     local DUI, pf = open("appearance")
-    local row = rowFor(pf, "softness")
+    local row = rowFor(pf, "accentSoftness")
     local s, box = row.control.slider, row.control.box
     s:GetScript("OnValueChanged")(s, 0.333, true)
-    T.eq(DUI:Get("general", "softness"), 0.35)
+    T.eq(DUI:Get("general", "accentSoftness"), 0.35)
     T.eq(box:GetText(), "35%")
     box:SetText("60 %")
     box:GetScript("OnEnterPressed")(box)
-    T.eq(DUI:Get("general", "softness"), 0.6)
+    T.eq(DUI:Get("general", "accentSoftness"), 0.6)
     box:SetText("500")
     box:GetScript("OnEnterPressed")(box)
-    T.eq(DUI:Get("general", "softness"), 0.8, "clamped to the range")
+    T.eq(DUI:Get("general", "accentSoftness"), 0.8, "clamped to the range")
     local W = DUI.Widgets
     T.eq(W.FormatValue({ unit = "px" }, 4), "4 px")
     T.eq(W.FormatValue({ unit = "x" }, 1.25), "1.25x")

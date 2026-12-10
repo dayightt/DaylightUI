@@ -1,8 +1,20 @@
--- The window skins' options page: one switch per pack.
+-- The window skins' options page: one switch per window.
 
 local _, ns = ...
 
 local lookRows = DaylightUI.Options.LookRows("frameStyle", nil)
+
+-- A card's switches (ns.SWITCHES), one per game window.
+local function windowRows(card)
+    local out = {}
+    for _, s in ipairs(ns.SWITCHES) do
+        if s.card == card then
+            out[#out + 1] = { type = "toggle", key = "windows." .. s.key, label = s.label, reload = true,
+                desc = "Dressed in Daylight UI style. When off, it looks the way the game draws it." }
+        end
+    end
+    return out
+end
 
 -- One switch per addon that has a skin (Packs/Addons), shown only while that
 -- addon is installed. The card is hidden when none are.
@@ -86,38 +98,30 @@ ns.OPTIONS = { pages = {
     { id = "skins", label = "Game window skins",
       desc = "The game's own windows in Daylight UI style: Daylight UI borders, window background, font, controls and scroll bars.",
       groups = {
-        { label = "Restyled game windows", desc = "The game's windows Daylight UI didn't rebuild. Rebuilt windows have their own switches under Extras.", items = {
-            { type = "toggle", key = "packs.npc", label = "Flight maps, stable and books", reload = true,
-              desc = "Flight maps, books and letters, tabards and petitions, the stable, and the game's own talk, vendor and trainer windows when you pick them over Daylight UI's." },
-            { type = "toggle", key = "packs.social", label = "Guild, calendar and trading", reload = true,
-              desc = "Guild and communities, the calendar, trading, the guild bank, the game's mailbox, friends window and group finder." },
-            { type = "toggle", key = "packs.collections", label = "Collections and journals", reload = true,
-              desc = "Collections, achievements, the dungeon journal, the game's Legacy window, the dressing room." },
-            { type = "toggle", key = "packs.system", label = "Menus, loot and items", reload = true,
-              desc = "The game menu, addon list, macros, clock, loot, socketing, upgrading, the scrapper, the auction house, the professions book, the game's character, spellbook, profession and inspect windows, the world map's frame, the breath bar, the box that splits a stack." },
-        } },
+        { label = "Restyled game windows", desc = "The game's windows in Daylight UI style.", items = windowRows("windows") },
+        { label = "Menus and pop-ups", desc = "The game's menus and notices in Daylight UI style.", items = windowRows("popups") },
+        { label = "Game windows Daylight UI replaces", desc = "For when you use these instead of Daylight UI's own windows.", items = windowRows("replaced") },
         { label = "Windows", items = {
         } },
         { label = "Borders and background", items = lookRows },
         { label = "Alerts and timers", items = {
             DaylightUI.Options.EndRows({ name = "Breath bar", note = "The fatigue and feign death bars too.",
-                disabled = function(get) return get("packs.system") == false end,
+                disabled = function(get) return get("windows.breath") == false end,
                 left = { on = "breathSlantLeft", flip = "breathUnderLeft" }, right = { on = "breathSlant", flip = "breathUnder" } })[1],
             DaylightUI.Options.EndRows({ name = "Breath bar", note = "The fatigue and feign death bars too.",
-                disabled = function(get) return get("packs.system") == false end,
+                disabled = function(get) return get("windows.breath") == false end,
                 left = { on = "breathSlantLeft", flip = "breathUnderLeft" }, right = { on = "breathSlant", flip = "breathUnder" } })[2],
             { type = "slider", key = "barSlant", label = "Slant angle", min = 0.05, max = 1, step = 0.01, unit = "%",
               desc = "How far the angled ends lean on the breath bar and on BigWigs and Deadly Boss Mods timer bars, as a share of the bar's height. 60% is the usual look." },
             { type = "toggle", key = "ccAlert", label = "Crowd control alert", reload = true,
-              desc = "The alert in the middle of the screen when you're stunned, feared or silenced, as a light line in Daylight UI style. When off, the game's own alert shows instead.",
-              disabled = function(get) return get("packs.system") == false end },
+              desc = "The alert in the middle of the screen when you're stunned, feared or silenced, as a light line in Daylight UI style. When off, the game's own alert shows instead." },
         } },
         { label = "Other addons", desc = "Other addons' windows in Daylight UI style. One switch per addon you have installed.",
           items = addonItems },
         { label = "World map", items = {
             { type = "toggle", key = "mapLogBeside", label = "Quest list beside the map",
               desc = "With the map maximized, the quest list opens beside it, as it does on the small map, instead of taking its room from the map. On a narrow screen the map gives up only what doesn't fit.",
-              disabled = function(get) return get("packs.system") == false end },
+              disabled = function(get) return get("windows.map") == false end },
             { type = "toggle", key = "mapReveal", label = "Show unexplored areas",
               desc = "Parts of the world map you haven't explored yet show too, dimmed so you can still tell where you haven't been." },
             { type = "slider", key = "mapRevealDim", label = "Unexplored area brightness", min = 0.2, max = 1, step = 0.05, unit = "%",

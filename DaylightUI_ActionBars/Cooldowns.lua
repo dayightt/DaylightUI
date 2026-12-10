@@ -694,6 +694,7 @@ function CD.ColorBase(item, bar, p, mode, button, stops)
     local b = button or (Fx and Fx.ButtonOf(item)) or item.button
     local own = Fx and Fx.Get(b, "barMode")
     Style.ClearBarStops(bar)
+    ns.CdmBars.Glide(bar)
     local G = DUI.Gradients
     -- A gradient in colors picked for this spell, or for its whole group.
     if G and (own == "customGradient" or ((own == nil or own == "block") and mode == "customGradient")) then
@@ -786,8 +787,8 @@ function CD.SkinItem(item)
     -- The shade goes on the icon's own frame so it draws over the icon.
     local owner = icon:GetParent() or host
     p.shade = owner:CreateTexture(nil, "ARTWORK", nil, 3)
-    p.shade:SetTexture(Skin.SHADE_FILE)
-    p.shade:SetVertexColor(0, 0, 0, Skin.SHADE)
+    p.shade:SetTexture(DUI.Art(Skin.SHADE_FILE))
+    p.shade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
     mine[p.shade] = true
     -- The game's debuff-type border is a square line just inside the icon. Hide it
     -- with alpha rather than moving it: the icon is laid out around it, so
@@ -806,7 +807,7 @@ function CD.SkinItem(item)
         p.bar = bar
         p.slot = CreateFrame("Frame", nil, item)
         p.slot:SetFrameLevel(math.max(0, bar:GetFrameLevel() - 1))
-        p.barShell = Style.Shell(p.slot, { borderPx = CD.BarBorder, heavyMinPx = CD.BAR_HEAVY_MIN })
+        p.barShell = Style.Shell(p.slot, { borderPx = CD.BarBorder, heavyMinPx = CD.BAR_HEAVY_MIN, glowFrom = Skin.CdmLook })
         p.back = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
         p.back:SetAllPoints(bar)
         Style.TrackBack(p.back, ns.MEDIA.bars.cdm)
@@ -984,6 +985,8 @@ function CD.Refresh()
     for item in pairs(skinned) do
         DUI.SafeCall(CD.StyleText, item)
         DUI.SafeCall(CD.Place, item)
+        -- A bar's border follows the look too (its Border glow).
+        DUI.SafeCall(CD.PlaceSlot, item)
     end
     if ns.BuffBars then DUI.SafeCall(ns.BuffBars.SyncClocks) end
 end

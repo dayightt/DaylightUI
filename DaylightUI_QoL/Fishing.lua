@@ -408,7 +408,7 @@ end
 
 local function light(layer, sub, file, blend)
     local t = f:CreateTexture(nil, layer, nil, sub)
-    t:SetTexture(file or MEDIA_GLOW)
+    t:SetTexture(DUI.Art(file or MEDIA_GLOW))
     t:SetBlendMode(blend or "ADD")
     return t
 end
@@ -466,19 +466,21 @@ end
 local function dress()
     paint(f.deep, theme.deepColor)
     paint(f.shine, theme.shineColor)
-    paint(f.flare, theme.foam)
+    -- A texture has one alpha, so coloring the bloom at full alpha would
+    -- light it until the first catch. It stays dark until a bloom plays.
+    DUI.Palette.Paint(f.flare, "SetVertexColor", theme.foam, bloomAt and f.flare:GetAlpha() or 0)
     f.tide:SetVertexColor(1, 1, 1)
     f.tide:SetGradient("VERTICAL", CreateColor(unpack(theme.tideLow)), CreateColor(unpack(theme.tideTop)))
     for _, t in ipairs(f.ends) do paint(t, theme.crest) end
     for _, t in ipairs(f.bits) do paint(t, theme.crest) end
     for _, r in ipairs(f.ripples) do paint(r.tex, theme.foam) end
     for _, d in ipairs(f.drops) do
-        d.tex:SetTexture(theme.dropArt or MEDIA_GLOW)
+        d.tex:SetTexture(DUI.Art(theme.dropArt or MEDIA_GLOW))
         paint(d.tex, theme.foam)
     end
-    f.bobber:SetTexture(theme.object)
+    f.bobber:SetTexture(DUI.Art(theme.object))
     f.bobber:SetSize(theme.size, theme.size)
-    f.hammer:SetTexture(theme.second or DUI.MEDIA .. "forge-hammer.png")
+    f.hammer:SetTexture(DUI.Art(theme.second or DUI.MEDIA .. "forge-hammer.png"))
     f.hammer:SetSize(theme.secondSize or Scene.HAMMER, theme.secondSize or Scene.HAMMER)
     f.hammer:SetRotation(0)
     f.hammer:SetShown(theme.hammer == true or theme.second ~= nil)

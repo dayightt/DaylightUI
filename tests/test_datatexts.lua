@@ -737,7 +737,7 @@ T.test("data texts: the guild window opens only through a secure click, loaded o
     T.eq(b:GetAttribute("macrotext2"), "/click GuildMicroButton", "social: a right-click is the guild")
     T.falsy(b:GetAttribute("type1"), "social: a left-click stays friends")
     b:GetScript("PostClick")(b, "LeftButton")
-    T.deq(stub.opened, { "friends" })
+    T.deq(stub.opened, {}, "no game button for friends: nothing from addon code (test_panel_taint)")
     stub.EnterCombat()
     T.falsy(b:IsShown(), "gone as a fight starts")
     stub.LeaveCombat()
@@ -933,7 +933,9 @@ T.test("data texts: clicks open the matching window; character and social wait o
     S[2]:GetScript("OnClick")(S[2], "LeftButton")
     S[4]:GetScript("OnClick")(S[4], "LeftButton")
     S[4]:GetScript("OnClick")(S[4], "RightButton")
-    T.deq(stub.opened, { "bags", "character:PaperDollFrame", "friends" }, "the guild opens only by the secure button")
+    -- Character and friends open only through the game's own buttons, which this
+    -- world lacks: from addon code they'd run its panel code tainted (test_panel_taint).
+    T.deq(stub.opened, { "bags" }, "the guild opens only by the secure button")
     stub.opened = {}
     stub.EnterCombat()
     S[2]:GetScript("OnClick")(S[2], "LeftButton")
@@ -1616,6 +1618,33 @@ T.test("data texts: hearthstone shows home and its cooldown; out of combat a sec
     stub.EnterCombat()
     T.falsy(b:IsShown(), "gone as a fight starts: an invisible button would use it on any click there")
     stub.LeaveCombat()
+    _G.GetBindLocation, _G.C_Item.GetItemCount = nil, nil
+end)
+
+-- A ticket: clicking the Hearthstone text used nothing. Forever added the
+-- Scarlet Hearthstone (284163); a player carrying it instead of the plain one
+-- got no secure button, since the text only ever looked for item 6948.
+T.test("data texts: hearthstone uses the Scarlet Hearthstone when that's the one in the bags", function()
+    local asked = {}
+    local DUI = login(nil, function()
+        _G.GetBindLocation = function() return "Goldshire" end
+        _G.C_Container.GetItemCooldown = function(id) asked[#asked + 1] = id; return 0, 0, 1 end
+        _G.C_Item = _G.C_Item or {}
+        _G.C_Item.GetItemCount = function(id) return id == 284163 and 1 or 0 end
+    end)
+    DUI:Set("InfoPanel", "data.slot4", "hearth")
+    stub.RunTimers()
+    measureLikeTheGame()
+    T.eq(shown()[4], "Goldshire")
+    T.eq(asked[#asked], 284163, "the cooldown read from the stone that's carried")
+    local sl = DT().slots[4]
+    sl.GetLeft, sl.GetBottom = function() return 1700 end, function() return 900 end
+    hover(4)
+    T.falsy(tipText():find("No Hearthstone", 1, true), "it counts as a Hearthstone")
+    local b = _G.DaylightUIDataHearth
+    T.truthy(b and b:IsShown(), "a secure button over the slot")
+    T.eq(b:GetAttribute("type1"), "macro")
+    T.eq(b:GetAttribute("macrotext1"), "/use item:284163", "using the stone that's in the bags")
     _G.GetBindLocation, _G.C_Item.GetItemCount = nil, nil
 end)
 

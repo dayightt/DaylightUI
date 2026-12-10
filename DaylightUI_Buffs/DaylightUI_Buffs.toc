@@ -3,13 +3,14 @@
 ## Notes: Your buffs sorted into colour-coded categories you control, and your debuffs edged by dispel type, in the DaylightUI style.
 ## Notes-ruRU: Положительные эффекты по цветным категориям, которые вы настраиваете, и отрицательные с рамкой по типу рассеивания, в стиле DaylightUI.
 ## Notes-zhCN: 增益效果按你设定的彩色分类排列，减益效果按驱散类型加边框，DaylightUI风格。
+## Notes-zhTW: 增益效果依你設定的彩色分類排列，減益效果依驅散類型加上邊框，DaylightUI 風格。
 ## Notes-koKR: 강화 효과는 직접 정하는 색상별 분류로, 약화 효과는 해제 유형별 테두리로, DaylightUI 스타일.
 ## Notes-esES: Tus beneficios ordenados en categorías por colores que tú controlas, y tus perjuicios bordeados según el tipo de disipación, al estilo DaylightUI.
 ## Notes-esMX: Tus beneficios ordenados en categorías por colores que tú controlas, y tus perjuicios bordeados según el tipo de disipación, al estilo DaylightUI.
 ## Notes-deDE: Deine Stärkungszauber in farbige Kategorien sortiert, die du selbst bestimmst, und deine Schwächungszauber nach Bannart umrandet, im DaylightUI-Stil.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 2.6.3
+## Version: 2.8.3
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 

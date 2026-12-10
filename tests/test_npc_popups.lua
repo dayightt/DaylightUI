@@ -23,6 +23,9 @@ local function world()
         COD_ACCEPT = { button1 = "Accept" },
         QUEST_ACCEPT = { button1 = "Accept", hasEditBox = true },
         CONFIRM_BINDER = { button1 = "Accept", button2 = "Cancel", timeout = 0, hideOnEscape = 1 },
+        CONFIRM_SUMMON = { button1 = "Accept", button2 = "Cancel" },
+        CONFIRM_SUMMON_STARTING_AREA = { button1 = "Accept", button2 = "Cancel" },
+        CONFIRM_SUMMON_SCENARIO = { button1 = "Accept", button2 = "Cancel" },
     }
 end
 
@@ -57,7 +60,9 @@ end)
 T.test("pop-up keys: only the boxes on its yes list: never binding, Need, a paid reset, cash on delivery", function()
     load()
     for _, which in ipairs({ "DEATH", "DELETE_ITEM", "RENAME", "SAYS_ENTER", "UNKNOWN",
-                             "BIND_ITEM", "CONFIRM_LOOT_ROLL", "CONFIRM_TALENT_WIPE", "COD_ACCEPT", "QUEST_ACCEPT" }) do
+                             "BIND_ITEM", "CONFIRM_LOOT_ROLL", "CONFIRM_TALENT_WIPE", "COD_ACCEPT", "QUEST_ACCEPT",
+                             -- A summon moves you away: a stray Enter (chat) must not take one.
+                             "CONFIRM_SUMMON", "CONFIRM_SUMMON_STARTING_AREA", "CONFIRM_SUMMON_SCENARIO" }) do
         show(1, which)
         T.isnil(bound(), which)
         boxes[1]:Hide()

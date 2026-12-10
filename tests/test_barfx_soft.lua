@@ -211,43 +211,6 @@ T.test("Molten's seams drift on their own, stay still on a hit and warm on a hea
     T.isnil(DUI.Motion.Driver().__scripts.OnUpdate, "then no Lua runs")
 end)
 
-T.test("Slosh rocks on a hit and on a heal, then lets Lua rest", function()
-    local DUI, bar, _, read = setup({ style = "slosh", react = true }, 240, 30)
-    local BarFx = DUI.BarFx
-    BarFx.Track(bar, "health", nil, "player", nil, read)
-    T.eq(BarFx.StyleOf(bar), "slosh")
-    local surface = {}
-    for _, r in ipairs(lights(bar)) do
-        if r:GetTexture() == media("surface") then surface[#surface + 1] = r end
-    end
-    T.truthy(#surface >= 1, "the waterline")
-    local caustics = patterns(bar)
-    T.eq(#caustics, 2, "two layers of light drifting inside")
-    local _, a1 = scrollOf(caustics[1])
-    local _, a2 = scrollOf(caustics[2])
-    T.truthy((a1:GetOffset()) ~= (a2:GetOffset()), "one each way")
-    -- Corners: 1 top left, 2 bottom left, 3 top right, 4 bottom right. The end is right.
-    local function ends(t)
-        local o = t.__vertexOffsets or {}
-        return (o[3] or { 0, 0 })[2], (o[1] or { 0, 0 })[2]
-    end
-    BarFx.Kick(bar, -1)
-    run(DUI, 0.1)
-    local endY, farY = ends(surface[1])
-    T.truthy(endY < 0, "a hit tips the end down")
-    T.truthy(farY > endY, "and the far side up")
-    run(DUI, 1.5)
-    BarFx.Kick(bar, 1)
-    run(DUI, 0.1)
-    endY = ends(surface[1])
-    T.truthy(endY > 0, "a heal tips it the other way")
-    run(DUI, 1.5)
-    for _, t in ipairs(surface) do
-        for i = 1, 4 do T.eq(((t.__vertexOffsets or {})[i] or { 0, 0 })[2], 0, "level again") end
-    end
-    T.isnil(DUI.Motion.Driver().__scripts.OnUpdate, "then no Lua runs")
-end)
-
 -- "very readable": nothing reaches past the fill, nothing darkens it past
 -- SHADE_MAX, and a line marks the moving end.
 T.test("the soft styles never hide where a bar ends", function()
@@ -273,9 +236,14 @@ T.test("the soft styles never hide where a bar ends", function()
                 if r:GetTexture() == DUI.BarFx.WHITE and r:GetNumPoints() == 2 then endLine = r end
                 T.truthy(r:GetNumMaskTextures() <= 3, name .. ": never a fourth mask")
             end
-            T.truthy(endLine, key .. " " .. shape .. ": a line on the end")
-            local point = endLine and endLine:GetPoint(1)
-            T.eq(point, shape == "leftward" and "TOPLEFT" or "TOPRIGHT", key .. " " .. shape .. ": on the moving end")
+            -- Slosh's water meets the glass at its end with no line drawn on it.
+            if key == "slosh" then
+                T.isnil(endLine, key .. " " .. shape .. ": no line on the end")
+            else
+                T.truthy(endLine, key .. " " .. shape .. ": a line on the end")
+                local point = endLine and endLine:GetPoint(1)
+                T.eq(point, shape == "leftward" and "TOPLEFT" or "TOPRIGHT", key .. " " .. shape .. ": on the moving end")
+            end
         end
     end
 end)
@@ -293,14 +261,15 @@ T.test("the soft styles' art is drawn at a bar's real size or better", function(
                     and not (file:find("glow") or file:find("band") or file:find("depth") or file:find("flare")) then
                     local _, fh = pngSize(file)
                     local B = DUI.BarFx
-                    local rows = file:find("surface") and fh / (B.SURFACE_FRAMES / B.SHEET_COLS)
-                        or (file:find("cinders") and fh / (B.CINDERS_FRAMES / B.CINDERS_COLS) or fh)
-                    local covers = file:find("surface") and 40 / 64 * h or h   -- the surface covers the bar's top 5/8
+                    local rows = file:find("cinders") and fh / (B.CINDERS_FRAMES / B.CINDERS_COLS) or fh
+                    local covers = (file:find("air") or file:find("surfglow")) and B.SLOSH_SPAN * h or h
                     T.truthy(rows >= covers, key .. " " .. h .. ": " .. file .. " has " .. rows .. " rows for " .. covers .. " px of bar")
                 end
             end
             for _, r in ipairs(patterns(bar)) do
-                if h < DUI.BarFx.THIN then T.truthy(r:GetTexture():find("%-thin"), key .. ": the thin tile on a thin bar") end
+                if h < DUI.BarFx.THIN and r:GetTexture() == DUI.BarFx.BUBBLES then
+                    T.eq(r:GetAlpha(), 0, key .. ": no bubbles squashed into a thin bar")
+                elseif h < DUI.BarFx.THIN then T.truthy(r:GetTexture():find("%-thin"), key .. ": the thin tile on a thin bar") end
             end
             if key ~= "cinders" then T.truthy(#patterns(bar) >= 2, key .. ": its patterns repeat along the bar") end
         end
@@ -437,7 +406,7 @@ end)
 -- from the end, never a hard white rule (on a dark fill a white line read as
 -- a scratch across the bar).
 T.test("the soft styles' end line is a soft edge in the bar's color, not a white rule", function()
-    for _, key in ipairs(SOFT) do
+    for _, key in ipairs({ "molten", "cinders" }) do
         for _, reverse in ipairs({ false, true }) do
             local DUI, bar, _, read = setup({ style = key }, 240, 30)
             bar:SetReverseFill(reverse)
@@ -513,85 +482,272 @@ end)
 
 -- Slosh's water only: above the waterline the fill is cut away, so the bar's
 -- own empty part shows there, whatever its texture or color.
-local function cutOn(tex, file)
-    for i = 1, tex:GetNumMaskTextures() do
-        local m = tex:GetMaskTexture(i)
-        if m and m:GetTexture() == file then return m end
+
+-- ---- Slosh's water: a wave that runs along the bar, bounces and settles ----
+
+T.test("the wave field keeps its volume, bounces and settles", function()
+    local DUI = stub.Load({})
+    local Wave = DUI.BarFx.Wave
+    T.truthy(Wave, "the wave field")
+    local f = Wave.New(24)
+    T.isnil(Wave.Step(f, 0.016) or nil, "a new field sleeps")
+    Wave.Kick(f, Wave.HIT, -1)
+    local function mean()
+        local s = 0.5 * (f.h[1] + f.h[f.n])
+        for i = 2, f.n - 1 do s = s + f.h[i] end
+        return s / (f.n - 1)
+    end
+    local t = 0
+    local function run(to) while t < to - 1e-9 do Wave.Step(f, 1 / 60); t = t + 1 / 60 end end
+    run(0.1)
+    T.truthy(math.abs(mean()) < 1e-9, "the water's volume is kept")
+    local endAt = Wave.Sample(f, 1)
+    T.truthy(endAt < Wave.Sample(f, 0), "a hit pushes the far end down first")
+    T.truthy(Wave.Speed(f, 1) ~= 0, "and it moves")
+    -- It runs to the other end and comes back: the end that went down rises past level.
+    local rose = false
+    while t < 1.2 do run(t + 1 / 60); if Wave.Sample(f, 1) > 0 then rose = true end end
+    T.truthy(rose, "it bounces back")
+    run(4)
+    T.isnil(Wave.Step(f, 1 / 60) or nil, "asleep again")
+    for i = 1, f.n do T.eq(f.h[i], 0, "exactly level"); T.eq(f.v[i], 0, "and still") end
+    -- A long hitch is stepped as a short frame, never blown up.
+    Wave.Kick(f, Wave.HEAL, 1)
+    Wave.Step(f, 1)
+    for i = 1, f.n do T.truthy(math.abs(f.h[i]) < Wave.MAX, "a hitch stays in bounds") end
+    -- A poisoned field is put level.
+    f.h[3] = 0 / 0
+    Wave.Step(f, 1 / 60)
+    for i = 1, f.n do T.eq(f.h[i], 0, "a bad number is put level") end
+end)
+
+-- Slosh's glass slices, end first: { air, glow } each, only those shown.
+local function slices(bar)
+    local air, glow = {}, {}
+    for _, r in ipairs(lights(bar)) do
+        if r:GetTexture() == DaylightUI.BarFx.AIR then air[#air + 1] = r end
+        if r:GetTexture() == DaylightUI.BarFx.SURFGLOW then glow[#glow + 1] = r end
+    end
+    -- Nearest the fill's end first.
+    local function far(t) return math.abs(select(4, t:GetPoint(1))) end
+    table.sort(air, function(a, b) return far(a) < far(b) end)
+    table.sort(glow, function(a, b) return far(a) < far(b) end)
+    return air, glow
+end
+
+-- How far a slice's side is moved up (positive) or down: its near (end) and far side.
+local function lift(t, flipped)
+    local o = t.__vertexOffsets or {}
+    local l, r = (o[1] or { 0, 0 })[2], (o[3] or { 0, 0 })[2]
+    if flipped then return l, r end
+    return r, l
+end
+
+local function runWaves(DUI, seconds)
+    -- The water's driver and the tweens that fade a reaction, frame by frame.
+    local d, m = DUI.BarFx.WaveDriver(), DUI.Motion.Driver()
+    for _ = 1, math.floor(seconds / (1 / 60) + 0.5) do
+        if d.__scripts.OnUpdate then stub.RunOnUpdate(d, 1 / 60) end
+        if m and m.__scripts.OnUpdate then stub.RunOnUpdate(m, 1 / 60) end
     end
 end
 
-T.test("Slosh cuts the fill above the water, so the bar's empty part shows there", function()
-    local DUI, bar, cfg, read = setup({ style = "slosh", react = true }, 240, 30)
+T.test("Slosh puts no mask on the fill and animates no mask", function()
+    local DUI, bar, cfg, read = setup({ style = "molten" }, 240, 30)
     local BarFx = DUI.BarFx
     local fill = bar:GetStatusBarTexture()
     BarFx.Track(bar, "health", nil, "player", nil, read)
-    local cut = cutOn(fill, BarFx.CUT)
-    T.truthy(cut, "the fill wears the cut")
-    local surface = find(bar, media("surface"))
-    T.truthy(surface, "the waterline")
-    T.isnil(cutOn(surface, BarFx.CUT), "the line sits on the cut, never cut by it")
-    for _, r in ipairs(patterns(bar)) do T.truthy(cutOn(r, BarFx.CUT), "the light inside stays under the water") end
-    -- The cut and the line are one flipbook frame for frame, laid the same way.
-    local anims = {}
-    for _, g in ipairs({ bar:GetAnimationGroups() }) do
-        for _, a in ipairs({ g:GetAnimations() }) do
-            if a:GetObjectType() == "FlipBook" then anims[a:GetTarget()] = { g, a } end
-        end
-    end
-    T.truthy(anims[cut] and anims[surface], "both play")
-    T.eq(anims[cut][1], anims[surface][1], "in one group, so they never drift apart")
-    T.truthy(anims[cut][1]:IsPlaying(), "playing")
-    T.eq(anims[cut][2]:GetFlipBookFrames(), anims[surface][2]:GetFlipBookFrames())
-    T.eq(anims[cut][2]:GetDuration(), anims[surface][2]:GetDuration())
-    T.eq(cut:GetWidth(), surface:GetWidth(), "as wide as the line")
-    T.eq(cut:GetWidth(), 240, "as long as the bar")
-    local p1, rel, p2, _, y = cut:GetPoint(1)
-    T.eq(rel, fill); T.eq(p1, "TOPRIGHT"); T.eq(p2, "TOPRIGHT")
-    T.eq(y, select(5, surface:GetPoint(1)), "from the same height as the line")
-    T.truthy(cut:GetHeight() >= 30 + 2 * y, "covering the whole fill even tipped")
-    -- A hit tips the cut with the line.
-    BarFx.Kick(bar, -1)
-    run(DUI, 0.1)
-    for i = 1, 4 do
-        T.eq(((cut.__vertexOffsets or {})[i] or { 0, 0 })[2], ((surface.__vertexOffsets or {})[i] or { 0, 0 })[2], "tipped together")
-    end
-    T.truthy(((cut.__vertexOffsets or {})[3] or { 0, 0 })[2] < 0, "the end down")
-    run(DUI, 1.5)
-    -- Another style: the fill is whole again.
-    cfg.style = "molten"
-    BarFx.Apply(bar)
-    T.isnil(cutOn(fill, BarFx.CUT), "off the fill with another style")
-    for _, r in ipairs(lights(bar)) do T.isnil(cutOn(r, BarFx.CUT), "and off every layer") end
+    local own = fill:GetNumMaskTextures()
     cfg.style = "slosh"
     BarFx.Apply(bar)
-    T.truthy(cutOn(fill, BarFx.CUT), "back with Slosh")
-    -- Secret colors (a health bar colored by its health): Slosh stays on.
-    local sv = stub.Secret(0.5)
-    DUI.Style.NoteFillRGB(fill, sv, sv, sv)
-    T.truthy(cutOn(fill, BarFx.CUT), "still Slosh with secret colors")
+    T.eq(fill:GetNumMaskTextures(), own, "the fill wears only what its own shape needs")
+    BarFx.Kick(bar, -1)
+    runWaves(DUI, 0.2)
+    T.eq(fill:GetNumMaskTextures(), own, "a wave cuts nothing out of it either")
+    for _, g in ipairs({ bar:GetAnimationGroups() }) do
+        for _, a in ipairs({ g:GetAnimations() }) do
+            local t = a.GetTarget and a:GetTarget()
+            T.truthy(not (t and t:GetObjectType() == "MaskTexture"), "no mask is animated")
+        end
+    end
 end)
 
--- The bar's own shape comes first: a fill cut at both ends keeps them, and
--- an angle added after Slosh takes the cut's place, never a fourth mask.
-T.test("Slosh's cut gives way to the bar's own shape", function()
-    local DUI, bar, _, read = setup({ style = "slosh" }, 240, 30)
-    local BarFx, Style = DUI.BarFx, DUI.Style
-    local fill = bar:GetStatusBarTexture()
-    Style.AngleFill(bar, nil)
-    local holder = CreateFrame("Frame", nil, UIParent)
-    holder:SetSize(240, 30)
-    Style.Shell(holder)
-    Style.Slant(holder, "both", 8)
-    Style.Clip(holder, fill, "inner")
-    Style.LayoutSlant(holder)
-    local ends = fill:GetNumMaskTextures()
-    T.eq(ends, 2, "cut at both ends")
+T.test("Slosh covers the air above its water with glass, not the bar's empty part", function()
+    for _, shape in ipairs({ "angled", "square", "leftward" }) do
+        local DUI, bar, _, read = setup({ style = "slosh" }, 240, 30)
+        local BarFx = DUI.BarFx
+        if shape == "square" then DUI.Style.AngleFill(bar, nil) end
+        if shape == "leftward" then bar:SetReverseFill(true); DUI.Style.AngleFill(bar, "left", 8) end
+        local fill = bar:GetStatusBarTexture()
+        BarFx.Track(bar, "health", nil, "player", nil, read)
+        local air, glow = slices(bar)
+        T.eq(#air, 12, shape .. ": a 240 x 30 bar is covered by 12 slices")
+        T.eq(#glow, #air, shape .. ": each with its surface light")
+        local side = shape == "leftward" and "LEFT" or "RIGHT"
+        local sum = 0
+        for k, t in ipairs(air) do
+            local p1, rel, p2, x, y = t:GetPoint(1)
+            T.eq(rel, fill, shape .. ": laid on the fill")
+            T.eq(p1, "TOP" .. side); T.eq(p2, "TOP" .. side)
+            T.truthy(math.abs(math.abs(x) - (k - 1) * 20) < 1e-6, shape .. ": back from the end, side by side")
+            T.truthy(math.abs(y - BarFx.SLOSH_ABOVE * 30) < 1e-6, shape .. ": reaching over the bar's top")
+            sum = sum + t:GetWidth()
+            T.eq(t:GetBlendMode(), "BLEND", "glass, laid over")
+            T.eq(select(4, t:GetVertexColor()), 1, "whole")
+            T.truthy(t:GetNumMaskTextures() >= 1, shape .. ": cut by the bar's shape")
+            local _, sub = t:GetDrawLayer()
+            for _, c in ipairs(patterns(bar)) do T.truthy(sub > select(2, c:GetDrawLayer()), "over the light inside the water") end
+        end
+        T.truthy(math.abs(sum - 240) < 1e-6, shape .. ": the whole bar's length")
+        for _, t in ipairs(air) do
+            local near, far = lift(t)
+            T.eq(near, 0); T.eq(far, 0, shape .. ": level at rest")
+        end
+        T.isnil(BarFx.WaveDriver().__scripts.OnUpdate, shape .. ": no Lua at rest")
+    end
+end)
+
+T.test("a hit sends a wave along Slosh that bounces back and settles", function()
+    for _, flipped in ipairs({ false, true }) do
+        local DUI, bar, cfg, read = setup({ style = "slosh", react = true, flip = flipped }, 240, 30)
+        local BarFx = DUI.BarFx
+        BarFx.Track(bar, "health", nil, "player", nil, read)
+        local air, glow = slices(bar)
+        BarFx.Kick(bar, -1)
+        T.truthy(BarFx.WaveDriver().__scripts.OnUpdate, "the water moves")
+        runWaves(DUI, 0.1)
+        local endNear = lift(air[1], flipped)
+        local _, farFar = lift(air[#air], flipped)
+        T.truthy(endNear < 0, "a hit pushes the water down at the end first")
+        T.truthy(farFar > endNear, "and up at the far end")
+        for k = 1, #air - 1 do
+            local _, far = lift(air[k], flipped)
+            local near = lift(air[k + 1], flipped)
+            T.truthy(math.abs(far - near) < 1e-9, "neighbouring slices meet: one smooth surface")
+        end
+        for _, t in ipairs(air) do
+            local a, b = lift(t, flipped)
+            T.truthy(a <= BarFx.SLOSH_GAP * 30 and a >= -(BarFx.SLOSH_LOW - BarFx.SLOSH_GAP) * 30, "never past the glass")
+            T.truthy(b <= BarFx.SLOSH_GAP * 30 and b >= -(BarFx.SLOSH_LOW - BarFx.SLOSH_GAP) * 30, "never past the glass")
+        end
+        local rose = false
+        for _ = 1, 60 do
+            runWaves(DUI, 1 / 60)
+            if lift(air[1], flipped) > 0 then rose = true end
+        end
+        T.truthy(rose, "the wave comes back and lifts the end")
+        runWaves(DUI, 6)
+        T.isnil(BarFx.WaveDriver().__scripts.OnUpdate, "then no Lua runs")
+        for _, t in ipairs(air) do
+            for i = 1, 4 do T.eq(((t.__vertexOffsets or {})[i] or { 0, 0 })[2], 0, "level again") end
+        end
+        BarFx.Kick(bar, 1)
+        runWaves(DUI, 0.1)
+        T.truthy(lift(air[1], flipped) > 0, "a heal lifts the end first")
+    end
+end)
+
+T.test("Slosh's bubbles rise and its foam shows only on a moving crest", function()
+    local DUI, bar, _, read = setup({ style = "slosh", react = true }, 240, 30)
+    local BarFx = DUI.BarFx
     BarFx.Track(bar, "health", nil, "player", nil, read)
-    T.truthy(cutOn(fill, BarFx.CUT), "room for the cut")
-    Style.AngleFill(bar, "right", 8)
-    T.eq(fill:GetNumMaskTextures(), 3, "never a fourth")
-    T.truthy(Style.GetFillMask(bar).added, "the angled end is on")
-    T.isnil(cutOn(fill, BarFx.CUT), "the cut made room for it")
-    for _, r in ipairs(lights(bar)) do T.truthy(r:GetNumMaskTextures() <= 3, "no layer takes a fourth") end
-    T.eq(BarFx.StyleOf(bar), "slosh", "the water still shows")
+    local bubbles = find(bar, BarFx.BUBBLES)
+    T.truthy(bubbles, "bubbles in the water")
+    local g, a = scrollOf(bubbles)
+    T.truthy(g, "rising on their own")
+    local _, v = a:GetOffset()
+    T.truthy(v > 0, "upward")
+    T.eq(select(1, a:GetOffset()), 0, "straight up")
+    local rest = alphaOf(bubbles)
+    local _, glow = slices(bar)
+    local base = alphaOf(glow[1])
+    for _, t in ipairs(glow) do T.eq(alphaOf(t), base, "no foam at rest") end
+    BarFx.Kick(bar, -1)
+    runWaves(DUI, 0.05)
+    T.truthy(alphaOf(bubbles) > rest, "a hit stirs up more bubbles")
+    local most = 0
+    for _, t in ipairs(glow) do most = math.max(most, alphaOf(t)) end
+    T.truthy(most > base, "the crest moving fastest foams")
+    runWaves(DUI, 6)
+    for _, t in ipairs(glow) do T.eq(alphaOf(t), base, "no foam once it settles") end
+    T.eq(alphaOf(bubbles), rest, "and the bubbles calm down")
+end)
+
+T.test("Slosh's water is put level when its bar hides, its unit changes or a loading screen ends", function()
+    for _, how in ipairs({ "hide", "unit", "loading", "style" }) do
+        local DUI, bar, cfg, read = setup({ style = "slosh", react = true }, 240, 30)
+        local BarFx = DUI.BarFx
+        BarFx.Track(bar, "health", nil, "player", nil, read)
+        local air = slices(bar)
+        BarFx.Kick(bar, -1)
+        runWaves(DUI, 0.1)
+        T.truthy(lift(air[1]) ~= 0, how .. ": moving")
+        if how == "hide" then bar:Hide() end
+        if how == "unit" then BarFx.SetUnit(bar, "target") end
+        if how == "loading" then BarFx.Restart() end
+        if how == "style" then cfg.style = "molten"; BarFx.Apply(bar); cfg.style = "slosh"; BarFx.Apply(bar) end
+        runWaves(DUI, 1 / 60)
+        for _, t in ipairs(air) do
+            for i = 1, 4 do T.eq(((t.__vertexOffsets or {})[i] or { 0, 0 })[2], 0, how .. ": level at once") end
+        end
+        T.isnil(BarFx.WaveDriver().__scripts.OnUpdate, how .. ": the driver stops")
+    end
+end)
+
+T.test("a raid of Slosh tiles all hit at once moves its water lightly, then rests", function()
+    local DUI = stub.Load({})
+    local BarFx = DUI.BarFx
+    local read = BarFx.Reader(function() return { style = "slosh", react = true } end)
+    local bars = {}
+    for i = 1, 40 do
+        local bar = DUI.Style.Bar(UIParent)
+        bar:SetSize(80, 30)
+        DUI.Style.AngleFill(bar, "right", 8)
+        DUI.Gradients.PaintUnit(bar, "player")
+        BarFx.Track(bar, "health", "raid", "raid" .. i, nil, read)
+        bars[i] = bar
+    end
+    local air = slices(bars[1])
+    T.eq(#air, BarFx.SLOSH_FEWEST, "a small tile has the fewest slices")
+    for i = 1, 40 do BarFx.Kick(bars[i], -1) end
+    -- A frame shorter than a 30th of a second moves nothing yet.
+    local d = BarFx.WaveDriver()
+    local function moved()
+        local n = 0
+        for i = 1, 40 do
+            for _, t in ipairs((slices(bars[i]))) do
+                if ((t.__vertexOffsets or {})[3] or { 0, 0 })[2] ~= 0 then n = n + 1 end
+            end
+        end
+        return n
+    end
+    stub.RunOnUpdate(d, 1 / 120)
+    T.eq(moved(), 0, "raid tiles don't move their water every frame")
+    stub.RunOnUpdate(d, 1 / 30)
+    T.truthy(moved() > 0, "they do 30 times a second")
+    for _ = 1, 6 * 30 do
+        if not d.__scripts.OnUpdate then break end
+        stub.RunOnUpdate(d, 1 / 30)
+    end
+    T.isnil(d.__scripts.OnUpdate, "one driver for all of them, gone once the water is level")
+end)
+
+-- Anything see-through in Slosh's glass lets the bubbles and the light in the
+-- water below show up as faint rings in the bar's empty-looking top.
+local function glassIsSolid(path)
+    local img = require("png").read(path)
+    local surf = math.floor((DaylightUI.BarFx.SLOSH_ABOVE + DaylightUI.BarFx.SLOSH_GAP) / DaylightUI.BarFx.SLOSH_SPAN * img.height)
+    for y = 0, surf - 2 do
+        for x = 0, img.width - 1 do
+            local _, _, _, a = img:get(x, y)
+            if a < 255 then return false, y, a end
+        end
+    end
+    return true
+end
+
+T.test("Slosh's glass is solid above the water, so nothing in the water shows through it", function()
+    stub.Load({})
+    local ok, row, a = glassIsSolid("Media/barfx-air.png")
+    T.truthy(ok, "row " .. tostring(row) .. " is only " .. tostring(a) .. " of 255")
 end)

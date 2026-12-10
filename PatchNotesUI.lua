@@ -117,7 +117,7 @@ function Notes.Toggle(version)
     if DUI.OptionsPanel and DUI.OptionsPanel.Refresh then DUI.OptionsPanel.Refresh() end
 end
 
-local function setFont(fs, size) fs:SetFont(DUI.Style.FONT, size, "") end
+local function setFont(fs, size) DUI.Style.SetFace(fs, DUI.Style.FONT, size, "", 0.7) end
 
 -- Height of a wrapped string (falls back to one line).
 local function textHeight(fs, size)
@@ -165,7 +165,7 @@ local function piece(card, i)
         local W = DUI.Widgets
         p = {}
         p.dot = card:CreateTexture(nil, "ARTWORK")
-        p.dot:SetTexture(DUI.MEDIA .. "ui-pill.png")
+        p.dot:SetTexture(DUI.Art(DUI.MEDIA .. "ui-pill.png"))
         p.dot:SetSize(5, 5)
         p.text = W.Font(card, DUI.Style.FONT, TEXT, W.COLORS.text)
         p.text:SetWordWrap(true)

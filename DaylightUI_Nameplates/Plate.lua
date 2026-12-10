@@ -30,8 +30,11 @@ DUI.Media.RegisterSlot(Plate.MEDIA.bars.execute, "Nameplates", "media.execute", 
 
 -- Never thicker than half the bar's own height, or a thin bar (friendly ones by
 -- default) is all border and no visible fill.
+-- General's border is sized for windows: a plate wears half of it, never under 3.
+function Plate.GeneralBorder(px) return math.max(3, math.floor(px * 0.5 + 0.5)) end
+-- The plates' own Border thickness is the real one.
 Plate.BORDER = function(px, h)
-    local t = math.max(3, math.floor(px * 0.5 + 0.5))
+    local t = Style.LookOwn(ns.Body.LOOK) and px or Plate.GeneralBorder(px)
     if type(h) == "number" and h > 0 then
         t = math.min(t, math.max(1, math.floor((h - 2) / 2)))
     end
@@ -392,12 +395,26 @@ function Plate.Painted(p)
     R.Painted("nameplate", p, p.unit)
 end
 
--- Only the empty part's color, when a plugin holds the fill.
+-- Only the empty part's color: a dimmed copy of the bar's color r, g, b, or the
+-- one color picked (Bar background color, every plate's health and power bar).
 function Plate.SetBackColor(bar, r, g, b)
     local back = Style.BarBack(bar)
     if not back then return end
-    local k = Style.BAR_BACK_DIM
-    back:SetVertexColor(r * k, g * k, b * k, Style.BackAlphaOf(bar))
+    local c, a = ns.cfg, Style.BackAlphaOf(bar)
+    if c and c.backMode == "custom" and type(c.backColor) == "table" then
+        DUI.Palette.Paint(back, "SetVertexColor", c.backColor, a)
+        return
+    end
+    local k = c and tonumber(c.backBrightness) or Style.BAR_BACK_DIM
+    back:SetVertexColor(r * k, g * k, b * k, a)
+end
+
+-- A bar's fill, and its empty part as Plate.SetBackColor paints it. Also the
+-- paintBack handed to the gradient painters.
+function Plate.SetBarColor(bar, r, g, b)
+    bar:SetStatusBarColor(r, g, b, 1)
+    Style.NoteFillRGB(bar:GetStatusBarTexture(), r, g, b)
+    Plate.SetBackColor(bar, r, g, b)
 end
 
 -- ---------------------------------------------------------------------
@@ -477,7 +494,7 @@ function Plate.Create(parent, sample)
     -- angled left end showed a square corner of light past the border.
     local P = Plate.THREAT_PULSE
     p.threatLight = bar:CreateTexture(nil, "ARTWORK", nil, 3)
-    p.threatLight:SetTexture(Plate.LINE)
+    p.threatLight:SetTexture(DUI.Art(Plate.LINE))
     p.threatLight:SetBlendMode("ADD")
     Style.FollowFill(bar, p.threatLight)
     Style.SameMasks(p.threatLight, bar:GetStatusBarTexture())
@@ -499,7 +516,7 @@ function Plate.Create(parent, sample)
     hold:SetAllPoints(hp)
     hold:SetFrameLevel(bar:GetFrameLevel() + 2)
     p.dragon = hold:CreateTexture(nil, "ARTWORK")
-    p.dragon:SetTexture(Plate.DRAGON.file)
+    p.dragon:SetTexture(DUI.Art(Plate.DRAGON.file))
     p.dragon:Hide()
 
     -- Text over the bar, above its fill.
@@ -525,7 +542,7 @@ function Plate.Create(parent, sample)
     p.groupMarks = {}
     for _, side in ipairs({ "before", "after" }) do
         local m = words:CreateTexture(nil, "OVERLAY")
-        m:SetTexture(Plate.GROUP_MARK_ART)
+        m:SetTexture(DUI.Art(Plate.GROUP_MARK_ART))
         m:Hide()
         p.groupMarks[side] = m
     end
@@ -536,8 +553,8 @@ function Plate.Create(parent, sample)
     -- dark halo so it reads over a bright sky or a busy city.
     local cls = CreateFrame("Frame", nil, words)
     cls.halo = cls:CreateTexture(nil, "ARTWORK")
-    cls.halo:SetTexture(Plate.GLOW)
-    cls.halo:SetVertexColor(0, 0, 0, Plate.CLASS_ICON_HALO)
+    cls.halo:SetTexture(DUI.Art(Plate.GLOW))
+    cls.halo:SetVertexColor(DUI.Style.Shade(Plate.CLASS_ICON_HALO))
     cls.halo:SetPoint("CENTER")
     cls.icon = cls:CreateTexture(nil, "OVERLAY")
     cls.icon:SetAllPoints(cls)
@@ -573,7 +590,7 @@ function Plate.Create(parent, sample)
     DUI.Palette.Paint(p.questCount, "SetTextColor", Plate.QUEST_COLOR)
     p.questCount:Hide()
     p.marker = p:CreateTexture(nil, "OVERLAY")
-    p.marker:SetTexture(Plate.MARKER_SHEET)
+    p.marker:SetTexture(DUI.Art(Plate.MARKER_SHEET))
     p.marker:SetSize(Plate.MARKER, Plate.MARKER)
     p.marker:Hide()
     -- The arrows and the group focus mark sit on their own frame so a hidden
@@ -583,7 +600,7 @@ function Plate.Create(parent, sample)
     p.arrows = {}
     for key, turn in pairs(Plate.ARROW_TURN) do
         local a = p.arrowHost:CreateTexture(nil, "OVERLAY")
-        a:SetTexture(Plate.ARROW_ART)
+        a:SetTexture(DUI.Art(Plate.ARROW_ART))
         a:SetRotation(turn)
         a:Hide()
         p.arrows[key] = a
@@ -591,7 +608,7 @@ function Plate.Create(parent, sample)
     p.focusMark = {}
     for i = 1, 2 do
         local a = p.arrowHost:CreateTexture(nil, "OVERLAY")
-        a:SetTexture(Plate.ARROW_ART)
+        a:SetTexture(DUI.Art(Plate.ARROW_ART))
         a:SetRotation(Plate.ARROW_TURN.top)
         a:SetAlpha(0)
         a:Hide()
@@ -628,7 +645,7 @@ function Plate.Ring(parent, around, file, blend, layer)
     for key, tc in pairs(RING_COORDS) do
         -- Sides draw over the corners (they reach into the ends of a curve).
         local tex = ring:CreateTexture(nil, layer, nil, RING_SIDES[key] and 1 or 0)
-        tex:SetTexture(file)
+        tex:SetTexture(DUI.Art(file))
         if soft then tex:SetTexCoord(tc[1], tc[2], tc[3], tc[4]) end
         tex:SetBlendMode(blend)
         ring.pieces[key] = tex
@@ -651,12 +668,12 @@ function Plate.AddGleam(ring)
     ring.gleams = {}
     for _, key in ipairs({ "TOP", "BOTTOM" }) do
         local tail = ring:CreateTexture(nil, "OVERLAY", nil, 2)
-        tail:SetTexture(Plate.LINE)
+        tail:SetTexture(DUI.Art(Plate.LINE))
         tail:SetBlendMode("ADD")
         if gleamTail then tail:SetGradient("HORIZONTAL", gleamTail[1], gleamTail[2]) end
         tail:Hide()
         local blob = ring:CreateTexture(nil, "OVERLAY", nil, 3)
-        blob:SetTexture(Plate.GLOW)
+        blob:SetTexture(DUI.Art(Plate.GLOW))
         blob:SetBlendMode("ADD")
         DUI.Palette.Paint(blob, "SetVertexColor", c, 1)
         blob:Hide()
@@ -1183,12 +1200,12 @@ function Plate.NewExecute(bar)
     e.band = e:CreateTexture(nil, "ARTWORK")
     e.lit = e.hot:CreateTexture(nil, "ARTWORK", nil, 1)
     e.line = e:CreateTexture(nil, "OVERLAY")
-    for _, t in ipairs({ e.band, e.lit, e.line }) do t:SetTexture(Plate.LINE) end
+    for _, t in ipairs({ e.band, e.lit, e.line }) do t:SetTexture(DUI.Art(Plate.LINE)) end
     e.lit:SetAlpha(0)
     -- The spark rides the line, over everything on the bar, and breathes with the
     -- band (it sits on e.hot).
     e.spark = e.hot:CreateTexture(nil, "OVERLAY", nil, 2)
-    e.spark:SetTexture(Plate.GLOW, "CLAMP", "CLAMP")
+    e.spark:SetTexture(DUI.Art(Plate.GLOW), "CLAMP", "CLAMP")
     e.spark:SetBlendMode("ADD")
     e.spark:SetAlpha(0)
     e.spark:Hide()
@@ -1273,7 +1290,7 @@ local function setExecuteIcon(f, spell)
     local id = spell or Plate.EXECUTE_ICON
     local tex = type(C_Spell) == "table" and type(C_Spell.GetSpellTexture) == "function"
         and C_Spell.GetSpellTexture(id) or nil
-    f.icon:SetTexture(tex or "Interface\\Icons\\INV_Sword_48")
+    f.icon:SetTexture(DUI.Art(tex or "Interface\\Icons\\INV_Sword_48"))
 end
 
 -- Brings one plate's execute piece up to date with the finisher you know now.
@@ -1344,7 +1361,7 @@ end
 function Plate.NewExecuteIcon(parent)
     local f = CreateFrame("Frame", nil, parent)
     f.back = f:CreateTexture(nil, "BACKGROUND")
-    f.back:SetColorTexture(0, 0, 0, 1)
+    f.back:SetColorTexture(DUI.Style.Shade(1))
     f.back:SetAllPoints(f)
     f.icon = f:CreateTexture(nil, "ARTWORK")
     Style.CropIcon(f.icon)
@@ -1512,9 +1529,9 @@ end
 
 function Plate.SetExecuteTexture(t, file, tiled)
     if tiled then
-        t:SetTexture(file, "REPEAT", "REPEAT")
+        t:SetTexture(DUI.Art(file), "REPEAT", "REPEAT")
     else
-        t:SetTexture(file)
+        t:SetTexture(DUI.Art(file))
     end
     if t.SetHorizTile then
         t:SetHorizTile(tiled)
@@ -1760,9 +1777,9 @@ function Plate.PaintThreatBar(p, c)
     local G = DUI.Gradients
     if not G then return end
     if cfg().threatFill == "pair" then
-        G.Paint(p.health, Plate.THREAT_PAIR[p.threatState])
+        G.Paint(p.health, Plate.THREAT_PAIR[p.threatState], Plate.SetBarColor)
     elseif Plate.GradientBar(c) then
-        G.PaintFrom(p.health, p.threatNow)
+        G.PaintFrom(p.health, p.threatNow, Plate.SetBarColor)
     end
 end
 
@@ -1779,7 +1796,7 @@ end
 -- real plate's or the preview's).
 function Plate.PaintKindBar(bar, c, rgb)
     if DUI.Gradients and Plate.GradientBar(c) then
-        DUI.Gradients.PaintFrom(bar, rgb)
+        DUI.Gradients.PaintFrom(bar, rgb, Plate.SetBarColor)
     end
 end
 
@@ -1829,7 +1846,9 @@ end
 -- name, by default a player's in their class color and anyone else's white, so
 -- you see at a glance who each mob is on. In a PvP match the name and class can
 -- be secret: the name goes whole to SetText and a secret class reads as unknown.
--- Redrawn on the mob's own UNIT_TARGET only, so nothing runs while it holds.
+-- Redrawn on the mob's own UNIT_TARGET, and asked again after its other events
+-- (Plate.MobTargetSoon), since the client doesn't send UNIT_TARGET for every
+-- plate's mob. Nothing runs while the mob does nothing.
 function Plate.MobTargetSize(p, c)
     local own = tonumber(c.mobTargetSize) or 0
     if own > 0 then return own end
@@ -1867,6 +1886,40 @@ function Plate.UpdateMobTarget(p)
     fs:SetText(name)
     Plate.PaintMobTarget(fs, tu)
     fs:Show()
+end
+
+-- The client leaves out UNIT_TARGET for some plates' mobs, so a mob that pulled
+-- or turned on someone else kept no line or the old name. Its health, threat,
+-- flag and cast events (Plate.MOB_TARGET_HINTS) ask again, every plate that
+-- had one at most once per MOB_TARGET_GAP, together on one timer.
+Plate.MOB_TARGET_GAP = 0.2
+Plate.MOB_TARGET_HINTS = {
+    UNIT_HEALTH = true, UNIT_THREAT_LIST_UPDATE = true, UNIT_FLAGS = true,
+    UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_STOP = true,
+    UNIT_SPELLCAST_CHANNEL_START = true, UNIT_SPELLCAST_CHANNEL_STOP = true,
+}
+local targetDue, targetQueued = {}, false
+
+local function recheckTargets()
+    targetQueued = false
+    for p, unit in pairs(targetDue) do
+        targetDue[p] = nil
+        if p.unit == unit then DUI.SafeCall(Plate.UpdateMobTarget, p) end
+    end
+end
+
+function Plate.MobTargetSoon(p)
+    if not p.mobTargetOn or targetDue[p] then return end
+    targetDue[p] = p.unit
+    if not targetQueued then
+        targetQueued = true
+        C_Timer.After(Plate.MOB_TARGET_GAP, recheckTargets)
+    end
+end
+
+-- A plate leaving forgets its pending ask.
+function Plate.ForgetMobTarget(p)
+    targetDue[p] = nil
 end
 
 -- Your threat on the mob as a % (threatPct, enemy plates only): the game's scaled
@@ -2015,18 +2068,18 @@ function Plate.UpdateBarColor(p)
         Plate.UpdateThreatSize(p)
         return Plate.Painted(p)
     end
-    Style.SetBarColor(p.health, r, g, b)
+    Plate.SetBarColor(p.health, r, g, b)
     if c.healthColor == "gradient" and not onBar and not kc then
-        Style.SetBarColor(p.health, Style.Neutral())
+        Plate.SetBarColor(p.health, Style.Neutral())
         DUI.Health.ApplyGradient(p.health, u)
     end
     -- Class gradient: the unit's pair, painted last so nothing plain clears it. A
     -- tapped mob (below) still goes gray.
     if c.healthColor == "classGradient" and not onBar and not kc and DUI.Gradients then
-        DUI.Gradients.PaintUnit(p.health, u)
+        DUI.Gradients.PaintUnit(p.health, u, Plate.SetBarColor)
     end
     local own = c.healthColor == "customGradient" and not onBar and not kc and DUI.Gradients
-    if own then DUI.Gradients.PaintStops(p.health, c.healthGradient) end
+    if own then DUI.Gradients.PaintStops(p.health, c.healthGradient, Plate.SetBarColor) end
     if kc then Plate.PaintKindBar(p.health, c, kc) end
     if onBar then Plate.PaintThreatBar(p, c) end
     -- A player whose class the game hides: the class layers carry the color.
@@ -2055,7 +2108,7 @@ function Plate.UpdateBarColor(p)
             pcall(fill.SetVertexColorFromBoolean, fill, tapped, tappedColor(), untappedColor(r, g, b))
         end
     elseif tapped then
-        Style.SetBarColor(p.health, Style.Neutral())
+        Plate.SetBarColor(p.health, Style.Neutral())
     end
     Plate.Painted(p)
 end
@@ -2151,17 +2204,7 @@ Plate.SHORT_ROOM = 0.22 -- share of the bar kept for the health text (each end f
 function Plate.ShortName(text, c)
     if not (c and c.shortNames == true) or type(text) ~= "string" or isSecret(text) then return text end
     if (strlenutf8 and strlenutf8(text) or #text) <= Plate.SHORT_AT then return text end
-    local words = {}
-    for w in text:gmatch("%S+") do words[#words + 1] = w end
-    if #words < 2 then return text end
-    local out = {}
-    for i = 1, #words - 1 do
-        local first = words[i]:match("^[%z\1-\127\194-\244][\128-\191]*")
-        -- A lowercase joining word ("of", "the") is dropped, not made an initial.
-        if first and first:lower() ~= first then out[#out + 1] = first .. "." end
-    end
-    out[#out + 1] = words[#words]
-    return table.concat(out, " ")
+    return DUI.ShortenName(text)
 end
 
 -- The name, each letter in the unit's gradient when chosen (not on a name a
@@ -2222,6 +2265,7 @@ end
 -- an elite.
 Plate.ELITE = { elite = true, rareelite = true, worldboss = true }
 Plate.SKULL = { 1, 0.15, 0.15 }
+DUI.Palette.Role("plates.plate.skull", Plate.SKULL)   -- a theme can replace it (Palette.lua)
 
 function Plate.UpdateLevel(p)
     if not p.level:IsShown() then return end
@@ -2626,7 +2670,7 @@ function Plate.ShowClassIcon(p, token)
     local file, l, r, t, b
     if token and Plate.ClassIconSide(p, c) and p.name:IsShown() then file, l, r, t, b = Plate.ClassIconArt(token) end
     if file then
-        cls.icon:SetTexture(file)
+        cls.icon:SetTexture(DUI.Art(file))
         cls.icon:SetTexCoord(l, r, t, b)
         p.classIconOn = Plate.PlaceClassIcon(p)
     else
@@ -3253,7 +3297,7 @@ function Plate.UpdateQuest(p)
         -- A see-through image drawn inline holds the mark's space; the symbol
         -- (its dark edge is part of its own image) goes over it.
         p.quest:SetText("|T" .. DUI.MEDIA .. "mask-none.png:0|t")
-        p.questArt.icon:SetTexture(DUI.MEDIA .. "objective-" .. kind .. ".png")
+        p.questArt.icon:SetTexture(DUI.Art(DUI.MEDIA .. "objective-" .. kind .. ".png"))
         p.questArt.icon:SetVertexColor(r or 1, g or 1, b or 1)
     else
         p.quest:SetText("!")
@@ -3330,7 +3374,7 @@ function Plate.UpdateTarget(p)
             local long = key == "TOP" or key == "BOTTOM"
             -- A curved corner keeps its own texture (Plate.LayoutRing).
             if not round[key] then
-                tex:SetTexture((sweep == "daylight" and long) and Style.GRADIENT_FILE or Plate.LINE)
+                tex:SetTexture(DUI.Art((sweep == "daylight" and long) and Style.GRADIENT_FILE or Plate.LINE))
             end
             if sweep then
                 -- Long edges carry the whole sweep (Daylight's image, or the class pair across a
@@ -3622,6 +3666,7 @@ local THREAT_EVENTS = { UNIT_THREAT_LIST_UPDATE = true }
 
 function Plate.OnEvent(p, event, unit, ...)
     if not p.unit then return end
+    if p.mobTargetOn and Plate.MOB_TARGET_HINTS[event] then Plate.MobTargetSoon(p) end
     local what = Plate.UNIT_EVENTS[event]
     if what == "health" then
         Plate.UpdateCorpse(p)
@@ -3755,6 +3800,7 @@ function Plate.Uninstall(p)
     p.questKindNow, p.questRNow = nil, nil
     p.level:SetText("")
     p.threatPct:Hide()
+    Plate.ForgetMobTarget(p)
     p.mobTarget:SetText("")
     p.mobTarget:Hide()
     p.dragon:Hide()

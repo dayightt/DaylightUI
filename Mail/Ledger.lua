@@ -17,6 +17,9 @@
 -- A change with no pending reason (vendor, loot, quest) isn't recorded.
 -- A won-auction letter (buyer invoice) is checked against buys seen live; one with no
 -- live buy (a bid won while away) is recorded from the letter, once (Ledger seen keys).
+-- Live buys wait for their letters in their own list, apart from the recent entries,
+-- and a commodity bought from several sellers is one live buy that each seller's
+-- letter takes its own part of.
 
 local _, DUI = ...
 DUI.Mail = DUI.Mail or {}
@@ -27,6 +30,7 @@ ns.Ledger = Ledger
 
 Ledger.WINDOW = 2       -- s a reason waits for its gold (and gold for its reason)
 Ledger.KEEP = 300       -- newest entries kept per character
+Ledger.LIVE = 1000      -- live buys kept waiting for their won letters
 Ledger.MATCH = 31 * 86400   -- a live buy waits for its won letter as long as mail can sit in the mailbox
 Ledger.SAME = 3600      -- s two reads of a letter's expiry may differ and still be the same letter
 Ledger.ITEMS = 500      -- items tracked by name (busiest kept; the page shows the top few)
@@ -63,6 +67,7 @@ function Ledger.Data()
         c.ledger = d
     end
     d.days, d.items, d.recent, d.seen = d.days or {}, d.items or {}, d.recent or {}, d.seen or {}
+    d.live = d.live or {}   -- buys seen live, each until its won letters have paid it off
     d.ids = d.ids or {}   -- item name -> itemID, whenever the game showed one (icons, tooltips)
     return d
 end
@@ -208,7 +213,13 @@ local function settle(r, amount)
         if -amount > post then book("sent", amount + post, { who = r.who }) end
     else
         local entry = book(r.kind, amount, r)
-        if entry and r.kind == "buys" then entry.live = true end
+        if entry and r.kind == "buys" then
+            -- Waits apart from the recent list: a busy trader's posts would push it out
+            -- of that before its letter is read.
+            local live = Ledger.Data().live
+            live[#live + 1] = { t = entry.t, total = -amount, left = -amount, item = r.item }
+            while #live > Ledger.LIVE do table.remove(live, 1) end
+        end
     end
 end
 
@@ -340,6 +351,8 @@ local function wonLetter(l, used)
     if j then used[j] = true; return end
     seen[#seen + 1] = l.ends
     used[#seen] = true
+    if Ledger.PayLive(v) then return end
+    -- Buys booked before live buys had their own list still wait in the recent entries.
     for _, e in ipairs(d.recent) do
         if e.kind == "buys" and e.live and not e.checked and time() - e.t <= Ledger.MATCH
             and (-e.amount == v.bid) and (e.item == nil or e.item == v.item) then
@@ -349,6 +362,37 @@ local function wonLetter(l, used)
         end
     end
     book("buys", -v.bid, { item = v.item, count = v.count, who = v.player })
+end
+
+-- The live buy a won letter belongs to: the same amount first, then one of the same
+-- item with enough left (a commodity bought from several sellers arrives as one letter
+-- per seller, each with its own part of the total), then an unnamed one with enough
+-- left. The letter's bid comes off what is left; a buy paid off leaves the list.
+function Ledger.PayLive(v)
+    local d = Ledger.Data()
+    local now = time()
+    local exact, same, any
+    for i, b in ipairs(d.live) do
+        if type(b.left) == "number" and type(b.t) == "number" and now - b.t <= Ledger.MATCH
+            and (b.item == nil or b.item == v.item) and b.left >= v.bid then
+            if b.left == v.bid and not exact then exact = i end
+            if b.item ~= nil and not same then same = i end
+            if b.item == nil and not any then any = i end
+        end
+    end
+    local i = exact or same or any
+    if not i then return false end
+    local b = d.live[i]
+    if b.item == nil and v.item then
+        b.item = v.item
+        -- Name the entry it booked, if still listed.
+        for _, e in ipairs(d.recent) do
+            if e.kind == "buys" and e.item == nil and e.t == b.t and -e.amount == b.total then e.item = v.item; break end
+        end
+    end
+    b.left = b.left - v.bid
+    if b.left <= 0 then table.remove(d.live, i) end
+    return true
 end
 
 local function byKey(list)
@@ -489,6 +533,10 @@ end
 -- entry refers to anymore.
 function Ledger.Trim(d)
     local t = time()
+    for j = #d.live, 1, -1 do
+        local b = d.live[j]
+        if type(b) ~= "table" or type(b.t) ~= "number" or t - b.t > Ledger.MATCH then table.remove(d.live, j) end
+    end
     local old = {}
     for k, v in pairs(d.seen) do
         if type(v) == "table" then

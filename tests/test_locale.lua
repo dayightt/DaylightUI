@@ -101,12 +101,36 @@ T.test("the language row on Home saves account-wide and asks for a reload", func
     local values = row.choices()
     T.eq(values.deDE, "Deutsch", "each language in its own words")
     T.eq(values.zhCN, "简体中文")
+    T.eq(values.zhTW, "傳統中文")
     stub.Dismiss()
     O.Set(page, row, "frFR")
     T.eq(DaylightUIDB.language, "frFR", "saved for the account, not the profile")
     T.truthy(stub.Asked(), "a reload is asked")
     T.eq(DUI.LOCALE, "enUS", "nothing changes until the reload")
     T.eq(row.fetch("koKR"), DUI.Style.ALPHABET_FONTS.korean, "a name in another alphabet drawn in a font that has it")
+    T.eq(row.fetch("zhTW"), DUI.Style.ALPHABET_FONTS.traditionalchinese)
+end)
+
+-- A draft language is only for players who pick it: a Taiwan client on
+-- Automatic keeps English.
+T.test("Traditional Chinese shows only once it's picked", function()
+    local tw = K.LoadLanguage(K.LanguageFiles().zhTW, "zhTW")
+    local DUI
+    for _, pick in ipairs({ "none", "auto" }) do
+        withLocale("zhTW", function()
+            DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = pick ~= "none" and pick or nil } end }
+        end)
+        T.eq(DUI.L["Width"], "Width", pick .. ": English")
+        T.eq(next(DUI.L), nil, "no lines put on")
+        T.eq((DUI.Options.LanguageChoices()).auto, "Automatic (English)")
+    end
+    withLocale("zhTW", function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "zhTW" } end }
+    end)
+    T.eq(DUI.L["Width"], tw["Width"], "picked on a Taiwan client")
+    T.eq(DUI.LOCALE, "zhTW")
+    DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "zhTW" } end }
+    T.eq(DUI.L["Width"], tw["Width"], "and on an English one")
 end)
 
 T.test("every language file loads alone, and only for its own language", function()
@@ -189,6 +213,13 @@ T.test("the key set holds the options' and the guide's own text", function()
     T.truthy(keys["Robe of the Evening Star"], "the tooltip sample item name")
     T.truthy(keys["Daylight UI's own card, laid out in rows."], "a tooltip looks sample line")
     T.truthy(keys["Cast, cost and range"], "a tooltip layout piece label")
+    -- The pair previews' names and lines and the welcome's own slides are drawn
+    -- through L too, so the key set must hold them.
+    T.truthy(keys["Borders light up, with a soft light around them."], "a border glow look's line")
+    T.truthy(keys["Icons only"], "a spell cost look's name")
+    T.truthy(keys["No reminders."], "a missing buffs look's line")
+    T.truthy(keys["New bar animations"], "the welcome's bar animations slide")
+    T.truthy(keys["The border runs around both."], "a portrait look's line from the module's own Sample.lua")
     T.truthy(keys["Blackmaw Hold"], "a map pin fallback dungeon name")
     T.truthy(keys["Powderfuse Port"], "a map pin fallback travel destination name")
 end)
@@ -250,6 +281,10 @@ local function leftover(text)
     until s == before
     s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
     if not s:find("%a%a") or ALLOW[s] then return nil end
+    for allowed in pairs(ALLOW) do
+        -- A name too wide for its frame loses letters off its end.
+        if #s >= 3 and allowed:sub(1, #s) == s then return nil end
+    end
     for allowed in pairs(ALLOW) do
         s = s:gsub(allowed:gsub("%p", "%%%0"), "")
     end
