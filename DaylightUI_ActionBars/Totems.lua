@@ -208,7 +208,7 @@ end
 -- is square here, so the sweep is too, over the cropped icon.
 local function squareSweep(cd, tex, on)
     if type(cd) ~= "table" or not cd.SetSwipeTexture then return end
-    cd:SetSwipeTexture(WHITE, 0, 0, 0, 0.65)
+    cd:SetSwipeTexture(DUI.Art(WHITE), 0, 0, 0, 0.65)
     if cd.SetTexCoordRange then cd:SetTexCoordRange({ x = 0, y = 0 }, { x = 1, y = 1 }) end
     if cd.SetDrawSwipe then cd:SetDrawSwipe(on) end
     cd:ClearAllPoints()
@@ -260,7 +260,7 @@ local function skinTotem(btn, opts)
         d.top:SetAllPoints(btn)
         d.top:SetFrameLevel(icon:GetFrameLevel() + 3)
         d.shade = d.top:CreateTexture(nil, "ARTWORK", nil, 2)
-        d.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
+        d.shade:SetTexture(DUI.Art(DUI.MEDIA .. "inner-shadow.png"))
         d.shade:SetVertexColor(DUI.Style.Shade(1))
         d.shade:SetAllPoints(tex)
         d.time = d.top:CreateFontString(nil, "OVERLAY", nil, 7)

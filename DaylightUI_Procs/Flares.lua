@@ -581,7 +581,7 @@ local WHITE = { 1, 1, 1 }
 local function setFile(t, file)
     if t.duiFile == file then return end
     t.duiFile = file
-    t:SetTexture(file, "CLAMP", "CLAMP")
+    t:SetTexture(DUI.Art(file), "CLAMP", "CLAMP")
 end
 
 -- The light tinted bottom to top with a pair.

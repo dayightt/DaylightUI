@@ -165,7 +165,7 @@ local function sweepPiece(XP, from, to, max)
     if not f then
         f = CreateFrame("Frame", nil, XP.bar)
         f.light = f:CreateTexture(nil, "OVERLAY")
-        f.light:SetTexture(DUI.MEDIA .. "glow.png")
+        f.light:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
         f.light:SetBlendMode("ADD")
         f.light:Hide()
         XPGain.piece = f

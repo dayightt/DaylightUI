@@ -810,7 +810,7 @@ function Motion.EdgeRun(frame, opts)
     opts = opts or {}
     local run = {}
     local light = frame:CreateTexture(nil, "OVERLAY", nil, 6)
-    light:SetTexture(DUI.MEDIA .. "glow.png")
+    light:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     light:SetBlendMode("ADD")
     local size = opts.size or 12
     light:SetSize(size, size)
@@ -1461,16 +1461,16 @@ function Motion.NewBlade(parent)
     for i = 1, Motion.KICK_SHARDS do
         local h = CreateFrame("Frame", nil, k)
         h.edge = h:CreateTexture(nil, "BORDER", nil, 0)
-        h.edge:SetTexture(WHITE8)
+        h.edge:SetTexture(DUI.Art(WHITE8))
         h.fill = h:CreateTexture(nil, "BORDER", nil, 1)
-        h.fill:SetTexture(WHITE8)
+        h.fill:SetTexture(DUI.Art(WHITE8))
         h:Hide()
         k.pieces[i] = h
     end
     k.halves = { k.pieces[1], k.pieces[2] }
     local function add(file, sub)
         local t = k:CreateTexture(nil, "OVERLAY", nil, sub)
-        t:SetTexture(file)
+        t:SetTexture(DUI.Art(file))
         t:SetBlendMode("ADD")
         t:SetAlpha(0)
         return t

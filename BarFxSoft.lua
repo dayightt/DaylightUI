@@ -60,7 +60,7 @@ end
 -- A layer the fill's size, its image stretched over it.
 local function over(p, s, sub, blend, file)
     local t = texture(p, s, sub, blend)
-    t:SetTexture(file or BarFx.WHITE, "CLAMP", "CLAMP")
+    t:SetTexture(DUI.Art(file or BarFx.WHITE), "CLAMP", "CLAMP")
     return t
 end
 
@@ -68,7 +68,7 @@ end
 -- bar's rectangle, so it can't show past a nearly empty fill.
 local function pinned(p, s, sub, file)
     local t = texture(p, s, sub)
-    if file then t:SetTexture(file, "CLAMP", "CLAMP") end
+    if file then t:SetTexture(DUI.Art(file), "CLAMP", "CLAMP") end
     p.pinned[#p.pinned + 1] = t
     p.isPin[t] = true
     return t
@@ -170,7 +170,7 @@ local function layPatterns(s, p, h, thin, left)
         local file = M .. "barfx-" .. pat.name .. (thin and "-thin" or "") .. ".png"
         if pat.file ~= file then
             pat.file = file
-            pat.tex:SetTexture(file, "REPEAT", "REPEAT")
+            pat.tex:SetTexture(DUI.Art(file), "REPEAT", "REPEAT")
             pat.tex:SetHorizTile(true)
         end
         local loop = wide / (pat.speed * h / 30)
@@ -416,7 +416,7 @@ BarFx.Add("slosh", function() return L["Slosh"] end, {
         pattern(p, s, sub + 1, "ADD", "caustic", 9)
         pattern(p, s, sub + 1, "ADD", "caustic-b", 6, true)
         p.bubbles = over(p, s, sub + 1, "ADD")
-        p.bubbles:SetTexture(BarFx.BUBBLES, "REPEAT", "REPEAT")
+        p.bubbles:SetTexture(DUI.Art(BarFx.BUBBLES), "REPEAT", "REPEAT")
         p.bubbles:SetHorizTile(true)
         p.bubbles:SetSnapToPixelGrid(false)
         p.bubbles:SetTexelSnappingBias(0)
@@ -564,7 +564,7 @@ BarFx.Add("cinders", function() return L["Cinders"] end, {
         if p.art ~= art then
             p.art = art
             -- CLAMP, or the game blends each edge with the far one.
-            p.motes:SetTexture(BarFx.SheetFile("cinders", thin, left), "CLAMP", "CLAMP")
+            p.motes:SetTexture(DUI.Art(BarFx.SheetFile("cinders", thin, left)), "CLAMP", "CLAMP")
         end
         layEnd(s, p, h, side, cut, under, thin, left, BarFx.CINDERS_GLOW)
         Pin(p.motes, s.bar:GetStatusBarTexture(), side, h * (thin and BarFx.THIN_SPAN or BarFx.SHEET_SPAN))

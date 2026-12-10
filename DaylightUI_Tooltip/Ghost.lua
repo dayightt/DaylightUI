@@ -133,7 +133,7 @@ local function copyIcon(g, n, src, l0, t0)
         tex = g.words:CreateTexture(nil, "ARTWORK")
         g.icons[n] = tex
     end
-    tex:SetTexture(file)
+    tex:SetTexture(DUI.Art(file))
     tex:SetTexCoord(src:GetTexCoord())
     tex:SetVertexColor(src:GetVertexColor())
     tex:SetSize(w, h)

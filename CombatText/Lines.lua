@@ -97,18 +97,18 @@ local function newLine(stage)
     line.frame = f
 
     line.flare = f:CreateTexture(nil, "BACKGROUND")
-    line.flare:SetTexture(GLOW)
+    line.flare:SetTexture(DUI.Art(GLOW))
     line.flare:SetBlendMode("ADD")
 
     line.fs = f:CreateFontString(nil, "OVERLAY")
     line.fs:SetWordWrap(false)
 
     line.tick = f:CreateTexture(nil, "ARTWORK")
-    line.tick:SetTexture(WHITE)
+    line.tick:SetTexture(DUI.Art(WHITE))
     line.tick:SetRotation(CT.TICK_LEAN)
 
     line.rule = f:CreateTexture(nil, "ARTWORK")
-    line.rule:SetTexture(WHITE)
+    line.rule:SetTexture(DUI.Art(WHITE))
     CT.ApiMade(f, { text = line.fs, tick = line.tick, rule = line.rule, flare = line.flare })
     return line
 end

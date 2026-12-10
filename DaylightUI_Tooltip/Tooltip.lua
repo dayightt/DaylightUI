@@ -361,7 +361,7 @@ function Tip.PaintLight(s, owner, pair)
     end
     if not t then
         t = s:CreateTexture(nil, "OVERLAY", nil, 7)
-        t:SetTexture(Tip.WHITE)
+        t:SetTexture(DUI.Art(Tip.WHITE))
         s.tipLight = t
         -- Along the top edge's own spot: it runs between the corner curves
         -- and follows every layout of the shell.

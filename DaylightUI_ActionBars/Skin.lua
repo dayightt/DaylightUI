@@ -129,7 +129,7 @@ function Skin.Shape(st, host, s, icon, overlays, cds, L)
         st.shapeBand:AddMaskTexture(st.shapeHole)
     end
     st.shape = name
-    st.shapeMask:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    st.shapeMask:SetTexture(DUI.Art(file), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     st.shapeMask:ClearAllPoints()
     st.shapeMask:SetAllPoints(icon)
     local list = { icon }
@@ -143,7 +143,7 @@ function Skin.Shape(st, host, s, icon, overlays, cds, L)
     local band = Pixel.Px(host, 1)
     local w = host:GetWidth() or 0
     local e = w * (Skin.SHADOW_K - 1) / 2
-    st.shapeShadow:SetTexture(shapeFile(name, "shadow"))
+    st.shapeShadow:SetTexture(DUI.Art(shapeFile(name, "shadow")))
     local g = DUI.DB.General()
     -- The border glow takes the shadow's place: the same soft shape, swept in the
     -- glow's colors, stretched to reach Glow size past the shape (never shorter
@@ -162,23 +162,23 @@ function Skin.Shape(st, host, s, icon, overlays, cds, L)
     st.shapeShadow:SetPoint("TOPLEFT", host, "TOPLEFT", -e, e)
     st.shapeShadow:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", e, -e)
     st.shapeShadow:SetShown(L.shadow ~= false or spec ~= nil)
-    st.shapeOuter:SetTexture(file)
+    st.shapeOuter:SetTexture(DUI.Art(file))
     st.shapeOuter:ClearAllPoints()
     st.shapeOuter:SetAllPoints(host)
     st.shapeOuter:SetShown(T > 0)
-    st.shapeBand:SetTexture(file)
+    st.shapeBand:SetTexture(DUI.Art(file))
     st.shapeBand:ClearAllPoints()
     st.shapeBand:SetPoint("TOPLEFT", host, "TOPLEFT", band, -band)
     st.shapeBand:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -band, band)
     -- The warm band of the Daylight look, when there's room for it.
     st.shapeBand:SetShown(L.borderStyle == "daylight" and T >= 3 * band)
-    st.shapeBg:SetTexture(file)
+    st.shapeBg:SetTexture(DUI.Art(file))
     st.shapeBg:ClearAllPoints()
     st.shapeBg:SetPoint("TOPLEFT", host, "TOPLEFT", T, -T)
     st.shapeBg:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -T, T)
     local bg = Style.BACKGROUND
     DUI.Palette.Paint(st.shapeBg, "SetVertexColor", bg, Style.BACKGROUND_ALPHA or 1)
-    st.shapeHole:SetTexture(shapeFile(name, "hole"), "CLAMPTOWHITE", "CLAMPTOWHITE")
+    st.shapeHole:SetTexture(DUI.Art(shapeFile(name, "hole")), "CLAMPTOWHITE", "CLAMPTOWHITE")
     st.shapeHole:ClearAllPoints()
     st.shapeHole:SetPoint("TOPLEFT", host, "TOPLEFT", T, -T)
     st.shapeHole:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -T, T)
@@ -1277,7 +1277,7 @@ applyLook = function(btn)
         parts.opts = opts
         parts.back = Style.Shell(btn, opts)
         parts.shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
-        parts.shade:SetTexture(Skin.SHADE_FILE)
+        parts.shade:SetTexture(DUI.Art(Skin.SHADE_FILE))
         parts.shade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
         -- The pressed look for a key (Skin.SetKeyDown). Daylight UI's buttons' keys press the
         -- game's hidden buttons, so a Daylight UI button never enters its own pushed state.

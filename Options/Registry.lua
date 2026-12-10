@@ -1548,13 +1548,13 @@ function Options.NewSunrise(parent, crop)
     local sr = CreateFrame("Frame", nil, parent)
     sr.crop = crop
     sr.sky = sr:CreateTexture(nil, "BACKGROUND")
-    sr.sky:SetTexture(DUI.MEDIA .. "logo-sky.png")
+    sr.sky:SetTexture(DUI.Art(DUI.MEDIA .. "logo-sky.png"))
     sr.sky:SetTexCoord(0, 1, crop[1], crop[2])
     sr.sky:SetAllPoints(sr)
     sr.pieces = {}
     local function piece(key, owner, layer, blend)
         local tex = owner:CreateTexture(nil, layer)
-        tex:SetTexture(DUI.MEDIA .. Options.BANNER_FILES[key])
+        tex:SetTexture(DUI.Art(DUI.MEDIA .. Options.BANNER_FILES[key]))
         if blend then tex:SetBlendMode(blend) end
         sr.pieces[key] = tex
     end
@@ -1569,7 +1569,7 @@ function Options.NewSunrise(parent, crop)
     sr.front:SetAllPoints(sr)
     for _, key in ipairs({ "line1", "line2", "line3", "title", "tagline" }) do piece(key, sr.front, "ARTWORK") end
     sr.shine = sr.front:CreateTexture(nil, "OVERLAY")
-    sr.shine:SetTexture(DUI.MEDIA .. "glow.png")
+    sr.shine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     sr.shine:SetBlendMode("ADD")
     sr.shine:Hide()
     sr.key = {}
@@ -1767,7 +1767,7 @@ local SHARED_PROFILES = {
 
         -- Light sweep across the card on show.
         row.shine = h:CreateTexture(nil, "OVERLAY")
-        row.shine:SetTexture(DUI.MEDIA .. "glow.png")
+        row.shine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
         row.shine:SetBlendMode("ADD")
         row.shine:SetHeight(Options.HOME_PROFILES_H + 20)
         row.shine:Hide()

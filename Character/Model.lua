@@ -75,9 +75,9 @@ local function make(kind)
         local holder = CreateFrame("Frame", nil, parent)
         Model.holder = holder
         holder.glow = holder:CreateTexture(nil, "BACKGROUND")
-        holder.glow:SetTexture(Model.GLOW)
+        holder.glow:SetTexture(DUI.Art(Model.GLOW))
         holder.shadow = holder:CreateTexture(nil, "BORDER")
-        holder.shadow:SetTexture(Model.GLOW)
+        holder.shadow:SetTexture(DUI.Art(Model.GLOW))
         holder.shadow:SetVertexColor(DUI.Style.Shade(Model.SHADOW_ALPHA))
         holder:SetScript("OnSizeChanged", Model.Place)
         -- The game's character sheet scene template: right drag pans the camera (PanningModelSceneMixin).

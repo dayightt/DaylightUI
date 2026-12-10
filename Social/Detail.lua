@@ -63,7 +63,7 @@ end
 
 local function tex(parent, layer, color)
     local t = parent:CreateTexture(nil, layer)
-    t:SetTexture(WHITE)
+    t:SetTexture(DUI.Art(WHITE))
     DUI.Palette.Paint(t, "SetVertexColor", color, color[4] or 1)
     return t
 end
@@ -89,7 +89,7 @@ function Detail.New(page, opts)
     -- No class to show (a Battle.net friend, someone offline): their initial in a round
     -- badge in the accent.
     f.avatar = f:CreateTexture(nil, "ARTWORK")
-    f.avatar:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    f.avatar:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
     f.avatar:SetSize(Detail.ICON, Detail.ICON)
     f.avatar:SetPoint("TOPLEFT", f, "TOPLEFT", Detail.PAD, -Detail.PAD)
     f.letter = Style.Text(f, Style.SIZE.title, "CENTER")
@@ -219,7 +219,7 @@ function Detail:Set(spec)
     f.avatar:SetShown(not f.icon:IsShown())
     f.letter:SetShown(not f.icon:IsShown())
     if icon and icon[1] then
-        f.icon:SetTexture(icon[1])
+        f.icon:SetTexture(DUI.Art(icon[1]))
         f.icon:SetTexCoord(icon[2] or 0, icon[3] or 1, icon[4] or 0, icon[5] or 1)
         f.icon:SetVertexColor(1, 1, 1, 1)
     else

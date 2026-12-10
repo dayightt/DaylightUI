@@ -268,6 +268,30 @@ local function announce(changes)
     DUI.NotifyStyleChanged()
 end
 
+-- A theme's own images and sounds, by the Daylight UI file each one replaces:
+-- art = { ["emblem.png"] = "Interface\\AddOns\\MyPack\\Media\\emblem.png" }.
+local function artOf(name, spec)
+    if type(spec.art) ~= "table" then return nil end
+    local map = {}
+    for file, path in pairs(spec.art) do
+        if str(file) and str(path) then map[DUI.MEDIA .. file] = path
+        else say(L["%s: the theme's %s was left out: %s."], name, tostring(file), L["not the right kind of value"]) end
+    end
+    return next(map) and map or nil
+end
+
+-- The file to draw or play for one of Daylight UI's: the theme's own when the
+-- profile is on a theme that brings one, else the same path back. Everything
+-- that sets a texture passes its file through here, so it also gets game
+-- icons, numbers and, in a fight, secret values: those go straight back.
+function DUI.Art(path)
+    if issecretvalue and issecretvalue(path) then return path end
+    if type(path) ~= "string" then return path end
+    local t = themes[DUI.DB.Active().theme]
+    local art = t and t.art
+    return art and art[path] or path
+end
+
 local function sync()
     local changes = {}
     DUI.DB.SyncActiveTheme(function(scope, path) changes[#changes + 1] = { scope = scope, path = path } end)
@@ -276,7 +300,7 @@ end
 
 -- Registers a theme, or replaces one already registered under key. spec:
 -- label, desc, version, owner (who made it; none for Daylight UI's own),
--- preview (a picture for its card), settings, modules, palette. A profile
+-- preview (a picture for its card), settings, modules, palette, art. A profile
 -- already on this theme takes its new values at once.
 function Themes.Register(key, spec)
     if not str(key) or key == "daylight" or type(spec) ~= "table" or not str(spec.label) then
@@ -289,6 +313,7 @@ function Themes.Register(key, spec)
                 preview = str(spec.preview), version = spec.version, modules = spec.modules,
                 parts = {}, partsFor = {} }
     t.general = generalPart(name, spec)
+    t.art = artOf(name, spec)
     themes[key] = t
     if DUI.DB.Active().theme == key then sync() end
     DUI.Fire("ThemesChanged")

@@ -450,7 +450,7 @@ end
 
 -- The weapon's picture in that hand's slot.
 local function setIcon(row)
-    row.icon:SetTexture(GetInventoryItemTexture("player", row.def.slot))
+    row.icon:SetTexture(DUI.Art(GetInventoryItemTexture("player", row.def.slot)))
 end
 
 -- The swing bars' border in px: their own (swing.shell), else General's.

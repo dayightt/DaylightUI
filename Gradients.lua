@@ -418,7 +418,7 @@ function Gradients.ClassLayers(bar, each)
     local layers = {}
     for token, id in pairs(Gradients.CLASS_IDS) do
         local tex = bar:CreateTexture(nil, "ARTWORK", nil, 1)
-        tex:SetTexture(Gradients.CLASS_SHEET .. id .. ".png")
+        tex:SetTexture(DUI.Art(Gradients.CLASS_SHEET .. id .. ".png"))
         Style.FollowFill(bar, tex)
         if each then each(tex) end
         tex:Hide()
@@ -712,7 +712,7 @@ DUI.Palette.Role("core.gradients.comboBurst", Gradients.COMBO_BURST)   -- a them
 Gradients.COMBO_ROWGLOW = 0.7 -- the row glow at max points, seconds
 local function glow(top, color)
     local t = top:CreateTexture(nil, "OVERLAY", nil, 6)
-    t:SetTexture(DUI.MEDIA .. "glow.png")
+    t:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     t:SetBlendMode("ADD")
     t:SetVertexColor(color[1], color[2], color[3])
     t:Hide()

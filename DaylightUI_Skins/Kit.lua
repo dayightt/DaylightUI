@@ -314,7 +314,7 @@ function Kit.Erase(region)
     local mask = erasers[owner]
     if not mask then
         mask = owner:CreateMaskTexture()
-        mask:SetTexture(Kit.ERASE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetTexture(DUI.Art(Kit.ERASE), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         mask:SetAllPoints(owner)
         erasers[owner] = mask
     end
@@ -864,7 +864,7 @@ end
 Kit.ROTATION = { down = 0, up = math.pi, right = math.pi / 2, left = -math.pi / 2 }
 local function chevron(parent, rotation, size)
     local c = parent:CreateTexture(nil, "OVERLAY")
-    c:SetTexture(DUI.MEDIA .. "ui-chevron.png")
+    c:SetTexture(DUI.Art(DUI.MEDIA .. "ui-chevron.png"))
     c:SetSize(size or 10, size or 10)
     local d = Kit.TEXT
     DUI.Palette.Paint(c, "SetVertexColor", d, 1)
@@ -1284,7 +1284,7 @@ function Kit.ResetBadge(btn)
     if not isTable(btn) or not btn.CreateTexture or not once("badge", btn) then return end
     hideButtonArt(btn)
     local x = btn:CreateTexture(nil, "OVERLAY")
-    x:SetTexture(DUI.MEDIA .. "ui-close.png")
+    x:SetTexture(DUI.Art(DUI.MEDIA .. "ui-close.png"))
     x:SetSize(Kit.BADGE_SIZE, Kit.BADGE_SIZE)
     x:SetPoint("CENTER", btn, "CENTER", 0, 0)
     -- Accent at rest, a third of the way to white on hover.
@@ -1380,7 +1380,7 @@ function Kit.IconButton(btn, pad, file)
     if file then
         Kit.Strip(btn)
         icon = btn:CreateTexture(nil, "ARTWORK")
-        icon:SetTexture(file)
+        icon:SetTexture(DUI.Art(file))
         Style.CropIcon(icon)
         icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 4, -4)
         icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -4, 4)
@@ -1804,7 +1804,7 @@ function Kit.ScrollThumb(bar, thumb)
         or (bar.GetThumbTexture and bar:GetThumbTexture())
     if kind(thumb) ~= "Texture" then return end
     local S = Kit.SCROLL
-    thumb:SetTexture(DUI.MEDIA .. "ui-pill.png")
+    thumb:SetTexture(DUI.Art(DUI.MEDIA .. "ui-pill.png"))
     thumb:SetTexCoord(0, 1, 0, 1)
     thumb:SetWidth(S.width)
     thumb:SetAlpha(1)
@@ -1836,7 +1836,7 @@ function Kit.ScrollBar(bar)
         hideButtonArt(thumb)
         for _, key in ipairs({ "Begin", "Middle", "End" }) do Kit.Hide(thumb[key]) end
         local pill = thumb:CreateTexture(nil, "ARTWORK")
-        pill:SetTexture(DUI.MEDIA .. "ui-pill.png")
+        pill:SetTexture(DUI.Art(DUI.MEDIA .. "ui-pill.png"))
         pill:SetWidth(S.width)
         pill:SetPoint("TOP", thumb, "TOP", 0, 0)
         pill:SetPoint("BOTTOM", thumb, "BOTTOM", 0, 0)
@@ -1889,7 +1889,7 @@ function Kit.StatusBar(bar, color)
     if kind(bar) ~= "StatusBar" or not once("statusbar", bar) then return end
     local fill = bar:GetStatusBarTexture()
     Kit.Strip(bar, isTable(fill) and { [fill] = true } or nil)
-    bar:SetStatusBarTexture(Style.BarFile())
+    bar:SetStatusBarTexture(DUI.Art(Style.BarFile()))
     Style.TrackBar(bar)
     fill = bar:GetStatusBarTexture()
     if isTable(fill) then fill:SetAlpha(1) end
@@ -1983,7 +1983,7 @@ local function qualityOutline(btn)
     itemEdges[edge.shell] = {}
     if kind(icon) == "Texture" then
         local shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
-        shade:SetTexture(Slots.SHADE)
+        shade:SetTexture(DUI.Art(Slots.SHADE))
         shade:SetVertexColor(DUI.Style.Shade(Slots.SHADE_ALPHA))
         shade:SetAllPoints(icon)
         itemShades[btn] = shade
@@ -2027,7 +2027,7 @@ end
 Kit.COINS = { "gold", "silver", "copper" }
 local function coinArt(tex, coin)
     if kind(tex) ~= "Texture" then return end
-    tex:SetTexture(DUI.MEDIA .. "coin-" .. coin .. ".png")
+    tex:SetTexture(DUI.Art(DUI.MEDIA .. "coin-" .. coin .. ".png"))
     tex:SetTexCoord(-4 / 64, 60 / 64, 0, 1)
 end
 

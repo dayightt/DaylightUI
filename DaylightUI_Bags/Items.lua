@@ -574,7 +574,7 @@ function Items.Dress(btn)
     local clock = Style.DurationFormatter()
     if clock and type(cd) == "table" and cd.SetCountdownFormatter then DUI.SafeCall(cd.SetCountdownFormatter, cd, clock) end
     p.shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
-    p.shade:SetTexture(Items.SHADE)
+    p.shade:SetTexture(DUI.Art(Items.SHADE))
     p.shade:SetVertexColor(DUI.Style.Shade(Items.SHADE_ALPHA))
     -- Overlays: bind type top left, equipment set mark top right, gear item level
     -- bottom left (the count stays bottom right).
@@ -593,20 +593,20 @@ function Items.Dress(btn)
     p.lockLayer:SetAllPoints(btn)
     p.lockLayer:SetFrameLevel(btn:GetFrameLevel() + 12)
     p.lock = p.lockLayer:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.lock:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
+    p.lock:SetTexture(DUI.Art(DUI.MEDIA .. Items.LOCK_ART))
     p.lock:Hide()
     -- The game's padlock art came out near black once tinted with a dark accent,
     -- and an accent-colored one blended into the icon art: a light gray lock over
     -- a solid black copy a little bigger reads on any icon.
     p.lockShade = p.lockLayer:CreateTexture(nil, "OVERLAY", nil, 3)
-    p.lockShade:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
+    p.lockShade:SetTexture(DUI.Art(DUI.MEDIA .. Items.LOCK_ART))
     p.lockShade:SetVertexColor(DUI.Style.Shade(1))
     local c = Items.LOCK_COLOR
     DUI.Palette.Paint(p.lock, "SetVertexColor", c, 1)
     p.lockShade:Hide()
     -- A quest item no quest needs any more (QuestNeed.lua): a small check bottom left.
     p.done = btn:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.done:SetTexture(DUI.MEDIA .. "ui-check.png")
+    p.done:SetTexture(DUI.Art(DUI.MEDIA .. "ui-check.png"))
     p.done:Hide()
     -- A slot Clean Up leaves alone (Keep.lua): an accent line along the bottom.
     p.keep = btn:CreateTexture(nil, "OVERLAY", nil, 2)
@@ -622,7 +622,7 @@ function Items.Dress(btn)
     p.newDot:Hide()
     for _, t in ipairs({ p.newGlow, p.newDot }) do
         local m = btn:CreateMaskTexture()
-        m:SetTexture(DUI.Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        m:SetTexture(DUI.Art(DUI.Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         m:SetAllPoints(t)
         t:AddMaskTexture(m)
     end
@@ -640,7 +640,7 @@ function Items.Dress(btn)
     p.glint:Hide()
     for i, side in ipairs({ "left", "right" }) do
         local t = p.glint:CreateTexture(nil, "OVERLAY")
-        t:SetTexture(Items.WHITE)
+        t:SetTexture(DUI.Art(Items.WHITE))
         t:SetBlendMode("ADD")
         t:SetRotation(Items.SHINE_TILT)
         if CreateColor then
@@ -970,7 +970,7 @@ function Items.PaintCheap(btn, on)
         for _, t in ipairs({ p.cheapGlow, p.cheapDot }) do
             t:SetColorTexture(1, 1, 1, 1)
             local m = btn:CreateMaskTexture()
-            m:SetTexture(DUI.Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetTexture(DUI.Art(DUI.Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
             m:SetAllPoints(t)
             t:AddMaskTexture(m)
             t:Hide()

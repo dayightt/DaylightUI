@@ -574,6 +574,39 @@ T.test("hygiene: paint colors come from named tables a theme can change, never t
     for key in pairs(PAINT_COLOR_OK) do T.truthy(used[key], "PAINT_COLOR_OK entry no longer in the code: " .. key) end
 end)
 
+-- A theme can bring its own image for any of Daylight UI's, so every file
+-- given to a texture goes through DUI.Art first. Numbers (game icons) and
+-- quoted game paths need no lookup.
+local ART_SETTERS = { SetTexture = true, SetStatusBarTexture = true, SetNormalTexture = true, SetPushedTexture = true,
+    SetHighlightTexture = true, SetSwipeTexture = true, SetThumbTexture = true, SetDisabledTexture = true, SetCheckedTexture = true }
+local function artHits(path, text)
+    local hits, n = {}, 0
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+        n = n + 1
+        local code = line:gsub("%s+%-%-%s.*$", ""):gsub("^%s*%-%-.*$", "")
+        if not code:find("^%s*function%s") then
+            for setter, arg in code:gmatch(":(Set%a+)%(%s*([^,%)]*)") do
+                arg = arg:match("^(.-)%s*$")
+                local fine = arg == "" or arg == "nil" or arg == "true" or arg == "false" or tonumber(arg)
+                    or arg:find('^"') or arg:find("^DUI%.Art%(") or arg:find("^DaylightUI%.Art%(")
+                if ART_SETTERS[setter] and not fine then hits[#hits + 1] = path .. ":" .. n .. " " .. setter .. "(" .. arg end
+            end
+        end
+    end
+    return hits
+end
+
+T.test("hygiene: every file given to a texture goes through DUI.Art (a theme may bring its own)", function()
+    local bad = {}
+    for _, path in ipairs(shippedFiles()) do
+        for _, h in ipairs(artHits(path, read(path) or "")) do bad[#bad + 1] = h end
+    end
+    T.eq(#bad, 0, #bad .. " texture files not passed through DUI.Art (tex:SetTexture(DUI.Art(file))):\n  "
+        .. table.concat(bad, "\n  ", 1, math.min(#bad, 30)))
+    T.eq(#artHits("x.lua", "t:SetTexture(file)\nb:SetStatusBarTexture(Style.BarFile())"), 2)
+    T.eq(#artHits("x.lua", 't:SetTexture(DUI.Art(file))\nt:SetTexture(136243)\nt:SetTexture(nil)\nt:SetTexture("Interface\\\\Buttons\\\\WHITE8X8")'), 0)
+end)
+
 T.test("hygiene: the paint color check finds a typed-in color and lets white and hidden through", function()
     T.eq(#paintColorHits("x.lua", "t:SetColorTexture(0, 0, 0, 0.5)\nt:SetVertexColor(0.02, 0.02, 0.025, 1)\nb:SetStatusBarColor(0, 1, 0)"), 3)
     T.eq(#paintColorHits("x.lua", "t:SetVertexColor(1, 1, 1, a)\nt:SetColorTexture(0, 0, 0, 0)\nt:SetVertexColor(c[1], c[2], c[3])\nt:SetVertexColor(DUI.Style.Shade(0.5))"), 0)

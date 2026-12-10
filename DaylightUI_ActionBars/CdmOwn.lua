@@ -677,7 +677,7 @@ function Own.FollowSlot(f, icon)
     f.slotSpell, f.slotPhase = sid, phase
     local tex = sid and C_Spell.GetSpellTexture(sid)
     if type(tex) == "nil" then tex = C.Element(f.cooldownID).icon end
-    icon:SetTexture(tex)
+    icon:SetTexture(DUI.Art(tex))
     return phase, d
 end
 
@@ -762,7 +762,7 @@ function Own.Acquire(id, parent)
     if not f.cooldownInfo.spellID or (sid and sid ~= f.cooldownInfo.spellID and not element) then
         f.cooldownInfo.spellID = sid
         local _, tex = Own.Look(id)
-        if type(tex) ~= "nil" then f.Icon:SetTexture(tex) end
+        if type(tex) ~= "nil" then f.Icon:SetTexture(DUI.Art(tex)) end
     end
     -- Coming back from "Hide out of combat" (Rows set it to 0). The effects set
     -- their own alpha after this.
@@ -832,7 +832,7 @@ function Own.Placeholder(id, parent, kind, bright)
     if not f.set then
         local name, tex = Own.Look(id)
         if type(tex) ~= "nil" then
-            f.Icon:SetTexture(tex)
+            f.Icon:SetTexture(DUI.Art(tex))
             if kind == "bar" and name then f.Text:SetText(name) end
             f.set = true
         end

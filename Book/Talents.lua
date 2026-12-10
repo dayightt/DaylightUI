@@ -99,7 +99,7 @@ local WHITE = "Interface\\Buttons\\WHITE8X8"
 
 local function tex(parent, layer, sub)
     local t = parent:CreateTexture(nil, layer, nil, sub)
-    t:SetTexture(WHITE)
+    t:SetTexture(DUI.Art(WHITE))
     return t
 end
 
@@ -125,7 +125,7 @@ local function makeTile(parent)
     b.arc = {}
     for i = 1, 5 do b.arc[i] = tex(b, "BACKGROUND") end
     b.tip = b:CreateTexture(nil, "OVERLAY", nil, 5)
-    b.tip:SetTexture(DUI.MEDIA .. "glow.png")
+    b.tip:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     b.tip:SetBlendMode("ADD")
     b.tip:SetSize(Talents.TIP, Talents.TIP)
     b.tip:Hide()
@@ -584,7 +584,7 @@ function Talents.MakeTree(page)
     box.bg:SetAllPoints(box)
     box.bg:SetVertexColor(Talents.BOX[1], Talents.BOX[2], Talents.BOX[3], 0.9)
     box.glow = box:CreateTexture(nil, "BACKGROUND", nil, 1)
-    box.glow:SetTexture(WHITE)
+    box.glow:SetTexture(DUI.Art(WHITE))
     box.glow:SetPoint("TOPLEFT", box, "TOPLEFT", 0, 0)
     box.glow:SetPoint("TOPRIGHT", box, "TOPRIGHT", 0, 0)
     box.glow:SetHeight(Talents.HEAD + 30)
@@ -592,7 +592,7 @@ function Talents.MakeTree(page)
     box.icon:SetSize(22, 22)
     box.icon:SetPoint("LEFT", box, "TOPLEFT", Talents.PAD + 2, -Talents.HEAD / 2)
     box.mask = box:CreateMaskTexture()
-    box.mask:SetTexture(Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    box.mask:SetTexture(DUI.Art(Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     box.mask:SetAllPoints(box.icon)
     box.icon:AddMaskTexture(box.mask)
     box.name = Style.Text(box, Style.SIZE.head, "LEFT")
@@ -609,7 +609,7 @@ function Talents.MakeTree(page)
     box.over:SetFrameLevel(box:GetFrameLevel() + 20)
     box.over:SetClipsChildren(true)
     box.wave = box.over:CreateTexture(nil, "OVERLAY")
-    box.wave:SetTexture(DUI.MEDIA .. "glow.png")
+    box.wave:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     box.wave:SetBlendMode("ADD")
     rgb(box.wave, Talents.FULL)
     box.wave:Hide()
@@ -644,7 +644,7 @@ end
 function Talents.FillTree(box, t, pitch, size, data, px)
     box.data = data
     box.tree = t
-    if t.icon then box.icon:SetTexture(t.icon) end
+    if t.icon then box.icon:SetTexture(DUI.Art(t.icon)) end
     box.icon:SetShown(t.icon ~= nil)
     box.name:SetText(t.name)
     DUI.Motion.Roll(box.pts, tostring(t.spent), nil, t.id or t.name)
@@ -662,7 +662,7 @@ function Talents.FillTree(box, t, pitch, size, data, px)
         local b = tile(box, i)
         if b.node and b.node.id ~= node.id then Talents.StopSweep(b) end
         b.node = node
-        b.icon:SetTexture(node.icon)
+        b.icon:SetTexture(DUI.Art(node.icon))
         b.at = { node.col * px, -node.row * pitch }
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", box.grid, "TOPLEFT", b.at[1], b.at[2])

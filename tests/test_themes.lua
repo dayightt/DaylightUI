@@ -146,3 +146,40 @@ T.test("themes: a plugin's theme lists under the plugin's name", function()
     T.eq(t.owner, "Neon")
     T.eq(DUI.API.Themes()[2].key, "Neon:neon")
 end)
+
+T.test("themes art: a theme's own image replaces Daylight UI's by file name, only on that theme", function()
+    local DUI = stub.Load()
+    local close = DUI.MEDIA .. "ui-close.png"
+    local mine = "Interface\\AddOns\\DuskPack\\Media\\close.png"
+    DUI.Themes.Register("Dusk", { label = "Dusk", settings = { borderPx = 3 }, art = { ["ui-close.png"] = mine, [5] = "x" } })
+    T.eq(DUI.Art(close), close, "not on the theme: Daylight UI's")
+    DUI.Themes.Use("Dusk")
+    T.eq(DUI.Art(close), mine)
+    T.eq(DUI.Art(DUI.MEDIA .. "ui-check.png"), DUI.MEDIA .. "ui-check.png", "a file the theme doesn't bring")
+    T.eq(DUI.Art(136243), 136243, "a game icon goes straight back")
+    T.isnil(DUI.Art(nil))
+    local secret = stub.Secret and stub.Secret("icon") or nil
+    if secret then T.truthy(issecretvalue(DUI.Art(secret)), "a secret icon is handed back untouched") end
+    DUI.Themes.Use(nil)
+    T.eq(DUI.Art(close), close)
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
+T.test("themes art: on a theme, the options window's close button draws the theme's image", function()
+    local DUI = stub.Load()
+    local mine = "Interface\\AddOns\\DuskPack\\Media\\close.png"
+    DUI.Themes.Register("Dusk", { label = "Dusk", settings = { borderPx = 3 }, art = { ["ui-close.png"] = mine } })
+    DUI.Themes.Use("Dusk")
+    DUI.OptionsPanel.Show("appearance")
+    settle()
+    local found = false
+    local function walk(f)
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r.GetTexture and r:GetTexture() == mine then found = true end
+        end
+        for _, c in ipairs({ f:GetChildren() }) do walk(c) end
+    end
+    walk(_G.DaylightUIOptions)
+    T.truthy(found, "the close X is the theme's file")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)

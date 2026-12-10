@@ -136,7 +136,7 @@ function PA.ShowSample(set, n)
                 s.icon:SetPoint("TOPLEFT", s, "TOPLEFT", 1, -1)
                 s.icon:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -1, 1)
                 s.icon:SetTexCoord(0.1, 0.9, 0.1, 0.9)
-                s.icon:SetTexture(PA.SAMPLE_ICON)
+                s.icon:SetTexture(DUI.Art(PA.SAMPLE_ICON))
                 slot.sample = s
             end
             s:Show()

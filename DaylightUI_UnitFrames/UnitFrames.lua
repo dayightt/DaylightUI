@@ -843,11 +843,11 @@ function UF.ShowHiddenIcons(f, id)
     for token, win in pairs(h.wins) do
         local icon, mask = h.icons[token], h.masks[token]
         local file, l, r, t, b = UF.ClassIcon(token, f.iconStyle, f.classIcons)
-        icon:SetTexture(file)
+        icon:SetTexture(DUI.Art(file))
         if mirror then l, r = r, l end
         icon:SetTexCoord(l or 0, r or 1, t or 0, b or 1)
         icon:SetSize(p.classSize, p.classSize)
-        mask:SetTexture(p.maskFile, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetTexture(DUI.Art(p.maskFile), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         mask:SetSize(p.maskW, p.maskH)
         icon:Show()
         -- Over the portrait's own icon, under the ring.
@@ -921,7 +921,7 @@ function UF.NpcIcon(f, tex, u, mirror)
     local set = UF.NpcIconSet(f.npcLook)
     local attack = UnitCanAttack("player", u)
     if isSecret(attack) or attack ~= true then
-        tex:SetTexture(set.friendly)
+        tex:SetTexture(DUI.Art(set.friendly))
         if mirror then tex:SetTexCoord(1, 0, 0, 1) else tex:SetTexCoord(0, 1, 0, 1) end
         return
     end
@@ -929,7 +929,7 @@ function UF.NpcIcon(f, tex, u, mirror)
     if not isSecret(id) and (type(id) ~= "number" or id < 1 or id > UF.NPC_CELLS or id % 1 ~= 0) then
         id = UF.NPC_UNKNOWN
     end
-    tex:SetTexture(mirror and set.foesMirror or set.foes)
+    tex:SetTexture(DUI.Art(mirror and set.foesMirror or set.foes))
     tex:SetSpriteSheetCell(id, 4, 4, set.size, set.size)
 end
 
@@ -1133,7 +1133,7 @@ function UF.Build(f, spec)
     if spec.marker then
         -- The raid marker sits in the name tab, before the name.
         f.marker = (f.tab or badges):CreateTexture(nil, "OVERLAY")
-        f.marker:SetTexture(UF.MARKER_SHEET)
+        f.marker:SetTexture(DUI.Art(UF.MARKER_SHEET))
         f.marker:SetSize(UF.MARKER_SIZE, UF.MARKER_SIZE)
         f.marker:Hide()
         f.markerNudge = { x = 0, y = 0 }   -- UF.Layout's markerX/Y
@@ -1142,7 +1142,7 @@ function UF.Build(f, spec)
     if spec.dots then UF.CreateDots(f) end
     if spec.leaderIcon or spec.cornerIcons then
         f.leaderIcon = badges:CreateTexture(nil, "OVERLAY", nil, 2)
-        f.leaderIcon:SetTexture(DUI.MEDIA .. UF.STATUS.leader.file)
+        f.leaderIcon:SetTexture(DUI.Art(DUI.MEDIA .. UF.STATUS.leader.file))
         local c = UF.STATUS.leader.color
         DUI.Palette.Paint(f.leaderIcon, "SetVertexColor", c, 1)
         f.leaderIcon:Hide()
@@ -1152,10 +1152,10 @@ function UF.Build(f, spec)
         f.readyIcon = badges:CreateTexture(nil, "OVERLAY", nil, 3)
         f.readyIcon:Hide()
         f.summonIcon = badges:CreateTexture(nil, "OVERLAY", nil, 3)
-        f.summonIcon:SetTexture(DUI.MEDIA .. UF.SUMMON_FILE)
+        f.summonIcon:SetTexture(DUI.Art(DUI.MEDIA .. UF.SUMMON_FILE))
         f.summonIcon:Hide()
         f.rezIcon = badges:CreateTexture(nil, "OVERLAY", nil, 3)
-        f.rezIcon:SetTexture(DUI.MEDIA .. UF.REZ_FILE)
+        f.rezIcon:SetTexture(DUI.Art(DUI.MEDIA .. UF.REZ_FILE))
         f.rezIcon:Hide()
     end
     -- A tile has no portrait to hang the role icon from, so it gets its own
@@ -1163,7 +1163,7 @@ function UF.Build(f, spec)
     -- next to the others.
     if spec.role and (not spec.portrait or spec.cornerIcons) then
         f.roleIcon = badges:CreateTexture(nil, "OVERLAY", nil, 2)
-        f.roleIcon:SetTexture(UF.ROLE_ICON_TEXTURE)
+        f.roleIcon:SetTexture(DUI.Art(UF.ROLE_ICON_TEXTURE))
         f.roleIcon:Hide()
     end
 
@@ -2464,7 +2464,7 @@ function UF.CreateCrest(f)
     c:SetFrameLevel(f.tab:GetFrameLevel() + 4)
     local function layer(file, level, sub, scale)
         local t = c:CreateTexture(nil, level, nil, sub)
-        t:SetTexture(DUI.MEDIA .. file)
+        t:SetTexture(DUI.Art(DUI.MEDIA .. file))
         t:SetPoint("CENTER", c, "CENTER", 0, 0)
         t.scale = scale
         return t
@@ -2499,7 +2499,7 @@ function UF.CrestLook(f)
     c.disc:SetShown(circle)
     c.ring:SetShown(circle)
     c.glow:SetShown(circle)
-    c.emblem:SetTexture(DUI.MEDIA .. (circle and "emblem.png" or "emblem-edged.png"))
+    c.emblem:SetTexture(DUI.Art(DUI.MEDIA .. (circle and "emblem.png" or "emblem-edged.png")))
     c.emblem.scale = circle and UF.CREST_EMBLEM or UF.CREST_EMBLEM_BARE
     local w = c:GetWidth()
     for _, t in ipairs({ c.glow, c.disc, c.ring, c.emblem }) do
@@ -2516,7 +2516,7 @@ local function makeFill(p)
     local cd = CreateFrame("Cooldown", nil, p.top)
     cd:SetPoint("CENTER", p, "CENTER", 0, 0)
     cd:SetFrameLevel(p.top:GetFrameLevel() + 1)
-    cd:SetSwipeTexture(UF.RING_FILE)
+    cd:SetSwipeTexture(DUI.Art(UF.RING_FILE))
     cd:SetDrawEdge(false)
     cd:SetDrawBling(false)
     cd:SetHideCountdownNumbers(true)
@@ -2526,7 +2526,7 @@ local function makeFill(p)
     top:SetAllPoints(p)
     top:SetFrameLevel(cd:GetFrameLevel() + 1)
     local head = top:CreateTexture(nil, "OVERLAY")
-    head:SetTexture(DUI.MEDIA .. "glow.png")
+    head:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     head:SetBlendMode("ADD")
     head:Hide()
     p.fill, p.head = cd, head
@@ -2559,25 +2559,25 @@ function UF.CreatePortrait(f)
     local p = CreateFrame("Frame", nil, f)
     p:SetFrameLevel(f:GetFrameLevel() + 6)
     p.shadow = p:CreateTexture(nil, "BACKGROUND", nil, -8)
-    p.shadow:SetTexture(DUI.MEDIA .. "crest-glow.png")
+    p.shadow:SetTexture(DUI.Art(DUI.MEDIA .. "crest-glow.png"))
     p.shadow:SetVertexColor(DUI.Style.Shade(0.8))
     p.shadow:SetPoint("CENTER", p, "CENTER", 0, -1)
     -- The aggro pulse's halo, a soft red reaching past the ring (UF.Pulse).
     -- Behind the portrait, breathing in step with the band's light.
     p.halo = p:CreateTexture(nil, "BACKGROUND", nil, -7)
-    p.halo:SetTexture(DUI.MEDIA .. "crest-glow.png")
+    p.halo:SetTexture(DUI.Art(DUI.MEDIA .. "crest-glow.png"))
     p.halo:SetBlendMode("ADD")
     p.halo:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.halo:SetAlpha(0)
     p.halo:Hide()
     p.disc = p:CreateTexture(nil, "BACKGROUND")
-    p.disc:SetTexture(DUI.MEDIA .. "crest-disc.png")
+    p.disc:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
     DUI.Palette.Paint(p.disc, "SetVertexColor", DUI.Style.WELL, 1)
     p.disc:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.icon = p:CreateTexture(nil, "ARTWORK")
     p.icon:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.mask = p:CreateMaskTexture()
-    p.mask:SetTexture(DUI.MEDIA .. "crest-disc.png", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    p.mask:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     p.mask:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.icon:AddMaskTexture(p.mask)
     p.model = CreateFrame("PlayerModel", nil, p)
@@ -2589,31 +2589,31 @@ function UF.CreatePortrait(f)
     p.top:SetAllPoints(p)
     p.top:SetFrameLevel(p:GetFrameLevel() + 3)
     p.rim = p.top:CreateTexture(nil, "ARTWORK", nil, 1)
-    p.rim:SetTexture(DUI.MEDIA .. "portrait-rim.png")
+    p.rim:SetTexture(DUI.Art(DUI.MEDIA .. "portrait-rim.png"))
     DUI.Palette.Paint(p.rim, "SetVertexColor", DUI.Style.WELL, 1)
     p.rim:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.ring = p.top:CreateTexture(nil, "OVERLAY")
-    p.ring:SetTexture(UF.RING_FILE)
+    p.ring:SetTexture(DUI.Art(UF.RING_FILE))
     DUI.Palette.Paint(p.ring, "SetVertexColor", UF.RING_COLOR, 1)
     p.ring:SetPoint("CENTER", p, "CENTER", 0, 0)
     -- The dragon behind the ring and the bezel (UF.ApplyCrest, UF.ApplyDragon).
     p.elite = p.top:CreateTexture(nil, "ARTWORK", nil, -2)
-    p.elite:SetTexture(UF.DRAGON_FILE)
+    p.elite:SetTexture(DUI.Art(UF.DRAGON_FILE))
     p.elite:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.elite:Hide()
     p.eye = p.top:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.eye:SetTexture(DUI.MEDIA .. "glow.png")
+    p.eye:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     p.eye:SetBlendMode("BLEND")
     DUI.Palette.Paint(p.eye, "SetVertexColor", UF.EYE_FIRE, 1)
     p.eye:Hide()
     p.eyeCore = p.top:CreateTexture(nil, "OVERLAY", nil, 5)
-    p.eyeCore:SetTexture(DUI.MEDIA .. "glow.png")
+    p.eyeCore:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     p.eyeCore:SetBlendMode("ADD")
     DUI.Palette.Paint(p.eyeCore, "SetVertexColor", UF.EYE_CORE, 1)
     p.eyeCore:Hide()
     -- Threat: the plain band in red, over the ring.
     p.threatBand = p.top:CreateTexture(nil, "OVERLAY", nil, 2)
-    p.threatBand:SetTexture(UF.RING_FILE)
+    p.threatBand:SetTexture(DUI.Art(UF.RING_FILE))
     p.threatBand:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.threatBand:Hide()
     -- The art ring and band; a flat ring (UF.FlatRing) takes their place.
@@ -2627,11 +2627,11 @@ function UF.CreatePortrait(f)
     local glow = CreateFrame("Frame", nil, p.pulseHold)
     glow:SetAllPoints(p)
     p.pulse = glow:CreateTexture(nil, "OVERLAY", nil, 3)
-    p.pulse:SetTexture(UF.RING_FILE)
+    p.pulse:SetTexture(DUI.Art(UF.RING_FILE))
     p.pulse:SetBlendMode("ADD")
     p.pulse:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.pulseEye = glow:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.pulseEye:SetTexture(DUI.MEDIA .. "glow.png")
+    p.pulseEye:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     p.pulseEye:SetBlendMode("ADD")
     DUI.Palette.Paint(p.pulseEye, "SetVertexColor", UF.EYE_FIRE, 1)
     local anim = glow:CreateAnimationGroup()
@@ -2847,7 +2847,7 @@ function UF.LayoutPortrait(f, cfg)
         -- A square elite wears a gold frame with corner thorns, drawn in the
         -- band's image size, one for each end like the band; stretched with a
         -- wide or tall box.
-        p.elite:SetTexture(DUI.MEDIA .. "portrait-" .. shapeArt .. "-elite.png")
+        p.elite:SetTexture(DUI.Art(DUI.MEDIA .. "portrait-" .. shapeArt .. "-elite.png"))
         p.elite:SetSize(art * (half + D) / half, art)
         p.elite:SetTexCoord(0, 1, 0, 1)
     else
@@ -2855,7 +2855,7 @@ function UF.LayoutPortrait(f, cfg)
         -- for one on the left.
         local dragon, l, r = art / UF.DRAGON_RING, 0, 1
         if not outerRight then l, r = 1, 0 end
-        p.elite:SetTexture(UF.DRAGON_FILE)
+        p.elite:SetTexture(DUI.Art(UF.DRAGON_FILE))
         p.elite:SetSize(dragon, dragon)
         p.elite:SetTexCoord(l, r, 0, 1)
     end
@@ -2898,10 +2898,10 @@ function UF.LayoutPortrait(f, cfg)
         local hole = D ~= 0 and UF.SOLID_FILE or DUI.MEDIA .. "portrait-" .. shapeArt .. "-hole.png"
         local glow = DUI.MEDIA .. "portrait-" .. shapeArt .. "-glow.png"
         local box = 2 * inner * UF.SQUARE
-        p.mask:SetTexture(hole, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        p.disc:SetTexture(hole)
-        p.shadow:SetTexture(glow)
-        p.halo:SetTexture(glow)
+        p.mask:SetTexture(DUI.Art(hole), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        p.disc:SetTexture(DUI.Art(hole))
+        p.shadow:SetTexture(DUI.Art(glow))
+        p.halo:SetTexture(DUI.Art(glow))
         p.mask:SetSize(box + 2 * D, box)
         -- A plain copy of the crop, for a hidden class's icon copies.
         p.maskFile, p.maskW, p.maskH = hole, box + 2 * D, box
@@ -2915,7 +2915,7 @@ function UF.LayoutPortrait(f, cfg)
         local shadow = half * (2 + 2.2 * (shadowK or 0))
         if ringGlow then
             shadow = 2 * (half + glowReach)
-            p.shadow:SetTexture(DUI.ShellGlow.RingArt(shapeArt, half, glowReach))
+            p.shadow:SetTexture(DUI.Art(DUI.ShellGlow.RingArt(shapeArt, half, glowReach)))
         end
         p.shadow:SetSize(shadow + 2 * D, shadow)
         p.halo:SetSize(UF.SQUARE_HALO * half + 2 * D, UF.SQUARE_HALO * half)
@@ -2928,14 +2928,14 @@ function UF.LayoutPortrait(f, cfg)
         p.classSize = UF.CLASS_ICON_FILL * (inner * UF.SQUARE + math.max(0, D))
         p.faceW, p.faceH = box + 2 * D, box
     else
-        p.mask:SetTexture(DUI.MEDIA .. "crest-disc.png", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        p.disc:SetTexture(DUI.MEDIA .. "crest-disc.png")
-        p.shadow:SetTexture(DUI.MEDIA .. "crest-glow.png")
-        p.halo:SetTexture(DUI.MEDIA .. "crest-glow.png")
+        p.mask:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        p.disc:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
+        p.shadow:SetTexture(DUI.Art(DUI.MEDIA .. "crest-glow.png"))
+        p.halo:SetTexture(DUI.Art(DUI.MEDIA .. "crest-glow.png"))
         local shadow = R * (2 + 0.6 * (shadowK or 0))
         if ringGlow then
             shadow = 2 * (R + glowReach)
-            p.shadow:SetTexture(DUI.ShellGlow.RingArt(nil, R, glowReach))
+            p.shadow:SetTexture(DUI.Art(DUI.ShellGlow.RingArt(nil, R, glowReach)))
         end
         p.shadow:SetSize(shadow, shadow)
         p.halo:SetSize(UF.HALO_SIZE * R, UF.HALO_SIZE * R)
@@ -2945,8 +2945,8 @@ function UF.LayoutPortrait(f, cfg)
             local back = 2 * math.max(0, R - ns.Socket.Inset(f))
             p.disc:SetSize(back, back)
             -- A disc made for this size: the old small one shows its steps.
-            p.disc:SetTexture(ns.Socket.DISC)
-            p.mask:SetTexture(ns.Socket.DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            p.disc:SetTexture(DUI.Art(ns.Socket.DISC))
+            p.mask:SetTexture(DUI.Art(ns.Socket.DISC), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         end
         p.mask:SetSize(2 * inner, 2 * inner)
         p.maskFile = socket and ns.Socket.DISC or DUI.MEDIA .. "crest-disc.png"
@@ -2967,11 +2967,11 @@ function UF.LayoutPortrait(f, cfg)
     -- yet. UF.PaintRing colors it (and picks the lit art) on the next update.
     if swapped or p.bandFile ~= f.ringFile then
         p.bandFile = f.ringFile
-        p.ring:SetTexture(f.ringFile)
+        p.ring:SetTexture(DUI.Art(f.ringFile))
         p.fillFile = f.ringFile
-        p.threatBand:SetTexture(f.ringFile)
-        p.pulse:SetTexture(f.ringFile)
-        p.fill:SetSwipeTexture(f.ringFile)
+        p.threatBand:SetTexture(DUI.Art(f.ringFile))
+        p.pulse:SetTexture(DUI.Art(f.ringFile))
+        p.fill:SetSwipeTexture(DUI.Art(f.ringFile))
     end
     -- One shadow: the socket's, under the join, replaces the ring's own.
     p.shadow:SetShown(not socket and (ringGlow or type(shadowK) == "number") and true or false)
@@ -3069,7 +3069,7 @@ function UF.FlatRing(f, p, spec)
     p.flat:SetSize(spec.outer + spec.wide, spec.outer)
     p.flatRed:SetSize(spec.outer + spec.wide, spec.outer)
     p.flatIn:SetSize(spec.inside + spec.wide, spec.inside)
-    p.flatIn:SetTexture(spec.file)
+    p.flatIn:SetTexture(DUI.Art(spec.file))
     DUI.Palette.Paint(p.flatIn, "SetVertexColor", DUI.Style.WELL, 1)
     p.flat:SetShown(spec.line)
     p.flatIn:SetShown(spec.line)
@@ -3180,26 +3180,26 @@ function UF.PaintRing(f)
         -- A plugin colors the ring; the threat band and pulse over it stay.
     elseif glow and glow.lit then
         -- The border glow lights the ring itself, in its two colors.
-        p.ring:SetTexture(lit)
+        p.ring:SetTexture(DUI.Art(lit))
         DUI.ShellGlow.PaintOne(p.ring, glo, ghi, 1)
     elseif type(sr) ~= "nil" then
-        p.ring:SetTexture(lit)
+        p.ring:SetTexture(DUI.Art(lit))
         p.ring:SetVertexColor(sr, sg, sb, 1)
     elseif lo then
-        p.ring:SetTexture(file)
+        p.ring:SetTexture(DUI.Art(file))
         p.ring:SetVertexColor(1, 1, 1, 1)
         p.ring:SetGradient("VERTICAL", lo, hi)   -- last, since a plain color clears it
     else
         local c = UF.RING_COLOR
-        p.ring:SetTexture(file)
+        p.ring:SetTexture(DUI.Art(file))
         DUI.Palette.Paint(p.ring, "SetVertexColor", c, 1)
     end
     local red = mode == "light" and file or lit
     if p.fillFile ~= red then
         p.fillFile = red
-        p.threatBand:SetTexture(red)
-        p.pulse:SetTexture(red)
-        p.fill:SetSwipeTexture(red)
+        p.threatBand:SetTexture(DUI.Art(red))
+        p.pulse:SetTexture(DUI.Art(red))
+        p.fill:SetSwipeTexture(DUI.Art(red))
     end
     UF.ApplyDragon(f)   -- your own dragon's class gradient follows the unit's
 end
@@ -3346,7 +3346,7 @@ function UF.UpdateBackdrop(f)
         if known then file, l, r, t, bt = UF.ClassIcon(token, f.iconStyle, f.classIcons) end
         if file then
             b.model:Hide()
-            b.art:SetTexture(file)
+            b.art:SetTexture(DUI.Art(file))
             if outerRight then l, r = r, l end
             b.art:SetTexCoord(l, r, t, bt)
             b.art:Show()
@@ -3414,7 +3414,7 @@ function UF.UpdatePortrait(f)
         if file then
             p.model:Hide()
             p.rim:Hide()
-            p.icon:SetTexture(file)
+            p.icon:SetTexture(DUI.Art(file))
             -- A ring on the right (the target) mirrors its icon to face inward.
             if f.spec.slant == "left" then l, r = r, l end
             p.icon:SetTexCoord(l, r, t, b)
@@ -3688,9 +3688,9 @@ end
 local function striped(f)
     local O = UF.OVERSHIELD
     local s = CreateFrame("StatusBar", nil, f)
-    s:SetStatusBarTexture(O.stripes)
+    s:SetStatusBarTexture(DUI.Art(O.stripes))
     local tex = s:GetStatusBarTexture()
-    tex:SetTexture(O.stripes, "REPEAT", "REPEAT")
+    tex:SetTexture(DUI.Art(O.stripes), "REPEAT", "REPEAT")
     if tex.SetHorizTile then tex:SetHorizTile(true); tex:SetVertTile(true) end
     return s
 end
@@ -3765,16 +3765,16 @@ function UF.CreateOvershield(f)
     local O, c = UF.OVERSHIELD, UF.PREDICTION.absorbs.color
     local o = CreateFrame("StatusBar", nil, f)
     o:SetFrameLevel(f.health:GetFrameLevel() + 2)
-    o:SetStatusBarTexture(O.stripes)
+    o:SetStatusBarTexture(DUI.Art(O.stripes))
     local tex = o:GetStatusBarTexture()
-    tex:SetTexture(O.stripes, "REPEAT", "REPEAT")
+    tex:SetTexture(DUI.Art(O.stripes), "REPEAT", "REPEAT")
     if tex.SetHorizTile then tex:SetHorizTile(true); tex:SetVertTile(true) end
     o:SetStatusBarColor(c[1], c[2], c[3], O.alpha)
     o:SetMinMaxValues(0, 1)
     o:SetValue(0)
     o:SetAlpha(0)
     o.glow = o:CreateTexture(nil, "OVERLAY")
-    o.glow:SetTexture(O.glow)
+    o.glow:SetTexture(DUI.Art(O.glow))
     o.glow:SetBlendMode("ADD")
     if f.spec.slant then
         Style.Clip(f, tex, "inner")
@@ -3893,7 +3893,7 @@ function UF.StylePrediction(f)
         local hf, ht = file, tile
         if hf == UF.OVERSHIELD.stripes then hf = P.healAbsorbs.stripes end
         local tex = ha:GetStatusBarTexture()
-        tex:SetTexture(hf, ht and "REPEAT" or nil, ht and "REPEAT" or nil)
+        tex:SetTexture(DUI.Art(hf), ht and "REPEAT" or nil, ht and "REPEAT" or nil)
         if tex.SetHorizTile then tex:SetHorizTile(ht); tex:SetVertTile(ht) end
     end
     local oFile, oTile = file, tile
@@ -3910,7 +3910,7 @@ function UF.StylePrediction(f)
             if type(tex) == "table" then
                 local fl, tl = file, tile
                 if over then fl, tl = oFile, oTile end
-                tex:SetTexture(fl, tl and "REPEAT" or nil, tl and "REPEAT" or nil)
+                tex:SetTexture(DUI.Art(fl), tl and "REPEAT" or nil, tl and "REPEAT" or nil)
                 if tex.SetHorizTile then tex:SetHorizTile(tl); tex:SetVertTile(tl) end
             end
         end
@@ -3959,7 +3959,7 @@ function UF.LayChain(f, list)
         wedge:SetPoint("TOP" .. lead, anchor, "TOP" .. lead, 0, 0)
         wedge:SetPoint("BOTTOM" .. lead, anchor, "BOTTOM" .. lead, 0, 0)
         wedge:SetWidth(math.max(c, 0.01))
-        wedge.mask:SetTexture(Style.SlantImage(true, growLeft and "left" or "right", under, c, f.health), "CLAMP", "CLAMP")
+        wedge.mask:SetTexture(DUI.Art(Style.SlantImage(true, growLeft and "left" or "right", under, c, f.health)), "CLAMP", "CLAMP")
         -- The mask's line runs from the fill's edge at the top to a cut back at
         -- the bottom (the other way round on a flipped edge), so it hangs off the
         -- wedge's back side.
@@ -4633,7 +4633,7 @@ function UF.CreateStatus(f)
     st.icons = {}
     for key, s in pairs(UF.STATUS) do
         local t = st:CreateTexture(nil, "ARTWORK")
-        t:SetTexture(DUI.MEDIA .. s.file)
+        t:SetTexture(DUI.Art(DUI.MEDIA .. s.file))
         if s.color then DUI.Palette.Paint(t, "SetVertexColor", s.color, 1) end
         t:Hide()
         st.icons[key] = t
@@ -4651,7 +4651,7 @@ function UF.CreateStatus(f)
     end
     -- Units too high to show a level get a skull in the badge instead.
     st.skull = st:CreateTexture(nil, "OVERLAY")
-    st.skull:SetTexture(DUI.MEDIA .. "status-skull.png")
+    st.skull:SetTexture(DUI.Art(DUI.MEDIA .. "status-skull.png"))
     st.skull:SetPoint("CENTER", st.icons.level, "CENTER", 0, 0)
     st.skull:Hide()
     local fonts = UF.MediaOf(f.spec).fonts
@@ -4666,7 +4666,7 @@ function UF.CreateStatus(f)
     -- it separately).
     if f.spec.role then
         local t = st:CreateTexture(nil, "ARTWORK")
-        t:SetTexture(UF.ROLE_ICON_TEXTURE)
+        t:SetTexture(DUI.Art(UF.ROLE_ICON_TEXTURE))
         t:Hide()
         st.icons.role = t
     end
@@ -4716,7 +4716,7 @@ function UF.LayoutStatus(f, cfg)
     local scale = f.iconScale or {}
     for _, t in pairs(icons) do t:ClearAllPoints() end
     -- The round badge, unless the portrait's socket gives it a tag below.
-    icons.level:SetTexture(DUI.MEDIA .. UF.STATUS.level.file)
+    icons.level:SetTexture(DUI.Art(DUI.MEDIA .. UF.STATUS.level.file))
     icons.level:SetTexCoord(0, 1, 0, 1)
     if f.levelTagged then
         f.levelTagged = nil
@@ -4753,7 +4753,7 @@ function UF.LayoutStatus(f, cfg)
             icons.level:SetPoint("CENTER", f, edge .. outer, -out * joinX, 0)
             if not f.levelSpot then
                 local z = R * (scale.level or 1)
-                icons.level:SetTexture(UF.LEVEL_TAG_FILE)
+                icons.level:SetTexture(DUI.Art(UF.LEVEL_TAG_FILE))
                 icons.level:SetTexCoord(outerRight and 1 or 0, outerRight and 0 or 1, 0, 1)
                 icons.level:SetSize(UF.LEVEL_TAG_W * z, UF.LEVEL_TAG * z)
                 UF.PaintLevelBadge(f, UF.WHITE)
@@ -5114,7 +5114,7 @@ function UF.UpdateReady(f, sample, animate)
     -- Answering ready: the tile shines once (Moments.lua).
     if status == "ready" and f.readyStatus ~= "ready" and (animate or not sample) and not UF.readyRipple then ns.Moments.Ready(f) end
     f.readyStatus = status
-    icon:SetTexture(DUI.MEDIA .. look.file)
+    icon:SetTexture(DUI.Art(DUI.MEDIA .. look.file))
     local c = Style.INK[look.ink]
     DUI.Palette.Paint(icon, "SetVertexColor", c, 1)
     icon:Show()
@@ -5518,7 +5518,7 @@ local function buildGhost(bar)
     local h = CreateFrame("StatusBar", nil, bar)
     h:SetAllPoints(bar)
     h:SetAlpha(0)
-    h:SetStatusBarTexture(GHOST_HELPER)
+    h:SetStatusBarTexture(DUI.Art(GHOST_HELPER))
     h:SetMinMaxValues(0, 1)
     h:SetValue(0)
     local st = { bar = bar, helper = h }

@@ -400,7 +400,7 @@ function Auras.InitButton(btn, kind, container, cure)
     -- Soft dark edges fading inward give the icon depth.
     local shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
     shade:SetAllPoints(icon)
-    shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
+    shade:SetTexture(DUI.Art(DUI.MEDIA .. "inner-shadow.png"))
     shade:SetVertexColor(DUI.Style.Shade(1))
     -- The clock sweep, off unless the container asks for it (Auras.SetSwipe).
     local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
@@ -1183,7 +1183,7 @@ local function sampleButton(parent, kind)
     btn.kind = kind
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
     btn.shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
-    btn.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
+    btn.shade:SetTexture(DUI.Art(DUI.MEDIA .. "inner-shadow.png"))
     btn.shade:SetVertexColor(DUI.Style.Shade(1))
     btn.shade:SetAllPoints(btn.icon)
     btn.cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
@@ -1201,7 +1201,7 @@ local function sampleButton(parent, kind)
     btn.count:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
     if HALO_KINDS[kind] or kind == "debuff" then
         btn.halo = btn:CreateTexture(nil, "BACKGROUND", nil, -8)
-        btn.halo:SetTexture(Style.AURA_HALO)
+        btn.halo:SetTexture(DUI.Art(Style.AURA_HALO))
         btn.halo:SetBlendMode("ADD")
     end
     if BUFF_KINDS[kind] then
@@ -1237,7 +1237,7 @@ local function fitSample(btn, s, sample, c)
     btn.icon:SetPoint("TOPLEFT", btn, "TOPLEFT", T, -T)
     btn.icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -T, T)
     btn.icon:SetTexCoord(iconCoords(s[1], s[2]))
-    btn.icon:SetTexture(sample.icon)
+    btn.icon:SetTexture(DUI.Art(sample.icon))
     btn.time:SetText(sample.time or "")
     btn.count:SetText(sample.count or "")
     if btn.edge then

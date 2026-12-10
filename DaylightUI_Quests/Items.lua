@@ -219,7 +219,7 @@ function Items.Place()
                 btn.linkKey = link
             end
             if fresh then Items.CheckArea(btn) end
-            btn.icon:SetTexture(q.item.icon)
+            btn.icon:SetTexture(DUI.Art(q.item.icon))
             local charges = q.item.charges
             btn.count:SetText((type(charges) == "number" and not secret(charges) and charges > 1) and charges or "")
             btn:SetAlpha(1)

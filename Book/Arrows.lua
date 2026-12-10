@@ -45,7 +45,7 @@ local Motion = DUI.Motion
 
 local function glowTex(parent, sub)
     local t = parent:CreateTexture(nil, "BORDER", nil, sub)
-    t:SetTexture(Arrows.GLOW)
+    t:SetTexture(DUI.Art(Arrows.GLOW))
     t:SetBlendMode("ADD")
     t:Hide()
     return t
@@ -55,16 +55,16 @@ function Arrows.New(parent)
     local a = { parent = parent, segs = {} }
     for i = 1, 2 do
         local t = parent:CreateTexture(nil, "BORDER")
-        t:SetTexture(WHITE)
+        t:SetTexture(DUI.Art(WHITE))
         a.segs[i] = t
     end
     a.head = parent:CreateTexture(nil, "BORDER", nil, 1)
-    a.head:SetTexture(Arrows.CHEVRON)
+    a.head:SetTexture(DUI.Art(Arrows.CHEVRON))
     a.head:SetSize(Arrows.HEAD, Arrows.HEAD)
     a.lit = {}
     for i = 1, 2 do
         local t = parent:CreateTexture(nil, "BORDER", nil, 2)
-        t:SetTexture(WHITE)
+        t:SetTexture(DUI.Art(WHITE))
         t:Hide()
         a.lit[i] = t
     end

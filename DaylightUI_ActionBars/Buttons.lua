@@ -348,7 +348,7 @@ Buttons.PAINTERS = {
         local icon = btn.icon
         if type(icon) ~= "table" then return end
         local tex = GetActionTexture(slot)
-        icon:SetTexture(tex)
+        icon:SetTexture(DUI.Art(tex))
         icon:SetShown(type(tex) ~= "nil")
         -- Bar 1 paging can change the slot without a slot event, so the empty
         -- backing, keybind and highlight follow it here.

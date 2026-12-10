@@ -57,7 +57,7 @@ local function build()
     end)
 
     f.haze = f:CreateTexture(nil, "BACKGROUND")
-    f.haze:SetTexture(LevelUp.GLOW)
+    f.haze:SetTexture(DUI.Art(LevelUp.GLOW))
     f.haze:SetPoint("CENTER", f, "CENTER", 0, 0)
     f.haze:SetBlendMode("ADD")
 
@@ -73,7 +73,7 @@ local function build()
     f.right:SetHeight(LevelUp.LINE)
 
     f.flare = f:CreateTexture(nil, "ARTWORK", nil, 1)
-    f.flare:SetTexture(LevelUp.GLOW)
+    f.flare:SetTexture(DUI.Art(LevelUp.GLOW))
     f.flare:SetSize(LevelUp.FLARE * 2, LevelUp.FLARE)
     f.flare:SetPoint("CENTER", f, "CENTER", 0, LevelUp.NUMBER * 0.45)
     f.flare:SetVertexColor(LevelUp.FLARE_COLOR[1], LevelUp.FLARE_COLOR[2], LevelUp.FLARE_COLOR[3])

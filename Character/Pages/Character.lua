@@ -426,7 +426,7 @@ function CharacterPage.BuildFooter(page)
     DUI.Palette.Paint(foot.level, "SetTextColor", D, 1)
     -- An upgrade: the item level counts up and a soft light runs over it.
     foot.shine = foot:CreateTexture(nil, "OVERLAY")
-    foot.shine:SetTexture(DUI.MEDIA .. "glow.png")
+    foot.shine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
     foot.shine:SetBlendMode("ADD")
     foot.shine:Hide()
     foot.dura = Style.Text(foot, CharacterPage.FOOT_SIZE, "LEFT")

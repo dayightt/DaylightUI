@@ -375,9 +375,9 @@ local function build()
     -- The character, hidden until the game has loaded it.
     local m = CreateFrame("Frame", nil, screen)
     m.glow = m:CreateTexture(nil, "BACKGROUND")
-    m.glow:SetTexture(Afk.GLOW)
+    m.glow:SetTexture(DUI.Art(Afk.GLOW))
     m.shadow = m:CreateTexture(nil, "BORDER")
-    m.shadow:SetTexture(Afk.GLOW)
+    m.shadow:SetTexture(DUI.Art(Afk.GLOW))
     m.shadow:SetVertexColor(DUI.Style.Shade(0.6))
     screen.model = m
     local ok, scene = DUI.SafeReturn(CreateFrame, "ModelScene", nil, m, "ModelSceneMixinTemplate")

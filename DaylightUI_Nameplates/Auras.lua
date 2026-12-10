@@ -142,7 +142,7 @@ local function initSquare(btn, what)
     b.icon = btn:CreateTexture(nil, "ARTWORK")
     btn:SetIcon(b.icon)
     b.shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
-    b.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
+    b.shade:SetTexture(DUI.Art(DUI.MEDIA .. "inner-shadow.png"))
     b.shade:SetVertexColor(DUI.Style.Shade(1))
     -- The time is a number, so no countdown numbers; the clock sweep is a setting
     -- for debuffs (swipeOf, set in fitNow).
@@ -414,12 +414,12 @@ local function newSample(row, what)
     b.edge:SetAllPoints(btn)
     if what == "buffs" then
         b.halo = btn:CreateTexture(nil, "BACKGROUND", nil, -8)
-        b.halo:SetTexture(Style.AURA_HALO)
+        b.halo:SetTexture(DUI.Art(Style.AURA_HALO))
         b.halo:SetBlendMode("ADD")
     end
     b.icon = btn:CreateTexture(nil, "ARTWORK")
     b.shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
-    b.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
+    b.shade:SetTexture(DUI.Art(DUI.MEDIA .. "inner-shadow.png"))
     b.shade:SetVertexColor(DUI.Style.Shade(1))
     -- A debuff's clock, frozen part way through (ShowSample).
     if what == "debuffs" then
@@ -487,7 +487,7 @@ function Auras.ShowSample(p, what, list)
             local m = Auras.DispelColor(aura.dispel or "Magic") or Auras.DispelColor("Magic")
             b.halo:SetVertexColor(Style.Soften(m[1], m[2], m[3]))
         end
-        b.icon:SetTexture(aura.icon)
+        b.icon:SetTexture(DUI.Art(aura.icon))
         b.time:SetText(aura.time or "")
         b.count:SetText(aura.count and tostring(aura.count) or "")
         if b.clock then

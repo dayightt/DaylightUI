@@ -340,7 +340,7 @@ local function build(page)
     p:SetAlpha(0)
     p:Hide()
     p.fill = p:CreateTexture(nil, "BACKGROUND")
-    p.fill:SetTexture(WHITE)
+    p.fill:SetTexture(DUI.Art(WHITE))
     p.fill:SetAllPoints(p)
     DUI.Palette.Paint(p.fill, "SetVertexColor", Panel.FILL, Panel.FILL[4])
     -- The faint rule down its left edge sets it apart from the list.
