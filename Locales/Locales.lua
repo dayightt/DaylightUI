@@ -34,7 +34,7 @@ DUI.L = setmetatable({}, { __index = english })
 -- The languages there are, in the menu's order, each named in its own words.
 DUI.LANGUAGES = {
     { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Español" }, { "frFR", "Français" },
-    { "ruRU", "Русский" }, { "koKR", "한국어" }, { "zhCN", "简体中文" },
+    { "ruRU", "Русский" }, { "koKR", "한국어" }, { "zhCN", "简体中文" }, { "zhTW", "傳統中文" },
 }
 -- Clients whose language shares another's file.
 DUI.LANGUAGE_FILE = { esMX = "esES", enGB = "enUS" }

@@ -3,6 +3,7 @@
 ## Notes: Your quests in the DaylightUI look, with item buttons and smooth motion.
 ## Notes-ruRU: Ваши задания в стиле DaylightUI, с кнопками предметов и плавной анимацией.
 ## Notes-zhCN: DaylightUI风格的任务追踪，带物品按钮和流畅动画。
+## Notes-zhTW: DaylightUI 風格的任務追蹤，附有物品按鈕和流暢動畫。
 ## Notes-koKR: DaylightUI 스타일의 퀘스트, 아이템 버튼과 부드러운 움직임.
 ## Notes-esES: Tus misiones con el aspecto DaylightUI, con botones de objeto y movimiento suave.
 ## Notes-esMX: Tus misiones con el aspecto DaylightUI, con botones de objeto y movimiento suave.
