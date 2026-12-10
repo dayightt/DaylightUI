@@ -336,8 +336,9 @@ function Tip.LightOf(s, c, pair)
 end
 
 -- Lays the top light along a shell's top in place of its top border, so the
--- color is the only line there (nil hides it and gives the border back). The
--- top corners take the light's two ends so it rounds into the sides.
+-- color is the only line there (nil hides it and gives the border back). It
+-- runs straight between the corners, which stay the border's: a one pixel
+-- curve in the light's color beside the thicker line showed as a loose dot.
 function Tip.PaintLight(s, owner, pair)
     s.lightPair = pair
     local t = s.tipLight
@@ -369,12 +370,6 @@ function Tip.PaintLight(s, owner, pair)
     if t.pair ~= pair then
         t.pair = pair
         Style.Gradient(t, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
-    end
-    -- Painting the shell's colors puts the corners back to the border's, so
-    -- they are tinted again on every call (the shell is painted just before).
-    if b and b.TOPLEFT then
-        b.TOPLEFT:SetVertexColor(lo[1], lo[2], lo[3], 1)
-        b.TOPRIGHT:SetVertexColor(hi[1], hi[2], hi[3], 1)
     end
     if not t:IsShown() then t:Show() end
 end

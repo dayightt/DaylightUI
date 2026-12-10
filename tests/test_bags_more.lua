@@ -1352,6 +1352,7 @@ local function swapWorld()
         if not stub.HardwareOnly("PutItemInBag()") then return end
         world.puts = world.puts + 1
         local bag, h = inv - 30, world.held
+        if h and h.bag == bag then return end          -- nor a bag into the slot of the one it's inside
         if next(world.items[bag]) then return end      -- the game refuses: "that bag isn't empty"
         world.items[h.bag][h.slot] = { itemID = 99, hyperlink = "|Hitem:99|h", stackCount = 1, iconFileID = 1 }
         world.sizes[bag] = 16
@@ -1422,6 +1423,47 @@ T.test("bags: a bag at least as big as the old one is left to the game", functio
     T.falsy(ns.Swap.Try(1, 31), "left to the game")
     T.eq(#world.printed, 0, tostring(world.printed[1]))
     T.eq(world.puts, 0, "Daylight UI moved nothing")
+    restore()
+end)
+
+-- The game won't swap in a bag that sits inside the one it replaces: the drop just
+-- put it back, and it only worked once Clean Up happened to move it.
+T.test("bags: a bigger bag inside the bag it replaces is moved out for the next drop", function()
+    local ns = login()
+    swapWorld()
+    world.items[1][4], world.items[0][3] = world.items[0][3], nil
+    local restore = bagTooltip(14)
+    C_Container.PickupContainerItem(1, 4)
+    T.truthy(ns.Swap.Try(1, 31), "handled here")
+    stub.RunTimers()
+    T.isnil(world.items[1][4], "out of the old bag")
+    local at
+    for s = 1, 16 do if world.items[0][s] and world.items[0][s].itemID == 50 then at = s end end
+    T.truthy(at, "and in the backpack")
+    T.isnil(world.held, "nothing on the cursor")
+    T.eq(#world.printed, 1)
+    T.truthy(world.printed[1] and world.printed[1]:find("drop it on the bag again", 1, true), tostring(world.printed[1]))
+    C_Container.PickupContainerItem(0, at)
+    T.falsy(ns.Swap.Try(1, 31), "the second drop is the game's")
+    restore()
+end)
+
+T.test("bags: a bigger bag inside the bag it replaces asks for room when every other bag is full", function()
+    local ns = login()
+    swapWorld()
+    world.items[1][4], world.items[0][3] = world.items[0][3], nil
+    fillBackpack(0)
+    for b = 2, 4 do
+        for s = 1, world.sizes[b] or 0 do
+            world.items[b][s] = world.items[b][s] or { itemID = 70, hyperlink = "|Hitem:70|h", stackCount = 1, iconFileID = 1 }
+        end
+    end
+    local restore = bagTooltip(14)
+    C_Container.PickupContainerItem(1, 4)
+    T.truthy(ns.Swap.Try(1, 31), "handled here")
+    T.eq(world.items[1][4] and world.items[1][4].itemID, 50, "it stays where it was")
+    T.isnil(world.held, "nothing on the cursor")
+    T.truthy(world.printed[1] and world.printed[1]:find("free a slot in another bag", 1, true), tostring(world.printed[1]))
     restore()
 end)
 

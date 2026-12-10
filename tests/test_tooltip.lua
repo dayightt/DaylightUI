@@ -571,12 +571,11 @@ T.test("tooltip: Very simple's top line takes the place of the top border", func
     local _, rel, _, _, y = t:GetPoint(1)
     T.eq(rel, b.TOP, "the color lies where the top border was")
     T.eq(y or 0, 0)
+    -- Tinted, a one pixel corner curve beside the thicker line was a loose dot.
     local function corners(what)
-        local lo, hi = s.lightPair[1], s.lightPair[2]
-        local r1 = b.TOPLEFT:GetVertexColor()
-        local r2 = b.TOPRIGHT:GetVertexColor()
-        T.near(r1, lo[1], 1e-6, what .. ": the top left corner takes the line's start")
-        T.near(r2, hi[1], 1e-6, what .. ": the top right its end")
+        local side = b.LEFT:GetVertexColor()
+        T.near((b.TOPLEFT:GetVertexColor()), side, 1e-6, what .. ": the top left corner is plain border")
+        T.near((b.TOPRIGHT:GetVertexColor()), side, 1e-6, what .. ": the top right too")
     end
     corners("shown")
     -- A General change repaints every shell's colors, then the tooltip's.

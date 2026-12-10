@@ -1541,7 +1541,7 @@ local RECIPES = {
             })
         end,
         open = function(DUI, look)
-            DUI:Set("Tooltip", "style", look == "simple" and "simple" or "rich")
+            DUI:Set("Tooltip", "style", (look == "simple" or look == "verysimple") and look or "rich")
             stub.RunTimers()
             if look == "design" then
                 -- The Tooltips page in Design mode, its sample on a card kind
