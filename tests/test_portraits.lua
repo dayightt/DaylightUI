@@ -709,6 +709,81 @@ T.test("the resting Zzz moves to a spot of its own and comes back home", functio
     stub.resting = nil
 end)
 
+-- Off by default. On, red crossed swords take the Zzz's spot while you're in
+-- combat, like the game's own player frame, and go when the fight ends.
+T.test("the combat icon shows in the Zzz's spot while you fight, when switched on", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 8 }
+    end)
+    stub.resting = true
+    local f = ns.frames.player
+    local st = f.status
+    ns.UF.UpdateAll(f, true)
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    settle()
+    T.falsy(st.icons.combat:IsShown(), "off by default")
+    T.truthy(st.icons.rest:IsShown(), "the Zzz stays")
+    DUI:Set("UnitFrames", "player.showCombat", true)
+    stub.RunTimers()
+    settle()
+    T.truthy(st.icons.combat:IsShown(), "in combat: the swords")
+    T.falsy(st.icons.rest:IsShown(), "in the Zzz's place")
+    T.rgb(st.icons.combat.__vertex, ns.UF.STATUS.combat.color, "red")
+    local _, rel = st.icons.combat:GetPoint(1)
+    T.eq(rel, st.icons.rest, "on the Zzz's spot")
+    T.near(st.icons.combat:GetWidth(), st.icons.rest:GetWidth())   -- the Zzz's size
+    stub.units.player.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    settle()
+    T.falsy(st.icons.combat:IsShown(), "the fight's over")
+    T.truthy(st.icons.rest:IsShown(), "the Zzz is back")
+    stub.resting = nil
+end)
+
+-- The swords drawn for it in the status icons' style, white so the red tint holds.
+T.test("the combat icon uses Daylight UI's own crossed swords", function()
+    local _, ns = login()
+    T.eq(ns.UF.STATUS.combat.file, "status-combat.png")
+    T.eq(ns.frames.player.status.icons.combat:GetTexture(), DaylightUI.MEDIA .. "status-combat.png")
+    local png = io.open("Media/status-combat.png", "rb")
+    T.truthy(png, "the art is in Media")
+    if png then png:close() end
+end)
+
+-- Fight info never waits: the swords come at once. The end of a fight eases
+-- them out and the Zzz back in, at the normal speed.
+T.test("the combat icon comes at once and eases out when the fight ends", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 8 }
+    end)
+    stub.resting = true
+    DUI:Set("UnitFrames", "player.showCombat", true)
+    stub.RunTimers()
+    local st = ns.frames.player.status
+    ns.UF.UpdateAll(ns.frames.player, true)
+    settle()
+    T.truthy(st.icons.rest:IsShown(), "resting: the Zzz")
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    T.truthy(st.icons.combat:IsShown(), "the swords, with no step of the motion kit")
+    T.near(st.icons.combat:GetAlpha(), 1, 0.001, "fully there")
+    T.falsy(st.icons.rest:IsShown(), "the Zzz gone at once too")
+    stub.units.player.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    T.truthy(st.icons.combat:IsShown(), "the swords don't vanish in one frame")
+    step(0.05)
+    local a = st.icons.combat:GetAlpha()
+    T.truthy(a > 0 and a < 1, "they fade: " .. tostring(a))
+    T.truthy(st.icons.rest:IsShown(), "the Zzz on its way back")
+    local z = st.icons.rest:GetAlpha()
+    T.truthy(z > 0 and z < 1, "fading in: " .. tostring(z))
+    settle()
+    T.falsy(st.icons.combat:IsShown(), "gone")
+    T.near(st.icons.rest:GetAlpha(), 1, 0.001, "the Zzz back")
+    stub.resting = nil
+end)
+
 T.test("other units' levels are colored by difficulty; skull-level units show a skull", function()
     local _, ns = login()
     local f = ns.frames.target

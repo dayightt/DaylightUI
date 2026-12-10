@@ -2375,9 +2375,13 @@ local function framePage(id, label, desc, opts)
             hidden = function() return not ns.PowerBar.HasMana() end }
         extras[#extras + 1] = { type = "toggle", key = k("showResting"), label = "Resting",
             desc = "Zzz on your portrait ring while you rest in an inn or city.", disabled = shown }
+        extras[#extras + 1] = { type = "toggle", key = k("showCombat"), label = "Combat icon", since = "2.8.3",
+            desc = "Red crossed swords while you're in combat, in the resting Zzz's spot (they take its place during a fight). They move, size and layer with the Zzz.",
+            disabled = shown }
         extras[#extras + 1] = { type = "slider", key = k("restSize"), label = "Resting size", min = 0.5, max = 2, step = 0.05, unit = "%",
             desc = "How big the resting Zzz is.", disabled = shown }
-        local restOff = function(get) return shown(get) or get(k("showResting")) == false end
+        -- The combat icon sits where the Zzz does, so the Zzz's spot and nudges stay open for it.
+        local restOff = function(get) return shown(get) or (get(k("showResting")) == false and get(k("showCombat")) ~= true) end
         extras[#extras + 1] = { type = "dropdown", key = k("restPos"), label = "Resting position", values = HOME_SPOTS,
             order = HOME_ORDER, desc = "Where the Zzz sits: with the portrait or name tab, or any spot on or around the frame. You can also drag it in Design mode.",
             disabled = restOff }

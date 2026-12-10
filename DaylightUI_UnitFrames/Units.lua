@@ -690,6 +690,10 @@ local function registerEvents()
         DUI.RegisterEvent(e, function()
             UF.fighting = e == "PLAYER_REGEN_DISABLED"
             UF.UpdateCombat(ns.frames.player)
+            -- The combat icon: at once when a fight starts, easing out (and the
+            -- Zzz back in) when it ends. Test mode keeps its sample.
+            local me = ns.frames.player
+            if not me.test then UF.UpdateStatus(me, nil, not UF.fighting) end
             ns.Moments.Fight(UF.fighting)
             -- Tile icons set to hide in combat.
             for _, b in ns.Group.Buttons() do
