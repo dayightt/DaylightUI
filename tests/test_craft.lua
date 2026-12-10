@@ -2040,6 +2040,32 @@ T.test("craft: the game's buttons sized while held aside come back their real si
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player with Glowey's Recipes: another addon put the parked window back on the
+-- screen. Its Create All button kept the width it measured while tiny (a red band
+-- across the screen), and Daylight UI's window never opened again that session.
+T.test("craft: a window another addon puts back on the screen has its real size, and ours opens the next time", function()
+    local ns = load()
+    PW.Load()
+    frame(3)
+    local f = open(ns)
+    stub.FireEvent("TRADE_SKILL_LIST_UPDATE")   -- the game refits it while it's aside
+    frame(3)
+    ProfessionsFrame:SetParent(UIParent)
+    frame(10)
+    T.falsy(DaylightUI.Win.IsOpen(f), "ours steps aside")
+    local all = ProfessionsFrame.CraftingPage.CreateAllButton
+    T.eq(all:GetWidth(), #"Create All [3]" * 7 + 30, "Create All fits its label")
+    local _, rel = ProfessionsFrame:GetPoint(1)
+    T.truthy(rel == nil or rel == UIParent, "and it isn't left hanging on ours")
+    ProfessionsFrame:Hide()
+    frame(10)
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "closed: held aside again")
+    PW.Open(197)
+    frame(10)
+    T.truthy(DaylightUI.Win.IsOpen(f), "the next time, ours opens")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("craft: the game's window's button switches back to Daylight UI's, no reload", function()
     local ns = load({ enabled = false })
     PW.Open(197)

@@ -144,14 +144,17 @@ local function refit(frame, depth)
     end
 end
 
+local function realSize(def, kind, f)
+    if homeOf(def, kind) ~= Follow.aside then return end
+    refit(f, 1)
+    -- Again next frame, in case the client measures the labels at the new
+    -- scale only once it has laid the window out.
+    C_Timer.After(0, function() if f:GetParent() == UIParent then refit(f, 1) end end)
+end
+
 local function giveBack(def, kind, f)
     f:SetParent(UIParent)
-    if homeOf(def, kind) == Follow.aside then
-        refit(f, 1)
-        -- Again next frame, in case the client measures the labels at the new
-        -- scale only once it has laid the window out.
-        C_Timer.After(0, function() if f:GetParent() == UIParent then refit(f, 1) end end)
-    end
+    realSize(def, kind, f)
     def.parked[kind] = nil
     if DUI.Pad then DUI.Pad.Remember(f) end
     restoreWidth(def, kind, f)
@@ -296,6 +299,19 @@ end
 
 function Follow.Shown(def, kind) return def.shown[kind] == true end
 
+-- Another addon put a parked window back on the screen itself, so it's the game's
+-- again for now: its buttons and its place as they'd be if it was given back.
+local function taken(def, kind, f)
+    if f:GetParent() ~= UIParent or homeOf(def, kind) ~= Follow.aside then return end
+    if InCombatLockdown() then
+        DUI.AfterCombat(function() if Follow.Away(def, kind) then taken(def, kind, f) end end,
+            "follow:taken:" .. def.key .. kind)
+        return
+    end
+    realSize(def, kind, f)
+    if def.onPark then DUI.SafeCall(def.onPark, kind, f, false) end
+end
+
 -- Runs every frame while anything is followed.
 function Follow.Tick()
     for _, def in ipairs(list) do
@@ -308,12 +324,17 @@ function Follow.Tick()
             if on ~= (def.shown[kind] == true) then
                 def.shown[kind] = on
                 -- Another addon showing it as itself gets it at the game's width.
-                if away then restoreWidth(def, kind, f) elseif on then writeWidth(def, f, kind) end
+                if away then
+                    restoreWidth(def, kind, f)
+                    taken(def, kind, f)
+                elseif on then writeWidth(def, f, kind) end
                 if def.changed then DUI.SafeCall(def.changed, kind, on, away) end
             end
             if on and DUI.Pad then DUI.Pad.KeepOff(f) end   -- keep gamepad focus off the hidden window
             -- Game windows are protected in combat, so pinning waits.
             if on and def.pin and not InCombatLockdown() then def.pin(kind, f) end
+            -- One another addon left on the screen has closed: parked again below.
+            if f and def.parked[kind] and not f:IsShown() and f:GetParent() == UIParent then def.parked[kind] = nil end
             if f and def.lent[kind] and not f:IsShown() then def.lent[kind] = nil end
             if f and not def.parked[kind] and not (def.leave and def.leave(kind)) then need = true end
         end
