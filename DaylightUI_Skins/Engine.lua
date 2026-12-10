@@ -1,10 +1,10 @@
--- Applies the registered skins. Each skin names its pack (so a whole group can
--- be turned off), the load-on-demand addon its window comes from if any, and an
+-- Applies the registered skins. Each skin names the load-on-demand addon its window comes from if any, and an
 -- apply function that does the work with the Kit. A skin runs once, as soon as
 -- its window exists, and only out of combat in case the window is protected.
 --
 -- To add one, call Engine.Register({ key = "...", pack = "npc", addon = "Blizzard_X",
 -- apply = function(Kit) ... end }) from a file under Packs/ and list it in the .toc.
+-- Its switch in the options is a line in ns.SWITCHES (Defaults.lua).
 -- Skins for other addons go in Packs/Addons/<Name>.lua with thirdParty = true,
 -- pack "addons" and a switch registered through Engine.AddonSwitch.
 
@@ -32,7 +32,9 @@ local function loaded(addon)
 end
 
 function Engine.Wanted(def)
-    if cfg == nil or cfg.packs[def.pack] == false or def.broken then return false end
+    if cfg == nil or def.broken then return false end
+    local key = def.pack ~= "addons" and ns.SWITCH_OF[def.key]
+    if key and cfg.windows[key] == false then return false end
     -- Third-party skins also have their own switch in the options.
     if def.switch and cfg.addonSkins and cfg.addonSkins[def.switch] == false then return false end
     return true
@@ -442,7 +444,7 @@ DUI.RegisterCommand("skins", function(rest)
     Engine.Dump(obj, tonumber(depth) or 1)
 end, L["skins dump <Frame> [depth]: what a game window is made of"])
 
--- Applies skins for a pack that was just switched on. Switching one off
+-- Applies skins that were just switched on. Switching one off
 -- needs a reload since the original art isn't restored.
 function Engine.Refresh(c)
     cfg = c

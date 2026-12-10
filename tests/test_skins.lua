@@ -317,7 +317,7 @@ end)
 T.test("skins: text the game colors again, or prints dark into the string, is light again as the game fills it", function()
     local contents
     login(function()
-        DaylightUIDB.modules.Skins = { packs = { npc = false } }   -- the game's quest window undressed
+        DaylightUIDB.modules.Skins = { windows = { quest = false } }   -- the game's quest window undressed
         local map = window("WorldMapFrame")
         local qm = CreateFrame("Frame", "QuestMapFrame", map)
         qm.DetailsFrame = CreateFrame("Frame", nil, qm)
@@ -471,7 +471,7 @@ T.test("skins: a book's pages stay light after a page turn", function()
     T.eq(select(5, scroll:GetPoint(1)), -12, "with the same inner padding")
     -- The pack is off. A style change must not dress the letter again.
     scroll:SetPoint("TOPLEFT", ItemTextFrame, "TOPLEFT", 6, -63)
-    DaylightUI:Set("Skins", "packs.npc", false)
+    DaylightUI:Set("Skins", "windows.books", false)
     stub.RunTimers()
     DaylightUI.Fire("StyleChanged")
     T.eq(select(5, scroll:GetPoint(1)), -63, "with the skin off, a style change leaves the letter alone")
@@ -595,32 +595,81 @@ T.test("skins: the game's windows picked over Daylight UI's wear its look, the b
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("skins: a pack switched off leaves its windows as the game draws them", function()
+T.test("skins: a window switched off stays as the game draws it", function()
     login(function()
-        _G.DaylightUIDB = { modules = { Skins = { packs = { npc = false } }, NPC = { enabled = false } } }
+        _G.DaylightUIDB = { modules = { Skins = { windows = { tabard = false } }, NPC = { enabled = false } } }
     end)
     T.isnil(stub.skins.Kit.ShellOf(TabardFrame))
     T.eq(TabardFrame.NineSlice:GetAlpha(), 1)
-    DaylightUI:Set("Skins", "packs.npc", true)
+    DaylightUI:Set("Skins", "windows.tabard", true)
     stub.RunTimers()
     T.truthy(stub.skins.Kit.ShellOf(TabardFrame), "on again: skinned now")
 end)
 
--- A "Talking to NPCs" switch read as the switch for the NPC window, which it
--- never was. Packs are named only after what they really skin.
-T.test("skins: the Packs card has no switch named after a window Daylight UI rebuilt", function()
+-- Every switch dresses something, and everything dressed has a switch on the page.
+T.test("skins: every game window has a switch of its own", function()
     login()
-    local page = DaylightUI.Options.GetPage("Skins.skins")
-    local keys, labels = {}, {}
-    for _, item in ipairs(page.groups[1].items) do
-        keys[#keys + 1] = item.key
-        labels[#labels + 1] = item.label
+    local SK = stub.skins
+    -- These two have a switch elsewhere: the alert's own, and the loot rolls page's.
+    local elsewhere = { lossofcontrol = true, lootroll = true }
+    local known, rows = {}, {}
+    for _, def in ipairs(SK.Engine.skins) do
+        if def.pack and def.pack ~= "addons" then
+            known[def.key] = true
+            T.truthy(elsewhere[def.key] or SK.SWITCH_OF[def.key], def.key .. " has no switch")
+        end
     end
-    T.eq(table.concat(keys, ","), "packs.npc,packs.social,packs.collections,packs.system")
-    local all = table.concat(labels, "|")
-    for _, word in ipairs({ "NPC", "Character", "Friends", "mail" }) do
-        T.isnil(all:find(word, 1, true), word .. " isn't a pack's name")
+    for _, g in ipairs(DaylightUI.Options.GetPage("Skins.skins").groups) do
+        for _, item in ipairs(g.items) do if item.key then rows[item.key] = true end end
     end
+    for _, s in ipairs(SK.SWITCHES) do
+        T.truthy(rows["windows." .. s.key], s.key .. " is on the page")
+        T.eq(DaylightUI:Get("Skins", "windows." .. s.key), true, s.key .. " starts on")
+        for _, skin in ipairs(s.skins) do T.truthy(known[skin], skin .. " is a real skin") end
+    end
+end)
+
+T.test("skins: the group finder's switch leaves the guild and trade windows alone", function()
+    login()
+    DaylightUI:Set("Skins", "windows.groupfinder", false)
+    local Engine, wanted = stub.skins.Engine, {}
+    for _, def in ipairs(Engine.skins) do wanted[def.key] = Engine.Wanted(def) end
+    T.eq(wanted.groupfinder, false)
+    T.eq(wanted.trade, true)
+    T.eq(wanted.communities, true)
+end)
+
+-- Up to 2.8.2 four switches each covered many windows. A player who turned one
+-- off keeps exactly those windows as the game draws them.
+T.test("skins: a group switched off before keeps each of its windows off, and only those", function()
+    for _, pack in ipairs({ "npc", "social", "collections", "system" }) do
+        login(function() _G.DaylightUIDB = { modules = { Skins = { packs = { [pack] = false } } } } end)
+        local Engine = stub.skins.Engine
+        for _, def in ipairs(Engine.skins) do
+            if def.pack and def.pack ~= "addons" then
+                local on = Engine.Wanted(def) and not (def.skip and (def.key == "lossofcontrol" or def.key == "lootroll") and def.skip())
+                if def.key == "lootroll" and pack ~= "system" then on = true end   -- Daylight UI's own rolls cover it
+                T.eq(on, def.pack ~= pack, pack .. " off: " .. def.key)
+            end
+        end
+        T.eq(DaylightUI:Get("Skins", "rolls.popups"), pack ~= "system", pack .. ": the roll popups")
+        -- Turned back on, it stays on: the old setting is gone.
+        T.isnil(DaylightUI:Get("Skins", "packs"))
+        local s = stub.skins.SWITCHES[1]
+        DaylightUI:Set("Skins", "windows." .. s.key, true)
+        stub.skins.UpgradeSwitches(DaylightUI.DB.Active())
+        T.eq(DaylightUI:Get("Skins", "windows." .. s.key), true)
+    end
+end)
+
+T.test("skins: an older profile copied or imported keeps its groups off too", function()
+    login()
+    local p = { modules = { Skins = { packs = { social = false } } } }
+    DaylightUI.DB.RunUpgrades(p)
+    T.eq(p.modules.Skins.windows.trade, false)
+    T.eq(p.modules.Skins.windows.groupfinder, false)
+    T.isnil(p.modules.Skins.windows.map)
+    T.isnil(p.modules.Skins.packs)
 end)
 
 T.test("skins: /dui skins dump lists what a window is made of", function()
@@ -1670,9 +1719,9 @@ T.test("skins: a quest opened from the map: parchment and frame gone, our button
     T.eq(d.RewardsFrameContainer.RewardsFrame.Top:GetAlpha(), 0, "the rewards header's frame gone")
 end)
 
-T.test("skins: a quest opened from the map has light text, even with the NPC pack off", function()
+T.test("skins: a quest opened from the map has light text, even with the quest window's switch off", function()
     login(function()
-        _G.DaylightUIDB = { modules = { Skins = { packs = { npc = false } } } }
+        _G.DaylightUIDB = { modules = { Skins = { windows = { quest = false } } } }
         local map = window("WorldMapFrame")
         local qm = CreateFrame("Frame", "QuestMapFrame", map)
         qm.DetailsFrame = CreateFrame("Frame", nil, qm)
@@ -1688,7 +1737,7 @@ end)
 
 T.test("skins: the game's quest window keeps its dark text after the map lit the same text", function()
     login(function()
-        DaylightUIDB.modules.Skins = { packs = { npc = false } }   -- the game's quest window undressed
+        DaylightUIDB.modules.Skins = { windows = { quest = false } }   -- the game's quest window undressed
         local map = window("WorldMapFrame")
         local qm = CreateFrame("Frame", "QuestMapFrame", map)
         qm.DetailsFrame = CreateFrame("Frame", nil, qm)
@@ -2876,7 +2925,7 @@ end)
 T.test("skins: the map's top stays the game's when the map isn't skinned", function()
     local f
     login(function()
-        _G.DaylightUIDB = { modules = { Skins = { packs = { system = false } } } }
+        _G.DaylightUIDB = { modules = { Skins = { windows = { map = false } } } }
         f = mapWithTop()
     end)
     f:Show()
