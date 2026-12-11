@@ -843,6 +843,10 @@ end
 function Fade.Wake(key)
     local e = entries[key]
     if e == nil then return end
+    -- Health fires this many times a second per tile: the kept choices answer
+    -- for most areas, since a floating one always reads as "ooc" or "always".
+    local mode = Fade.Read(e)
+    if mode == "never" or mode == "combat" then return end
     local s, g = Fade.Settings(e)
     if not floats(e, s) then return end
     local delay = type(s.delay) == "number" and math.max(0, s.delay) or Fade.DEFAULT.delay

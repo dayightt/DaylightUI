@@ -584,9 +584,10 @@ local function eachShield(fn)
     end
 end
 
-DUI.RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED", function()
+-- Shield bars only follow you or a friendly target, so other units' changes are filtered out.
+DUI.RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", function()
     eachShield(B.UpdateShield)
-end)
+end, "player", "target")
 
 -- You cast a shield on yourself or your target, so the next amounts are its full.
 -- Only your own casts, filtered by the client: other units' casts come through
