@@ -539,7 +539,7 @@ local function dress(Kit, f)
 
     -- The light that sweeps across when a roll opens.
     r.sweep = f:CreateTexture(nil, "OVERLAY", nil, 7)
-    r.sweep:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    r.sweep:SetTexture(DUI.MEDIA .. "glow.png")
     r.sweep:SetBlendMode("ADD")
     r.sweep:SetHeight((f:GetHeight() or 67) * 1.6)
     r.sweep:Hide()
@@ -930,7 +930,7 @@ Engine.Register({ key = "readycheck", pack = "system", apply = function(Kit)
         face:SetSize(Win.PORTRAIT, Win.PORTRAIT)
         face:SetPoint("TOPLEFT", l, "TOPLEFT", Win.EDGE, -8)
         rim = l.PortraitContainer:CreateTexture(nil, "OVERLAY")
-        rim:SetTexture(DUI.Art(DUI.MEDIA .. "portrait-rim.png"))
+        rim:SetTexture(DUI.MEDIA .. "portrait-rim.png")
         rim:SetPoint("TOPLEFT", face, "TOPLEFT", -3, 3)
         rim:SetPoint("BOTTOMRIGHT", face, "BOTTOMRIGHT", 3, -3)
     end
@@ -1394,7 +1394,7 @@ local MENU_LINE = "Interface\\Buttons\\WHITE8x8"
 -- on every following frame.
 local menuLineIDs = {}
 local function paintMenuLine(tex)
-    tex:SetTexture(DUI.Art(MENU_LINE))
+    tex:SetTexture(MENU_LINE)
     local id = tex.GetTexture and tex:GetTexture()
     if type(id) == "number" then menuLineIDs[id] = true end
 end
@@ -1511,7 +1511,7 @@ end
 local function menuMarkerArt(tex, frame)
     local index = menuMarkerNumber(tex, frame)
     if not index then return false end
-    tex:SetTexture(DUI.Art((DUI.MEDIA .. "marker-%d.png"):format(index)))
+    tex:SetTexture((DUI.MEDIA .. "marker-%d.png"):format(index))
     if tex.SetBlendMode then tex:SetBlendMode("BLEND") end
     if tex.SetTexCoord then tex:SetTexCoord(0, 1, 0, 1) end
     tex:SetVertexColor(1, 1, 1, 1)
@@ -1610,7 +1610,7 @@ local function dressEntry(frame)
         if menuSelectKind(frame.leftTexture2) == "radio" then radial = true end
         picked = true
         frame.leftTexture2:SetAlpha(1)
-        frame.leftTexture2:SetTexture(DUI.Art(MENU_TICK))
+        frame.leftTexture2:SetTexture(MENU_TICK)
         if frame.leftTexture2.SetTexCoord then frame.leftTexture2:SetTexCoord(0, 1, 0, 1) end
         if frame.leftTexture2.SetSize then frame.leftTexture2:SetSize(14, 14) end
         Style.PaintAccent(frame.leftTexture2)
@@ -1625,7 +1625,7 @@ local function dressEntry(frame)
                 if tex.SetBlendMode then tex:SetBlendMode("ADD") end
                 Style.PaintAccent(tex, ns.Kit.ROW_PICK)
             elseif menuIsArrow(frame, tex) then
-                tex:SetTexture(DUI.Art(MENU_CHEVRON))
+                tex:SetTexture(MENU_CHEVRON)
                 if tex.SetTexCoord then tex:SetTexCoord(0, 1, 0, 1) end
                 if tex.SetSize then tex:SetSize(10, 10) end
                 if tex.SetRotation then tex:SetRotation(MENU_CHEVRON_RIGHT) end

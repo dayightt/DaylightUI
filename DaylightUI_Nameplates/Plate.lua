@@ -494,7 +494,7 @@ function Plate.Create(parent, sample)
     -- angled left end showed a square corner of light past the border.
     local P = Plate.THREAT_PULSE
     p.threatLight = bar:CreateTexture(nil, "ARTWORK", nil, 3)
-    p.threatLight:SetTexture(DUI.Art(Plate.LINE))
+    p.threatLight:SetTexture(Plate.LINE)
     p.threatLight:SetBlendMode("ADD")
     Style.FollowFill(bar, p.threatLight)
     Style.SameMasks(p.threatLight, bar:GetStatusBarTexture())
@@ -516,7 +516,7 @@ function Plate.Create(parent, sample)
     hold:SetAllPoints(hp)
     hold:SetFrameLevel(bar:GetFrameLevel() + 2)
     p.dragon = hold:CreateTexture(nil, "ARTWORK")
-    p.dragon:SetTexture(DUI.Art(Plate.DRAGON.file))
+    p.dragon:SetTexture(Plate.DRAGON.file)
     p.dragon:Hide()
 
     -- Text over the bar, above its fill.
@@ -542,7 +542,7 @@ function Plate.Create(parent, sample)
     p.groupMarks = {}
     for _, side in ipairs({ "before", "after" }) do
         local m = words:CreateTexture(nil, "OVERLAY")
-        m:SetTexture(DUI.Art(Plate.GROUP_MARK_ART))
+        m:SetTexture(Plate.GROUP_MARK_ART)
         m:Hide()
         p.groupMarks[side] = m
     end
@@ -553,8 +553,8 @@ function Plate.Create(parent, sample)
     -- dark halo so it reads over a bright sky or a busy city.
     local cls = CreateFrame("Frame", nil, words)
     cls.halo = cls:CreateTexture(nil, "ARTWORK")
-    cls.halo:SetTexture(DUI.Art(Plate.GLOW))
-    cls.halo:SetVertexColor(DUI.Style.Shade(Plate.CLASS_ICON_HALO))
+    cls.halo:SetTexture(Plate.GLOW)
+    cls.halo:SetVertexColor(0, 0, 0, Plate.CLASS_ICON_HALO)
     cls.halo:SetPoint("CENTER")
     cls.icon = cls:CreateTexture(nil, "OVERLAY")
     cls.icon:SetAllPoints(cls)
@@ -590,7 +590,7 @@ function Plate.Create(parent, sample)
     DUI.Palette.Paint(p.questCount, "SetTextColor", Plate.QUEST_COLOR)
     p.questCount:Hide()
     p.marker = p:CreateTexture(nil, "OVERLAY")
-    p.marker:SetTexture(DUI.Art(Plate.MARKER_SHEET))
+    p.marker:SetTexture(Plate.MARKER_SHEET)
     p.marker:SetSize(Plate.MARKER, Plate.MARKER)
     p.marker:Hide()
     -- The arrows and the group focus mark sit on their own frame so a hidden
@@ -600,7 +600,7 @@ function Plate.Create(parent, sample)
     p.arrows = {}
     for key, turn in pairs(Plate.ARROW_TURN) do
         local a = p.arrowHost:CreateTexture(nil, "OVERLAY")
-        a:SetTexture(DUI.Art(Plate.ARROW_ART))
+        a:SetTexture(Plate.ARROW_ART)
         a:SetRotation(turn)
         a:Hide()
         p.arrows[key] = a
@@ -608,7 +608,7 @@ function Plate.Create(parent, sample)
     p.focusMark = {}
     for i = 1, 2 do
         local a = p.arrowHost:CreateTexture(nil, "OVERLAY")
-        a:SetTexture(DUI.Art(Plate.ARROW_ART))
+        a:SetTexture(Plate.ARROW_ART)
         a:SetRotation(Plate.ARROW_TURN.top)
         a:SetAlpha(0)
         a:Hide()
@@ -645,7 +645,7 @@ function Plate.Ring(parent, around, file, blend, layer)
     for key, tc in pairs(RING_COORDS) do
         -- Sides draw over the corners (they reach into the ends of a curve).
         local tex = ring:CreateTexture(nil, layer, nil, RING_SIDES[key] and 1 or 0)
-        tex:SetTexture(DUI.Art(file))
+        tex:SetTexture(file)
         if soft then tex:SetTexCoord(tc[1], tc[2], tc[3], tc[4]) end
         tex:SetBlendMode(blend)
         ring.pieces[key] = tex
@@ -668,12 +668,12 @@ function Plate.AddGleam(ring)
     ring.gleams = {}
     for _, key in ipairs({ "TOP", "BOTTOM" }) do
         local tail = ring:CreateTexture(nil, "OVERLAY", nil, 2)
-        tail:SetTexture(DUI.Art(Plate.LINE))
+        tail:SetTexture(Plate.LINE)
         tail:SetBlendMode("ADD")
         if gleamTail then tail:SetGradient("HORIZONTAL", gleamTail[1], gleamTail[2]) end
         tail:Hide()
         local blob = ring:CreateTexture(nil, "OVERLAY", nil, 3)
-        blob:SetTexture(DUI.Art(Plate.GLOW))
+        blob:SetTexture(Plate.GLOW)
         blob:SetBlendMode("ADD")
         DUI.Palette.Paint(blob, "SetVertexColor", c, 1)
         blob:Hide()
@@ -1200,12 +1200,12 @@ function Plate.NewExecute(bar)
     e.band = e:CreateTexture(nil, "ARTWORK")
     e.lit = e.hot:CreateTexture(nil, "ARTWORK", nil, 1)
     e.line = e:CreateTexture(nil, "OVERLAY")
-    for _, t in ipairs({ e.band, e.lit, e.line }) do t:SetTexture(DUI.Art(Plate.LINE)) end
+    for _, t in ipairs({ e.band, e.lit, e.line }) do t:SetTexture(Plate.LINE) end
     e.lit:SetAlpha(0)
     -- The spark rides the line, over everything on the bar, and breathes with the
     -- band (it sits on e.hot).
     e.spark = e.hot:CreateTexture(nil, "OVERLAY", nil, 2)
-    e.spark:SetTexture(DUI.Art(Plate.GLOW), "CLAMP", "CLAMP")
+    e.spark:SetTexture(Plate.GLOW, "CLAMP", "CLAMP")
     e.spark:SetBlendMode("ADD")
     e.spark:SetAlpha(0)
     e.spark:Hide()
@@ -1290,7 +1290,7 @@ local function setExecuteIcon(f, spell)
     local id = spell or Plate.EXECUTE_ICON
     local tex = type(C_Spell) == "table" and type(C_Spell.GetSpellTexture) == "function"
         and C_Spell.GetSpellTexture(id) or nil
-    f.icon:SetTexture(DUI.Art(tex or "Interface\\Icons\\INV_Sword_48"))
+    f.icon:SetTexture(tex or "Interface\\Icons\\INV_Sword_48")
 end
 
 -- Brings one plate's execute piece up to date with the finisher you know now.
@@ -1361,7 +1361,7 @@ end
 function Plate.NewExecuteIcon(parent)
     local f = CreateFrame("Frame", nil, parent)
     f.back = f:CreateTexture(nil, "BACKGROUND")
-    f.back:SetColorTexture(DUI.Style.Shade(1))
+    f.back:SetColorTexture(0, 0, 0, 1)
     f.back:SetAllPoints(f)
     f.icon = f:CreateTexture(nil, "ARTWORK")
     Style.CropIcon(f.icon)
@@ -1529,9 +1529,9 @@ end
 
 function Plate.SetExecuteTexture(t, file, tiled)
     if tiled then
-        t:SetTexture(DUI.Art(file), "REPEAT", "REPEAT")
+        t:SetTexture(file, "REPEAT", "REPEAT")
     else
-        t:SetTexture(DUI.Art(file))
+        t:SetTexture(file)
     end
     if t.SetHorizTile then
         t:SetHorizTile(tiled)
@@ -2265,7 +2265,6 @@ end
 -- an elite.
 Plate.ELITE = { elite = true, rareelite = true, worldboss = true }
 Plate.SKULL = { 1, 0.15, 0.15 }
-DUI.Palette.Role("plates.plate.skull", Plate.SKULL)   -- a theme can replace it (Palette.lua)
 
 function Plate.UpdateLevel(p)
     if not p.level:IsShown() then return end
@@ -2670,7 +2669,7 @@ function Plate.ShowClassIcon(p, token)
     local file, l, r, t, b
     if token and Plate.ClassIconSide(p, c) and p.name:IsShown() then file, l, r, t, b = Plate.ClassIconArt(token) end
     if file then
-        cls.icon:SetTexture(DUI.Art(file))
+        cls.icon:SetTexture(file)
         cls.icon:SetTexCoord(l, r, t, b)
         p.classIconOn = Plate.PlaceClassIcon(p)
     else
@@ -3297,7 +3296,7 @@ function Plate.UpdateQuest(p)
         -- A see-through image drawn inline holds the mark's space; the symbol
         -- (its dark edge is part of its own image) goes over it.
         p.quest:SetText("|T" .. DUI.MEDIA .. "mask-none.png:0|t")
-        p.questArt.icon:SetTexture(DUI.Art(DUI.MEDIA .. "objective-" .. kind .. ".png"))
+        p.questArt.icon:SetTexture(DUI.MEDIA .. "objective-" .. kind .. ".png")
         p.questArt.icon:SetVertexColor(r or 1, g or 1, b or 1)
     else
         p.quest:SetText("!")
@@ -3374,7 +3373,7 @@ function Plate.UpdateTarget(p)
             local long = key == "TOP" or key == "BOTTOM"
             -- A curved corner keeps its own texture (Plate.LayoutRing).
             if not round[key] then
-                tex:SetTexture(DUI.Art((sweep == "daylight" and long) and Style.GRADIENT_FILE or Plate.LINE))
+                tex:SetTexture((sweep == "daylight" and long) and Style.GRADIENT_FILE or Plate.LINE)
             end
             if sweep then
                 -- Long edges carry the whole sweep (Daylight's image, or the class pair across a

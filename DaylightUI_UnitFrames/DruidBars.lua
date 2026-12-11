@@ -412,7 +412,7 @@ local function makeRow(p)
     r.iconTex:SetPoint("BOTTOMRIGHT", r.icon, "BOTTOMRIGHT", -1, 1)
     Style.CropIcon(r.iconTex)
     r.iconMask = r.icon:CreateMaskTexture()
-    r.iconMask:SetTexture(DUI.Art(DUI.Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    r.iconMask:SetTexture(DUI.Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     r.iconMask:SetAllPoints(r.iconTex)
     r.iconTex:AddMaskTexture(r.iconMask)
     r.rim = W.Round(r.icon, "OVERLAY", 0, true)
@@ -420,7 +420,7 @@ local function makeRow(p)
     local spell = p.spell or 1126
     local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(p.kind and spell or 768)
     if p.key == "mana" then tex = "Interface\\Icons\\INV_Misc_Gem_Sapphire_02" end
-    if tex and not isSecret(tex) then r.iconTex:SetTexture(DUI.Art(tex)) end
+    if tex and not isSecret(tex) then r.iconTex:SetTexture(tex) end
     r.icon:Hide()
     if p.key == "energy" then
         r.secret = CreateFrame("Frame", nil, r)

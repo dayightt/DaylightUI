@@ -810,7 +810,7 @@ function Motion.EdgeRun(frame, opts)
     opts = opts or {}
     local run = {}
     local light = frame:CreateTexture(nil, "OVERLAY", nil, 6)
-    light:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    light:SetTexture(DUI.MEDIA .. "glow.png")
     light:SetBlendMode("ADD")
     local size = opts.size or 12
     light:SetSize(size, size)
@@ -1194,7 +1194,6 @@ end
 -- gives a small bump. The real text is written at once (layout sees it) and only
 -- hidden while the roll draws it. Gold and item levels keep CountTo.
 Motion.ROLL_LIGHT = { 1, 0.91, 0.745 }
-DUI.Palette.Role("core.motion.rollLight", Motion.ROLL_LIGHT)   -- a theme can replace it (Palette.lua)
 
 -- A count's characters and the color code each wears (nil: the text's own), or
 -- nil when it holds any other escape (a texture, a link) and can't be rolled.
@@ -1443,9 +1442,7 @@ Motion.BLADE_CUT = 0.12 -- seconds the line takes to cross
 Motion.BLADE_SPLIT = 7 -- px each half flies
 Motion.BLADE_FOR = 0.85 -- total seconds (for every kick)
 Motion.BLADE_EDGE = { 1, 0.96, 0.88 } -- someone else's interrupt light (yours uses the accent)
-DUI.Palette.Role("core.motion.bladeEdge", Motion.BLADE_EDGE)   -- a theme can replace it (Palette.lua)
 Motion.BLADE_BURST = { 1, 0.5, 0.4 } -- the glow as it breaks
-DUI.Palette.Role("core.motion.bladeBurst", Motion.BLADE_BURST)   -- a theme can replace it (Palette.lua)
 Motion.KICK_SHARDS = 6      -- shatter's pieces
 Motion.KICK_SPARKS = 14 -- embers and sparks
 Motion.KICK_DARK = { 0.12, 0.11, 0.1 } -- fizzle's burnt-out fill
@@ -1461,16 +1458,16 @@ function Motion.NewBlade(parent)
     for i = 1, Motion.KICK_SHARDS do
         local h = CreateFrame("Frame", nil, k)
         h.edge = h:CreateTexture(nil, "BORDER", nil, 0)
-        h.edge:SetTexture(DUI.Art(WHITE8))
+        h.edge:SetTexture(WHITE8)
         h.fill = h:CreateTexture(nil, "BORDER", nil, 1)
-        h.fill:SetTexture(DUI.Art(WHITE8))
+        h.fill:SetTexture(WHITE8)
         h:Hide()
         k.pieces[i] = h
     end
     k.halves = { k.pieces[1], k.pieces[2] }
     local function add(file, sub)
         local t = k:CreateTexture(nil, "OVERLAY", nil, sub)
-        t:SetTexture(DUI.Art(file))
+        t:SetTexture(file)
         t:SetBlendMode("ADD")
         t:SetAlpha(0)
         return t

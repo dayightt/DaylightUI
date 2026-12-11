@@ -146,7 +146,7 @@ local function paintSpell(b)
         return
     end
     local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
-    b.icon:SetTexture(DUI.Art(tex))
+    b.icon:SetTexture(tex)
 end
 
 -- The calls' and recall's cooldowns, through the client's duration object (the

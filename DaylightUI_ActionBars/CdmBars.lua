@@ -28,7 +28,6 @@ B.TIME_W = 40        -- width of the cooldown bar's time box at its right end
 B.UNDER_ALPHA = 0.5  -- alpha of the aura bar's own icon under the client's while the aura is down
 B.NEXT_ALPHA = 0.55  -- alpha of a charge bar's recharging piece
 B.LINE = { 0, 0, 0, 0.7 }
-DUI.Palette.Role("bars.cdmBars.line", B.LINE)   -- a theme can replace it (Palette.lua)
 
 local cooldowns = {}  -- [cooldownID] = cooldown bar
 local auras = {}      -- [cooldownID] = aura bar holder
@@ -83,14 +82,14 @@ local function fill(f, id)
     f.cooldownInfo.spellID = sid
     local tex = spellAPI("GetSpellTexture")
     tex = tex and tex(sid)
-    if type(tex) ~= "nil" then f.Icon.Icon:SetTexture(DUI.Art(tex)) end
+    if type(tex) ~= "nil" then f.Icon.Icon:SetTexture(tex) end
     local nameOf = spellAPI("GetSpellName")
     local ok, name = false, nil
     if nameOf then ok, name = pcall(nameOf, sid) end
     if C and C.Is(id) then   -- custom entries may have their own name and icon (the Seal)
         local own, look = C.Look(id)
         name, ok = own, true
-        if type(look) ~= "nil" then f.Icon.Icon:SetTexture(DUI.Art(look)) end
+        if type(look) ~= "nil" then f.Icon.Icon:SetTexture(look) end
     end
     if ok and type(name) == "string" and not secret(name) then f.Bar.Name:SetText(name) end
 end
@@ -370,7 +369,7 @@ end
 function B.PaintSample(f, block, button, w, h, texture, name)
     f.button = button
     f.cooldownInfo.spellID = ns.CdmOwn and ns.CdmOwn.SpellOf(f.cooldownID) or f.cooldownInfo.spellID
-    if type(texture) ~= "nil" then f.Icon.Icon:SetTexture(DUI.Art(texture)) end
+    if type(texture) ~= "nil" then f.Icon.Icon:SetTexture(texture) end
     f.Bar.Name:SetText(name or "")
     CD.StyleText(f, block)
     ns.BuffBars.LayoutSample(f, w, h, block)
@@ -509,7 +508,7 @@ local function layoutShield(h)
     s:SetPoint("TOPLEFT", h, "TOPLEFT", icon and (hh + Pixel.Px(h.Bar, 1) + T) or T, -T)
     s:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -T, T)
     s:SetFrameLevel(h.over:GetFrameLevel() - 1)
-    s:SetStatusBarTexture(DUI.Art(Style.BarFile("fill", ns.MEDIA.bars.cdm)))
+    s:SetStatusBarTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm))
     Style.SetBarGradient(s, false)
     s.spellColor = nil
     CD.ColorBase(h, s, s, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button,
@@ -542,7 +541,7 @@ local function makeShield(h)
     -- The same kind of gate for the whole bar, used while "Hide when missing" is on.
     local g = CreateFrame("StatusBar", nil, h)
     g:SetAllPoints(h)
-    g:SetStatusBarTexture(DUI.Art(Style.BarFile("fill")))
+    g:SetStatusBarTexture(Style.BarFile("fill"))
     g:GetStatusBarTexture():SetAlpha(0)
     g:SetMinMaxValues(0, 1)
     g:SetValue(0)
@@ -557,7 +556,7 @@ local function makeShield(h)
     -- takes the secret amount and the text sits in a clip on its fill.
     s.gate = CreateFrame("StatusBar", nil, s)
     s.gate:SetAllPoints(s)
-    s.gate:SetStatusBarTexture(DUI.Art(Style.BarFile("fill")))
+    s.gate:SetStatusBarTexture(Style.BarFile("fill"))
     s.gate:GetStatusBarTexture():SetAlpha(0)
     s.gate:SetMinMaxValues(0, 1)
     s.gate:SetValue(0)
@@ -688,7 +687,7 @@ function B.LayoutButton(h, btn, parts)
     DUI.Palette.Paint(parts.count, "SetTextColor", cc, 1)
     -- The fill: bar texture, then the block's or spell's color.
     local tex = parts.bar:GetStatusBarTexture()
-    if tex then tex:SetTexture(DUI.Art(Style.BarFile("fill", ns.MEDIA.bars.cdm))) end
+    if tex then tex:SetTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm)) end
     -- Filled by the shield left (Daylight UI's h.shield on top), so the client's fill, time
     -- and name step aside.
     local shield = byShield(h)
@@ -862,7 +861,7 @@ function B.LayoutFace(h)
     local f = h.face
     if not (f and f.parts) then return end
     local tex = h.Icon.Icon:GetTexture()
-    if type(tex) ~= "nil" then f.parts.icon:SetTexture(DUI.Art(tex)) end
+    if type(tex) ~= "nil" then f.parts.icon:SetTexture(tex) end
     B.LayoutButton(h, f, f.parts)
     f.parts.time:SetText("")
     dressTimer(f, ns.CdmRows and ns.CdmRows.BlockOf(h))

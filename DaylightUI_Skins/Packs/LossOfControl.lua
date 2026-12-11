@@ -91,7 +91,7 @@ end
 -- value may be secret, so they're passed along whole and never inspected.
 function Alert.Sync(h)
     local g = Alert.game
-    h.icon:SetTexture(DUI.Art(g.Icon:GetTexture()))
+    h.icon:SetTexture(g.Icon:GetTexture())
     h.name:SetText(g.AbilityName:GetText())
     local on = g.TimeLeft:IsShown()
     h.time:SetShown(on)
@@ -149,7 +149,7 @@ local function gone()
     local ghost = Alert.ghost
     if ghost and ghost:IsShown() then
         Alert.Layout(ghost)
-        ghost.icon:SetTexture(DUI.Art(g.Icon:GetTexture()))
+        ghost.icon:SetTexture(g.Icon:GetTexture())
         ghost.name:SetText(g.AbilityName:GetText())
     end
 end
@@ -164,7 +164,7 @@ local function sample()
     s:SetSize(Alert.game:GetSize())
     s:SetFrameStrata(Alert.game:GetFrameStrata())
     parts(s)
-    s.icon:SetTexture(DUI.Art(Alert.SAMPLE_ICON))
+    s.icon:SetTexture(Alert.SAMPLE_ICON)
     s.name:SetText(LOSS_OF_CONTROL_DISPLAY_STUN)
     s.time:SetText(Alert.SAMPLE_TIME)
     s.bar:SetMinMaxValues(0, 1)

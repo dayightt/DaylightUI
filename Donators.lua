@@ -283,7 +283,7 @@ local function podiumCard(row, place)
     f.name.english = true -- names aren't translated
     -- A thin lit line along the card's top, like Daylight UI's windows have.
     f.top = f:CreateTexture(nil, "ARTWORK")
-    f.top:SetTexture(DUI.Art(WHITE))
+    f.top:SetTexture(WHITE)
     f.top:SetHeight(1)
     f.top:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -1)
     f.top:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -1)
@@ -291,7 +291,7 @@ local function podiumCard(row, place)
     -- Its light, behind it on the row: a soft halo and the wisps.
     local r, g, b = Style.SweepAt(SPOT[place])
     f.halo = row:CreateTexture(nil, "BACKGROUND")
-    f.halo:SetTexture(DUI.Art(GLOW))
+    f.halo:SetTexture(GLOW)
     f.halo:SetBlendMode("ADD")
     f.halo:SetVertexColor(r, g, b, 1)
     f.halo:SetPoint("CENTER", f, "CENTER", 0, 6)
@@ -299,7 +299,7 @@ local function podiumCard(row, place)
     f.wisps = {}
     for i = 1, WISPS[place] do
         local tex = row:CreateTexture(nil, "BORDER")
-        tex:SetTexture(DUI.Art(GLOW))
+        tex:SetTexture(GLOW)
         tex:SetBlendMode("ADD")
         local t = SPOT[place] + (math.random() - 0.5) * 0.3
         tex:SetVertexColor(Style.SweepAt(t))
@@ -365,14 +365,14 @@ local function build(row)
 
     -- The divider: two rules fading out from a small diamond between them.
     row.dot = row:CreateTexture(nil, "ARTWORK")
-    row.dot:SetTexture(DUI.Art(WHITE))
+    row.dot:SetTexture(WHITE)
     row.dot:SetSize(5, 5)
     row.dot:SetRotation(math.pi / 4)
     row.dot:SetPoint("CENTER", row, "TOP", 0, -TOP_RULE)
     row.rules = {}
     for i, side in ipairs({ -1, 1 }) do
         local r = row:CreateTexture(nil, "ARTWORK")
-        r:SetTexture(DUI.Art(WHITE))
+        r:SetTexture(WHITE)
         r:SetSize(150, 1)
         r:SetPoint(side < 0 and "RIGHT" or "LEFT", row.dot, side < 0 and "LEFT" or "RIGHT", side * 10, 0)
         r.side = side
@@ -450,7 +450,7 @@ local function fill(card, names, first, n, width, ranked)
             line:SetHeight(LINE)
             if ranked == "monthly" then
                 line.heart = line:CreateTexture(nil, "ARTWORK")
-                line.heart:SetTexture(DUI.Art(HEART))
+                line.heart:SetTexture(HEART)
                 line.heart:SetSize(HEART_PX, HEART_PX)
                 line.heart:SetPoint("CENTER", line, "LEFT", 8, 0)
                 line.mark = CreateFrame("Frame", nil, line) -- the name's anchor, so the heart grows in place
@@ -462,7 +462,7 @@ local function fill(card, names, first, n, width, ranked)
                 line.rank:SetWidth(24)
             else
                 line.dot = line:CreateTexture(nil, "ARTWORK")
-                line.dot:SetTexture(DUI.Art(WHITE))
+                line.dot:SetTexture(WHITE)
                 line.dot:SetSize(5, 5)
                 line.dot:SetRotation(math.pi / 4)
                 line.dot:SetPoint("LEFT", line, "LEFT", 2, 0)

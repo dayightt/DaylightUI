@@ -495,7 +495,7 @@ function Breakdown.Refresh()
             if s then
                 row.icon:SetShown(s.icon ~= nil)
                 if s.icon then
-                    row.icon:SetTexture(DUI.Art(s.icon))
+                    row.icon:SetTexture(s.icon)
                     Style.CropIcon(row.icon)
                 end
                 fillRow(row, s, top, total, paintRow, i)

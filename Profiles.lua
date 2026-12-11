@@ -108,9 +108,6 @@ function Profiles.Snapshot(name)
             if v then p.positions[key] = v end
         end
     end
-    -- The theme's name rides along; its values are in the settings above (they
-    -- differ from Daylight UI's defaults), so the look arrives without the pack too.
-    p.theme = src.theme
     p.layout = EditMode.Export(name) or src.pendingLayout
     -- The screen's shape it was made on, so an import on a wider or narrower
     -- screen can bring the frames to the same places. That's the play area's
@@ -838,8 +835,7 @@ function Profiles.Build(shared, from, keep)
     local p
     if shared then
         p = { general = copy(shared.general) or {}, modules = copy(shared.modules) or {},
-              positions = copy(shared.positions) or {}, pendingLayout = shared.layout,
-              theme = type(shared.theme) == "string" and shared.theme or nil }
+              positions = copy(shared.positions) or {}, pendingLayout = shared.layout }
         local mine = keep or current
         for mod, paths in pairs(Profiles.SKIP) do
             local from = mine.modules[mod]
@@ -862,8 +858,7 @@ function Profiles.Build(shared, from, keep)
     else
         local src = from and DB.Fill(data()[from]) or current
         p = { general = copy(src.general), modules = copy(src.modules), positions = copy(src.positions),
-              pendingLayout = EditMode.Export(from) or src.pendingLayout,
-              theme = src.theme, themeData = copy(src.themeData) }
+              pendingLayout = EditMode.Export(from) or src.pendingLayout }
     end
     -- Created now, so it's already past the one-time gradient swap (DB.lua).
     -- Without this the next load would turn its plain "class" picks into
@@ -1397,13 +1392,9 @@ function Profiles.ImportInto(shared, take)
     local new = Profiles.Build(Profiles.Take(shared, take), nil, old)
     -- What the profile carries besides its settings stays: the pack it came
     -- from, the upgrades it already had.
-    -- The theme comes with the Appearance part: taken, the profile is on the
-    -- shared one's theme (or none); left, it stays on its own.
-    local theme, themeData = new.theme, new.themeData
     for k, v in pairs(old) do
         if new[k] == nil and k ~= "pendingLayout" then new[k] = v end
     end
-    if take[Profiles.GENERAL] then new.theme, new.themeData = theme, themeData end
     new.pendingLayout = old.pendingLayout
     Profiles.Replace(name, new)
     local layout = take[Profiles.LAYOUT] and shared.layout

@@ -211,7 +211,7 @@ local function ease(p) return 0.5 - 0.5 * math.cos(math.pi * p) end
 
 local function tex(parent, layer, sub)
     local t = parent:CreateTexture(nil, layer, nil, sub)
-    t:SetTexture(DUI.Art(MEDIA_GLOW))
+    t:SetTexture(MEDIA_GLOW)
     t:SetBlendMode("ADD")
     return t
 end
@@ -634,7 +634,7 @@ function Campfire.Rested()
     local m = f.mark
     local icon = spellCall("GetSpellTexture", Campfire.BENEFITS)
     local name = spellCall("GetSpellName", Campfire.BENEFITS)
-    m.icon:SetTexture(DUI.Art(icon))
+    m.icon:SetTexture(icon)
     m.icon:SetShown(icon ~= nil)
     m.name:SetText(type(name) == "string" and name or "")
     m:SetAlpha(0)

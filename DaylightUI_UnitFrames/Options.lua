@@ -694,7 +694,7 @@ local spellColorItem = {
             line:ClearAllPoints()
             line:SetPoint("TOPLEFT", row.list, "TOPLEFT", 0, -(i - 1) * SPELL_LINE)
             line:SetPoint("TOPRIGHT", row.list, "TOPRIGHT", 0, -(i - 1) * SPELL_LINE)
-            line.icon:SetTexture(DaylightUI.Art(e.icon or 134400))
+            line.icon:SetTexture(e.icon or 134400)
             line.text:SetText(e.name or "")
             line.swatch.Refresh()
             W.Stripe(line, i % 2 == 0)

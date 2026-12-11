@@ -191,7 +191,7 @@ function Card.Build(page)
     local _
     _, f.zone = line(f, y, ZONE or L["Zone"])
     f.dot = f:CreateTexture(nil, "ARTWORK")
-    f.dot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+    f.dot:SetTexture(DUI.MEDIA .. "shape-circle.png")
     f.dot:SetSize(Card.DOT, Card.DOT)
     f.dot:SetPoint("TOPLEFT", f, "TOPLEFT", Card.PAD + Card.KEY_W, y - 8)
     f.zone:SetPoint("TOPLEFT", f, "TOPLEFT", Card.PAD + Card.KEY_W + Card.DOT + 6, y - 4)

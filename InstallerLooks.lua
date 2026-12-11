@@ -263,7 +263,7 @@ function Looks.Crowd(parent)
             p.name = Style.Text(f, size, "CENTER")
             p.name:SetText(who.name)
             p.icon = f:CreateTexture(nil, "ARTWORK")
-            p.icon:SetTexture(DUI.Art(DUI.MEDIA .. "class\\" .. string.lower(who.class) .. ".tga"))
+            p.icon:SetTexture(DUI.MEDIA .. "class\\" .. string.lower(who.class) .. ".tga")
             p.icon:SetSize(iconSize, iconSize)
             p.icon:SetPoint("BOTTOM", p.name, "TOP", 0, Looks.ICON_LIFT)
             p.icon:SetShown(look.key ~= "none")
@@ -346,7 +346,7 @@ function Looks.Costs(parent)
             local icon = b:CreateTexture(nil, "ARTWORK")
             icon:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
             icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
-            icon:SetTexture(DUI.Art(spell.icon))
+            icon:SetTexture(spell.icon)
             Style.CropIcon(icon)
             if spell.short then icon:SetAlpha(Skin.OUT_OF_RANGE or 0.4) end
             if look.key == "on" then
@@ -493,10 +493,10 @@ function Looks.NpcIcons(parent)
                 SetPortraitTexture(tex, "player")
                 Style.CropIcon(tex)
             elseif i == 1 then
-                tex:SetTexture(DUI.Art(set.foes))
+                tex:SetTexture(set.foes)
                 tex:SetTexCoord(0, 0.25, 0, 0.25)
             else
-                tex:SetTexture(DUI.Art(set.friendly))
+                tex:SetTexture(set.friendly)
             end
         end
         return row

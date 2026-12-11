@@ -92,7 +92,7 @@ end
 
 local function layer(parent, file, draw, sub, blendMode)
     local t = parent:CreateTexture(nil, draw, nil, sub)
-    t:SetTexture(DUI.Art(file))
+    t:SetTexture(file)
     t:SetBlendMode(blendMode or "ADD")
     -- Sizes animate below a pixel: no snapping to the grid.
     if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
@@ -114,7 +114,7 @@ local function sweep(parent, art)
     cd:SetDrawEdge(false)
     if cd.SetDrawBling then cd:SetDrawBling(false) end
     cd:SetHideCountdownNumbers(true)
-    cd:SetSwipeTexture(DUI.Art(art))
+    cd:SetSwipeTexture(art)
     cd:SetReverse(true)
     cd:EnableMouse(false)
     return cd

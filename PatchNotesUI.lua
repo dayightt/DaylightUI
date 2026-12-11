@@ -165,7 +165,7 @@ local function piece(card, i)
         local W = DUI.Widgets
         p = {}
         p.dot = card:CreateTexture(nil, "ARTWORK")
-        p.dot:SetTexture(DUI.Art(DUI.MEDIA .. "ui-pill.png"))
+        p.dot:SetTexture(DUI.MEDIA .. "ui-pill.png")
         p.dot:SetSize(5, 5)
         p.text = W.Font(card, DUI.Style.FONT, TEXT, W.COLORS.text)
         p.text:SetWordWrap(true)

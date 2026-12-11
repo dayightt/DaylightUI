@@ -1469,7 +1469,7 @@ local function sweepOne(ov, box)
         h = CreateFrame("Frame", nil, UIParent)
         h:EnableMouse(false)
         h.light = h:CreateTexture(nil, "OVERLAY")
-        h.light:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+        h.light:SetTexture(DUI.MEDIA .. "glow.png")
         h.light:SetBlendMode("ADD")
         h.light:Hide()
         ov.shine = h

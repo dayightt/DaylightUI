@@ -49,7 +49,7 @@ local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
 
 local function tex(parent, layer, c, sub)
     local t = parent:CreateTexture(nil, layer, nil, sub)
-    t:SetTexture(DUI.Art(WHITE))
+    t:SetTexture(WHITE)
     if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
@@ -128,7 +128,7 @@ end
 local function makeStep(parent)
     local st = CreateFrame("Frame", nil, parent)
     st.dot = st:CreateTexture(nil, "ARTWORK")
-    st.dot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+    st.dot:SetTexture(DUI.MEDIA .. "shape-circle.png")
     st.dot:SetSize(6, 6)
     st.dot:SetPoint("LEFT", st, "LEFT", 2, 0)
     st.text = Style.Text(st, Style.SIZE.small, "LEFT")
@@ -276,7 +276,7 @@ local function fillRow(b, c, open, steps, dh, w)
     b.expandable = open or Challenges.HasMore(Challenges.page, c, w)
     if not b.expandable then Win.Parts.Light(b.hi, false) end
     local done = c.done
-    b.icon:SetTexture(DUI.Art(c.icon or 134400))
+    b.icon:SetTexture(c.icon or 134400)
     b.icon:SetDesaturated(not done and not open)
     local l = done and 1 or 0.6
     b.icon:SetVertexColor(l, l, l, 1)

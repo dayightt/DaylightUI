@@ -74,16 +74,11 @@ Items.FREE_SIZE = Style.SIZE.small
 -- every item reads as a slot), poor (a darker gray) and the Hearthstone (light
 -- blue, easy to spot). Everything else uses its quality color.
 Items.EMPTY = { 0.165, 0.149, 0.125 }
-DUI.Palette.Role("bags.items.empty", Items.EMPTY)   -- a theme can replace it (Palette.lua)
 Items.WELL = { 0.063, 0.063, 0.071 }   -- inside an empty slot, a shade under the window
-DUI.Palette.Role("bags.items.well", Items.WELL)   -- a theme can replace it (Palette.lua)
 Items.COMMON = { 0.6, 0.6, 0.6 }
-DUI.Palette.Role("bags.items.common", Items.COMMON)   -- a theme can replace it (Palette.lua)
 Items.POOR = { 0.36, 0.36, 0.36 }
-DUI.Palette.Role("bags.items.poor", Items.POOR)   -- a theme can replace it (Palette.lua)
 Items.POOR_ALPHA = 0.5
 Items.HEARTH = { 0.45, 0.75, 1 }
-DUI.Palette.Role("bags.items.hearth", Items.HEARTH)   -- a theme can replace it (Palette.lua)
 for _, k in ipairs({ "EMPTY", "WELL", "COMMON", "POOR", "HEARTH" }) do
     DUI.Palette.Role("bags." .. k:lower(), Items[k])   -- a theme can replace them (Palette.lua)
 end
@@ -574,8 +569,8 @@ function Items.Dress(btn)
     local clock = Style.DurationFormatter()
     if clock and type(cd) == "table" and cd.SetCountdownFormatter then DUI.SafeCall(cd.SetCountdownFormatter, cd, clock) end
     p.shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
-    p.shade:SetTexture(DUI.Art(Items.SHADE))
-    p.shade:SetVertexColor(DUI.Style.Shade(Items.SHADE_ALPHA))
+    p.shade:SetTexture(Items.SHADE)
+    p.shade:SetVertexColor(0, 0, 0, Items.SHADE_ALPHA)
     -- Overlays: bind type top left, equipment set mark top right, gear item level
     -- bottom left (the count stays bottom right).
     p.bind = btn:CreateFontString(nil, "OVERLAY")
@@ -593,20 +588,20 @@ function Items.Dress(btn)
     p.lockLayer:SetAllPoints(btn)
     p.lockLayer:SetFrameLevel(btn:GetFrameLevel() + 12)
     p.lock = p.lockLayer:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.lock:SetTexture(DUI.Art(DUI.MEDIA .. Items.LOCK_ART))
+    p.lock:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
     p.lock:Hide()
     -- The game's padlock art came out near black once tinted with a dark accent,
     -- and an accent-colored one blended into the icon art: a light gray lock over
     -- a solid black copy a little bigger reads on any icon.
     p.lockShade = p.lockLayer:CreateTexture(nil, "OVERLAY", nil, 3)
-    p.lockShade:SetTexture(DUI.Art(DUI.MEDIA .. Items.LOCK_ART))
-    p.lockShade:SetVertexColor(DUI.Style.Shade(1))
+    p.lockShade:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
+    p.lockShade:SetVertexColor(0, 0, 0, 1)
     local c = Items.LOCK_COLOR
     DUI.Palette.Paint(p.lock, "SetVertexColor", c, 1)
     p.lockShade:Hide()
     -- A quest item no quest needs any more (QuestNeed.lua): a small check bottom left.
     p.done = btn:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.done:SetTexture(DUI.Art(DUI.MEDIA .. "ui-check.png"))
+    p.done:SetTexture(DUI.MEDIA .. "ui-check.png")
     p.done:Hide()
     -- A slot Clean Up leaves alone (Keep.lua): an accent line along the bottom.
     p.keep = btn:CreateTexture(nil, "OVERLAY", nil, 2)
@@ -622,7 +617,7 @@ function Items.Dress(btn)
     p.newDot:Hide()
     for _, t in ipairs({ p.newGlow, p.newDot }) do
         local m = btn:CreateMaskTexture()
-        m:SetTexture(DUI.Art(DUI.Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        m:SetTexture(DUI.Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         m:SetAllPoints(t)
         t:AddMaskTexture(m)
     end
@@ -640,7 +635,7 @@ function Items.Dress(btn)
     p.glint:Hide()
     for i, side in ipairs({ "left", "right" }) do
         local t = p.glint:CreateTexture(nil, "OVERLAY")
-        t:SetTexture(DUI.Art(Items.WHITE))
+        t:SetTexture(Items.WHITE)
         t:SetBlendMode("ADD")
         t:SetRotation(Items.SHINE_TILT)
         if CreateColor then
@@ -652,7 +647,7 @@ function Items.Dress(btn)
     local hl = btn.GetHighlightTexture and btn:GetHighlightTexture()
     if hl then hl:SetColorTexture(1, 1, 1, 0.12) end
     local pushed = btn.GetPushedTexture and btn:GetPushedTexture()
-    if pushed then pushed:SetColorTexture(DUI.Style.Shade(0.3)) end
+    if pushed then pushed:SetColorTexture(0, 0, 0, 0.3) end
     -- Alt-right-click picks this item's group (the game does nothing with that
     -- click on a bag item). A plain right click or an Alt-left-click at the
     -- Auction House puts the item on the Sell tab of Daylight UI's auction
@@ -970,7 +965,7 @@ function Items.PaintCheap(btn, on)
         for _, t in ipairs({ p.cheapGlow, p.cheapDot }) do
             t:SetColorTexture(1, 1, 1, 1)
             local m = btn:CreateMaskTexture()
-            m:SetTexture(DUI.Art(DUI.Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetTexture(DUI.Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
             m:SetAllPoints(t)
             t:AddMaskTexture(m)
             t:Hide()

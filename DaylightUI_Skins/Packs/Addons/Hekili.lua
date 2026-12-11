@@ -113,7 +113,7 @@ function HekiliSkin.Button(b, A, L, kind)
             st.clip = CreateFrame("Frame", nil, b)
             st.clip:SetClipsChildren(true)
             st.light = st.clip:CreateTexture(nil, "OVERLAY")
-            st.light:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+            st.light:SetTexture(DUI.MEDIA .. "glow.png")
             st.light:SetBlendMode("ADD")
             st.light:Hide()
         end
@@ -132,8 +132,8 @@ function HekiliSkin.Button(b, A, L, kind)
     if type(b.Border) == "table" then b.Border:SetAlpha(0) end
     if small then return end
 
-    st.shade:SetTexture(DUI.Art(A.SHADE_FILE))
-    st.shade:SetVertexColor(DUI.Style.Shade(A.SHADE))
+    st.shade:SetTexture(A.SHADE_FILE)
+    st.shade:SetVertexColor(0, 0, 0, A.SHADE)
     st.shade:SetAllPoints(b.Texture)
     if type(b.Mask) == "table" and not st.shadeMasked then
         st.shade:AddMaskTexture(b.Mask)

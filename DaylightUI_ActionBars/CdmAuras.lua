@@ -707,8 +707,8 @@ function A.Acquire(id, parent, always, size, text)
         h.under:SetTexCoord(Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4])
         h.underShade = h.underBox:CreateTexture(nil, "ARTWORK", nil, 3)
         h.underShade:SetAllPoints(h.under)
-        h.underShade:SetTexture(DUI.Art(Skin.SHADE_FILE))
-        h.underShade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
+        h.underShade:SetTexture(Skin.SHADE_FILE)
+        h.underShade:SetVertexColor(0, 0, 0, Skin.SHADE)
         placeUnder(h)
         holders[id] = h
         DUI.SafeCall(setup, h, id)
@@ -725,8 +725,8 @@ function A.Acquire(id, parent, always, size, text)
         end
         if type(tex) ~= "nil" then
             h.sid = sid
-            h.under:SetTexture(DUI.Art(tex))
-            if h.face then h.face.icon:SetTexture(DUI.Art(tex)) end
+            h.under:SetTexture(tex)
+            if h.face then h.face.icon:SetTexture(tex) end
         end
     end
     -- The grayed icon only shows with Show missing buffs. While the aura is up
@@ -822,7 +822,7 @@ end
 local function makeAmount(h)
     local g = CreateFrame("StatusBar", nil, h)
     g:SetAllPoints(h)
-    g:SetStatusBarTexture(DUI.Art(Style.BarFile("fill")))
+    g:SetStatusBarTexture(Style.BarFile("fill"))
     g:GetStatusBarTexture():SetAlpha(0)
     g:SetMinMaxValues(0, 1)
     g:SetValue(0)
@@ -940,8 +940,8 @@ function makeFace(h)
     Skin.StyleCooldown(f.cd)
     f.shade = f.box:CreateTexture(nil, "ARTWORK", nil, 3)
     f.shade:SetAllPoints(f.icon)
-    f.shade:SetTexture(DUI.Art(Skin.SHADE_FILE))
-    f.shade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
+    f.shade:SetTexture(Skin.SHADE_FILE)
+    f.shade:SetVertexColor(0, 0, 0, Skin.SHADE)
     -- Stack count above the swipe.
     f.top = CreateFrame("Frame", nil, f.box)
     f.top:SetAllPoints(f.box)
@@ -954,7 +954,7 @@ function makeFace(h)
     end
     h.face = f
     local tex = h.under and h.under:GetTexture()
-    if type(tex) ~= "nil" then f.icon:SetTexture(DUI.Art(tex)) end
+    if type(tex) ~= "nil" then f.icon:SetTexture(tex) end
     placeFace(h)
 end
 
@@ -1017,8 +1017,8 @@ function paintFace(h)
         if type(icon) ~= "nil" and icon ~= false and f.shownIcon ~= icon then
             f.shownIcon = icon
             local tex = f.icon or (f.parts and f.parts.icon)
-            if tex then tex:SetTexture(DUI.Art(icon)) end
-            if h.under then h.under:SetTexture(DUI.Art(icon)) end
+            if tex then tex:SetTexture(icon) end
+            if h.under then h.under:SetTexture(icon) end
         end
     end
     local a = (up and not h.hideUp) and 1 or 0

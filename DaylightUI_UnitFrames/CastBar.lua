@@ -1070,8 +1070,8 @@ local function paintLocked(h, pal)
     -- The Daylight fill is a colored picture, so tinted it would still read as the
     -- same gradient, only darker. A bar texture picked by the player lies over it all.
     local grain, sweep = Style.BarGrainOf(h.bar)
-    if sweep then o:SetTexture(DUI.Art(grain and "Interface\\Buttons\\WHITE8X8" or Style.BAR.fill))
-    else o:SetTexture(DUI.Art(h.bar:GetStatusBarTexture():GetTexture())) end
+    if sweep then o:SetTexture(grain and "Interface\\Buttons\\WHITE8X8" or Style.BAR.fill)
+    else o:SetTexture(h.bar:GetStatusBarTexture():GetTexture()) end
     o:SetVertexColor(pal.locked.r, pal.locked.g, pal.locked.b, 1)
     -- With a two-color fill, the "Can't interrupt" pair.
     if CB.cfg.fill == "pair" and DUI.Gradients then
@@ -1585,7 +1585,7 @@ function CB.ShowSample(h, cast)
     h.text:SetText(showsName(h) and cast.text or "")
     local mode = timeMode(h)
     CB.SetTime(h, mode == "none" and "" or mode == "total" and "1.2 / 2.5" or "1.2")
-    if h.icon then h.icon:SetTexture(DUI.Art(cast.icon)) end
+    if h.icon then h.icon:SetTexture(cast.icon) end
     h.notInterruptible = nil
     -- Your interrupt back a little before the sample cast ends.
     if h.kickMark then
@@ -1775,7 +1775,7 @@ function CB.ShowInstant(h, refill, light)
     local name = C_Spell.GetSpellName and C_Spell.GetSpellName(i.spell)
     h.text:SetText(showsName(h) and name or "")
     CB.SetTime(h, "")
-    if h.icon then h.icon:SetTexture(DUI.Art(C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(i.spell) or nil)) end
+    if h.icon then h.icon:SetTexture(C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(i.spell) or nil) end
     CB.ApplyColor(h)
     if h.column and h:IsShown() and h.slide.goal == 0 then h.slide:To(1) end
     showBar(h)
@@ -1803,7 +1803,7 @@ function CB.Light(h)
     local t = h.light
     if not t then
         t = h.bar:CreateTexture(nil, "OVERLAY", nil, 6)
-        t:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+        t:SetTexture(DUI.MEDIA .. "glow.png")
         t:SetBlendMode("ADD")
         Style.ClipLike(t, h.bar:GetStatusBarTexture())
         t:Hide()
@@ -1842,7 +1842,7 @@ function CB.PlayInstant(h, away)
     h.bar:SetTimerDuration(d, Enum.StatusBarInterpolation.Immediate, CB.InstantWay())
     h.text:SetText(showsName(h) and name or "")
     CB.SetTime(h, "")
-    if h.icon then h.icon:SetTexture(DUI.Art(icon)) end
+    if h.icon then h.icon:SetTexture(icon) end
     CB.Light(h)
     h.playing = (h.playing or 0) + 1
     local mine = h.playing
@@ -1993,7 +1993,7 @@ function CB.Refresh(h, glide)
     CB.UpdateKickMark(h)
     -- With the name off, a batch still shows its progress.
     if showsName(h) then h.text:SetText(name) else h.text:SetText(count or "") end
-    if h.icon then h.icon:SetTexture(DUI.Art(texture)) end
+    if h.icon then h.icon:SetTexture(texture) end
     CB.ApplyColor(h)
     -- Sliding back under after the last cast: bring it back out.
     if h.column and h:IsShown() and h.slide.goal == 0 then h.slide:To(1) end

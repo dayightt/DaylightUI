@@ -38,7 +38,7 @@ local function light(p)
     top:SetAllPoints(p)
     top:SetFrameLevel(cd:GetFrameLevel() + 1)
     local head = top:CreateTexture(nil, "OVERLAY")
-    head:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    head:SetTexture(DUI.MEDIA .. "glow.png")
     head:SetBlendMode("ADD")
     cd.head = head
     p.arriveLight = cd
@@ -127,7 +127,7 @@ function Arrive.Start(f, fadeKey, fromHere)
         -- A flat ring has no band to light: its sweep would cover the picture.
         if not p.flatOn then
             local cd = light(p)
-            cd:SetSwipeTexture(DUI.Art(p.fillFile or ns.UF.RING_FILE))
+            cd:SetSwipeTexture(p.fillFile or ns.UF.RING_FILE)
             cd:SetSize(p.ring:GetWidth(), p.ring:GetHeight())
             cd.head:SetSize(0.4 * p:GetWidth(), 0.4 * p:GetWidth())
         end

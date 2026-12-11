@@ -361,7 +361,7 @@ function Tip.PaintLight(s, owner, pair)
     end
     if not t then
         t = s:CreateTexture(nil, "OVERLAY", nil, 7)
-        t:SetTexture(DUI.Art(Tip.WHITE))
+        t:SetTexture(Tip.WHITE)
         s.tipLight = t
         -- Along the top edge's own spot: it runs between the corner curves
         -- and follows every layout of the shell.
@@ -534,11 +534,11 @@ function Tip.StyleBar()
         local back = bar:CreateTexture(nil, "BACKGROUND")
         back:SetAllPoints(bar)
         Style.TrackBack(back, ns.MEDIA.bars.health)
-        back:SetVertexColor(DUI.Style.Shade(0.6))
+        back:SetVertexColor(0, 0, 0, 0.6)
         -- A plain 1 px black edge; a bar this thin is too small for the
         -- rounded shell.
         local edge = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
-        edge:SetColorTexture(DUI.Style.Shade(1))
+        edge:SetColorTexture(0, 0, 0, 1)
         Tip.barEdge = edge
         -- The game recolors it by health as the value changes, so Daylight UI's color (class
         -- or reaction) is put back after. Use a script hook, never a hook on

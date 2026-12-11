@@ -300,7 +300,7 @@ function Pins.Draw()
         if Pins.Shows(p) then
             local b = button()
             b.pin = p
-            b.icon:SetTexture(DUI.Art(DUI.MEDIA .. "mappin-" .. p.kind .. ".png"))
+            b.icon:SetTexture(DUI.MEDIA .. "mappin-" .. p.kind .. ".png")
             local c = Pins.Color(p)
             DUI.Palette.Paint(b.icon, "SetVertexColor", c, 1)
             b.at = 1
