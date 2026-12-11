@@ -11,7 +11,13 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Unit frames", "A 3D portrait no longer keeps the last target's model when the new one is too far away" },
+        { "Unit frames", "Changing form no longer stutters with the druid form bars on" },
+        { "Nameplates", "A priest's execute range shows once you know Shadow Word: Death" },
+        { "Bags", "Dropping a bag on a bag slot in a fight no longer brings up an error" },
+        { "Little touches", "The gears in the Engineering crafting scene mesh instead of overlapping" },
+    } },
     { version = "2.8.3", date = "2026-12-10", summary = "More control over window skins and portraits, controller tidying, Traditional Chinese, and fixes for bags, bars and professions.", new = {
         { "Window skins", "Every game window has its own switch, so you can turn the look off for just one" },
         { "Controller", "Open the loot window higher up, tuck the tooltip into the corner, and hide the bars' markers and button hints" },

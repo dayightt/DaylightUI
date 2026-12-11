@@ -284,7 +284,8 @@ local Scene = {
     CRAFT_LINGER = 2.5, -- s a craft's scene waits for the next craft
     BUBBLE_LIFE = 2.4,  -- s a bubble lives
     GEAR_RATIO = 2,     -- the small gear turns this much faster: 16 teeth to 8
-    GEAR_APART = 63,    -- between the gears' middles
+    GEAR_APART = 66,    -- between the gears' middles: nearer, the teeth cut into each other
+    GEAR_HALF = math.pi / 8, -- half a tooth of the small gear, so its teeth meet the big one's gaps
     GEAR_KICK = 5,      -- the speed on a finished item, times normal
     GEAR_SETTLE = 0.8,  -- s back to normal
     NEEDLE_SEW = 9,     -- the needle's speed
@@ -708,7 +709,7 @@ local function stepGears(dt, fade)
         spun = spun + dt * theme.spin * (1 + (Scene.GEAR_KICK - 1) * kick * kick)
     end
     f.bobber:SetRotation(spun)
-    small:SetRotation(-spun * Scene.GEAR_RATIO)
+    small:SetRotation(-spun * Scene.GEAR_RATIO + Scene.GEAR_HALF)
 end
 
 -- The needle works at the end of the seam, dipping into the cloth.

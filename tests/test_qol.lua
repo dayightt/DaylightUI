@@ -1963,7 +1963,12 @@ T.test("qol: workshop: the gears turn opposite ways, the small one twice as fast
     play(1)
     local big, small = turned(frame().bobber), turned(frame().hammer)
     T.eq(big > 0, true)
-    T.near(small, -big * Scene.GEAR_RATIO, 0.001)
+    -- The big gear's 16 teeth and the small one's 8 both start with a tooth toward the
+    -- other, so the small one sits half a tooth (pi / 8) further round, and the two are
+    -- as far apart as a tooth's tip is from the other's root (0.49 and about 0.44 of 96,
+    -- 0.49 and 0.39 of 48): nearer, the teeth cut into each other.
+    T.near(small, -big * Scene.GEAR_RATIO + math.pi / 8, 0.001)
+    T.truthy(Scene.GEAR_APART >= 66, "a tooth's tip stays out of the other gear")
 end)
 
 T.test("qol: workshop: a finished item kicks them, then they settle", function()

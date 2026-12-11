@@ -162,6 +162,12 @@ end
 
 local function slotButton(strip, bag, profession)
     local function put()
+        -- The game blocks an addon's PutItemInBag in a fight: say why and leave
+        -- the bag on the cursor.
+        if InCombatLockdown() then
+            if UIErrorsFrame then UIErrorsFrame:AddExternalErrorMessage(ERR_NOT_IN_COMBAT or L["Not in combat."]) end
+            return
+        end
         local inv = invSlot(bag)
         if ns.Swap.Try(bag, inv) then return end
         if inv and PutItemInBag then PutItemInBag(inv) end

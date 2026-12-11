@@ -3352,13 +3352,15 @@ function UF.UpdateBackdrop(f)
         mode = "2d"
     end
     if mode == "3d" then
-        b.art:Hide()
-        b.fade:Hide()
         b.model:Show()
-        DUI.SafeCall(b.model.SetUnit, b.model, u)
-        DUI.SafeCall(b.model.SetPortraitZoom, b.model, UF.CARD_ZOOM)
-        UF.FollowModels(f)
-        return
+        if UF.SetModel(b.model, u) then
+            b.art:Hide()
+            b.fade:Hide()
+            DUI.SafeCall(b.model.SetPortraitZoom, b.model, UF.CARD_ZOOM)
+            UF.FollowModels(f)
+            return
+        end
+        mode = "2d"
     end
     b.model:Hide()
     if mode == "2d" then
@@ -3370,6 +3372,21 @@ function UF.UpdateBackdrop(f)
     end
     b.art:Hide()
     b.fade:Hide()
+end
+
+-- Puts a unit's 3D model on; false when the game has none to give. A player too
+-- far away has no model loaded, and SetUnit then leaves the last unit's one up.
+function UF.SetModel(m, u)
+    local near = UnitIsVisible(u)
+    if not isSecret(near) and near == false then return false end
+    -- Only for someone new: the same unit's refresh would blink.
+    local who = UnitGUID(u)
+    if isSecret(who) or who ~= m.wearer then
+        if m.ClearModel then DUI.SafeCall(m.ClearModel, m) end
+        m.wearer = not isSecret(who) and who or nil
+    end
+    local ok, set = DUI.SafeReturn(m.SetUnit, m, u)
+    return ok and (isSecret(set) or set ~= false)
 end
 
 -- Class icons for players, the picked NPC icons for NPCs, faces when the
@@ -3430,16 +3447,17 @@ function UF.UpdatePortrait(f)
         mode = "2d"
     end
     if mode == "3d" then
-        p.icon:Hide()
-        p.rim:SetShown(not p.shapeArt)   -- a square's straight band already covers the model's edges
         p.model:Show()
-        DUI.SafeCall(p.model.SetUnit, p.model, u)
-        DUI.SafeCall(p.model.SetPortraitZoom, p.model, 1)
-        DUI.SafeCall(p.model.SetCamDistanceScale, p.model, UF.MODEL_CLOSER)
-        -- At the frame's right end the model turns toward its bar.
-        DUI.SafeCall(p.model.SetFacing, p.model, f.spec.slant == "left" and -UF.MODEL_TURN or 0)
-        UF.FollowModels(f)
-        return
+        if UF.SetModel(p.model, u) then
+            p.icon:Hide()
+            p.rim:SetShown(not p.shapeArt)   -- a square's straight band already covers the model's edges
+            DUI.SafeCall(p.model.SetPortraitZoom, p.model, 1)
+            DUI.SafeCall(p.model.SetCamDistanceScale, p.model, UF.MODEL_CLOSER)
+            -- At the frame's right end the model turns toward its bar.
+            DUI.SafeCall(p.model.SetFacing, p.model, f.spec.slant == "left" and -UF.MODEL_TURN or 0)
+            UF.FollowModels(f)
+            return
+        end
     end
     p.model:Hide()
     p.rim:Hide()

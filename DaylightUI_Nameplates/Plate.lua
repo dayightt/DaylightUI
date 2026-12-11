@@ -158,7 +158,7 @@ Plate.THREAT_PULSE = { strength = 0.25, aggro = 0.7, warn = 0.4, glowLow = 0.35 
 Plate.EXECUTE_CLASSES = {
     WARRIOR = { 5308, 20658, 20660, 20661, 20662, always = true }, -- Execute
     PALADIN = { 24275, 24274, 24239, always = true }, -- Hammer of Wrath
-    PRIEST = { 32379, 32996 }, -- Shadow Word: Death
+    PRIEST = { 1309595, 1309633, 1309635, 1309636 }, -- Shadow Word: Death (this game's own ids, not retail's)
 }
 Plate.EXECUTE_ICON = 5308 -- the icon for "Always" on a class with no finisher (Execute's)
 Plate.EXECUTE_ICON_SIZE = 1.25 -- the icon, in bar heights
