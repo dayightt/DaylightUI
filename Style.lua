@@ -4541,6 +4541,18 @@ function Style.DressText(fs, size, opts)
     if opts and opts.untracked then textSize[fs] = nil end
 end
 
+-- The size to dress a text again with, from the size it's drawn at now. A text
+-- Daylight UI already sized is drawn at its own size times the Text size
+-- setting, so handing that back to DressText would scale it again on every
+-- pass and the text grows without end. Still at what Daylight UI gave it: its
+-- own size. Changed since (the game or an addon set a new one): the new size.
+function Style.DrawnSize(fs, drawn)
+    if type(drawn) ~= "number" or isSecret(drawn) then return drawn end
+    local gave, own = gaveSize[fs], textSize[fs]
+    if type(gave) == "number" and type(own) == "number" and math.abs(drawn - gave) <= 0.3 then return own end
+    return drawn
+end
+
 -- string.upper only raises plain A to Z, so accented and Cyrillic letters stay
 -- small ("UNTERSTüTZER"). This raises the two-byte letters too: Latin-1
 -- (German, French, Spanish...) and Russian.
