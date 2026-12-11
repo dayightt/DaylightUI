@@ -127,8 +127,7 @@ function Read.Keep(seen, n, lines)
     end
 end
 
-function Read.Same(seen, n, lines)
-    if seen.n ~= n then return false end
+local function sameUpTo(seen, n, lines)
     for i = 1, n do
         local a, b = lines[i], seen[i]
         if a.left ~= b.left or a.right ~= b.right or a.type ~= b.type
@@ -138,6 +137,19 @@ function Read.Same(seen, n, lines)
         end
     end
     return true
+end
+
+function Read.Same(seen, n, lines)
+    if seen.n ~= n then return false end
+    return sameUpTo(seen, n, lines)
+end
+
+-- The lines are the start of the last build's, with some still missing: a
+-- refill caught halfway, before another addon has added its lines again.
+function Read.Leads(seen, n, lines)
+    local had = seen.n
+    if type(had) ~= "number" or n < 1 or n >= had then return false end
+    return sameUpTo(seen, n, lines)
 end
 
 -- The unit a tooltip shows, plain, or nil.
