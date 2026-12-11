@@ -1462,26 +1462,41 @@ T.test("skins: a window walk past a list with no view yet makes no error", funct
     T.truthy(Kit.ShellOf(box.rows[1]), "its rows styled once the list fills")
 end)
 
-T.test("skins: /dui skins profile toggles", function()
+-- The timing tool lives in the dev addon (DaylightUI_Dev/SkinsProfile.lua).
+local function loadSkinsProfile()
+    assert(loadfile("DaylightUI_Dev/SkinsProfile.lua"))("DaylightUI_Dev", {})
+    return DaylightUI.SkinsProfile
+end
+
+T.test("skins: /dui skins no longer takes profile (the timing tool is dev only)", function()
     login()
     DaylightUI.RunCommand("skins profile")
+    T.falsy(stub.skins.Kit.Profiling)
+    T.isnil(stub.skins.Engine.profiler)
+end)
+
+T.devtest("skins: /dui skinsprofile toggles", function()
+    login()
+    loadSkinsProfile()
+    DaylightUI.RunCommand("skinsprofile")
     T.truthy(stub.skins.Kit.Profiling)
-    T.truthy(stub.ChatContains("skins profile on"))
-    DaylightUI.RunCommand("skins profile")
+    T.truthy(stub.ChatContains("skinsprofile on"))
+    DaylightUI.RunCommand("skinsprofile")
     T.falsy(stub.skins.Kit.Profiling)
 end)
 
-T.test("skins: with profiling on, opening a window prints what its first frames cost", function()
+T.devtest("skins: with profiling on, opening a window prints what its first frames cost", function()
     login()
+    local P = loadSkinsProfile()
     local Engine = stub.skins.Engine
     standardWindow("TestProfiledFrame")
     Engine.Window({ key = "test:profiled", pack = "npc", frame = "TestProfiledFrame" })
     stub.RunTimers()
-    DaylightUI.RunCommand("skins profile")
+    DaylightUI.RunCommand("skinsprofile")
     TestProfiledFrame:GetScript("OnShow")(TestProfiledFrame)
-    stub.RunOnUpdate(Engine.profiler, 0.05)
+    stub.RunOnUpdate(P.profiler, 0.05)
     T.truthy(stub.ChatContains("frame 1 took 50ms"), "a line for the frame")
-    DaylightUI.RunCommand("skins profile")
+    DaylightUI.RunCommand("skinsprofile")
 end)
 
 T.test("skins: what a window makes as it opens (a menu's buttons) is dressed in that same frame", function()

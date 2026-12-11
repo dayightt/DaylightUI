@@ -82,7 +82,7 @@ Kit.ListIn = listIn
 Kit.Kind = kind
 
 -- ---------------------------------------------------------------------
--- Profiling (/dui skins profile)
+-- Timing points, read by a dev tool when Kit.Profiling is set
 -- ---------------------------------------------------------------------
 
 Kit.Profiling = false
