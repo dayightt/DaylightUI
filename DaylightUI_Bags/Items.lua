@@ -1609,7 +1609,7 @@ function Items.Fill(btn, tooltipOwner)
     local waitFor = info and (not texture or not link or pending) and (info.itemID or link or texture) or nil
     -- Reads empty, but the game holds an item there whose data hasn't arrived (new
     -- quest reward, loot, mail). No bag update follows when it does, so the window
-    -- handles that bag's update then (layout and fill).
+    -- handles that bag's update then (layout and fill, Window.ItemLoaded).
     local loading = false
     if not info and not ns.Saved.Is(bag) then
         local hok, has = pcall(C_Container.HasContainerItem, bag, slot)
@@ -1631,7 +1631,7 @@ function Items.Fill(btn, tooltipOwner)
             btn.dluiWaiting, btn.dluiWaited = waitFor, waitFor
             item:ContinueOnItemLoad(function()
                 if btn.dluiWaiting == waitFor then btn.dluiWaiting = nil end
-                if loading and w and ns.Window then ns.Window.Changed(w, { [bag] = true })
+                if loading and w and ns.Window then ns.Window.ItemLoaded(w, bag)
                 elseif w and w.sorting and ns.Window then ns.Window.MarkDirty(w, bag)   -- filled when the cleanup ends
                 else Items.Fill(btn) end
             end)
