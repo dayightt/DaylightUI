@@ -906,6 +906,7 @@ end)
 -- The fake game lays nothing out: each raid row gets a spot on screen
 -- (the client's GetLeft/GetTop), so the target layer can be laid over it.
 local function spots(ns)
+    DaylightUI.Win.Build(ns.Window.frame, "raid")   -- pages are made on first show
     for g, card in ipairs(ns.Raid.page.cards) do
         card.GetLeft = function() return 100 + (g - 1) % 4 * 170 end
         card.GetTop = function() return 800 - math.floor((g - 1) / 4) * 140 end
@@ -951,6 +952,34 @@ T.test("social: the raid: counts, groups, marks; target buttons laid over our ro
     ns.Window.Close()
     frame(20)
     T.falsy(b1:IsVisible())
+    clean()
+end)
+
+-- Pages are made the first time they're shown, not at login.
+T.test("social: pages are built on first show; events before that do nothing; first open in a fight works", function()
+    local ns = load({ raid = SW.Roster() })
+    local f = ns.Window.frame
+    for _, id in ipairs(ns.Window.PAGES) do T.isnil(f.pages[id], id .. " not built at login") end
+    for _, e in ipairs({ "BN_FRIEND_INFO_CHANGED", "FRIENDLIST_UPDATE", "GROUP_ROSTER_UPDATE", "READY_CHECK",
+        "READY_CHECK_FINISHED", "RECENT_ALLIES_DATA_READY", "BN_REQUEST_FOF_SUCCEEDED", "BN_DISCONNECTED", "UNIT_LEVEL" }) do
+        stub.FireEvent(e, e == "UNIT_LEVEL" and "raid2" or nil)
+    end
+    -- An ally changed before the page exists still shines on its first show, as before.
+    stub.FireEvent("RECENT_ALLY_DATA_UPDATED", "Player-1")
+    frame(5)
+    T.eq(ns.Allies.shine, "Player-1")
+    for _, id in ipairs(ns.Window.PAGES) do T.isnil(f.pages[id], id .. " still not built") end
+    stub.EnterCombat()
+    open(ns, SW.TAB.RaidList)
+    T.truthy(DaylightUI.Win.IsOpen(f), "opens in a fight")
+    T.truthy(f.pages.raid and f.pages.raid:IsShown(), "Raid built on open")
+    T.isnil(f.pages.friends, "other tabs wait for their click")
+    T.truthy(ns.Raid.page.count:GetText():find("12", 1, true))
+    T.isnil(_G.DaylightUISocialRaidTargets, "no secure target buttons made in a fight")
+    spots(ns)
+    stub.LeaveCombat()
+    frame(5)
+    T.truthy(_G.DaylightUISocialRaidTarget1 and _G.DaylightUISocialRaidTarget1:IsShown(), "made once the fight ends")
     clean()
 end)
 

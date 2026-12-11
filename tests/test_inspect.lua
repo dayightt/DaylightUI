@@ -116,6 +116,29 @@ T.test("inspect: opened in a fight before it was parked, the game's window stays
     stub.LeaveCombat()
 end)
 
+-- Pages are made the first time they're shown, not at login.
+T.test("inspect: pages are built on first show; events before that do nothing; first open in a fight works", function()
+    local ns = load()
+    local f = ns.Window.frame
+    T.isnil(f.pages.gear, "gear not built at login")
+    T.isnil(f.pages.talents, "talents not built at login")
+    stub.FireEvent("INSPECT_READY", "Player-1-0002")
+    stub.FireEvent("UNIT_INVENTORY_CHANGED", "target")
+    -- The game's window parks only out of a fight, so it has been opened and closed once.
+    IW.Load()
+    frame(30)
+    T.isnil(f.pages.gear, "still not built")
+    stub.EnterCombat()
+    IW.Inspect("target")
+    frame(30)
+    T.truthy(DaylightUI.Win.IsOpen(f), "opens in a fight")
+    T.truthy(f.pages.gear and f.pages.gear:IsShown(), "gear built on open")
+    T.isnil(f.pages.talents, "talents wait for their tab")
+    T.truthy(f.pages.gear.slots.Head, "slots made")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- ---------------------------------------------------------------------
 -- The gear page (Inspect/Gear.lua, Inspect/Model.lua)
 -- ---------------------------------------------------------------------

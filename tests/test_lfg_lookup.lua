@@ -37,7 +37,7 @@ end
 -- The tab a lookup is clicked from: Whispers once it's there.
 local function home(ns)
     local f = ns.Window.frame
-    return (f and f.pages and f.pages.whispers) and "whispers" or "find"
+    return (f and f.defs and f.defs.whispers) and "whispers" or "find"
 end
 
 -- Location clicked: the lookup asked inside the click.
