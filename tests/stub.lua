@@ -219,6 +219,92 @@ function stub.ClipAncestor(frame)
     end
 end
 
+-- The game's numbered chat channels and their colors, put in place by a test
+-- that needs them (stub.Reset undoes it). The rules, from the game's code:
+-- - Colors are saved by number (CHANNEL5), rounded to 1/255.
+-- - ChangeChatColor saves one and fires UPDATE_CHAT_COLOR at once (a synchronous
+--   event in ChatInfoDocumentation.lua); the game's chat code copies it into
+--   ChatTypeInfo.
+-- - SwapChatChannelsByChannelIndex moves the channels and their saved colors but
+--   not ChatTypeInfo: the game's Channels settings swap that themselves
+--   (ChatConfigChannelSettings_SwapChannelsByIndex).
+-- - A ChatTypeInfo entry written from addon code is tainted (issecurevariable).
+--   Only CHANNELn entries are watched, so pairs(ChatTypeInfo) doesn't list them.
+-- names: channel names by number; zones: { [base name] = zoneChannelID }.
+-- Returns { slots, saved, info, sets, Login, Restore }.
+function stub.ChatChannels(names, zones)
+    local was = { _G.GetChannelList, _G.C_ChatInfo, _G.ChangeChatColor, _G.ChatTypeInfo }
+    local h = { slots = {}, saved = {}, sets = 0 }
+    for i, n in ipairs(names) do h.slots[i] = n end
+    local entries = {}
+    local info = {}
+    for k, v in pairs(type(was[4]) == "table" and was[4] or {}) do
+        if not (type(k) == "string" and k:find("^CHANNEL%d")) then rawset(info, k, v) end
+    end
+    setmetatable(info, {
+        __index = entries,
+        __newindex = function(t, k, v)
+            if type(k) == "string" and k:find("^CHANNEL%d") then
+                entries[k] = v
+                stub.Mark(t, k, "DaylightUI")
+            else
+                rawset(t, k, v)
+            end
+        end,
+    })
+    h.info = info
+    local function q(v) return math.floor(v * 255 + 0.5) / 255 end
+    local function load(t, c) entries[t] = { r = c[1], g = c[2], b = c[3] } end
+    for n = 1, 20 do
+        h.saved["CHANNEL" .. n] = { 1, 0.75, 0.75 }
+        load("CHANNEL" .. n, h.saved["CHANNEL" .. n])
+    end
+    _G.ChatTypeInfo = info
+    _G.ChangeChatColor = function(t, r, g, b)
+        h.sets = h.sets + 1
+        local c = { q(r), q(g), q(b) }
+        h.saved[t] = c
+        load(t, c)
+        stub.FireEvent("UPDATE_CHAT_COLOR", t, c[1], c[2], c[3])
+    end
+    _G.GetChannelList = function()
+        local out = {}
+        for id = 1, #h.slots do
+            if h.slots[id] then out[#out + 1] = id; out[#out + 1] = h.slots[id]; out[#out + 1] = false end
+        end
+        return unpack(out)
+    end
+    _G.C_ChatInfo = setmetatable({
+        GetChannelInfoFromIdentifier = function(name)
+            local base = string.match(name, "^(.-) %- ") or name
+            return { name = name, zoneChannelID = (zones or {})[base] or 0 }
+        end,
+        SwapChatChannelsByChannelIndex = function(a, b)
+            h.slots[a], h.slots[b] = h.slots[b], h.slots[a]
+            local ta, tb = "CHANNEL" .. a, "CHANNEL" .. b
+            h.saved[ta], h.saved[tb] = h.saved[tb], h.saved[ta]
+        end,
+    }, { __index = was[2] })
+    -- A new session: channels join in this order and the saved colors load.
+    function h.Login(order)
+        if order then
+            h.slots = {}
+            for i, n in ipairs(order) do h.slots[i] = n end
+        end
+        for t, c in pairs(h.saved) do
+            load(t, c)
+            stub.FireEvent("UPDATE_CHAT_COLOR", t, c[1], c[2], c[3])
+        end
+    end
+    function h.Restore()
+        _G.GetChannelList, _G.C_ChatInfo, _G.ChangeChatColor, _G.ChatTypeInfo = was[1], was[2], was[3], was[4]
+        if stub.marks[info] then stub.marks[info] = nil end
+    end
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = h.Restore
+    return h
+end
+
 -- The game puts a left panel here (UIPanelLayoutFrame.lua: LEFT_OFFSET 16, TOP_OFFSET -116).
 function stub.PlacePanel(frame)
     frame:ClearAllPoints()

@@ -36,6 +36,7 @@ ns.DEFAULTS = {
     shortTags = true,       -- [G], [T], [P], [S]... instead of the channel's and speech's full words
     worldChannelsFirst = true, -- world channels keep the first numbers when an addon joins its own first (Kinds.WorldFirst)
     channelNumbers = false, -- numbered channels keep their number: [1. G], [2. T]
+    -- channelColors: colors picked per channel kind, put back on whatever number it has (Kinds.SetColor). No default.
     -- channelTags: custom short tags per kind, set in the chat options (Tags.lua). No default.
     tagLetters = "native",    -- the letters short tags start from: "native" (the game's words in the player's language) or "english". Profiles from before this default keep "english" (DB.KeepEnglishTags)
     classColors = true, -- class-colored names (the game's own setting)
