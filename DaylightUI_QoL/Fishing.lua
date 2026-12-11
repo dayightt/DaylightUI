@@ -1039,13 +1039,12 @@ function Fish.Enable(m)
     DUI.RegisterEvent("GLOBAL_MOUSE_DOWN", onMouseDown)
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() disarm(true) end)   -- the last moment it's allowed
     -- A recast cuts the line that was in: that stop is no failed bait.
-    local function failed(_, unit, _, id)
-        if unit ~= "player" then return end
+    local function failed(_, _, _, id)
         if type(id) == "number" and not secret(id) and id == Fish.Spell() then return end
         baitedUntil = 0
     end
-    DUI.RegisterEvent("UNIT_SPELLCAST_INTERRUPTED", failed)
-    DUI.RegisterEvent("UNIT_SPELLCAST_FAILED", failed)
+    DUI.RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", failed, "player")
+    DUI.RegisterUnitEvent("UNIT_SPELLCAST_FAILED", failed, "player")
 end
 
 function Fish.Refresh(m)

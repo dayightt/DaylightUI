@@ -1764,9 +1764,10 @@ DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() A.Retarget(); A.AuraChange
 -- Out of combat, lookups are readable again.
 DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() A.AuraChanged() end)
 DUI.RegisterEvent("SPELLS_CHANGED", function() A.Rebuild() end)
--- Shield absorbs changed: update the amounts.
-DUI.RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED", function()
+-- Shield absorbs changed: update the amounts. A shield only shows on you or a
+-- friendly target (A.ShieldUnit), so the client drops every other unit's change.
+DUI.RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", function()
     for _, h in pairs(holders) do
         if h.amountOn and h:IsShown() then A.UpdateShield(h) end
     end
-end)
+end, "player", "target")
