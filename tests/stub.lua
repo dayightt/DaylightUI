@@ -1650,6 +1650,33 @@ function Widget:GetTextWidth() return self:GetStringWidth() end
 function Widget:GetUnboundedStringWidth()
     if stub.measure and type(self.__text) == "string" then return (stub.measure(self, true)) end
 end
+-- A stub.measure that wraps like the client: word by word at the text's set
+-- width, each letter drawn to whole pixels at the text's effective scale, so
+-- the same text at the same width can wrap a line sooner at another scale.
+-- letterW: a letter's width at scale 1 (default 7); lineH: a line's height.
+function stub.PixelMeasure(letterW, lineH)
+    letterW, lineH = letterW or 7, lineH or 14
+    return function(fs, unbounded)
+        local text = (fs.__text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        local e = type(fs.GetEffectiveScale) == "function" and fs:GetEffectiveScale() or 1
+        if type(e) ~= "number" or e <= 0 then e = 1 end
+        local per = math.max(1, math.floor(letterW * e + 0.5)) / e
+        local set = fs:GetWidth() or 0
+        if unbounded or set <= 0 or text == "" then return #text * per, lineH end
+        local lines, used, widest = 1, 0, 0
+        for word in text:gmatch("%S+") do
+            local w = #word * per
+            if used > 0 and used + per + w > set + 0.001 then
+                lines, used = lines + 1, w
+            else
+                used = used > 0 and used + per + w or w
+            end
+            if used > widest then widest = used end
+        end
+        return math.min(widest, set), lines * lineH
+    end
+end
+
 -- Like the client, a text held to a height measures only the lines that fit in
 -- it (the rest is cut with "..."); a height of 0 lets it grow again.
 function Widget:GetStringHeight()

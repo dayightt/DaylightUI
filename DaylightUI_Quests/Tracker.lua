@@ -360,8 +360,11 @@ end
 -- Wrapped height of a text at a given size and width, from an invisible ruler
 -- (kept shown at alpha 0, since a hidden FontString may not measure). Each render
 -- measures every line, mostly the same texts again, so results are cached
--- (size -> width -> text -> height) until the font, a setting, the UI scale or a
--- loading screen could change them (Tracker.ForgetMeasures).
+-- (scale -> size -> width -> text -> height) until the font, a setting, the UI
+-- scale or a loading screen could change them (Tracker.ForgetMeasures).
+-- at: the frame the text will be drawn in (the list's rows when nil). The ruler
+-- takes its scale, since text is drawn to whole pixels: a title that just fits at
+-- one scale wraps a line sooner at another, and its objectives were laid over it.
 local ruler
 local measured, measuredN = {}, 0
 Tracker.MEASURE_KEEP = 1000       -- max cached texts; past this the cache starts over
@@ -371,9 +374,24 @@ function Tracker.ForgetMeasures()
     if ns.Look and ns.Look.ForgetTagWidths then ns.Look.ForgetTagWidths() end
 end
 
-function Tracker.Measure(text, size, width)
+-- The scale a text in frame at is drawn at, next to the ruler's parent.
+local function scaleAt(at)
+    at = at or rowsClip
+    local s = at and at:GetEffectiveScale()
+    local base = UIParent:GetEffectiveScale()
+    if type(s) ~= "number" or type(base) ~= "number" or isSecret(s) or isSecret(base) or s ~= s or base <= 0 then
+        return 1
+    end
+    s = s / base
+    if s <= 0 then return 1 end
+    return math.floor(s * 10000 + 0.5) / 10000
+end
+
+function Tracker.Measure(text, size, width, at)
     local plainText = not isSecret(text)
-    local bySize = measured[size]
+    local scale = scaleAt(at)
+    local byScale = measured[scale]
+    local bySize = byScale and byScale[size]
     local byWidth = bySize and bySize[width]
     local known = plainText and byWidth and byWidth[text]
     if known then return known end
@@ -382,6 +400,7 @@ function Tracker.Measure(text, size, width)
         ruler:SetAlpha(0)
         ruler:SetWordWrap(true)
     end
+    if ruler:GetScale() ~= scale then ruler:SetScale(scale) end
     Style.SetTextSize(ruler, size)
     ruler:SetWidth(width)
     ruler:SetText(text)
@@ -392,10 +411,15 @@ function Tracker.Measure(text, size, width)
     if plainText and not isSecret(h) and type(text) == "string" and type(size) == "number" and type(width) == "number"
         and size == size and width == width and h > 0 then
         if measuredN >= Tracker.MEASURE_KEEP then Tracker.ForgetMeasures() end
-        bySize = measured[size]
+        byScale = measured[scale]
+        if not byScale then
+            byScale = {}
+            measured[scale] = byScale
+        end
+        bySize = byScale[size]
         if not bySize then
             bySize = {}
-            measured[size] = bySize
+            byScale[size] = bySize
         end
         byWidth = bySize[width]
         if not byWidth then
@@ -1425,7 +1449,12 @@ function Tracker.Build(mod)
     ns.Animate.place = placeBlock
     ns.Animate.onTick = function() if ns.Items then ns.Items.Follow() end end
     Tracker.Migrate()
-    DUI.Movers.Register(holder, Tracker.MOVER, "Quest Tracker", Tracker.Default)
+    -- A new size wraps titles differently, so the list is laid out again with it.
+    DUI.Movers.Register(holder, Tracker.MOVER, "Quest Tracker", Tracker.Default, { scale = function(s)
+        if holder:GetScale() == s then return end
+        holder:SetScale(s)
+        Tracker.Queue(false)
+    end })
     -- Only the holder is hovered and faded. The item column's holder covers the screen
     -- (its buttons are placed in screen coordinates), so it gets the same alpha by
     -- hand, and the list (which can hang below the holder) and the item buttons wake it.
