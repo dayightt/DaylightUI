@@ -141,7 +141,7 @@ end
 -- The words, the icon and the numbers, from the meter (m) as it is now.
 function Header.Update(h, m, cfg, session)
     local md = m.Mode()
-    h.icon:SetTexture(DUI.Art(ns.Meter.ICON(md.icon or "damage")))
+    h.icon:SetTexture(ns.Meter.ICON(md.icon or "damage"))
     h.icon:SetVertexColor(Style.Accent())
     h.modeLink.SetLabel(md.label)
     local name, length = m.FightTitle()

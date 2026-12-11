@@ -29,8 +29,6 @@ Progress.ICON = 56
 Progress.MEDAL = 84
 Progress.RING = DUI.MEDIA .. "portrait-band.png"   -- the unit frames' ring art
 Progress.RING_D = 1e7       -- the ring's cooldown duration, long enough that it never moves on its own
-Progress.MEDAL_BACK = { 0.04, 0.04, 0.045 }   -- the dark inside a medal
-DUI.Palette.Role("legacy.medalBack", Progress.MEDAL_BACK)
 Progress.HERO_Y = -20
 Progress.TRACK_Y = -136
 Progress.BAR_H = 6
@@ -44,7 +42,7 @@ local function pop(n) return hex({ Style.Pop() }) .. tostring(n) .. "|r" end
 
 local function tex(parent, layer, c, sub)
     local t = parent:CreateTexture(nil, layer, nil, sub)
-    t:SetTexture(DUI.Art(WHITE))
+    t:SetTexture(WHITE)
     if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
@@ -56,17 +54,17 @@ local function makeMedal(page)
     local m = CreateFrame("Frame", nil, page)
     m:SetSize(Progress.MEDAL, Progress.MEDAL)
     m.back = m:CreateTexture(nil, "BACKGROUND")
-    m.back:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+    m.back:SetTexture(DUI.MEDIA .. "shape-circle.png")
     m.back:SetAllPoints(m)
-    m.back:SetVertexColor(Progress.MEDAL_BACK[1], Progress.MEDAL_BACK[2], Progress.MEDAL_BACK[3], 1)
+    m.back:SetVertexColor(0.04, 0.04, 0.045, 1)
     m.track = m:CreateTexture(nil, "BORDER")
-    m.track:SetTexture(DUI.Art(Progress.RING))
+    m.track:SetTexture(Progress.RING)
     m.track:SetAllPoints(m)
     local I = Style.INK.OFF
     DUI.Palette.Paint(m.track, "SetVertexColor", I, 0.35)
     local cd = CreateFrame("Cooldown", nil, m)
     cd:SetAllPoints(m)
-    cd:SetSwipeTexture(DUI.Art(Progress.RING))
+    cd:SetSwipeTexture(Progress.RING)
     cd:SetDrawEdge(false)
     cd:SetDrawBling(false)
     cd:SetHideCountdownNumbers(true)
@@ -174,7 +172,7 @@ local function paintCard(b, row, earned, shine)
     local r = row.rewards[1] or { name = "", kind = "" }
     b.reward, b.level = r, row.level
     local got = earned >= row.level
-    b.icon:SetTexture(DUI.Art(r.icon or 134400))
+    b.icon:SetTexture(r.icon or 134400)
     b.icon:SetDesaturated(not got)
     b.icon:SetVertexColor(got and 1 or 0.55, got and 1 or 0.55, got and 1 or 0.55, 1)
     local qr, qg, qb = Win.Parts.QualityColor(r.quality)

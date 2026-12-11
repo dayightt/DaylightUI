@@ -102,18 +102,18 @@ local function rowFrame(L, i)
     DUI.Palette.Paint(r.hi, "SetColorTexture", List.HI)
     r.hi:Hide()
     r.pick = r:CreateTexture(nil, "BACKGROUND")   -- the picked row: the accent's wash, as in the other windows' lists
-    r.pick:SetTexture(DUI.Art(List.WHITE))   -- a texture to tint: without one the wash would not show
+    r.pick:SetTexture(List.WHITE)   -- a texture to tint: without one the wash would not show
     r.pick:SetAllPoints()
     r.pick:Hide()
     r.mark = r:CreateTexture(nil, "ARTWORK")      -- and a bar down its left edge, so it is plain which one is open
-    r.mark:SetTexture(DUI.Art(List.WHITE))
+    r.mark:SetTexture(List.WHITE)
     r.mark:SetWidth(List.MARK_W)
     -- On the wash, not the row, so it travels with the wash to a newly picked row.
     r.mark:SetPoint("TOPLEFT", r.pick, "TOPLEFT", 0, 0)
     r.mark:SetPoint("BOTTOMLEFT", r.pick, "BOTTOMLEFT", 0, 0)
     r.mark:Hide()
     r.line = r:CreateTexture(nil, "ARTWORK")   -- under a header; white so ns.Colors.Line can tint it
-    r.line:SetTexture(DUI.Art(List.WHITE))
+    r.line:SetTexture(List.WHITE)
     r.line:SetHeight(1)
     r.line:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 1)
     r.line:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -2, 1)
@@ -348,7 +348,7 @@ function List.Draw(L)
             if item.icon then
                 r.icon:ClearAllPoints()
                 r.icon:SetPoint("TOPLEFT", r, "TOPLEFT", x, -(pad or 4))
-                r.icon:SetTexture(DUI.Art(item.icon))
+                r.icon:SetTexture(item.icon)
                 x = x + List.ICON + 6
             end
             r.text:SetShown(not head)

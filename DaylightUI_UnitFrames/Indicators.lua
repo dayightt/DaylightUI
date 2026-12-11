@@ -225,7 +225,7 @@ function Ind.Place(set, frame, cfg, box)
                 c.on = on or nil
                 -- A sample's icon is the spell's own, since there's no aura to fill it.
                 local tex = id and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
-                c.parts.icon:SetTexture(DUI.Art(tex or Ind.SAMPLE_ICON))
+                c.parts.icon:SetTexture(tex or Ind.SAMPLE_ICON)
                 dress(c, c.parts, { size = size, r = r, g = gg, b = b, swipe = swipe, look = look })
             else
                 local st = c.dluiInd

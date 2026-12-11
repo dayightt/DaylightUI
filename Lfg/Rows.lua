@@ -18,7 +18,6 @@ Rows.GROUP_NOTE = 62  -- group row with a note under the sub line
 Rows.PERSON = 46      -- who list row, as tall as a group row so the lists line up
 Rows.ACTIVITY = 34    -- activity row
 Rows.SEP = { 1, 1, 1, 0.07 }   -- the thin line under a row that asks for one (spec.sep)
-DUI.Palette.Role("lfg.rows.sep", Rows.SEP)   -- a theme can replace it (Palette.lua)
 Rows.SEP_INSET = 8
 Rows.BADGES = 5       -- max role badges per row (a dungeon's five)
 Rows.MEMBERS = 10     -- members listed by name, as the game's own tooltip; bigger groups get counts
@@ -58,7 +57,7 @@ local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
 
 local function tex(parent, layer, c, sub)
     local t = parent:CreateTexture(nil, layer, nil, sub)
-    t:SetTexture(DUI.Art(WHITE))
+    t:SetTexture(WHITE)
     if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
@@ -187,13 +186,13 @@ local function makeRow(parent)
     b.name:SetWordWrap(false)
     -- Status dot left of the name (online, away, busy, as in the social window).
     b.dot = b:CreateTexture(nil, "ARTWORK")
-    b.dot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+    b.dot:SetTexture(DUI.MEDIA .. "shape-circle.png")
     b.dot:SetSize(Rows.DOT, Rows.DOT)
     b.dot:SetPoint("RIGHT", b.name, "LEFT", -7, 0)
     b.dot:Hide()
     -- A soft light sweeps across once (Parts.Shine, as for a friend logging in).
     b.shine = b:CreateTexture(nil, "OVERLAY", nil, 7)
-    b.shine:SetTexture(DUI.Art(Win.Parts.WHITE))
+    b.shine:SetTexture(Win.Parts.WHITE)
     b.shine:SetBlendMode("ADD")
     b.shine:Hide()
     b.sub = Style.Text(b, Style.SIZE.small, "LEFT")
@@ -207,7 +206,7 @@ local function makeRow(parent)
     -- Done (a group already asked): a check in the good color over the icon, the two
     -- cross-fading.
     act.check = act:CreateTexture(nil, "OVERLAY")
-    act.check:SetTexture(DUI.Art(DUI.MEDIA .. "ui-check.png"))
+    act.check:SetTexture(DUI.MEDIA .. "ui-check.png")
     act.check:SetSize(W().ICON_BUTTON_ICON, W().ICON_BUTTON_ICON)
     act.check:SetPoint("CENTER", act, "CENTER", 0, 0)
     act.check:SetAlpha(0)
@@ -441,7 +440,7 @@ local function leadPieces(b)
     b.newcomer:SetAtlas(Rows.NEWCOMER_ATLAS)
     b.newcomer:Hide()
     b.noteIcon = b:CreateTexture(nil, "ARTWORK")
-    b.noteIcon:SetTexture(DUI.Art(DUI.MEDIA .. "ui-note.png"))
+    b.noteIcon:SetTexture(DUI.MEDIA .. "ui-note.png")
     b.noteIcon:SetSize(Rows.NOTE_ICON, Rows.NOTE_ICON)
     b.noteIcon:Hide()
     -- A friend's or guild member's icon; its own hover names which. The row stays lit
@@ -524,7 +523,7 @@ local function wherePieces(b)
     b.where = Style.Text(b, Style.SIZE.small, "LEFT")
     b.where:SetWordWrap(false)
     b.whereIcon = b:CreateTexture(nil, "ARTWORK")
-    b.whereIcon:SetTexture(DUI.Art(DUI.MEDIA .. Rows.WHERE_FILE))
+    b.whereIcon:SetTexture(DUI.MEDIA .. Rows.WHERE_FILE)
     b.whereIcon:SetSize(Rows.WHERE_ICON, Rows.WHERE_ICON)
     b.whereIcon:Hide()
 end
@@ -557,7 +556,7 @@ local function paintLead(b, spec, h)
     DUI.Palette.Paint(b.noteIcon, "SetVertexColor", Style.INK.LABEL, 1)
     b.mark:SetShown(spec.mark ~= nil)
     if spec.mark then
-        b.mark.icon:SetTexture(DUI.Art(DUI.MEDIA .. spec.mark))
+        b.mark.icon:SetTexture(DUI.MEDIA .. spec.mark)
         DUI.Palette.Paint(b.mark.icon, "SetVertexColor", Style.INK.LABEL, 1)
     end
     -- The lines as one block centered on the row; the badges and the button centered

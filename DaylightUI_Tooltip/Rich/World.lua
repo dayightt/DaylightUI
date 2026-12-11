@@ -352,7 +352,6 @@ World.KIND_COLORS = {
     [15] = { 0.96, 0.60, 0.80 }, -- aberration, rose
 }
 World.RARE_COLOR = { 0.80, 0.88, 1.00 }
-DUI.Palette.Role("tooltip.world.rareColor", World.RARE_COLOR)   -- a theme can replace it (Palette.lua)
 
 -- Hostile, Neutral or Friendly in its reaction's color, what it is, whether
 -- it can be skinned, and Rare, Elite or Boss when it is one. Every tag in its

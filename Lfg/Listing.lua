@@ -29,9 +29,7 @@ Listing.ROW_GAP = 10
 Listing.IN = 12          -- inside the settings panel, from its edges
 Listing.ROLE_ICON, Listing.ROLE_GAP = 16, 6   -- a role button's badge, and the space before its word
 Listing.PANEL = { 1, 1, 1, 0.035 }
-DUI.Palette.Role("lfg.listing.panel", Listing.PANEL)   -- a theme can replace it (Palette.lua)
 Listing.RULE = { 1, 1, 1, 0.07 }
-DUI.Palette.Role("lfg.listing.rule", Listing.RULE)   -- a theme can replace it (Palette.lua)
 Listing.COUNT_W = 60     -- the "0 / 255" counter on the note box's right
 Listing.MAX_NOTE = 255
 Listing.EVENTS = { "LFG_LIST_ACTIVE_ENTRY_UPDATE", "LFG_LIST_ROLE_UPDATE", "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED",

@@ -123,7 +123,7 @@ local function rimClubIcon(overlay, portrait)
     local rim = rims[overlay]
     if not rim and overlay.CreateTexture then
         rim = overlay:CreateTexture(nil, "OVERLAY")
-        rim:SetTexture(DUI.Art(DUI.MEDIA .. "portrait-rim.png"))
+        rim:SetTexture(DUI.MEDIA .. "portrait-rim.png")
         rims[overlay] = rim
     end
     if not rim then return end

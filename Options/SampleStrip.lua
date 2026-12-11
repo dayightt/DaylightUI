@@ -89,7 +89,7 @@ function Strip.Dashes(frame, layer)
         local t = d.pieces[i]
         if not t then
             t = frame:CreateTexture(nil, layer or "OVERLAY", nil, 6)
-            t:SetTexture(DUI.Art(WHITE))
+            t:SetTexture(WHITE)
             d.pieces[i] = t
         end
         t:Show()
@@ -148,7 +148,7 @@ function Strip.Grip(parent, layer)
     for col = 0, 1 do
         for row = 0, 3 do
             local t = g:CreateTexture(nil, layer or "OVERLAY", nil, 7)
-            t:SetTexture(DUI.Art(WHITE))
+            t:SetTexture(WHITE)
             t:SetSize(2, 2)
             t:SetPoint("TOPLEFT", g, "TOPLEFT", col * 4, -row * 3.3)
             g.dots[#g.dots + 1] = t
@@ -183,7 +183,7 @@ function Strip.NewTray(parent)
         for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" },
             { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
             local t = b:CreateTexture(nil, "BORDER")
-            t:SetTexture(DUI.Art(WHITE))
+            t:SetTexture(WHITE)
             t:SetPoint(side[1], b, side[1], 0, 0)
             t:SetPoint(side[2], b, side[2], 0, 0)
             b.edge[#b.edge + 1] = t
@@ -343,9 +343,9 @@ function Strip.New(parent, onJump, onMove, onAll)
     strip.insert:SetHeight(Strip.LINE)
     strip.insert.line = strip.insert:CreateTexture(nil, "OVERLAY", nil, 6)
     strip.insert.line:SetAllPoints(strip.insert)
-    strip.insert.line:SetTexture(DUI.Art(WHITE))
+    strip.insert.line:SetTexture(WHITE)
     strip.insert.back = strip.insert:CreateTexture(nil, "OVERLAY", nil, 5)
-    strip.insert.back:SetTexture(DUI.Art(WHITE))
+    strip.insert.back:SetTexture(WHITE)
     strip.insert.word = Style.Text(strip.insert, Style.SIZE.tiny, "RIGHT")
     strip.insert.word:SetPoint("RIGHT", strip.insert, "RIGHT", -6, 0)
     strip.insert.back:SetPoint("TOPLEFT", strip.insert.word, "TOPLEFT", -6, 1)
@@ -354,7 +354,7 @@ function Strip.New(parent, onJump, onMove, onAll)
     strip.lift = CreateFrame("Frame", nil, strip.layer)
     strip.lift.shell = Style.Shell(strip.lift, { noBevel = true, borderPx = 1, bgAlpha = 1 })
     strip.lift.wash = strip.lift:CreateTexture(nil, "ARTWORK", nil, 1)
-    strip.lift.wash:SetTexture(DUI.Art(WHITE))
+    strip.lift.wash:SetTexture(WHITE)
     strip.lift.wash:SetAllPoints(strip.lift)
     strip.lift:Hide()
     strip:Hide()

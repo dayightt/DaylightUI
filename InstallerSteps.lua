@@ -959,7 +959,7 @@ local function ownParts(page, def, width, refreshers)
         DUI.Style.Shell(f, { noBackground = true })
         f.tex = f:CreateTexture(nil, "ARTWORK")
         f.tex:SetAllPoints(f)
-        f.tex:SetTexture(DUI.Art(def.image))
+        f.tex:SetTexture(def.image)
         local c = def.imageCoords
         if type(c) == "table" and #c == 4 then f.tex:SetTexCoord(c[1], c[2], c[3], c[4]) end
         local h = type(def.imageHeight) == "number" and def.imageHeight > 0 and def.imageHeight or Steps.IMAGE_H

@@ -213,7 +213,7 @@ local function avatar(card)
             -- The club's own picture can't be drawn: C_Club.SetAvatarTexture is
             -- blocked from addon code, even out of a fight (seen in game). A group
             -- icon stands in for it.
-            icon:SetTexture(DUI.Art(Clubs.COMMUNITY_ICON))
+            icon:SetTexture(Clubs.COMMUNITY_ICON)
             Style.CropIcon(icon)
         end
     end

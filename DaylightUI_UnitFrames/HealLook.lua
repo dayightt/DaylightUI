@@ -57,7 +57,7 @@ local function lift(c, k) return c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c
 -- how big the heal is.
 local function gate(f)
     local g = CreateFrame("StatusBar", nil, f)
-    g:SetStatusBarTexture(DUI.Art(WHITE))
+    g:SetStatusBarTexture(WHITE)
     g:SetStatusBarColor(1, 1, 1, 0)
     g:SetMinMaxValues(0, 1)
     g:SetValue(0)
@@ -75,7 +75,7 @@ end
 local function fitBar(f)
     local s = UF.NewHealSegment(f)
     local t = s:CreateTexture(nil, "ARTWORK", nil, 1)
-    t:SetTexture(DUI.Art(WHITE))
+    t:SetTexture(WHITE)
     Style.FollowFill(s, t)
     Style.ClipLike(t, s:GetStatusBarTexture())
     s.fade = t
@@ -118,12 +118,12 @@ local function build(f)
     k.chain[1] = k.fit
     k.both[1], k.both[2] = k.fit, k.fitOther
     k.spill = k.fit:CreateTexture(nil, "ARTWORK", nil, 2)
-    k.spill:SetTexture(DUI.Art(WHITE))
+    k.spill:SetTexture(WHITE)
     if f.spec.slant then Style.Clip(f, k.spill, "inner") end
     k.lineGate, k.line = gate(f)
-    k.line:SetTexture(DUI.Art(WHITE))
+    k.line:SetTexture(WHITE)
     k.glowGate, k.glow = gate(f)
-    k.glow:SetTexture(DUI.Art(HL.TIP), "CLAMP", "CLAMP")
+    k.glow:SetTexture(HL.TIP, "CLAMP", "CLAMP")
     k.glowGate:SetFrameLevel(k.lineGate:GetFrameLevel())
     k.glow:SetDrawLayer("OVERLAY", 0)
     k.line:SetDrawLayer("OVERLAY", 1)
@@ -283,7 +283,7 @@ local function layArrows(t, c, growLeft, vertical, shown)
     local file = vertical and HL.ARROWS.up or growLeft and HL.ARROWS.left or HL.ARROWS.right
     if t.file ~= file then
         t.file = file
-        t:SetTexture(DUI.Art(file), "REPEAT", "REPEAT")
+        t:SetTexture(file, "REPEAT", "REPEAT")
     end
     -- Repeated at the tile's own size along the fill, stretched across it.
     t:SetHorizTile(not vertical)

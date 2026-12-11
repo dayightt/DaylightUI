@@ -89,7 +89,7 @@ local function classIcon(f)
         end
     end
     if file then
-        f.portrait:SetTexture(DUI.Art(file))
+        f.portrait:SetTexture(file)
         f.portrait:SetTexCoord(l, r, t, b)
     end
     f.portrait:SetShown(file and true or false)

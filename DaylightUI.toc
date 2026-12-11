@@ -36,7 +36,6 @@ Pixel.lua
 Style.lua
 ShellGlow.lua
 Palette.lua
-Themes.lua
 Tips.lua
 ItemStats.lua
 GameFonts.lua

@@ -158,7 +158,7 @@ end
 
 local function makeStatus(f)
     f.statusDot = f:CreateTexture(nil, "ARTWORK")
-    f.statusDot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+    f.statusDot:SetTexture(DUI.MEDIA .. "shape-circle.png")
     f.statusDot:SetSize(7, 7)
     -- The row runs under the header tabs, whose underline sits at their bottom edge
     -- (about 3 px into a normal sub line): its text hangs that much lower so a picked

@@ -284,7 +284,8 @@ local Scene = {
     CRAFT_LINGER = 2.5, -- s a craft's scene waits for the next craft
     BUBBLE_LIFE = 2.4,  -- s a bubble lives
     GEAR_RATIO = 2,     -- the small gear turns this much faster: 16 teeth to 8
-    GEAR_APART = 63,    -- between the gears' middles
+    GEAR_APART = 66,    -- between the gears' middles: nearer, the teeth cut into each other
+    GEAR_HALF = math.pi / 8, -- half a tooth of the small gear, so its teeth meet the big one's gaps
     GEAR_KICK = 5,      -- the speed on a finished item, times normal
     GEAR_SETTLE = 0.8,  -- s back to normal
     NEEDLE_SEW = 9,     -- the needle's speed
@@ -408,7 +409,7 @@ end
 
 local function light(layer, sub, file, blend)
     local t = f:CreateTexture(nil, layer, nil, sub)
-    t:SetTexture(DUI.Art(file or MEDIA_GLOW))
+    t:SetTexture(file or MEDIA_GLOW)
     t:SetBlendMode(blend or "ADD")
     return t
 end
@@ -475,12 +476,12 @@ local function dress()
     for _, t in ipairs(f.bits) do paint(t, theme.crest) end
     for _, r in ipairs(f.ripples) do paint(r.tex, theme.foam) end
     for _, d in ipairs(f.drops) do
-        d.tex:SetTexture(DUI.Art(theme.dropArt or MEDIA_GLOW))
+        d.tex:SetTexture(theme.dropArt or MEDIA_GLOW)
         paint(d.tex, theme.foam)
     end
-    f.bobber:SetTexture(DUI.Art(theme.object))
+    f.bobber:SetTexture(theme.object)
     f.bobber:SetSize(theme.size, theme.size)
-    f.hammer:SetTexture(DUI.Art(theme.second or DUI.MEDIA .. "forge-hammer.png"))
+    f.hammer:SetTexture(theme.second or DUI.MEDIA .. "forge-hammer.png")
     f.hammer:SetSize(theme.secondSize or Scene.HAMMER, theme.secondSize or Scene.HAMMER)
     f.hammer:SetRotation(0)
     f.hammer:SetShown(theme.hammer == true or theme.second ~= nil)
@@ -708,7 +709,7 @@ local function stepGears(dt, fade)
         spun = spun + dt * theme.spin * (1 + (Scene.GEAR_KICK - 1) * kick * kick)
     end
     f.bobber:SetRotation(spun)
-    small:SetRotation(-spun * Scene.GEAR_RATIO)
+    small:SetRotation(-spun * Scene.GEAR_RATIO + Scene.GEAR_HALF)
 end
 
 -- The needle works at the end of the seam, dipping into the cloth.
@@ -1038,13 +1039,12 @@ function Fish.Enable(m)
     DUI.RegisterEvent("GLOBAL_MOUSE_DOWN", onMouseDown)
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() disarm(true) end)   -- the last moment it's allowed
     -- A recast cuts the line that was in: that stop is no failed bait.
-    local function failed(_, unit, _, id)
-        if unit ~= "player" then return end
+    local function failed(_, _, _, id)
         if type(id) == "number" and not secret(id) and id == Fish.Spell() then return end
         baitedUntil = 0
     end
-    DUI.RegisterEvent("UNIT_SPELLCAST_INTERRUPTED", failed)
-    DUI.RegisterEvent("UNIT_SPELLCAST_FAILED", failed)
+    DUI.RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", failed, "player")
+    DUI.RegisterUnitEvent("UNIT_SPELLCAST_FAILED", failed, "player")
 end
 
 function Fish.Refresh(m)

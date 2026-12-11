@@ -419,7 +419,6 @@ end)
 -- between 0.3 and 0.96. GRAY_OK lists neutral colors that aren't text.
 -- ---------------------------------------------------------------------
 local GRAY_OK = {
-    ["DaylightUI_Skins/MapMove.lua|GRIP_COLOR"] = "the map's resize grip icon at rest, not text",
     ["Style.lua|NEUTRAL"] = "bar fill for no class/reaction; text falls back to INK.VALUE",
     ["Style.lua|locked"] = "uninterruptible cast bar fill",
     ["Character/Slots.lua|EMPTY_TINT"] = "an empty slot's icon tint, not text",
@@ -536,82 +535,6 @@ T.test("hygiene: text colors come from Style.INK, never typed-in numbers", funct
     for key in pairs(TEXT_COLOR_OK) do T.truthy(used[key], "TEXT_COLOR_OK entry no longer in the code: " .. key) end
 end)
 
--- Every color a texture or bar is painted comes from a named table (a palette
--- role a theme can change), never typed-in numbers. White is "untinted" and an
--- alpha of 0 is "hidden": neither is a color choice. Keyed like TEXT_COLOR_OK.
-local PAINT_COLOR_OK = {
-}
-local PAINT_CALLS = { "SetColorTexture", "SetVertexColor", "SetStatusBarColor", "SetBackdropColor", "SetBackdropBorderColor" }
-local function paintColorHits(path, text)
-    local hits = {}
-    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-        local code = line:gsub("%s+%-%-%s.*$", ""):gsub("^%s*%-%-.*$", ""):match("^%s*(.-)%s*$")
-        local hit = false
-        for _, call in ipairs(PAINT_CALLS) do
-            for args in code:gmatch(call .. "%(%s*([%d%.]+%s*,%s*[%d%.]+%s*,%s*[%d%.]+[^%)]*)%)") do
-                local r, g, b, rest = args:match("^([%d%.]+)%s*,%s*([%d%.]+)%s*,%s*([%d%.]+)%s*,?%s*(.-)%s*$")
-                local white = tonumber(r) == 1 and tonumber(g) == 1 and tonumber(b) == 1
-                if not white and tonumber(rest) ~= 0 then hit = true end
-            end
-        end
-        if hit and not PAINT_COLOR_OK[path .. "|" .. code] then hits[#hits + 1] = path .. "|" .. code end
-    end
-    return hits
-end
-
-T.test("hygiene: paint colors come from named tables a theme can change, never typed-in numbers", function()
-    local bad, used = {}, {}
-    for _, path in ipairs(shippedFiles()) do
-        local text = read(path) or ""
-        for _, h in ipairs(paintColorHits(path, text)) do bad[#bad + 1] = h end
-        for key in pairs(PAINT_COLOR_OK) do
-            local p, code = key:match("^(.-)|(.*)$")
-            if p == path and text:find(code, 1, true) then used[key] = true end
-        end
-    end
-    T.eq(#bad, 0, #bad .. " typed-in paint colors (black: DUI.Style.Shade(alpha); a dark well: DUI.Style.Well(alpha); "
-        .. "anything else: a named table registered with Palette.Role):\n  " .. table.concat(bad, "\n  "))
-    for key in pairs(PAINT_COLOR_OK) do T.truthy(used[key], "PAINT_COLOR_OK entry no longer in the code: " .. key) end
-end)
-
--- A theme can bring its own image for any of Daylight UI's, so every file
--- given to a texture goes through DUI.Art first. Numbers (game icons) and
--- quoted game paths need no lookup.
-local ART_SETTERS = { SetTexture = true, SetStatusBarTexture = true, SetNormalTexture = true, SetPushedTexture = true,
-    SetHighlightTexture = true, SetSwipeTexture = true, SetThumbTexture = true, SetDisabledTexture = true, SetCheckedTexture = true }
-local function artHits(path, text)
-    local hits, n = {}, 0
-    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-        n = n + 1
-        local code = line:gsub("%s+%-%-%s.*$", ""):gsub("^%s*%-%-.*$", "")
-        if not code:find("^%s*function%s") then
-            for setter, arg in code:gmatch(":(Set%a+)%(%s*([^,%)]*)") do
-                arg = arg:match("^(.-)%s*$")
-                local fine = arg == "" or arg == "nil" or arg == "true" or arg == "false" or tonumber(arg)
-                    or arg:find('^"') or arg:find("^DUI%.Art%(") or arg:find("^DaylightUI%.Art%(")
-                if ART_SETTERS[setter] and not fine then hits[#hits + 1] = path .. ":" .. n .. " " .. setter .. "(" .. arg end
-            end
-        end
-    end
-    return hits
-end
-
-T.test("hygiene: every file given to a texture goes through DUI.Art (a theme may bring its own)", function()
-    local bad = {}
-    for _, path in ipairs(shippedFiles()) do
-        for _, h in ipairs(artHits(path, read(path) or "")) do bad[#bad + 1] = h end
-    end
-    T.eq(#bad, 0, #bad .. " texture files not passed through DUI.Art (tex:SetTexture(DUI.Art(file))):\n  "
-        .. table.concat(bad, "\n  ", 1, math.min(#bad, 30)))
-    T.eq(#artHits("x.lua", "t:SetTexture(file)\nb:SetStatusBarTexture(Style.BarFile())"), 2)
-    T.eq(#artHits("x.lua", 't:SetTexture(DUI.Art(file))\nt:SetTexture(136243)\nt:SetTexture(nil)\nt:SetTexture("Interface\\\\Buttons\\\\WHITE8X8")'), 0)
-end)
-
-T.test("hygiene: the paint color check finds a typed-in color and lets white and hidden through", function()
-    T.eq(#paintColorHits("x.lua", "t:SetColorTexture(0, 0, 0, 0.5)\nt:SetVertexColor(0.02, 0.02, 0.025, 1)\nb:SetStatusBarColor(0, 1, 0)"), 3)
-    T.eq(#paintColorHits("x.lua", "t:SetVertexColor(1, 1, 1, a)\nt:SetColorTexture(0, 0, 0, 0)\nt:SetVertexColor(c[1], c[2], c[3])\nt:SetVertexColor(DUI.Style.Shade(0.5))"), 0)
-end)
-
 T.test("hygiene: the text color check finds a typed-in color", function()
     local hits = textColorHits("x.lua", 'fs:SetTextColor(0.9, 0.88, 0.84)\ns = "|cffc2b59e-- x"\nStyle.InkText(fs, "TEXT")\n-- fs:SetTextColor(1, 1, 1)')
     T.eq(#hits, 2)
@@ -624,7 +547,6 @@ end)
 -- at paint time. Files allowed to use the fixed colors:
 local DAYLIGHT_OK = {
     ["Style.lua"] = "where they're made, and the Daylight sweep itself",
-    ["Palette.lua"] = "gives the sweep's middle color its name for themes",
     ["Options/Widgets.lua"] = "the options window's controls (settled: it keeps the Daylight gradient)",
     ["Options/Nav.lua"] = "the options window",
     ["Options/Panel.lua"] = "the options window (Tip Daylight's heart, in the gradient with Top donators)",

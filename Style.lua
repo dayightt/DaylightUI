@@ -392,22 +392,6 @@ Style.BAND_LIT = { 0.2, 0.185, 0.14 } -- its lit top line
 Style.HEAVY_MIN_PX = 3 -- thinner borders stay plain
 Style.BACKGROUND = { 0.078, 0.078, 0.090 }  -- #141417
 Style.BACKGROUND_ALPHA = 0.85
--- Shadows, dims and veils, and the dark well behind an icon or a disc. Named
--- so a theme can tint them; the alpha is each piece's own.
-Style.SHADE = { 0, 0, 0 }
-Style.WELL = { 0.02, 0.02, 0.02 }
--- For a paint call: tex:SetVertexColor(Style.Shade(0.6)). The alpha is passed
--- on untouched (it may be a secret value in a fight).
-function Style.Shade(alpha)
-    local c = Style.SHADE
-    if type(alpha) == "nil" then return c[1], c[2], c[3] end
-    return c[1], c[2], c[3], alpha
-end
-function Style.Well(alpha)
-    local c = Style.WELL
-    if type(alpha) == "nil" then return c[1], c[2], c[3] end
-    return c[1], c[2], c[3], alpha
-end
 
 -- The border, shadow and background settings a window or panel can have of
 -- its own, under the same names General keeps them by. Each such section saves
@@ -736,7 +720,7 @@ function Style.AuraHalo(btn, colors, harmful, every, halo)
     local steal = Enum and Enum.CustomAuraButtonDispelTypeStealableFilter
     if not (btn.AddDispelTypeTexture and styles and styles.CustomAsset and steal) then return nil end
     halo = halo or btn:CreateTexture(nil, "BACKGROUND", nil, -8)
-    halo:SetTexture(DUI.Art(Style.AURA_HALO))
+    halo:SetTexture(Style.AURA_HALO)
     halo:SetBlendMode("ADD")
     halo:Show()
     -- A buff without a type (rare on a purgeable one) takes Magic's light.
@@ -1266,7 +1250,7 @@ Style.SHELL_ART = {
 
 local function cornerTexture(parent, layer, sublevel, file, key)
     local t = parent:CreateTexture(nil, layer, nil, sublevel)
-    t:SetTexture(DUI.Art(file), "CLAMP", "CLAMP")
+    t:SetTexture(file, "CLAMP", "CLAMP")
     t:SetTexCoord(unpack(CORNER_COORDS[key]))
     return t
 end
@@ -1300,11 +1284,11 @@ function Style.Shell(frame, opts)
     for _, key in ipairs(EDGE_KEYS) do
         if outline then
             local e = s:CreateTexture(nil, "BORDER", nil, 0)
-            e:SetTexture(DUI.Art(WHITE))
+            e:SetTexture(WHITE)
             s.border[key] = e
         end
         local se = s:CreateTexture(nil, "BACKGROUND", nil, -8)
-        se:SetTexture(DUI.Art(WHITE))
+        se:SetTexture(WHITE)
         s.shadow[key] = se
     end
     s.slantFill, s.band, s.bandSlant, s.lineSlant, s.fillet, s.bandCap = {}, {}, {}, {}, {}, {}
@@ -1320,7 +1304,7 @@ function Style.Shell(frame, opts)
     -- Solid border color behind an angled end, so the cut reads as border.
     for _, side in ipairs(ENDS) do
         local t = s:CreateTexture(nil, "BORDER", nil, 0)
-        t:SetTexture(DUI.Art(WHITE))
+        t:SetTexture(WHITE)
         t:Hide()
         s.slantFill[side] = t
     end
@@ -1330,20 +1314,20 @@ function Style.Shell(frame, opts)
     for _, key in ipairs(CORNER_KEYS) do s.band[key] = cornerTexture(s, "BORDER", 1, CORNER, key) end
     for _, key in ipairs(EDGE_KEYS) do
         local e = s:CreateTexture(nil, "BORDER", nil, 1)
-        e:SetTexture(DUI.Art(WHITE))
+        e:SetTexture(WHITE)
         s.band[key] = e
     end
     for _, side in ipairs(ENDS) do
         s.bandSlant[side] = s:CreateTexture(nil, "BORDER", nil, 1)
-        s.bandSlant[side]:SetTexture(DUI.Art(WHITE))
+        s.bandSlant[side]:SetTexture(WHITE)
         s.lineSlant[side] = s:CreateTexture(nil, "BORDER", nil, 2)
-        s.lineSlant[side]:SetTexture(DUI.Art(WHITE))
+        s.lineSlant[side]:SetTexture(WHITE)
     end
     -- The lit line adds light to the band under it rather than covering it in
     -- one color: on a thin border the band's top is that same pixel, and a flat
     -- color there hid an accent or gradient band along the whole top edge.
     s.lit = s:CreateTexture(nil, "BORDER", nil, 2)
-    s.lit:SetTexture(DUI.Art(WHITE))
+    s.lit:SetTexture(WHITE)
     s.lit:SetBlendMode("ADD")
     s.bevelTop = s:CreateTexture(nil, "BORDER", nil, 1)
     s.bevelBottom = s:CreateTexture(nil, "BORDER", nil, 1)
@@ -1559,7 +1543,7 @@ local function hole(s, tex, key, R, r)
         -- Solid outside its own square. The mask covers only the inner curve, and
         -- clamped, the clear pixels where the curve touches the mask's edge ran on
         -- across the border: a see-through strip at each end of a round corner.
-        h:SetTexture(DUI.Art(HOLE[key]), "CLAMPTOWHITE", "CLAMPTOWHITE")
+        h:SetTexture(HOLE[key], "CLAMPTOWHITE", "CLAMPTOWHITE")
         s.holes[tex] = h
     end
     local sign = FILLET_SIGN[key]
@@ -1579,7 +1563,7 @@ local ringHoles = setmetatable({}, { __mode = "k" })
 function Style.RingCorner(tex, key, r, file)
     local h = ringHoles[tex]
     if r <= 0 then
-        tex:SetTexture(DUI.Art(file))
+        tex:SetTexture(file)
         tex:SetTexCoord(0, 1, 0, 1)
         if h and h.added then
             tex:RemoveMaskTexture(h)
@@ -1587,11 +1571,11 @@ function Style.RingCorner(tex, key, r, file)
         end
         return
     end
-    tex:SetTexture(DUI.Art(CORNER), "CLAMP", "CLAMP")
+    tex:SetTexture(CORNER, "CLAMP", "CLAMP")
     tex:SetTexCoord(unpack(CORNER_COORDS[key]))
     if not h then
         h = tex:GetParent():CreateMaskTexture()
-        h:SetTexture(DUI.Art(HOLE[key]), "CLAMPTOWHITE", "CLAMPTOWHITE")
+        h:SetTexture(HOLE[key], "CLAMPTOWHITE", "CLAMPTOWHITE")
         ringHoles[tex] = h
     end
     h:ClearAllPoints()
@@ -1789,7 +1773,7 @@ function edge.build(tex)
     e.halves[2]:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT")
     for i = 1, edge.PIECES do
         local t = parent:CreateTexture(nil, layer, nil, sub)
-        t:SetTexture(DUI.Art(WHITE))
+        t:SetTexture(WHITE)
         t:Hide()
         edge.pin(t, tex, e.halves, i)
         -- An angled end's masks, now and at every layout.
@@ -2364,7 +2348,7 @@ function Style.PlaceSoftRing(s, set, S, geo, art)
         local Ek = own and E or T
         -- Clamped: when wrapped, the far tip blends with the solid core across the
         -- texture's edge and leaves a dark dot off each corner.
-        c:SetTexture(DUI.Art(own and art.round(E, S) or square), "CLAMP", "CLAMP")
+        c:SetTexture(own and art.round(E, S) or square, "CLAMP", "CLAMP")
         c:SetTexCoord(unpack(CORNER_COORDS[key]))
         c:ClearAllPoints()
         c:SetSize(Ek + S, Ek + S)
@@ -2444,7 +2428,7 @@ function Style.PlaceSoftRing(s, set, S, geo, art)
             local key = (leans(under, side) and TOP_AT or BOTTOM_AT)[side]
             if leans(under, side) or not seamB then
                 local c, o = set[key], SHADOW_ANCHOR[key]
-                c:SetTexture(DUI.Art(square))
+                c:SetTexture(square)
                 c:ClearAllPoints()
                 c:SetSize(T + S, T + S)
                 c:SetPoint(o[1], s, key, o[2] * (T + cut), o[3] * T)
@@ -2726,7 +2710,7 @@ function Style.LayoutShell(s)
     s.bevelBottom:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", T, T)
     s.bevelBottom:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -T, T)
     s.bevelBottom:SetHeight(one)
-    s.bevelBottom:SetColorTexture(Style.Shade(0.35))
+    s.bevelBottom:SetColorTexture(0, 0, 0, 0.35)
     s.bevelTop:SetShown(not s.opts.noBevel)
     s.bevelBottom:SetShown(not s.opts.noBevel)
     end
@@ -3135,12 +3119,12 @@ function Style.CutCorner(frame, size, ...)
     local m = c.mask
     m:ClearAllPoints()
     if type(size) == "number" and size > 0 then
-        m:SetTexture(DUI.Art(Style.CUT_MASK), "CLAMP", "CLAMP")
+        m:SetTexture(Style.CUT_MASK, "CLAMP", "CLAMP")
         m:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
         m:SetSize(size, size)
     else
         -- Solid white cuts nothing (a zero-size mask cut everything in game).
-        m:SetTexture(DUI.Art(WHITE), "CLAMP", "CLAMP")
+        m:SetTexture(WHITE, "CLAMP", "CLAMP")
         m:SetAllPoints(frame)
     end
     c.size = size
@@ -3176,9 +3160,9 @@ function Style.CutShell(frame, size)
     -- stopped where the corner was cut away.
     if not s.cutEdge and b.BOTTOM then
         local outline = s:CreateLine(nil, "BORDER", nil, 0)
-        outline:SetTexture(DUI.Art(WHITE))
+        outline:SetTexture(WHITE)
         local line = s:CreateLine(nil, "BORDER", nil, 1)
-        line:SetTexture(DUI.Art(WHITE))
+        line:SetTexture(WHITE)
         s.cutEdge = { outline = outline, band = line }
         Style.PaintShellColors(s)
     end
@@ -3212,7 +3196,7 @@ end
 -- run on every piece. Solid white cuts nothing.
 local function blankMask(m)
     if not (m and m.cutting) then return end
-    m:SetTexture(DUI.Art(WHITE), "CLAMP", "CLAMP")
+    m:SetTexture(WHITE, "CLAMP", "CLAMP")
     m.cutting = false
 end
 
@@ -3318,7 +3302,7 @@ function Style.LayoutSlant(frame)
                 -- line each cover only part of that pixel, and whatever is behind the frame
                 -- would show through.
                 local d = ((depth[until_] or 0) + one) * slope
-                stop:SetTexture(DUI.Art(slantImage(true, end_, leans(sl.under, end_), sharp)), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                stop:SetTexture(slantImage(true, end_, leans(sl.under, end_), sharp), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
                 stop.cutting = true
                 stop:ClearAllPoints()
                 local p = end_ == "right" and "RIGHT" or "LEFT"
@@ -3344,7 +3328,7 @@ function Style.LayoutSlant(frame)
             local mask = maskFor(owner, "clip", clip.inset, end_)
             if active then
                 local d = (depth[clip.inset] or 0) * slope
-                mask:SetTexture(DUI.Art(slantImage(false, end_, leans(sl.under, end_), sharp)), "CLAMP", "CLAMP")
+                mask:SetTexture(slantImage(false, end_, leans(sl.under, end_), sharp), "CLAMP", "CLAMP")
                 mask.cutting = true
                 mask:ClearAllPoints()
                 local top, bottom = TOP_AT[end_], BOTTOM_AT[end_]
@@ -3426,7 +3410,7 @@ local function angleEdge(owner, tex, anchor, m, side, cut, under)
     end
     m = m or owner:CreateMaskTexture()
     local p = side == "right" and "RIGHT" or "LEFT"
-    m:SetTexture(DUI.Art(slantImage(false, side, under == true, fillEdgeSize(owner, cut))), "CLAMP", "CLAMP")
+    m:SetTexture(slantImage(false, side, under == true, fillEdgeSize(owner, cut)), "CLAMP", "CLAMP")
     m.cutting = true
     m:ClearAllPoints()
     m:SetPoint("TOP" .. p, anchor, "TOP" .. p, 0, 0)
@@ -3601,7 +3585,7 @@ function Style.SameMasks(tex, fill, inside)
             -- large image, not the 8 x 8 square: the client blurs a stretched
             -- mask's edge by half a texel, and the square's blur showed a line
             -- of the fill along the top of a dark layer.
-            m:SetTexture(DUI.Art(Style.MASK_SOLID), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetTexture(Style.MASK_SOLID, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
             -- The bar's rectangle, not the fill's: an empty fill has no width,
             -- and a light pinned to an empty bar's end showed past it in game.
             -- The fill always reaches the bar's far side, so the cut is the
@@ -3653,7 +3637,7 @@ function Style.AngleTrail(bar, side, cut, under)
         trailMask[bar] = m
     end
     local p = side == "right" and "LEFT" or "RIGHT"
-    m:SetTexture(DUI.Art(slantImage(true, side, under == true, fillEdgeSize(bar, cut))), "CLAMP", "CLAMP")
+    m:SetTexture(slantImage(true, side, under == true, fillEdgeSize(bar, cut)), "CLAMP", "CLAMP")
     m:ClearAllPoints()
     m:SetPoint("TOP" .. p, fill, "TOP" .. p, 0, 0)
     m:SetPoint("BOTTOM" .. p, fill, "BOTTOM" .. p, 0, 0)
@@ -3839,7 +3823,7 @@ local function paintGrain(bar)
         gradGrain[bar] = t
     end
     local shade = Style.ShadeOf(shared)
-    t:SetTexture(DUI.Art(shade or shared))
+    t:SetTexture(shade or shared)
     t:SetBlendMode(shade and "BLEND" or "MOD")
     if shade then
         Style.DropModShading(t, bar)
@@ -3855,9 +3839,9 @@ local function paintFill(obj, kind)
     if ok and what == "StatusBar" then
         -- The fill texture itself, so its masks and clipping stay in place.
         local tex = obj:GetStatusBarTexture()
-        if tex then tex:SetTexture(DUI.Art(file)) else obj:SetStatusBarTexture(DUI.Art(file)) end
+        if tex then tex:SetTexture(file) else obj:SetStatusBarTexture(file) end
     else
-        obj:SetTexture(DUI.Art(file))
+        obj:SetTexture(file)
     end
 end
 
@@ -3882,7 +3866,7 @@ end
 local function paintBack(bar)
     local back = barBack[bar]
     local slot = slotOf[bar]
-    if back then back:SetTexture(DUI.Art(Style.BackFile(slot and slot .. ".back"))) end
+    if back then back:SetTexture(Style.BackFile(slot and slot .. ".back")) end
 end
 
 -- Moves a bar (from Style.Bar or TrackBar) onto another slot's picks.
@@ -3902,7 +3886,7 @@ local backs = setmetatable({}, { __mode = "k" }) -- texture -> bar slot or false
 function Style.TrackBack(tex, slot)
     if type(tex) ~= "table" then return end
     backs[tex] = slot or false
-    tex:SetTexture(DUI.Art(Style.BackFile(slot and slot .. ".back")))
+    tex:SetTexture(Style.BackFile(slot and slot .. ".back"))
 end
 
 function Style.RetextureBars()
@@ -3917,7 +3901,7 @@ end
 function Style.Bar(parent, kind, slot)
     local bar = CreateFrame("StatusBar", nil, parent)
     slotOf[bar] = slot
-    bar:SetStatusBarTexture(DUI.Art(Style.BarFile(kind, slot)))
+    bar:SetStatusBarTexture(Style.BarFile(kind, slot))
     fills[bar] = kind or "fill"
     local back = bar:CreateTexture(nil, "BACKGROUND")
     back:SetAllPoints(bar)
@@ -4115,7 +4099,7 @@ local function buildStops(bar, vertical)
         fillOver[bar] = fillOver[bar] or {}
         for i = 1, Style.STOP_PIECES do
             local t = bar:CreateTexture(nil, "ARTWORK", nil, stopsLayer() + 1)
-            t:SetTexture(DUI.Art(fill:GetTexture() or WHITE))
+            t:SetTexture(fill:GetTexture() or WHITE)
             t:Hide()
             e.pieces[i] = t
             -- AngleFill moves the fill's angled edge onto it from now on.
@@ -4162,7 +4146,7 @@ function Style.LayBarStops(bar)
         fill:SetDrawLayer("ARTWORK", stopsLayer())
         local file = fill:GetTexture() or WHITE
         for i, t in ipairs(e.pieces) do
-            t:SetTexture(DUI.Art(file))
+            t:SetTexture(file)
             cropPiece(t, i, e.vertical)
             t:SetDrawLayer("ARTWORK", stopsLayer() + 1)
             Style.SameMasks(t, fill)
@@ -4709,7 +4693,7 @@ DUI.RegisterCommand("debug", function(rest)
     local g = general()
     local probe = UIParent:CreateTexture()
     for _, file in ipairs({ CORNER, FILLET, SHADOW, Style.BAR.fill }) do
-        DUI.Print(string.format("load %s = %s", file:match("[^\\]+$"), tostring(probe:SetTexture(DUI.Art(file)))))
+        DUI.Print(string.format("load %s = %s", file:match("[^\\]+$"), tostring(probe:SetTexture(file))))
     end
     probe:Hide()
     DUI.Print(string.format("borderPx=%s cornerPx=%s unit=%.4f eff=%.4f",

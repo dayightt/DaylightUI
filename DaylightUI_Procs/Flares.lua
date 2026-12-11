@@ -44,7 +44,6 @@ Flares.BREATHE = { to = 0.55, time = 1.6 }
 Flares.BEAT = { every = 1.0, rise = 0.03, fall = 0.17, again = 0.7, fall2 = 0.2 }
 Flares.WAVE = { every = 1.4, time = 0.75, to = 1.45, alpha = 0.5, sparksAt = 0.45, sparks = 0.45 }
 Flares.WARM = { 1, 0.97, 0.9 }   -- the white sparks and embers lean toward
-DUI.Palette.Role("procs.flares.warm", Flares.WARM)   -- a theme can replace it (Palette.lua)
 
 -- What each animation adds while the flare is up: the flicker's speed, the
 -- embers' and the strike sparks' brightness, and its own groups on each piece.
@@ -581,7 +580,7 @@ local WHITE = { 1, 1, 1 }
 local function setFile(t, file)
     if t.duiFile == file then return end
     t.duiFile = file
-    t:SetTexture(DUI.Art(file), "CLAMP", "CLAMP")
+    t:SetTexture(file, "CLAMP", "CLAMP")
 end
 
 -- The light tinted bottom to top with a pair.

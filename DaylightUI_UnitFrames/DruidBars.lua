@@ -277,15 +277,24 @@ local function showSecretEnergy(r, p, max)
     r.sgain:SetWidth(math.max(1, gw))
     r.value:SetText("")
     local shown = r.value:IsShown()
+    -- This runs on every power tick and there are a hundred steps: only what changed
+    -- is set. The stored Energy can't be compared, but it only changes with a shift.
+    local wrote = tostring(max) .. tostring(cfg.textFormat)
     for v = 0, math.max(p.cap + 1, #r.steps - 1) do
         local s = step(r, v)
         local least = Model.LeastBase(p, v) or NEVER
-        s.th:SetMinMaxValues(least - 1, least)
-        s.th:SetValue(p.base)
+        if s.least ~= least or s.shifts ~= state.shifts then
+            s.least, s.shifts = least, state.shifts
+            s.th:SetMinMaxValues(least - 1, least)
+            s.th:SetValue(p.base)
+        end
         if v <= p.cap and shown then
             window(r, v)
             s.window:Show()
-            plainText(s.text, v, max)
+            if s.wrote ~= wrote then
+                s.wrote = wrote
+                plainText(s.text, v, max)
+            end
         elseif s.window then
             s.window:Hide()
         end
@@ -412,7 +421,7 @@ local function makeRow(p)
     r.iconTex:SetPoint("BOTTOMRIGHT", r.icon, "BOTTOMRIGHT", -1, 1)
     Style.CropIcon(r.iconTex)
     r.iconMask = r.icon:CreateMaskTexture()
-    r.iconMask:SetTexture(DUI.Art(DUI.Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    r.iconMask:SetTexture(DUI.Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     r.iconMask:SetAllPoints(r.iconTex)
     r.iconTex:AddMaskTexture(r.iconMask)
     r.rim = W.Round(r.icon, "OVERLAY", 0, true)
@@ -420,7 +429,7 @@ local function makeRow(p)
     local spell = p.spell or 1126
     local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(p.kind and spell or 768)
     if p.key == "mana" then tex = "Interface\\Icons\\INV_Misc_Gem_Sapphire_02" end
-    if tex and not isSecret(tex) then r.iconTex:SetTexture(DUI.Art(tex)) end
+    if tex and not isSecret(tex) then r.iconTex:SetTexture(tex) end
     r.icon:Hide()
     if p.key == "energy" then
         r.secret = CreateFrame("Frame", nil, r)
@@ -492,6 +501,7 @@ function Bars.OnForm()
     local kind = Bars.Kind()
     if not kind or kind == state.kind then return false end
     Model.Transition(state.energy, state.kind, kind, GetTime(), state.lastEnergy)
+    state.shifts = (state.shifts or 0) + 1
     state.kind = kind
     sampleEnergy()
     return true

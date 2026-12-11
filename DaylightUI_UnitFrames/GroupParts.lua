@@ -64,7 +64,7 @@ function GP.MakeGlow(owner)
     local glow = {}
     for _, key in ipairs(GP.GLOW_KEYS) do
         local t = owner:CreateTexture(nil, "BACKGROUND", nil, -8)
-        t:SetTexture(DUI.Art(GP.GLOW_ART))
+        t:SetTexture(GP.GLOW_ART)
         t:SetTexCoord(unpack(GP.GLOW_COORDS[key]))
         t:SetBlendMode("ADD")
         t:Hide()

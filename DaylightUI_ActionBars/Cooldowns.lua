@@ -787,8 +787,8 @@ function CD.SkinItem(item)
     -- The shade goes on the icon's own frame so it draws over the icon.
     local owner = icon:GetParent() or host
     p.shade = owner:CreateTexture(nil, "ARTWORK", nil, 3)
-    p.shade:SetTexture(DUI.Art(Skin.SHADE_FILE))
-    p.shade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
+    p.shade:SetTexture(Skin.SHADE_FILE)
+    p.shade:SetVertexColor(0, 0, 0, Skin.SHADE)
     mine[p.shade] = true
     -- The game's debuff-type border is a square line just inside the icon. Hide it
     -- with alpha rather than moving it: the icon is laid out around it, so

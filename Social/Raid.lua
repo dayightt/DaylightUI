@@ -122,7 +122,7 @@ end
 
 local function tex(parent, layer, c)
     local t = parent:CreateTexture(nil, layer)
-    t:SetTexture(DUI.Art(WHITE))
+    t:SetTexture(WHITE)
     if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
@@ -135,7 +135,7 @@ local function makeSlot(card)
     b.hi:SetAllPoints(b)
     b.hi:Hide()
     b.shine = b:CreateTexture(nil, "OVERLAY", nil, 7)
-    b.shine:SetTexture(DUI.Art(WHITE))
+    b.shine:SetTexture(WHITE)
     b.shine:SetBlendMode("ADD")
     b.shine:SetHeight(Raid.SLOT)
     b.shine:Hide()
@@ -222,19 +222,19 @@ local function paintSlot(s, m)
     elseif m.dead then Style.InkText(s.name, "BAD")
     else s.name:SetTextColor(Style.ClassTextColor(m.token)) end
     s.mark:SetShown(m.rank >= 1)
-    if m.rank >= 1 then s.mark:SetTexture(DUI.Art(m.rank == 2 and Raid.LEADER or Raid.ASSIST)) end
+    if m.rank >= 1 then s.mark:SetTexture(m.rank == 2 and Raid.LEADER or Raid.ASSIST) end
     s.level:SetText((m.level and m.level < maxLevel()) and tostring(m.level) or "")
     s.role.Set(m.role)
     local duty = m.duty and Raid.DUTY[m.duty]
     s.duty:SetShown(duty ~= nil)
-    if duty then s.duty:SetTexture(DUI.Art(duty)) end
+    if duty then s.duty:SetTexture(duty) end
     s.level:ClearAllPoints()
     s.level:SetPoint("RIGHT", duty and s.duty or s.role, "LEFT", -5, 0)
     -- A finished check keeps its marks a while (Raid.ReadyDone).
     local ready = m.ready or (Raid.lingering and Raid.lingering[m.unit])
     local art = ready and Raid.READY[ready]
     s.ready:SetShown(art ~= nil)
-    if art then s.ready:SetTexture(DUI.Art(art)) end
+    if art then s.ready:SetTexture(art) end
     s.ready:SetAlpha(m.ready and 1 or (Raid.readyAlpha or 1))
     s:SetAlpha(Raid.dragging == m.index and 0.35 or 1)
 end

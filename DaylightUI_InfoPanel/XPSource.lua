@@ -435,6 +435,8 @@ function XPSource.Build()
     DUI.RegisterEvent("NAME_PLATE_UNIT_ADDED", function(_, unit) plateAdded(unit) end)
     DUI.RegisterEvent("NAME_PLATE_UNIT_REMOVED", function(_, unit) plateRemoved(unit) end)
     DUI.RegisterEvent("UNIT_DIED", function(_, guid)
+        -- Prune here too: at max level no XP comes in to run Match, so the list would grow all session.
+        fresh(deaths, XPSource.DEATH_KEEP)
         deaths[#deaths + 1] = { guid = plain(guid) and guid or nil, t = now() }
     end)
     DUI.RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN", function(_, text) onLine(text) end)

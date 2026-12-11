@@ -26,8 +26,6 @@ MapMove.BAR_HEIGHT = 22
 MapMove.BUTTONS = 70 -- room at the bar's right end for maximize and close
 MapMove.MIN, MapMove.MAX = 0.6, 1.4 -- grip scale range
 MapMove.GRIP = 16
-MapMove.GRIP_COLOR = { 0.62, 0.62, 0.65 }   -- the resize grip at rest
-DUI.Palette.Role("map.grip", MapMove.GRIP_COLOR)
 MapMove.GRIP_LEVEL = 700 -- above the quest log's corner; the quest journal covers that side at 500 (Journal.LEVEL)
 -- The top in one row. The game reserves 67 px above the map
 -- (TITLE_CANVAS_SPACER_FRAME_HEIGHT: title row, then the zone buttons). The skin's is
@@ -238,11 +236,11 @@ local function makeGrip(f)
     grip:SetFrameStrata("HIGH")
     grip:SetFrameLevel(math.max(border:GetFrameLevel() + 20, MapMove.GRIP_LEVEL))
     grip.icon = grip:CreateTexture(nil, "OVERLAY")
-    grip.icon:SetTexture(DUI.Art(DUI.MEDIA .. "ui-grip.png"))
+    grip.icon:SetTexture(DUI.MEDIA .. "ui-grip.png")
     grip.icon:SetAllPoints(grip)
-    grip.icon:SetVertexColor(MapMove.GRIP_COLOR[1], MapMove.GRIP_COLOR[2], MapMove.GRIP_COLOR[3], 0.8)
+    grip.icon:SetVertexColor(0.62, 0.62, 0.65, 0.8)
     grip:SetScript("OnEnter", function() grip.icon:SetVertexColor(1, 1, 1, 1) end)
-    grip:SetScript("OnLeave", function() if not grip.grab then grip.icon:SetVertexColor(MapMove.GRIP_COLOR[1], MapMove.GRIP_COLOR[2], MapMove.GRIP_COLOR[3], 0.8) end end)
+    grip:SetScript("OnLeave", function() if not grip.grab then grip.icon:SetVertexColor(0.62, 0.62, 0.65, 0.8) end end)
     grip:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" or maximized(f) or (InCombatLockdown() and f:IsProtected()) then return end
         -- From here on this file places it: save the spot first, then scale from there.
@@ -257,7 +255,7 @@ local function makeGrip(f)
         MapMove.SizeStep()
         grip.grab = nil
         grip:SetScript("OnUpdate", nil)
-        if not grip:IsMouseOver() then grip.icon:SetVertexColor(MapMove.GRIP_COLOR[1], MapMove.GRIP_COLOR[2], MapMove.GRIP_COLOR[3], 0.8) end
+        if not grip:IsMouseOver() then grip.icon:SetVertexColor(0.62, 0.62, 0.65, 0.8) end
         save(f)
     end)
 end

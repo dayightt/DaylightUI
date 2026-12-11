@@ -1175,7 +1175,7 @@ end
 -- Puts an icon in the header's round portrait, cropped like our other icons.
 function Window.SetPortrait(f, file, l, r, t, b)
     if not f.portrait then return end
-    f.portrait:SetTexture(DUI.Art(file))
+    f.portrait:SetTexture(file)
     if l then f.portrait:SetTexCoord(l, r, t, b) else DUI.Style.CropIcon(f.portrait) end
     local on = file and not f.noHeader and true or false
     f.portrait:SetShown(on)

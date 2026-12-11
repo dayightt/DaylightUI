@@ -324,7 +324,7 @@ function Menus.SkinMicro(btn, name)
     end
 
     local icon = btn:CreateTexture(nil, "ARTWORK")
-    icon:SetTexture(DUI.Art(DUI.MEDIA .. "ui-micro-" .. parts.iconName .. ".png"))
+    icon:SetTexture(DUI.MEDIA .. "ui-micro-" .. parts.iconName .. ".png")
     parts.icon = icon
     parts.size = tonumber((ns.db or {}).microIconSize) or Menus.MICRO_ICON
     sizeIcon(parts, 0)
@@ -342,7 +342,7 @@ function Menus.SkinMicro(btn, name)
     local news = btn.NotificationOverlay
     local dot = type(news) == "table" and news.GetRegions and news:GetRegions()
     if type(dot) == "table" and dot.SetTexture then
-        dot:SetTexture(DUI.Art(DUI.MEDIA .. "ui-round.png"))
+        dot:SetTexture(DUI.MEDIA .. "ui-round.png")
         dot:SetTexCoord(0, 1, 0, 1)
         dot:SetSize(Menus.NEWS_DOT, Menus.NEWS_DOT)
         dot:ClearAllPoints()

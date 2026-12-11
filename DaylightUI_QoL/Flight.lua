@@ -247,7 +247,7 @@ end
 
 local function dot(parent, size)
     local t = parent:CreateTexture(nil, "OVERLAY")
-    t:SetTexture(DUI.Art(Flight.CIRCLE))
+    t:SetTexture(Flight.CIRCLE)
     t:SetSize(size, size)
     return t
 end
@@ -389,7 +389,7 @@ local function build()
     f.finish:SetPoint("CENTER", f.bar, "RIGHT", 0, 0)
     f.stops = {}
     f.spark = over:CreateTexture(nil, "ARTWORK")
-    f.spark:SetTexture(DUI.Art(Flight.GLOW))
+    f.spark:SetTexture(Flight.GLOW)
     f.spark:SetBlendMode("ADD")
     f.spark:SetSize(Flight.SPARK, Flight.SPARK)
     f.spark:SetPoint("CENTER", f.bar, "LEFT", 0, 0)
@@ -621,7 +621,7 @@ local function buildWelcome()
         if ns.RepBanner then ns.RepBanner.Resume() end
     end)
     w.haze = w:CreateTexture(nil, "BACKGROUND")
-    w.haze:SetTexture(DUI.Art(Flight.GLOW))
+    w.haze:SetTexture(Flight.GLOW)
     w.haze:SetBlendMode("ADD")
     w.haze:SetPoint("CENTER", w, "CENTER", 0, 10)
     w.haze:SetSize(Flight.WELCOME_W * 1.1, 90)

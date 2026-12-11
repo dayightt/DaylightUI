@@ -677,7 +677,7 @@ function Own.FollowSlot(f, icon)
     f.slotSpell, f.slotPhase = sid, phase
     local tex = sid and C_Spell.GetSpellTexture(sid)
     if type(tex) == "nil" then tex = C.Element(f.cooldownID).icon end
-    icon:SetTexture(DUI.Art(tex))
+    icon:SetTexture(tex)
     return phase, d
 end
 
@@ -762,7 +762,7 @@ function Own.Acquire(id, parent)
     if not f.cooldownInfo.spellID or (sid and sid ~= f.cooldownInfo.spellID and not element) then
         f.cooldownInfo.spellID = sid
         local _, tex = Own.Look(id)
-        if type(tex) ~= "nil" then f.Icon:SetTexture(DUI.Art(tex)) end
+        if type(tex) ~= "nil" then f.Icon:SetTexture(tex) end
     end
     -- Coming back from "Hide out of combat" (Rows set it to 0). The effects set
     -- their own alpha after this.
@@ -809,7 +809,7 @@ function Own.Placeholder(id, parent, kind, bright)
             local back = f.Bar:CreateTexture(nil, "BACKGROUND", nil, -8)
             back:SetAllPoints()
             DUI.Style.TrackBack(back, ns.MEDIA.bars.cdm)
-            back:SetVertexColor(DUI.Style.Shade(DUI.Style.BAR_BACK_ALPHA))
+            back:SetVertexColor(0, 0, 0, DUI.Style.BAR_BACK_ALPHA)
             f.Back = back
             DUI.SafeCall(DUI.Style.Shell, f, { borderPx = ns.Cooldowns and ns.Cooldowns.BarBorder or 1,
                 heavyMinPx = ns.Cooldowns and ns.Cooldowns.BAR_HEAVY_MIN })
@@ -832,7 +832,7 @@ function Own.Placeholder(id, parent, kind, bright)
     if not f.set then
         local name, tex = Own.Look(id)
         if type(tex) ~= "nil" then
-            f.Icon:SetTexture(DUI.Art(tex))
+            f.Icon:SetTexture(tex)
             if kind == "bar" and name then f.Text:SetText(name) end
             f.set = true
         end
@@ -868,7 +868,7 @@ function Own.Placeholder(id, parent, kind, bright)
         if back then
             ns.Cooldowns.PaintBack(f.Back, back, v)
         else
-            f.Back:SetVertexColor(DUI.Style.Shade(S.BAR_BACK_ALPHA))
+            f.Back:SetVertexColor(0, 0, 0, S.BAR_BACK_ALPHA)
         end
         Fx.Flash(f, f.Bar, Fx.Get(b, "inactiveFlash") == true)
     end

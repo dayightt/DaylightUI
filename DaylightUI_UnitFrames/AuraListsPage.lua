@@ -131,7 +131,7 @@ local spellList = {
             line:SetPoint("TOPLEFT", row.list, "TOPLEFT", 0, -(i - 1) * LINE)
             line:SetPoint("TOPRIGHT", row.list, "TOPRIGHT", 0, -(i - 1) * LINE)
             line.listId, line.name = id, e.name
-            line.icon:SetTexture(DUI.Art(e.icon or 134400))
+            line.icon:SetTexture(e.icon or 134400)
             local ranks = #e.ids > 1 and "  " .. DUI.Win.Parts.Hex(Style.INK.LABEL)
                 .. string.format(L["%d ranks"], #e.ids) .. "|r" or ""
             line.text:SetText(e.name .. ranks)

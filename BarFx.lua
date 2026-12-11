@@ -308,23 +308,23 @@ local function paintFlow(s)
     -- CLAMP, or the game blends each edge with the far one: a line at both ends.
     h.isSweep = sweep
     if sweep then
-        h.sweep:SetTexture(DUI.Art(BarFx.SWEEP), "CLAMP", "CLAMP")
+        h.sweep:SetTexture(BarFx.SWEEP, "CLAMP", "CLAMP")
         h.sweep:SetVertexColor(1, 1, 1, alpha)
     else
         -- The bar's own texture, so its shading stays, in what both colors
         -- share; the waves add each color's own part over it.
         local r, g, b = math.min(lo[1], hi[1]), math.min(lo[2], hi[2]), math.min(lo[3], hi[3])
-        h.base:SetTexture(DUI.Art(grain or BarFx.WHITE), "CLAMP", "CLAMP")
+        h.base:SetTexture(grain or BarFx.WHITE, "CLAMP", "CLAMP")
         h.base:SetVertexColor(r, g, b, alpha)
-        h.wave:SetTexture(DUI.Art(BarFx.WAVE), "CLAMP", "CLAMP")
+        h.wave:SetTexture(BarFx.WAVE, "CLAMP", "CLAMP")
         h.wave:SetVertexColor(hi[1] - r, hi[2] - g, hi[3] - b, alpha)
         -- A lighter shade of one color adds nothing on the ebb: no layer then.
         h.ebbOn = lo[1] > r or lo[2] > g or lo[3] > b
-        h.ebb:SetTexture(DUI.Art(BarFx.WAVE_EBB), "CLAMP", "CLAMP")
+        h.ebb:SetTexture(BarFx.WAVE_EBB, "CLAMP", "CLAMP")
         h.ebb:SetVertexColor(lo[1] - r, lo[2] - g, lo[3] - b, alpha)
         for i = 1, waves do
             local t, c = h.extra[i].tex, stops[i + 2]
-            t:SetTexture(DUI.Art(BarFx.WAVE), "CLAMP", "CLAMP")
+            t:SetTexture(BarFx.WAVE, "CLAMP", "CLAMP")
             t:SetVertexColor(c[1], c[2], c[3], alpha)
         end
     end
