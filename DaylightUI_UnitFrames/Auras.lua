@@ -1020,6 +1020,50 @@ function Auras.SetBuffsSeen(c, seen)
     end
 end
 
+-- Out of sight range the game no longer knows an aura's flags either, so a
+-- filter that asks for more than helpful or harmful lets every aura through:
+-- one debuff then filled the crowd control icon, the dispel corner and the
+-- debuff row at once on far away raid members, whatever its type. Groups with
+-- such a filter rest at 0 while the unit is out of sight. Counts set through
+-- SetGroupCount are kept so they come back when the unit is seen again.
+local wantCount = setmetatable({}, { __mode = "k" })   -- c -> { [key] = n }
+local flagged = setmetatable({}, { __mode = "k" })     -- c -> { [key] = true }
+local away = setmetatable({}, { __mode = "k" })        -- c -> true while unseen
+
+function Auras.Flagged(filter)
+    return type(filter) == "string" and filter ~= "HARMFUL" and filter ~= "HELPFUL"
+end
+
+-- Sets group key's count on c. filter: the group's filter string, nil to look
+-- it up in Auras.KINDS by the container's kind.
+function Auras.SetGroupCount(c, key, n, filter)
+    if not c or plain[c] then return end
+    if filter == nil then
+        local g = Auras.KINDS[c.dluiKind] and groupOf(c.dluiKind, key)
+        filter = g and g.filter
+    end
+    local want = wantCount[c] or {}
+    wantCount[c] = want
+    local f = flagged[c] or {}
+    flagged[c] = f
+    want[key], f[key] = n, Auras.Flagged(filter) or nil
+    DUI.SafeCall(c.SetAuraGroupMaxFrameCount, c, key, (away[c] and f[key]) and 0 or n)
+end
+
+-- seen: the unit is within sight range. From the range ticker, so only a change
+-- touches the container.
+function Auras.SetSeen(c, seen)
+    if not c or plain[c] then return end
+    local now = not seen or nil
+    if away[c] == now then return end
+    away[c] = now
+    local want, f = wantCount[c], flagged[c]
+    if not want then return end
+    for key, n in pairs(want) do
+        if f[key] then DUI.SafeCall(c.SetAuraGroupMaxFrameCount, c, key, now and 0 or n) end
+    end
+end
+
 -- Debuffs go above the frame by default: over the name tab, from its outer end
 -- inward, rows stacking up, as wide as the frame. Buffs go below it: from just
 -- inside the portrait ring inward, rows going down, under the combo points if

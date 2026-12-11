@@ -346,7 +346,7 @@ function GP.LayoutDispel(b, cfg)
         end
         if c.dluiGroups[key] then
             DUI.SafeCall(c.SetAuraGroupLayout, c, key, dispelLayout(size))
-            DUI.SafeCall(c.SetAuraGroupMaxFrameCount, c, key, n)
+            ns.Auras.SetGroupCount(c, key, n, g[1])
         end
     end
     local t = b.tint
@@ -363,7 +363,7 @@ function GP.LayoutDispel(b, cfg)
             end
             if t.dluiGroups[key] then
                 DUI.SafeCall(t.SetAuraGroupLayout, t, key, dispelLayout(8))
-                DUI.SafeCall(t.SetAuraGroupMaxFrameCount, t, key, n)
+                ns.Auras.SetGroupCount(t, key, n, g[1])
             end
         end
     end
@@ -379,7 +379,7 @@ function GP.LayoutDispel(b, cfg)
             end
             if gb.dluiGroups[key] then
                 DUI.SafeCall(gb.SetAuraGroupLayout, gb, key, dispelLayout(8))
-                DUI.SafeCall(gb.SetAuraGroupMaxFrameCount, gb, key, n)
+                ns.Auras.SetGroupCount(gb, key, n, g[1])
             end
         end
     end
@@ -410,8 +410,9 @@ function GP.PointAuras(b)
     ns.AuraGroups.SetUnit(b.auraSet, b.unitToken)
 end
 
--- From the range ticker: "only mine" buffs hide while the unit is out of sight
--- range. A secret answer leaves them as they are.
+-- From the range ticker: "only mine" buffs, and every debuff group that
+-- filters by flags (dispel corner, tint, glow, crowd control), rest while the
+-- unit is out of sight range. A secret answer leaves them as they are.
 function GP.UpdateBuffsSeen(b)
     if type(b.unitToken) ~= "string" then return end
     local seen = UnitIsVisible(b.unitToken)
@@ -419,6 +420,10 @@ function GP.UpdateBuffsSeen(b)
     seen = seen == true
     ns.Auras.SetBuffsSeen(b.auraSet and b.auraSet.buffs, seen)
     ns.Indicators.SetSeen(b.auraSet, seen)
+    ns.AuraGroups.SetSeen(b.auraSet, seen)
+    ns.Auras.SetSeen(b.dispel, seen)
+    ns.Auras.SetSeen(b.tint, seen)
+    ns.Auras.SetSeen(b.glowBox, seen)
 end
 
 -- Your target's tile: a thin ring just outside its border so it never covers

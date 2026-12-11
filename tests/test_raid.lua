@@ -167,6 +167,64 @@ T.test("dispel icon, tint and glow: a debuff with no dispel type never shows, wh
     T.eq(b.dispel.__groups.dispelAll.max, 0, "the any-type group stops")
 end)
 
+-- In a raid, on every tile too far away to see, one gray debuff with no dispel type sat in the dispel corner,
+-- the crowd control icon and the debuff row at once. Out of sight range the
+-- client no longer knows an aura's flags, so a filter asking for them lets it in.
+T.test("out of sight: a typeless debuff stays out of the dispel corner and crowd control; back in sight they return", function()
+    local shows = require("aura_rules")
+    local DUI, ns = login()
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton2d", ns.Raid.header)
+    b:SetAttribute("unit", "raid6")
+    stub.units.raid6 = { name = "Drakon", isPlayer = true, class = "MAGE", health = 0, maxHealth = 10 }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    DUI:Set("UnitFrames", "raid.dispelHighlight", "both")
+    stub.RunTimers()
+    local debuff = { spellId = 8326, harmful = true, duration = 0 }
+    -- Every group on the tile that would draw it, by its container's key.
+    local function drawn(unit)
+        local out = {}
+        local list = { { "corner", b.dispel }, { "tint", b.tint }, { "glow", b.glowBox },
+                       { "cc", b.auraSet.cc }, { "debuffs", b.auraSet.debuffs } }
+        for _, it in ipairs(list) do
+            for key, g in pairs(it[2].__groups) do
+                if (g.max or 0) > 0 and shows(g, unit, debuff) then out[#out + 1] = it[1] .. ":" .. key end
+            end
+        end
+        table.sort(out)
+        return table.concat(out, ",")
+    end
+    local near = { canAssist = true, groupMember = true }
+    local far = { canAssist = true, groupMember = true, unseen = true }
+    T.eq(b.auraSet.debuffs.__groups.notcc.max, 2, "the default debuff row")
+    T.eq(b.auraSet.cc.__groups.cc.max, 1)
+    T.eq(drawn(near), "debuffs:notcc", "in sight: once, in the debuff row")
+    stub.units.raid6.visible = false
+    stub.RunOnUpdate(ns.RangeTicker(), 1)
+    T.eq(drawn(far), "", "out of sight: none of the groups that ask for flags draw it")
+    T.eq(b.dispel.__groups.dispel.max, 0, "the dispel corner rests")
+    T.eq(b.auraSet.cc.__groups.cc.max, 0, "crowd control rests")
+    -- A setting changed while they're away keeps the groups resting.
+    DUI:Set("UnitFrames", "raid.auras.cc.size", 18)
+    DUI:Set("UnitFrames", "raid.dispelSize", 13)
+    stub.RunTimers()
+    T.eq(b.auraSet.cc.__groups.cc.max, 0, "a new setting keeps crowd control resting")
+    T.eq(b.dispel.__groups.dispel.max, 0, "and the dispel corner")
+    -- All debuffs asks nothing but harmful, so it stays on far away.
+    DUI:Set("UnitFrames", "raid.auras.cc.show", false)
+    stub.RunTimers()
+    stub.RunOnUpdate(ns.RangeTicker(), 1)
+    T.eq(b.auraSet.debuffs.__groups.all.max, 2, "all debuffs: still on out of sight")
+    T.eq(drawn(far), "debuffs:all")
+    DUI:Set("UnitFrames", "raid.auras.cc.show", true)
+    stub.RunTimers()
+    stub.units.raid6.visible = nil
+    stub.RunOnUpdate(ns.RangeTicker(), 1)
+    T.eq(b.dispel.__groups.dispel.max, 1, "back in sight: the dispel corner")
+    T.eq(b.auraSet.cc.__groups.cc.max, 1, "and crowd control")
+    T.eq(b.auraSet.debuffs.__groups.notcc.max, 2)
+    T.eq(drawn(near), "debuffs:notcc")
+end)
+
 T.test("raid tiles show the raid marker in the bar's corner and a leader crown", function()
     local DUI, ns = login()
     local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton3", ns.Raid.header)
