@@ -12,13 +12,17 @@ local function shippedTocs()
     return tocs
 end
 
+-- Each .lua file once, read as the client reads the .toc: a language file kept
+-- to one client language and a path into the core's folder both count.
 local function shippedFiles()
-    local files = {}
+    local stub = require("stub")
+    local files, seen = {}, {}
     for _, toc in ipairs(shippedTocs()) do
-        local dir = toc:match("^(.*/)") or ""
-        for line in io.lines(toc) do
-            line = line:gsub("\r", ""):gsub("\\", "/"):gsub("%s+$", "")
-            if not line:find("^#") and line:find("%.lua$") then files[#files + 1] = dir .. line end
+        for _, f in ipairs(assert(stub.TocFiles(toc:match("([^/]+)%.toc$")), toc)) do
+            if f.path:find("%.lua$") and not seen[f.path] then
+                seen[f.path] = true
+                files[#files + 1] = f.path
+            end
         end
     end
     return files
@@ -206,13 +210,18 @@ end)
 -- aren't loaded by the fake game.
 T.test("hygiene: the tests load every shipped file, in the .toc's order", function()
     local stub = require("stub")
-    local loaded, realLoadfile = {}, loadfile
+    -- A German client that picked French: the core loads its German file and
+    -- the language addon (load on demand) loads every language file.
+    local CLIENT = "deDE"
+    local loaded, realLoadfile, realGetLocale = {}, loadfile, _G.GetLocale
+    local current -- the load-on-demand addon loading right now
+    local realLoadAddOn
     _G.loadfile = function(path, ...)
         local chunk, err = realLoadfile(path, ...)
         -- The game's own code in tests/blizzard/ runs in its own environment.
         if not chunk or type(path) ~= "string" or path:find("^tests/") then return chunk, err end
         return function(...)
-            loaded[#loaded + 1] = path
+            loaded[#loaded + 1] = { path = path, addon = current }
             return chunk(...)
         end
     end
@@ -221,24 +230,39 @@ T.test("hygiene: the tests load every shipped file, in the .toc's order", functi
     stub.ForgetCompiled()
     local ok, err = pcall(stub.Load, { module = true, actionbars = true, buffs = true, skins = true, bags = true,
         nameplates = true, tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, quests = true,
-        before = function() ABW.world(); quests() end })
+        before = function()
+            ABW.world(); quests()
+            _G.GetLocale = function() return CLIENT end
+            DaylightUIDB = { language = "frFR" }
+            realLoadAddOn = C_AddOns.LoadAddOn
+            C_AddOns.LoadAddOn = function(n, ...)
+                local was = current
+                current = n
+                local a, b = realLoadAddOn(n, ...)
+                current = was
+                return a, b
+            end
+        end })
     _G.loadfile = realLoadfile
+    _G.GetLocale = realGetLocale
+    if realLoadAddOn then C_AddOns.LoadAddOn = realLoadAddOn end
     stub.ForgetCompiled()
     assert(ok, err)
     local byToc = {}
-    for _, path in ipairs(loaded) do
-        local folder = path:match("^(DaylightUI_[%w_]+)/")
+    for _, e in ipairs(loaded) do
+        local folder = e.addon or e.path:match("^(DaylightUI_[%w_]+)/")
         local toc = folder and (folder .. "/" .. folder .. ".toc") or "DaylightUI.toc"
         byToc[toc] = byToc[toc] or {}
-        table.insert(byToc[toc], path)
+        table.insert(byToc[toc], e.path)
     end
+    T.truthy(byToc["DaylightUI_Languages/DaylightUI_Languages.toc"], "the language addon loaded for the pick")
     local bad = {}
     for _, toc in ipairs(shippedTocs()) do
         local want = {}
-        local dir = toc:match("^(.*/)") or ""
-        for line in io.lines(toc) do
-            line = line:gsub("\r", ""):gsub("\\", "/"):gsub("%s+$", "")
-            if not line:find("^#") and line:find("%.lua$") and not line:find("^Libs/") then want[#want + 1] = dir .. line end
+        for _, f in ipairs(assert(stub.TocFiles(toc:match("([^/]+)%.toc$")), toc)) do
+            if f.path:find("%.lua$") and not f.path:find("^Libs/") and (not f.locales or f.locales[CLIENT]) then
+                want[#want + 1] = f.path
+            end
         end
         local got = byToc[toc] or {}
         local gotSet, wantSet = {}, {}

@@ -300,5 +300,6 @@ return {
         ["Motion.lua|special-frames"] = "Motion.EscapeFor, the one Escape stand-in every window of ours uses",
         ["Tips.lua|tooltip-hook"] = "Tips.OnFill, the one tooltip hook every module uses: it skips other addons' hidden scanners",
         ["DaylightUI_UnitFrames/UnitFrames.lua|class-icon-art"] = "UF.GameClassIcon, the icon set's \"Classic\" style itself, read through DUI.ClassIcon",
+        ["Locales/Locales.lua|load-game-addon"] = "loads DaylightUI_Languages, Daylight UI's own language addon, never one of the game's",
     },
 }

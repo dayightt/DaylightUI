@@ -19,6 +19,13 @@ DUI.PatchNotes = {
         { "Unit frames", "Changing form no longer stutters with the druid form bars on" },
         { "Nameplates", "A priest's execute range shows once you know Shadow Word: Death" },
         { "Bags", "Dropping a bag on a bag slot in a fight no longer brings up an error" },
+        { "Bags", "No more hitch when items in your bags finish loading" },
+        { "Bags", "Item counts on tooltips show for items that are only in your bags too" },
+        { "Tooltip", "Item tooltips no longer cost frame rate when TSM or another addon adds lines to them" },
+        { "Unit frames", "The target frame fades out together with the player frame when they share fade settings" },
+        { "Unit frames", "Raid members far away no longer show the same debuff three times on their frame" },
+        { "Quests", "A long quest name no longer covers its objective when the tracker isn't at its normal size" },
+        { "Window skins", "Player names on the battleground score no longer keep growing with Text size above 100%" },
         { "Little touches", "The gears in the Engineering crafting scene mesh instead of overlapping" },
     } },
     { version = "2.8.3", date = "2026-12-10", summary = "More control over window skins and portraits, controller tidying, Traditional Chinese, and fixes for bags, bars and professions.", new = {
