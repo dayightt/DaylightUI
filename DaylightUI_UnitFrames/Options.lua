@@ -1424,7 +1424,7 @@ local function personalBarRows(bar, dis)
     rows[4] = { type = "color", key = mode .. "Custom", label = "Custom " .. bar .. " color", disabled = dis,
                 desc = "The bar's color when it's set to One color.", hidden = notCustom(mode) }
     return DaylightUI.Options.Join(rows, stopsRows(mode .. "Gradient", mode, bar, "the " .. bar .. " bar", dis),
-        backColorRows("personal", bar == "health" and "Health" or "Power", dis, "2.9"))
+        backColorRows("personal", bar == "health" and "Health" or "Power", dis, "2.8.4"))
 end
 local PERSONAL_HEALTH = personalBarRows("health", offAny("personal.enabled", "personal.showHealth"))
 local PERSONAL_POWER = personalBarRows("power", offAny("personal.enabled", "personal.showPower"))
