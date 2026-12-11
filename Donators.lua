@@ -92,6 +92,7 @@ Donators.LIST = {
     "Blazeflurryx",
     "Wozinak",
     "majinkhan",
+    "Oakog",
     "HappyS",
     "ramnokri",
     "Shady",
