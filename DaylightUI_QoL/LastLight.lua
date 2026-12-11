@@ -120,7 +120,7 @@ local function smooth(p) return 0.5 - 0.5 * math.cos(math.pi * p) end
 
 local function glow(parent, layer, sub)
     local x = parent:CreateTexture(nil, layer, nil, sub)
-    x:SetTexture(DUI.Art(LastLight.GLOW))
+    x:SetTexture(LastLight.GLOW)
     x:SetBlendMode("ADD")
     return x
 end
@@ -137,7 +137,7 @@ local function build()
     f:EnableMouse(false)
     f:Hide()
     f.vignette = f:CreateTexture(nil, "BACKGROUND", nil, 0)
-    f.vignette:SetTexture(DUI.Art(LastLight.VIGNETTE))
+    f.vignette:SetTexture(LastLight.VIGNETTE)
     DUI.Palette.Paint(f.vignette, "SetVertexColor", S, 1)
     -- The round art's square ends inside the screen while dead: plain shade fills the rest.
     f.sides = {}
@@ -158,7 +158,7 @@ local function build()
         f.motes[i] = { tex = x }
     end
     f.ring = f:CreateTexture(nil, "ARTWORK", nil, 1)
-    f.ring:SetTexture(DUI.Art(LastLight.RING_ART))
+    f.ring:SetTexture(LastLight.RING_ART)
     f.ring:SetBlendMode("ADD")
     f.ring:Hide()
     f:SetScript("OnUpdate", function(_, dt) step(dt) end)

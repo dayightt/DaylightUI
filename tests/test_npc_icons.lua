@@ -119,6 +119,31 @@ T.test("npc portraits: a player's 3D model isn't reset by a flag change", functi
     T.eq(f.portrait.model.__modelUnit, nil, "no SetUnit: the model would flicker")
 end)
 
+-- In a battleground an enemy too far away has no model to load: SetUnit leaves the one
+-- already there, so a gnome wore the last target's orc.
+T.test("portraits: a 3D portrait never keeps the last target's model", function()
+    local DUI, ns = login()
+    set(DUI, "target.portrait", "3d")
+    local f = show(ns, "target", { name = "Orc", isPlayer = true, class = "WARRIOR", reaction = 2 })
+    local m = f.portrait.model
+    T.truthy(m:IsShown(), "near: the model")
+    f = show(ns, "target", { name = "Gnome", isPlayer = true, class = "MAGE", reaction = 2, visible = false })
+    T.falsy(m:IsShown(), "too far for a model: not the last one")
+    T.truthy(f.portrait.icon:IsShown(), "the face instead")
+    T.eq(f.portrait.icon.__portraitUnit, "target")
+    local cleared = 0
+    m.ClearModel = function() cleared = cleared + 1 end
+    f = show(ns, "target", { name = "Gnome", isPlayer = true, class = "MAGE", reaction = 2, guid = "Player-1-GNOME" })
+    T.truthy(m:IsShown(), "in sight again: the model")
+    T.truthy(cleared > 0, "the old model goes first, in case the new one is still loading")
+    local once = cleared
+    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "target")
+    T.eq(cleared, once, "the same one refreshed: no blink")
+    m.SetUnit = function() return false end
+    f = show(ns, "target", { name = "Elf", isPlayer = true, class = "MAGE", reaction = 2 })
+    T.falsy(m:IsShown(), "the game says it couldn't: the face")
+end)
+
 T.test("npc portraits: a plugin's icons join the pick, and a pick whose plugin is gone shows Daylight UI's", function()
     local DUI, ns = login()
     local me = DaylightUI.API.For("Girls")

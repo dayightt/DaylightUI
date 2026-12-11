@@ -305,7 +305,7 @@ local function makeRing(s, uncut)
     end
     for _, k in ipairs(EDGES) do
         local t = s:CreateTexture(nil, "BACKGROUND", nil, -8)
-        t:SetTexture(DUI.Art(art.edge), "CLAMP", "CLAMP")
+        t:SetTexture(art.edge, "CLAMP", "CLAMP")
         t:SetTexCoord(unpack(EDGE_COORDS[k]))
         set[k] = t
     end
@@ -562,9 +562,9 @@ function Glow.FuseStart(s, dir, bLo, bHi, aLo, aHi)
     end
     dir = dir == -1 and -1 or 1
     f.dir, f.on = dir, true
-    f.behind:SetTexture(DUI.Art(FUSE_MASK[dir]), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    f.ahead:SetTexture(DUI.Art(FUSE_MASK[-dir]), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    f.trail:SetTexture(DUI.Art(FUSE_MASK[-dir]), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    f.behind:SetTexture(FUSE_MASK[dir], "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    f.ahead:SetTexture(FUSE_MASK[-dir], "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    f.trail:SetTexture(FUSE_MASK[-dir], "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     local art, px = Style.SHELL_ART.HALO, Pixel.Px(s, spec.px)
     local tight = spec.tight > 0 and g.tight ~= nil
     for _, k in ipairs(FUSE_RINGS) do

@@ -118,7 +118,7 @@ function Reveal.DrawPiece(w, h, x, y, ids, tw, th, dim)
                 t:SetTexCoord(0, pw / fw, 0, ph / fh)
                 t:ClearAllPoints()
                 t:SetPoint("TOPLEFT", frame, "TOPLEFT", x + tw * (k - 1), -(y + th * (j - 1)))
-                t:SetTexture(DUI.Art(id), nil, nil, "TRILINEAR")
+                t:SetTexture(id, nil, nil, "TRILINEAR")
                 t:SetVertexColor(dim, dim, dim, 1)
             end
         end

@@ -27,7 +27,6 @@ Panel.LABEL_GAP = 6     -- from a control to its label
 Panel.BOX = 36          -- a level box
 Panel.REST = 2          -- s between Role Checks (LFG Forever's)
 Panel.FILL = { 1, 1, 1, 0.035 }   -- the card's
-DUI.Palette.Role("lfg.panel.fill", Panel.FILL)   -- a theme can replace it (Palette.lua)
 
 local function W() return DUI.Widgets end
 local function Card() return DUI.Social.Detail end
@@ -340,7 +339,7 @@ local function build(page)
     p:SetAlpha(0)
     p:Hide()
     p.fill = p:CreateTexture(nil, "BACKGROUND")
-    p.fill:SetTexture(DUI.Art(WHITE))
+    p.fill:SetTexture(WHITE)
     p.fill:SetAllPoints(p)
     DUI.Palette.Paint(p.fill, "SetVertexColor", Panel.FILL, Panel.FILL[4])
     -- The faint rule down its left edge sets it apart from the list.

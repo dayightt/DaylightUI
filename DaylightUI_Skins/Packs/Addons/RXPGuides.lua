@@ -198,12 +198,12 @@ local function grip(Kit, btn)
     hideArt(Kit, btn)
     local Style, Motion = DUI.Style, DUI.Motion
     local icon = btn:CreateTexture(nil, "ARTWORK")
-    icon:SetTexture(DUI.Art(DUI.MEDIA .. "ui-grip.png"))
+    icon:SetTexture(DUI.MEDIA .. "ui-grip.png")
     icon:SetAllPoints(btn)
     local c = Style.INK.LABEL
     DUI.Palette.Paint(icon, "SetVertexColor", c, 0.6)
     local lit = btn:CreateTexture(nil, "OVERLAY")
-    lit:SetTexture(DUI.Art(DUI.MEDIA .. "ui-grip.png"))
+    lit:SetTexture(DUI.MEDIA .. "ui-grip.png")
     lit:SetAllPoints(btn)
     local glow = 0
     Style.PaintAccent(lit, 0)

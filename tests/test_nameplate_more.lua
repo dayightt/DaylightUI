@@ -361,11 +361,11 @@ T.test("nameplates: execute range on Your class for a priest once Shadow Word: D
     stub.RunTimers()
     local p = added("nameplate1")
     T.falsy(p.exec:IsShown(), "no Shadow Word: Death: nothing")
-    stub.knownSpells[32379] = true
+    stub.knownSpells[1309595] = true
     stub.FireEvent("SPELLS_CHANGED")
     stub.RunTimers()
     T.truthy(p.exec:IsShown(), "learned: shown")
-    T.eq(stub.nameplates.Plate.ExecuteSpell(), 32379)
+    T.eq(stub.nameplates.Plate.ExecuteSpell(), 1309595)
     stub.knownSpells = {}
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -483,7 +483,7 @@ T.test("nameplates: the execute band comes and goes with the finisher without a 
     local p = added("nameplate1")
     local refreshes, oldRefresh = 0, NP.Manager.Refresh
     NP.Manager.Refresh = function(...) refreshes = refreshes + 1; return oldRefresh(...) end
-    stub.knownSpells[32379] = true
+    stub.knownSpells[1309595] = true
     stub.FireEvent("SPELLS_CHANGED")
     stub.RunTimers()
     local learned = p.exec:IsShown()

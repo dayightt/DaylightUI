@@ -833,7 +833,7 @@ local function paintBar(moved)
     for i, c in ipairs(p.cells) do
         local slot = Pad.SlotOf(page, bar, i)
         local tex = slot and GetActionTexture(slot) or nil
-        c.icon:SetTexture(DUI.Art(tex))
+        c.icon:SetTexture(tex)
         c.icon:SetShown(tex ~= nil)
         c:SetAlpha(slot and 1 or 0.3)   -- the top bar's face buttons hold nothing
         if c.glyph.SetInputKey then c.glyph:SetInputKey(barKey(i)) end
@@ -935,7 +935,7 @@ function Pad.BindAction(spec)
     local p = prompt()
     -- The row's tooltip would sit over the prompt (tooltips draw above everything).
     if GameTooltip then GameTooltip:Hide() end
-    if spec.icon then p.icon:SetTexture(DUI.Art(spec.icon)) end
+    if spec.icon then p.icon:SetTexture(spec.icon) end
     p.name:SetText(spec.name or "")
     DUI.Style.InkText(p.name, "VALUE")
     p.text:SetText(L["Press the button to put it on. Hold a trigger for its bar."])

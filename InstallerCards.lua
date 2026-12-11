@@ -418,7 +418,7 @@ function Cards.Draw.theme(card, key, w, h)
         a.picture = a:CreateTexture(nil, "ARTWORK")
         a.picture:SetPoint("TOPLEFT", a, "TOPLEFT", 2, -2)
         a.picture:SetPoint("BOTTOMRIGHT", a, "BOTTOMRIGHT", -2, 2)
-        a.picture:SetTexture(DUI.Art(entry.preview))
+        a.picture:SetTexture(entry.preview)
         return a
     end
     local D = DUI.DB.GENERAL_DEFAULTS
@@ -540,9 +540,9 @@ function Cards.Draw.health(card, key, w, h)
     a.back:SetAllPoints(a)
     DUI.Palette.Paint(a.back, "SetColorTexture", Style.BACKGROUND, 1)
     a.fill = a:CreateTexture(nil, "ARTWORK")
-    a.fill:SetTexture(DUI.Art(Style.BarFile()))
+    a.fill:SetTexture(Style.BarFile())
     card.bar = a
-    card.redraw = function() a.fill:SetTexture(DUI.Art(Style.BarFile())) end
+    card.redraw = function() a.fill:SetTexture(Style.BarFile()) end
     a.fill:SetPoint("TOPLEFT", a, "TOPLEFT", 0, 0)
     a.fill:SetPoint("BOTTOMLEFT", a, "BOTTOMLEFT", 0, 0)
     a.fill:SetWidth(math.max(1, w * 0.75))
@@ -580,9 +580,9 @@ local RING_COLOR = { 0.34, 0.34, 0.36 }
 -- base: the band's art name, "portrait-band" or a thinner one.
 local function paintBand(band, mode, base)
     base = DUI.MEDIA .. (base or "portrait-band")
-    band:SetTexture(DUI.Art(base .. ".png"))
+    band:SetTexture(base .. ".png")
     if mode == "accent" then
-        if not Style.AccentPair() then band:SetTexture(DUI.Art(base .. "-lit.png")) end
+        if not Style.AccentPair() then band:SetTexture(base .. "-lit.png") end
         Style.PaintAccent(band, 1, "VERTICAL")
     elseif mode == "daylight" then
         local a, b = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
@@ -617,7 +617,7 @@ local function drawPortrait(card, ringOf, w, h)
     Style.Shell(bar, {})
     Style.Slant(bar, nil, 0)
     local fill = bar:CreateTexture(nil, "ARTWORK")
-    fill:SetTexture(DUI.Art(Style.BarFile()))
+    fill:SetTexture(Style.BarFile())
     local c = classColor()
     DUI.Palette.Paint(fill, "SetVertexColor", c, 1)
     Style.Clip(bar, fill, "inner")
@@ -644,7 +644,7 @@ local function drawPortrait(card, ringOf, w, h)
         local j = Style.ShellJoin(bar)
         j.side = "left"
         for _, piece in ipairs({ j.outline, j.band }) do
-            piece:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
+            piece:SetTexture(DUI.MEDIA .. "crest-disc.png")
             piece:ClearAllPoints()
             piece:SetPoint("CENTER", bar, "LEFT", -off, 0)
         end
@@ -655,7 +655,7 @@ local function drawPortrait(card, ringOf, w, h)
         Style.PaintJoin(j, Style.GetShell(bar))
         -- The cut-back: the part of the ring's disc over the bar's inside.
         local gap = r:CreateTexture(nil, "BACKGROUND", nil, -1)
-        gap:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
+        gap:SetTexture(DUI.MEDIA .. "crest-disc.png")
         DUI.Palette.Paint(gap, "SetVertexColor", Style.BORDER, 1)
         local x0, x1 = off + T, 2 * R
         local y = math.min(R, H / 2 - T)
@@ -670,16 +670,16 @@ local function drawPortrait(card, ringOf, w, h)
     end
     local inner = Rk * ratio
     local disc = r:CreateTexture(nil, "BACKGROUND")
-    disc:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
-    DUI.Palette.Paint(disc, "SetVertexColor", DUI.Style.WELL, 1)
+    disc:SetTexture(DUI.MEDIA .. "crest-disc.png")
+    disc:SetVertexColor(0.02, 0.02, 0.02, 1)
     disc:SetSize(2 * inner + 2, 2 * inner + 2)
     disc:SetPoint("CENTER", r, "CENTER", 0, 0)
     local t = r:CreateTexture(nil, "ARTWORK")
-    t:SetTexture(DUI.Art(icon))
+    t:SetTexture(icon)
     t:SetSize(2.3 * inner, 2.3 * inner)
     t:SetPoint("CENTER", r, "CENTER", 0, 0)
     local m = r:CreateMaskTexture()
-    m:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    m:SetTexture(DUI.MEDIA .. "crest-disc.png", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     m:SetSize(2 * inner, 2 * inner)
     m:SetPoint("CENTER", r, "CENTER", 0, 0)
     t:AddMaskTexture(m)
@@ -692,7 +692,7 @@ local function drawPortrait(card, ringOf, w, h)
     bar:SetPoint("RIGHT", a, "RIGHT", -2, 0)
     card.portraitArt = art
     card.redraw = function()
-        fill:SetTexture(DUI.Art(Style.BarFile()))
+        fill:SetTexture(Style.BarFile())
         if art.band then paintBand(art.band, ringOf(), bandArt) end
     end
     return a
@@ -717,7 +717,7 @@ local function styleBar(parent, fillH, thin)
     bar:SetHeight(fillH + 2 * T)
     Style.Slant(bar, nil, 0)
     local fill = bar:CreateTexture(nil, "ARTWORK")
-    fill:SetTexture(DUI.Art(Style.BarFile()))
+    fill:SetTexture(Style.BarFile())
     local c = classColor()
     DUI.Palette.Paint(fill, "SetVertexColor", c, 1)
     Style.Clip(bar, fill, "inner")
@@ -767,13 +767,13 @@ function Cards.Draw.frameStyle(card, key, w, h)
         DUI.SafeCall(SetPortraitTexture, face, "player")
         Style.CropIcon(face)
         local hp = body:CreateTexture(nil, "ARTWORK", nil, 2)
-        hp:SetTexture(DUI.Art(Style.BarFile()))
+        hp:SetTexture(Style.BarFile())
         local c = classColor()
         DUI.Palette.Paint(hp, "SetVertexColor", c, 1)
         hp:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", T, T + P + 1)
         hp:SetSize(math.floor(bw * 0.72 + 0.5), strip)
         local mp = body:CreateTexture(nil, "ARTWORK", nil, 2)
-        mp:SetTexture(DUI.Art(Style.BarFile()))
+        mp:SetTexture(Style.BarFile())
         local r, g, b = Style.PowerColor("MANA")
         mp:SetVertexColor(r, g, b, 1)
         mp:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", T, T)
@@ -837,7 +837,7 @@ function Cards.Draw.frameStyle(card, key, w, h)
         fills = { bar.fill }
     end
     card.redraw = function()
-        for _, t in ipairs(fills) do t:SetTexture(DUI.Art(Style.BarFile())) end
+        for _, t in ipairs(fills) do t:SetTexture(Style.BarFile()) end
     end
     return a
 end
@@ -897,7 +897,7 @@ end
 function Cards.Draw.texture(card, key, w, h)
     local t = card.inner:CreateTexture(nil, "ARTWORK")
     local file = key ~= "daylight" and DUI.Media and DUI.Media.Fetch("statusbar", key) or Style.BAR.fill
-    t:SetTexture(DUI.Art(file))
+    t:SetTexture(file)
     t:SetSize(w, math.max(1, math.min(14, h)))
     t:SetPoint("TOPLEFT", card.inner, "TOPLEFT", 10, -12)
     Style.PaintAccent(t)
@@ -926,7 +926,7 @@ function Cards.Draw.kick(card, key, w, h)
     a.fill:SetPoint("TOPLEFT", a, "TOPLEFT", 1, -1)
     a.fill:SetPoint("BOTTOMLEFT", a, "BOTTOMLEFT", 1, 1)
     a.fill:SetWidth(math.max(1, (w - 2) * 0.65))
-    a.fill:SetTexture(DUI.Art(Style.BarFile()))
+    a.fill:SetTexture(Style.BarFile())
     local cast = Style.CAST.normal
     DUI.Palette.Paint(a.fill, "SetVertexColor", cast, 1)
     local k = DUI.Motion.NewBlade(card.inner)
@@ -936,7 +936,7 @@ function Cards.Draw.kick(card, key, w, h)
         DUI.Motion.Kick(k, a, key, r, g, bl, shape)
     end)
     card.kick = k
-    card.redraw = function() a.fill:SetTexture(DUI.Art(Style.BarFile())) end
+    card.redraw = function() a.fill:SetTexture(Style.BarFile()) end
     return a
 end
 
@@ -959,7 +959,7 @@ local function glowSample(card, key, w, h, shape)
         s.fill:SetPoint("TOPLEFT", s, "TOPLEFT")
         s.fill:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT")
         s.fill:SetWidth(math.max(1, s:GetWidth() * 0.62))
-        s.fill:SetTexture(DUI.Art(Style.BarFile()))
+        s.fill:SetTexture(Style.BarFile())
         DUI.Palette.Paint(s.fill, "SetVertexColor", RED, 1)
     end
     s:SetPoint("TOP", card.inner, "TOP", 0, -10 - math.max(0, (h - s:GetHeight()) / 2))
@@ -1030,11 +1030,11 @@ function Cards.Draw.plates(card, key, w, h)
     back:SetSize(bw, bh)
     back:SetPoint("CENTER", a, "CENTER", 0, 0)
     local fill = a:CreateTexture(nil, "ARTWORK")
-    fill:SetTexture(DUI.Art(Style.BarFile()))
+    fill:SetTexture(Style.BarFile())
     DUI.Palette.Paint(fill, "SetVertexColor", RED, 1)
     fill:SetPoint("TOPLEFT", back, "TOPLEFT", 0, 0)
     fill:SetSize(math.max(1, bw * 0.7), bh)
-    card.redraw = function() fill:SetTexture(DUI.Art(Style.BarFile())) end
+    card.redraw = function() fill:SetTexture(Style.BarFile()) end
     return a
 end
 
@@ -1099,7 +1099,7 @@ Pic.SKY_RATIO = 0.58
 
 local function tex(parent, layer, sub)
     local t = parent:CreateTexture(nil, layer or "ARTWORK", nil, sub)
-    t:SetTexture(DUI.Art(WHITE8))
+    t:SetTexture(WHITE8)
     return t
 end
 local function vertical(t, top, low)
@@ -1197,15 +1197,15 @@ local function portrait(parent, size)
     r:SetSize(size, size)
     local _, token = UnitClass("player")
     local disc = r:CreateTexture(nil, "BACKGROUND")
-    disc:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
-    DUI.Palette.Paint(disc, "SetVertexColor", DUI.Style.WELL, 1)
+    disc:SetTexture(DUI.MEDIA .. "crest-disc.png")
+    disc:SetVertexColor(0.02, 0.02, 0.02, 1)
     disc:SetAllPoints(r)
     local icon = r:CreateTexture(nil, "ARTWORK")
-    icon:SetTexture(DUI.Art(DUI.MEDIA .. "class\\" .. string.lower(type(token) == "string" and token or "warrior") .. ".tga"))
+    icon:SetTexture(DUI.MEDIA .. "class\\" .. string.lower(type(token) == "string" and token or "warrior") .. ".tga")
     icon:SetSize(size * 0.95, size * 0.95)
     icon:SetPoint("CENTER", r, "CENTER", 0, 0)
     local m = r:CreateMaskTexture()
-    m:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    m:SetTexture(DUI.MEDIA .. "crest-disc.png", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     m:SetSize(size * 0.8, size * 0.8)
     m:SetPoint("CENTER", r, "CENTER", 0, 0)
     icon:AddMaskTexture(m)
@@ -1232,7 +1232,7 @@ function Pic.accent(parent, key, width)
     local hp = leanBar(inner, 186, 24, 0.76, false, 24)
     hp:SetPoint("TOPLEFT", inner, "TOPLEFT", 52, -17)
     local lo, hi = accentPair(key)
-    hp.fill:SetTexture(DUI.Art(WHITE8))
+    hp.fill:SetTexture(WHITE8)
     paintPair(hp.fill, lo, hi)
     hp.value = W.Font(hp, W.TITLE, SIZE.title, C.value, "RIGHT")
     hp.value:SetPoint("RIGHT", hp, "RIGHT", -16, 0)
@@ -1240,7 +1240,7 @@ function Pic.accent(parent, key, width)
     local power = leanBar(inner, 150, 7, 0.62, true, 24)
     power:SetPoint("TOPLEFT", inner, "TOPLEFT", 50, -48)
     local red = Style.REACTION.hostile
-    power.fill:SetTexture(DUI.Art(WHITE8))
+    power.fill:SetTexture(WHITE8)
     paintPair(power.fill, { red[1] * 0.65, red[2] * 0.65, red[3] * 0.65 }, red)
     local face = portrait(inner, 56)
     face:SetPoint("TOPLEFT", inner, "TOPLEFT", 0, -5)
@@ -1377,7 +1377,7 @@ function Pic.plate(parent, opts, width)
     p.mob:SetSize(40, 44)
     p.mob:SetPoint("TOP", p.bar, "BOTTOM", 0, -10)
     local head = p.mob:CreateTexture(nil, "ARTWORK")
-    head:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
+    head:SetTexture(DUI.MEDIA .. "crest-disc.png")
     head:SetSize(40, 40)
     head:SetPoint("TOP", p.mob, "TOP", 0, 0)
     local body = tex(p.mob, "ARTWORK")
@@ -1483,7 +1483,7 @@ function Pic.quest(parent, key, width)
     if key == "yes" then
         for i, p in ipairs(Pic.TRAIL) do
             local d = f:CreateTexture(nil, "ARTWORK")
-            d:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
+            d:SetTexture(DUI.MEDIA .. "crest-disc.png")
             d:SetSize(6, 6)
             d:SetPoint("TOPLEFT", f, "TOPLEFT", p[1] / 100 * w, -p[2] / 100 * h)
             DUI.Palette.Paint(d, "SetVertexColor", gold, 1)

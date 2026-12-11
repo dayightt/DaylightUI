@@ -57,7 +57,7 @@ local function holder(f, kind)
         h:SetAllPoints(f)
     end
     local t = h:CreateTexture(nil, "OVERLAY")
-    t:SetTexture(DUI.Art(Moments.FILE))
+    t:SetTexture(Moments.FILE)
     t:SetBlendMode("ADD")
     t:Hide()
     h.light = t

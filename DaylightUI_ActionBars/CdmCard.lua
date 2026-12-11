@@ -1478,7 +1478,7 @@ function Card.Draw()
         DUI.Motion.AlphaTo(f, 0, DUI.Motion.FAST, true)
         return
     end
-    f.icon:SetTexture(DUI.Art(E.SpellTexture(id)))
+    f.icon:SetTexture(E.SpellTexture(id))
     f.name:SetText(E.SpellName(id) or L["Unknown spell"])
     local known = ns.CdmOwn and ns.CdmOwn.Entry(id)
     local t = ns.CdmOwn and ns.CdmOwn.Track(id, p)

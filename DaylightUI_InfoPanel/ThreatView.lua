@@ -44,7 +44,7 @@ function View.New(win)
     v.icon = head:CreateTexture(nil, "ARTWORK")
     v.icon:SetSize(View.ICON, View.ICON)
     v.icon:SetPoint("LEFT", head, "LEFT", 1, 0)
-    v.icon:SetTexture(DUI.Art(ns.Meter.ICON("threat")))
+    v.icon:SetTexture(ns.Meter.ICON("threat"))
     v.mob = Style.Text(head, Style.SIZE.small, "LEFT", ns.MEDIA.fonts.meter)
     v.mob:SetPoint("LEFT", v.icon, "RIGHT", 5, 0)
     v.mob:SetWordWrap(false)
@@ -210,7 +210,7 @@ function View.Draw(v, cfg, data, secret, pull, top, mob, mobUnit, geo, snap)
             local tank = not isSecret(e.tank) and e.tank == true
             if tank ~= row.isTank then
                 row.isTank = tank
-                row.icon:SetTexture(DUI.Art(ns.Meter.ICON("tank")))
+                row.icon:SetTexture(ns.Meter.ICON("tank"))
                 local c = Style.INK.LABEL
                 DUI.Palette.Paint(row.icon, "SetVertexColor", c, 1)
                 row.icon:SetShown(tank)

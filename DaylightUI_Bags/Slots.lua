@@ -41,7 +41,7 @@ end
 
 -- A bag's icon (nil = empty slot) with its quality on the edge.
 function Slots.Paint(b, tex, quality)
-    b.icon:SetTexture(DUI.Art(tex or Slots.EMPTY_ICON))
+    b.icon:SetTexture(tex or Slots.EMPTY_ICON)
     local color = tex and ns.Items.QualityColor(quality) or ns.Items.EMPTY
     -- Colors are shared tables (Items.QualityColor), so compare by reference.
     if b.color == color then return end
@@ -162,6 +162,12 @@ end
 
 local function slotButton(strip, bag, profession)
     local function put()
+        -- The game blocks an addon's PutItemInBag in a fight: say why and leave
+        -- the bag on the cursor.
+        if InCombatLockdown() then
+            if UIErrorsFrame then UIErrorsFrame:AddExternalErrorMessage(ERR_NOT_IN_COMBAT or L["Not in combat."]) end
+            return
+        end
         local inv = invSlot(bag)
         if ns.Swap.Try(bag, inv) then return end
         if inv and PutItemInBag then PutItemInBag(inv) end
@@ -222,7 +228,7 @@ local function keyButton(strip)
             Tips.Flush(GameTooltip)
         end })
     b.apart, b.keyring = true, true
-    b.icon:SetTexture(DUI.Art(Slots.KEY_ICON))
+    b.icon:SetTexture(Slots.KEY_ICON)
     return b
 end
 

@@ -23,7 +23,6 @@ Shop.CONFIRM = DUI.Widgets.CONFIRM
 Shop.BAD = Style.INK.BAD          -- unaffordable or unusable (text)
 Shop.PRICE = Style.INK.MONEY       -- affordable price
 Shop.BAD_ICON = { 0.95, 0.15, 0.12 } -- unusable, tinted over the icon (a softer tint disappears on the art; the game uses 0.9, 0, 0)
-DUI.Palette.Role("npc.shop.badIcon", Shop.BAD_ICON)   -- a theme can replace it (Palette.lua)
 Shop.GONE_ICON = Style.INK.OFF        -- sold out: dimmed, as the game grays it
 Shop.ROLL = 0.45                    -- s for the money to roll to its new value
 Shop.DOWN = Style.INK.TEXT         -- money going down

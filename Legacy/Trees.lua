@@ -360,7 +360,7 @@ function Trees.Build(page)
     side.win = page.win
     page.side = side
     side.rule = side:CreateTexture(nil, "ARTWORK")
-    side.rule:SetTexture(DUI.Art(WHITE))
+    side.rule:SetTexture(WHITE)
     side.rule:SetVertexColor(1, 1, 1, 0.05)
     side.rule:SetWidth(1)
     side.rule:SetPoint("TOPRIGHT", side, "TOPRIGHT", 0, -8)

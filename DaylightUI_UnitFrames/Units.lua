@@ -1262,8 +1262,12 @@ function ns.Build(mod)
             { parent = ns.playerCastbar, dur = DUI.Motion.FAST, p = 0 })
         ns.DruidBars.onRoom = function(room)
             local h = ns.playerCastbar
-            -- A different number of rows needs the cast bar laid out again (after a fight).
-            if (h.room or 0) ~= room then DUI.AfterCombat(function() ns.Refresh(mod) end, "UnitFrames.druidRoom") end
+            -- Only the cast bar moves for a different number of rows. Laying every frame
+            -- out again here made each shift stutter.
+            if room > 0 and h.room ~= room then
+                h.room = room
+                CB.PlacePips(h)
+            end
             CB.PipsUp(h, room > 0)
         end
         DUI.Movers.Register(ns.playerCastbar, "unitframes.playerCastbar", "Player Cast Bar", { "BOTTOM", nil, "BOTTOM", 0, 180 })

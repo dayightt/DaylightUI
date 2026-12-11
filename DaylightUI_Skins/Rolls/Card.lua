@@ -138,7 +138,7 @@ local function setPickIcon(tex, kind, settings)
     if settings.icons == "game" and kind ~= "disenchant" then
         tex:SetAtlas("lootroll-toast-icon-" .. kind .. "-up")
     else
-        tex:SetTexture(DUI.Art(DUI.MEDIA .. "roll-" .. kind .. ".png"))
+        tex:SetTexture(DUI.MEDIA .. "roll-" .. kind .. ".png")
     end
 end
 
@@ -242,7 +242,7 @@ function RollCard.New(parent)
 
     -- The light that crosses a won roll.
     card.sweep = card:CreateTexture(nil, "OVERLAY", nil, 7)
-    card.sweep:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    card.sweep:SetTexture(DUI.MEDIA .. "glow.png")
     card.sweep:SetBlendMode("ADD")
     card.sweep:SetHeight(RollCard.HEAD * 1.6)
     card.sweep:Hide()
@@ -897,7 +897,7 @@ function RollCard.Fill(card, drop, look)
     -- Item, quality and sub line.
     local color = qualityColor(drop)
     if first then
-        card.icon.icon:SetTexture(DUI.Art(drop.icon))
+        card.icon.icon:SetTexture(drop.icon)
         card.name:SetText(drop.name)
         card.nameKey = nil
         card.sub:SetText(ns.LootRoll.Sub(ns.LootRoll.Words(drop.link), drop.bop))

@@ -336,7 +336,7 @@ local function stanceLayers(bar)
     Style.FollowFill(bar, old)
     old:Hide()
     local band = bar:CreateTexture(nil, "OVERLAY", nil, 6)
-    band:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    band:SetTexture(DUI.MEDIA .. "glow.png")
     band:SetBlendMode("ADD")
     band:Hide()
     bar.stanceOld, bar.stanceBand = old, band
@@ -349,7 +349,7 @@ local function sweepStance(bar, was, now)
     if not DUI.Motion.On() or not bar:IsVisible() or type(fill) ~= "table" then return end
     local old, band = stanceLayers(bar)
     local a, b = was[1], was[2]
-    old:SetTexture(DUI.Art(fill:GetTexture()))
+    old:SetTexture(fill:GetTexture())
     old:SetVertexColor(1, 1, 1, 1)
     old:Show()
     local flat = DUI.Gradients.Orientation() ~= "HORIZONTAL"
