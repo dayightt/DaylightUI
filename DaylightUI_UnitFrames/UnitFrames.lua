@@ -193,7 +193,10 @@ function UF.ClipToStart(f)
         Style.ClipSpan(f.dotVeil.bar:GetStatusBarTexture(), nil, nil, start)
         Style.ClipSpan(f.dotVeil.wedge, nil, nil, start)
     end
-    if f.cost then Style.ClipSpan(f.cost:GetStatusBarTexture(), nil, nil, start) end
+    if f.cost then
+        Style.ClipSpan(f.cost:GetStatusBarTexture(), nil, nil, start)
+        Style.ClipSpan(f.cost.wedge, nil, nil, start)
+    end
 end
 
 -- Whether the fill's moving edge (from UF.UnderOf's ends) leans under.
@@ -5731,16 +5734,48 @@ function UF.LayoutCost(f, cfg)
     f.cost:SetPoint("BOTTOM" .. lead, fill, "BOTTOM" .. lead, 0, 0)
     f.cost:SetWidth(f.power:GetWidth())
     f.cost:SetReverseFill(f.growLeft ~= true)
-    -- Both ends of the band copy the fill's own moving edge (laid out just
-    -- before this), so they lean the same way, under included.
+    -- The band's lead end copies the fill's own moving edge (laid out just
+    -- before this), under included.
     local dir, c, under = Style.GetFillAngle(f.power)
     Style.AngleFill(f.cost, dir, c, under)
-    Style.AngleTrail(f.cost, dir, c, under)
+    UF.LayoutCostWedge(f, lead, dir, c, under)
     local color = cfg.costColor or { 0, 0, 0 }
-    f.cost:SetStatusBarColor(color[1], color[2], color[3], cfg.costAlpha or 0.45)
+    local a = cfg.costAlpha or 0.45
+    f.cost:SetStatusBarColor(color[1], color[2], color[3], a)
+    f.cost.wedge:SetVertexColor(color[1], color[2], color[3], a)
     f.costPreview = cfg.costPreview ~= false
     if not f.costPreview then f.cost:Hide() end
     ns.PowerBar.PlaceRegen(f)
+end
+
+-- The cost shade's back end, leaning with its lead end. A band with two
+-- parallel angled ends spans its width plus the cut, so the back end is a
+-- wedge a cut wide behind the band, as the DoT veil's (Dots.LayoutVeil). Cut
+-- off the band itself, the shade lost a whole cut of its width.
+function UF.LayoutCostWedge(f, lead, side, cut, under)
+    local back = lead == "LEFT" and "RIGHT" or "LEFT"
+    local tex, w = f.cost:GetStatusBarTexture(), f.cost.wedge
+    local edge = Style.GetFillMask(f.cost)
+    if not (edge and edge.added) then edge = nil end
+    if w.edge ~= edge then
+        if w.edge then w:RemoveMaskTexture(w.edge) end
+        -- With a cost smaller than the cut, the wedge reaches past the fill's
+        -- leaning edge: the edge cuts it back.
+        if edge then w:AddMaskTexture(edge) end
+        w.edge = edge
+    end
+    w:ClearAllPoints()
+    if not edge then w:Hide(); return end
+    w:SetTexture(tex:GetTexture())
+    w:SetPoint("TOP" .. lead, tex, "TOP" .. back, 0, 0)
+    w:SetPoint("BOTTOM" .. lead, tex, "BOTTOM" .. back, 0, 0)
+    w:SetWidth(cut)
+    w.mask:SetTexture(Style.SlantImage(true, side, under, cut, f.power), "CLAMP", "CLAMP")
+    w.mask:ClearAllPoints()
+    w.mask:SetPoint("TOP" .. back, w, "TOP" .. back, 0, 0)
+    w.mask:SetPoint("BOTTOM" .. back, w, "BOTTOM" .. back, 0, 0)
+    w.mask:SetWidth(4 * cut)
+    w:Show()
 end
 
 local MANA = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
@@ -5874,6 +5909,13 @@ function UF.CostBar(owner, bar, clip)
     cost:SetValue(0)
     cost:Hide()
     if clip then Style.Clip(clip, cost:GetStatusBarTexture(), "inner") end
+    -- The band's angled back end: a wedge laid behind it (UF.LayoutCost).
+    local w = cost:CreateTexture(nil, "ARTWORK")
+    w.mask = cost:CreateMaskTexture()
+    w:AddMaskTexture(w.mask)
+    w:Hide()
+    if clip then Style.Clip(clip, w, "inner") end
+    cost.wedge = w
     return holder, cost
 end
 

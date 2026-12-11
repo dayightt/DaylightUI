@@ -1093,6 +1093,52 @@ T.test("bar ends: on a flipped end the cost shade and druid mana lean with the p
     T.truthy(#(f.cost:GetStatusBarTexture().__masks or {}) <= 3)
 end)
 
+-- A band with two parallel angled ends spans its width plus the cut. Cut at
+-- both ends of a rectangle its own width, the shade showed its width less the
+-- cut: Healing Wave's 418 of 3796 mana drew a third of its size (seen in game).
+T.test("bar ends: the cost shade's back end is a wedge behind it, so the shade keeps its full width", function()
+    local f = make({ unit = "player", label = "Player", power = true, slant = "right", tab = true },
+        { width = 220, height = 50, powerHeight = 13, showName = true, slant = true, slantUnder = true,
+          slantOuter = true, costPreview = true })
+    local S = DaylightUI.Style
+    local _, c = S.GetFillAngle(f.power)
+    local tex = f.cost:GetStatusBarTexture()
+    local w = f.cost.wedge
+    T.truthy(w, "a wedge fills the shade's back end")
+    -- The back end's cut is on the wedge alone, never on the band.
+    for _, m in ipairs(tex.__masks or {}) do
+        T.truthy(m.__texture ~= w.mask.__texture, "nothing cut off the shade's back: " .. tostring(m.__texture))
+    end
+    local p, rel, rp = w:GetPoint(1)
+    T.eq(p, "TOPRIGHT"); T.eq(rel, tex); T.eq(rp, "TOPLEFT")
+    T.eq(w:GetWidth(), c)
+    local cuts = {}
+    for _, m in ipairs(w.__masks or {}) do cuts[m] = true end
+    T.truthy(cuts[w.mask] and w.mask.__texture:find("mask%-slant%-l%-sharp"), "its own cut, flipped with the edge")
+    T.truthy(cuts[S.GetFillMask(f.cost)], "the shade's edge, so a small cost stays inside the fill")
+    T.truthy(#(w.__masks or {}) <= 3)
+end)
+
+T.test("bar ends: with both frame ends angled, the cost shade's wedge keeps the start end's clip, as the band does", function()
+    local f = make({ unit = "player", label = "Player", power = true, slant = "right", tab = true },
+        { width = 220, height = 50, powerHeight = 13, showName = true, slant = true, slantUnder = true,
+          slantOuter = true, costPreview = true })
+    local S = DaylightUI.Style
+    local tex, w = f.cost:GetStatusBarTexture(), f.cost.wedge
+    T.eq((S.ClipSpan(w)), "inner", "the wedge is clipped to the frame's inner edge")
+    T.eq((S.ClipSpan(tex)), "inner")
+    -- The band's clip mask: everything it wears but its own angled edge.
+    local edge = S.GetFillMask(f.cost)
+    local clips = {}
+    for _, m in ipairs(tex.__masks or {}) do if m ~= edge then clips[m.__texture] = true end end
+    local shared = 0
+    for _, m in ipairs(w.__masks or {}) do
+        if m ~= w.mask and m ~= edge and clips[m.__texture] then shared = shared + 1 end
+    end
+    T.eq(shared, 1, "the wedge wears the start end's clip, the band's one")
+    T.truthy(#(w.__masks or {}) <= 3)
+end)
+
 T.test("power text shows on the power bar when turned on", function()
     local cfg = {}
     for k, v in pairs(TCFG) do cfg[k] = v end
