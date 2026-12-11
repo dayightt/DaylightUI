@@ -127,6 +127,41 @@ T.test("bug report: each error is kept once with its count, the latest last, and
     T.eq(#DaylightUI.Errors(), DaylightUI.ERROR_LOG_MAX, "capped")
 end)
 
+-- An error in a per-frame handler can repeat thousands of times: a repeat only
+-- counts, it never walks the stack again.
+T.test("bug report: a repeating error walks the stack once and keeps its first stack", function()
+    load()
+    local old, walks = _G.debugstack, 0
+    _G.debugstack = function() walks = walks + 1; return "stack " .. walks end
+    stub.errors = {}
+    boom("hot", 1000)
+    boom("other")
+    boom("hot")
+    _G.debugstack = old
+    local log = DaylightUI.Errors()
+    T.eq(walks, 2, "once for each error, not each time")
+    T.eq(#log, 2)
+    T.truthy(string.find(log[2].text, "hot", 1, true), "the repeat is the latest")
+    T.eq(log[2].count, 1001)
+    T.eq(log[2].stack, "stack 1", "the stack of its first time")
+    T.eq(#stub.errors, 5,"handed on at 1, 10, 100 and 1000, and the other once")
+    T.truthy(string.find(stub.errors[2], "^%(seen 10 times%) .*hot\nstack 1$"), "a repeat handed on with its kept stack")
+end)
+
+T.test("bug report: an error that dropped off the log comes back with a fresh stack", function()
+    load()
+    local old, walks = _G.debugstack, 0
+    _G.debugstack = function() walks = walks + 1; return "stack " .. walks end
+    boom("gone")
+    for i = 1, DaylightUI.ERROR_LOG_MAX do boom("flood " .. i) end
+    boom("gone")
+    _G.debugstack = old
+    local log = DaylightUI.Errors()
+    T.truthy(string.find(log[#log].text, "gone", 1, true))
+    T.eq(log[#log].stack, "stack " .. walks, "walked again")
+    T.eq(log[#log].count, 2)
+end)
+
 T.test("bug report: a blocked action is kept as an error", function()
     load()
     stub.FireEvent("ADDON_ACTION_BLOCKED", "DaylightUI_Chat", "GuildInvite()")

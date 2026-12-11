@@ -562,6 +562,11 @@ function GP.UpdateTargetMark(b)
             b.markA = a
             f:SetAlpha(a)
         end
+        -- Faded out, it's hidden: an outline left shown at alpha 0 on every
+        -- member once targeted still went into each tile's drawing.
+        b.markDone = function()
+            if b.markWas == false then f:Hide() end
+        end
     end
     local unit = b.unitToken
     local ok, is = false, nil
@@ -578,7 +583,7 @@ function GP.UpdateTargetMark(b)
     b.markWas = want
     f:Show()
     -- Start from wherever a running fade left it (a quick target hop).
-    DUI.Motion.Tween(key, b.markA or 0, want and 1 or 0, DUI.Motion.FAST, b.markStep)
+    DUI.Motion.Tween(key, b.markA or 0, want and 1 or 0, DUI.Motion.FAST, b.markStep, b.markDone)
 end
 
 -- Every group tile, on a target change.

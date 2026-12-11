@@ -37,7 +37,7 @@ Tracker.DIM = 0.5                 -- other quests' alpha while one is hovered
 
 local db, holder, view, content, box, rowsClip
 local frames, shown = {}, {}
-local queued, wantAnimate = false, nil
+local queued, wantAnimate, wantIfChanged = false, nil, nil
 Tracker.frames = frames
 Tracker.shown = shown
 Tracker.reasons = { enter = {}, leave = {}, far = {}, fold = false }
@@ -537,7 +537,10 @@ local PAINT_NEW = {}
 -- ifChanged: only when the list would show something new (the game sends
 -- QUEST_LOG_UPDATE for plenty that changes nothing here).
 function Tracker.Render(animate, ifChanged)
+    -- This render covers whatever was queued, so a request already waiting for
+    -- the next frame is dropped with its wishes (they'd hold back the next one).
     queued, Tracker.waiting = false, false
+    wantAnimate, wantIfChanged = nil, nil
     if not content then return end
     -- Mid-drag only the zone order changes, so the last read of the log is reused:
     -- reading it again each time the zone passes another made dragging stutter.
@@ -676,11 +679,15 @@ end
 Tracker.LOG_WAIT = 0.15
 Tracker.LOG_WAIT_FIGHT = 0.5
 Tracker.waiting = false
-local wantIfChanged = nil
 local function runQueued()
     local a, c = wantAnimate, wantIfChanged
-    wantAnimate, wantIfChanged = nil, nil
     DUI.SafeCall(Tracker.Render, a == true and DUI.loggedIn == true, c == true)
+end
+-- A render that ran meanwhile (a setting, the tracker coming back, a fight's
+-- start) already covered this one: a second look would read the log again, and
+-- an unanimated one would stop the list's height glide halfway.
+local function runNextFrame()
+    if queued then runQueued() end
 end
 function Tracker.Queue(animate, ifChanged, wait)
     if wantAnimate == nil then wantAnimate = animate else wantAnimate = wantAnimate and animate end
@@ -696,7 +703,7 @@ function Tracker.Queue(animate, ifChanged, wait)
         return
     end
     queued, Tracker.waiting = true, false
-    C_Timer.After(0, runQueued)
+    C_Timer.After(0, runNextFrame)
 end
 
 -- Events after which the list always lays out: a loading screen (texts measure

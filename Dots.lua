@@ -450,14 +450,37 @@ local function needHits()
     return next(byMob) ~= nil or next(sent) ~= nil or pendingBuilder ~= nil or pendingCast ~= nil
 end
 
+-- The tokens that can show a mob with your DoTs. Hits are asked for on these
+-- alone, two tokens a frame (the client's limit), so the raid's hits on each
+-- other never reach Lua. Your group's tokens never point at such a mob.
+local HIT_TOKENS = { "target", "focus", "mouseover", "softenemy", "softinteract", "softfriend" }
+for i = 1, 5 do HIT_TOKENS[#HIT_TOKENS + 1] = "boss" .. i end
+for i = 1, 5 do HIT_TOKENS[#HIT_TOKENS + 1] = "arena" .. i end
+for i = 1, 5 do HIT_TOKENS[#HIT_TOKENS + 1] = "arenapet" .. i end
+for i = 1, 150 do HIT_TOKENS[#HIT_TOKENS + 1] = "nameplate" .. i end
+local hitFrames = {}
+local onCombat
+
 local function hear(on)
     if on == hearing then return end
     hearing = on
     if on then
-        events:RegisterEvent("UNIT_COMBAT")
+        for i = 1, #HIT_TOKENS, 2 do
+            local f = hitFrames[i]
+            if not f then
+                f = CreateFrame("Frame")
+                f:SetScript("OnEvent", function(_, _, unit, a, b, c, d) onCombat(unit, a, b, c, d) end)
+                hitFrames[i] = f
+            end
+            if HIT_TOKENS[i + 1] then
+                f:RegisterUnitEvent("UNIT_COMBAT", HIT_TOKENS[i], HIT_TOKENS[i + 1])
+            else
+                f:RegisterUnitEvent("UNIT_COMBAT", HIT_TOKENS[i])
+            end
+        end
         events:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player") -- combo points spent: a finisher landed
     else
-        events:UnregisterEvent("UNIT_COMBAT")
+        for _, f in pairs(hitFrames) do f:UnregisterEvent("UNIT_COMBAT") end
         events:UnregisterEvent("UNIT_POWER_FREQUENT")
     end
 end
@@ -1263,14 +1286,10 @@ local function onBeat(key, unit, school, flag)
     changed(key)
 end
 
--- Your group's tokens never point at a mob with your DoTs.
-local function groupToken(unit)
-    return unit == "player" or unit == "pet" or string.find(unit, "^raid") ~= nil or string.find(unit, "^party") ~= nil
-end
-
-local function onCombat(unit, action, flag, amount, school)
+-- Heard only on HIT_TOKENS (hear).
+function onCombat(unit, action, flag, amount, school)
     if not needHits() then return end
-    if isSecret(unit) or type(unit) ~= "string" or groupToken(unit) then return end
+    if isSecret(unit) or type(unit) ~= "string" then return end
     if isSecret(action) or type(action) ~= "string" then return end
     if not AVOIDS[action] and action ~= "WOUND" then return end
     local key = Dots.KeyOf(unit)
@@ -1286,9 +1305,7 @@ end
 -- Who wants it
 
 events:SetScript("OnEvent", function(_, event, unit, a, b, c, d)
-    if event == "UNIT_COMBAT" then
-        onCombat(unit, a, b, c, d)
-    elseif event == "PLAYER_TARGET_CHANGED" then
+    if event == "PLAYER_TARGET_CHANGED" then
         counted, pendingBuilder = 0, nil
         -- DoTs stored under "target" (a secret GUID and no plate) belong to
         -- the target you just left.

@@ -1692,3 +1692,71 @@ T.test("raid tiles after a loading screen: a tile the header emptied stays quiet
     stub.RunTimers()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Forty tiles, raid1 to raid40, each a different member.
+local function raidOf40(ns)
+    local list = {}
+    for i = 1, 40 do
+        stub.units["raid" .. i] = { name = "Member" .. i, isPlayer = true, class = "PRIEST", health = 50, maxHealth = 100,
+            powerToken = "MANA", power = 50, maxPower = 100 }
+        local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton" .. i, ns.Raid.header)
+        b:SetAttribute("unit", "raid" .. i)
+        ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+        list[i] = b
+    end
+    stub.RunTimers()
+    return list
+end
+
+local function settleMotion()
+    local d = DaylightUI.Motion.Driver()
+    for _ = 1, 60 do
+        if not (d and d:GetScript("OnUpdate")) then return end
+        stub.RunOnUpdate(d, 1 / 60)
+    end
+end
+
+-- A target outline left shown at alpha 0 stays in its tile's drawing (and its
+-- tile's buffer, with the range fade) for nothing. After targeting every member
+-- once, only your target's outline is shown, and every other looks the same:
+-- nothing at all.
+T.test("raid of forty: an outline that faded out is hidden, only your target's stays shown", function()
+    local _, ns = login()
+    stub.SetGroup(true, true, 40)
+    local tiles = raidOf40(ns)
+    for i = 1, 40 do
+        stub.units.target = stub.units["raid" .. i]
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        settleMotion()
+    end
+    local shown, masks, textures = 0, 0, 0
+    local function walk(f)
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r.__type == "Texture" and r:IsShown() then
+                textures = textures + 1
+                masks = masks + r:GetNumMaskTextures()
+            end
+        end
+        for _, c in ipairs({ f:GetChildren() }) do if c:IsShown() then walk(c) end end
+    end
+    for i, b in ipairs(tiles) do
+        local m = b.targetMark
+        if m:IsShown() then
+            shown = shown + 1
+            walk(m)
+            if i ~= 40 then T.eq(m:GetAlpha(), 0, "faded out") end
+        end
+    end
+    T.eq(tiles[40].targetMark:GetAlpha(), 1, "your target's outline")
+    T.truthy(tiles[40].targetMark:IsShown())
+    T.eq(shown, 1, "one outline drawn, not one per member targeted")
+    T.truthy(masks <= 4, "the one outline's corner masks only: " .. masks)
+    -- Back to a member: it shows and fades in from nothing, as before.
+    stub.units.target = stub.units.raid7
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.truthy(tiles[7].targetMark:IsShown(), "shown at once, before the fade runs")
+    settleMotion()
+    T.eq(tiles[7].targetMark:GetAlpha(), 1)
+    T.falsy(tiles[40].targetMark:IsShown(), "the last one hides once faded")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

@@ -1420,3 +1420,52 @@ T.test("dots: ticks landing in many instants make no new records once warmed up"
     T.truthy(kb < 4, string.format("600 secret hits over 200 instants made %.2f KB", kb))
     T.truthy(Dots.Left("target") ~= nil, "the DoTs are still up")
 end)
+
+-- The Dots frames listening to UNIT_COMBAT now, each wrapped to count its calls.
+local function hitListeners()
+    local out = {}
+    for _, f in ipairs(stub.frames) do
+        local fn = f.__events and f.__events.UNIT_COMBAT and f.__scripts.OnEvent
+        local info = fn and debug.getinfo(fn, "S")
+        if info and info.source:find("Dots.lua", 1, true) then out[#out + 1] = f end
+    end
+    return out
+end
+
+-- In a raid UNIT_COMBAT comes for every hit on every member; none of them can
+-- be a mob with your DoTs, so the client must not hand them to Lua at all.
+T.test("dots: hits on your group's tokens never reach Lua, ticks on the mob's tokens still count", function()
+    local _, Dots = world()
+    cast(COR)
+    local calls = 0
+    for _, f in ipairs(hitListeners()) do
+        local fn = f.__scripts.OnEvent
+        f.__scripts.OnEvent = function(...) calls = calls + 1; return fn(...) end
+    end
+    for _, u in ipairs({ "player", "pet", "raid5", "raidpet5", "party1", "partypet1" }) do
+        stub.FireEvent("UNIT_COMBAT", u, "WOUND", "", stub.Secret(9), SHADOW)
+    end
+    T.eq(calls, 0, "no group hit handed to Dots")
+    tick(3); hit(10, SHADOW)
+    T.eq(Dots.Left("target"), 30, "a tick on the target still counts")
+    T.truthy(calls > 0, "and was handed over")
+end)
+
+T.test("dots: a tick seen only on focus, a far nameplate, the mouseover or the soft target still counts", function()
+    for _, u in ipairs({ "focus", "nameplate1", "nameplate77", "nameplate150", "mouseover", "softenemy", "boss2" }) do
+        local _, Dots = world()
+        cast(COR)
+        stub.units[u] = stub.units.target
+        tick(3); hit(10, SHADOW, nil, u)
+        T.eq(Dots.Left("target"), 30, u)
+        stub.units[u] = nil
+    end
+end)
+
+T.test("dots: nothing listens to UNIT_COMBAT while no DoT or cast needs it", function()
+    local _, Dots = world()
+    cast(COR)
+    T.truthy(#hitListeners() > 0, "listening while a DoT runs")
+    Dots.Forget()
+    T.eq(#hitListeners(), 0, "none after")
+end)
