@@ -11,7 +11,10 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", new = {
+        { "Unit frames", "The personal display's bars can have their own background color (Personal Display > Bars)" },
+    }, fixed = {
+        { "Unit frames", "The personal display's Custom gradient lets you pick its colors" },
         { "Unit frames", "A 3D portrait no longer keeps the last target's model when the new one is too far away" },
         { "Unit frames", "Changing form no longer stutters with the druid form bars on" },
         { "Nameplates", "A priest's execute range shows once you know Shadow Word: Death" },

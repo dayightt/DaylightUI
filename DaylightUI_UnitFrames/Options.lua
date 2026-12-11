@@ -1380,13 +1380,13 @@ end
 -- color and opacity, or the Look page's.
 local BACK_COLORS = { global = "Same as the Look page", dim = "Dimmed bar color", custom = "One color" }
 local BACK_COLOR_ORDER = { "global", "dim", "custom" }
-local function backColorRows(id, bar, dis)
+local function backColorRows(id, bar, dis, since)
     local key = id .. ".back" .. bar
     local what = string.lower(bar)
     local shared = function(get) return get(key) ~= "dim" and get(key) ~= "custom" end
     return {
         { type = "dropdown", key = key, label = bar .. " background color", values = BACK_COLORS,
-          order = BACK_COLOR_ORDER, disabled = dis,
+          order = BACK_COLOR_ORDER, disabled = dis, since = since,
           desc = "The empty part of this frame's " .. what .. " bar, behind the fill: a darker copy of the bar's color, or one you pick. Same as the Look page follows the look every frame shares." },
         { type = "slider", key = key .. "Bright", label = bar .. " background brightness", min = 0, max = 1, step = 0.05,
           unit = "%", disabled = dis, hidden = function(get) return get(key) ~= "dim" end,
@@ -1423,7 +1423,8 @@ local function personalBarRows(bar, dis)
                 desc = "The bar's own color, so it can look unlike your player frame. Same as the Look page follows the color every frame shares." }
     rows[4] = { type = "color", key = mode .. "Custom", label = "Custom " .. bar .. " color", disabled = dis,
                 desc = "The bar's color when it's set to One color.", hidden = notCustom(mode) }
-    return DaylightUI.Options.Join(rows, stopsRows(mode .. "Gradient", mode, bar, "the " .. bar .. " bar", dis))
+    return DaylightUI.Options.Join(rows, stopsRows(mode .. "Gradient", mode, bar, "the " .. bar .. " bar", dis),
+        backColorRows("personal", bar == "health" and "Health" or "Power", dis, "2.9"))
 end
 local PERSONAL_HEALTH = personalBarRows("health", offAny("personal.enabled", "personal.showHealth"))
 local PERSONAL_POWER = personalBarRows("power", offAny("personal.enabled", "personal.showPower"))
@@ -3547,7 +3548,7 @@ ns.OPTIONS = { pages = {
               desc = "Moves it up or down from where the camera puts it.",
               disabled = function(get) return get("personal.enabled") ~= true or get("personal.follow") == "fixed" end },
         } },
-        { label = "Bars", items = {
+        { label = "Bars", items = DaylightUI.Options.Join({
             { type = "slider", key = "personal.width", label = "Personal display width", min = 60, max = 600, step = 1, unit = "px",
               desc = "How wide the bars are.", disabled = off("personal.enabled") },
             DaylightUI.Options.EndRows({ name = "Personal display", disabled = off("personal.enabled"),
@@ -3567,7 +3568,7 @@ ns.OPTIONS = { pages = {
               disabled = offAny("personal.enabled", "personal.showPower") },
             { type = "slider", key = "personal.height", label = "Personal health bar height", min = 4, max = 30, step = 1, unit = "px",
               desc = "How tall the health bar is.", disabled = offAny("personal.enabled", "personal.showHealth") },
-            PERSONAL_HEALTH[1], PERSONAL_HEALTH[2], PERSONAL_HEALTH[3], PERSONAL_HEALTH[4],
+        }, PERSONAL_HEALTH, {
             { type = "toggle", key = "personal.predictHeals", since = "1.5.1.2", label = "Personal incoming heals",
               desc = "Heals on their way, as a soft green stretch past the health.",
               disabled = offAny("personal.enabled", "personal.showHealth") },
@@ -3580,13 +3581,13 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "personal.powerHeight", label = "Personal power bar height", min = 2, max = 30, step = 1, unit = "px",
               desc = "How tall the power bar is.",
               disabled = function(get) return get("personal.enabled") ~= true or get("personal.showPower") ~= true end },
-            PERSONAL_POWER[1], PERSONAL_POWER[2], PERSONAL_POWER[3], PERSONAL_POWER[4],
+        }, PERSONAL_POWER, {
             { type = "toggle", key = "personal.druidMana", since = "2.5.3", label = "Personal druid mana in forms",
               desc = "Druids: a thin mana strip along the bottom of the power bar while a form hides your mana.",
               disabled = function(get) return get("personal.enabled") ~= true or get("personal.showPower") ~= true end },
             strataRow("personal.strata", "Personal display layer", "The layer the personal display draws in. Low keeps it under your other frames.",
                 off("personal.enabled")),
-        } },
+        }) },
         { label = "Combo points", desc = "Rogues and druids: your combo points under the personal display's bars.", items = {
             { type = "toggle", key = "personal.combo", label = "Combo points on the personal display",
               desc = "Rogues and druids: your combo points under the bars, in the colors from Unit Frames > Combo Points & Range.", disabled = off("personal.enabled") },

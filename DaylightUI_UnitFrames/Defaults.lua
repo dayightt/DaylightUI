@@ -387,6 +387,10 @@ do
     d.colorHealth, d.colorHealthCustom = "player", { 0.35, 0.75, 0.35 }
     d.colorPower, d.colorPowerCustom = "player", { 0.3, 0.5, 0.95 }
     d.colorHealthGradient, d.colorPowerGradient = DaylightUI.Style.DefaultStops(), DaylightUI.Style.DefaultStops()
+    for _, bar in ipairs({ "Health", "Power" }) do
+        d["back" .. bar], d["back" .. bar .. "Color"] = "global", { 0.14, 0.14, 0.14 }
+        d["back" .. bar .. "Bright"], d["back" .. bar .. "Alpha"] = 0.4, 0.8
+    end
     d.shell = { own = false, borderPx = 8, cornerPx = 6, shadowPx = 4 }
     d.media = { health = G, healthBack = G, power = G, powerBack = G, healthFont = G, powerFont = G }
     -- ownAngle: lean by its own angle, lean (the cut as a share of its
