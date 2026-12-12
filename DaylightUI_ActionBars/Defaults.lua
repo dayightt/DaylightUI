@@ -54,6 +54,7 @@ ns.DEFAULTS = {
     bagBarFade = DaylightUI.Fade.Defaults({ delay = 3 }),
     microMenuFade = DaylightUI.Fade.Defaults({ delay = 3 }),
     padBarsFade = DaylightUI.Fade.Defaults({ delay = 3 }), -- the game's controller crossbar
+    padShape = "mixed",     -- the controller bars' button shapes: mixed (the game's) or one shape for all (Skin.lua)
     padTargetMarks = true,  -- the green L and red R markers above the controller bars (PadSkin.lua)
     padTriggerHints = true, -- the LT, RT and LT+RT hints under the controller bars (PadSkin.lua)
     padClassHints = true,   -- the LB+LT and RB+RT hints under the class buttons (PadSkin.lua)

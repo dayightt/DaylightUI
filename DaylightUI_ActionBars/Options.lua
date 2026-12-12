@@ -71,6 +71,11 @@ end
 local function lookGetter(get, target)
     return function(key)
         if key == "look.keybind" and target == "cdm" then return get("cdmKeybinds") end
+        -- The controller bars' shapes come from their Button shapes; Mixed has square ones too.
+        if key == "look.shape" and target == "pad" then
+            local mode = get("padShape")
+            return (mode == nil or mode == "mixed") and "square" or mode
+        end
         local field = type(key) == "string" and string.match(key, "^look%.(.+)$")
         if field then return lookGet(field, target) end
         return get(key)
@@ -78,9 +83,11 @@ local function lookGetter(get, target)
 end
 local function costsOff(get) return get("look.costs") ~= true end
 local function keysOff(get) return get("look.keybind") ~= true end
--- fixed: the one target these rows set ("cdm"), else the page's Settings for pick.
--- With a fixed target only its look rows (cdm = true) are kept, keyed by its own setting
--- so a search finds them on its page.
+-- fixed: the one target these rows set ("cdm" or "pad"), else the page's Settings for
+-- pick. With a fixed target only its look rows are kept (for "cdm" those marked cdm),
+-- keyed by its own setting so a search finds them on its page. The controller bars
+-- ("pad") pick their shapes with Button shapes instead of the shape row.
+local function padOff() return not (DUI.Pad and DUI.Pad.On() and DUI.Pad.Profile()) end
 local function perLook(group, fixed)
     local function target() return fixed or lookFor end
     local items = {}
@@ -89,7 +96,9 @@ local function perLook(group, fixed)
         item.cdm = nil
         local field = type(item.key) == "string" and string.match(item.key, "^look%.(.+)$")
         -- Shared rows (the button font) stay on the Action Bars page only.
-        if not fixed or (cdm and field) then
+        local keep = not fixed or (field and (cdm or fixed == "pad"))
+        if fixed == "pad" and field == "shape" then keep = false end
+        if keep then
             items[#items + 1] = item
             if field then
                 item.key = nil
@@ -109,6 +118,12 @@ local function perLook(group, fixed)
             end
             item.disabled = wrap(item.disabled)
             item.hidden = wrap(item.hidden)
+            -- Only with the controller in the Gamepad profile, so the Controller tab
+            -- isn't there for anyone else.
+            if fixed == "pad" then
+                local hid = item.hidden
+                item.hidden = function(get) return padOff() or (hid ~= nil and hid(get) == true) end
+            end
         end
     end
     group.items = items
@@ -122,7 +137,8 @@ local function copyRows(fixed, hidden)
     local function target() return fixed or lookFor end
     local key = fixed or "page"
     return { type = "dropdown", label = "Copy look from", noSearch = not fixed,
-          desc = fixed and "A bar whose look to copy onto the Cooldown Manager's icons."
+          desc = fixed == "pad" and "A bar whose look to copy onto the controller bars."
+              or fixed and "A bar whose look to copy onto the Cooldown Manager's icons."
               or "Another bar whose look to copy onto the one picked in Settings for.",
           choices = function()
               local values, order = targets()
@@ -136,7 +152,8 @@ local function copyRows(fixed, hidden)
           get = function() return copyFrom[key] end,
           set = function(k) copyFrom[key] = k end },
         { type = "button", label = "Copy the look", text = "Copy", confirm = true, noSearch = not fixed,
-          desc = fixed and "Replaces the Cooldown Manager's look with a copy of the bar above's."
+          desc = fixed == "pad" and "Replaces the controller bars' look with a copy of the bar above's."
+              or fixed and "Replaces the Cooldown Manager's look with a copy of the bar above's."
               or "Replaces the picked bar's look with a copy of the one above.",
           hidden = hidden,
           disabled = function() return copyFrom[key] == nil end,
@@ -218,7 +235,10 @@ local function lookCards(fixed)
     local glow = DUI.Options.GlowPartRows("look.", "buttons")
     for i = 1, 6 do glow[i].cdm = true end
     local list = {}
-    local function card(group)
+    -- noPad: rows that do nothing on the controller bars (the game's button picture
+    -- shows the key, and the bars aren't Daylight UI's to put a panel behind).
+    local function card(group, noPad)
+        if noPad and fixed == "pad" then return end
         group = perLook(group, fixed)
         if #group.items > 0 then list[#list + 1] = group end
     end
@@ -268,7 +288,7 @@ local function lookCards(fixed)
         { type = "toggle", key = "look.shortKeys", label = "Short keybinds", cdm = true,
           desc = "Shift, Ctrl and Alt as S, C and A; mouse buttons as M4, M5; the number pad as N1...",
           disabled = keysOff },
-    } })
+    } }, true)
     card({ label = "Text", items = {
         DaylightUI.Options.FontRow("media.font", "Button font", "Keybinds, stack counts, macro names, spell costs and cooldown numbers on every bar, the Cooldown Manager and totems",
             nil, { cdm = true }),
@@ -333,7 +353,7 @@ local function lookCards(fixed)
         { type = "slider", key = "look.backPad", label = "Bar background padding", min = 0, max = 16, step = 1, unit = "px",
           desc = "How far the panel reaches past the buttons on every side.",
           disabled = function(get) return get("look.back") ~= true end },
-    } })
+    } }, true)
     card({ label = "Press and mouseover", items = {
         { type = "color", key = "look.pressed", label = "Pressed color", desc = "A color over the icon while you press it." },
         { type = "toggle", key = "look.pressBorder", label = "Light the border when pressed",
@@ -400,7 +420,18 @@ local function lookCards(fixed)
     } })
     -- The Action Bars page picks its bar first; the Cooldown Manager page can copy a bar's look.
     local first = list[1].items
-    if fixed then
+    if fixed == "pad" then
+        local from, copy = copyRows(fixed, padOff)
+        table.insert(first, 1, copy); table.insert(first, 1, from)
+        table.insert(first, 1, { type = "dropdown", key = "padShape", label = "Button shapes",
+            values = { mixed = "Mixed", square = "All square", circle = "All round", diamond = "All diamond",
+                hexagon = "All hexagon", octagon = "All octagon", shield = "All shield" },
+            order = { "mixed", "square", "circle", "diamond", "hexagon", "octagon", "shield" },
+            desc = "Mixed follows the shape picked for All bars, and with none picked is the game's: round face buttons, square D-pad sides. Or one shape for every button.",
+            hidden = padOff })
+        for i, g in ipairs(list) do g.tab = i == 1 and "Controller" or nil end
+        list[1].label, list[1].desc = "Controller buttons look", "The game's controller bars. Anything you leave alone follows All bars on the Bars tabs."
+    elseif fixed then
         local from, copy = copyRows(fixed)
         table.insert(first, from); table.insert(first, copy)
         -- One page without tabs there: its few keybind rows join the text card.
@@ -530,6 +561,8 @@ for _, g in ipairs({
           return items
       end)() },
 }) do look[#look + 1] = g end
+-- The controller bars' own look, on the Controller tab after its switches and fade.
+for _, g in ipairs(lookCards("pad")) do look[#look + 1] = g end
 -- A bar's single Visible row combines its fade choices (bars.<bar>.fade.mode) and its
 -- hiding ones (bars.<bar>.visible; a hidden bar can't be clicked, unlike a faded
 -- one) in one list. It's keyed on the visible setting so a search jump finds it, and

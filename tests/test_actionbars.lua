@@ -3548,3 +3548,46 @@ T.test("fade groups: three action bars, mouse on bar 2, bars 1 and 3 come back",
     for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
     for i, f in ipairs(bars) do T.eq(f:GetAlpha(), 0, "bar " .. i .. " fades again with the rest") end
 end)
+
+T.test("action bars: the controller bars' look and button shapes are on the Controller tab", function()
+    local DUI = login()
+    local groups = stub.actionbars.OPTIONS.pages[1].groups
+    local function find(test)
+        for _, g in ipairs(groups) do
+            for _, it in ipairs(g.items) do if test(it) then return it, g end end
+        end
+    end
+    local function pad(field)
+        return find(function(it) return it.alsoKeys and it.alsoKeys[1] == "barLooks.pad." .. field end)
+    end
+    local get = function(k) return DUI:Get("ActionBars", k) end
+    local function hidden(row) return row.hidden ~= nil and row.hidden(get) == true end
+    local pick = find(function(it) return it.label == "Settings for" end)
+    T.isnil(pick.choices().pad, "not in Settings for")
+    local shapes = find(function(it) return it.key == "padShape" end)
+    local border, card = pad("border")
+    T.truthy(shapes and border, "Button shapes and the look rows")
+    T.eq(card.tab, "Controller", "on the Controller tab")
+    T.truthy(hidden(shapes), "only with the controller")
+    T.truthy(hidden(border))
+    DaylightUI.DB.General().padFeatures = true
+    T.truthy(hidden(shapes), "the Gamepad profile without the controller")
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    _G.GamepadMode = { FrameControlsManager = {} }
+    T.falsy(hidden(shapes), "in the Gamepad profile with the controller")
+    T.falsy(hidden(border))
+    T.isnil(pad("keybind"), "no keybind rows: the game's button picture shows the key")
+    T.isnil(pad("back"), "no bar background: the bars aren't Daylight UI's")
+    T.isnil(pad("shape"), "Button shapes instead of the shape row")
+    T.truthy(pad("cooldownAlpha"), "the rest is there")
+    border.set(5)
+    T.eq(DUI:Get("ActionBars", "barLooks.pad.border"), 5, "its own look")
+    T.eq(DUI:Get("ActionBars", "look.border"), 3, "every bar's stays")
+    local corners = pad("corners")
+    T.falsy(hidden(corners), "Mixed has square buttons, so corners apply")
+    DUI:Set("ActionBars", "padShape", "circle")
+    T.eq(DUI:Get("ActionBars", "padShape"), "circle")
+    T.truthy(hidden(corners), "not with every button round")
+    DaylightUI.DB.General().padFeatures = nil
+    _G.InputUtil, _G.GamepadMode = nil, nil
+end)
