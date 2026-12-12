@@ -138,11 +138,19 @@ function F.Install()
     main:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 60)
     main.PageUnit = CreateFrame("Frame", nil, main)
     main.PageUnit:SetAllPoints(main)
+    -- The four bars each sit in a 50x50 anchor frame (ActionBarTemplates.xml).
+    local function anchor(key, x, y)
+        local a = CreateFrame("Frame", nil, main.PageUnit)
+        a:SetSize(50, 50)
+        a:SetPoint("CENTER", main.PageUnit, "CENTER", x, y)
+        main.PageUnit[key] = a
+        return a
+    end
     main.PageUnit.actionBars = {
-        topBar = makeBar(main.PageUnit, "PadFakeTop", 0, 60),
-        leftBar = makeBar(main.PageUnit, "PadFakeLeft", -240, 0),
-        rightBar = makeBar(main.PageUnit, "PadFakeRight", 240, 0),
-        bottomBar = makeBar(main.PageUnit, "PadFakeBottom", 0, -60),
+        topBar = makeBar(anchor("TopCenteredAnchor", 0, 58), "PadFakeTop", 0, 0),
+        leftBar = makeBar(anchor("LeftCenteredAnchor", -195, 0), "PadFakeLeft", 0, 0),
+        rightBar = makeBar(anchor("RightCenteredAnchor", 195, 0), "PadFakeRight", 0, 0),
+        bottomBar = makeBar(anchor("BottomCenteredAnchor", 0, -58), "PadFakeBottom", 0, 0),
         stanceBar = makeBar(main.PageUnit, "PadFakeStance", 240, 140),
     }
     -- The stance bar shows its winged backing from its OnLoad (StanceBar.lua).
@@ -151,6 +159,8 @@ function F.Install()
     stance.BackgroundWatermark:SetAtlas("gamepad-actionbar-stance-backing")
     main.PageUnit.LeftClassAction = makeButton(main.PageUnit, "PadFakeLeftClass")
     main.PageUnit.RightClassAction = makeButton(main.PageUnit, "PadFakeRightClass")
+    main.PageUnit.LeftClassAction:SetPoint("CENTER", main.PageUnit.BottomCenteredAnchor, "CENTER", -138, -50)
+    main.PageUnit.RightClassAction:SetPoint("CENTER", main.PageUnit.BottomCenteredAnchor, "CENTER", 138, -50)
     -- The green L and red R targeting markers above the bars (MainActionBarFrame.xml):
     -- the game only changes their atlas and shows or hides the pressed highlight.
     local unit = main.PageUnit
@@ -182,6 +192,8 @@ function F.Install()
     -- class button (ClassActionFlyout.lua).
     unit.LeftInputPrompt = CreateFrame("Frame", nil, unit)
     unit.RightInputPrompt = CreateFrame("Frame", nil, unit)
+    unit.LeftInputPrompt:SetPoint("CENTER", unit.BottomCenteredAnchor, "CENTER", -138, -80)
+    unit.RightInputPrompt:SetPoint("CENTER", unit.BottomCenteredAnchor, "CENTER", 138, -80)
     unit.LeftInputPrompt:Hide()
     unit.RightInputPrompt:Hide()
     return main
