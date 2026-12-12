@@ -199,6 +199,22 @@ Looks.KINDS = {
             end
         end,
     },
+    -- New in 2.8.4, off until picked: the end of your cast bar tinted by your
+    -- delay to the server. Only asked while your cast bar is on.
+    latencyZone = {
+        title = "Latency zone",
+        desc = "New: your cast bar can tint its end by your delay to the server, so you know when you can move or start your next spell. Want it on?",
+        keys = { "on", "off" }, new = "on",
+        ref = { "UnitFrames", "casts.latency" },
+        shown = function(v) return v == true and "on" or "off" end,
+        available = function()
+            local ns = moduleNs("UnitFrames")
+            return type(ns) == "table" and type(ns.Sample) == "table" and type(ns.Sample.LatencyLooks) == "function"
+                and DUI:Get("UnitFrames", "playerCastbar.enabled") ~= false
+        end,
+        box = function(parent) return moduleNs("UnitFrames").Sample.LatencyLooks(parent) end,
+        apply = function(k, set) set("UnitFrames", "casts.latency", k == "on") end,
+    },
 }
 
 -- The frames an NPC can show up in.

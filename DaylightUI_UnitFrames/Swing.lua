@@ -71,7 +71,6 @@ ST.SAMPLE_BAND = 30                 -- test mode's range readout, in yards
 ST.WINDUP = 0.5
 ST.WINDUP_LAG = 0.10
 ST.WINDUP_MAX_SHARE = 0.9           -- a slowed fast bow still leaves room to move
-ST.PING_FALLBACK = 0.12             -- seconds, until the game reports latency
 ST.LINE_W = 2                       -- the wind-up line's width, px
 ST.LINE_ALPHA = 0.85
 -- How often the range readout is checked while the ranged bar shows.
@@ -159,14 +158,8 @@ local function shootsAutoShot()
     return plain(class) == "HUNTER"
 end
 
--- Your world latency, as a round trip in seconds.
-local function ping()
-    if type(GetNetStats) ~= "function" then return ST.PING_FALLBACK end
-    local _, _, _, world = GetNetStats()
-    world = plain(world)
-    if type(world) == "number" and world > 0 and world < 2000 then return world / 1000 end
-    return ST.PING_FALLBACK
-end
+-- Your world latency, as a round trip in seconds (shared with the cast bar's latency zone).
+local function ping() return ns.CastBar.Ping() end
 
 -- The ranged weapon's printed speed (its tooltip's Speed line), read once per
 -- weapon. nil while the game hasn't loaded it, which means a flat wind-up.

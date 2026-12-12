@@ -28,12 +28,13 @@ end
 
 local function nextShown(DUI) return DUI.InstallerUI.Frame().next:IsShown() end
 -- Past the last pick: the bar animations slide needs none; the border glow,
--- instant casts and NPC icons come last and are left off.
+-- instant casts, NPC icons and the latency zone come last and are left off.
+local LAST = { borderGlow = true, instantCasts = true, npcIcons = true, latencyZone = true }
 local function toEnd(DUI)
-    for _ = 1, 9 do
+    for _ = 1, 10 do
         if not DUI.Welcome.Running() then return end
         local slide = DUI.Welcome.Slide()
-        if slide == "borderGlow" or slide == "instantCasts" or slide == "npcIcons" then press(DUI.Welcome.Page().picker.cards.off) end
+        if LAST[slide] then press(DUI.Welcome.Page().picker.cards.off) end
         DUI.Welcome.Next()
     end
 end
@@ -286,7 +287,7 @@ T.test("welcome: after the 2.0 welcome, an update brings Proc Alerts first, with
     T.truthy(DUI.Welcome.Due(), "the welcome is due again")
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
-    T.eq(#DUI.Welcome.Slides(2), 5, "Proc Alerts, then the bar animations, the border glow, instant casts and NPC icons")
+    T.eq(#DUI.Welcome.Slides(2), 6, "Proc Alerts, then the bar animations, the border glow, instant casts, NPC icons and the latency zone")
     T.eq(DUI.Welcome.Slide(), "procAlerts", "no news, no looks picked before")
     T.isnil(stub.Asked(), "no second question on top of it")
     local picker = DUI.Welcome.Page().picker
@@ -328,11 +329,12 @@ T.test("welcome: Off keeps Proc Alerts off; closing it early writes nothing and 
     SlashCmdList.DAYLIGHTUI("welcome")
     T.eq(DUI.Welcome.Slide(), "news")
     local list = DUI.Welcome.Slides()
-    T.eq(list[#list - 4], "procAlerts")
-    T.eq(list[#list - 3], "barFx")
-    T.eq(list[#list - 2], "borderGlow")
-    T.eq(list[#list - 1], "instantCasts")
-    T.eq(list[#list], "npcIcons")
+    T.eq(list[#list - 5], "procAlerts")
+    T.eq(list[#list - 4], "barFx")
+    T.eq(list[#list - 3], "borderGlow")
+    T.eq(list[#list - 2], "instantCasts")
+    T.eq(list[#list - 1], "npcIcons")
+    T.eq(list[#list], "latencyZone")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -359,7 +361,7 @@ T.test("welcome: with Proc Alerts switched off in the AddOns list, only the bar 
     local DUI = sawWelcome({ procs = false })
     stub.RunTimers()
     T.eq(DUI.Welcome.Slide(), "barFx", "no Proc Alerts slide")
-    T.eq(#DUI.Welcome.Slides(2), 4, "the bar animations, then the border glow, instant casts and NPC icons")
+    T.eq(#DUI.Welcome.Slides(2), 5, "the bar animations, then the border glow, instant casts, NPC icons and the latency zone")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -630,7 +632,7 @@ T.test("welcome 2.4.2: a switch starts off when the player had turned it off, an
     T.eq(DUI:Get("InfoPanel", "xpGain"), false, "the X writes nothing")
     T.truthy(DUI.Welcome.Due(), "asks again next login")
     SlashCmdList.DAYLIGHTUI("whatsnew")
-    T.eq(DUI.Welcome.Slide(), "npcIcons", "/dui whatsnew opens the newest slide")
+    T.eq(DUI.Welcome.Slide(), "latencyZone", "/dui whatsnew opens the newest slide")
     T.eq(#DUI.Welcome.Slides(DUI.Welcome.VERSION - 1), 1)
     closeWindow()
     DUI.Welcome.Show(4)
@@ -660,8 +662,8 @@ end)
 T.test("welcome 2.4.2: with neither module, nothing is due", function()
     local DUI = saw24({ buffs = false, infopanel = false })
     stub.RunTimers()
-    T.eq(DUI.Welcome.Slide(), "borderGlow", "no 2.4.2 page, only the border glow, instant casts and NPC icons")
-    T.eq(#DUI.Welcome.Slides(4), 3)
+    T.eq(DUI.Welcome.Slide(), "borderGlow", "no 2.4.2 page, only the border glow, instant casts, NPC icons and the latency zone")
+    T.eq(#DUI.Welcome.Slides(4), 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -765,7 +767,7 @@ T.test("welcome 2.7.0: a returning player is asked about the border glow, both d
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
     T.eq(DUI.Welcome.Slide(), "borderGlow", "no news, nothing seen before")
-    T.eq(#DUI.Welcome.Slides(5), 3, "then instant casts and NPC icons")
+    T.eq(#DUI.Welcome.Slides(5), 4, "then instant casts, NPC icons and the latency zone")
     local picker = DUI.Welcome.Page().picker
     local S = DUI.Style
     local soft = S.GetShell(picker.box.frames.soft.art)
@@ -850,7 +852,7 @@ T.test("welcome: after 2.7's welcome only the instant casts slide shows, and Sho
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
     T.eq(DUI.Welcome.Slide(), "instantCasts", "no news, only what's new since")
-    T.eq(#DUI.Welcome.Slides(6), 2, "then NPC icons")
+    T.eq(#DUI.Welcome.Slides(6), 3, "then NPC icons and the latency zone")
     local box = DUI.Welcome.Page().picker.box
     T.truthy(box.bars and box.bars.on, "your cast bar drawn in the On look")
     T.eq(box.bars.on.bar.__timer and box.bars.on.bar.__timer[3], Enum.StatusBarTimerDirection.RemainingTime,
@@ -873,6 +875,9 @@ T.test("welcome: after 2.7's welcome only the instant casts slide shows, and Sho
     press(DUI.Welcome.Page().picker.cards.on)
     DUI.Welcome.Next()
     T.eq(DUI.Welcome.Slide(), "npcIcons", "NPC icons after it")
+    press(DUI.Welcome.Page().picker.cards.off)
+    DUI.Welcome.Next()
+    T.eq(DUI.Welcome.Slide(), "latencyZone", "then the latency zone")
     press(DUI.Welcome.Page().picker.cards.off)
     DUI.Welcome.Next()
     T.falsy(DUI.Welcome.Running(), "done")
@@ -930,7 +935,7 @@ T.test("welcome: after 2.8's welcome, class icon users are asked about NPC icons
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
     T.eq(DUI.Welcome.Slide(), "npcIcons", "only what's new since")
-    T.eq(#DUI.Welcome.Slides(7), 1)
+    T.eq(#DUI.Welcome.Slides(7), 2, "then the latency zone")
     local box = DUI.Welcome.Page().picker.box
     T.truthy(box.frames and box.frames.on and box.frames.off, "both looks drawn")
     -- Closing early writes nothing and asks again.
@@ -940,6 +945,8 @@ T.test("welcome: after 2.8's welcome, class icon users are asked about NPC icons
     T.truthy(DUI.Welcome.Due(), "asks again next login")
     DUI.Welcome.Show(7)
     press(DUI.Welcome.Page().picker.cards.on)
+    DUI.Welcome.Next()
+    press(DUI.Welcome.Page().picker.cards.off)
     DUI.Welcome.Next()
     T.falsy(DUI.Welcome.Running(), "done")
     T.eq(DUI:Get("UnitFrames", "portraits.npc"), true, "NPC icons on")
@@ -952,6 +959,8 @@ T.test("welcome: Keep faces leaves NPC portraits off", function()
     local DUI = saw28()
     stub.RunTimers()
     T.eq(DUI.Welcome.Slide(), "npcIcons")
+    press(DUI.Welcome.Page().picker.cards.off)
+    DUI.Welcome.Next()
     press(DUI.Welcome.Page().picker.cards.off)
     DUI.Welcome.Next()
     T.falsy(DUI.Welcome.Running())
@@ -976,9 +985,9 @@ T.test("welcome: no NPC icons question with 2D or 3D faces, Classic icons, or ic
     }
     for _, c in ipairs(cases) do
         local DUI = saw28(c[2])
-        T.eq(#DUI.Welcome.Slides(7), 0, c[1] .. ": not asked")
-        T.falsy(DUI.Welcome.Due(), c[1] .. ": nothing due")
-        T.eq(DUI.DB.Root().welcome, DUI.Welcome.VERSION, c[1] .. ": marked seen")
+        local list = DUI.Welcome.Slides(7)
+        T.eq(#list, 1, c[1] .. ": not asked")
+        T.eq(list[1], "latencyZone", c[1] .. ": only the latency zone, which came after")
     end
 end)
 
@@ -987,4 +996,97 @@ T.test("welcome: a new profile in 2.8's style has NPC icons on and is never aske
     stub.RunTimers()
     T.eq(DUI:Get("UnitFrames", "portraits.npc"), true)
     T.falsy(DUI.Welcome.Running())
+end)
+
+-- 2.8.4: the latency zone on your cast bar, off for everyone until picked. An
+-- account that saw 2.8.1's welcome (8) is asked once, while its unit frames
+-- and cast bar are on.
+local function saw281(opts)
+    opts = opts or {}
+    local DUI = stub.Load({ module = opts.frames ~= false, tooltip = true, procs = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "MAGE", isPlayer = true } })
+        local uf = { groupFrames = 99 }
+        for k, v in pairs(opts.uf or {}) do uf[k] = v end
+        DaylightUIDB = { version = "2.8.1", notesSeen = "2.8.1", installerSeen = true, barFxAsked = true,
+                         portraitLookAsked = true, welcome = 8,
+                         profileData = { ["DPS/Tank"] = { general = {}, positions = {},
+                             modules = { UnitFrames = uf, Procs = { enabled = true } } } } }
+    end })
+    DUI.Installer.Mark("installed")
+    DUI.Installer.MarkSeen()
+    stub.Dismiss()
+    return DUI
+end
+
+T.test("welcome: after 2.8.1's welcome only the latency zone slide shows, both bars drawn, Show it switches it on", function()
+    local DUI = saw281()
+    T.eq(DUI:Get("UnitFrames", "casts.latency"), false, "off until picked")
+    T.truthy(DUI.Welcome.Due(), "due after the update")
+    stub.RunTimers()
+    T.truthy(DUI.Welcome.Running(), "shown at login")
+    T.eq(DUI.Welcome.Slide(), "latencyZone", "no news, only what's new since")
+    T.eq(#DUI.Welcome.Slides(8), 1)
+    local picker = DUI.Welcome.Page().picker
+    T.truthy(picker.cards.on.tag and picker.cards.on.tag:IsShown(), "Show it wears the New tag")
+    local box = picker.box
+    local CB = DUI:GetModule("UnitFrames").ns.CastBar
+    local on, off = box.bars.on, box.bars.off
+    T.truthy(on and off, "a cast bar in each look")
+    T.truthy(on.lagZone and on.lagZone:IsShown(), "the On bar is tinted at its end")
+    T.near(on.lagZone:GetValue(), CB.LAG_SAMPLE, 1e-6)
+    T.eq(on.lagZone:GetReverseFill(), true, "at the end the fill reaches last")
+    T.falsy(off.lagZone and off.lagZone:IsShown(), "the Off bar isn't")
+    T.eq(on.bar.__timer and on.bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime, "a cast filling up")
+    T.eq(off.bar.__timer and off.bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime)
+    -- The card's ticker plays it again; the zone stays.
+    CB.PlayCast(on, CB.LAG_SAMPLE)
+    T.truthy(on.lagZone:IsShown())
+    -- Closing early writes nothing and asks again.
+    press(picker.cards.on)
+    closeWindow()
+    T.eq(DUI:Get("UnitFrames", "casts.latency"), false, "nothing written before Finish")
+    T.truthy(DUI.Welcome.Due(), "asks again next login")
+    SlashCmdList.DAYLIGHTUI("whatsnew")
+    T.eq(DUI.Welcome.Slide(), "latencyZone", "/dui whatsnew opens it")
+    press(DUI.Welcome.Page().picker.cards.on)
+    DUI.Welcome.Next()
+    T.falsy(DUI.Welcome.Running(), "done")
+    T.eq(DUI:Get("UnitFrames", "casts.latency"), true, "Show it switches it on")
+    T.eq(DUI.DB.Root().welcome, DUI.Welcome.VERSION)
+    T.falsy(DUI.Welcome.Due(), "once per account")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("welcome: Leave it off keeps the latency zone off", function()
+    local DUI = saw281()
+    stub.RunTimers()
+    T.eq(DUI.Welcome.Slide(), "latencyZone")
+    T.falsy(nextShown(DUI), "Next waits for a pick")
+    press(DUI.Welcome.Page().picker.cards.off)
+    DUI.Welcome.Next()
+    T.falsy(DUI.Welcome.Running())
+    T.eq(DUI:Get("UnitFrames", "casts.latency"), false)
+    T.falsy(DUI.Welcome.Due())
+end)
+
+T.test("welcome: no latency zone question with your cast bar or the unit frames off", function()
+    for _, c in ipairs({
+        { "your cast bar off", { uf = { playerCastbar = { enabled = false } } } },
+        { "the unit frames off", { frames = false } },
+    }) do
+        local DUI = saw281(c[2])
+        T.eq(#DUI.Welcome.Slides(8), 0, c[1] .. ": not asked")
+        T.falsy(DUI.Welcome.Due(), c[1] .. ": nothing due")
+        stub.RunTimers()
+        T.falsy(DUI.Welcome.Running(), c[1] .. ": not shown")
+        T.eq(DUI.DB.Root().welcome, DUI.Welcome.VERSION, c[1] .. ": marked seen")
+    end
+end)
+
+T.test("welcome: a new account is never asked about the latency zone", function()
+    local DUI = stub.Load({ module = true })
+    stub.RunTimers()
+    T.eq(DUI:Get("UnitFrames", "casts.latency"), false, "off as shipped")
+    T.falsy(DUI.Welcome.Running())
+    T.falsy(DUI.Welcome.Due())
 end)
