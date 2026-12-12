@@ -7217,6 +7217,67 @@ T.test("chat: another addon's channels on 1 to 4 move behind the world channels"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("chat: a channel's color stays with the channel when its number changes", function()
+    local h = stub.ChatChannels({ "General - Elwynn Forest", "Trade - City", "MyGuildSync" },
+        { General = 1, Trade = 2 })
+    local info = h.info
+    local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
+    local function at(name)
+        for id = 1, #h.slots do if h.slots[id] == name then return id end end
+    end
+    Filter.SetColor("trade", { 0.1, 0.9, 0.3 })
+    Filter.SetColor("ch:myguildsync", { 0.7, 0.2, 0.9 })
+    T.near(info.CHANNEL2.g, 0.9, 0.01, "Trade on 2 takes its color")
+    T.near(info.CHANNEL3.r, 0.7, 0.01, "the addon channel on 3 takes its own")
+    -- Next session the addon's channel joined first: the colors the game saved
+    -- load onto their old numbers.
+    stub.Advance(60)
+    h.Login({ "MyGuildSync", "General - Elwynn Forest", "Trade - City" })
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.near(info.CHANNEL3.g, 0.9, 0.01, "Trade, now on 3, has its color back")
+    T.near(info.CHANNEL1.r, 0.7, 0.01, "the addon channel, now on 1, has its own back")
+    T.near(info.CHANNEL2.r, 1, 0.01, "General keeps the color it showed when you picked the others")
+    -- Colors come back rounded to 1/255: nothing is set again and again.
+    local before = h.sets
+    stub.FireEvent("UPDATE_CHAT_COLOR", "CHANNEL3", info.CHANNEL3.r, info.CHANNEL3.g, info.CHANNEL3.b)
+    stub.RunTimers()
+    T.eq(h.sets, before, "an unchanged color isn't set again")
+    -- A login where an addon's channels took 1 and 2: the reorder moves General
+    -- and Trade to the front, each color goes with its channel, and ChatTypeInfo
+    -- stays the game's own.
+    for n = 1, 4 do h.saved["CHANNEL" .. n] = { n / 10, n / 10, n / 10 } end
+    h.Login({ "MyGuildSync", "Other", "General - Elwynn Forest", "Trade - City" })
+    stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.eq(h.slots[1], "General - Elwynn Forest", "General moved to 1")
+    T.eq(h.slots[2], "Trade - City", "Trade moved to 2")
+    for n = 1, 4 do
+        local secure, by = issecurevariable(ChatTypeInfo, "CHANNEL" .. n)
+        T.truthy(secure, "ChatTypeInfo.CHANNEL" .. n .. " not tainted (written by " .. tostring(by) .. ")")
+    end
+    T.near(info.CHANNEL1.r, 1, 0.01, "General's kept color is on 1")
+    T.near(info.CHANNEL2.g, 0.9, 0.01, "Trade's picked color is on 2")
+    T.near(info["CHANNEL" .. at("MyGuildSync")].r, 0.7, 0.01, "the addon channel keeps its own wherever it went")
+    T.near(info["CHANNEL" .. at("Other")].r, 0.2, 0.01, "a channel never picked takes its color along")
+    for n = 1, 4 do
+        T.near(h.saved["CHANNEL" .. n][1], info["CHANNEL" .. n].r, 0.01, "the game saved what CHANNEL" .. n .. " shows")
+    end
+    T.falsy(Kinds.SavedColors()["ch:other"], "while the login settles, a channel never picked isn't kept yet")
+    -- Once it settles, a channel never picked keeps the color it shows, also on
+    -- another number next session.
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.truthy(Kinds.SavedColors()["ch:other"], "kept after the login settles")
+    h.Login({ "General - Elwynn Forest", "Trade - City", "MyGuildSync", "Other" })
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.near(info.CHANNEL4.r, 0.2, 0.01, "a channel never picked keeps its color on a new number")
+    h.Restore()
+    DaylightUI:Set("Chat", "channelColors", nil)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("chat: every options page is valid", function()
     login()
     local n = 0
