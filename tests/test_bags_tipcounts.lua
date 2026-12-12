@@ -70,11 +70,16 @@ T.test("bags: an item in this character's bank shows its count with no other cha
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("bags: an item only in this character's bags adds nothing", function()
+-- The option promises each character's count and a total, so an item held
+-- only in this character's bags gets them too.
+T.test("bags: an item only in this character's bags still shows its count and total", function()
     local ns = login()
     bags(ns, { { 4306, 20 } })
     bank(ns, {})
-    T.eq(#rows(ns, { id = 4306 }), 0, "the bags are right there")
+    local r = rows(ns, { id = 4306 })
+    T.eq(#r, 3, "a gap, this character, the total")
+    T.eq(plain(r[2][2]), "Bags 20")
+    T.eq(plain(r[3][2]), "20", "the total")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -136,11 +141,11 @@ T.test("bags: with this character's bags on Never, only the bank counts", functi
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("bags: this character's bank off leaves only the bags, which alone show nothing", function()
+T.test("bags: with bags on With other counts and the bank off, the bags alone show nothing", function()
     local ns = login()
     bags(ns, { { 4306, 20 } })
     bank(ns, { { 4306, 56 } })
-    rules({ tipBank = false })
+    rules({ tipBags = "with", tipBank = false })
     T.eq(#rows(ns, { id = 4306 }), 0, "nothing left but the bags")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

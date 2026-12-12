@@ -1,3 +1,26 @@
+# DaylightUI 2.8.4
+
+Background colors for the personal display, smoother bags and tooltips, and fixes for portraits, druid bars and raid frames.
+
+## New
+- Unit frames: The personal display's bars can have their own background color (Personal Display > Bars)
+
+## Fixed
+- Unit frames: A 3D portrait no longer keeps showing your last target when the new one is too far away
+- Unit frames: Changing form no longer stutters with the druid form bars on
+- Unit frames: The personal display's Custom gradient lets you pick its colors
+- Unit frames: The target frame fades out together with the player frame when they share fade settings
+- Unit frames: A far-away raid member's debuff no longer shows in three spots on their frame
+- Nameplates: Shadow Word: Death now counts for the execute range on priests
+- Bags: Dropping a bag on a bag slot in a fight no longer brings up an error
+- Bags: No more hitch when items in your bags finish loading
+- Bags: Item counts on tooltips show for items that are only in your bags too
+- Tooltip: Item tooltips no longer cost frame rate when TSM or another addon adds lines to them
+- Quests: A long quest name no longer covers its objective when the tracker isn't at its normal size
+- Window skins: Player names on the battleground score no longer keep growing with Text size above 100%
+- Performance: Faster login, and less work for your computer in fights and raids
+- Little touches: The gears in the Engineering crafting scene mesh instead of overlapping
+
 # DaylightUI 2.8.3
 
 More control over window skins and portraits, controller tidying, Traditional Chinese, and fixes for bags, bars and professions.

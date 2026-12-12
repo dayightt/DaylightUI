@@ -948,3 +948,121 @@ T.test("buffs reminder: without the Gamepad profile, Select stays the game's", f
     T.isnil(BL.ReminderRow.holder.padFirst, "the row isn't set up for the D-pad")
     noController()
 end)
+
+-- ---------------------------------------------------------------------
+-- What a look reads: only what changed
+-- ---------------------------------------------------------------------
+
+local function raid40(myClass)
+    local units = { player = { name = "Me", class = myClass } }
+    units.raid1 = units.player
+    for i = 2, 40 do units["raid" .. i] = { name = "M" .. i, class = "WARRIOR" } end
+    return units
+end
+
+-- Counts the aura reads and the "who is this" reads on raid members other than you.
+local function countReads()
+    local n = { auras = 0, members = 0 }
+    local byName, connected, class = C_UnitAuras.GetAuraDataBySpellName, UnitIsConnected, UnitClass
+    local function other(u) return type(u) == "string" and u ~= "player" and u ~= "raid1" end
+    C_UnitAuras.GetAuraDataBySpellName = function(u, ...)
+        if other(u) then n.auras = n.auras + 1 end
+        return byName(u, ...)
+    end
+    _G.UnitIsConnected = function(u, ...)
+        if other(u) then n.members = n.members + 1 end
+        return connected(u, ...)
+    end
+    _G.UnitClass = function(u, ...)
+        if other(u) then n.members = n.members + 1 end
+        return class(u, ...)
+    end
+    n.restore = function()
+        C_UnitAuras.GetAuraDataBySpellName, _G.UnitIsConnected, _G.UnitClass = byName, connected, class
+    end
+    return n
+end
+
+-- A raider's own auras change many times a second in a fight; a look then
+-- has nothing new to learn about the other 39.
+T.test("buffs reminder raid: your own aura change reads no other member's auras", function()
+    local BL = login(raid40("PRIEST"), { known = { 1243 }, where = "raid", difficulty = 9 })
+    stub.SetGroup(true, true)
+    for i = 1, 40 do stub.SetAuras("raid" .. i, "HELPFUL", { { name = "Power Word: Fortitude", spellId = 1243 } }) end
+    stub.SetAuras("raid7", "HELPFUL", {})
+    BL.Reminder.Refresh(); stub.RunTimers()
+    local n = countReads()
+    stub.FireEvent("UNIT_AURA", "player"); stub.RunTimers()
+    n.restore()
+    T.eq(n.auras, 0, "no other member's auras read again")
+    local e = entry(BL.Reminder.Collect(), "fortitude")
+    T.eq(e.have, 39); T.eq(e.total, 40, "the count still stands")
+end)
+
+T.test("buffs reminder raid: a member's aura change reads that member only, and the row follows", function()
+    local BL = login(raid40("PRIEST"), { known = { 1243 }, where = "raid", difficulty = 9 })
+    stub.SetGroup(true, true)
+    for i = 1, 40 do stub.SetAuras("raid" .. i, "HELPFUL", { { name = "Power Word: Fortitude", spellId = 1243 } }) end
+    BL.Reminder.Refresh(); stub.RunTimers(); settle()
+    local function shown()
+        for _, t in ipairs(BL.ReminderRow.active) do
+            if t.key == "fortitude" and not t.leaving then return t.entry end
+        end
+    end
+    T.isnil(shown(), "everyone has it")
+    stub.SetAuras("raid12", "HELPFUL", {})
+    local n = countReads()
+    stub.FireEvent("UNIT_AURA", "raid12"); stub.RunTimers(); settle()
+    n.restore()
+    local e = shown()
+    T.truthy(e, "raid12 lost it: the tile is back")
+    T.eq(e.have, 39); T.eq(e.total, 40)
+    T.eq(e.unit, "raid12", "the cast goes to raid12")
+    T.truthy(n.auras > 0 and n.auras <= 2, "raid12's Fortitude read, nobody else's (" .. n.auras .. ")")
+    -- Given back: the tile leaves.
+    stub.SetAuras("raid12", "HELPFUL", { { name = "Power Word: Fortitude", spellId = 1243 } })
+    stub.FireEvent("UNIT_AURA", "raid12"); stub.RunTimers(); settle()
+    T.isnil(shown(), "all 40 again")
+end)
+
+T.test("buffs reminder raid: a roster change reads everyone again", function()
+    local BL = login(raid40("PRIEST"), { known = { 1243 }, where = "raid", difficulty = 9 })
+    stub.SetGroup(true, true)
+    for i = 1, 40 do stub.SetAuras("raid" .. i, "HELPFUL", { { name = "Power Word: Fortitude", spellId = 1243 } }) end
+    BL.Reminder.Refresh(); stub.RunTimers()
+    -- Someone new took raid20's place, without the buff.
+    stub.units.raid20 = { name = "New", class = "MAGE", isPlayer = true }
+    stub.SetAuras("raid20", "HELPFUL", {})
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    local e = entry(BL.Reminder.Collect(), "fortitude")
+    T.eq(e.have, 39, "the newcomer is seen")
+end)
+
+-- Receiving only (the default): nothing about the others matters to a look
+-- unless "I'm missing others' buffs" is on.
+T.test("buffs reminder raid: a receiver's own aura change reads nothing about the raid", function()
+    local BL = login(raid40("WARRIOR"), { where = "raid", difficulty = 9, mine = false })
+    stub.SetGroup(true, true)
+    BL.Reminder.Refresh(); stub.RunTimers()
+    local n = countReads()
+    stub.FireEvent("UNIT_AURA", "player"); stub.RunTimers()
+    n.restore()
+    T.eq(n.members, 0, "no member looked at")
+    T.eq(n.auras, 0)
+end)
+
+-- Shown only in a fight: the group isn't watched before the pull, so a look
+-- never carries a member's answer over that no UNIT_AURA could have changed.
+T.test("buffs reminder raid: unwatched members are read afresh on every look", function()
+    local BL = login(raid40("PRIEST"), { known = { 1243 }, where = "raid", difficulty = 9 })
+    stub.SetGroup(true, true)
+    DaylightUI:Set("Buffs", "settings.reminder.raid.when", "fight")
+    for i = 1, 40 do stub.SetAuras("raid" .. i, "HELPFUL", { { name = "Power Word: Fortitude", spellId = 1243 } }) end
+    BL.Reminder.Refresh(); stub.RunTimers()
+    T.isnil(BL.Reminder.watchers[1].a, "not watched out of a fight")
+    stub.SetAuras("raid12", "HELPFUL", {})
+    stub.FireEvent("UNIT_AURA", "player"); stub.RunTimers()
+    local e = entry(BL.Reminder.waiting, "fortitude")
+    T.truthy(e, "what's missing at the pull is known")
+    T.eq(e.have, 39)
+end)

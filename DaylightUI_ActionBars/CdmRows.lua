@@ -312,13 +312,25 @@ local function shieldIcon(set, id)
         and set.pieces[id].shape ~= "bar" and Fx.Get(set.pieces[id], "shieldAmount") ~= false
 end
 
+-- Game items a pass held in a block since they were last let go. Only those have
+-- effects and a look to undo: a buff row's items come through here on every aura
+-- change, held or not.
+local dressed = setmetatable({}, weak)
+
 local function release(item)
-    Fx.Clear(item)
-    DUI.SafeCall(CD.ClearIconText, item)
-    -- A bar goes back to the game's look, its animation off.
-    if type(item.Bar) == "table" then DUI.SafeCall(CD.StyleText, item) end
-    if claimed[item] or faded[item] or sizes[item] then
-        claimed[item], faded[item], sizes[item] = nil, nil, nil
+    local held = claimed[item] or faded[item] or sizes[item]
+    -- Out of its block first, so the bar below takes the game's look, not the
+    -- block's it just left (its item can come back for another spell).
+    claimed[item] = nil
+    if dressed[item] then
+        dressed[item] = nil
+        Fx.Clear(item)
+        DUI.SafeCall(CD.ClearIconText, item)
+        -- A bar goes back to the game's look, its animation off.
+        if type(item.Bar) == "table" then DUI.SafeCall(CD.StyleText, item) end
+    end
+    if held then
+        faded[item], sizes[item] = nil, nil
         item:SetAlpha(1)
         Fx.GameMouse(item)
         return true
@@ -617,6 +629,38 @@ DUI.On("StyleChanged", function()
     panelStyleGen = panelStyleGen + 1
     Rows.Refresh()
 end)
+
+-- An icon's text (CD.StyleIconText) as it was last dressed: its text look (kept per
+-- block until the layout or the action bars' look changes), the font, the outline
+-- and General's style count. Passes run on every aura change in a fight, and the
+-- game's code never sets these texts' fonts, sizes, colors or spots, so they're
+-- dressed again only when one of those moved or the item was let go (CD.TextOf
+-- forgets it). The low-time color is painted by the pass, so a piece with it on is
+-- always dressed. On Rows: Rows.Update is at Lua's limit of upvalues.
+local iconLook = setmetatable({}, weak)   -- item -> { text look, font, outline, style count }
+function Rows.styleIcon(item, block)
+    local t = CD.TextLook(block)
+    local Style = DUI.Style
+    local font, outline = Style.FONT, Style.Outline()
+    local was = iconLook[item]
+    if was and t.low ~= true and CD.TextOf(item) == t and was[1] == t and was[2] == font
+        and was[3] == outline and was[4] == panelStyleGen then
+        -- The game's Edit Mode can turn its own numbers on or off on a shown row
+        -- (SetTimerShown), so that one is said again.
+        local cd = item.Cooldown
+        if type(cd) == "table" and type(cd.GetObjectType) == "function" and cd:GetObjectType() == "Cooldown"
+            and cd.SetHideCountdownNumbers then
+            DUI.SafeCall(cd.SetHideCountdownNumbers, cd, not t.numbers)
+        end
+        return
+    end
+    CD.StyleIconText(item, block)
+    if was then
+        was[1], was[2], was[3], was[4] = t, font, outline, panelStyleGen
+    else
+        iconLook[item] = { t, font, outline, panelStyleGen }
+    end
+end
 
 -- Each group with a background gets one panel around the pieces holding a spot
 -- now. A group with nothing showing has none, so no empty panel is left behind.
@@ -921,6 +965,7 @@ local function claim(item)
     elseif block then
         faded[item] = nil
         claimed[item] = id
+        dressed[item] = true
         item:SetAlpha(1)
         Fx.GameMouse(item)
         hook(item)
@@ -1009,7 +1054,7 @@ function Rows.applyOwn(id, item)
     if mine[id] ~= item and not extra[item] then
         local set = passSet
         Fx.Apply(item, set.pieces[id], blocks[id].kind, true, ns.CdmOwn.BuffOnly(id, set.pieces[id], knownNow()))
-        if blocks[id].kind == "icon" then DUI.SafeCall(CD.StyleIconText, item, blocks[id]) end
+        if blocks[id].kind == "icon" then DUI.SafeCall(Rows.styleIcon, item, blocks[id]) end
     end
 end
 
@@ -1389,7 +1434,7 @@ function Rows.Update()
         local kind = blocks[id].kind
         Fx.Apply(item, set.pieces[id], kind, nil, ns.CdmOwn.BuffOnly(id, set.pieces[id], knownNow()))
         -- A bar takes its chain's look (color, icon, text, time); an icon its text.
-        if kind == "bar" then DUI.SafeCall(CD.StyleText, item) else DUI.SafeCall(CD.StyleIconText, item, blocks[id]) end
+        if kind == "bar" then DUI.SafeCall(CD.StyleText, item) else DUI.SafeCall(Rows.styleIcon, item, blocks[id]) end
     end
     for id, item in pairs(items) do Rows.applyOwn(id, item) end
     -- One closed up by its Hide keeps listening for its cooldown. One closed while

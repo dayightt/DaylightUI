@@ -358,13 +358,20 @@ end
 -- once a secret was touched, and is dropped then so the report stays plain
 -- and each error keeps its own count.
 local function isSecretValue(v) return DUI.IsSecret(v) end
+-- First lines already kept with their stack. A repeat skips debugstack: an
+-- error in a per-frame or per-event handler can repeat thousands of times,
+-- and walking the stack each time would turn one bug into a frame-rate drop.
+-- The entry keeps the stack of its first time.
+local stacked = {}
 local function withStack(err)
     if isSecretValue(err) then return err end
+    local text = tostring(err)
+    if stacked[string.match(text, "^[^\n]*")] then return text end
     if type(debugstack) == "function" then
         local stack = debugstack(2)
-        if not isSecretValue(stack) then return tostring(err) .. "\n" .. stack end
+        if not isSecretValue(stack) then return text .. "\n" .. stack end
     end
-    return tostring(err)
+    return text
 end
 
 -- One report per error, not a flood. The same message (its first line: file,
@@ -375,23 +382,34 @@ local seen = {}
 local REPORT_AT = { [1] = true, [10] = true, [100] = true, [1000] = true }
 
 -- The session's errors for /dui bug, the latest last: one entry per message
--- (its first line) with its count and the stack it last came with. The oldest
--- drop off past ERROR_LOG_MAX.
+-- (its first line) with its count, when it was last seen and the stack of its
+-- first time. The oldest drop off past ERROR_LOG_MAX. A repeat only bumps the
+-- count and time, and moves the entry to the end unless it is already there.
 DUI.ERROR_LOG_MAX = 20
 local errorLog, errorIndex = {}, {}
-local function remember(key, n, stack)
+local function remember(key, n, stack, raw)
     local entry = errorIndex[key]
     if entry then
-        for i = 1, #errorLog do
-            if errorLog[i] == entry then table.remove(errorLog, i); break end
+        entry.count, entry.at = n, time()
+        if errorLog[#errorLog] ~= entry then
+            for i = 1, #errorLog do
+                if errorLog[i] == entry then table.remove(errorLog, i); break end
+            end
+            errorLog[#errorLog + 1] = entry
         end
-    else
-        entry = { text = key }
-        errorIndex[key] = entry
+        return entry
     end
-    entry.count, entry.stack, entry.at = n, stack, time()
+    entry = { text = key, raw = raw, count = n, stack = stack, at = time() }
+    errorIndex[key] = entry
+    if raw then stacked[raw] = true end
     errorLog[#errorLog + 1] = entry
-    if #errorLog > DUI.ERROR_LOG_MAX then errorIndex[table.remove(errorLog, 1).text] = nil end
+    if #errorLog > DUI.ERROR_LOG_MAX then
+        local old = table.remove(errorLog, 1)
+        errorIndex[old.text] = nil
+        -- Dropped from the log: its next time starts a fresh entry, stack and all.
+        if old.raw then stacked[old.raw] = nil end
+    end
+    return entry
 end
 function DUI.Errors() return errorLog end
 
@@ -406,13 +424,16 @@ local function report(ok, err, label)
             return ok
         end
         local text = tostring(err)
+        local raw = string.match(text, "^[^\n]*")
         -- Prefix a plugin's name so players report it to the right author.
-        if label then text = label .. ": " .. text end
-        local key = string.match(text, "^[^\n]*")
+        local key = raw
+        if label then text, key = label .. ": " .. text, label .. ": " .. raw end
         local n = (seen[key] or 0) + 1
         seen[key] = n
-        remember(key, n, string.sub(text, #key + 2))
+        local entry = remember(key, n, string.sub(text, #key + 2), raw)
         if REPORT_AT[n] then
+            -- A repeat came without its stack: hand on the one kept from its first time.
+            if n > 1 and entry.stack ~= "" then text = key .. "\n" .. entry.stack end
             geterrorhandler()(n == 1 and text or ("(seen " .. n .. " times) " .. text))
         end
     end
@@ -433,7 +454,7 @@ function DUI.NoteError(err)
     local key = string.match(text, "^[^\n]*")
     local n = (seen[key] or 0) + 1
     seen[key] = n
-    remember(key, n, string.sub(text, #key + 2))
+    remember(key, n, string.sub(text, #key + 2), key)
 end
 
 -- SafeCall for a call whose answer is needed: true and what fn returned, or

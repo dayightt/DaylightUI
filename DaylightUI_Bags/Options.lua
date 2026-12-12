@@ -409,7 +409,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "viewer.tipCounts", label = "Item counts on tooltips", disabled = off,
               desc = "An item's tooltip lists how many each of your characters has in their bags and bank, with a total. Turn it off if another addon already shows them. While it's on, the rows under it choose what the counts include." },
             { type = "dropdown", key = "viewer.tipBags", label = "This character's bags", disabled = off, hidden = countsOff,
-              values = { with = "With other counts", always = "Always", off = "Never" }, order = { "with", "always", "off" },
+              values = { with = "With other counts", always = "Always", off = "Never" }, order = { "always", "with", "off" },
               desc = "With other counts: your bags show only when some are also in a bank or on another character. Always: the count shows for anything in your bags, so a stack split over many slots gets its total. Never: your bags are left out." },
             { type = "toggle", key = "viewer.tipBank", label = "This character's bank", disabled = off, hidden = countsOff,
               desc = "What your bank held the last time you opened it." },

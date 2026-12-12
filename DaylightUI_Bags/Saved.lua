@@ -297,9 +297,8 @@ local NO_COUNTS = {
 
 -- What the count lines include (Bags > Bank and alts), read as the tooltip
 -- fills. A setting never saved reads as its default, which is how it worked
--- before these choices: this character's bags only alongside other counts,
--- everything else shown.
---   tipBags     "with" (only next to other counts), "always", or "off"
+-- before these choices: everything shown.
+--   tipBags     "always", "with" (only next to other counts), or "off"
 --   tipBank     this character's bank
 --   tipAccount  the account bank
 --   tipAlts     other characters: "both", "bank", "bags" or "off"
@@ -308,7 +307,7 @@ local function countRules(viewer)
     viewer = type(viewer) == "table" and viewer or {}
     local function pick(v, ok, default) return ok[v] and v or default end
     return {
-        bags = pick(viewer.tipBags, { with = true, always = true, off = true }, "with"),
+        bags = pick(viewer.tipBags, { with = true, always = true, off = true }, "always"),
         bank = viewer.tipBank ~= false,
         account = viewer.tipAccount ~= false,
         alts = pick(viewer.tipAlts, { both = true, bank = true, bags = true, off = true }, "both"),
@@ -317,11 +316,10 @@ local function countRules(viewer)
 end
 Saved.CountRules = countRules
 
--- How many of an item each character has, under its tooltip. By default
--- whenever some are somewhere other than this character's bags (its bank,
--- the account bank, another character): the game's tooltip never says what a
--- bank holds. With "This character's bags" on Always, the bags alone are
--- enough, so a stack split over many slots gets its total too.
+-- How many of an item each character has, under its tooltip: this character's
+-- bags and bank, the account bank and every other character, with a total.
+-- With "This character's bags" on "With other counts", the bags alone add
+-- nothing, since the item is right there in them.
 function Saved.OnTip(tip, data)
     if tip ~= GameTooltip or type(data) ~= "table" then return end
     local viewer = ns.Setting("viewer")

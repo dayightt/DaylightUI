@@ -1650,6 +1650,33 @@ function Widget:GetTextWidth() return self:GetStringWidth() end
 function Widget:GetUnboundedStringWidth()
     if stub.measure and type(self.__text) == "string" then return (stub.measure(self, true)) end
 end
+-- A stub.measure that wraps like the client: word by word at the text's set
+-- width, each letter drawn to whole pixels at the text's effective scale, so
+-- the same text at the same width can wrap a line sooner at another scale.
+-- letterW: a letter's width at scale 1 (default 7); lineH: a line's height.
+function stub.PixelMeasure(letterW, lineH)
+    letterW, lineH = letterW or 7, lineH or 14
+    return function(fs, unbounded)
+        local text = (fs.__text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        local e = type(fs.GetEffectiveScale) == "function" and fs:GetEffectiveScale() or 1
+        if type(e) ~= "number" or e <= 0 then e = 1 end
+        local per = math.max(1, math.floor(letterW * e + 0.5)) / e
+        local set = fs:GetWidth() or 0
+        if unbounded or set <= 0 or text == "" then return #text * per, lineH end
+        local lines, used, widest = 1, 0, 0
+        for word in text:gmatch("%S+") do
+            local w = #word * per
+            if used > 0 and used + per + w > set + 0.001 then
+                lines, used = lines + 1, w
+            else
+                used = used > 0 and used + per + w or w
+            end
+            if used > widest then widest = used end
+        end
+        return math.min(widest, set), lines * lineH
+    end
+end
+
 -- Like the client, a text held to a height measures only the lines that fit in
 -- it (the rest is cut with "..."); a height of 0 lets it grow again.
 function Widget:GetStringHeight()
@@ -3620,7 +3647,30 @@ _G.C_AddOns = {
         return "test"
     end,
     IsAddOnLoaded = function(n) return stub.loadedAddOns[n] == true end,
-    LoadAddOn = function() end,
+    -- Loads one of Daylight UI's own load-on-demand addons from its .toc, at
+    -- once, then fires its ADDON_LOADED, as the client does. Switched off in
+    -- the AddOns list (for this character or every one) it gives false and
+    -- "DISABLED"; with no .toc here, false and "MISSING". Loaded already: true.
+    LoadAddOn = function(n)
+        if stub.loadedAddOns[n] then return true end
+        local s = stub.addonState[n]
+        if s then
+            local on = s[UnitGUID("player")]
+            if on == nil then on = s["*"] end
+            if on == false then return false, "DISABLED" end
+        end
+        local files = stub.TocFiles(n)
+        if not files then return false, "MISSING" end
+        local here = GetLocale and GetLocale() or "enUS"
+        local list = {}
+        for _, f in ipairs(files) do
+            if not f.locales or f.locales[here] then list[#list + 1] = f.path end
+        end
+        stub.LoadFiles("", list, n, {})
+        stub.loadedAddOns[n] = true
+        stub.FireEvent("ADDON_LOADED", n)
+        return true
+    end,
     DoesAddOnExist = function(n) return stub.installedAddOns[n] == true end,
     -- Switched on or off by name for one character ("*" for every character), as
     -- the AddOns list keeps it; otherwise on when loaded. The character is its
@@ -5306,10 +5356,55 @@ local compiled = {}
 function stub.ForgetCompiled()
     for k in pairs(compiled) do compiled[k] = nil end
 end
+-- An addon's .toc as the client reads it: { path, locales } per file line, the
+-- path from the repo's root. "[AllowLoadTextLocale a, b]" after a file keeps it
+-- to those client languages (locales = { a = true, b = true }, else nil). A
+-- path into another folder ("..\DaylightUI\Locales\deDE.lua") lands in the
+-- repo's root for the core's folder, which is the repo itself. Nil when the
+-- addon has no .toc here.
+local tocs = {}
+function stub.TocFiles(addon)
+    if tocs[addon] ~= nil then return tocs[addon] or nil end
+    local dir = addon == "DaylightUI" and "" or (addon .. "/")
+    local fh = io.open(dir .. addon .. ".toc")
+    if not fh then tocs[addon] = false; return nil end
+    local out = {}
+    for line in fh:lines() do
+        line = line:gsub("\r", ""):gsub("\\", "/")
+        if not line:find("^%s*#") and line:find("%S") then
+            local file = line:match("^%s*(.-)%s*%[") or line:match("^%s*(.-)%s*$")
+            local locales
+            local allow = line:match("%[[Aa]llow[Ll]oad[Tt]ext[Ll]ocale%s+([^%]]+)%]")
+            if allow then
+                locales = {}
+                for l in allow:gmatch("[%a]+") do locales[l] = true end
+            end
+            local path = (dir .. file):gsub("^[^/]+/%.%./DaylightUI/", ""):gsub("^[^/]+/%.%./", "")
+            out[#out + 1] = { path = path, locales = locales }
+        end
+    end
+    fh:close()
+    tocs[addon] = out
+    return out
+end
+-- Whether the client loads this core file in its language: the language files
+-- each load only on their own client (DaylightUI.toc).
+local coreLocales
+local function loadsHere(path)
+    if not coreLocales then
+        coreLocales = {}
+        for _, f in ipairs(stub.TocFiles("DaylightUI") or {}) do
+            if f.locales then coreLocales[f.path] = f.locales end
+        end
+    end
+    local only = coreLocales[path]
+    return only == nil or only[GetLocale and GetLocale() or "enUS"] == true
+end
 local function loadFiles(dir, files, addonName, ns, after)
     for _, file in ipairs(files) do
         local path = dir .. file
         local chunk = compiled[path]
+        if addonName == "DaylightUI" and not loadsHere(path) then chunk = false end
         if chunk == nil then
             local fh = io.open(path)
             chunk = false

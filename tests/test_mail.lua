@@ -101,6 +101,33 @@ T.test("mail: a mailbox opens ours in place of the game's, on the inbox, with th
     T.truthy(sub:find("6", 1, true), "the gold to collect: " .. sub)
 end)
 
+-- Pages are made the first time they're shown, not at login.
+T.test("mail: pages are built on first show; events before that do nothing; first open in a fight works", function()
+    local ns = load()
+    local f = ns.Window.frame
+    for _, id in ipairs(ns.Window.PAGES) do T.isnil(f.pages[id], id .. " not built at login") end
+    for _, e in ipairs({ "MAIL_INBOX_UPDATE", "MAIL_SUCCESS", "MAIL_FAILED", "MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS",
+        "MAIL_CLOSED", "MODIFIER_STATE_CHANGED", "UI_ERROR_MESSAGE", "SECURE_TRANSFER_CANCEL" }) do
+        stub.FireEvent(e)
+    end
+    DaylightUI.Fire("MailLedger")
+    frame(5)
+    for _, id in ipairs(ns.Window.PAGES) do T.isnil(f.pages[id], id .. " still not built") end
+    stub.EnterCombat()
+    MW.Open()
+    frame(20)
+    T.truthy(DaylightUI.Win.IsOpen(f), "opens in a fight")
+    T.truthy(f.pages.inbox and f.pages.inbox:IsShown(), "the inbox built on open")
+    T.isnil(f.pages.send, "Send waits for its tab")
+    T.isnil(f.pages.ledger, "the ledger waits for its tab")
+    T.eq(#ns.Inbox.list.stack.used > 0, true, "letters listed")
+    stub.Key(function() ns.Window.ShowTab("send") end)
+    frame(20)
+    T.truthy(f.pages.send and f.pages.send:IsShown(), "Send built on its tab")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("mail: closing ours tells the client, so the next mailbox clicks", function()
     local ns = load()
     MW.Open()
@@ -1504,6 +1531,8 @@ local function wide(spec, per)
     local keep = stub.measure
     stub.measure = function(fs) return #(fs.__text or "") * (per or 14) end
     local ns = load(spec)
+    -- Pages are made on first show: make them now, while the words are this long.
+    for _, id in ipairs(ns.Window.PAGES) do DaylightUI.Win.Build(ns.Window.frame, id) end
     stub.measure = keep
     return ns
 end

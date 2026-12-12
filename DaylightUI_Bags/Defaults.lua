@@ -57,7 +57,7 @@ ns.DEFAULTS = {
     -- ownLook they read nil (off), and a saved copy is never judged usable.
     viewer = { enabled = true, columns = 14, ownLook = false, iconSize = 35, spacing = 2, scale = 1, view = "categories",
                emptySlots = "all", greyPoor = true, showBind = true, showLevel = false, tipCounts = true,
-               tipBags = "with", tipBank = true, tipAccount = true, tipAlts = "both", tipTotal = true },
+               tipBags = "always", tipBank = true, tipAccount = true, tipAlts = "both", tipTotal = true },
     -- position = { left, top } in UI units; nil means the default spot
 }
 

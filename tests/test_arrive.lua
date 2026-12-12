@@ -216,6 +216,93 @@ T.test("cleared in a fight: faded and click-through, hidden once the fight ends"
     stub.secure = false
 end)
 
+-- The player and target frames set to fade the same way (a fade group, out of
+-- combat, shown with a target): clearing the target, both wait the same delay
+-- and fade out together at the fade's pace. The target frame used to vanish
+-- at once while the player frame waited (a player's report, 2.8.3).
+local function fadeTogether(DUI, delay)
+    local F = DUI.Fade
+    DUI:Set("UnitFrames", "player.fade.mode", "ooc")
+    DUI:Set("UnitFrames", "player.fade.alpha", 0)
+    DUI:Set("UnitFrames", "player.fade.target", true)
+    DUI:Set("UnitFrames", "player.fade.delay", delay)
+    local id = F.NewGroup("Frames")
+    F.JoinGroup(id, "UnitFrames:player.fade")
+    F.JoinGroup(id, "UnitFrames:target.fade")
+end
+
+local function frames(DUI, secs)
+    for _ = 1, math.floor(secs * 60 + 0.5) do step(DUI, 1 / 60) end
+end
+
+local function alphaOf(DUI, unit) return (DUI.Fade.State("UnitFrames." .. unit)) end
+
+T.test("the player and target frames fading the same way leave together when the target clears", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    stub.UnitWatch()
+    fadeTogether(DUI, 1)
+    DUI.Fade.Step()
+    settle(DUI)
+    T.eq(alphaOf(DUI, "player"), 1, "shown with a target")
+    T.eq(alphaOf(DUI, "target"), 1)
+    clear()
+    stub.Advance(0.5)
+    DUI.Fade.Step()
+    frames(DUI, 0.3)
+    T.eq(alphaOf(DUI, "player"), 1, "the player frame waits its delay")
+    T.eq(alphaOf(DUI, "target"), 1, "and so does the target frame")
+    T.truthy(f:IsShown(), "still up, keeping its last look")
+    stub.Advance(0.6)
+    DUI.Fade.Step()
+    frames(DUI, 0.3)
+    local p, t = alphaOf(DUI, "player"), alphaOf(DUI, "target")
+    T.truthy(p > 0 and p < 1, "the delay is up: the player frame fades")
+    T.near(t, p, 0.001, "the target frame fades with it, at the same pace")
+    settle(DUI)
+    T.eq(alphaOf(DUI, "player"), 0)
+    T.eq(alphaOf(DUI, "target"), 0)
+    T.falsy(f:IsShown(), "hidden once out of sight")
+end)
+
+T.test("with no delay they still go together: the same start and the same 0.6 s out", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    stub.UnitWatch()
+    fadeTogether(DUI, 0)
+    DUI.Fade.Step()
+    settle(DUI)
+    clear()
+    stub.Advance(0.1)
+    DUI.Fade.Step()
+    frames(DUI, 0.2)
+    local p, t = alphaOf(DUI, "player"), alphaOf(DUI, "target")
+    T.truthy(p > 0 and p < 1, "the player frame on its way out")
+    T.near(t, p, 0.001, "the target frame no faster")
+    settle(DUI)
+    T.falsy(f:IsShown())
+end)
+
+T.test("a new target while the target frame waits its delay: it stays, no hide left over", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    stub.UnitWatch()
+    fadeTogether(DUI, 1)
+    DUI.Fade.Step()
+    settle(DUI)
+    clear()
+    stub.Advance(0.5)
+    DUI.Fade.Step()
+    retarget()
+    stub.Advance(2)
+    DUI.Fade.Step()
+    settle(DUI)
+    T.truthy(f:IsShown())
+    T.eq(f.nameText:GetText(), "Kobold Miner")
+    T.eq(alphaOf(DUI, "target"), 1, "shown with its target")
+    T.truthy(f.__mouse ~= false, "clickable")
+end)
+
 T.test("motion off: clearing hides at once", function()
     local DUI, ns = login()
     local f = ns.frames.target

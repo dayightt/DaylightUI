@@ -304,7 +304,8 @@ function Mail.Build(mod)
     Win.AddPage(f, "inbox", page("inbox", Mail.W))
     Win.AddPage(f, "send", page("send", Mail.SEND_W))
     Win.AddPage(f, "ledger", page("ledger", Mail.LEDGER_W))
-    for _, id in ipairs(Mail.PAGES) do Win.Build(f, id) end
+    -- Each page is made the first time it shows (Win.ShowPage), in a fight too: nothing
+    -- on them is protected, and their events only act on a letter sent or collected there.
     -- Left of the X, before the tabs line up from it: the game's own mailbox instead,
     -- for addons that build on it.
     if Mail.swap then Mail.swap.Icon(f) end

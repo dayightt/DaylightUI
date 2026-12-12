@@ -12,7 +12,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 2.8.3
+## Version: 2.8.4
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -22,13 +22,14 @@ Libs\CallbackHandler-1.0\CallbackHandler-1.0.xml
 Libs\LibSharedMedia-3.0\lib.xml
 
 Locales\Locales.lua
-Locales\ruRU.lua
-Locales\zhCN.lua
-Locales\zhTW.lua
-Locales\koKR.lua
-Locales\frFR.lua
-Locales\esES.lua
-Locales\deDE.lua
+# Only the client's own language loads here. DaylightUI_Languages loads them all for a player who picks another.
+Locales\ruRU.lua [AllowLoadTextLocale ruRU]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\koKR.lua [AllowLoadTextLocale koKR]
+Locales\frFR.lua [AllowLoadTextLocale frFR]
+Locales\esES.lua [AllowLoadTextLocale esES, esMX]
+Locales\deDE.lua [AllowLoadTextLocale deDE]
 
 Core.lua
 DB.lua

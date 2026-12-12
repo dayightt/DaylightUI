@@ -140,44 +140,6 @@ function Engine.Find(path, base)
     return obj
 end
 
--- /dui skins profile (toggle): reports the time skins spend in the first few
--- frames after a window opens, and how many borders get laid out.
-Engine.PROFILE_FRAMES = 6
-local profiler = CreateFrame("Frame")
-Engine.profiler = profiler
-profiler:Hide()
-local left, frameNo = 0, 0
-profiler:SetScript("OnUpdate", function(self, dt)
-    local Kit = ns.Kit
-    local s = Kit.TakeSpent()
-    local layouts = DUI.Style.TakeLayoutCount and DUI.Style.TakeLayoutCount() or 0
-    frameNo = frameNo + 1
-    local total, parts = 0, {}
-    for what, ms in pairs(s) do
-        total = total + ms
-        parts[#parts + 1] = string.format("%s %.1f", what, ms)
-    end
-    DUI.Print(string.format("frame %d took %.0fms: skins %.1fms%s, borders laid out %d",
-        frameNo, dt * 1000, total, #parts > 0 and (" [" .. table.concat(parts, ", ") .. "]") or "", layouts))
-    left = left - 1
-    if left <= 0 then self:Hide() end
-end)
-
-function Engine.ProfileWatch()
-    left, frameNo = Engine.PROFILE_FRAMES, 0
-    ns.Kit.TakeSpent()
-    if DUI.Style.TakeLayoutCount then DUI.Style.TakeLayoutCount() end
-    profiler:Show()
-end
-
--- Windows hooked for profiling, watched for a few frames after they open.
-local profileHooked = setmetatable({}, { __mode = "k" })
-function Engine.ProfileHook(f)
-    if type(f) ~= "table" or not f.HookScript or profileHooked[f] then return end
-    profileHooked[f] = true
-    f:HookScript("OnShow", function() if ns.Kit.Profiling then Engine.ProfileWatch() end end)
-end
-
 -- Skins a whole window from a declarative def:
 --   key, pack, addon      as Engine.Register (thirdParty, switch, label too)
 --   frame                 the window, by name or path
@@ -228,13 +190,8 @@ local function applyWindow(def, Kit, f, again, onPage)
     if def.after then def.after(Kit, f, def.again) end
 end
 
--- Every window that has a skin, enabled or not, so profiling can compare.
+-- Every window that has a skin, enabled or not, so a timing tool can compare.
 Engine.WINDOWS = {}
-
--- Hooks every such window that exists, for profiling.
-function Engine.ProfileHookAll()
-    for _, path in ipairs(Engine.WINDOWS) do Engine.ProfileHook(Engine.Find(path)) end
-end
 
 function Engine.Window(def)
     Engine.WINDOWS[#Engine.WINDOWS + 1] = def.frame
@@ -245,7 +202,6 @@ function Engine.Window(def)
         if type(f) ~= "table" or not f.GetObjectType then return false end
         -- Forbidden frames (e.g. the layering notice) can't be touched at all.
         if f.IsForbidden and f:IsForbidden() then return false end
-        Engine.ProfileHook(f)
         if def.window ~= false then Kit.Window(f, def.window) end
         -- Windows build parts later (pages, tabs, lists), so the shown parts
         -- are revisited each time the window, or a watched page, is shown.
@@ -332,7 +288,6 @@ function Engine.Start(c)
     ns.Kit.WatchFocusGlows()
     for _, def in ipairs(Engine.skins) do Engine.Try(def) end
     DUI.RegisterEvent("ADDON_LOADED", function(_, name)
-        if ns.Kit.Profiling then Engine.ProfileHookAll() end
         -- Skins for this addon, plus any still waiting for their window.
         for _, def in ipairs(Engine.skins) do
             if def.addon == name or not def.done then Engine.Try(def) end
@@ -416,20 +371,12 @@ local function findText(text)
 end
 
 DUI.RegisterCommand("skins", function(rest)
-    if string.match(rest or "", "^profile") then
-        ns.Kit.Profiling = not ns.Kit.Profiling
-        -- Windows with their skin off are timed too, for comparison.
-        if ns.Kit.Profiling then Engine.ProfileHookAll() end
-        DUI.Print(ns.Kit.Profiling and L["skins profile on: open a window to see what the skins spend"] or L["skins profile off"])
-        return
-    end
     local text = string.match(rest or "", "^find%s+(.+)$")
     if text then findText(text); return end
     local path, depth = string.match(rest or "", "^dump%s+(%S+)%s*(%d*)")
     if not path then
         DUI.Print(L["skins dump <Frame or Frame.Key> [depth]: lists what a window is made of."])
         DUI.Print(L["skins find <text>: which frames on screen show that text."])
-        DUI.Print(L["skins profile: what the skins spend when a window opens (toggles)."])
         return
     end
     local obj

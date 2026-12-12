@@ -332,10 +332,11 @@ function Legacy.Build(mod)
     Win.SetIcon(f, Legacy.ICON)
     -- Left of the X, before the tabs line up from it: the game's own window instead.
     Legacy.swap.Icon(f)
+    -- Each page is made the first time it shows (Win.ShowPage): nothing on them is
+    -- protected, so that works in a fight too.
     for _, id in ipairs(Legacy.PAGES) do
         local P = pageOf(id)
         Win.AddPage(f, id, { Build = P.Build, Fill = P.Fill, pieces = P.Pieces, w = Legacy.W, h = Legacy.H })
-        Win.Build(f, id)
     end
     Win.Tabs(f, { { id = "progress", text = L["Progress"] }, { id = "challenges", text = L["Challenges"] },
         { id = "trees", text = L["Legacy trees"] } }, function(id) Legacy.ShowTab(id) end)
