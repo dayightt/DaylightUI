@@ -12,6 +12,8 @@ local lookRows = DaylightUI.Options.LookRows("frameStyle", off)
 local function sameAsBags(get) return get("bank.ownLook") ~= true end
 -- Bank and alts (Viewer.lua): which rows show while it's off, and its own look rows.
 local function viewerOff(get) return get("enabled") ~= true or get("viewer.enabled") ~= true end
+-- The tooltip count choices show under their switch only while it's on.
+local function countsOff(get) return get("enabled") ~= true or get("viewer.tipCounts") == false end
 local function viewerSame(get) return get("viewer.ownLook") ~= true end
 local function motionOff() return DUI:Get("general", "motion") == false end
 local function UI() return DUI.Widgets end
@@ -405,7 +407,19 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "viewer.enabled", label = "Bank and alts window", disabled = off,
               desc = "Each character's bags are saved when you log out, and its bank each time you visit a banker. See them anywhere: right-click the bag icon at the top of your bags, or /dui bank. When off, Alts leaves that menu and nothing new is saved." },
             { type = "toggle", key = "viewer.tipCounts", label = "Item counts on tooltips", disabled = off,
-              desc = "An item's tooltip lists how many each of your characters has in their bags and bank, with a total. Turn it off if another addon already shows them." },
+              desc = "An item's tooltip lists how many each of your characters has in their bags and bank, with a total. Turn it off if another addon already shows them. While it's on, the rows under it choose what the counts include." },
+            { type = "dropdown", key = "viewer.tipBags", label = "This character's bags", disabled = off, hidden = countsOff,
+              values = { with = "With other counts", always = "Always", off = "Never" }, order = { "always", "with", "off" },
+              desc = "With other counts: your bags show only when some are also in a bank or on another character. Always: the count shows for anything in your bags, so a stack split over many slots gets its total. Never: your bags are left out." },
+            { type = "toggle", key = "viewer.tipBank", label = "This character's bank", disabled = off, hidden = countsOff,
+              desc = "What your bank held the last time you opened it." },
+            { type = "toggle", key = "viewer.tipAccount", label = "Account bank", disabled = off, hidden = countsOff,
+              desc = "What the account bank held the last time any of your characters opened it." },
+            { type = "dropdown", key = "viewer.tipAlts", label = "Other characters", disabled = off, hidden = countsOff,
+              values = { both = "Bags and bank", bank = "Bank only", bags = "Bags only", off = "Off" }, order = { "both", "bank", "bags", "off" },
+              desc = "Which of your other characters' items count: their bags, their bank, both, or none." },
+            { type = "toggle", key = "viewer.tipTotal", label = "Total line", disabled = off, hidden = countsOff,
+              desc = "A last line adding up everything the counts above include." },
         } },
         { label = "Layout", items = {
             { type = "toggle", label = "Same look as your bags", disabled = viewerOff,
