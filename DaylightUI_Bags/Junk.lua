@@ -188,18 +188,20 @@ Junk.SETTLE = 1              -- seconds the bag waits at most for the last sales
 
 -- While the bag is open a sold item's slot keeps its place, so nothing slides
 -- under the cursor mid-sale. Once the whole sale has left the bag (the server
--- answers each sale a moment later), the spots close up in one glide.
-local function closeUp(sold, since)
+-- answers each sale a moment later), the spots close up in one glide. f is the
+-- window the items left (the bag when not given).
+local function closeUp(sold, since, f)
     if GetTime() - since < Junk.SETTLE then
         for _, item in ipairs(sold) do
             local ok, info = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
             if ok and type(info) == "table" and info.hyperlink == item.link then
-                C_Timer.After(Junk.STEP, function() closeUp(sold, since) end)
+                C_Timer.After(Junk.STEP, function() closeUp(sold, since, f) end)
                 return
             end
         end
     end
-    if ns.window and ns.Window then ns.Window.EaseRelayout(ns.window) end
+    f = f or ns.window
+    if f and ns.Window then ns.Window.EaseRelayout(f) end
 end
 Junk.CloseUp = closeUp
 
