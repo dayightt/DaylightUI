@@ -4,7 +4,7 @@
 ## Notes-zhTW: 觸發效果就緒時（例如節能施法或壓制），角色周圍會亮起一道彩繪光芒，每種都有自己的外觀、顏色和音效。
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 2.8.3
+## Version: 2.8.4
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 

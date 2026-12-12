@@ -107,7 +107,7 @@ Plugins.OWN = { DaylightUI = true, DaylightUI_Dev = true,
     DaylightUI_UnitFrames = true, DaylightUI_ActionBars = true, DaylightUI_InfoPanel = true,
     DaylightUI_Buffs = true, DaylightUI_Tooltip = true, DaylightUI_QoL = true, DaylightUI_Nameplates = true,
     DaylightUI_Skins = true, DaylightUI_Chat = true, DaylightUI_Bags = true, DaylightUI_Quests = true,
-    DaylightUI_AuctionHouse = true, DaylightUI_Procs = true }
+    DaylightUI_AuctionHouse = true, DaylightUI_Procs = true, DaylightUI_Languages = true }
 
 function Plugins.Own(folder) return Plugins.OWN[folder] == true end
 

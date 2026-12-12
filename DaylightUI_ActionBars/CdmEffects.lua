@@ -1373,8 +1373,14 @@ local function applyStance(item)
         stanceWash[item] = t
     end
     local icon = ns.Cooldowns.IconOf(item) or item.Icon
-    t:ClearAllPoints()
-    t:SetAllPoints(type(icon) == "table" and icon or item)
+    -- Every refresh comes here (each cooldown and usable event): anchored once,
+    -- and again only if the icon it covers is another.
+    local over = type(icon) == "table" and icon or item
+    if t.__over ~= over then
+        t.__over = over
+        t:ClearAllPoints()
+        t:SetAllPoints(over)
+    end
     if on then
         local c = Fx.ActiveColor(opts[item])
         DUI.Palette.Paint(t, "SetVertexColor", c, 1)

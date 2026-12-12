@@ -349,8 +349,9 @@ end
 
 -- Where an area should be now. Also stamps when it was last wanted.
 function Fade.Goal(e, now)
-    -- Leaving (Fade.Leave): invisible no matter what else asks.
-    if e.gone then return 0 end
+    -- Leaving (Fade.Leave): invisible no matter what else asks, once its own
+    -- delay has run out (it stays where it is until then).
+    if e.gone then return e.leaveAt and e.to or 0 end
     local mode, alpha, mouseover, delay, opacity, target = Fade.Read(e)
     -- Never fades and nothing caps or hushes it: shown, whatever else is asked
     -- below (most areas, ten times a second). Its last-wanted time is left alone,
@@ -641,6 +642,14 @@ local function aim(e, goal, dur, curve)
     e.curve = curve or ease
 end
 
+-- A leaving area that has reached invisible tells its owner, once.
+local function leftNow(e)
+    if not (e.gone and e.leaveDone and not e.leaveAt and e.now == 0) then return end
+    local done = e.leaveDone
+    e.leaveDone = nil
+    DUI.SafeCall(done)
+end
+
 -- Advances every moving area by one frame. Returns false once all have arrived.
 function Fade.Animate(dt)
     dt = math.min(dt, Fade.MAX_STEP)
@@ -653,7 +662,7 @@ function Fade.Animate(dt)
             local p = e.dur > 0 and math.max(0, math.min(1, e.t / e.dur)) or 1
             e.now = p >= 1 and e.to or e.from + (e.to - e.from) * (e.curve or ease)(p)
             paint(e)
-            if e.now ~= e.to then moving = true end
+            if e.now ~= e.to then moving = true else leftNow(e) end
         end
     end
     if modsDue then followMods() end
@@ -666,6 +675,8 @@ driver:SetScript("OnUpdate", function(self, dt)
     if not Fade.Animate(dt) then self:Hide() end
 end)
 Fade.driver = driver
+
+local leaveNow -- (Fade.Leave)
 
 -- Updates every area's goal and starts the driver if any has to move.
 function Fade.Step()
@@ -703,6 +714,9 @@ function Fade.Step()
         local e = entries[key]
         local jumped = false
         local painted = e.paintedAt
+        -- A leaving area whose delay has run out goes now, on the same check
+        -- as the areas sharing its settings.
+        if e.leaveAt and now >= e.leaveAt then leaveNow(e) end
         if not (Fade.intro and loginPhase and e.introStart) then
             local goal, pace = Fade.Goal(e, now)
             if snap then
@@ -766,6 +780,8 @@ function Fade.Register(def)
     if old then
         e.now, e.from, e.to, e.t, e.dur = old.now, old.from, old.to, old.t, old.dur
         e.lastNear, e.held, e.introStart = old.lastNear, old.held, old.introStart
+        -- A leaving area keeps going, or its owner never hears it's gone.
+        e.gone, e.leaveAt, e.leaveOut, e.leaveDone = old.gone, old.leaveAt, old.leaveOut, old.leaveDone
     else
         order[#order + 1] = def.key
         e.t, e.dur = 0, 0
@@ -801,13 +817,31 @@ function Fade.Arrive(key, dur)
     driver:Show()
 end
 
--- An area that's leaving (the target frame, its unit gone): to invisible over
--- dur, and kept there until Fade.Back. Instant with motion off.
-function Fade.Leave(key, dur)
-    local e = entries[key]
-    if not e then return end
-    e.gone = true
-    if e.held or loginPhase then return end
+-- How long a leaving area still waits for its own fade, or nil when that fade
+-- isn't holding it up right now. While its settings keep it shown (a target
+-- frame in a fade group with the player frame, shown with a target), it stays
+-- its delay after it was last wanted, as the areas sharing those settings do.
+local function leaveWait(e, now)
+    if e.held or loginPhase or e.peeking or Fade.showAll then return nil end
+    local mode, alpha, _, delay, opacity = Fade.Read(e)
+    if mode == "never" or Fade.Aside(e) or forced(e) or (e.shownFor and next(e.shownFor)) then return nil end
+    local fighting = Fade.fighting or InCombatLockdown()
+    if (mode == "ooc" and fighting) or (mode == "combat" and not fighting) then return nil end
+    if hushed(e) and not fighting then return nil end
+    -- Already fading or faded: nothing holds it.
+    if e.to < opacity or opacity <= alpha then return nil end
+    local last = e.lastNear or now
+    local g = groupOf(e)
+    local gn = g and groupNear[g.id]
+    if gn and gn > last then last = gn end
+    -- No time left (a delay of 0) still waits for the next check, so it starts
+    -- with the others and at their pace.
+    return math.max(0, last + delay - now)
+end
+
+-- Starts the way out: over dur, or at the fade's own pace with none given.
+function leaveNow(e, dur)
+    e.leaveAt = nil
     listOf(e)
     if motionOn() then
         aim(e, 0, dur)
@@ -816,6 +850,35 @@ function Fade.Leave(key, dur)
         e.now, e.from, e.to = 0, 0, 0
         paint(e)
     end
+    local out = e.leaveOut
+    e.leaveOut = nil
+    if out then DUI.SafeCall(out, e.now ~= e.to and e.dur or 0) end
+    leftNow(e)
+end
+
+-- An area that's leaving (the target frame, its unit gone): to invisible, and
+-- kept there until Fade.Back. Set to fade and held up by its settings, it waits
+-- its delay and fades at the fade's own pace, so it goes with the areas set the
+-- same way; otherwise it goes now over dur. Instant with motion off.
+-- out(seconds) runs as it starts to go, done() once it's invisible. Returns
+-- false when it can't (held, the login fade-in): the caller goes on its own.
+function Fade.Leave(key, dur, out, done)
+    local e = entries[key]
+    if not e then return false end
+    local now = GetTime()
+    local wait = not e.gone and leaveWait(e, now) or nil
+    e.gone = true
+    e.leaveAt, e.leaveOut, e.leaveDone = nil, out, done
+    if e.held or loginPhase then
+        e.leaveOut, e.leaveDone = nil, nil
+        return false
+    end
+    if wait then
+        e.leaveAt = now + wait
+    else
+        leaveNow(e, dur)
+    end
+    return true
 end
 
 -- It's back (or hidden for good), so its goal is its own again. Eased there
@@ -824,6 +887,7 @@ function Fade.Back(key)
     local e = entries[key]
     if not (e and e.gone) then return end
     e.gone = nil
+    e.leaveAt, e.leaveOut, e.leaveDone = nil, nil, nil
     if e.held or loginPhase then return end
     listOf(e)
     local goal = Fade.Goal(e, GetTime())

@@ -272,8 +272,8 @@ function Insp.Build(mod)
     Insp.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
     local tabs = {}
     for _, p in ipairs(ns.PAGES) do
+        -- Made the first time it shows (Win.ShowPage), in a fight too: nothing on it is protected.
         Win.AddPage(f, p.id, { Build = p.Build, Fill = p.Fill, w = p.w or Insp.W, h = p.h or Insp.H, pieces = p.pieces })
-        Win.Build(f, p.id)
         tabs[#tabs + 1] = { id = p.id, text = p.text }
     end
     -- Left of the X, before the tabs line up from it: the game's own window instead.

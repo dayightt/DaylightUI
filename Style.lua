@@ -2545,6 +2545,8 @@ local function shellCurve(s, g)
     return T, R, F
 end
 
+local noteShellLaid -- set with the slant's own records below
+
 function Style.LayoutShell(s)
     layoutCount = layoutCount + 1
     s.dirty = false
@@ -2555,7 +2557,7 @@ function Style.LayoutShell(s)
         for _, t in ipairs(hid) do t:Show() end
     end
     -- Laid out from whatever is current now, so the last Style.Slant's record of
-    -- what it laid out from no longer stands (that call notes it again after).
+    -- what it laid out from no longer stands (noted again at the end).
     local was = Style.GetSlant(s:GetParent())
     if was then was.laid = false end
     if s.cutEdge then layoutCutEdge(s, Style.GetCut(s:GetParent())) end
@@ -2792,6 +2794,7 @@ function Style.LayoutShell(s)
     Style.PaintShellColors(s)
     Style.LayoutSlant(s:GetParent())
     applyShellStyle(s, g, T, R, S, sw, shh)
+    noteShellLaid(s, sl)
 end
 
 -- Marks a frame's top and/or bottom as overlapped by a neighbor in a stack
@@ -2826,11 +2829,12 @@ local clipOf = setmetatable({}, { __mode = "k" }) -- texture -> { frame, clip },
 function Style.GetSlant(frame) return slantOf[frame] end
 
 -- What a slant's last layout was made from, so asking again for the same shape
--- can skip it. Anything else that lays the frame out (a repaint, the shell
--- made again, a seam, a clip added or moved) clears sl.laid, so only the
--- inputs below are left to compare. Every setting change and repaint moves
--- lookGen: a look changed in a fight waits for the repaint after it, and a
--- slant asked for meanwhile must still pick it up the way it always did.
+-- can skip it. A full shell layout (a repaint, the shell made again, a seam)
+-- notes the same record from what it used, and a clip added or moved clears
+-- sl.laid, so only the inputs below are left to compare. Every setting change
+-- and repaint moves lookGen: a look changed in a fight waits for the repaint
+-- after it, and a slant asked for meanwhile must still pick it up the way it
+-- always did.
 local lookGen = 0
 local function lookMoved() lookGen = lookGen + 1 end
 DUI.On("SettingChanged", lookMoved)
@@ -2911,6 +2915,27 @@ local function slantNote(sl, frame, s, side, cut, ref, under)
     return true
 end
 
+-- After a full layout: what the shell's own pieces were laid from, and the
+-- slant's record too, so the Style.Slant that nearly always follows a
+-- Style.Shell (or a repaint) finds its shape already drawn. The shell's record
+-- holds the cut only at an angled end: a straight shell ignores it.
+noteShellLaid = function(s, sl)
+    local frame = s:GetParent()
+    local rec = s.laidFrom or {}
+    s.laidFrom = rec
+    local side = sl and sl.side
+    rec.ok = slantNote(rec, frame, s, side, side and sl.cut, sl and sl.ref, sl and sl.under)
+    if sl and sl.shelled then sl.laid = slantNote(sl, frame, s, sl.side, sl.cut, sl.ref, sl.under) end
+end
+
+-- Whether the shell's own pieces already stand as a full layout would lay them
+-- for this shape: then only the slant's masks need laying (a clip added, a new
+-- shell's first straight Style.Slant).
+local function shellStands(s, frame, side, cut, ref, under)
+    local rec = s.laidFrom
+    return rec ~= nil and rec.ok == true and slantSame(rec, frame, s, side, side and cut, ref, under)
+end
+
 -- side is "left", "right", "both" or nil (no slant). cut is the width of each
 -- angled part in the frame's own units. ref (optional) continues another
 -- frame's angle: { frame = f, height = h } measures the cut from f's top
@@ -2981,7 +3006,7 @@ function Style.Slant(frame, side, cut, ref, under)
         return
     end
     sl.side, sl.cut, sl.ref, sl.under = side, cut, ref, under
-    if s then Style.LayoutShell(s) else Style.LayoutSlant(frame) end
+    if s and not shellStands(s, frame, side, cut, ref, under) then Style.LayoutShell(s) else Style.LayoutSlant(frame) end
     sl.laid = slantNote(sl, frame, s, side, cut, ref, under)
 end
 
@@ -4539,6 +4564,18 @@ function Style.DressText(fs, size, opts)
     fs:SetShadowOffset(Style.TEXT_SHADOW[1], Style.TEXT_SHADOW[2])
     Style.ApplyFont(fs)
     if opts and opts.untracked then textSize[fs] = nil end
+end
+
+-- The size to dress a text again with, from the size it's drawn at now. A text
+-- Daylight UI already sized is drawn at its own size times the Text size
+-- setting, so handing that back to DressText would scale it again on every
+-- pass and the text grows without end. Still at what Daylight UI gave it: its
+-- own size. Changed since (the game or an addon set a new one): the new size.
+function Style.DrawnSize(fs, drawn)
+    if type(drawn) ~= "number" or isSecret(drawn) then return drawn end
+    local gave, own = gaveSize[fs], textSize[fs]
+    if type(gave) == "number" and type(own) == "number" and math.abs(drawn - gave) <= 0.3 then return own end
+    return drawn
 end
 
 -- string.upper only raises plain A to Z, so accented and Cyrillic letters stay

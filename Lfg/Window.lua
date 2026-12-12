@@ -449,7 +449,12 @@ function Lfg.Build(mod)
     Win.AddPage(f, "list", { Build = ns.Listing.Build, Fill = ns.Listing.Fill, pieces = ns.Listing.Pieces, w = Lfg.W, h = Lfg.H })
     Win.AddPage(f, "who", { Build = ns.Who.Build, Fill = ns.Who.Fill, pieces = ns.Who.Pieces, w = width("who"), h = Lfg.H })
     Win.AddPage(f, "whispers", { Build = ns.Whispers.Build, Fill = ns.Whispers.Fill, pieces = ns.Whispers.Pieces, w = Lfg.W, h = Lfg.H })
-    for _, id in ipairs(Lfg.PAGES) do Win.Build(f, id) end
+    -- List yourself and Find a group are made now: their events keep the listing and the
+    -- game's own searches in step while the window is shut. Who and Whispers only draw
+    -- what is kept elsewhere, so they are made the first time they show (Win.ShowPage),
+    -- in a fight too: nothing on them is protected.
+    Win.Build(f, "list")
+    Win.Build(f, "find")
     f.gear = Win.HeaderIcon(f, Lfg.OPTIONS_ICON, OPTIONS or L["Options"], Lfg.OptionsMenu, "options")
     if Lfg.swap then Lfg.swap.Icon(f) end   -- left of the gear: the game's own window instead
     Win.Tabs(f, { { id = "list", text = L["List yourself"] }, { id = "find", text = L["Find a group"] },

@@ -2426,6 +2426,59 @@ T.test("bags: an item that loads still half empty is waited for once, not again 
     _G.Item = nil
 end)
 
+-- Stacks of one item the client holds before it has the item's data read empty
+-- (C_Container.HasContainerItem says something is there). The game tells every
+-- one of them on the same ITEM_DATA_LOAD_RESULT (AsyncCallbackSystem fires all
+-- of an ID's callbacks together), and each laid out and refilled its whole bag:
+-- a stutter per item answer with the bag open, worse with more stacks.
+T.test("bags: many stacks of one item still loading lay the bag out once when it loads, not once a stack", function()
+    local ns = login()
+    local f = open(ns)
+    local waits = {}   -- item ID -> callbacks, fired together as the game's listener does
+    _G.Item = { CreateFromBagAndSlot = function(_, bag, slot)
+        return { IsItemEmpty = function() return not (world.items[bag] and world.items[bag][slot]) end,
+                 ContinueOnItemLoad = function(_, fn)
+                     local id = world.items[bag][slot].itemID or (bag .. ":" .. slot)
+                     waits[id] = waits[id] or {}
+                     table.insert(waits[id], fn)
+                 end }
+    end }
+    C_Container.GetContainerItemID = function(bag, slot)
+        local it = world.items[bag] and world.items[bag][slot]
+        return it and it.itemID
+    end
+    local readInfo, ready = C_Container.GetContainerItemInfo, false
+    C_Container.GetContainerItemInfo = function(bag, slot)
+        local it = readInfo(bag, slot)
+        if it and it.itemID == 4304 and not ready then return nil end
+        return it
+    end
+    for slot = 7, 12 do
+        world.items[0][slot] = { iconFileID = 134256, stackCount = 20, quality = 1, itemID = 4304,
+                                 hyperlink = "|Hitem:4304|h" }
+    end
+    bagChanged(0)
+    stub.RunTimers()
+    T.eq(#(waits[4304] or {}), 6, "each stack waits for the item")
+    local changes, fills = 0, 0
+    local changed, fill = ns.Window.Changed, ns.Items.Fill
+    ns.Window.Changed = function(...) changes = changes + 1; return changed(...) end
+    ns.Items.Fill = function(...) fills = fills + 1; return fill(...) end
+    ready = true
+    for _, fn in ipairs(waits[4304]) do fn() end
+    stub.RunTimers()
+    ns.Window.Changed, ns.Items.Fill = changed, fill
+    T.eq(changes, 1, "one change for the whole answer")
+    T.truthy(fills < 32, "the bag refilled once (16 slots), not once a stack: " .. fills)
+    for slot = 7, 12 do
+        T.eq(ns.Bags.buttons[0][slot].calls.SetItemButtonTexture[1], 134256, "stack in slot " .. slot .. " drawn")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    C_Container.GetContainerItemInfo = readInfo
+    _G.Item = nil
+    T.truthy(f:IsShown())
+end)
+
 T.test("bags: grouped empty slots, an item sold while open: the free tile counts it", function()
     local ns = login()
     local f = open(ns)

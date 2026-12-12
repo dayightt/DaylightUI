@@ -1539,6 +1539,23 @@ function Window.Changed(f, bags)
     end
 end
 
+-- A slot that read empty while its item's data was still on the way is told
+-- when the data comes (Items.Fill). Every stack of one item hears the same
+-- answer at once, so their bags are taken as one change on the next frame,
+-- not one whole layout and refill per stack.
+function Window.ItemLoaded(f, bag)
+    local bags = f.loadedBags
+    if not bags then
+        bags = {}
+        f.loadedBags = bags
+        C_Timer.After(0, function()
+            f.loadedBags = nil
+            Window.Changed(f, bags)
+        end)
+    end
+    bags[bag] = true
+end
+
 function ns.Relayout() for _, f in ipairs(ns.windows) do Window.Relayout(f) end end
 function ns.FillAll() for _, f in ipairs(ns.windows) do Window.FillAll(f) end end
 

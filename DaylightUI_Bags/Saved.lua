@@ -295,10 +295,8 @@ local NO_COUNTS = {
     [6948] = true, -- Hearthstone
 }
 
--- How many of an item each character has, under its tooltip: whenever some
--- are somewhere other than this character's bags (its bank, the account bank,
--- another character). The game's tooltip never says what a bank holds, and
--- the bags themselves are right there.
+-- How many of an item each character has, under its tooltip: this character's
+-- bags and bank, the account bank and every other character, with a total.
 function Saved.OnTip(tip, data)
     if tip ~= GameTooltip or type(data) ~= "table" then return end
     local viewer = ns.Setting("viewer")
@@ -309,13 +307,13 @@ function Saved.OnTip(tip, data)
     local s = savedCounts()
     local bank = s.bank[id] and s.bank[id].n or 0
     local account = s.account[id] and s.account[id].n or 0
-    local any = bank > 0 or account > 0
+    local bags = bagCount(id)
+    local any = bags > 0 or bank > 0 or account > 0
     for _, c in ipairs(s.others) do if c.counts[id] then any = true end end
     if not any then return end
     local Tips, Style = DUI.Tips, DUI.Style
     local own = DUI.DB.CharKey()
     local _, class = UnitClass("player")
-    local bags = bagCount(id)
     local total = bags + bank
     Tips.Gap()
     if total > 0 then
