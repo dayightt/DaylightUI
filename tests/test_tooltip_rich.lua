@@ -1053,6 +1053,55 @@ T.test("rich tooltip: a quest item says Quest Item once, not its type as well", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- TSM's item post-call (LibTSMWoW TooltipWrapper.OnTooltipSetItem) shows the
+-- tooltip, adds its price lines, then shows it again. The frame rate dropped
+-- while hovering items with Rich on, worse the more lines such an addon added:
+-- each 0.2 s refill built the card twice, once without the addon's lines and
+-- once with them.
+T.test("rich tooltip: an item refilled with another addon's lines added after a Show builds nothing", function()
+    local _, Panel = login("rich")
+    items()
+    local price = "12 sold"
+    local function tsm(tip)
+        tip:Show()
+        tip:AddLine("TradeSkillMaster")
+        for i = 1, 30 do tip:AddDoubleLine("Price source " .. i, price) end
+        tip:Show()
+    end
+    local function says(p, words)
+        for i = 1, p.count do
+            for _, v in pairs(p.items[i]) do
+                if type(v) == "table" and v.GetText and (stub.Text(v) or ""):find(words, 1, true) then return true end
+            end
+        end
+        return false
+    end
+    fillItem(GameTooltip, "greaves", GREAVES, tsm)
+    update()
+    local p = Panel.Get(GameTooltip)
+    T.truthy(says(p, "Price source 30"), "the addon's lines are on the card")
+    -- One item card built = one Items.Build (Panel.Begin runs twice in it).
+    local Items = stub.tooltip.RichItems
+    local builds = 0
+    local build = Items.Build
+    Items.Build = function(...) builds = builds + 1; return build(...) end
+    for _ = 1, 5 do fillItem(GameTooltip, "greaves", GREAVES, tsm); update() end
+    T.eq(builds, 0, "five refills with the same lines: no card built")
+    T.truthy(says(p, "Price source 30"), "the addon's lines still on the card")
+    -- A price changed (Shift over a stack): one build, with every line in.
+    price = "24 sold"
+    fillItem(GameTooltip, "greaves", GREAVES, tsm); update()
+    T.eq(builds, 1, "new prices: built once, not once without them as well")
+    T.truthy(says(p, "Price source 30") and not says(p, "12 sold"), "the new prices show")
+    -- The addon adds nothing this time: the card loses its lines by the next update.
+    fillItem(GameTooltip, "greaves", GREAVES)
+    update()
+    Items.Build = build
+    T.eq(builds, 2, "the lines went: built again")
+    T.falsy(says(p, "Price source"), "the addon's lines are gone from the card")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rich tooltip: an epic item's light sweeps once, not on every refill", function()
     local _, Panel = login("rich")
     items()

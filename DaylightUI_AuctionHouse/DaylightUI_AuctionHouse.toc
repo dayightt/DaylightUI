@@ -4,7 +4,7 @@
 ## Notes-zhTW: 拍賣場：在單一視窗中搜尋、購買、出售和取消拍賣，並在每個物品的滑鼠提示中顯示價格。
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 2.8.3
+## Version: 2.8.4
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 ## SavedVariables: DaylightUIAuctionDB

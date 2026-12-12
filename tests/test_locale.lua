@@ -84,6 +84,92 @@ T.test("a picked language shows on Daylight UI's text, the client keeps its own"
     T.eq(DUI.LOCALE, "enUS", "a language that isn't there falls back to the client's")
 end)
 
+-- Each language file is about a megabyte of Lua. The client compiles only its
+-- own language's (DaylightUI.toc), the rest wait in DaylightUI_Languages,
+-- loaded only for a player who picked another language.
+local function localeFilesCompiled(locale, saved)
+    local seen, real = {}, _G.loadfile
+    _G.loadfile = function(path, ...)
+        if type(path) == "string" and path:find("Locales/") then seen[#seen + 1] = path:match("[^/]+$") end
+        return real(path, ...)
+    end
+    stub.ForgetCompiled()
+    local DUI
+    local ok, err = pcall(withLocale, locale, function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = saved end }
+    end)
+    _G.loadfile = real
+    stub.ForgetCompiled()
+    if not ok then error(err, 0) end
+    table.sort(seen)
+    return table.concat(seen, " "), DUI
+end
+
+T.test("only the client's own language file is compiled", function()
+    T.eq((localeFilesCompiled("enUS")), "Locales.lua", "English: no language file")
+    T.eq((localeFilesCompiled("deDE")), "Locales.lua deDE.lua")
+    T.eq((localeFilesCompiled("esMX")), "Locales.lua esES.lua", "Mexican Spanish reads the Spanish file")
+    T.eq((localeFilesCompiled("zhTW", { language = "auto" })), "Locales.lua zhTW.lua")
+    T.eq((localeFilesCompiled("ptBR")), "Locales.lua", "a language with no file: none")
+    local files, DUI = localeFilesCompiled("deDE", { language = "deDE" })
+    T.eq(files, "Locales.lua deDE.lua", "picking the client's own language loads nothing more")
+    T.falsy(C_AddOns.IsAddOnLoaded("DaylightUI_Languages"))
+    T.eq(DUI.LOCALE, "deDE")
+end)
+
+-- A player who picked a language other than the game's keeps seeing it after
+-- a reload: the other languages come from DaylightUI_Languages.
+T.test("a picked language other than the client's loads the language addon", function()
+    local de = K.LoadLanguage(K.LanguageFiles().deDE, "deDE")
+    local fr = K.LoadLanguage(K.LanguageFiles().frFR, "frFR")
+    local files, DUI = localeFilesCompiled("enUS", { language = "deDE" })
+    T.eq(DUI.LOCALE, "deDE")
+    T.eq(DUI.L["Width"], de["Width"], "German on an English client")
+    T.truthy(C_AddOns.IsAddOnLoaded("DaylightUI_Languages"), "the language addon loaded")
+    T.truthy(files:find("deDE.lua", 1, true), "its files are the core's own")
+
+    withLocale("frFR", function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "deDE" } end }
+    end)
+    T.eq(DUI.L["Width"], de["Width"], "German on a French client")
+    T.eq(DUI.L["Lifetime"], de["Lifetime"] or "Lifetime", "no French line left behind")
+
+    -- esMX is the Spanish file's: picked on an English client it loads it.
+    DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "esMX" } end }
+    T.eq(DUI.LOCALE, "esMX")
+    T.truthy(next(DUI.L) ~= nil, "Spanish lines on")
+
+    -- Nothing extra for Automatic, English or a language there's no file for.
+    for _, pick in ipairs({ "auto", "enUS", "xxXX" }) do
+        withLocale("frFR", function()
+            DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = pick } end }
+        end)
+        T.falsy(C_AddOns.IsAddOnLoaded("DaylightUI_Languages"), pick .. ": the language addon stays unloaded")
+    end
+    T.eq(DUI.L["Width"], fr["Width"], "an unknown pick keeps the client's language")
+end)
+
+-- Switched off in the AddOns list, the language addon can't load: the picked
+-- language falls back to the client's, the way a pick with no file does.
+T.test("with the language addon switched off, a pick keeps the client's language", function()
+    local fr = K.LoadLanguage(K.LanguageFiles().frFR, "frFR")
+    local DUI
+    withLocale("frFR", function()
+        DUI = stub.Load{ login = false, before = function()
+            DaylightUIDB = { language = "deDE" }
+            C_AddOns.DisableAddOn("DaylightUI_Languages")
+        end }
+    end)
+    T.eq(DUI.LOCALE, "frFR")
+    T.eq(DUI.L["Width"], fr["Width"], "French, the client's")
+    DUI = stub.Load{ login = false, before = function()
+        DaylightUIDB = { language = "zhTW" }
+        C_AddOns.DisableAddOn("DaylightUI_Languages", UnitGUID("player"))
+    end }
+    T.eq(DUI.LOCALE, "enUS")
+    T.eq(DUI.L["Width"], "Width", "English, the client's")
+end)
+
 T.test("the language row on Home saves account-wide and asks for a reload", function()
     local DUI = stub.Load{ module = true }
     local O = DUI.Options

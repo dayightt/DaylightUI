@@ -11,16 +11,20 @@ local TOCS = {
     "DaylightUI_InfoPanel/DaylightUI_InfoPanel.toc", "DaylightUI_Nameplates/DaylightUI_Nameplates.toc",
     "DaylightUI_QoL/DaylightUI_QoL.toc", "DaylightUI_Quests/DaylightUI_Quests.toc", "DaylightUI_Skins/DaylightUI_Skins.toc",
     "DaylightUI_Tooltip/DaylightUI_Tooltip.toc", "DaylightUI_UnitFrames/DaylightUI_UnitFrames.toc", "DaylightUI_Procs/DaylightUI_Procs.toc",
+    "DaylightUI_Languages/DaylightUI_Languages.toc",
 }
 
+-- Every .lua file a .toc lists, each once, read as the client reads it: a
+-- language file kept to one client language and a path into the core's folder
+-- (the language addon's) both count.
+local stub = require("stub")
 local function shippedFiles()
-    local files = {}
+    local files, seen = {}, {}
     for _, toc in ipairs(TOCS) do
-        local dir = toc:match("^(.*/)") or ""
-        for line in io.lines(toc) do
-            line = line:gsub("\r", ""):gsub("\\", "/")
-            if not line:find("^%s*#") and line:find("%.lua%s*$") then
-                files[#files + 1] = dir .. line:gsub("%s+$", "")
+        for _, f in ipairs(assert(stub.TocFiles(toc:match("([^/]+)%.toc$")), toc)) do
+            if f.path:find("%.lua$") and not seen[f.path] then
+                seen[f.path] = true
+                files[#files + 1] = f.path
             end
         end
     end
@@ -314,6 +318,8 @@ T.test("guards: every module lists the parts its files define (restart message)"
         return lists[listFile]
     end
     for _, toc in ipairs(TOCS) do
+      -- The language addon is no module: the core's language files and a shim.
+      if toc ~= "DaylightUI_Languages/DaylightUI_Languages.toc" then
         local dir = toc:match("^(.*/)") or ""
         local seenModule = {}
         for line in io.lines(toc) do
@@ -335,6 +341,7 @@ T.test("guards: every module lists the parts its files define (restart message)"
                 end
             end
         end
+      end
     end
     if #bad > 0 then error("\n  " .. table.concat(bad, "\n  "), 0) end
 end)

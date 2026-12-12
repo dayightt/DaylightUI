@@ -82,7 +82,7 @@ Kit.ListIn = listIn
 Kit.Kind = kind
 
 -- ---------------------------------------------------------------------
--- Profiling (/dui skins profile)
+-- Timing points, read by a dev tool when Kit.Profiling is set
 -- ---------------------------------------------------------------------
 
 Kit.Profiling = false
@@ -383,7 +383,10 @@ function Kit.Refont(fs)
     if kind(fs) ~= "FontString" then return end
     local ok, file, size = pcall(fs.GetFont, fs)
     if ok and file == Style.FontFile(Style.WINDOW_SLOT) then return end
-    Style.DressText(fs, ok and type(size) == "number" and size or nil, SLOT)
+    -- The client can report another member of Daylight UI's font family here, so
+    -- text already dressed can land here on every refresh: its own size is kept
+    -- rather than the drawn one, which already holds the Text size setting.
+    Style.DressText(fs, ok and type(size) == "number" and Style.DrawnSize(fs, size) or nil, SLOT)
 end
 
 -- Some game text has its dark color baked in as an escape code (|cff000000
