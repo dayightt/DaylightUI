@@ -19,6 +19,9 @@ DUI.PatchNotes = {
         { "Unit frames", "Paladins: Light's Vigil shows on party and raid heal indicators when it's on someone" },
         { "Tooltip", "Turning off Zone on player cards also hides the zone line on Simple tooltips, which kept showing in battlegrounds" },
         { "Tooltip", "Rich tooltips show what a creature is (Humanoid, Undead...) in dungeons and raids again" },
+        { "QoL", "The crafting scene's item count no longer shows two numbers on top of each other as each item is made" },
+        { "QoL", "The flight timer comes back when you log in again mid-flight" },
+        { "QoL", "Battleground timers no longer get stuck at 0:00 when a base is defended and then assaulted again" },
     } },
     { version = "2.8.4", date = "2026-12-11", summary = "Background colors for the personal display, smoother bags and tooltips, and fixes for portraits, druid bars and raid frames.", new = {
         { "Unit frames", "The personal display's bars can have their own background color (Personal Display > Bars)" },
