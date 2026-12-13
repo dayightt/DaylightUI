@@ -188,6 +188,19 @@ T.test("a paladin's third square is Oath of Light: 5 min, so it counts down its 
     T.isnil(plain.ind[1].parts.time)
 end)
 
+T.test("Light's Vigil finds the buff on the ally, every rank, and a square saved with the cast id still works", function()
+    local ns, tile, set = setup("PALADIN")
+    ns.Indicators.Place(set, tile, cfg({ i4 = { show = true, spell = "1310911" } }), BOX)
+    local g = set.ind[4].__groups.s1310911
+    T.truthy(g, "the saved cast id still builds its square")
+    local ids = g.opts.candidateFilters.includeSpellIDs
+    T.truthy(ids[1310909] and ids[1311593] and ids[1311597], "the buff Light's Vigil leaves, ranks 1 to 3")
+    T.truthy(ns.HealSpells.Ids()[1310909], "the buff row's Heals and shields finds it too")
+    local listed
+    for _, f in ipairs(ns.HealSpells.Mine()) do listed = listed or f.id == 1310911 end
+    T.truthy(listed, "the menu still lists it under the same id")
+end)
+
 T.test("a warrior has no picks: nothing made", function()
     local ns, tile, set = setup("WARRIOR")
     ns.Indicators.Place(set, tile, cfg(), BOX)

@@ -38,6 +38,7 @@ local Flight = {
     TRUST = 0.25,       -- a learned time this far (a share) from the game's path length is wrong
     AGREE = 2,          -- whole flights that must agree before a time far over the map's route is used
     RESUME_MAX = 3600,  -- a saved flight older than this is stale (after a /reload)
+    RESUME_WAIT = 10,   -- seconds after entering the world to wait for the taxi flag with a saved flight
     SOON = 10,          -- seconds left under which the time turns amber
     LEAVE_INSET = 5,    -- the land-early button's room from the box's top right corner
     GLOW = DUI.MEDIA .. "char-glow.png",
@@ -77,6 +78,8 @@ local mod, wired, holder
 local nodes, here = {}, nil   -- the open taxi map's points: slot -> { name, id }; where you are
 local pending                  -- { key, back, name, from, guess, sure, stops, at }: picked, not in the air yet
 local flight                   -- { key, name, from, start, total?, guess, sure, stops, early? }: in the air
+local resume                   -- { by, login }: a saved flight waiting for the taxi flag after entering the world
+local seenAt                   -- the last time() written into the saved flight
 local vis = 0                  -- 0 hidden .. 1 fully in
 local welcome                  -- the landing splash
 local welcomeRun = 0           -- each splash's id: a newer one stops the older one's timers
@@ -834,7 +837,19 @@ end
 local function remember()
     saved({ key = flight.key, back = flight.back, name = flight.name, from = flight.from,
             guess = flight.guess, sure = flight.sure or nil, stops = flight.stops, early = flight.early or nil,
-            names = flight.names, landAt = flight.landAt, wall = time() - (GetTime() - flight.start) })
+            names = flight.names, landAt = flight.landAt, wall = time() - (GetTime() - flight.start),
+            seen = time() })
+    seenAt = time()
+end
+
+-- The last moment the flight was seen in the air, kept once a second: after a
+-- logout the flight carries on from there.
+local function markSeen()
+    local now = time()
+    if now == seenAt then return end
+    seenAt = now
+    local s = saved()
+    if type(s) == "table" then s.seen = now end
 end
 
 local function takeOff(p, start)
@@ -851,6 +866,7 @@ end
 function Flight.Tick()
     if flight then
         if not onTaxi() then land() return end
+        markSeen()
         -- Still in the air past the time counted down from: the game's path
         -- length takes over while it's longer, rather than "Almost there".
         local took = GetTime() - flight.start
@@ -865,6 +881,13 @@ function Flight.Tick()
     elseif pending then
         if onTaxi() then takeOff(pending)
         elseif GetTime() - pending.at > Flight.START_WAIT then pending = nil stopDriver() end
+    elseif resume then
+        if onTaxi() then Flight.Resume(resume.login)
+        elseif GetTime() > resume.by then
+            resume = nil
+            saved(false)
+            stopDriver()
+        end
     else
         stopDriver()
     end
@@ -931,6 +954,8 @@ function Flight.OnTake(slot)
         to = { name = TaxiNodeName(slot) }
     end
     if not (to and type(to.name) == "string" and to.name ~= "") then return end
+    -- A new pick wins over a saved flight still waiting to be resumed.
+    resume = nil
     local hops = Flight.Hops(slot)
     local guess, stops, sure = Flight.Guess(here, to, hops)
     pending = { key = Flight.Key(here, to), back = Flight.Key(to, here), name = to.name,
@@ -953,7 +978,7 @@ end
 -- after either, and a stun or a closed talk with no flight is dropped after
 -- START_WAIT like an unused pick. A pick on the map is never overwritten.
 function Flight.OnTalked()
-    if not enabled() or flight or pending then return end
+    if not enabled() or flight or pending or resume then return end
     local r = Flight.TalkedRoute()
     if not r then return end
     local from, to = { id = r.from, name = r.fromName }, { id = r.to, name = r.name }
@@ -964,17 +989,39 @@ function Flight.OnTalked()
     if onTaxi() then takeOff(pending) end
 end
 
--- After a /reload (or a login) mid-flight: carry on from the saved take-off.
--- After a login the time logged out counted as flying, so that flight isn't learned.
+-- After a /reload or a login mid-flight: carry on from the saved take-off.
+-- A /reload counts from the take-off by the clock. After a login the flight
+-- carries on from where it was last seen, so the time logged out doesn't
+-- count, and that flight isn't learned. The taxi flag can come a moment after
+-- entering the world, so the saved flight waits RESUME_WAIT for it before
+-- it's dropped.
 function Flight.Resume(login)
     if flight or not enabled() then return end
+    login = login or (resume and resume.login) or nil
     local s = saved()
-    if type(s) ~= "table" then return end
-    local ago = type(s.wall) == "number" and time() - s.wall or nil
-    if not onTaxi() or not ago or ago < 0 or ago > Flight.RESUME_MAX then
+    if type(s) ~= "table" then resume = nil return end
+    local wall, now = s.wall, time()
+    local seen = type(s.seen) == "number" and s.seen or nil
+    local ago
+    if type(wall) == "number" then
+        -- A flight saved by an older release has no `seen`: counted by the clock.
+        if login and seen and seen >= wall and seen <= now then ago = seen - wall
+        else ago = now - wall end
+    end
+    -- Long unseen is stale, unless a login can count from where it was seen.
+    local stale = ago and now - (seen or wall) > Flight.RESUME_MAX and not (login and seen)
+    if not ago or ago < 0 or stale then
+        resume = nil
         saved(false)
         return
     end
+    if not onTaxi() then
+        if not resume then resume = { by = GetTime() + Flight.RESUME_WAIT } end
+        resume.login = login
+        startDriver()
+        return
+    end
+    resume = nil
     -- A flight saved by an older release has no `sure`: its guess counts as a floor.
     takeOff({ key = s.key, back = s.back, name = s.name, from = s.from,
               guess = type(s.guess) == "number" and s.guess or nil, sure = s.sure == true,
@@ -1044,11 +1091,12 @@ function Flight.Enable(m)
         DUI.RegisterEvent("TAXIMAP_OPENED", function() if enabled() then Flight.ReadMap() end end)
         DUI.RegisterEvent("GOSSIP_CLOSED", Flight.OnTalked)
         DUI.RegisterEvent("PLAYER_CONTROL_LOST", Flight.OnTalked)
+        -- Entering the world says whether it's a login: a flight already
+        -- resumed (switched on just before) is read back again as one.
         DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
-            -- Enable resumed it already, not knowing yet whether this is a login.
-            if isLogin == true and flight and not flight.early then
-                flight.early = true
-                remember()
+            if isLogin == true and flight then
+                flight = nil
+                stopDriver()
             end
             Flight.Resume(isLogin == true)
         end)
@@ -1062,13 +1110,14 @@ function Flight.Enable(m)
         DUI.On("SettingChanged", function(scope) if scope == "general" then restyle() end end)
     end
     if enabled() then build() end
-    Flight.Resume()
+    -- No resume here: PLAYER_ENTERING_WORLD comes next and says whether
+    -- this is a login or a /reload.
 end
 
 function Flight.Refresh(m)
     mod = m
     if not enabled() then
-        pending = nil
+        pending, resume = nil, nil
         if flight then flight = nil stopDriver() end
         Flight.StopWelcome()
     else

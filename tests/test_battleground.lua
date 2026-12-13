@@ -429,16 +429,101 @@ T.test("nothing runs outside a battleground, and the driver stops with nothing c
     T.isnil(holder():GetScript("OnUpdate"), "and none after")
 end)
 
-T.test("a base whose timer ran out without news stays at 0:00 until the map says", function()
+T.test("a base whose timer just ran out waits at 0:00 for the map, then counts again if it never falls", function()
     local _, Bg = login()
     enterAB()
     stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.ac })
-    run(70)
+    run(61 + Bg.LATE - 2)
+    stub.RunTickers()
     local chips = shownChips()
     T.eq(#chips, 1)
     T.eq(chips[1].drain:GetValue(), 1, "full once its time is up")
-    T.eq(Bg.Line(find(Bg, "Farm")), "Farm: Alliance takes it in 0:00")
+    T.eq(Bg.Line(find(Bg, "Farm")), "Farm: Alliance takes it in 0:00", "a moment's wait for the map")
     T.isnil(holder():GetScript("OnUpdate"), "nothing left to count")
+    run(3)
+    stub.RunTickers()
+    T.eq(Bg.Line(find(Bg, "Farm")), "Farm: Alliance takes it in 1:01", "still being taken: the count starts over")
+    T.truthy(holder():GetScript("OnUpdate"), "and runs again")
+    T.near(shownChips()[1].drain:GetValue(), 0, 0.01, "its line empty again")
+end)
+
+-- Ticket: a bunker assaulted, defended and assaulted again sat at "takes it
+-- in 0:00". When the defence and the new assault fall between two reads of
+-- the map, the icon looks unchanged and the old count ran out early.
+T.test("AV: a bunker defended and assaulted again unseen doesn't sit at 0:00", function()
+    local _, Bg = login()
+    enterAV()
+    fight()
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc })
+    run(120)
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.a }, true)    -- defended, no read
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc }, true)   -- assaulted again, no read
+    run(181 + Bg.LATE + 1)
+    stub.RunTickers()
+    local b = find(Bg, "Icewing Bunker")
+    T.eq(b.taker, "Horde")
+    T.near(b.endsAt - GetTime(), 301, 0.01, "counts again from the full time")
+    T.truthy(holder():GetScript("OnUpdate"), "the chip counts again")
+    T.eq(#shownChips(), 1)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Game seconds left over from the first assault would end the second count
+-- early; it starts over once the base plainly didn't fall.
+T.test("AV: leftover game seconds on a second assault don't leave it at 0:00", function()
+    local _, Bg = login()
+    enterAV()
+    stub.SetPoi(AV_MAP, 205, { textureIndex = TEX.grave.ac })
+    run(200)
+    stub.SetPoi(AV_MAP, 205, { textureIndex = TEX.grave.h })
+    T.eq(#shownChips(), 0, "defended: the chip leaves")
+    stub.SetPoi(AV_MAP, 205, { textureIndex = TEX.grave.ac, secondsLeft = 30 })
+    T.near(find(Bg, "Iceblood Graveyard").endsAt - GetTime(), 30, 0.01)
+    stub.SetPoi(AV_MAP, 205, { secondsLeft = 0 }, true)
+    run(30 + Bg.LATE + 1)
+    stub.RunTickers()
+    T.near(find(Bg, "Iceblood Graveyard").endsAt - GetTime(), 301, 0.01, "counts again")
+end)
+
+-- Every turn of a base changing hands, both sides: assaulted, defended (gone),
+-- assaulted again (a fresh count), taken (gone).
+T.test("AV and AB: assault, defence, assault again and capture each start or clear the count", function()
+    local _, Bg = login()
+    enterAV()
+    local cases = {
+        { 202, "Icewing Bunker", TEX.tower, "a", "hc", "Horde" },
+        { 203, "Iceblood Tower", TEX.tower, "h", "ac", "Alliance" },
+        { 204, "Stormpike Graveyard", TEX.grave, "a", "hc", "Horde" },
+        { 205, "Iceblood Graveyard", TEX.grave, "h", "ac", "Alliance" },
+    }
+    for _, k in ipairs(cases) do
+        local id, name, tex, held, taking, taker = k[1], k[2], k[3], k[4], k[5], k[6]
+        stub.SetPoi(AV_MAP, id, { textureIndex = tex[taking] })
+        run(100)
+        stub.SetPoi(AV_MAP, id, { textureIndex = tex[held] })
+        T.isnil(find(Bg, name).taker, name .. ": defended, no count")
+        run(5)
+        stub.SetPoi(AV_MAP, id, { textureIndex = tex[taking] })
+        T.eq(find(Bg, name).taker, taker)
+        T.near(find(Bg, name).endsAt - GetTime(), 301, 0.01, name .. ": a fresh count")
+        run(301)
+        local won = taker == "Horde" and tex.h or tex.a
+        stub.SetPoi(AV_MAP, id, { textureIndex = tex == TEX.tower and 6 or won })
+        T.isnil(find(Bg, name).taker, name .. ": taken, no count")
+    end
+    T.eq(#shownChips(), 0)
+    leave()
+    enterAB({ farm = "h" })
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.ac })
+    run(30)
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.h })
+    T.eq(#shownChips(), 0, "AB: defended")
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.ac })
+    T.near(find(Bg, "Farm").endsAt - GetTime(), 61, 0.01, "AB: a fresh count")
+    run(61)
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.a })
+    T.eq(#shownChips(), 0, "AB: taken")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- Seen in game in Alterac Valley: bases sat at 0:00 after they had fallen,

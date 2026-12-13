@@ -52,9 +52,10 @@ Scene.EASED = { test_cameraTargetFocusInteractStrengthPitch = true, test_cameraO
 Scene.WARNING = "EXPERIMENTAL_CVAR_CONFIRMATION_NEEDED"
 -- UIParent fades out; these frames stay visible: the card, plus the tooltips and
 -- popups a talk can bring up (reward tooltips and comparisons, the PvP quest prompt,
--- the red "you must choose a reward" error).
+-- the red "you must choose a reward" error, the dressing room a Ctrl-click on a
+-- reward opens).
 Scene.KEEP = { "GameTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefTooltip", "UIErrorsFrame",
-    "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4" }
+    "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4", "DressUpFrame" }
 
 local Win = DUI.Win
 local Motion = DUI.Motion

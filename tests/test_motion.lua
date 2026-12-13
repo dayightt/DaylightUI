@@ -959,7 +959,7 @@ T.test("Roll: only changed digits move", function()
         seen[d.text] = (seen[d.text] or 0) + 1
         if d.y ~= 0 then moving = moving + 1 end
     end
-    T.eq(seen["/"], 1, "/ drawn once"); T.eq(seen["1"], 1); T.eq(seen["0"], 1)
+    T.eq(seen["/10"], 1, "/10 drawn once, as one piece"); T.eq(seen["/"], nil)
     T.eq(seen["4"], 1, "the old digit"); T.eq(seen["5"], 1, "the new digit")
     T.eq(moving, 1, "one rolling pair: the old digit at rest, the new one below")
     local pairs_ = M.RollPairs("4/10", "5/10")
@@ -981,7 +981,7 @@ T.test("Roll: 10/10 to 3/10 lines up", function()
     T.truthy(old and new, "the 3 rolls out and the 4 in")
     T.eq(new.x, old.x, "the 4 lands in the slot that held the 3")
     for _, d in ipairs(drawn(fs)) do
-        if d.text == "/" or d.text == "1" or d.text == "0" then T.eq(d.y, 0, d.text .. " stays still") end
+        if d.text == "/10" then T.eq(d.y, 0, "/10 stays still") end
     end
     -- The pairs from the right, for the shorter count.
     local list = M.RollPairs("10/10", "3/10")
@@ -1090,13 +1090,37 @@ T.test("Roll: a number in a color code keeps its color as it rolls", function()
     T.eq(M.Roll(fs, "Online |cff336699" .. "5|r"), true, "color codes roll")
     local five, o
     for _, d in ipairs(drawn(fs)) do
-        if d.text == "5" then five = d.piece elseif d.text == "O" then o = d end
+        if d.text == "5" then five = d.piece elseif d.text == "Online " then o = d end
     end
     T.truthy(five and o, "the words and the new digit drawn, the codes not")
     T.eq(o.y, 0, "the words stay still")
     run(M.SLOW - 0.02)
     local r, g, b = five:GetTextColor()
     T.near(r, 0x33 / 255, 0.03); T.near(g, 0x66 / 255, 0.03); T.near(b, 0x99 / 255, 0.03)
+end)
+
+-- Drawn one by one, a pair the font tucks together stood apart mid-roll
+-- ("M aking 13 of 54" on the craft footer).
+T.test("Roll: the words that stay are one piece, keeping the font's spacing", function()
+    local _, M, _, fs = rollRig("Making 12 of 54", "TOPLEFT")
+    -- A font that tucks "a" under "M": the pair is 3 narrower than the two apart.
+    stub.measure = function(w)
+        local t = w.__text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        local _, tucked = t:gsub("Ma", "")
+        return #t * 7 - tucked * 3
+    end
+    T.eq(M.Roll(fs, "Making 13 of 54"), true)
+    local words, still = nil, 0
+    for _, d in ipairs(drawn(fs)) do
+        if d.text == "Making 1" then words = d end
+        if d.y == 0 and #d.text > 1 then still = still + 1 end
+    end
+    stub.measure = nil
+    T.truthy(words, "\"Making 1\" drawn as one piece, so the font spaces it")
+    T.eq(still, 2, "two still pieces: \"Making 1\" and \" of 54\"")
+    for _, d in ipairs(drawn(fs)) do
+        T.truthy(d.text ~= "M" and d.text ~= "a", "no letter of the words drawn alone")
+    end
 end)
 
 T.test("Roll: words that gain a count line up from the left", function()

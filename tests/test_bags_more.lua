@@ -1797,11 +1797,13 @@ T.test("bags: a slot whose picture comes after its tries ran out still gets it",
     lands(4261)
     arrives(4261)
     stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4261, true)
+    stub.RunTimersOnce()   -- answers are taken together on the next frame
     T.eq(btn.dluiShown, 134261, "drawn on the game's answer")
     -- Something else asked for the item (its tooltip): that answer counts too.
     lands(4262)
     arrives(4262)
     stub.FireEvent("GET_ITEM_INFO_RECEIVED", 4262, true)
+    stub.RunTimersOnce()
     T.eq(btn.dluiShown, 134262, "drawn when the item's info arrives")
     -- No answer at all: the pointer on the blank slot looks again.
     lands(4263)
@@ -2468,8 +2470,8 @@ T.test("bags: many stacks of one item still loading lay the bag out once when it
     for _, fn in ipairs(waits[4304]) do fn() end
     stub.RunTimers()
     ns.Window.Changed, ns.Items.Fill = changed, fill
-    T.eq(changes, 1, "one change for the whole answer")
-    T.truthy(fills < 32, "the bag refilled once (16 slots), not once a stack: " .. fills)
+    T.truthy(changes <= 1, "at most one change for the whole answer")
+    T.eq(fills, 6, "each stack's slot filled once, not the bag once a stack")
     for slot = 7, 12 do
         T.eq(ns.Bags.buttons[0][slot].calls.SetItemButtonTexture[1], 134256, "stack in slot " .. slot .. " drawn")
     end
@@ -2477,6 +2479,133 @@ T.test("bags: many stacks of one item still loading lay the bag out once when it
     C_Container.GetContainerItemInfo = readInfo
     _G.Item = nil
     T.truthy(f:IsShown())
+end)
+
+-- Runs body with the globals it may replace put back afterwards, even when an
+-- assertion in it fails, so a failure never leaks into the next test.
+local function keeping(body)
+    local item, after, instant = _G.Item, C_Timer.After, C_Item.GetItemInfoInstant
+    local info, getID, fill = C_Container.GetContainerItemInfo, C_Container.GetContainerItemID, stub.bags and stub.bags.Items.Fill
+    local ok, err = pcall(body)
+    _G.Item, C_Timer.After, C_Item.GetItemInfoInstant = item, after, instant
+    C_Container.GetContainerItemInfo, C_Container.GetContainerItemID = info, getID
+    if fill then stub.bags.Items.Fill = fill end
+    if not ok then error(err, 0) end
+end
+
+-- New items still loading (loot, mail) are answered one item at a time,
+-- seconds apart. Each answer refilled every slot of its bag (and laid the bag
+-- out again in the grouped views): a long hitch per item (ticket "Stuttering
+-- when opening inventory", 2.8.4). An answer now fills only its own slots, and
+-- one whose slot still reads empty has nothing to show and changes nothing.
+T.test("bags: a loading item's answer fills only its own slot, an empty answer nothing", function()
+    local ns = login()
+    local f = open(ns)
+    keeping(function()
+        local waits = {}   -- item ID (or slot, for an item with none) -> callbacks
+        _G.Item = { CreateFromBagAndSlot = function(_, bag, slot)
+            return { IsItemEmpty = function() return not (world.items[bag] and world.items[bag][slot]) end,
+                     ContinueOnItemLoad = function(_, fn)
+                         local id = world.items[bag][slot].itemID or (bag .. ":" .. slot)
+                         waits[id] = waits[id] or {}
+                         table.insert(waits[id], fn)
+                     end }
+        end }
+        C_Container.GetContainerItemID = function(bag, slot)
+            local it = world.items[bag] and world.items[bag][slot]
+            return it and it.itemID
+        end
+        local readInfo, ready = C_Container.GetContainerItemInfo, {}
+        C_Container.GetContainerItemInfo = function(bag, slot)
+            local it = readInfo(bag, slot)
+            if it and it.itemID and it.itemID >= 4304 and it.itemID <= 4307 and not ready[it.itemID] then return nil end
+            return it
+        end
+        for i, id in ipairs({ 4304, 4305, 4306, 4307 }) do
+            world.items[0][6 + i] = { iconFileID = 134000 + id, stackCount = 1, quality = 1, itemID = id,
+                                      hyperlink = "|Hitem:" .. id .. "|h" }
+        end
+        bagChanged(0)
+        stub.RunTimers()
+        for _, id in ipairs({ 4304, 4305, 4306, 4307 }) do T.eq(#(waits[id] or {}), 1, id .. " waits") end
+        -- The game's clock: a timer runs on the first frame at or past its time.
+        local queue, now = {}, 0
+        C_Timer.After = function(delay, fn) queue[#queue + 1] = { at = now + (tonumber(delay) or 0), fn = fn } end
+        local function frames(n)
+            for _ = 1, n do
+                now = now + 0.016
+                local due, keep = {}, {}
+                for _, t in ipairs(queue) do
+                    if t.at <= now then due[#due + 1] = t.fn else keep[#keep + 1] = t end
+                end
+                queue = keep
+                for _, fn in ipairs(due) do fn() end
+            end
+        end
+        local function answer(id, loaded)
+            ready[id] = loaded
+            local list = waits[id]
+            waits[id] = nil
+            for _, fn in ipairs(list or {}) do fn() end
+        end
+        local fills, fill = 0, ns.Items.Fill
+        ns.Items.Fill = function(...) fills = fills + 1; return fill(...) end
+        -- One answer, then two more seconds apart: each fills its own slot, not the bag's 16.
+        answer(4304, true)
+        frames(30)
+        T.eq(fills, 1, "one answer fills its one slot")
+        answer(4305, true)
+        frames(30)
+        answer(4306, true)
+        frames(30)
+        T.eq(fills, 3, "three answers, three slots filled")
+        for i = 1, 3 do
+            T.eq(ns.Bags.buttons[0][6 + i].dluiShown, 134000 + 4303 + i, "slot " .. (6 + i) .. " drawn")
+        end
+        -- Answered, yet the slot still reads empty: nothing new to show.
+        fills = 0
+        answer(4307, false)
+        frames(30)
+        T.eq(fills, 0, "an answer with nothing to show fills nothing")
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(f:IsShown())
+end)
+
+-- A slot whose picture never came keeps waiting for its item's answer. One load
+-- sends ITEM_DATA_LOAD_RESULT and GET_ITEM_INFO_RECEIVED, every other addon's
+-- request for the item sends both again (dozens on one frame were seen), and
+-- each one refilled every waiting slot of the item.
+T.test("bags: a burst of answers for an item still without a picture fills its slots once", function()
+    local ns = login()
+    open(ns)
+    keeping(function()
+        local instant = C_Item.GetItemInfoInstant
+        C_Item.GetItemInfoInstant = function(item)
+            if item == 4271 or item == "|Hitem:4271|h" then return nil end
+            return instant(item)
+        end
+        for slot = 9, 12 do
+            world.items[0][slot] = { stackCount = 1, quality = 1, itemID = 4271, hyperlink = "|Hitem:4271|h" }
+        end
+        bagChanged(0)
+        for _ = 1, ns.Items.ICON_TRIES + 5 do stub.RunTimersOnce() end
+        for slot = 9, 12 do T.isnil(ns.Bags.buttons[0][slot].dluiShown, "slot " .. slot .. " has no picture yet") end
+        local fills, fill = 0, ns.Items.Fill
+        ns.Items.Fill = function(...) fills = fills + 1; return fill(...) end
+        for _ = 1, 10 do
+            stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4271, true)
+            stub.FireEvent("GET_ITEM_INFO_RECEIVED", 4271, true)
+        end
+        stub.RunTimersOnce()
+        T.eq(fills, 4, "each waiting slot filled once for the whole burst")
+        -- Still waiting: the picture arriving later draws them.
+        for slot = 9, 12 do world.items[0][slot].iconFileID = 134271 end
+        stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4271, true)
+        stub.RunTimersOnce()
+        for slot = 9, 12 do T.eq(ns.Bags.buttons[0][slot].dluiShown, 134271, "slot " .. slot .. " drawn") end
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("bags: grouped empty slots, an item sold while open: the free tile counts it", function()

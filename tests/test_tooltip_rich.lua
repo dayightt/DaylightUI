@@ -496,6 +496,26 @@ T.test("simple tooltip: a party member's zone as a line, once", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Reported from a battleground: with the zone switched off, every raid
+-- member's Simple tooltip still ended in "Zone: Warsong Gulch".
+T.test("simple tooltip: the zone switch hides a raid member's zone line", function()
+    local Tip = login()
+    DaylightUI:Set("Tooltip", "pieces.player.zone", false)
+    stub.RunTimers()
+    player({ raid = true })
+    withZones({}, "Warsong Gulch", function()
+        hover("mouseover", { "Aelindra", "Level 60 Night Elf Mage" })
+        T.truthy(not Tip.HasLine(GameTooltip, Tip.ZONE_LABEL), "no zone line with the switch off")
+    end)
+    DaylightUI:Set("Tooltip", "pieces.player.zone", true)
+    stub.RunTimers()
+    withZones({}, "Warsong Gulch", function()
+        hover("mouseover", { "Aelindra", "Level 60 Night Elf Mage" })
+        T.truthy(Tip.HasLine(GameTooltip, Tip.ZONE_LABEL, "Warsong Gulch"), "back with it on")
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rich tooltip: a friendly player's buffs, out of combat only", function()
     local _, Panel = login("rich")
     DaylightUI:Set("Tooltip", "buffs", true)
@@ -2281,6 +2301,28 @@ T.test("rich tooltip: a mob in a restricted dungeon gets its whole card out of a
     T.eq(stub.Text(pill.name), "Krol'dok Brute", "with the mob's name")
     T.truthy(pill.bar:IsShown(), "and its health")
     stub.LeaveCombat()
+    stub.SetRestriction("Map", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Reported from Scholomance: a mob's card showed ELITE and HOSTILE but no
+-- creature type, which the game hands back secret in a dungeon.
+T.test("rich tooltip: a mob in a restricted dungeon keeps its creature type tag", function()
+    local _, Panel = login("rich")
+    stub.units.mouseover = { name = "Instructor Malicia", isPlayer = false, reaction = 2, level = 60,
+        classification = "elite", health = 87, maxHealth = 100, creatureType = "Humanoid", creatureTypeID = 7 }
+    stub.SetRestriction("Map", true)
+    T.truthy(issecretvalue((UnitCreatureType("mouseover"))), "the game hands the type back secret here")
+    local tip = hoverRestricted("Instructor Malicia", "Level 60 Elite Humanoid")
+    local p = Panel.Get(tip)
+    T.truthy(p and p:IsShown() and not p.chrome, "the whole card")
+    local words = {}
+    for i, t in ipairs(p.items[1].tags or {}) do words[i] = tostring(stub.Text(t.text)) end
+    local list = table.concat(words, ",")
+    T.truthy(list:find("Humanoid", 1, true), "the creature type among the tags: " .. list)
+    T.truthy(list:find("HOSTILE", 1, true) and list:find("ELITE", 1, true), "beside the others: " .. list)
+    local kindTag = p.items[1].tags[#p.items[1].tags]
+    T.truthy(kindTag:GetWidth() > 0 and not issecretvalue(kindTag:GetWidth()), "a tag the card can measure")
     stub.SetRestriction("Map", false)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

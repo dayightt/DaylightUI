@@ -371,9 +371,18 @@ function World.Tags(unit, r)
         tags[#tags + 1] = Tag(name, { Style.ReactionColor(reaction) })
     end
     local kindRaw, idRaw = UnitCreatureType(unit)
-    local kind, kindID = plain(kindRaw), plain(idRaw)
-    if type(kind) == "string" and kind ~= "" and Wants("tags.mob.type") then
-        tags[#tags + 1] = Tag(kind, World.KIND_COLORS[kindID] or INK.TEXT)
+    if Wants("tags.mob.type") then
+        if type(kindRaw) ~= "nil" and isSecret(kindRaw) then
+            -- In a dungeon or raid the client hands the type back secret. The
+            -- tag can still show it; its id can't pick a color, so it takes the
+            -- plain one.
+            tags[#tags + 1] = Tag(kindRaw, INK.TEXT)
+        else
+            local kindID = plain(idRaw)
+            if type(kindRaw) == "string" and kindRaw ~= "" then
+                tags[#tags + 1] = Tag(kindRaw, World.KIND_COLORS[kindID] or INK.TEXT)
+            end
+        end
     end
     for _, t in ipairs(r.tags) do tags[#tags + 1] = Tag(t[1], t[2]) end
     return tags
@@ -385,7 +394,7 @@ function World.DropShown(r, tags)
     local Bare = ns.Rich.Bare
     local shown = {}
     for _, t in ipairs(tags) do
-        if type(t[1]) == "string" then shown[t[1]:lower()] = true end
+        if type(t[1]) == "string" and not isSecret(t[1]) then shown[t[1]:lower()] = true end
     end
     if type(r.title) == "string" and not isSecret(r.title) then shown[Bare(r.title):lower()] = true end
     if type(r.sub) == "string" then shown[r.sub:lower()] = true end

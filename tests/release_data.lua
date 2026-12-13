@@ -1847,7 +1847,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "2.8.4",
+    ["notesSeen"] = "2.8.5",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -3062,7 +3062,12 @@ return {
     ["Bags.viewer.showBind"] = true,
     ["Bags.viewer.showLevel"] = false,
     ["Bags.viewer.spacing"] = 2,
+    ["Bags.viewer.tipAccount"] = true,
+    ["Bags.viewer.tipAlts"] = "both",
+    ["Bags.viewer.tipBags"] = "always",
+    ["Bags.viewer.tipBank"] = true,
     ["Bags.viewer.tipCounts"] = true,
+    ["Bags.viewer.tipTotal"] = true,
     ["Bags.viewer.view"] = "categories",
     ["Book.enabled"] = true,
     ["Book.fightBook"] = true,
@@ -11619,5 +11624,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "2.8.4",
+  ["version"] = "2.8.5",
 }
