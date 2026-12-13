@@ -77,7 +77,7 @@ local function makeIcon(parent)
     b.icon:SetAllPoints(b.well)
     Style.CropIcon(b.icon)
     b.hover = b.well:CreateTexture(nil, "OVERLAY")
-    b.hover:SetTexture(DUI.Art(WHITE))
+    b.hover:SetTexture(WHITE)
     b.hover:SetAllPoints(b.icon)
     b.hover:SetBlendMode("ADD")
     b.hover:SetVertexColor(1, 1, 1, 0.18)
@@ -269,7 +269,7 @@ function Spells.Fill()
         end
         if b then
             b.spell = s
-            if s then b.icon:SetTexture(DUI.Art(s.icon)) end
+            if s then b.icon:SetTexture(s.icon) end
             b:SetShown(s ~= nil)
         end
     end

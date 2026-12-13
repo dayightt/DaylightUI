@@ -40,7 +40,7 @@ end
 
 local function texture(parent, layer, sublevel, file, key)
     local t = parent:CreateTexture(nil, layer, nil, sublevel)
-    t:SetTexture(DUI.Art(file), "CLAMP", "CLAMP")
+    t:SetTexture(file, "CLAMP", "CLAMP")
     if key then t:SetTexCoord(unpack(ART.CORNER_COORDS[key])) end
     return t
 end
@@ -207,7 +207,7 @@ local function placeRing(b, sh, S, square, round)
         local Ek = own and E or T
         local cut = e.angled and (key:find("TOP") and e.top or e.bottom) or 0
         local file = own and round(E, S) or (type(square) == "function" and square(T, S)) or square
-        c:SetTexture(DUI.Art(file), "CLAMP", "CLAMP")
+        c:SetTexture(file, "CLAMP", "CLAMP")
         c:SetTexCoord(unpack(ART.CORNER_COORDS[key]))
         c:ClearAllPoints()
         c:SetSize(Ek + S, Ek + S)

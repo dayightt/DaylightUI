@@ -18,7 +18,6 @@ Items.SIZE = 24
 Items.GAP = 10              -- between a button and the list
 Items.RANGE_TICK = 0.2
 Items.OUT_OF_RANGE = { 1, 0.35, 0.35 }
-DUI.Palette.Role("quests.items.outOfRange", Items.OUT_OF_RANGE)   -- a theme can replace it (Palette.lua)
 Items.WAITING = { 0.4, 0.4, 0.4 }  -- a cooldown that can't run yet, the game's own dim
 DUI.Palette.Role("quests.waiting", Items.WAITING)   -- a theme can replace it (Palette.lua)
 -- Walking into the quest's area runs a light round the button (the game pulses
@@ -219,7 +218,7 @@ function Items.Place()
                 btn.linkKey = link
             end
             if fresh then Items.CheckArea(btn) end
-            btn.icon:SetTexture(DUI.Art(q.item.icon))
+            btn.icon:SetTexture(q.item.icon)
             local charges = q.item.charges
             btn.count:SetText((type(charges) == "number" and not secret(charges) and charges > 1) and charges or "")
             btn:SetAlpha(1)

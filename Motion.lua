@@ -810,7 +810,7 @@ function Motion.EdgeRun(frame, opts)
     opts = opts or {}
     local run = {}
     local light = frame:CreateTexture(nil, "OVERLAY", nil, 6)
-    light:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    light:SetTexture(DUI.MEDIA .. "glow.png")
     light:SetBlendMode("ADD")
     local size = opts.size or 12
     light:SetSize(size, size)
@@ -1194,7 +1194,6 @@ end
 -- gives a small bump. The real text is written at once (layout sees it) and only
 -- hidden while the roll draws it. Gold and item levels keep CountTo.
 Motion.ROLL_LIGHT = { 1, 0.91, 0.745 }
-DUI.Palette.Role("core.motion.rollLight", Motion.ROLL_LIGHT)   -- a theme can replace it (Palette.lua)
 
 -- A count's characters and the color code each wears (nil: the text's own), or
 -- nil when it holds any other escape (a texture, a link) and can't be rolled.
@@ -1355,17 +1354,30 @@ function Motion.Roll(fs, text, up, who)
     holder:ClearAllPoints()
     holder:SetPoint("TOPLEFT", fs, "TOPLEFT", -padL, 0)
     holder:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", padR, 0)
-    -- Each piece: its character, x from where it was to where it goes, y the
+    -- Each piece: its characters, x from where it was to where it goes, y the
     -- same, and whether it fades out (an old digit) or cools from light (a new one).
+    -- A run of characters that stay ("Making ", "/10") is one piece, so it keeps
+    -- the font's spacing between its letters: drawn one by one, a pair the font
+    -- tucks together ("Ma") stood apart until the roll landed.
     local dir = up and 1 or -1
     local jobs, n = {}, 0
+    local runs = {}   -- the still runs, by the new index of their last character
+    table.sort(list, function(p, q) return (p.new or math.huge) < (q.new or math.huge) end)
     for _, pr in ipairs(list) do
         local nx = pr.new and padL + newAt + widthOf(r, b, pr.new - 1)
         local ox = pr.old and padL + oldAt + widthOf(r, a, pr.old - 1)
-        if pr.same then
+        local run = pr.same and runs[pr.new - 1]
+        if run and run.lastOld == pr.old - 1 and run.hex == bc[pr.new] then
+            run.text = run.text .. b[pr.new]
+            run.lastOld = pr.old
+            run.p:SetText(run.text)
+            runs[pr.new - 1], runs[pr.new] = nil, run
+        elseif pr.same then
             n = n + 1
-            jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = nx, y0 = 0, y1 = 0, hex = bc[pr.new] }
+            jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = nx, y0 = 0, y1 = 0, hex = bc[pr.new],
+                text = b[pr.new], lastOld = pr.old }
             jobs[n].p:SetText(b[pr.new])
+            runs[pr.new] = jobs[n]
         else
             if pr.old then
                 n = n + 1
@@ -1443,9 +1455,7 @@ Motion.BLADE_CUT = 0.12 -- seconds the line takes to cross
 Motion.BLADE_SPLIT = 7 -- px each half flies
 Motion.BLADE_FOR = 0.85 -- total seconds (for every kick)
 Motion.BLADE_EDGE = { 1, 0.96, 0.88 } -- someone else's interrupt light (yours uses the accent)
-DUI.Palette.Role("core.motion.bladeEdge", Motion.BLADE_EDGE)   -- a theme can replace it (Palette.lua)
 Motion.BLADE_BURST = { 1, 0.5, 0.4 } -- the glow as it breaks
-DUI.Palette.Role("core.motion.bladeBurst", Motion.BLADE_BURST)   -- a theme can replace it (Palette.lua)
 Motion.KICK_SHARDS = 6      -- shatter's pieces
 Motion.KICK_SPARKS = 14 -- embers and sparks
 Motion.KICK_DARK = { 0.12, 0.11, 0.1 } -- fizzle's burnt-out fill
@@ -1461,16 +1471,16 @@ function Motion.NewBlade(parent)
     for i = 1, Motion.KICK_SHARDS do
         local h = CreateFrame("Frame", nil, k)
         h.edge = h:CreateTexture(nil, "BORDER", nil, 0)
-        h.edge:SetTexture(DUI.Art(WHITE8))
+        h.edge:SetTexture(WHITE8)
         h.fill = h:CreateTexture(nil, "BORDER", nil, 1)
-        h.fill:SetTexture(DUI.Art(WHITE8))
+        h.fill:SetTexture(WHITE8)
         h:Hide()
         k.pieces[i] = h
     end
     k.halves = { k.pieces[1], k.pieces[2] }
     local function add(file, sub)
         local t = k:CreateTexture(nil, "OVERLAY", nil, sub)
-        t:SetTexture(DUI.Art(file))
+        t:SetTexture(file)
         t:SetBlendMode("ADD")
         t:SetAlpha(0)
         return t

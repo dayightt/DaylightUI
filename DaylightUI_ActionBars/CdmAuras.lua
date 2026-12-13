@@ -311,6 +311,27 @@ function A.Unseen(id)
     return own ~= nil and (C.Trap(own) or C.OnPet(own) or C.SummonFacts(own) ~= nil) or false
 end
 
+-- Whether only an aura on you counts for one of the game's rows. Its selfAura flag
+-- alone doesn't say: talents whose linked aura lands on your target carry it too
+-- (Demonic Brand's brand, Improved Shadow Bolt's Shadow Vulnerability, Ignite), and
+-- the game's item finds those there, looking on you and then on your target. Only
+-- a row whose own spell is a buff you wear means "on you": Touch of Weakness links
+-- the debuff it leaves on whoever hit you, which says nothing about the buff.
+function A.WornRow(id)
+    local info = infoOf(id)
+    local self_ = type(info) == "table" and info.selfAura
+    if type(self_) ~= "boolean" or isSecret(self_) or not self_ then return false end
+    local links, any = info.linkedSpellIDs, false
+    if type(links) == "table" then
+        for _, s in ipairs(links) do
+            if plain(s) then any = true; break end
+        end
+    end
+    if not any then return true end
+    local fact = ns.CdmCustom and ns.CdmCustom.Fact(plain(info.spellID))
+    return type(fact) == "table" and fact.on == "self" and fact.lasts ~= nil
+end
+
 -- A buff you cast on a friend (Renew, Prayer of Mending): watched on your friendly
 -- target, else on you, as the game's own icon looks for it.
 function A.Friend(id)
@@ -573,9 +594,7 @@ local function setup(h, id)
     if custom then
         self_ = C.SelfOnly(id) or nil
     else
-        local info = infoOf(id)
-        self_ = info and info.selfAura
-        if type(self_) ~= "boolean" or isSecret(self_) then self_ = nil end
+        self_ = A.WornRow(id) or nil
     end
     -- Self debuffs (Arcane Blast's stack) watch your debuffs, never the target's.
     h.selfDebuff = A.SelfDebuff(id)
@@ -707,8 +726,8 @@ function A.Acquire(id, parent, always, size, text)
         h.under:SetTexCoord(Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4])
         h.underShade = h.underBox:CreateTexture(nil, "ARTWORK", nil, 3)
         h.underShade:SetAllPoints(h.under)
-        h.underShade:SetTexture(DUI.Art(Skin.SHADE_FILE))
-        h.underShade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
+        h.underShade:SetTexture(Skin.SHADE_FILE)
+        h.underShade:SetVertexColor(0, 0, 0, Skin.SHADE)
         placeUnder(h)
         holders[id] = h
         DUI.SafeCall(setup, h, id)
@@ -725,8 +744,8 @@ function A.Acquire(id, parent, always, size, text)
         end
         if type(tex) ~= "nil" then
             h.sid = sid
-            h.under:SetTexture(DUI.Art(tex))
-            if h.face then h.face.icon:SetTexture(DUI.Art(tex)) end
+            h.under:SetTexture(tex)
+            if h.face then h.face.icon:SetTexture(tex) end
         end
     end
     -- The grayed icon only shows with Show missing buffs. While the aura is up
@@ -822,7 +841,7 @@ end
 local function makeAmount(h)
     local g = CreateFrame("StatusBar", nil, h)
     g:SetAllPoints(h)
-    g:SetStatusBarTexture(DUI.Art(Style.BarFile("fill")))
+    g:SetStatusBarTexture(Style.BarFile("fill"))
     g:GetStatusBarTexture():SetAlpha(0)
     g:SetMinMaxValues(0, 1)
     g:SetValue(0)
@@ -940,8 +959,8 @@ function makeFace(h)
     Skin.StyleCooldown(f.cd)
     f.shade = f.box:CreateTexture(nil, "ARTWORK", nil, 3)
     f.shade:SetAllPoints(f.icon)
-    f.shade:SetTexture(DUI.Art(Skin.SHADE_FILE))
-    f.shade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
+    f.shade:SetTexture(Skin.SHADE_FILE)
+    f.shade:SetVertexColor(0, 0, 0, Skin.SHADE)
     -- Stack count above the swipe.
     f.top = CreateFrame("Frame", nil, f.box)
     f.top:SetAllPoints(f.box)
@@ -954,7 +973,7 @@ function makeFace(h)
     end
     h.face = f
     local tex = h.under and h.under:GetTexture()
-    if type(tex) ~= "nil" then f.icon:SetTexture(DUI.Art(tex)) end
+    if type(tex) ~= "nil" then f.icon:SetTexture(tex) end
     placeFace(h)
 end
 
@@ -1017,8 +1036,8 @@ function paintFace(h)
         if type(icon) ~= "nil" and icon ~= false and f.shownIcon ~= icon then
             f.shownIcon = icon
             local tex = f.icon or (f.parts and f.parts.icon)
-            if tex then tex:SetTexture(DUI.Art(icon)) end
-            if h.under then h.under:SetTexture(DUI.Art(icon)) end
+            if tex then tex:SetTexture(icon) end
+            if h.under then h.under:SetTexture(icon) end
         end
     end
     local a = (up and not h.hideUp) and 1 or 0
@@ -1764,9 +1783,10 @@ DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() A.Retarget(); A.AuraChange
 -- Out of combat, lookups are readable again.
 DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() A.AuraChanged() end)
 DUI.RegisterEvent("SPELLS_CHANGED", function() A.Rebuild() end)
--- Shield absorbs changed: update the amounts.
-DUI.RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED", function()
+-- Shield absorbs changed: update the amounts. A shield only shows on you or a
+-- friendly target (A.ShieldUnit), so the client drops every other unit's change.
+DUI.RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", function()
     for _, h in pairs(holders) do
         if h.amountOn and h:IsShown() then A.UpdateShield(h) end
     end
-end)
+end, "player", "target")

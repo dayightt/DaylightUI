@@ -297,7 +297,7 @@ end
 
 local function pane(f)
     local t = f:CreateTexture(nil, "BACKGROUND")
-    t:SetColorTexture(DUI.Style.Shade(Tour.DIM))
+    t:SetColorTexture(0, 0, 0, Tour.DIM)
     Tour.panes = Tour.panes or {}
     Tour.panes[#Tour.panes + 1] = t
     return t

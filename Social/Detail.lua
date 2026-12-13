@@ -42,12 +42,10 @@ Detail.RULE_GAP = 3     -- a title's rule sits this far under its text
 Detail.VALUE_GAP = 7    -- and its value this far under the rule
 Detail.AFTER = 8        -- under each line
 Detail.FILL = { 1, 1, 1, 0.035 }
-DUI.Palette.Role("social.detail.fill", Detail.FILL)   -- a theme can replace it (Palette.lua)
 Detail.PERSON = 26      -- a person's line (spec.rows[i].people): a role badge, the name, the level
 Detail.PEOPLE = 10      -- most of them
 Detail.BADGE = 16
 Detail.PERSON_RULE = { 1, 1, 1, 0.05 }
-DUI.Palette.Role("social.detail.personRule", Detail.PERSON_RULE)   -- a theme can replace it (Palette.lua)
 Detail.CHEVRON = 10     -- the small down arrow after a button's word that opens a menu
 Detail.CHEVRON_GAP = 5
 
@@ -63,7 +61,7 @@ end
 
 local function tex(parent, layer, color)
     local t = parent:CreateTexture(nil, layer)
-    t:SetTexture(DUI.Art(WHITE))
+    t:SetTexture(WHITE)
     DUI.Palette.Paint(t, "SetVertexColor", color, color[4] or 1)
     return t
 end
@@ -89,7 +87,7 @@ function Detail.New(page, opts)
     -- No class to show (a Battle.net friend, someone offline): their initial in a round
     -- badge in the accent.
     f.avatar = f:CreateTexture(nil, "ARTWORK")
-    f.avatar:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+    f.avatar:SetTexture(DUI.MEDIA .. "shape-circle.png")
     f.avatar:SetSize(Detail.ICON, Detail.ICON)
     f.avatar:SetPoint("TOPLEFT", f, "TOPLEFT", Detail.PAD, -Detail.PAD)
     f.letter = Style.Text(f, Style.SIZE.title, "CENTER")
@@ -219,7 +217,7 @@ function Detail:Set(spec)
     f.avatar:SetShown(not f.icon:IsShown())
     f.letter:SetShown(not f.icon:IsShown())
     if icon and icon[1] then
-        f.icon:SetTexture(DUI.Art(icon[1]))
+        f.icon:SetTexture(icon[1])
         f.icon:SetTexCoord(icon[2] or 0, icon[3] or 1, icon[4] or 0, icon[5] or 1)
         f.icon:SetVertexColor(1, 1, 1, 1)
     else

@@ -177,6 +177,28 @@ function AuraGroups.SetUnit(set, unit)
     ns.Indicators.SetUnit(set, unit)
 end
 
+-- seen: the unit is within sight range (the range ticker, every tile 5 times
+-- a second, so nothing is made per call). Debuff and crowd control groups that
+-- filter by flags rest while it isn't (Auras.SetSeen); buffs have their own
+-- rule (Auras.SetBuffsSeen).
+local function seenOne(c, def, seen)
+    if c and def.kind ~= "tilebuff" then ns.Auras.SetSeen(c, seen) end
+end
+
+function AuraGroups.SetSeen(set, seen)
+    if not set or set.plain or set.seen == seen then return end
+    set.seen = seen
+    for _, def in ipairs(AuraGroups.DEFS) do
+        seenOne(set[def.key], def, seen)
+        if set.extra then
+            for _, key in ipairs(ns.AURA_SLOTS) do
+                local slot = set.extra[key]
+                if slot then seenOne(slot[def.key], def, seen) end
+            end
+        end
+    end
+end
+
 -- Extra groups (Add piece): auras.x1..x4 (Defaults.lua), each debuffs or buffs
 -- with its own filter. Their containers are created the first time a slot is
 -- turned on (out of combat), one per kind, and kept for reuse. A slot turned
@@ -350,7 +372,7 @@ local function placeOne(c, def, g, on, frame, box, border)
     elseif real then
         for _, kg in ipairs(ns.Auras.KINDS[def.kind].groups) do
             if c.dluiGroups[kg.key] then
-                DUI.SafeCall(c.SetAuraGroupMaxFrameCount, c, kg.key, kg.key == on and max or 0)
+                ns.Auras.SetGroupCount(c, kg.key, kg.key == on and max or 0, kg.filter)
             end
         end
     end
@@ -367,6 +389,7 @@ end
 -- containers are created here too.
 function AuraGroups.Place(set, frame, all, box, border)
     if not set then return end
+    set.seen = nil   -- a container made here learns the unit's sight on the next tick
     for _, def in ipairs(AuraGroups.DEFS) do
         local c = set[def.key]
         if c then

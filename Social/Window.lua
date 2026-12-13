@@ -158,7 +158,7 @@ end
 
 local function makeStatus(f)
     f.statusDot = f:CreateTexture(nil, "ARTWORK")
-    f.statusDot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+    f.statusDot:SetTexture(DUI.MEDIA .. "shape-circle.png")
     f.statusDot:SetSize(7, 7)
     -- The row runs under the header tabs, whose underline sits at their bottom edge
     -- (about 3 px into a normal sub line): its text hangs that much lower so a picked
@@ -438,8 +438,10 @@ function Social.Build(mod)
     for _, id in ipairs(Social.PAGES) do
         local P = pageOf(id)
         Win.AddPage(f, id, { Build = P.Build, Fill = P.Fill, pieces = P.Pieces, w = width(id), h = Social.H })
-        Win.Build(f, id)
     end
+    -- Each page is made the first time it shows (Win.ShowPage), in a fight too: the Raid
+    -- page's secure target buttons are a layer of their own, made only out of a fight.
+    ns.Allies.Listen()
     if Social.swap then Social.swap.Icon(f) end   -- left of the X: the game's own window instead
     Win.Tabs(f, { { id = "friends", text = FRIENDS or L["Friends"] }, { id = "allies", text = L["Recent allies"] },
         { id = "requests", text = L["Requests"] }, { id = "raid", text = RAID or L["Raid"] } },

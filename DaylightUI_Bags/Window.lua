@@ -1175,7 +1175,7 @@ end
 -- Puts an icon in the header's round portrait, cropped like our other icons.
 function Window.SetPortrait(f, file, l, r, t, b)
     if not f.portrait then return end
-    f.portrait:SetTexture(DUI.Art(file))
+    f.portrait:SetTexture(file)
     if l then f.portrait:SetTexCoord(l, r, t, b) else DUI.Style.CropIcon(f.portrait) end
     local on = file and not f.noHeader and true or false
     f.portrait:SetShown(on)
@@ -1537,6 +1537,68 @@ function Window.Changed(f, bags)
         for bag in pairs(bags) do Window.MarkDirty(f, bag) end
         if f:IsShown() then Window.FillDirty(f) end
     end
+end
+
+-- A slot that read empty while its item's data was still on the way is told
+-- when the data comes (Items.Fill). Every stack of one item hears the same
+-- answer at once, and the answers for different items (new loot, mail) come a
+-- frame or a few apart, so they are gathered for LOAD_SETTLE seconds and taken
+-- as one change. Only what arrived is redrawn: those slots are filled, and the
+-- views where an item's arrival moves things (groups, grouped empty slots) are
+-- laid out again with the same slots, refilling only what that moved. Before,
+-- each answer refilled every slot of its bag. A slot that still reads empty has
+-- nothing new to show and changes nothing.
+Window.LOAD_SETTLE = 0.15
+local function itemsArrived(f, waits)
+    local arrived, bags = {}, {}
+    for b, slots in pairs(waits) do
+        for s in pairs(slots) do
+            if s == true or ns.Items.InfoAt(b, s) then
+                bags[b] = true
+                if s ~= true then arrived[#arrived + 1] = { b, s } end
+            end
+        end
+    end
+    if next(bags) == nil then return end
+    -- Closed (Prep fills it in the background), mid-cleanup or in a fight: the
+    -- usual change, which knows how to wait for each.
+    if #arrived == 0 or not f:IsShown() or f.sorting or (InCombatLockdown and InCombatLockdown())
+        or not ns.CanLayout(f) then
+        return Window.Changed(f, bags)
+    end
+    local owner = GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner() or nil
+    for _, at in ipairs(arrived) do
+        local btn = f.set.Button(at[1], at[2])
+        if btn then ns.Items.Fill(btn, owner) end
+    end
+    if ns.Layout.Grouped(f.Setting("view")) or f.Setting("emptySlots") == "grouped" then
+        -- Filled first, so the layout finds them up to date and refills only the
+        -- bags whose counts it changed (a stack joining another).
+        ns.Layout.easing = true
+        DUI.SafeCall(Window.Relayout, f, true, true)
+        ns.Layout.easing = false
+        Window.FillDirty(f)
+    else
+        Window.UpdateFooter(f)
+    end
+end
+
+function Window.ItemLoaded(f, bag, slot)
+    local waits = f.loadedSlots
+    if not waits then
+        waits = {}
+        f.loadedSlots = waits
+        C_Timer.After(Window.LOAD_SETTLE, function()
+            f.loadedSlots = nil
+            itemsArrived(f, waits)
+        end)
+    end
+    local slots = waits[bag]
+    if not slots then
+        slots = {}
+        waits[bag] = slots
+    end
+    slots[type(slot) == "number" and slot or true] = true
 end
 
 function ns.Relayout() for _, f in ipairs(ns.windows) do Window.Relayout(f) end end

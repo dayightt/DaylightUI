@@ -14,7 +14,6 @@ local function call(f, ...) if fn(f) then return f(...) end end
 -- Quest colors
 
 Data.YELLOW = { 1, 0.82, 0.25 }
-DUI.Palette.Role("npc.data.yellow", Data.YELLOW)   -- a theme can replace it (Palette.lua)
 Data.TRIVIAL = DUI.Style.INK.OFF
 
 -- Levels the NPC's list gave, by quest, for a quest page the game can't name a level for.

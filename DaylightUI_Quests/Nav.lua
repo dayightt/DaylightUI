@@ -96,7 +96,7 @@ end
 -- Pieces for one style, created the first time it's picked.
 local function tex(parent, file, layer, blend)
     local t = parent:CreateTexture(nil, layer or "ARTWORK")
-    t:SetTexture(DUI.Art(file))
+    t:SetTexture(file)
     if blend then t:SetBlendMode(blend) end
     return t
 end

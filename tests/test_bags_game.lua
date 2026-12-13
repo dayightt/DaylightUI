@@ -570,6 +570,32 @@ local function catchMenu()
     return menu, function() DaylightUI.Widgets.OpenMenu = openMenu end
 end
 
+-- A player dropped a bag on a slot in a fight: "the game blocked PutItemInBag()".
+T.test("bags: a bag dropped on a bag slot in a fight says why, and stays on the cursor", function()
+    local ns = login()
+    open(ns)
+    DaylightUI:Set("Bags", "showSlots", true); stub.RunTimers()
+    local bag1 = ns.Slots.strip.slots[1]
+    local put, has, errs, puts, said = PutItemInBag, CursorHasItem, UIErrorsFrame, 0, {}
+    _G.CursorHasItem = function() return true end
+    _G.PutItemInBag = function()
+        puts = puts + 1
+        if InCombatLockdown() then stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: PutItemInBag()" end
+    end
+    _G.UIErrorsFrame = { AddExternalErrorMessage = function(_, t) said[#said + 1] = t end }
+    stub.combat = true
+    bag1:GetScript("OnClick")(bag1, "LeftButton")
+    bag1:GetScript("OnReceiveDrag")(bag1)
+    stub.combat = false
+    local inFight = puts
+    bag1:GetScript("OnReceiveDrag")(bag1)
+    _G.PutItemInBag, _G.CursorHasItem, _G.UIErrorsFrame = put, has, errs
+    T.eq(inFight, 0, "not asked for in a fight")
+    T.eq(#said, 2, "it says why")
+    T.eq(puts, 1, "out of a fight it goes in")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bags: a strip bag's right-click sets what it holds and what skips it; Clean Up's lists every bag", function()
     local ns = login()
     local w = flagWorld()   -- after login, which makes the bag world's C_Container

@@ -17,7 +17,6 @@ ns.Layout = Layout
 
 Layout.SECTION_GAP = 6       -- above and below a section divider
 Layout.LINE = { 0.28, 0.28, 0.3, 0.8 }
-DUI.Palette.Role("bags.layout.line", Layout.LINE)   -- a theme can replace it (Palette.lua)
 
 local function slotsInView(window)
     return window.set.Slots()

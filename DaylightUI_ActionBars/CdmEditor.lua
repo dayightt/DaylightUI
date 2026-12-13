@@ -1019,7 +1019,7 @@ end
 local function paintPiece(f, set, id, b)
     local p = set.pieces[id]
     local bar = p.shape == "bar"
-    f.icon:SetTexture(DUI.Art(Ed.SpellTexture(id)))
+    f.icon:SetTexture(Ed.SpellTexture(id))
     f.icon:ClearAllPoints()
     if f.shell then f.shell:SetShown(not bar) end
     if bar and not f.sample then
@@ -1231,7 +1231,7 @@ local function drawTray()
         n = n + 1
         local e, c = list[i], cellFor(n)
         c.id, c.e = e.id, e
-        c.icon:SetTexture(DUI.Art(Ed.SpellTexture(e.id)))
+        c.icon:SetTexture(Ed.SpellTexture(e.id))
         c.icon:SetDesaturated(e.unlearned == true)
         c:SetAlpha((e.placed or e.unlearned) and 0.45 or 1)
         c.mark:SetShown(e.placed)
@@ -1260,7 +1260,7 @@ local function drawChooser()
     ui.chooser:SetShown(p ~= nil)
     if not p then return end
     DUI.Style.InkText(ui.chooser.ask, "pop")   -- accent, read when it shows
-    ui.chooser.icon:SetTexture(DUI.Art(Ed.SpellTexture(p.id)))
+    ui.chooser.icon:SetTexture(Ed.SpellTexture(p.id))
     ui.chooser.title:SetText(Ed.SpellName(p.id) or L["Unknown spell"])
     ui.chooser.icon_.text:SetText(p.kind == "icon" and L["Icon (the game's)"] or L["Icon"])
     ui.chooser.bar.text:SetText(p.kind == "bar" and L["Bar (the game's)"] or L["Bar"])
@@ -1455,7 +1455,7 @@ local function drawPieces()
     local a = drag and drag.moved and not drag.tray and Ed.FADED or 1
     ui.tray:SetAlpha(a); ui.pill:SetAlpha(a); ui.banner:SetAlpha(a)
     if carry then
-        ui.carry.icon:SetTexture(DUI.Art(Ed.SpellTexture(drag.id)))
+        ui.carry.icon:SetTexture(Ed.SpellTexture(drag.id))
         ui.carry:ClearAllPoints()
         ui.carry:SetPoint("CENTER", ui.overlay, "CENTER", drag.cx, drag.cy)
     end
@@ -1541,7 +1541,7 @@ function build()
     ui.overlay = o
     local dim = o:CreateTexture(nil, "BACKGROUND")
     dim:SetAllPoints(o)
-    dim:SetColorTexture(DUI.Style.Shade(0.25))
+    dim:SetColorTexture(0, 0, 0, 0.25)
     -- A click on empty space clears the selection.
     o:SetScript("OnMouseDown", function()
         pending, attach = nil, nil

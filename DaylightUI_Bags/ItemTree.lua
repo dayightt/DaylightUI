@@ -108,7 +108,7 @@ local function makeDot(btn, p)
     for _, t in ipairs({ p.itGlow, p.itDot }) do
         t:SetColorTexture(1, 1, 1, 1)
         local m = btn:CreateMaskTexture()
-        m:SetTexture(DUI.Art(DUI.Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        m:SetTexture(DUI.Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         m:SetAllPoints(t)
         t:AddMaskTexture(m)
         t:Hide()

@@ -68,7 +68,7 @@ local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
 
 local function tex(parent, layer, c)
     local t = parent:CreateTexture(nil, layer)
-    t:SetTexture(DUI.Art(Journal.WHITE))
+    t:SetTexture(Journal.WHITE)
     if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
@@ -198,7 +198,7 @@ local function makeZone(parent)
     local b = CreateFrame("Button", nil, parent)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b.chevron = b:CreateTexture(nil, "ARTWORK")
-    b.chevron:SetTexture(DUI.Art(ns.Look.CHEVRON))
+    b.chevron:SetTexture(ns.Look.CHEVRON)
     b.chevron:SetSize(10, 10)
     b.chevron:SetPoint("LEFT", b, "LEFT", 2, -2)
     b.text = Style.Text(b, Style.SIZE.head, "LEFT")

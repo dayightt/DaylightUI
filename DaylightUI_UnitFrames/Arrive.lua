@@ -38,7 +38,7 @@ local function light(p)
     top:SetAllPoints(p)
     top:SetFrameLevel(cd:GetFrameLevel() + 1)
     local head = top:CreateTexture(nil, "OVERLAY")
-    head:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    head:SetTexture(DUI.MEDIA .. "glow.png")
     head:SetBlendMode("ADD")
     cd.head = head
     p.arriveLight = cd
@@ -127,7 +127,7 @@ function Arrive.Start(f, fadeKey, fromHere)
         -- A flat ring has no band to light: its sweep would cover the picture.
         if not p.flatOn then
             local cd = light(p)
-            cd:SetSwipeTexture(DUI.Art(p.fillFile or ns.UF.RING_FILE))
+            cd:SetSwipeTexture(p.fillFile or ns.UF.RING_FILE)
             cd:SetSize(p.ring:GetWidth(), p.ring:GetHeight())
             cd.head:SetSize(0.4 * p:GetWidth(), 0.4 * p:GetWidth())
         end
@@ -187,20 +187,30 @@ function Arrive.Leave(f)
     if f.gone or f.test or not f:IsShown() then return end
     f.gone = true
     Arrive.Finish(f)
-    DUI.Fade.Leave(fadeKey(f), Motion.NORMAL)
     local k = keys(f)
-    if not Motion.On() then
+    local tab = f.tab and f.tab:IsShown()
+    -- The tab slides down while the frame fades, from the moment it starts.
+    local function out(dur)
+        if not (tab and dur > 0 and Motion.On()) then return end
+        f.tabClip:SetClipsChildren(true)
+        Motion.Tween(k.leave, 0, 1, dur, function(e) tabStep(f, 1 - e) end)
+    end
+    local function gone()
+        Motion.Tween(k.leave, 0, 0, 0, function() end)
+        if tab then tabStep(f, 1); tabDone(f) end
         hide(f)
+    end
+    -- The fade engine says when it's out of sight: set to fade, the frame waits
+    -- its delay first, like the frames sharing its settings.
+    if DUI.Fade.Leave(fadeKey(f), Motion.NORMAL, out, gone) then return end
+    if not Motion.On() then
+        gone()
         return
     end
-    local tab = f.tab and f.tab:IsShown()
     if tab then f.tabClip:SetClipsChildren(true) end
     Motion.Tween(k.leave, 0, 1, Motion.NORMAL, function(e)
         if tab then tabStep(f, 1 - e) end
-    end, function()
-        if tab then tabStep(f, 1); tabDone(f) end
-        hide(f)
-    end)
+    end, gone)
 end
 
 -- A unit came back while it was leaving. It returns right away and arrives,

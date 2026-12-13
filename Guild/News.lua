@@ -126,11 +126,11 @@ local function fillNews(b, d)
     local sticky = d.info and d.info.isSticky
     if d.kind == "motd" or sticky then
         -- The pin of a row that stays on top (the MOTD, a sticky news line).
-        b.mark:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+        b.mark:SetTexture(DUI.MEDIA .. "shape-circle.png")
         b.mark:SetSize(7, 7)
         Style.PaintAccent(b.mark, 1)
     else
-        b.mark:SetTexture(DUI.Art(Parts.WHITE))
+        b.mark:SetTexture(Parts.WHITE)
         b.mark:SetSize(6, 1)
         DUI.Palette.Paint(b.mark, "SetVertexColor", Style.INK.OFF, 1)
     end
@@ -140,7 +140,7 @@ local function makeDay(b)
     b.text = Style.Text(b, Style.SIZE.small, "LEFT")
     b.text:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 4)
     b.line = b:CreateTexture(nil, "ARTWORK")
-    b.line:SetTexture(DUI.Art(Parts.WHITE))
+    b.line:SetTexture(Parts.WHITE)
     b.line:SetVertexColor(1, 1, 1, 0.06)
     b.line:SetHeight(1)
     b.line:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)

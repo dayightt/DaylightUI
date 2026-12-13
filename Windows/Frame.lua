@@ -80,7 +80,7 @@ Win.EMBER_SIZE = 12         -- the biggest ember, in pixels
 
 local function glowTexture(g, p, size, file)
     local t = g:CreateTexture(nil, "OVERLAY")
-    t:SetTexture(DUI.Art(file or Win.GLOW_TEXTURE))
+    t:SetTexture(file or Win.GLOW_TEXTURE)
     t:SetBlendMode("ADD")
     t:SetSize(Win.PORTRAIT * size, Win.PORTRAIT * size)
     t:SetPoint("CENTER", p, "CENTER", 0, 0)
@@ -185,11 +185,11 @@ function Win.Header(f, spec)
         p:SetSize(Win.PORTRAIT, Win.PORTRAIT)
         p:SetPoint("TOPLEFT", f, "TOPLEFT", E, -8)
         local mask = f:CreateMaskTexture()
-        mask:SetTexture(DUI.Art(Win.MASK), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetTexture(Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         mask:SetAllPoints(p)
         p:AddMaskTexture(mask)
         local rim = f:CreateTexture(nil, "OVERLAY")
-        rim:SetTexture(DUI.Art(DUI.MEDIA .. "portrait-rim.png"))
+        rim:SetTexture(DUI.MEDIA .. "portrait-rim.png")
         rim:SetPoint("TOPLEFT", p, "TOPLEFT", -3, 3)
         rim:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 3, -3)
         -- The rim art is white. Tint it the shell's band color so it reads
@@ -623,10 +623,10 @@ function Win.Grip(f, opts)
     grip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -4, 4)
     grip:SetFrameLevel(f:GetFrameLevel() + 20)
     grip.icon = grip:CreateTexture(nil, "ARTWORK")
-    grip.icon:SetTexture(DUI.Art(DUI.MEDIA .. "ui-grip.png"))
+    grip.icon:SetTexture(DUI.MEDIA .. "ui-grip.png")
     grip.icon:SetAllPoints(grip)
     grip.lit = grip:CreateTexture(nil, "OVERLAY")
-    grip.lit:SetTexture(DUI.Art(DUI.MEDIA .. "ui-grip.png"))
+    grip.lit:SetTexture(DUI.MEDIA .. "ui-grip.png")
     grip.lit:SetAllPoints(grip)
     local glow = 0
     -- Fade through the accent's alpha, since a gradient texture ignores SetAlpha.
@@ -880,7 +880,7 @@ function Win.SetPortrait(f, unit, fallback)
     if unit then
         ok = type(SetPortraitTexture) == "function" and DUI.SafeCall(SetPortraitTexture, f.portrait, unit)
     elseif fallback then
-        f.portrait:SetTexture(DUI.Art(fallback))
+        f.portrait:SetTexture(fallback)
         ok = true
     end
     f.portrait:SetShown(ok and true or false)
@@ -890,7 +890,7 @@ end
 -- Cropped so the icon's baked-in border doesn't show inside the round mask.
 function Win.SetIcon(f, icon)
     if not f.portrait then return end
-    f.portrait:SetTexture(DUI.Art(icon))
+    f.portrait:SetTexture(icon)
     Style.CropIcon(f.portrait)
 end
 

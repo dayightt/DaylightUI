@@ -179,7 +179,7 @@ function Ping.Light(btn, scale)
     Ping.Setup(btn)
     local icon, flash = btn.icon, ns.Buttons.State(btn).pingFlash
     if type(icon) == "table" then
-        flash:SetTexture(DUI.Art(icon:GetTexture()))
+        flash:SetTexture(icon:GetTexture())
         local a, b, c, d, e, f, g, h = icon:GetTexCoord()
         if type(a) == "number" then flash:SetTexCoord(a, b, c, d, e, f, g, h) end
         M.Bump(icon, scale, M.NORMAL)

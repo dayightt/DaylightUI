@@ -316,7 +316,7 @@ local function moodFace(face, mood)
             l, r, t, b = unpack(Happiness.SHEET_COORD[mood])
             file = Happiness.SHEET
         end
-        face:SetTexture(DUI.Art(file))
+        face:SetTexture(file)
         face:SetTexCoord(l, r, t, b)
     else
         face:SetTexCoord(0, 1, 0, 1)

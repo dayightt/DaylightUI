@@ -20,6 +20,7 @@ move-folders:
   DaylightUI/DaylightUI_Quests: DaylightUI_Quests
   DaylightUI/DaylightUI_AuctionHouse: DaylightUI_AuctionHouse
   DaylightUI/DaylightUI_Procs: DaylightUI_Procs
+  DaylightUI/DaylightUI_Languages: DaylightUI_Languages
 
 ignore:
   - tests

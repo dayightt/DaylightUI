@@ -23,9 +23,7 @@ Wave.MAX = 3   -- no height ever goes past this, whatever happens
 -- that dips in the middle and the shorter ripple. A hit jolts it end to end
 -- with a ripple on top; a heal is a softer swell.
 Wave.HIT = { 0.9, 0, 0.45 }
-DUI.Palette.Role("core.barFxWave.hit", Wave.HIT)   -- a theme can replace it (Palette.lua)
 Wave.HEAL = { 0.9, 0.2, 0 }
-DUI.Palette.Role("core.barFxWave.heal", Wave.HEAL)   -- a theme can replace it (Palette.lua)
 
 local cos, pi, ceil, floor, min, max = math.cos, math.pi, math.ceil, math.floor, math.min, math.max
 

@@ -361,7 +361,7 @@ function Tip.PaintLight(s, owner, pair)
     end
     if not t then
         t = s:CreateTexture(nil, "OVERLAY", nil, 7)
-        t:SetTexture(DUI.Art(Tip.WHITE))
+        t:SetTexture(Tip.WHITE)
         s.tipLight = t
         -- Along the top edge's own spot: it runs between the corner curves
         -- and follows every layout of the shell.
@@ -534,11 +534,11 @@ function Tip.StyleBar()
         local back = bar:CreateTexture(nil, "BACKGROUND")
         back:SetAllPoints(bar)
         Style.TrackBack(back, ns.MEDIA.bars.health)
-        back:SetVertexColor(DUI.Style.Shade(0.6))
+        back:SetVertexColor(0, 0, 0, 0.6)
         -- A plain 1 px black edge; a bar this thin is too small for the
         -- rounded shell.
         local edge = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
-        edge:SetColorTexture(DUI.Style.Shade(1))
+        edge:SetColorTexture(0, 0, 0, 1)
         Tip.barEdge = edge
         -- The game recolors it by health as the value changes, so Daylight UI's color (class
         -- or reaction) is put back after. Use a script hook, never a hook on
@@ -822,7 +822,9 @@ function Tip.AddExtras(tip, unit)
     end
     -- The rich card draws the buffs, the target and the zone itself.
     if ns.Rich.On(tip) then return end
-    local zone = Tip.ZoneOf(unit)
+    -- The same switch hides it in every style: in a battleground every player
+    -- around is in the raid, so the line showed on all of them.
+    local zone = ns.RichLayout.Shown("player", "zone") and Tip.ZoneOf(unit) or nil
     if zone and not Tip.HasLine(tip, zone) and not Tip.HasLine(tip, Tip.ZONE_LABEL) then
         local ar, ag, ab = Style.Accent()
         local ink = Style.INK.TEXT

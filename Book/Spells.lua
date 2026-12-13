@@ -93,11 +93,11 @@ local function makeCell(parent)
     b:RegisterForClicks("AnyUp")   -- click-cast mode can bind any mouse button
     b:RegisterForDrag("LeftButton")
     b.hover = b:CreateTexture(nil, "BACKGROUND")
-    b.hover:SetTexture(DUI.Art(WHITE))
+    b.hover:SetTexture(WHITE)
     b.hover:SetAllPoints(b)
     b.hover:Hide()
     b.glow = b:CreateTexture(nil, "BACKGROUND", nil, 1)
-    b.glow:SetTexture(DUI.Art(WHITE))
+    b.glow:SetTexture(WHITE)
     b.glow:SetAllPoints(b)
     b.glow:SetBlendMode("ADD")
     b.glow:Hide()
@@ -120,7 +120,7 @@ local function makeCell(parent)
     b.rank:SetPoint("RIGHT", b, "RIGHT", -4, 0)
     b.rank:SetWordWrap(false)
     b.shine = b:CreateTexture(nil, "OVERLAY")
-    b.shine:SetTexture(DUI.Art(WHITE))
+    b.shine:SetTexture(WHITE)
     b.shine:SetBlendMode("ADD")
     b.shine:Hide()
     -- A pet spell's autocast: a light round the icon while it's on, dim corners
@@ -131,7 +131,7 @@ local function makeCell(parent)
     for i, at in ipairs({ { "TOPLEFT", -t, t, arm, t }, { "TOPLEFT", -t, t, t, arm },
                           { "BOTTOMRIGHT", t, -t, arm, t }, { "BOTTOMRIGHT", t, -t, t, arm } }) do
         local c = b.well:CreateTexture(nil, "OVERLAY", nil, 5)
-        c:SetTexture(DUI.Art(WHITE))
+        c:SetTexture(WHITE)
         c:SetSize(at[4], at[5])
         c:SetPoint(at[1], b.well, at[1], at[2], at[3])
         c:Hide()
@@ -139,7 +139,7 @@ local function makeCell(parent)
     end
     -- A spell on no bar shimmers now and then (the game's ActionBarHighlight).
     b.sheen = b.well:CreateTexture(nil, "OVERLAY", nil, 4)
-    b.sheen:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    b.sheen:SetTexture(DUI.MEDIA .. "glow.png")
     b.sheen:SetBlendMode("ADD")
     b.sheen:SetHeight(Spells.ICON)
     b.sheen:Hide()
@@ -197,7 +197,7 @@ end
 
 function Spells.PaintCell(b, cell)
     b.cell = cell
-    b.icon:SetTexture(DUI.Art(cell.icon))
+    b.icon:SetTexture(cell.icon)
     -- Inset by the border on every fill, since the UI scale may have changed.
     local t = DUI.Pixel.Px(b.well, Spells.BORDER)
     b.icon:ClearAllPoints()
@@ -652,7 +652,11 @@ function Spells.Build(page)
         if Spells.binding and not (f and Win.IsOpen(f)) then DUI.ClickBind.Set(false) end
     end)
     for _, e in ipairs(Spells.EVENTS) do
-        DUI.RegisterEvent(e, function() Spells.Soon() end)
+        -- UNIT_PET fires for every group member's pet; only the player's changes the book.
+        DUI.RegisterEvent(e, function(_, unit)
+            if e == "UNIT_PET" and unit ~= "player" then return end
+            Spells.Soon()
+        end)
     end
     DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", function() Spells.Cooldowns() end)
     DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function() Spells.BarsSoon() end)

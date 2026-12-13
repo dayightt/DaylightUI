@@ -61,7 +61,7 @@ function Fallback.Shape() return false end
 function Fallback.Shorten(text) return text end
 function Fallback.Text(fs, size) Style.DressText(fs, size) end
 function Fallback.StyleCooldown(cd, L)
-    cd:SetSwipeTexture(DUI.Art(WHITE))
+    cd:SetSwipeTexture(WHITE)
     local c = L.swipeColor
     cd:SetSwipeColor(c[1], c[2], c[3], L.cooldownAlpha)
     cd:SetDrawBling(false)
@@ -219,7 +219,7 @@ OPieSkin.Button = Button
 
 function Button:SetIcon(texture, aspect)
     local d = self.dui
-    d.icon:SetTexture(DUI.Art(texture))
+    d.icon:SetTexture(texture)
     d.atlas = false
     local c = d.crop
     d.icon:SetTexCoord(c[1], c[2], c[3], c[4])
@@ -267,7 +267,7 @@ function Button:SetDominantColor() end
 function Button:SetOverlayIcon(tex, w, h, ...)
     local o = self.dui.overIcon
     if not tex then return o:Hide() end
-    o:SetTexture(DUI.Art(tex))
+    o:SetTexture(tex)
     o:SetSize(w, h)
     if ... then o:SetTexCoord(...) else o:SetTexCoord(0, 1, 0, 1) end
     o:Show()
@@ -410,8 +410,8 @@ function OPieSkin.Create(name, parent, size)
     d.check:SetAllPoints(d.icon)
     d.check:SetAlpha(0)
     d.shade = f:CreateTexture(nil, "ARTWORK", nil, 3)
-    d.shade:SetTexture(DUI.Art(A.SHADE_FILE))
-    d.shade:SetVertexColor(DUI.Style.Shade(A.SHADE))
+    d.shade:SetTexture(A.SHADE_FILE)
+    d.shade:SetVertexColor(0, 0, 0, A.SHADE)
     d.shade:SetAllPoints(d.icon)
     d.wash = f:CreateTexture(nil, "ARTWORK", nil, 4)
     d.wash:SetAllPoints(d.icon)
@@ -439,7 +439,7 @@ function OPieSkin.Create(name, parent, size)
     d.quality:SetPoint("TOPLEFT", d.icon, "TOPLEFT", 1, -1)
     d.quality:Hide()
     d.mark = d.top:CreateTexture(nil, "OVERLAY", nil, 2)
-    d.mark:SetTexture(DUI.Art(WHITE))
+    d.mark:SetTexture(WHITE)
     d.mark:SetSize(6, 6)
     d.mark:SetPoint("TOPLEFT", d.icon, "TOPLEFT", 2, -2)
     d.mark:Hide()

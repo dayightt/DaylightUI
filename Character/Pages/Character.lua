@@ -34,7 +34,6 @@ CharacterPage.LINE_ALPHA = 0.85 -- the line under a group's header
 CharacterPage.WHEEL = 30        -- px per wheel notch in the stats
 CharacterPage.STAT_SIZE, CharacterPage.GROUP_SIZE, CharacterPage.FOOT_SIZE = Style.SIZE.body, Style.SIZE.head, Style.SIZE.small
 CharacterPage.INSET = { 0, 0, 0, 0.22 }
-DUI.Palette.Role("character.character.inset", CharacterPage.INSET)   -- a theme can replace it (Palette.lua)
 CharacterPage.LABEL = Style.INK.LABEL   -- a stat's name
 CharacterPage.DIM = Style.INK.LABEL     -- the fold +/-, the footer's words
 CharacterPage.VALUE = Style.INK.VALUE   -- a stat's plain value
@@ -426,7 +425,7 @@ function CharacterPage.BuildFooter(page)
     DUI.Palette.Paint(foot.level, "SetTextColor", D, 1)
     -- An upgrade: the item level counts up and a soft light runs over it.
     foot.shine = foot:CreateTexture(nil, "OVERLAY")
-    foot.shine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    foot.shine:SetTexture(DUI.MEDIA .. "glow.png")
     foot.shine:SetBlendMode("ADD")
     foot.shine:Hide()
     foot.dura = Style.Text(foot, CharacterPage.FOOT_SIZE, "LEFT")

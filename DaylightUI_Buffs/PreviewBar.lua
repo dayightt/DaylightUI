@@ -145,7 +145,7 @@ local function render()
         b.entry = entry
         b:SetIconSize(size, BL.GetSetting("borderPx"))
         b:SetEdgeCategory(e.key)
-        b.Icon:SetTexture(DUI.Art(entry.icon or W.QUESTION_ICON))
+        b.Icon:SetTexture(entry.icon or W.QUESTION_ICON)
         if group.collapsed then
             b.Count:SetText(#group.entries)
             b.Count:Show()
@@ -259,7 +259,7 @@ local function renderDebuffs()
         b:SetIconSize(size, BL.GetSetting("borderPx", "debuff"))
         local c = BL.DispelColor(sample.dispel)
         b:SetEdgeColor(DUI.Style.Soften(c[1], c[2], c[3]))
-        b.Icon:SetTexture(DUI.Art(sample.icon))
+        b.Icon:SetTexture(sample.icon)
         b:SetCount(sample.stacks)
         -- Each preview starts its clocks afresh.
         b.expires = now + sample.left * 60

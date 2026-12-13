@@ -27,17 +27,11 @@ Slots.DOT = 7
 Slots.DIM = DUI.Style.INK.LABEL     -- line under a name
 Slots.OFF = DUI.Style.INK.OFF       -- empty slot text
 Slots.EMPTY_EDGE = { 0.22, 0.22, 0.24 }
-DUI.Palette.Role("character.slots.emptyEdge", Slots.EMPTY_EDGE)   -- a theme can replace it (Palette.lua)
 Slots.EMPTY_TINT = { 0.5, 0.5, 0.52, 0.6 }   -- dimmed empty-slot texture
-DUI.Palette.Role("character.slots.emptyTint", Slots.EMPTY_TINT)   -- a theme can replace it (Palette.lua)
 Slots.AMBER = { 1, 0.69, 0.25 }
-DUI.Palette.Role("character.slots.amber", Slots.AMBER)   -- a theme can replace it (Palette.lua)
 Slots.RED = { 1, 0.35, 0.35 }
-DUI.Palette.Role("character.slots.red", Slots.RED)   -- a theme can replace it (Palette.lua)
 Slots.RING = { 1, 1, 1, 0.35 }               -- hover
-DUI.Palette.Role("character.slots.ring", Slots.RING)   -- a theme can replace it (Palette.lua)
 Slots.GLOW = { 1, 1, 1, 0.22 }               -- held item fits this slot
-DUI.Palette.Role("character.slots.glow", Slots.GLOW)   -- a theme can replace it (Palette.lua)
 for _, k in ipairs({ "EMPTY_EDGE", "EMPTY_TINT", "AMBER", "RED", "RING", "GLOW" }) do
     DUI.Palette.Role("slot." .. k:lower(), Slots[k])   -- a theme can replace them (Palette.lua)
 end
@@ -65,7 +59,7 @@ end
 
 local function square(parent, layer, sub, inset, rgba)
     local t = parent:CreateTexture(nil, layer, nil, sub)
-    t:SetTexture(DUI.Art(Slots.WHITE))
+    t:SetTexture(Slots.WHITE)
     t:SetPoint("TOPLEFT", -inset, inset)
     t:SetPoint("BOTTOMRIGHT", inset, -inset)
     DUI.Palette.Paint(t, "SetVertexColor", rgba, rgba[4] or 1)
@@ -93,7 +87,7 @@ local function band(icon, sub, from, to, rgba)
     local o = setmetatable({ shown = true }, Band)
     local function strip(p1, x1, y1, p2, x2, y2)
         local t = icon:CreateTexture(nil, "BACKGROUND", nil, sub)
-        t:SetTexture(DUI.Art(Slots.WHITE))
+        t:SetTexture(Slots.WHITE)
         t:SetPoint("TOPLEFT", icon, p1, x1, y1)
         t:SetPoint("BOTTOMRIGHT", icon, p2, x2, y2)
         o[#o + 1] = t
@@ -156,19 +150,19 @@ function Slots.Make(parent, key, side, size, into)
     h.tex:SetAllPoints()
     Style.CropIcon(h.tex)
     h.shade = h.icon:CreateTexture(nil, "ARTWORK", nil, 3)
-    h.shade:SetTexture(DUI.Art(Slots.SHADE))
-    h.shade:SetVertexColor(DUI.Style.Shade(Slots.SHADE_ALPHA))
+    h.shade:SetTexture(Slots.SHADE)
+    h.shade:SetVertexColor(0, 0, 0, Slots.SHADE_ALPHA)
     h.shade:SetAllPoints()
     h.shade:Hide()
     h.dot = h.icon:CreateTexture(nil, "OVERLAY")
-    h.dot:SetTexture(DUI.Art(Slots.WHITE))
+    h.dot:SetTexture(Slots.WHITE)
     h.dot:SetSize(Slots.DOT, Slots.DOT)
     h.dot:SetPoint("TOPRIGHT", h.icon, "TOPRIGHT", -2, -2)
     h.dot:Hide()
     -- A dark square behind the corner's number, so it doesn't melt into the icon's art.
     h.cornerBg = h.icon:CreateTexture(nil, "OVERLAY")
-    h.cornerBg:SetTexture(DUI.Art(Slots.WHITE))
-    h.cornerBg:SetVertexColor(DUI.Style.Shade(Slots.CORNER_BG_ALPHA))
+    h.cornerBg:SetTexture(Slots.WHITE)
+    h.cornerBg:SetVertexColor(0, 0, 0, Slots.CORNER_BG_ALPHA)
     h.cornerBg:Hide()
     h.corner = Style.Text(h.icon, Slots.CORNER_SIZE, "CENTER")
     h.cornerBg:SetPoint("BOTTOMRIGHT", h.icon, "BOTTOMRIGHT", 0, 0)
@@ -181,7 +175,7 @@ function Slots.Make(parent, key, side, size, into)
     h.enchant = Style.Text(h, Slots.ENCHANT_SIZE, justify)
     h.enchant:SetWordWrap(false)
     h.mark = h.icon:CreateTexture(nil, "OVERLAY")
-    h.mark:SetTexture(DUI.Art(Slots.WHITE))
+    h.mark:SetTexture(Slots.WHITE)
     h.mark:SetSize(Slots.MARK, Slots.MARK)
     h.mark:SetPoint("TOPLEFT", h.icon, "TOPLEFT", 2, -2)
     h.mark:Hide()
@@ -338,7 +332,7 @@ function Slots.Paint(h, e, opts)
     local itemLevel = opts.itemLevel ~= false
     if e.empty then
         local t = Slots.EMPTY_TINT
-        h.tex:SetTexture(DUI.Art(e.emptyIcon))
+        h.tex:SetTexture(e.emptyIcon)
         DUI.Palette.Paint(h.tex, "SetVertexColor", t, 1)
         h.tex:SetAlpha(t[4])
         DUI.Palette.Paint(h.edge, "SetVertexColor", Slots.EMPTY_EDGE, 1)
@@ -347,7 +341,7 @@ function Slots.Paint(h, e, opts)
         h.shade:Hide()
     else
         h.shade:Show()
-        h.tex:SetTexture(DUI.Art(e.icon))
+        h.tex:SetTexture(e.icon)
         h.tex:SetVertexColor(1, 1, 1)
         h.tex:SetAlpha(1)
         local r, g, b = ns.Gear.QualityColor(e.quality)

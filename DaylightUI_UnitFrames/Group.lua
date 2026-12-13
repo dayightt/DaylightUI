@@ -814,7 +814,7 @@ function Group:FillSamples(list, count, cfg, noAuras)
             if kind and b.showDispel then
                 local c = ns.Auras.DISPEL_COLORS[kind]
                 d.edge:SetVertexColor(Style.Soften(c[1], c[2], c[3]))
-                d.icon:SetTexture(DUI.Art(Group.SAMPLE_DISPEL_ICON))
+                d.icon:SetTexture(Group.SAMPLE_DISPEL_ICON)
             end
             d:SetShown(kind ~= nil and b.showDispel == true)
             local hl = b.sampleHL

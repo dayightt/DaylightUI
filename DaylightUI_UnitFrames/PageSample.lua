@@ -160,10 +160,10 @@ end
 -- The personal display's pieces (Personal.lua). Its keys are its own, so no "%s".
 PageSample.PERSONAL_PARTS = {
     { label = "Health bar", at = at("healthBar"),
-      keys = { "personal.width", "personal.height", "personal.showHealth", "personal.colorHealth",
+      keys = { "personal.width", "personal.height", "personal.showHealth", "personal.colorHealth", "personal.backHealth",
                "personal.predictHeals", "personal.predictAbsorbs", "personal.strata" },
       size = { w = "personal.width", h = "personal.height" } },
-    { label = "Power bar", at = at("powerBar"), keys = { "personal.showPower", "personal.powerHeight", "personal.colorPower" },
+    { label = "Power bar", at = at("powerBar"), keys = { "personal.showPower", "personal.powerHeight", "personal.colorPower", "personal.backPower" },
       size = { w = "personal.width", h = "personal.powerHeight" } },
     { label = "Health text", at = at("healthText"),
       keys = { "personal.showPercent", "personal.healthText", "personal.healthTextPos", "personal.healthTextSize" } },

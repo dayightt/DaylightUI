@@ -274,16 +274,16 @@ local function paintTile(t)
     t.edge:SetShown(not shaped)
     -- A shape: the action bars' art, the icon masked once.
     if shaped then
-        t.shapeOuter:SetTexture(DUI.Art(shapeFile(shaped)))
+        t.shapeOuter:SetTexture(shapeFile(shaped))
         DUI.Palette.Paint(t.shapeOuter, "SetVertexColor", bc, 1)
         t.shapeOuter:ClearAllPoints()
         t.shapeOuter:SetAllPoints(t)
         t.shapeOuter:SetShown(T > 0)
-        t.shapeHole:SetTexture(DUI.Art(shapeFile(shaped, "hole")), "CLAMPTOWHITE", "CLAMPTOWHITE")
+        t.shapeHole:SetTexture(shapeFile(shaped, "hole"), "CLAMPTOWHITE", "CLAMPTOWHITE")
         t.shapeHole:ClearAllPoints()
         t.shapeHole:SetPoint("TOPLEFT", t, "TOPLEFT", T, -T)
         t.shapeHole:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -T, T)
-        t.shapeMask:SetTexture(DUI.Art(shapeFile(shaped)), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        t.shapeMask:SetTexture(shapeFile(shaped), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         t.shapeMask:ClearAllPoints()
         t.shapeMask:SetAllPoints(t.icon)
         if not t.masked then
@@ -382,7 +382,7 @@ local function strip(t)
     v:SetClipsChildren(true)
     v:SetAllPoints(t.icon)
     local bar = CreateFrame("StatusBar", nil, v)
-    bar:SetStatusBarTexture(DUI.Art(WHITE))
+    bar:SetStatusBarTexture(WHITE)
     bar:GetStatusBarTexture():SetAlpha(0)
     bar:SetMinMaxValues(1, 7)
     bar:SetReverseFill(true)
@@ -391,7 +391,7 @@ local function strip(t)
     for i, id in ipairs(BL.ReminderData.TRACKING) do
         local tex = row:CreateTexture(nil, "ARTWORK")
         local icon = C_Spell and C_Spell.GetSpellTexture and BL.Plain(C_Spell.GetSpellTexture(id))
-        tex:SetTexture(DUI.Art(icon or 134400))
+        tex:SetTexture(icon or 134400)
         v.icons[i] = tex
     end
     t.strip = v
@@ -427,7 +427,7 @@ end
 local function fill(t, e)
     t.entry = e
     t.key = e.key
-    t.icon:SetTexture(DUI.Art(e.icon or 134400))
+    t.icon:SetTexture(e.icon or 134400)
     t.icon:SetDesaturated(e.count == 0 or e.gray == true)
     if e.secretType ~= nil then
         t.icon:Hide()

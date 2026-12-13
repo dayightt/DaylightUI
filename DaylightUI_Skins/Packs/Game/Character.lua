@@ -53,7 +53,7 @@ local function statElement(Kit, e)
         if not elements[e] then
             elements[e] = true
             local band = e:CreateTexture(nil, "BACKGROUND", nil, -7)
-            band:SetColorTexture(DaylightUI.Style.Shade(STAT_HEADER_BAND))
+            band:SetColorTexture(0, 0, 0, STAT_HEADER_BAND)
             band:SetAllPoints(e)
         end
         Kit.Font(e.Title, Style.SIZE.head)

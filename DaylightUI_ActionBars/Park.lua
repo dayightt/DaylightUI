@@ -209,7 +209,7 @@ function Park.SkinLeave()
     if not b then return end
     if not ns.Skin.IconOf(b) then
         local arrow = b:CreateTexture(nil, "ARTWORK")
-        arrow:SetTexture(DUI.Art(DUI.MEDIA .. "ui-leave.png"))
+        arrow:SetTexture(DUI.MEDIA .. "ui-leave.png")
         ns.Skin.SetIcon(b, arrow)
         local function wash() ns.Skin.PaintHighlight(b) end
         b:HookScript("OnShow", wash)

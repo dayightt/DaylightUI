@@ -135,9 +135,7 @@ end
 -- band where its card was, so it reads as a button. The open one's band is its
 -- section card, with name and disc ring in the accent.
 NR.SHUT = { 1, 1, 1, 0.045 }
-DUI.Palette.Role("skins.needRoll.shut", NR.SHUT)   -- a theme can replace it (Palette.lua)
 NR.CARD = { 1, 1, 1, 0.03 }
-DUI.Palette.Role("skins.needRoll.card", NR.CARD)   -- a theme can replace it (Palette.lua)
 local function paintHeader(f)
     local d = NR.rows[f]
     if not d or not d.band then return end
@@ -244,7 +242,6 @@ end
 -- Lines become a faint rule, the open section's card a soft lifted block, and
 -- underlines and the picked word of its toggles the accent.
 NR.RULE = { 1, 1, 1, 0.06 }
-DUI.Palette.Role("skins.needRoll.rule", NR.RULE)   -- a theme can replace it (Palette.lua)
 NR.ruled = setmetatable({}, { __mode = "k" }) -- lines and dividers already converted
 
 local function rule(tex)

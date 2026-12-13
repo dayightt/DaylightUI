@@ -71,7 +71,7 @@ local function build()
     end)
 
     f.haze = f:CreateTexture(nil, "BACKGROUND")
-    f.haze:SetTexture(DUI.Art(RepBanner.GLOW))
+    f.haze:SetTexture(RepBanner.GLOW)
     f.haze:SetPoint("CENTER", f, "CENTER", 0, 0)
     f.haze:SetBlendMode("ADD")
 

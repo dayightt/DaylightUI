@@ -20,9 +20,7 @@ local function apiPainted(frame, info)
 end
 
 XP.COLOR = { 0.26, 0.45, 0.95 }
-DUI.Palette.Role("info.xPBar.color", XP.COLOR)   -- a theme can replace it (Palette.lua)
 XP.RESTED_DEFAULT = { 0.58, 0.32, 0.88, 1 }   -- rested: purple, seen at a glance
-DUI.Palette.Role("info.xPBar.restedDefault", XP.RESTED_DEFAULT)   -- a theme can replace it (Palette.lua)
 XP.RESTED = XP.RESTED_DEFAULT           -- both follow xp.restedColor / xp.bankedColor
 XP.BANKED = Style.INK.GOOD              -- finished quests' XP: green, done and waiting
 XP.GAIN = Style.INK.MONEY               -- the text counting up to a gain wears this
@@ -178,7 +176,7 @@ function XP.Build(frame)
     XP.restedSpan = CreateFrame("Frame", nil, frame)
     XP.restedSpan:SetFrameLevel(XP.bar:GetFrameLevel() + 1)
     XP.shimmer = XP.restedSpan:CreateTexture(nil, "OVERLAY")
-    XP.shimmer:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    XP.shimmer:SetTexture(DUI.MEDIA .. "glow.png")
     XP.shimmer:SetBlendMode("ADD")
     XP.shimmer:Hide()
     -- The segment lines (xp.ticks): over the fill, under the rested light.
@@ -199,7 +197,7 @@ function XP.Build(frame)
     XP.repBar:SetFrameLevel(XP.restedSpan:GetFrameLevel() + 1)
     XP.repBar:SetAlpha(0)
     XP.repShine = XP.repBar:CreateTexture(nil, "OVERLAY")
-    XP.repShine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    XP.repShine:SetTexture(DUI.MEDIA .. "glow.png")
     XP.repShine:SetBlendMode("ADD")
     XP.repShine:Hide()
     frame:EnableMouse(true)
@@ -764,7 +762,7 @@ function Rep.Build(mod)
     Rep.text = Style.Text(Rep.bar, 9, "CENTER", ns.MEDIA.fonts.xp)
     Rep.text:SetPoint("CENTER", f, "CENTER", 0, 0)
     Rep.shine = Rep.bar:CreateTexture(nil, "OVERLAY")
-    Rep.shine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    Rep.shine:SetTexture(DUI.MEDIA .. "glow.png")
     Rep.shine:SetBlendMode("ADD")
     Rep.shine:Hide()
     f:EnableMouse(true)

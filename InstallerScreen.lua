@@ -144,7 +144,7 @@ local function portrait(parent, size, u)
     p:SetFrameLevel(parent:GetFrameLevel() + 8)
     local function disc(grow, layer)
         local t = p:CreateTexture(nil, layer)
-        t:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
+        t:SetTexture(DUI.MEDIA .. "crest-disc.png")
         t:SetPoint("TOPLEFT", p, "TOPLEFT", -grow, grow)
         t:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", grow, -grow)
         return t
@@ -267,7 +267,7 @@ build.plateA, build.plateB = plate, plate
 function build.cast(f, u, w, h)
     -- A soft light round the bar, then the bar itself.
     f.light = f:CreateTexture(nil, "BACKGROUND")
-    f.light:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
+    f.light:SetTexture(DUI.MEDIA .. "crest-disc.png")
     f.light:SetPoint("TOPLEFT", f, "TOPLEFT", -1 * u, 1 * u)
     f.light:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 1 * u, -1 * u)
     f.light:SetVertexColor(1, 1, 1, 0.1)
@@ -290,8 +290,8 @@ function build.pad(f, u)
         button:ClearAllPoints()
         button:SetPoint("TOPLEFT", f, "TOPLEFT", x * u, -p[2] * u)
         if i > 4 then
-            button.edge:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
-            button.fill:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
+            button.edge:SetTexture(DUI.MEDIA .. "crest-disc.png")
+            button.fill:SetTexture(DUI.MEDIA .. "crest-disc.png")
             button.lit:Hide()
         end
     end
@@ -451,7 +451,7 @@ local function buildSky(f, w, h)
     local u = w / 100
     for _, hill in ipairs({ { 74, 34, 9 }, { 16, 40, 7 } }) do
         local t = sky:CreateTexture(nil, "BACKGROUND", nil, 2)
-        t:SetTexture(DUI.Art(DUI.MEDIA .. "crest-disc.png"))
+        t:SetTexture(DUI.MEDIA .. "crest-disc.png")
         t:SetSize(2 * hill[2] * u, 2 * hill[3] * u)
         t:SetPoint("CENTER", f, "TOPLEFT", hill[1] * u, -0.55 * h)
         paint(t, ART.ground)
@@ -561,9 +561,9 @@ function Screen.New(parent, width)
     f.vignette:SetFrameLevel(f:GetFrameLevel() + 40)
     f.vignette.tex = f.vignette:CreateTexture(nil, "OVERLAY")
     -- Dark toward the edges, clear in the middle.
-    f.vignette.tex:SetTexture(DUI.Art(DUI.MEDIA .. "portrait-vignette.png"))
+    f.vignette.tex:SetTexture(DUI.MEDIA .. "portrait-vignette.png")
     f.vignette.tex:SetAllPoints(f)
-    f.vignette.tex:SetVertexColor(DUI.Style.Shade(0.7))
+    f.vignette.tex:SetVertexColor(0, 0, 0, 0.7)
     f.vignette:SetAlpha(0)
     f.pieces.vignette = f.vignette
 

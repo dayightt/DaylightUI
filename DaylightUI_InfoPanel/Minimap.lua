@@ -178,7 +178,7 @@ function Map.Ring()
     -- the ring's art drew over it and the N was gone.
     f.tex = f:CreateTexture(nil, "ARTWORK")
     f.tex:SetAllPoints()
-    f.tex:SetTexture(DUI.Art(Map.RING))
+    f.tex:SetTexture(Map.RING)
     f.north = Style.Text(f, Style.SIZE.body, "CENTER")
     f.north:SetText(L["N"])
     f:Hide()
@@ -712,7 +712,7 @@ local function erase(owner, regions)
             if r.AddMaskTexture and owner.CreateMaskTexture then
                 if not mask then
                     mask = owner:CreateMaskTexture()
-                    mask:SetTexture(DUI.Art(Map.ERASE), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                    mask:SetTexture(Map.ERASE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
                     mask:SetAllPoints(owner)
                 end
                 pcall(r.AddMaskTexture, r, mask)
@@ -783,7 +783,7 @@ function Map.DressButton(btn, frame, kind)
         setDay(d)
     else
         d.glyph = case:CreateTexture(nil, "OVERLAY")
-        d.glyph:SetTexture(DUI.Art(DUI.MEDIA .. "ui-search.png"))
+        d.glyph:SetTexture(DUI.MEDIA .. "ui-search.png")
         d.glyph:SetSize(Map.GLYPH, Map.GLYPH)
         d.glyph:SetPoint("CENTER", case, "CENTER", 0, 0)
     end
@@ -825,7 +825,7 @@ function Map.DressMail(btn, mm)
     Map.PlaceMail(case, mm)
     case:SetFrameLevel(mm:GetFrameLevel() + 5)
     local glyph = case:CreateTexture(nil, "OVERLAY")
-    glyph:SetTexture(DUI.Art(DUI.MEDIA .. "ui-mail.png"))
+    glyph:SetTexture(DUI.MEDIA .. "ui-mail.png")
     glyph:SetSize(Map.MAIL_GLYPH, Map.MAIL_GLYPH)
     glyph:SetPoint("CENTER", case, "CENTER", 0, 0)
     d = { btn = btn, case = case, glyph = glyph, goal = btn:IsShown() and 1 or 0 }
@@ -1081,7 +1081,7 @@ function Map.DressHybrid()
     local mask = h.CircleMask
     local want = Map.Round() and Map.ROUND_MASK or Map.MASK
     if type(mask) == "table" and mask.SetTexture and Map.hybridMask ~= want then
-        mask:SetTexture(DUI.Art(want), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetTexture(want, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         mask:ClearAllPoints()
         mask:SetAllPoints(h)
         Map.hybridMask = want

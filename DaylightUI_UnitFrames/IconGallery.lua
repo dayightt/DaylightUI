@@ -72,19 +72,19 @@ end
 
 local function classArt(tex, token, style, picks)
     local file, l, r, t, b = UF.ClassIcon(token, style, picks)
-    tex:SetTexture(DUI.Art(file))
+    tex:SetTexture(file)
     tex:SetTexCoord(l or 0, r or 1, t or 0, b or 1)
 end
 
 -- Cell 0 is the friendly picture, the rest are cells of the 4 x 4 sheet.
 local function npcArt(tex, look, cell)
     if cell == 0 then
-        tex:SetTexture(DUI.Art(look.friendly))
+        tex:SetTexture(look.friendly)
         tex:SetTexCoord(0, 1, 0, 1)
         return
     end
     local x, y = (cell - 1) % 4 / 4, math.floor((cell - 1) / 4) / 4
-    tex:SetTexture(DUI.Art(look.foes))
+    tex:SetTexture(look.foes)
     tex:SetTexCoord(x, x + 0.25, y, y + 0.25)
 end
 
@@ -189,7 +189,7 @@ end
 local function setDot(b, on)
     if on and not b.dot then
         b.dot = b:CreateTexture(nil, "OVERLAY")
-        b.dot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+        b.dot:SetTexture(DUI.MEDIA .. "shape-circle.png")
         b.dot:SetSize(7, 7)
         b.dot:SetPoint("CENTER", b.icon, "TOPRIGHT", -1, -1)
         b.dot:Hide()

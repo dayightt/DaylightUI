@@ -133,7 +133,7 @@ local function copyIcon(g, n, src, l0, t0)
         tex = g.words:CreateTexture(nil, "ARTWORK")
         g.icons[n] = tex
     end
-    tex:SetTexture(DUI.Art(file))
+    tex:SetTexture(file)
     tex:SetTexCoord(src:GetTexCoord())
     tex:SetVertexColor(src:GetVertexColor())
     tex:SetSize(w, h)
@@ -160,9 +160,9 @@ local function copyBar(g, tip)
         local back = gb:CreateTexture(nil, "BACKGROUND")
         back:SetAllPoints(gb)
         Style.TrackBack(back, ns.MEDIA.bars.health)
-        back:SetVertexColor(DUI.Style.Shade(0.6))
+        back:SetVertexColor(0, 0, 0, 0.6)
         gb.edge = gb:CreateTexture(nil, "BACKGROUND", nil, -8)
-        gb.edge:SetColorTexture(DUI.Style.Shade(1))
+        gb.edge:SetColorTexture(0, 0, 0, 1)
         g.bar = gb
     end
     local px = DUI.Pixel.Px(bar, 1)

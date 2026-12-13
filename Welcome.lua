@@ -286,7 +286,7 @@ local function featureCard(parent, item)
     c.coins:SetPoint("TOP", c.tile, "BOTTOM", 0, -10)
     for i, coin in ipairs({ "coin-gold.png", "coin-silver.png", "coin-copper.png" }) do
         local t = c.coins:CreateTexture(nil, "ARTWORK")
-        t:SetTexture(DUI.Art(DUI.MEDIA .. coin))
+        t:SetTexture(DUI.MEDIA .. coin)
         t:SetSize(Welcome.COIN, Welcome.COIN)
         t:SetPoint("LEFT", c.coins, "LEFT", (i - 1) * (Welcome.COIN + 6), 0)
     end
@@ -367,7 +367,7 @@ local function addDots(page, y)
             local d = list[i]
             if not d then
                 d = page.dots:CreateTexture(nil, "ARTWORK")
-                d:SetTexture(DUI.Art(DUI.MEDIA .. "ui-round.png"))
+                d:SetTexture(DUI.MEDIA .. "ui-round.png")
                 list[i] = d
             end
             local on = i == (at or 1)

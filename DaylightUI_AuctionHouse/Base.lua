@@ -38,9 +38,6 @@ end
 local DB = {}
 ns.DB = DB
 
--- Never written by a newer copy of the addon, so nothing here is read-only.
-DB.readOnly = false
-
 local function root()
     if type(DaylightUIAuctionDB) ~= "table" then DaylightUIAuctionDB = {} end
     return DaylightUIAuctionDB

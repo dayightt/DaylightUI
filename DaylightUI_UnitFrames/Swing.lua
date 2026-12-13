@@ -53,13 +53,10 @@ ST.COLORS = {
     ranged = { 0.50, 0.66, 0.52 },   -- a soft green
 }
 ST.QUEUED = { 0.86, 0.44, 0.32 }     -- the melee bars while a next-swing attack waits
-DUI.Palette.Role("unit.swing.queued", ST.QUEUED)   -- a theme can replace it (Palette.lua)
 ST.CLEAVE = { 0.42, 0.78, 0.50 }     -- the same while Cleave waits
-DUI.Palette.Role("unit.swing.cleave", ST.CLEAVE)   -- a theme can replace it (Palette.lua)
 ST.CLEAVE_OWN = true
 ST.CLEAVE_ID = 845
 ST.OUT_OF_RANGE_TEXT = { 1, 0.32, 0.28 }
-DUI.Palette.Role("unit.swing.outOfRangeText", ST.OUT_OF_RANGE_TEXT)   -- a theme can replace it (Palette.lua)
 -- Next-swing attacks by class (every rank has the same name).
 ST.QUEUE_SPELLS = { WARRIOR = { 78, 845 }, DRUID = { 6807 } }
 -- Test mode: how far along each bar is, and its time left.
@@ -450,7 +447,7 @@ end
 
 -- The weapon's picture in that hand's slot.
 local function setIcon(row)
-    row.icon:SetTexture(DUI.Art(GetInventoryItemTexture("player", row.def.slot)))
+    row.icon:SetTexture(GetInventoryItemTexture("player", row.def.slot))
 end
 
 -- The swing bars' border in px: their own (swing.shell), else General's.

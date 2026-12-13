@@ -2058,14 +2058,14 @@ function DT.New(S, opts)
         -- Broker icons keep their colors; built-in icons take the accent.
         if t.iconOf then
             local file, coords, tint = t.iconOf()
-            s.icon:SetTexture(DUI.Art(file))
+            s.icon:SetTexture(file)
             if type(coords) == "table" then s.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
             else s.icon:SetTexCoord(0, 1, 0, 1) end
             s.icon:SetVertexColor(tint and tint[1] or 1, tint and tint[2] or 1, tint and tint[3] or 1)
             return
         end
         s.icon:SetTexCoord(0, 1, 0, 1)
-        s.icon:SetTexture(DUI.Art(DUI.MEDIA .. "ui-data-" .. s.key .. ".png"))
+        s.icon:SetTexture(DUI.MEDIA .. "ui-data-" .. s.key .. ".png")
         s.icon:SetVertexColor(DT.Ink(s))
     end
 

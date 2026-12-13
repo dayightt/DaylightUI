@@ -680,7 +680,7 @@ local function paintWeapon(b, e, now)
     local plainIcon = BL.Plain(icon)
     if plainIcon == nil or plainIcon ~= b.shownIcon then
         b.shownIcon = plainIcon
-        b.Icon:SetTexture(DUI.Art(icon))
+        b.Icon:SetTexture(icon)
     end
     if e.applications ~= b.shownCount then
         b.shownCount = e.applications

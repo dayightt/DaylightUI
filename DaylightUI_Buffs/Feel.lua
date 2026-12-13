@@ -193,7 +193,7 @@ function Feel.Leave(bar, e, m, alpha)
     else
         g:SetEdgeCategory(e.key)
     end
-    g.Icon:SetTexture(DUI.Art(m.icon))
+    g.Icon:SetTexture(m.icon)
     g:SetTimeLeft(nil)
     g:SetCount(m.applications)
     -- In the copy's own scaled units. The container starts after the weapon

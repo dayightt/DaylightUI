@@ -179,6 +179,62 @@ local function detachedSwing(DUI)
     stub.RunTimers()
 end
 
+T.test("its bars' empty part: the Look page's until given its own color", function()
+    local DUI, ns, PR = login()
+    local Style = DUI.Style
+    stub.RunTimers()
+    local h = PR.frame
+    local back, pback = Style.BarBack(h.healthBar), Style.BarBack(h.powerBar)
+    local function shows(tex, r, g, b, a, why)
+        local c = tex.__vertex
+        T.near(c[1], r, 0.001, why); T.near(c[2], g, 0.001, why); T.near(c[3], b, 0.001, why); T.near(c[4], a, 0.001, why)
+    end
+    local was, pwas = { unpack(back.__vertex) }, { unpack(pback.__vertex) }
+    -- The player frame's own color is the player frame's only.
+    DUI:Set("UnitFrames", "player.backHealth", "custom")
+    DUI:Set("UnitFrames", "player.backHealthColor", { 0.7, 0.1, 0.1 })
+    stub.RunTimers()
+    shows(back, was[1], was[2], was[3], was[4], "left as it was")
+    DUI:Set("UnitFrames", "personal.backHealth", "custom")
+    DUI:Set("UnitFrames", "personal.backHealthColor", { 0.8, 0.1, 0.2 })
+    DUI:Set("UnitFrames", "personal.backHealthAlpha", 1)
+    stub.RunTimers()
+    shows(back, 0.8, 0.1, 0.2, 1, "its own color")
+    shows(pback, pwas[1], pwas[2], pwas[3], pwas[4], "power apart")
+    DUI:Set("UnitFrames", "personal.colorHealth", "dark")
+    stub.RunTimers()
+    PR.UpdateHealth()
+    shows(back, 0.8, 0.1, 0.2, 1, "Dark, too")
+    DUI:Set("UnitFrames", "personal.backPower", "custom")
+    DUI:Set("UnitFrames", "personal.backPowerColor", { 0.1, 0.2, 0.6 })
+    stub.RunTimers()
+    shows(pback, 0.1, 0.2, 0.6, 0.8, "the power bar's own")
+    DUI:Set("UnitFrames", "personal.colorHealth", "player")
+    DUI:Set("UnitFrames", "personal.backHealth", "global")
+    DUI:Set("UnitFrames", "personal.backPower", "global")
+    stub.RunTimers()
+    shows(back, was[1], was[2], was[3], was[4], "shared again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("its page has every bar row: the empty part's color and a custom gradient's colors", function()
+    local DUI = login()
+    local found = {}
+    local function walk(t, seen)
+        if type(t) ~= "table" or seen[t] then return end
+        seen[t] = true
+        if type(t.key) == "string" then found[t.key] = true end
+        for _, v in pairs(t) do walk(v, seen) end
+    end
+    for id, page in DUI.Options.Pages() do
+        if id == "UnitFrames.personal" then walk(page, {}) end
+    end
+    for _, k in ipairs({ "personal.backHealth", "personal.backHealthColor", "personal.backPower", "personal.backPowerColor",
+                         "personal.colorHealthGradient.count", "personal.colorPowerGradient.count" }) do
+        T.truthy(found[k], k)
+    end
+end)
+
 T.test("docked bars keep their own look and spot: switching it on moves nothing", function()
     local DUI, ns = login()
     local Style, sw, cb = DUI.Style, ns.swing, ns.playerCastbar

@@ -112,7 +112,7 @@ local function layout(s, p, w, h)
         if p.art and p.phase then clearReaction(s, p) end
         p.art, p.thin, p.left = art, thin, left
         -- CLAMP, or the client blends each edge with the far one.
-        p.idle:SetTexture(DUI.Art(sheet("", thin, left)), "CLAMP", "CLAMP")
+        p.idle:SetTexture(sheet("", thin, left), "CLAMP", "CLAMP")
     end
     for _, t in ipairs(p.layers) do
         BarFx.Pin(t, fill, side, h * BarFx.DAYBREAK_SPAN)
@@ -160,7 +160,7 @@ local function kick(s, p, dir, size)
     p.shot:Stop()
     local phase = dir < 0 and "-hit" or "-heal"
     p.phase = phase
-    p.react:SetTexture(DUI.Art(sheet(phase, p.thin, p.left)), "CLAMP", "CLAMP")
+    p.react:SetTexture(sheet(phase, p.thin, p.left), "CLAMP", "CLAMP")
     local alpha = BarFx.Get(s, "strength") or 1
     p.reactAlpha = math.max(0, math.min(1, alpha * (size or 1)))
     local c = p.light or { 1, 1, 1 }

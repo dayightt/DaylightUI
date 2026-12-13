@@ -481,11 +481,11 @@ function Options.Default(page, item)
     if item.get then
         d = item.default and item.default()
     elseif item.ends then
-        local e, defaults = item.ends, DUI.DB.EffectiveOf(page.defaults or {})
+        local e, defaults = item.ends, page.defaults or {}
         d = DUI.Style.EndGlyph(e.side, DUI.DB.GetPath(defaults, Options.Key(page, e.on)),
             DUI.DB.GetPath(defaults, Options.Key(page, e.flip)))
     else
-        d = DUI.DB.GetPath(DUI.DB.EffectiveOf(page.defaults or {}), Options.Key(page, item.key))
+        d = DUI.DB.GetPath(page.defaults or {}, Options.Key(page, item.key))
     end
     if item.invert and d ~= nil then return d ~= true end
     return d
@@ -1548,13 +1548,13 @@ function Options.NewSunrise(parent, crop)
     local sr = CreateFrame("Frame", nil, parent)
     sr.crop = crop
     sr.sky = sr:CreateTexture(nil, "BACKGROUND")
-    sr.sky:SetTexture(DUI.Art(DUI.MEDIA .. "logo-sky.png"))
+    sr.sky:SetTexture(DUI.MEDIA .. "logo-sky.png")
     sr.sky:SetTexCoord(0, 1, crop[1], crop[2])
     sr.sky:SetAllPoints(sr)
     sr.pieces = {}
     local function piece(key, owner, layer, blend)
         local tex = owner:CreateTexture(nil, layer)
-        tex:SetTexture(DUI.Art(DUI.MEDIA .. Options.BANNER_FILES[key]))
+        tex:SetTexture(DUI.MEDIA .. Options.BANNER_FILES[key])
         if blend then tex:SetBlendMode(blend) end
         sr.pieces[key] = tex
     end
@@ -1569,7 +1569,7 @@ function Options.NewSunrise(parent, crop)
     sr.front:SetAllPoints(sr)
     for _, key in ipairs({ "line1", "line2", "line3", "title", "tagline" }) do piece(key, sr.front, "ARTWORK") end
     sr.shine = sr.front:CreateTexture(nil, "OVERLAY")
-    sr.shine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+    sr.shine:SetTexture(DUI.MEDIA .. "glow.png")
     sr.shine:SetBlendMode("ADD")
     sr.shine:Hide()
     sr.key = {}
@@ -1767,7 +1767,7 @@ local SHARED_PROFILES = {
 
         -- Light sweep across the card on show.
         row.shine = h:CreateTexture(nil, "OVERLAY")
-        row.shine:SetTexture(DUI.Art(DUI.MEDIA .. "glow.png"))
+        row.shine:SetTexture(DUI.MEDIA .. "glow.png")
         row.shine:SetBlendMode("ADD")
         row.shine:SetHeight(Options.HOME_PROFILES_H + 20)
         row.shine:Hide()
@@ -1831,9 +1831,9 @@ Options.RegisterPage({
 })
 
 local generalColors = { Options.BorderColorRows("", "general") }
--- Themes (Themes.lua): Daylight's own card, then one card each, drawn in its
--- look. A click asks first, then puts the profile on it and reloads. The row
--- is hidden while there is no theme to pick.
+-- Themes other addons add (API.lua's me.AddTheme): Daylight's own card, then
+-- one card each, drawn in its look. A click asks first, then applies it. The
+-- row is hidden until an addon adds one.
 Options.THEME_CARD_H = 100   -- a card: its picture (62), the gap and the name row
 Options.THEME_COLS = 3
 
@@ -1850,10 +1850,9 @@ end
 local function askTheme(key)
     local W, L = DUI.Widgets, DUI.L
     local t = themeEntry(key)
-    local text = t and string.format(L["Use the %s look? It changes how Daylight UI looks: colors, fonts, frames and sounds. Anything you changed yourself stays."], t.label)
-        or L["Go back to Daylight UI's own look? Anything you changed yourself stays."]
-    -- Sizes and images are built once, so a new look is finished by a reload.
-    W.Ask({ key = "theme", text = text, reload = true, onYes = function() DUI.API.ApplyTheme(key) end })
+    local text = t and string.format(L["Use the %s look? It changes your accent, fonts, bar textures, borders, shadows and sounds. You can change any of them after."], t.label)
+        or L["Put Daylight UI's own look back? Your accent, fonts, bar textures, borders, shadows and sounds go back to how they came."]
+    W.Ask({ key = "theme", text = text, yes = L["Apply"], onYes = function() DUI.API.ApplyTheme(key) end })
 end
 
 local THEMES = {
@@ -1875,7 +1874,7 @@ local THEMES = {
                 label = function(k) local t = themeEntry(k); return t and t.label or "Daylight" end,
                 maker = function(k)
                     local t = themeEntry(k)
-                    return t and t.owner and string.format(DUI.L["by %s"], t.owner) or DUI.L["built in"]
+                    return t and string.format(DUI.L["by %s"], t.owner) or DUI.L["built in"]
                 end,
                 draw = function(c, k, w, h) Cards.Draw.theme(c, k, w, h) end,
                 get = function()

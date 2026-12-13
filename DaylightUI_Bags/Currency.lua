@@ -113,7 +113,7 @@ function Currency.Update(f)
             if not ok or type(info) ~= "table" then break end
             n = n + 1
             local b = slot(f, n)
-            b.icon:SetTexture(DUI.Art(info.iconFileID))
+            b.icon:SetTexture(info.iconFileID)
             local text = tostring(info.quantity or 0)
             if #text > 5 and type(AbbreviateNumbers) == "function" then
                 local aok, s = pcall(AbbreviateNumbers, info.quantity)

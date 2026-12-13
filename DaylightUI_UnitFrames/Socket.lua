@@ -188,8 +188,8 @@ end
 
 local function makeVignette(p)
     p.vignette = p.top:CreateTexture(nil, "ARTWORK", nil, 0)
-    p.vignette:SetTexture(DUI.Art(Socket.VIGNETTE))
-    p.vignette:SetVertexColor(DUI.Style.Shade(Socket.VIGNETTE_ALPHA))
+    p.vignette:SetTexture(Socket.VIGNETTE)
+    p.vignette:SetVertexColor(0, 0, 0, Socket.VIGNETTE_ALPHA)
     p.vignette:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.vignetteMask = p.top:CreateMaskTexture()
     p.vignetteMask:SetPoint("CENTER", p, "CENTER", 0, 0)
@@ -264,7 +264,7 @@ local function placeGlow(set, shell, m, T, ring, holder, layer, sub, over)
     set.glowOn = true
     local half, D = ring.half, ring.wide
     local function place(tex, size, file)
-        tex:SetTexture(DUI.Art(file))
+        tex:SetTexture(file)
         placeWhole(tex, ring.rel, size, ring.x, ring.y, ring.point, D)
         tex:Show()
     end
@@ -359,7 +359,7 @@ function Socket.LayoutEdges(f, shell, join, geo, cx, cy, one, heavy)
         local piece, other = join.bands[i], join.outlines[i]
         if not heavy then piece, other = other, piece end
         other:Hide()
-        piece:SetTexture(DUI.Art(Socket.FILLET_FILE))
+        piece:SetTexture(Socket.FILLET_FILE)
         local x0, x1, y0, y1 = Socket.FilletBox(half, e)
         if x0 then placeBox(piece, f, cx, cy, dir, vdir, x0, x1, y0 - one, y1) else piece:Hide() end
     end
@@ -425,7 +425,7 @@ function Socket.Layout(f, geo)
     -- showed as a ring of bright specks round the art.
     local open = 2 * geo.opening + 2 * Pixel.Px(m, Socket.GAP_PX)
     p.vignette:SetSize(open + 2 * D, open)
-    p.vignetteMask:SetTexture(DUI.Art(solid), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    p.vignetteMask:SetTexture(solid, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     p.vignetteMask:SetSize(open + 2 * D, open)
     p.vignette:SetShown(f.portraitShade ~= false)
 
@@ -441,9 +441,9 @@ function Socket.Layout(f, geo)
         own.side, own.shadowK = side, Socket.SHADOW_K
         -- On its own it sweeps the glow's two colors across itself.
         own.glowFrom, own.sweep = f.glowPortrait, true
-        own.outline:SetTexture(DUI.Art(solid))
-        own.band:SetTexture(DUI.Art(solid))
-        own.shadow:SetTexture(DUI.Art(soft))
+        own.outline:SetTexture(solid)
+        own.band:SetTexture(solid)
+        own.shadow:SetTexture(soft)
         placeWhole(own.outline, p, 2 * half, 0, 0, nil, D)
         placeWhole(own.band, p, 2 * (half - one), 0, 0, nil, D)
         placeWhole(own.shadow, p, shadowSize(m, shell, half), 0, -one, nil, D)
@@ -467,9 +467,9 @@ function Socket.Layout(f, geo)
     -- The bar's lit top line would end at the ring on top, with nothing like
     -- it below: off, so the frame meets the ring the same top and bottom.
     shell.opts.noLit = true
-    join.outline:SetTexture(DUI.Art(solid))
-    join.band:SetTexture(DUI.Art(solid))
-    join.shadow:SetTexture(DUI.Art(soft))
+    join.outline:SetTexture(solid)
+    join.band:SetTexture(solid)
+    join.shadow:SetTexture(soft)
     placeWhole(join.outline, f, 2 * half, cx, cy, "BOTTOMLEFT", D)
     placeWhole(join.band, f, 2 * (half - one), cx, cy, "BOTTOMLEFT", D)
     placeWhole(join.shadow, f, shadowSize(f, shell, half), cx, cy - one, "BOTTOMLEFT", D)
@@ -485,16 +485,16 @@ function Socket.Layout(f, geo)
     -- Inside the bar the ring keeps its whole border, outline and band, so it
     -- is as thick there as outside, with a soft shadow it casts on the bar.
     local box = { T, W - T, T, H - T }
-    socket.gap:SetTexture(DUI.Art(solid))
+    socket.gap:SetTexture(solid)
     paintGap(socket, join, shell)
     placeCrop(socket.gap, f, cx, cy, half, box, D)
-    socket.gapBand:SetTexture(DUI.Art(solid))
+    socket.gapBand:SetTexture(solid)
     placeCrop(socket.gapBand, f, cx, cy, half - one, box, D)
     if not heavy then socket.gapBand:Hide() end
     local toward = geo.outerRight and -1 or 1
     local shift = Pixel.Px(f, Socket.CAST_SHIFT)
-    socket.cast:SetTexture(DUI.Art(soft))
-    socket.cast:SetVertexColor(DUI.Style.Shade(Socket.CAST_ALPHA))
+    socket.cast:SetTexture(soft)
+    socket.cast:SetVertexColor(0, 0, 0, Socket.CAST_ALPHA)
     placeCrop(socket.cast, f, cx + toward * shift, cy - shift,
         half * (1 + Socket.CAST_REACH), box, D)
 

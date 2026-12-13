@@ -114,7 +114,7 @@ local function roundEdge(btn, R)
         else
             if not m then
                 m = btn:CreateMaskTexture()
-                m:SetTexture(DUI.Art(ROUND[key]), "CLAMP", "CLAMP")
+                m:SetTexture(ROUND[key], "CLAMP", "CLAMP")
                 btn.rounds[key] = m
             end
             m:ClearAllPoints()
@@ -196,17 +196,17 @@ end
 -- Gives a frame the pieces (edge, icon, shade, time, count), unplaced.
 function Widgets.Dress(btn)
     btn.Edge = btn:CreateTexture(nil, "BACKGROUND", nil, -1)
-    btn.Edge:SetTexture(DUI.Art(Widgets.WHITE))
+    btn.Edge:SetTexture(Widgets.WHITE)
     btn.EdgeR = btn:CreateTexture(nil, "BACKGROUND", nil, -1)
-    btn.EdgeR:SetTexture(DUI.Art(Widgets.WHITE))
+    btn.EdgeR:SetTexture(Widgets.WHITE)
     btn.Icon = btn:CreateTexture(nil, "ARTWORK")
     btn.Shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
-    btn.Shade:SetTexture(DUI.Art(Widgets.SHADE))
-    btn.Shade:SetVertexColor(DUI.Style.Shade(1))
+    btn.Shade:SetTexture(Widgets.SHADE)
+    btn.Shade:SetVertexColor(0, 0, 0, 1)
     btn.Caps = {}
     for _, key in ipairs(Widgets.CORNERS) do
         local c = btn:CreateTexture(nil, "ARTWORK", nil, 3)
-        c:SetTexture(DUI.Art(Widgets.FILLET), "CLAMP", "CLAMP")
+        c:SetTexture(Widgets.FILLET, "CLAMP", "CLAMP")
         c:SetTexCoord(unpack(Widgets.CAP_COORDS[key]))
         c:SetAlpha(0)
         btn.Caps[key] = c

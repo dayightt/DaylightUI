@@ -389,7 +389,7 @@ function PvP.Refresh(page)
         page.emblem:SetAlpha(d.rank > 0 and 1 or 0.35)
     else
         page.emblem:SetSize(PvP.EMBLEM_SIZE, PvP.EMBLEM_SIZE)
-        page.emblem:SetTexture(DUI.Art(DUI.MEDIA .. string.format(PvP.EMBLEM, math.min(math.max(d.rank, 1), PvP.LAST_BADGE))))
+        page.emblem:SetTexture(DUI.MEDIA .. string.format(PvP.EMBLEM, math.min(math.max(d.rank, 1), PvP.LAST_BADGE)))
         if d.rank > 0 then
             page.emblem:SetVertexColor(Style.Accent())   -- read now: follows an accent switch
             page.emblem:SetAlpha(1)

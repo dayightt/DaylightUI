@@ -8,9 +8,6 @@ local _, ns = ...
 local DUI = DaylightUI
 
 local Buttons = {}
--- The edge on a button holding an item you have on, the game's green.
-Buttons.EQUIPPED = { 0, 1, 0 }
-DUI.Palette.Role("bars.equipped", Buttons.EQUIPPED)
 ns.Buttons = Buttons
 
 local own = setmetatable({}, { __mode = "k" })   -- button -> its bar's def
@@ -348,7 +345,7 @@ Buttons.PAINTERS = {
         local icon = btn.icon
         if type(icon) ~= "table" then return end
         local tex = GetActionTexture(slot)
-        icon:SetTexture(DUI.Art(tex))
+        icon:SetTexture(tex)
         icon:SetShown(type(tex) ~= "nil")
         -- Bar 1 paging can change the slot without a slot event, so the empty
         -- backing, keybind and highlight follow it here.
@@ -386,7 +383,7 @@ Buttons.PAINTERS = {
         local border = btn.Border
         if type(border) ~= "table" then return end
         local on = IsEquippedAction(slot) == true
-        if on then border:SetVertexColor(Buttons.EQUIPPED[1], Buttons.EQUIPPED[2], Buttons.EQUIPPED[3], 0.35) end
+        if on then border:SetVertexColor(0, 1, 0, 0.35) end
         border:SetShown(on)      -- the skin keeps it at alpha 0
     end },
     -- Only isActive and shouldReplaceNormalCooldown are tested (never secret). The

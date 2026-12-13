@@ -113,40 +113,40 @@ function Minion.Create(p)
     local b = CreateFrame("Frame", nil, p)
     b:Hide()
     b.glow = b:CreateTexture(nil, "BACKGROUND", nil, -8)
-    b.glow:SetTexture(DUI.Art(Minion.GLOW))
+    b.glow:SetTexture(Minion.GLOW)
     b.glow:SetBlendMode("ADD")
     b.glow:SetPoint("CENTER")
     b.glow:SetAlpha(0)
     b.shadow = b:CreateTexture(nil, "BACKGROUND", nil, -7)
-    b.shadow:SetTexture(DUI.Art(Minion.GLOW))
-    b.shadow:SetVertexColor(DUI.Style.Shade(0.8))
+    b.shadow:SetTexture(Minion.GLOW)
+    b.shadow:SetVertexColor(0, 0, 0, 0.8)
     b.shadow:SetPoint("CENTER", 0, -1)
     b.disc = b:CreateTexture(nil, "BACKGROUND")
-    b.disc:SetTexture(DUI.Art(Minion.DISC))
-    DUI.Palette.Paint(b.disc, "SetVertexColor", DUI.Style.WELL, 1)
+    b.disc:SetTexture(Minion.DISC)
+    b.disc:SetVertexColor(0.02, 0.02, 0.02, 1)
     b.disc:SetPoint("CENTER")
     -- The game's portraits are already round, so no mask.
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetPoint("CENTER")
     b.hover = b:CreateTexture(nil, "ARTWORK", nil, 1)
-    b.hover:SetTexture(DUI.Art(Minion.DISC))
+    b.hover:SetTexture(Minion.DISC)
     b.hover:SetBlendMode("ADD")
     b.hover:SetVertexColor(1, 1, 1, Minion.HOVER)
     b.hover:SetPoint("CENTER")
     b.hover:Hide()
     b.ring = b:CreateTexture(nil, "OVERLAY")
-    b.ring:SetTexture(DUI.Art(Minion.RING))
+    b.ring:SetTexture(Minion.RING)
     b.ring:SetPoint("CENTER")
     -- The square look: a dark backing and four edges in the element's color, no masks.
     b.back = b:CreateTexture(nil, "BACKGROUND", nil, 1)
-    b.back:SetTexture(DUI.Art(WHITE))
-    DUI.Palette.Paint(b.back, "SetVertexColor", DUI.Style.WELL, 1)
+    b.back:SetTexture(WHITE)
+    b.back:SetVertexColor(0.02, 0.02, 0.02, 1)
     b.back:SetAllPoints(b)
     b.back:Hide()
     b.edges = {}
     for i = 1, 4 do
         local e = b:CreateTexture(nil, "OVERLAY")
-        e:SetTexture(DUI.Art(WHITE))
+        e:SetTexture(WHITE)
         e:Hide()
         b.edges[i] = e
     end
@@ -184,7 +184,7 @@ function Minion.Layout(p, c, kind, h)
         local t = border and DUI.Pixel.Px(b, Minion.EDGE) or 0
         local inner = s - 2 * t
         b.icon:SetSize(inner, inner)
-        b.hover:SetTexture(DUI.Art(WHITE))
+        b.hover:SetTexture(WHITE)
         b.hover:SetSize(inner, inner)
         local e = b.edges
         e[1]:ClearAllPoints(); e[1]:SetPoint("TOPLEFT"); e[1]:SetPoint("TOPRIGHT"); e[1]:SetHeight(t)
@@ -197,7 +197,7 @@ function Minion.Layout(p, c, kind, h)
         b.ring:SetSize(s / Minion.RING_OUTER, s / Minion.RING_OUTER)
         b.disc:SetSize(inner + 2, inner + 2)
         b.icon:SetSize(inner, inner)
-        b.hover:SetTexture(DUI.Art(Minion.DISC))
+        b.hover:SetTexture(Minion.DISC)
         b.hover:SetSize(inner, inner)
     end
     -- A square spell icon in a round badge gets the disc as its one mask; the
@@ -205,7 +205,7 @@ function Minion.Layout(p, c, kind, h)
     local round = not b.square and icon ~= "portrait"
     if round and not b.mask then
         b.mask = b:CreateMaskTexture()
-        b.mask:SetTexture(DUI.Art(Minion.DISC), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        b.mask:SetTexture(Minion.DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         b.mask:SetAllPoints(b.icon)
     end
     if round ~= (b.masked or false) then
@@ -220,7 +220,7 @@ local function paintIcon(b, u, element, id)
     local tex = b.iconKind == "spell" and id and plain(C_Spell and C_Spell.GetSpellTexture, id)
         or b.iconKind == "element" and element and Minion.ELEMENT_ICONS[element]
     if tex then
-        b.icon:SetTexture(DUI.Art(tex))
+        b.icon:SetTexture(tex)
         Style.CropIcon(b.icon)
     else
         b.icon:SetTexCoord(0, 1, 0, 1)

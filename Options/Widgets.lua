@@ -166,11 +166,7 @@ function W.TextDaylight(fs)
 end
 
 -- Dark text on a light accent (rogue yellow, priest white), light otherwise.
--- A bar texture shown as a strip in a menu row.
-W.SWATCH_TINT = { 0.45, 0.45, 0.5 }
-DUI.Palette.Role("options.widgets.swatchTint", W.SWATCH_TINT)
 W.ON_LIGHT = { 0.08, 0.08, 0.09 }
-DUI.Palette.Role("options.widgets.onLight", W.ON_LIGHT)   -- a theme can replace it (Palette.lua)
 function W.OnAccent()
     local r, g, b = Style.Accent()
     if r * 0.299 + g * 0.587 + b * 0.114 > 0.55 then return W.ON_LIGHT end
@@ -191,7 +187,7 @@ end
 local SLICE = 10
 function W.Round(parent, layer, sublevel, outline)
     local t = parent:CreateTexture(nil, layer or "BACKGROUND", nil, sublevel or 0)
-    t:SetTexture(DUI.Art(MEDIA .. (outline and "ui-round-line.png" or "ui-round.png")))
+    t:SetTexture(MEDIA .. (outline and "ui-round-line.png" or "ui-round.png"))
     if t.SetTextureSliceMargins then
         t:SetTextureSliceMargins(SLICE, SLICE, SLICE, SLICE)
         if t.SetTextureSliceMode and Enum and Enum.UITextureSliceMode then
@@ -203,7 +199,7 @@ end
 
 function W.Icon(parent, file, size, color, layer)
     local t = parent:CreateTexture(nil, layer or "ARTWORK")
-    t:SetTexture(DUI.Art(MEDIA .. file))
+    t:SetTexture(MEDIA .. file)
     t:SetSize(size, size)
     W.Tint(t, color or C.dim)
     return t
@@ -312,7 +308,7 @@ function W.Trace(frame, inset, thick, layer, quiet)
     local tr = { p = 0 }
     for _, key in ipairs({ "top", "right", "left", "bottom" }) do
         local t = frame:CreateTexture(nil, layer or "BORDER", nil, 6)
-        t:SetTexture(DUI.Art(WHITE))
+        t:SetTexture(WHITE)
         t:Hide()
         tr[key] = t
     end
@@ -328,7 +324,7 @@ function W.Trace(frame, inset, thick, layer, quiet)
     local G = BTN.gleam
     for i = 1, 2 do
         local g = frame:CreateTexture(nil, layer or "BORDER", nil, 7)
-        g:SetTexture(DUI.Art(MEDIA .. "glow.png"))
+        g:SetTexture(MEDIA .. "glow.png")
         g:SetBlendMode("ADD")
         g:SetSize(G.size, G.size)
         DUI.Palette.Paint(g, "SetVertexColor", G.color, 1)
@@ -461,7 +457,7 @@ function W.ButtonLook(b, s, text, quiet)
     local T = band - one
     local function layer(sub, inset)
         local t = b:CreateTexture(nil, "BACKGROUND", nil, sub)
-        t:SetTexture(DUI.Art(WHITE))
+        t:SetTexture(WHITE)
         t:SetPoint("TOPLEFT", b, "TOPLEFT", inset, -inset)
         t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -inset, inset)
         return t
@@ -471,7 +467,7 @@ function W.ButtonLook(b, s, text, quiet)
     s.band = layer(-7, one)
     s.fill = layer(-6, band)
     s.lit = b:CreateTexture(nil, "BACKGROUND", nil, -5)
-    s.lit:SetTexture(DUI.Art(WHITE))
+    s.lit:SetTexture(WHITE)
     s.lit:SetPoint("TOPLEFT", s.fill, "TOPLEFT", 0, 0)
     s.lit:SetPoint("TOPRIGHT", s.fill, "TOPRIGHT", 0, 0)
     s.lit:SetHeight(one)
@@ -683,9 +679,9 @@ local function glowTex(b, pool, kind)
     if not t then
         t = b.glowOn:CreateTexture(nil, b.glowLayer, nil, b.glowSub)
         if kind == "corner" then
-            t:SetTexture(DUI.Art(Style.SHELL_ART.SHADOW), "CLAMP", "CLAMP")
+            t:SetTexture(Style.SHELL_ART.SHADOW, "CLAMP", "CLAMP")
         else
-            t:SetTexture(DUI.Art(kind == true and MEDIA .. "glow.png" or WHITE))
+            t:SetTexture(kind == true and MEDIA .. "glow.png" or WHITE)
         end
         t:SetBlendMode("ADD")
         if not kind and CreateColor then t.glowFrom, t.glowTo = CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1) end
@@ -1521,7 +1517,7 @@ function W.Link(parent, size, opts)
     b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
     if own then b.text:SetAlpha(W.LINK_DIM) end
     b.line = b:CreateTexture(nil, "ARTWORK")
-    b.line:SetTexture(DUI.Art(WHITE))
+    b.line:SetTexture(WHITE)
     b.line:SetHeight(1)
     b.line:SetPoint("TOPLEFT", b.text, "BOTTOMLEFT", 0, -2)
     b.line:SetWidth(0.01)
@@ -1710,7 +1706,7 @@ function W.Close(parent, onClick, size, icon)
     W.CloseReach(b)
     W.PadSkip(b)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetTexture(DUI.Art(MEDIA .. "ui-close.png"))
+    b.icon:SetTexture(MEDIA .. "ui-close.png")
     b.icon:SetSize(icon or W.CLOSE_ICON, icon or W.CLOSE_ICON)
     b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
     function b.Paint(over)
@@ -1745,7 +1741,7 @@ function W.DressClose(b)
     W.CloseReach(b)
     local x = b:CreateTexture(nil, "OVERLAY")
     dressedClose[b] = x
-    x:SetTexture(DUI.Art(MEDIA .. "ui-close.png"))
+    x:SetTexture(MEDIA .. "ui-close.png")
     x:SetSize(W.CLOSE_ICON, W.CLOSE_ICON)
     x:SetPoint("CENTER", b, "CENTER", 0, 0)
     local down, over = false, false
@@ -1778,7 +1774,7 @@ function W.MapButton(parent, icon, onClick)
     b.rim = W.Round(b, "BORDER", 0, true)
     b.rim:SetAllPoints(b)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetTexture(DUI.Art(MEDIA .. icon))
+    b.icon:SetTexture(MEDIA .. icon)
     b.icon:SetSize(W.MAP_BUTTON_ICON, W.MAP_BUTTON_ICON)
     b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
     function b.Paint(over)
@@ -1819,7 +1815,7 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
     -- b.art, when a row sets it, may answer with another picture for this file.
     function b.SetIcon(file)
         b.file = file
-        b.icon:SetTexture(DUI.Art(b.art and b.art(file) or MEDIA .. file))
+        b.icon:SetTexture(b.art and b.art(file) or MEDIA .. file)
     end
     b.SetIcon(icon)
     b.over = 0
@@ -2181,7 +2177,7 @@ function W.ButtonIcon(b, file, opts)
         lay()
     end
     function b.SetIcon(what, atlas)
-        if atlas or opts.atlas then icon:SetAtlas(what) else icon:SetTexture(DUI.Art(MEDIA .. what)) end
+        if atlas or opts.atlas then icon:SetAtlas(what) else icon:SetTexture(MEDIA .. what) end
     end
     function b.SetWords(words)
         b.text:SetText(words or "")
@@ -2628,7 +2624,7 @@ function W.TabLook(b, s, text, opts)
     if opts.under then s.lineRest:SetPoint("TOP", text, "BOTTOM", 0, -opts.under)
     else s.lineRest:SetPoint("BOTTOM", b, "BOTTOM", inset / 2, 0) end
     s.line = b:CreateTexture(nil, "ARTWORK")
-    s.line:SetTexture(DUI.Art(WHITE))
+    s.line:SetTexture(WHITE)
     s.line:SetAllPoints(s.lineRest)
     s.line:Hide()
     s.litKey, s.growKey = {}, {}
@@ -2722,7 +2718,7 @@ function W.Tab(parent, text, opts)
         local g = b.glow
         if not g then
             g = b:CreateTexture(nil, "BACKGROUND")
-            g:SetTexture(DUI.Art(MEDIA .. "glow.png"))
+            g:SetTexture(MEDIA .. "glow.png")
             g:SetBlendMode("ADD")
             g:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", -W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
             g:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
@@ -2778,7 +2774,7 @@ function W.ColumnHead(parent, cols, onSort)
     head:SetHeight(W.COLUMN_H)
     head.cols, head.cells = cols or {}, {}
     head.rule = head:CreateTexture(nil, "ARTWORK")
-    head.rule:SetTexture(DUI.Art(WHITE))
+    head.rule:SetTexture(WHITE)
     head.rule:SetVertexColor(1, 1, 1, 0.06)
     head.rule:SetHeight(1)
     head.rule:SetPoint("BOTTOMLEFT", head, "BOTTOMLEFT", 0, 0)
@@ -2935,7 +2931,6 @@ if DUI.On then DUI.On("StyleChanged", function() for h in pairs(heads) do h.Pain
 -- W.BarColor, W.BarPair, or Style.PaintAccent(bar.fill).
 W.BAR_H = 4
 W.BAR_TRACK = { 1, 1, 1, 0.07 }
-DUI.Palette.Role("options.widgets.barTrack", W.BAR_TRACK)   -- a theme can replace it (Palette.lua)
 -- Bar textures picked on General > Appearance: the fill texture is laid over
 -- the rounded fill in MOD blend so the colors and gradient show through, and
 -- the background texture sits in the track at W.BAR_TRACK_TEXTURED. Both are
@@ -2949,7 +2944,7 @@ local function capped(bar, over, layer, sub)
     t:SetAllPoints(over)
     for _, side in ipairs({ "l", "r" }) do
         local m = bar:CreateMaskTexture()
-        m:SetTexture(DUI.Art(MEDIA .. "mask-cap-" .. side .. ".png"), "CLAMP", "CLAMP")
+        m:SetTexture(MEDIA .. "mask-cap-" .. side .. ".png", "CLAMP", "CLAMP")
         m:SetPoint(side == "l" and "LEFT" or "RIGHT", over, side == "l" and "LEFT" or "RIGHT", 0, 0)
         t:AddMaskTexture(m)
         t["cap" .. side] = m
@@ -2981,7 +2976,7 @@ function W.PaintBarTexture(bar)
         -- which keeps the round caps (the client ignores masks on MOD).
         local shade = Style.ShadeOf(fg)
         if fg then
-            bar.grain:SetTexture(DUI.Art(shade or fg))
+            bar.grain:SetTexture(shade or fg)
             bar.grain:SetBlendMode(shade and "BLEND" or "MOD")
         end
         if shade then
@@ -2993,7 +2988,7 @@ function W.PaintBarTexture(bar)
     end
     if bar.trackGrain then
         if bg then
-            bar.trackGrain:SetTexture(DUI.Art(bg))
+            bar.trackGrain:SetTexture(bg)
             local c = W.BAR_TRACK
             DUI.Palette.Paint(bar.trackGrain, "SetVertexColor", c, W.BAR_TRACK_TEXTURED)
         end
@@ -3105,7 +3100,7 @@ function W.SegmentBar(parent, h, opts)
         -- under the caps' clamped white edge, so it stays square.
         for _, side in ipairs({ "l", "r" }) do
             local m = s:CreateMaskTexture()
-            m:SetTexture(DUI.Art(MEDIA .. "mask-cap-" .. side .. ".png"), "CLAMP", "CLAMP")
+            m:SetTexture(MEDIA .. "mask-cap-" .. side .. ".png", "CLAMP", "CLAMP")
             m:SetPoint(side == "l" and "LEFT" or "RIGHT", s, side == "l" and "LEFT" or "RIGHT", 0, 0)
             local ch = s:GetHeight()
             m:SetSize(ch, ch)
@@ -3165,7 +3160,6 @@ W.DAY_GAP = 3
 W.DAY_UP = Style.INK.MONEY
 W.DAY_DOWN = Style.INK.DAMAGE
 W.DAY_EMPTY = { 1, 1, 1, 0.12 }
-DUI.Palette.Role("options.widgets.dayEmpty", W.DAY_EMPTY)   -- a theme can replace it (Palette.lua)
 
 function W.DayBars(parent, h, opts)
     opts = opts or {}
@@ -3290,7 +3284,7 @@ function W.Scroll(sf, opts)
     bar.track:SetAllPoints(bar)
     W.Tint(bar.track, S.track)
     bar.thumb = bar:CreateTexture(nil, "ARTWORK")
-    bar.thumb:SetTexture(DUI.Art(DUI.MEDIA .. "ui-pill.png"))
+    bar.thumb:SetTexture(DUI.MEDIA .. "ui-pill.png")
     bar.thumb:SetWidth(S.width)
     W.Tint(bar.thumb, S.thumb)
     bar:SetAlpha(0)
@@ -3669,11 +3663,11 @@ function W.SwitchLook(b, s, width)
     local k = w / SWITCH_W
     local knob, margin = KNOB * k, 2 * k
     s.track = b:CreateTexture(nil, "ARTWORK")
-    s.track:SetTexture(DUI.Art(MEDIA .. "ui-pill.png"))
+    s.track:SetTexture(MEDIA .. "ui-pill.png")
     s.track:SetSize(w, SWITCH_H * k)
     s.track:SetPoint("CENTER", b, "CENTER", 0, 0)
     s.knob = b:CreateTexture(nil, "OVERLAY")
-    s.knob:SetTexture(DUI.Art(MEDIA .. "ui-knob.png"))
+    s.knob:SetTexture(MEDIA .. "ui-knob.png")
     s.knob:SetSize(knob, knob)
     local OFF, ON = margin, w - knob - margin
     local function place(x)
@@ -3755,17 +3749,17 @@ end
 function W.SliderLook(sl, s)
     s = s or {}
     s.track = sl:CreateTexture(nil, "BACKGROUND")
-    s.track:SetTexture(DUI.Art(MEDIA .. "ui-pill.png"))
+    s.track:SetTexture(MEDIA .. "ui-pill.png")
     s.track:SetPoint("LEFT", sl, "LEFT", 0, 0)
     s.track:SetPoint("RIGHT", sl, "RIGHT", 0, 0)
     s.track:SetHeight(4)
     W.Tint(s.track, C.track)
     s.fill = sl:CreateTexture(nil, "BORDER")
-    s.fill:SetTexture(DUI.Art(MEDIA .. "ui-pill.png"))
+    s.fill:SetTexture(MEDIA .. "ui-pill.png")
     s.fill:SetPoint("LEFT", s.track, "LEFT", 0, 0)
     s.fill:SetHeight(4)
     W.TintDaylight(s.fill)
-    sl:SetThumbTexture(DUI.Art(MEDIA .. "ui-knob.png"))
+    sl:SetThumbTexture(MEDIA .. "ui-knob.png")
     local thumb = sl:GetThumbTexture()
     -- Knob grows on hover and shrinks back FAST.
     local knobSize
@@ -4163,8 +4157,8 @@ local function fillRow(r, n)
     local file = opts.fetch and opts.fetch(k)
     Style.SetFace(r.text, (opts.preview == "font" and file) or W.BODY, SIZE.body, "", 0.7)
     if opts.preview == "bar" and file then
-        r.swatch:SetTexture(DUI.Art(file))
-        r.swatch:SetVertexColor(W.SWATCH_TINT[1], W.SWATCH_TINT[2], W.SWATCH_TINT[3], 1)
+        r.swatch:SetTexture(file)
+        r.swatch:SetVertexColor(0.45, 0.45, 0.5, 1)
         r.swatch:Show()
     else
         r.swatch:Hide()
@@ -5578,10 +5572,10 @@ function W.HeroButton(parent, text, h)
     b:SetHeight(h)
     local s = Style.Shell(b, { borderPx = 2, flat = true, noBevel = true, cornerPx = 0, bgAlpha = 0.9 })
     b.fill = b:CreateTexture(nil, "ARTWORK")
-    b.fill:SetTexture(DUI.Art(WHITE))
+    b.fill:SetTexture(WHITE)
     b.fill:SetAllPoints(b)
     b.shine = b:CreateTexture(nil, "OVERLAY")
-    b.shine:SetTexture(DUI.Art(WHITE))
+    b.shine:SetTexture(WHITE)
     b.shine:SetBlendMode("ADD")
     b.shine:SetHeight(h)
     b.shine:Hide()
@@ -5764,7 +5758,7 @@ function W.Chip(parent, text)
         if not b.dot and not on then return end
         if not b.dot then
             b.dot = b:CreateTexture(nil, "OVERLAY")
-            b.dot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+            b.dot:SetTexture(DUI.MEDIA .. "shape-circle.png")
             b.dot:SetSize(W.CHIP_DOT, W.CHIP_DOT)
             b.dot:SetPoint("CENTER", b, "TOPRIGHT", -4, -4)
         end
@@ -5859,7 +5853,7 @@ function W.Role(parent, size)
     b:SetSize(size or W.ROLE, size or W.ROLE)
     b.art = b:CreateTexture(nil, "ARTWORK")
     b.art:SetAllPoints(b)
-    b.art:SetTexture(DUI.Art(MEDIA .. W.ROLE_SHEET))
+    b.art:SetTexture(MEDIA .. W.ROLE_SHEET)
     function b.Set(role, open)
         local c = W.ROLE_COORDS[role]
         b:SetShown(c ~= nil)
@@ -6382,7 +6376,7 @@ local function iconDraw(f)
             if icon then
                 b:ClearAllPoints()
                 b:SetPoint("TOPLEFT", f.grid, "TOPLEFT", c * pitch, -((row + r) * pitch - f.at))
-                b.icon:SetTexture(DUI.Art(W.IconFile(icon)))
+                b.icon:SetTexture(W.IconFile(icon))
                 b.current = f.spec ~= nil and icon == f.spec.current
                 DUI.Win.Parts.FitItemIcon(b)
                 iconPaintTile(b)
@@ -6522,7 +6516,7 @@ local function buildRing()
     ring.center = CreateFrame("Frame", nil, ring)
     ring.center:SetSize(1, 1)
     ring.dot = ring.center:CreateTexture(nil, "ARTWORK")
-    ring.dot:SetTexture(DUI.Art(DUI.MEDIA .. "shape-circle.png"))
+    ring.dot:SetTexture(DUI.MEDIA .. "shape-circle.png")
     ring.dot:SetSize(W.ICON_RING.dot, W.ICON_RING.dot)
     ring.dot:SetPoint("CENTER")
     ring.pool, ring.cells = {}, {}
@@ -6590,7 +6584,7 @@ function W.IconRing(spec)
     for i, it in ipairs(items) do
         local c = ringCell(i)
         c.key, c.picked = it.key, it.picked == true
-        c.art:SetTexture(DUI.Art(it.icon or 134400))
+        c.art:SetTexture(it.icon or 134400)
         c.badge:SetText(it.badge ~= nil and tostring(it.badge) or "")
         Style.PaintAccent(c.ring, 1)
         c.ring:SetShown(c.picked)

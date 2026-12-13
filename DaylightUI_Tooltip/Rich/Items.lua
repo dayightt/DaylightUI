@@ -65,7 +65,6 @@ Items.WEAPON_CLASS = Enum and Enum.ItemClass and Enum.ItemClass.Weapon or 2
 Items.RECIPE_CLASS = Enum and Enum.ItemClass and Enum.ItemClass.Recipe or 9
 Items.QUEST_CLASS = Enum and Enum.ItemClass and Enum.ItemClass.Questitem or 12
 Items.WEAPON_COLOR = { 1.00, 0.62, 0.50 }
-DUI.Palette.Role("tooltip.items.weaponColor", Items.WEAPON_COLOR)   -- a theme can replace it (Palette.lua)
 Items.CLASS_COLORS = {
     [0] = { 0.58, 0.90, 0.58 },  -- consumable, green
     [1] = { 0.86, 0.70, 0.52 },  -- container, leather brown
@@ -102,13 +101,9 @@ Items.RECIPE_COLORS = {
 }
 -- Where it goes: weapons, jewelry, worn armor, anything else.
 Items.SLOT_WEAPON = { 0.66, 0.80, 1.00 }
-DUI.Palette.Role("tooltip.items.slotWeapon", Items.SLOT_WEAPON)   -- a theme can replace it (Palette.lua)
 Items.SLOT_JEWELRY = { 0.98, 0.62, 0.86 }
-DUI.Palette.Role("tooltip.items.slotJewelry", Items.SLOT_JEWELRY)   -- a theme can replace it (Palette.lua)
 Items.SLOT_ARMOR = { 1.00, 0.72, 0.68 }
-DUI.Palette.Role("tooltip.items.slotArmor", Items.SLOT_ARMOR)   -- a theme can replace it (Palette.lua)
 Items.SLOT_OTHER = { 0.92, 0.84, 0.66 }
-DUI.Palette.Role("tooltip.items.slotOther", Items.SLOT_OTHER)   -- a theme can replace it (Palette.lua)
 Items.SLOT_COLORS = {
     INVTYPE_WEAPON = Items.SLOT_WEAPON, INVTYPE_2HWEAPON = Items.SLOT_WEAPON,
     INVTYPE_WEAPONMAINHAND = Items.SLOT_WEAPON, INVTYPE_WEAPONOFFHAND = Items.SLOT_WEAPON,
@@ -124,15 +119,10 @@ Items.SLOT_COLORS = {
 -- Binding and Unique tags: bound to you, binds as you pick it up, free to
 -- trade until worn or used, shared across the account, one of a kind.
 Items.BIND_YOURS = { 0.72, 0.74, 1.00 }
-DUI.Palette.Role("tooltip.items.bindYours", Items.BIND_YOURS)   -- a theme can replace it (Palette.lua)
 Items.BIND_PICKUP = { 1.00, 0.64, 0.58 }
-DUI.Palette.Role("tooltip.items.bindPickup", Items.BIND_PICKUP)   -- a theme can replace it (Palette.lua)
 Items.BIND_TRADE = { 0.58, 0.92, 0.62 }
-DUI.Palette.Role("tooltip.items.bindTrade", Items.BIND_TRADE)   -- a theme can replace it (Palette.lua)
 Items.BIND_USE = { 0.98, 0.84, 0.50 }
-DUI.Palette.Role("tooltip.items.bindUse", Items.BIND_USE)   -- a theme can replace it (Palette.lua)
 Items.BIND_ACCOUNT = { 0.50, 0.86, 1.00 }
-DUI.Palette.Role("tooltip.items.bindAccount", Items.BIND_ACCOUNT)   -- a theme can replace it (Palette.lua)
 local badgeInk
 function Items.BadgeColor(t)
     if not badgeInk then

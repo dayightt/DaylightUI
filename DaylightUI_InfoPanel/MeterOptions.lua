@@ -234,7 +234,7 @@ end
 local function updateLine(line, e, i, own)
     local Style = DUI.Style
     line.id = e.id
-    line.icon:SetTexture(DUI.Art(ns.Meter.ICON(iconOf(e))))
+    line.icon:SetTexture(ns.Meter.ICON(iconOf(e)))
     line.icon:SetVertexColor(Style.Accent())
     line.name.SetLabel(Windows().Name(e))
     local state = e.cfg.enabled == false and (" · " .. L["Off"]) or ""

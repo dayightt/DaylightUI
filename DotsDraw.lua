@@ -19,7 +19,6 @@ local Style = DUI.Style
 
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 Dots.TINT = { 0, 0, 0, 0.45 } -- the veil, a soft darker shade
-DUI.Palette.Role("core.dotsDraw.tint", Dots.TINT)   -- a theme can replace it (Palette.lua)
 Dots.SKULL_COLOR = { 0.92, 0.36, 0.3 } -- warm red, so it never looks like the raid marker's white skull
 DUI.Palette.Role("dots.skull", Dots.SKULL_COLOR)   -- a theme can replace it (Palette.lua)
 Dots.SKULL_BAR = 10000
@@ -51,19 +50,19 @@ function Dots.NewVeil(bar, level)
     veil:SetClipsChildren(true)
     veil:SetFrameLevel(bar:GetFrameLevel() + (level or 1))
     local v = CreateFrame("StatusBar", nil, veil)
-    v:SetStatusBarTexture(DUI.Art(WHITE))
+    v:SetStatusBarTexture(WHITE)
     v:SetMinMaxValues(0, 1)
     v:SetValue(0)
     veil.bar = v
     -- The band's angled back end: a wedge laid behind it (Dots.LayoutVeil).
     local w = v:CreateTexture(nil, "ARTWORK")
-    w:SetTexture(DUI.Art(WHITE))
+    w:SetTexture(WHITE)
     w.mask = v:CreateMaskTexture()
     w:AddMaskTexture(w.mask)
     w:Hide()
     veil.wedge = w
     veil.edge = v:CreateTexture(nil, "OVERLAY")
-    veil.edge:SetColorTexture(DUI.Style.Shade(EDGE_ALPHA))
+    veil.edge:SetColorTexture(0, 0, 0, EDGE_ALPHA)
     Dots.TintVeil(veil, Dots.TINT)
     veil:Hide()
     return veil
@@ -110,7 +109,7 @@ function Dots.LayoutVeil(veil, bar, growLeft)
         w:SetPoint("TOP" .. lead, tex, "TOP" .. back, 0, 0)
         w:SetPoint("BOTTOM" .. lead, tex, "BOTTOM" .. back, 0, 0)
         w:SetWidth(cut)
-        w.mask:SetTexture(DUI.Art(Style.SlantImage(true, side, under, cut, bar)), "CLAMP", "CLAMP")
+        w.mask:SetTexture(Style.SlantImage(true, side, under, cut, bar), "CLAMP", "CLAMP")
         w.mask:ClearAllPoints()
         w.mask:SetPoint("TOP" .. back, w, "TOP" .. back, 0, 0)
         w.mask:SetPoint("BOTTOM" .. back, w, "BOTTOM" .. back, 0, 0)
@@ -142,12 +141,12 @@ function Dots.NewSkull(parent, size)
     skull:SetClipsChildren(true)
     local b = CreateFrame("StatusBar", nil, skull)
     b:SetPoint("RIGHT", skull, "RIGHT", 0, 0)
-    b:SetStatusBarTexture(DUI.Art(WHITE))
+    b:SetStatusBarTexture(WHITE)
     b:SetStatusBarColor(0, 0, 0, 0)
     b:SetMinMaxValues(0, 1)
     b:SetValue(0)
     local icon = b:CreateTexture(nil, "OVERLAY")
-    icon:SetTexture(DUI.Art(DUI.MEDIA .. "kill-skull.png"))
+    icon:SetTexture(DUI.MEDIA .. "kill-skull.png")
     DUI.Palette.Paint(icon, "SetVertexColor", Dots.SKULL_COLOR, 1)
     icon:SetPoint("RIGHT", b:GetStatusBarTexture(), "RIGHT", 0, 0)
     skull.bar, skull.icon = b, icon

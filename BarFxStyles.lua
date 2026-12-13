@@ -103,9 +103,9 @@ local function layout(s, p, w, h)
         p.art = art
         -- CLAMP, or the game blends each edge with the far one.
         if p.pixel then
-            p.sheet:SetTexture(DUI.Art(sheetFile(p.name, thin, left)), "CLAMP", "CLAMP", "NEAREST")
+            p.sheet:SetTexture(sheetFile(p.name, thin, left), "CLAMP", "CLAMP", "NEAREST")
         else
-            p.sheet:SetTexture(DUI.Art(sheetFile(p.name, thin, left)), "CLAMP", "CLAMP")
+            p.sheet:SetTexture(sheetFile(p.name, thin, left), "CLAMP", "CLAMP")
         end
         p.flare:SetTexCoord(left and 1 or 0, left and 0 or 1, 0, 1)
     end
@@ -152,10 +152,10 @@ local function build(s, name, sheet, gray)
     p.sheet = layer(p, s)
     if gray then p.sheet:SetDesaturated(true) end
     p.flare = layer(p, s)
-    p.flare:SetTexture(DUI.Art(BarFx.FLARE), "CLAMP", "CLAMP")
+    p.flare:SetTexture(BarFx.FLARE, "CLAMP", "CLAMP")
     p.flare:SetAlpha(0)
     p.line = layer(p, s)
-    p.line:SetTexture(DUI.Art(WHITE))
+    p.line:SetTexture(WHITE)
     p.anim = s.bar:CreateAnimationGroup()
     p.anim:SetLooping("REPEAT")
     local a = p.anim:CreateAnimation("FlipBook")
@@ -229,7 +229,6 @@ end))
 -- rise. The sheet is drawn orange, so it's shown without its color: its
 -- brightness still carries the cooling, and the picked colors light it.
 BarFx.EMBER_HOT = { 1, 0.92, 0.66 }
-DUI.Palette.Role("core.barFxStyles.emberHot", BarFx.EMBER_HOT)   -- a theme can replace it (Palette.lua)
 BarFx.Add("embers", function() return L["Embers"] end, def("embers", function(hi, white)
     return mix(hi, BarFx.EMBER_HOT, white(0.25)), mix(hi, BarFx.EMBER_HOT, white(0.3)), mix(hi, BarFx.EMBER_HOT, white(0.5))
 end, nil, true))
@@ -268,7 +267,7 @@ end
 
 local function over(s, blend)
     local t = s.bar:CreateTexture(nil, "ARTWORK", nil, BarFx.FX_SUB)
-    t:SetTexture(DUI.Art(WHITE))
+    t:SetTexture(WHITE)
     t:SetBlendMode(blend)
     Style.FollowFill(s.bar, t)
     return t
@@ -279,7 +278,7 @@ BarFx.Add("tide", function() return L["Tide"] end, {
         local p = {}
         p.swell = over(s, "ADD")
         -- CLAMP, or the game blends the top edge with the bottom one.
-        p.swell:SetTexture(DUI.Art(BarFx.TIDE), "CLAMP", "CLAMP")
+        p.swell:SetTexture(BarFx.TIDE, "CLAMP", "CLAMP")
         p.surge = over(s, "ADD")
         p.surge:SetAlpha(0)
         p.ebb = over(s, "BLEND")
@@ -316,7 +315,7 @@ BarFx.Add("tide", function() return L["Tide"] end, {
         local surge = BarFx.Picked(s) and lo and mix(lo, WHITE_HOT, w) or c
         p.swell:SetVertexColor(c[1], c[2], c[3], alpha * BarFx.TIDE_GLOW)
         p.surge:SetVertexColor(surge[1], surge[2], surge[3])
-        p.ebb:SetVertexColor(DUI.Style.Shade())
+        p.ebb:SetVertexColor(0, 0, 0)
     end,
     kick = function(s, p, dir, size)
         local Motion = DUI.Motion

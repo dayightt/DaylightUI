@@ -1462,26 +1462,41 @@ T.test("skins: a window walk past a list with no view yet makes no error", funct
     T.truthy(Kit.ShellOf(box.rows[1]), "its rows styled once the list fills")
 end)
 
-T.test("skins: /dui skins profile toggles", function()
+-- The timing tool lives in the dev addon (DaylightUI_Dev/SkinsProfile.lua).
+local function loadSkinsProfile()
+    assert(loadfile("DaylightUI_Dev/SkinsProfile.lua"))("DaylightUI_Dev", {})
+    return DaylightUI.SkinsProfile
+end
+
+T.test("skins: /dui skins no longer takes profile (the timing tool is dev only)", function()
     login()
     DaylightUI.RunCommand("skins profile")
+    T.falsy(stub.skins.Kit.Profiling)
+    T.isnil(stub.skins.Engine.profiler)
+end)
+
+T.devtest("skins: /dui skinsprofile toggles", function()
+    login()
+    loadSkinsProfile()
+    DaylightUI.RunCommand("skinsprofile")
     T.truthy(stub.skins.Kit.Profiling)
-    T.truthy(stub.ChatContains("skins profile on"))
-    DaylightUI.RunCommand("skins profile")
+    T.truthy(stub.ChatContains("skinsprofile on"))
+    DaylightUI.RunCommand("skinsprofile")
     T.falsy(stub.skins.Kit.Profiling)
 end)
 
-T.test("skins: with profiling on, opening a window prints what its first frames cost", function()
+T.devtest("skins: with profiling on, opening a window prints what its first frames cost", function()
     login()
+    local P = loadSkinsProfile()
     local Engine = stub.skins.Engine
     standardWindow("TestProfiledFrame")
     Engine.Window({ key = "test:profiled", pack = "npc", frame = "TestProfiledFrame" })
     stub.RunTimers()
-    DaylightUI.RunCommand("skins profile")
+    DaylightUI.RunCommand("skinsprofile")
     TestProfiledFrame:GetScript("OnShow")(TestProfiledFrame)
-    stub.RunOnUpdate(Engine.profiler, 0.05)
+    stub.RunOnUpdate(P.profiler, 0.05)
     T.truthy(stub.ChatContains("frame 1 took 50ms"), "a line for the frame")
-    DaylightUI.RunCommand("skins profile")
+    DaylightUI.RunCommand("skinsprofile")
 end)
 
 T.test("skins: what a window makes as it opens (a menu's buttons) is dressed in that same frame", function()
@@ -5678,4 +5693,46 @@ T.test("skins: the Slant angle leans the breath bar's end, live, at any angle up
     DaylightUI:Set("Skins", "barSlant", 0.1)
     T.near(Style.GetSlant(h).cut, Pixel.Snap(h, H * 0.1), 1e-6, "10%: nearly square")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A battleground's score (PVPMatchResults) refreshes about once a second, and a
+-- window walk over it puts the Daylight font on each name again through
+-- Kit.Refont. The client can report another member of Daylight UI's font family
+-- for a dressed text, so the face check misses and the text is dressed again
+-- from the size it's drawn at, which already holds the Text size setting: the
+-- names grew bigger every second until they covered the window.
+T.test("skins: text dressed again on every refresh keeps its size with the Text size setting on", function()
+    login()
+    local Kit, Style = stub.skins.Kit, DaylightUI.Style
+    DaylightUI:Set("general", "fontScale", 1.25)
+    stub.RunTimers()
+    local cell = CreateFrame("Button", nil, UIParent)
+    local name = cell:CreateFontString()
+    name:SetFont("Fonts\\FRIZQT__.TTF", 12, "")
+    local real = name.GetFont
+    function name:GetFont()
+        local _, size, flags = real(self)
+        return "Fonts\\2002.ttf", size, flags
+    end
+    for _ = 1, 10 do Kit.Refont(name) end
+    T.near(name.__font[2], 15, 1e-6, "the game's 12 times the setting, however often it's dressed")
+    -- The game (or an addon) giving it a new size is still followed.
+    name:SetFont("Fonts\\FRIZQT__.TTF", 14, "")
+    for _ = 1, 10 do Kit.Refont(name) end
+    T.near(name.__font[2], 17.5, 1e-6, "a new size of its own, scaled once")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("style: DrawnSize gives a text's own size back only while it's drawn at what Daylight UI gave it", function()
+    stub.Load()
+    local Style = DaylightUI.Style
+    DaylightUI:Set("general", "fontScale", 1.5)
+    stub.RunTimers()
+    local fs = UIParent:CreateFontString()
+    Style.DressText(fs, 10)
+    T.eq(Style.DrawnSize(fs, 15), 10, "drawn at 10 times 1.5: its own 10")
+    T.eq(Style.DrawnSize(fs, 13), 13, "drawn at another size: that size")
+    local other = UIParent:CreateFontString()
+    T.eq(Style.DrawnSize(other, 12), 12, "never dressed: as drawn")
+    T.eq(Style.DrawnSize(fs, nil), nil)
 end)

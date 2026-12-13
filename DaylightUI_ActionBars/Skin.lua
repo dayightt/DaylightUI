@@ -129,7 +129,7 @@ function Skin.Shape(st, host, s, icon, overlays, cds, L)
         st.shapeBand:AddMaskTexture(st.shapeHole)
     end
     st.shape = name
-    st.shapeMask:SetTexture(DUI.Art(file), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    st.shapeMask:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     st.shapeMask:ClearAllPoints()
     st.shapeMask:SetAllPoints(icon)
     local list = { icon }
@@ -143,7 +143,7 @@ function Skin.Shape(st, host, s, icon, overlays, cds, L)
     local band = Pixel.Px(host, 1)
     local w = host:GetWidth() or 0
     local e = w * (Skin.SHADOW_K - 1) / 2
-    st.shapeShadow:SetTexture(DUI.Art(shapeFile(name, "shadow")))
+    st.shapeShadow:SetTexture(shapeFile(name, "shadow"))
     local g = DUI.DB.General()
     -- The border glow takes the shadow's place: the same soft shape, swept in the
     -- glow's colors, stretched to reach Glow size past the shape (never shorter
@@ -156,29 +156,29 @@ function Skin.Shape(st, host, s, icon, overlays, cds, L)
         st.shapeShadow:SetBlendMode(spec.blend)
     else
         st.shapeShadow:SetBlendMode("BLEND")
-        st.shapeShadow:SetVertexColor(DUI.Style.Shade(type(g) == "table" and g.shadowAlpha or 0.6))
+        st.shapeShadow:SetVertexColor(0, 0, 0, type(g) == "table" and g.shadowAlpha or 0.6)
     end
     st.shapeShadow:ClearAllPoints()
     st.shapeShadow:SetPoint("TOPLEFT", host, "TOPLEFT", -e, e)
     st.shapeShadow:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", e, -e)
     st.shapeShadow:SetShown(L.shadow ~= false or spec ~= nil)
-    st.shapeOuter:SetTexture(DUI.Art(file))
+    st.shapeOuter:SetTexture(file)
     st.shapeOuter:ClearAllPoints()
     st.shapeOuter:SetAllPoints(host)
     st.shapeOuter:SetShown(T > 0)
-    st.shapeBand:SetTexture(DUI.Art(file))
+    st.shapeBand:SetTexture(file)
     st.shapeBand:ClearAllPoints()
     st.shapeBand:SetPoint("TOPLEFT", host, "TOPLEFT", band, -band)
     st.shapeBand:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -band, band)
     -- The warm band of the Daylight look, when there's room for it.
     st.shapeBand:SetShown(L.borderStyle == "daylight" and T >= 3 * band)
-    st.shapeBg:SetTexture(DUI.Art(file))
+    st.shapeBg:SetTexture(file)
     st.shapeBg:ClearAllPoints()
     st.shapeBg:SetPoint("TOPLEFT", host, "TOPLEFT", T, -T)
     st.shapeBg:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -T, T)
     local bg = Style.BACKGROUND
     DUI.Palette.Paint(st.shapeBg, "SetVertexColor", bg, Style.BACKGROUND_ALPHA or 1)
-    st.shapeHole:SetTexture(DUI.Art(shapeFile(name, "hole")), "CLAMPTOWHITE", "CLAMPTOWHITE")
+    st.shapeHole:SetTexture(shapeFile(name, "hole"), "CLAMPTOWHITE", "CLAMPTOWHITE")
     st.shapeHole:ClearAllPoints()
     st.shapeHole:SetPoint("TOPLEFT", host, "TOPLEFT", T, -T)
     st.shapeHole:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -T, T)
@@ -245,7 +245,6 @@ Skin.SHADE = 0.55            -- inner shadow strength
 -- The cooldown sweep: dark and square, over the icon.
 Skin.SWIPE_FILE = "Interface\\Buttons\\WHITE8X8"
 Skin.SWIPE = { 0, 0, 0, 0.7 }
-DUI.Palette.Role("bars.skin.swipe", Skin.SWIPE)   -- a theme can replace it (Palette.lua)
 Skin.DIP = 1                 -- how far a pressed icon sinks in, each side
 Skin.FLASH_ALPHA = 0.45      -- the auto attack wash at the top of its breath
 Skin.HOTKEY = { size = 10, color = { 0.86, 0.82, 0.74 } }   -- warm, a touch brighter than INK.LABEL
@@ -262,15 +261,12 @@ DUI.Palette.Role("bars.unusable", Skin.UNUSABLE)
 -- The rest of the look comes from the settings (Skin.Configure).
 Skin.showKeybind, Skin.showMacro = true, true
 Skin.PRESSED = { 0, 0, 0, 0.3 }
-DUI.Palette.Role("bars.skin.pressed", Skin.PRESSED)   -- a theme can replace it (Palette.lua)
 Skin.HIGHLIGHT = { 1, 1, 1, 0.12 }
-DUI.Palette.Role("bars.skin.highlight", Skin.HIGHLIGHT)   -- a theme can replace it (Palette.lua)
 Skin.CHECKED = nil           -- nil = the accent
 Skin.CHECKED_ALPHA = 0.3
 Skin.PROC = nil              -- nil = the accent
 Skin.rangeMode = "fade"      -- or "color"
 Skin.RANGE_COLOR = { 0.9, 0.25, 0.22 }
-DUI.Palette.Role("bars.skin.rangeColor", Skin.RANGE_COLOR)   -- a theme can replace it (Palette.lua)
 Skin.keybindPos, Skin.countPos = "topright", "bottomright"
 Skin.MACRO_SIZE = 9
 Skin.MACRO_Y = 2              -- the macro name's distance above the bottom edge, when nudged
@@ -1277,8 +1273,8 @@ applyLook = function(btn)
         parts.opts = opts
         parts.back = Style.Shell(btn, opts)
         parts.shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
-        parts.shade:SetTexture(DUI.Art(Skin.SHADE_FILE))
-        parts.shade:SetVertexColor(DUI.Style.Shade(Skin.SHADE))
+        parts.shade:SetTexture(Skin.SHADE_FILE)
+        parts.shade:SetVertexColor(0, 0, 0, Skin.SHADE)
         -- The pressed look for a key (Skin.SetKeyDown). Daylight UI's buttons' keys press the
         -- game's hidden buttons, so a Daylight UI button never enters its own pushed state.
         parts.press = btn:CreateTexture(nil, "OVERLAY", nil, 1)

@@ -139,7 +139,7 @@ function Details.Show(q)
         fs:ClearAllPoints()
         fs:SetPoint("TOPLEFT", card, "TOPLEFT", Details.PAD, -y)
         fs:Show()
-        y = y + math.max(1, ns.Tracker.Measure(l.text, l.size, width))
+        y = y + math.max(1, ns.Tracker.Measure(l.text, l.size, width, card))
     end
     for i = #lines + 1, #card.texts do card.texts[i]:Hide() end
     card:SetHeight(y + Details.PAD)

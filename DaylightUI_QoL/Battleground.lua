@@ -52,6 +52,7 @@ Bg.ICON = 0.7              -- the icon's share of a chip's height
 Bg.WIN_GAP = 6
 Bg.SAY_GAP = 5             -- the same base is said at most once in this many seconds
 Bg.RECHECK = 1             -- the map is read again this often while a base is being taken
+Bg.LATE = 10               -- a base still being taken this long after its count ran out counts again
 Bg.ASK_DELAY = 2           -- after the loading screen, before asking
 -- The start countdown: a bar until the last seconds, then big numbers, and a
 -- burst of light as the last one goes. The game's own goes to alpha 0 meanwhile
@@ -254,6 +255,15 @@ local function read()
                     b.taker, b.total, b.endsAt = nil, nil, nil
                     b.owner = st and st.owner or nil
                 end
+            elseif b.taker and b.endsAt and now - b.endsAt > Bg.LATE then
+                -- Still being taken well after the count ran out: the base was
+                -- defended and assaulted again between two reads of the map (or
+                -- the game's seconds were left over from the first assault). When
+                -- that assault started is unknown, so it counts again from the full
+                -- time, like a capture picked up after a /reload.
+                local exact = secondsLeft(id)
+                b.total = exact or here.cap
+                b.endsAt = now + b.total
             end
         end
     end
@@ -551,7 +561,7 @@ local function newChip()
     local c = CreateFrame("Frame", nil, holder)
     c.shell = Style.Shell(c, { look = LOOK })
     c.icon = c:CreateTexture(nil, "ARTWORK")
-    c.icon:SetTexture(DUI.Art(Bg.ICON_ART))
+    c.icon:SetTexture(Bg.ICON_ART)
     local ink = Style.INK.TEXT
     c.icon:SetVertexColor(ink[1], ink[2], ink[3])
     -- The holder's color rises faintly from the chip's floor.
@@ -1088,12 +1098,12 @@ local function buildCount()
     count.host:SetSize(Bg.COUNT_SIZE * 3, Bg.COUNT_SIZE)
     count.host:SetPoint("CENTER", count, "CENTER", 0, 0)
     count.glow = count:CreateTexture(nil, "BACKGROUND")
-    count.glow:SetTexture(DUI.Art(Bg.GLOW_ART))
+    count.glow:SetTexture(Bg.GLOW_ART)
     count.glow:SetBlendMode("ADD")
     count.glow:SetPoint("CENTER", count, "CENTER", 0, 0)
     count.glow:Hide()
     count.ring = count:CreateTexture(nil, "ARTWORK")
-    count.ring:SetTexture(DUI.Art(Bg.RING_ART))
+    count.ring:SetTexture(Bg.RING_ART)
     count.ring:SetBlendMode("ADD")
     count.ring:SetPoint("CENTER", count, "CENTER", 0, 0)
     count.ring:Hide()
