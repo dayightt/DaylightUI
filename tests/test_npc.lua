@@ -478,6 +478,20 @@ T.test("npc immersive: the game's error text stays while the UI is away", functi
     T.eq(e:IsIgnoringParentAlpha(), false, "its own flag given back")
 end)
 
+-- A Ctrl-click on a reward opens the dressing room mid-talk: it has to show.
+T.test("npc immersive: the dressing room shows while the UI is away", function()
+    local N, ns = load()
+    ns.module.db.look = "immersive"
+    local d = CreateFrame("Frame", "DressUpFrame", UIParent)
+    NW.Quest("COMPLETE", NW.Candles())
+    frame(); settle()
+    T.eq(UIParent:GetAlpha(), 0)
+    T.eq(d:IsIgnoringParentAlpha(), true)
+    N.Goodbye()
+    settle()
+    T.eq(d:IsIgnoringParentAlpha(), false, "its own flag given back")
+end)
+
 T.test("npc immersive: the card drags by its header and keeps its own spot; a right-click puts it back", function()
     local N, ns = load()
     ns.module.db.look = "immersive"
