@@ -255,6 +255,11 @@ function Allies.Build(page)
     for _, e in ipairs({ "BN_FRIEND_LIST_SIZE_CHANGED", "FRIENDLIST_UPDATE", "GROUP_ROSTER_UPDATE" }) do
         DUI.RegisterEvent(e, function() ns.Window.Refresh("allies") end)
     end
+end
+
+-- From the window's build, before this page exists: an ally changed while it was never
+-- shown still shines when it first is.
+function Allies.Listen()
     DUI.RegisterEvent("RECENT_ALLIES_CACHE_UPDATE", function() ns.Window.Refresh("allies") end)
     DUI.RegisterEvent("RECENT_ALLIES_DATA_READY", function() ns.Window.Refresh("allies") end)
     DUI.RegisterEvent("RECENT_ALLY_DATA_UPDATED", function(_, guid)

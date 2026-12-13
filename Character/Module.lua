@@ -31,6 +31,7 @@ DUI:RegisterModule("Character", {
             apply = swap,
         })
         if not ns.Follow.given then ns.Window.Build(mod) end
+        ns.Stats.Watch()
         -- Shown as itself (picked, or lent for a currency transfer), the game's
         -- window gets its slots over the model.
         local g = ns.Follow.Game()

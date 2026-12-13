@@ -43,7 +43,7 @@ Theme.LATIN = { enUS = true, enGB = true, deDE = true, frFR = true, esES = true,
                 itIT = true, ptBR = true, ptPT = true }
 Theme.NARROW = "Fonts\\ARIALN.TTF"
 -- The alphabet a language Daylight UI is translated into needs, past Latin.
-Theme.ALPHABET = { ruRU = "russian", koKR = "korean", zhCN = "simplifiedchinese" }
+Theme.ALPHABET = { ruRU = "russian", koKR = "korean", zhCN = "simplifiedchinese", zhTW = "traditionalchinese" }
 
 -- The game's font for the alphabet of Daylight UI's picked language, when the
 -- client is in another language: an English client's fonts have no Korean or

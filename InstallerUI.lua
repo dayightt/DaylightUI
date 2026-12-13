@@ -356,6 +356,7 @@ local function build()
         UI.HideReload()
         -- Still shown, only the UI around it was hidden.
         if frame:IsShown() then away = true end
+        if not away then DUI.Fire("SetupClosed") end
         if quiet or away then return end
         wanted = false
         if handlers.close then handlers.close() end
@@ -395,7 +396,10 @@ function UI.Open(h)
     end
     combatHidden = false
     wanted = true
+    local was = frame:IsShown()
     frame:Show()
+    -- For plugins waiting to show their own setup (DaylightUI.API).
+    if not was then DUI.Fire("SetupShown") end
 end
 
 -- Hides the window without counting as the player closing it.
@@ -564,6 +568,10 @@ function UI.SetPage(page, opts)
     end
     if banner then UI.Sunrise() end
     UI.SetVeil(opts.veil == true)
+    -- The game lists a window's controller stops once, when the window opens,
+    -- so each new page asks it to look again. Otherwise the D-pad can't reach
+    -- a page built later, and it stays on a button of the page that just left.
+    if DUI.Pad then DUI.Pad.Settle() end
 end
 
 -- Next on the page showing: its text, or nil to hide it until a choice is made.

@@ -30,6 +30,15 @@ local function seenIn(e)
 end
 
 function PI.Seen(e) return (tonumber(seenIn(e)[e.plugin]) or 0) >= e.version end
+
+-- The version of a plugin's guide this character (or the account, for an
+-- account guide) last went through, 0 for never. A guide not added yet is
+-- looked up on the character first, then the account.
+function PI.SeenVersion(plugin)
+    local e = PI.list[plugin]
+    if e then return tonumber(seenIn(e)[plugin]) or 0 end
+    return tonumber(seenIn({})[plugin]) or tonumber(seenIn({ account = true })[plugin]) or 0
+end
 function PI.MarkSeen(e) seenIn(e)[e.plugin] = e.version end
 
 -- False (and why) when the guide can't be taken.

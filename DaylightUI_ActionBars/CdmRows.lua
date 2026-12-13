@@ -27,7 +27,7 @@ local AURA_VIEWERS = { BuffIconCooldownViewer = true, BuffBarCooldownViewer = tr
 
 
 local weak = { __mode = "k" }
-local frames = {}                          -- [g] = { layout, pieces[id], tethers[root] }, all frames
+local frames = {}                          -- [g] = { layout, pieces[id], tethers[root], panels[root] }, all frames
 local claimed = setmetatable({}, weak)     -- item -> piece id
 local sizes = setmetatable({}, weak)       -- bar item -> { w, h }
 local faded = setmetatable({}, weak)       -- item -> true
@@ -101,7 +101,7 @@ function Rows.Init()
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         f:SetSize(1, 1)
         f:Hide()
-        frames[g] = { layout = f, pieces = {}, tethers = {} }
+        frames[g] = { layout = f, pieces = {}, tethers = {}, panels = {} }
     end
 end
 
@@ -118,6 +118,10 @@ function Rows.FadeFrames()
     if not (fr and fr.layout:IsShown()) then return fadeList end
     fadeList[1] = fr.layout
     for _, f in pairs(fr.pieces) do
+        if f:IsShown() then fadeList[#fadeList + 1] = f end
+    end
+    -- A group's background counts as the group: the mouse over its padding wakes it.
+    for _, f in pairs(fr.panels) do
         if f:IsShown() then fadeList[#fadeList + 1] = f end
     end
     return fadeList
@@ -219,7 +223,7 @@ function Rows.IsCdmFrame(f)
     if Rows.pieceInfo[f] then return true end
     for _, talentSetFrames in pairs(frames) do
         if talentSetFrames.layout == f or holdsFrame(talentSetFrames.pieces, f)
-            or holdsFrame(talentSetFrames.tethers, f) then
+            or holdsFrame(talentSetFrames.tethers, f) or holdsFrame(talentSetFrames.panels, f) then
             return true
         end
     end
@@ -308,13 +312,25 @@ local function shieldIcon(set, id)
         and set.pieces[id].shape ~= "bar" and Fx.Get(set.pieces[id], "shieldAmount") ~= false
 end
 
+-- Game items a pass held in a block since they were last let go. Only those have
+-- effects and a look to undo: a buff row's items come through here on every aura
+-- change, held or not.
+local dressed = setmetatable({}, weak)
+
 local function release(item)
-    Fx.Clear(item)
-    DUI.SafeCall(CD.ClearIconText, item)
-    -- A bar goes back to the game's look, its animation off.
-    if type(item.Bar) == "table" then DUI.SafeCall(CD.StyleText, item) end
-    if claimed[item] or faded[item] or sizes[item] then
-        claimed[item], faded[item], sizes[item] = nil, nil, nil
+    local held = claimed[item] or faded[item] or sizes[item]
+    -- Out of its block first, so the bar below takes the game's look, not the
+    -- block's it just left (its item can come back for another spell).
+    claimed[item] = nil
+    if dressed[item] then
+        dressed[item] = nil
+        Fx.Clear(item)
+        DUI.SafeCall(CD.ClearIconText, item)
+        -- A bar goes back to the game's look, its animation off.
+        if type(item.Bar) == "table" then DUI.SafeCall(CD.StyleText, item) end
+    end
+    if held then
+        faded[item], sizes[item] = nil, nil
         item:SetAlpha(1)
         Fx.GameMouse(item)
         return true
@@ -358,12 +374,13 @@ local function itemUp(item, auraItem)
     -- A buff item also lights up for a linked aura it finds on your target, after
     -- looking on you. For a buff that lands on you, that's another aura: Touch of
     -- Weakness links the debuff it leaves on whoever hit you, so its item stayed
-    -- active for two minutes after the buff was used up.
+    -- active for two minutes after the buff was used up. A talent's debuff on your
+    -- target (Demonic Brand) is the aura itself (CdmAuras.WornRow).
     if v and auraItem then
         local unit = item.auraDataUnit
-        if unit == "target" and not isSecret(unit) then
-            local info = Data.Info(num(item.cooldownID))
-            if type(info) == "table" and info.selfAura == true then return false end
+        if not isSecret(unit) and unit == "target" then
+            local A = ns.CdmAuras
+            if A and A.WornRow(num(item.cooldownID)) then return false end
         end
     end
     return v
@@ -521,6 +538,172 @@ local function putPiece(f, set, id, layout, x, y)
     end
 end
 
+-- A group's background (the chain's panel settings): one frame behind its pieces,
+-- under the icons and bars and letting clicks through.
+local function panelFrame(g, root)
+    local panels = frames[g].panels
+    local f = panels[root]
+    if not f then
+        f = CreateFrame("Frame", "DaylightUICdmPanel" .. g .. "_" .. tostring(root), frames[g].layout)
+        f:SetFrameStrata("BACKGROUND")
+        f:EnableMouse(false)
+        f.root = root
+        panels[root] = f
+    end
+    return f
+end
+
+-- Dresses a panel frame in its group's color and border. The editor's preview
+-- panels use it too, so the two never differ.
+function Rows.PaintPanel(f, set, root)
+    local Style = DUI.Style
+    local function value(key) return Data.ChainValue(set, root, key) end
+    local c = value("panelColor")
+    local style = Data.PanelStyle(set, root)
+    local none = style == "none"
+    local o = f.opts or { bgColor = {}, glowFrom = {} }
+    f.opts = o
+    o.bgColor[1], o.bgColor[2], o.bgColor[3] = c[1], c[2], c[3]
+    o.bgAlpha = c[4] or 1
+    -- No border means a plain fill with no outline, gap or shadow. A dark rim
+    -- still read as a border.
+    o.flat = style == "flat" or nil
+    o.noBorder = none
+    o.borderPx = none and 0 or set.chains[root] and set.chains[root].panelBorderPx or nil
+    o.shadowAlpha = (none or value("panelShadow") == false) and 0 or nil
+    o.cornerPx = value("panelCorners") == "square" and 0 or nil
+    o.noBevel = true
+    -- Its own Border glow part, which follows General until the group picks one.
+    local part = o.glowFrom
+    part.glowPart, part.glowColor = value("panelGlow"), value("panelGlowColor")
+    part.glowCustom, part.glowCustom2 = value("panelGlowCustom"), value("panelGlowCustom2")
+    part.glowPx, part.glowAlpha = value("panelGlowPx"), value("panelGlowAlpha")
+    o.glowOff = none or nil
+    f.shell = Style.Shell(f, o)
+    -- The border's color. The accent is read now, and again when the style changes.
+    local mode = value("panelBorderColor")
+    if none or mode == "shell" then
+        Style.SetShellColors(f.shell, nil, nil)
+    elseif mode == "accent" then
+        Style.LightShell(f.shell, Style.BAND_K)
+    else
+        local color = value("panelBorderCustom")
+        if mode == "class" then
+            local _, token = UnitClass("player")
+            local r, g, b = Style.ClassColor(token)
+            color = r and { r, g, b } or nil
+        end
+        Style.SetShellColors(f.shell, color, ns.Skin.BandOf(color))
+    end
+end
+
+-- Widens rect (left, top, right, bottom) to hold box.
+function Rows.CoverPanel(rect, box)
+    local right, bottom = box.x + box.w, box.y - box.h
+    if rect.left == nil then
+        rect.left, rect.top, rect.right, rect.bottom = box.x, box.y, right, bottom
+        return
+    end
+    rect.left, rect.top = math.min(rect.left, box.x), math.max(rect.top, box.y)
+    rect.right, rect.bottom = math.max(rect.right, right), math.min(rect.bottom, bottom)
+end
+
+-- Grows or shrinks with the group as its pieces come and go. Snaps when it first shows.
+local function sizePanel(f, width, height)
+    if f.goalW == width and f.goalH == height then return end
+    local fromW, fromH = width, height
+    if f.atW and f:IsShown() then fromW, fromH = f.atW, f.atH end
+    f.goalW, f.goalH = width, height
+    f.sizeKey = f.sizeKey or {}
+    local still = fromW == width and fromH == height
+    DUI.Motion.Tween(f.sizeKey, 0, 1, still and 0 or DUI.Motion.NORMAL, function(p)
+        f.atW, f.atH = fromW + (width - fromW) * p, fromH + (height - fromH) * p
+        f:SetSize(f.atW, f.atH)
+    end)
+end
+
+-- By root piece; reused across passes.
+local panelRects = {}
+-- Counts General's style changes: a panel in the accent is painted again.
+local panelStyleGen = 0
+DUI.On("StyleChanged", function()
+    panelStyleGen = panelStyleGen + 1
+    Rows.Refresh()
+end)
+
+-- An icon's text (CD.StyleIconText) as it was last dressed: its text look (kept per
+-- block until the layout or the action bars' look changes), the font, the outline
+-- and General's style count. Passes run on every aura change in a fight, and the
+-- game's code never sets these texts' fonts, sizes, colors or spots, so they're
+-- dressed again only when one of those moved or the item was let go (CD.TextOf
+-- forgets it). The low-time color is painted by the pass, so a piece with it on is
+-- always dressed. On Rows: Rows.Update is at Lua's limit of upvalues.
+local iconLook = setmetatable({}, weak)   -- item -> { text look, font, outline, style count }
+function Rows.styleIcon(item, block)
+    local t = CD.TextLook(block)
+    local Style = DUI.Style
+    local font, outline = Style.FONT, Style.Outline()
+    local was = iconLook[item]
+    if was and t.low ~= true and CD.TextOf(item) == t and was[1] == t and was[2] == font
+        and was[3] == outline and was[4] == panelStyleGen then
+        -- The game's Edit Mode can turn its own numbers on or off on a shown row
+        -- (SetTimerShown), so that one is said again.
+        local cd = item.Cooldown
+        if type(cd) == "table" and type(cd.GetObjectType) == "function" and cd:GetObjectType() == "Cooldown"
+            and cd.SetHideCountdownNumbers then
+            DUI.SafeCall(cd.SetHideCountdownNumbers, cd, not t.numbers)
+        end
+        return
+    end
+    CD.StyleIconText(item, block)
+    if was then
+        was[1], was[2], was[3], was[4] = t, font, outline, panelStyleGen
+    else
+        iconLook[item] = { t, font, outline, panelStyleGen }
+    end
+end
+
+-- Each group with a background gets one panel around the pieces holding a spot
+-- now. A group with nothing showing has none, so no empty panel is left behind.
+function Rows.placePanels(g, set, items, boxes, layout)
+    for _, rect in pairs(panelRects) do rect.left = nil end
+    for id in pairs(items) do
+        local root, box = Data.Root(set, id), boxes[id]
+        if box and box.w > 0 and box.h > 0 and Data.ChainValue(set, root, "panel") == true then
+            local rect = panelRects[root]
+            if not rect then
+                rect = {}
+                panelRects[root] = rect
+            end
+            Rows.CoverPanel(rect, box)
+        end
+    end
+    for root, rect in pairs(panelRects) do
+        if rect.left then
+            local f = panelFrame(g, root)
+            if f.paintedSet ~= set or f.paintedVersion ~= Data.version or f.paintedStyle ~= panelStyleGen then
+                Rows.PaintPanel(f, set, root)
+                f.paintedSet, f.paintedVersion, f.paintedStyle = set, Data.version, panelStyleGen
+            end
+            local pad = Data.ChainValue(set, root, "panelPad")
+            local x, y = rect.left - pad, rect.top + pad
+            local chain = attachedChains[root]
+            local tether = chain and chain.tether
+            if tether then
+                put(f, tether, "TOPLEFT", tether.extentLeft, tether.extentTop, x, y)
+            else
+                put(f, layout, "CENTER", 0, 0, x, y)
+            end
+            sizePanel(f, rect.right - rect.left + 2 * pad, rect.top - rect.bottom + 2 * pad)
+            f:Show()
+        end
+    end
+    for root, f in pairs(frames[g].panels) do
+        local rect = panelRects[root]
+        if not (rect and rect.left) then f:Hide() end
+    end
+end
+
 -- One pass's scratch tables, wiped at its start. A pass runs on every aura shown or
 -- hidden, so no fresh tables each time. items and extra come in two pairs: a pass
 -- fills the one Rows.Away isn't reading and only hands it over once complete, so a
@@ -584,17 +767,27 @@ local INFO_SPELLS = { "spellID", "overrideSpellID", "overrideTooltipSpellID", "l
 -- What the game's buff items for these spell ids say: up when any of them is up,
 -- down when the ones that answer are all down, nil when none does. A piece can
 -- stand for several of the game's buffs (a paladin's Aura or Seal: any one counts),
--- so one item alone isn't the answer.
+-- so one item alone isn't the answer. And one of the game's items can stand for
+-- several spells (CdmAuras.Lumps): its up doesn't say which, so it's no answer
+-- unless your own casts tell (CdmAuras.LumpWord).
 local function buffUp(ids)
-    local up
+    local A = ns.CdmAuras
+    local up, unsure
     for sid in pairs(ids or {}) do
         local item = buffItems[sid]
         if item then
             local v = itemUp(item, true)
-            if v == true then return true end
-            if v == false then up = false end
+            if v == true then
+                local cid = num(item.cooldownID)
+                if not (A and cid and A.Lumps(cid, ids)) then return true end
+                local mine = A.LumpWord(cid, ids)
+                if mine then return true elseif mine == false then up = false else unsure = true end
+            elseif v == false then
+                up = false
+            end
         end
     end
+    if unsure then return nil end
     return up
 end
 
@@ -773,6 +966,7 @@ local function claim(item)
     elseif block then
         faded[item] = nil
         claimed[item] = id
+        dressed[item] = true
         item:SetAlpha(1)
         Fx.GameMouse(item)
         hook(item)
@@ -861,7 +1055,7 @@ function Rows.applyOwn(id, item)
     if mine[id] ~= item and not extra[item] then
         local set = passSet
         Fx.Apply(item, set.pieces[id], blocks[id].kind, true, ns.CdmOwn.BuffOnly(id, set.pieces[id], knownNow()))
-        if blocks[id].kind == "icon" then DUI.SafeCall(CD.StyleIconText, item, blocks[id]) end
+        if blocks[id].kind == "icon" then DUI.SafeCall(Rows.styleIcon, item, blocks[id]) end
     end
 end
 
@@ -1028,6 +1222,7 @@ function Rows.Update()
         end
         if not show then
             for _, f in pairs(fr.tethers) do hideTether(f) end
+            for _, f in pairs(fr.panels) do f:Hide() end
         end
     end
 
@@ -1101,8 +1296,9 @@ function Rows.Update()
             end
             -- Daylight UI's aura holder (icon or bar). Whether its buff is up is the
             -- game's own item's to say, else the holder's where it really knows
-            -- (CdmAuras.Knows). A buff nothing can tell about is drawn and nothing
-            -- more: every option that needs its state stays off.
+            -- (CdmAuras.Knows). With no game item at all (its row hidden, a buff the
+            -- game's layout leaves out, a seal of its own), the holder's own client
+            -- button is the word (CdmAuras.CanSay), so its options work all the same.
             local holder = item and ns.CdmAuras and (HOLDS[drawn[id]] and item
                 or drawn[id] == "aura and cooldown icon" and ns.CdmAuras.Frame(id))
             local closedNow = false
@@ -1118,6 +1314,9 @@ function Rows.Update()
                     up = ns.CdmAuras.Read(holder)
                     knows = up ~= nil
                 end
+                local selfWord = not knows and not hasRow and ns.CdmAuras.CanSay(holder)
+                holder.selfWord = selfWord or nil
+                if selfWord then knows = true end
                 tracked[id] = knows or hasRow
                 local hide = knows and Fx.Get(p, "hideActive") == true
                 local sound = knows and Fx.Get(p, "buffSound") ~= "none"
@@ -1182,7 +1381,12 @@ function Rows.Update()
                 closedNow = true
                 if Fx.GoneUp(item) then closedUp[id] = true end
             end
-            if closedNow then
+            -- An aura icon of Daylight UI's own has no effects of its own to fade it
+            -- out of a form it's left out of, so its piece goes here.
+            local offForm = item ~= nil and extra[item] == true and Fx.OffForm(p)
+            if offForm then
+                item = nil
+            elseif closedNow then
                 closed[id] = item
             elseif item and (always or not block.collapse or item:IsShown()) then
                 shown[id] = true
@@ -1220,6 +1424,7 @@ function Rows.Update()
         for id in pairs(set.pieces) do
             if not shown[id] and not closed[id] then pieceFrame(g, id):Hide() end
         end
+        Rows.placePanels(g, set, items, boxes, layout)
     end
     if ns.CdmOwn then ns.CdmOwn.ReleaseExcept(usedOwn, usedHolds) end
     if ns.CdmAuras then ns.CdmAuras.ReleaseExcept(usedHolders) end
@@ -1230,7 +1435,7 @@ function Rows.Update()
         local kind = blocks[id].kind
         Fx.Apply(item, set.pieces[id], kind, nil, ns.CdmOwn.BuffOnly(id, set.pieces[id], knownNow()))
         -- A bar takes its chain's look (color, icon, text, time); an icon its text.
-        if kind == "bar" then DUI.SafeCall(CD.StyleText, item) else DUI.SafeCall(CD.StyleIconText, item, blocks[id]) end
+        if kind == "bar" then DUI.SafeCall(CD.StyleText, item) else DUI.SafeCall(Rows.styleIcon, item, blocks[id]) end
     end
     for id, item in pairs(items) do Rows.applyOwn(id, item) end
     -- One closed up by its Hide keeps listening for its cooldown. One closed while
@@ -1320,6 +1525,16 @@ function Rows.Away()
         -- A cooldown closed up by its Hide has its alpha set by the effects. One
         -- hidden while up uses its Hide's alpha (Fx.SetDown).
         if gone or not (Fx.Gone(item) or closedUp[id]) then item:SetAlpha(gone and 0 or 1) end
+    end
+    -- A group's background leaves and comes back with the group.
+    local fr = frames[Data.CurrentIndex()]
+    if not fr then return end
+    for root, f in pairs(fr.panels) do
+        if f:IsShown() then
+            local block = blocks[root]
+            local gone = Rows.editing or (block ~= nil and Data.Away(block, now))
+            f:SetAlpha(gone and 0 or 1)
+        end
     end
 end
 

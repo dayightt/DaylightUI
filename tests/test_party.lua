@@ -855,6 +855,32 @@ T.test("bar ends: party buttons with both ends flipped; the outline and dispel g
     end
 end)
 
+T.test("the target outline: its corners curve around the tile's own", function()
+    local DUI, ns = login()
+    local b = button(ns, 1, "party1", { name = "Kaladin", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10 })
+    local S, Px = DUI.Style, DUI.Pixel.Px
+    local function check(why)
+        local tile, ring = S.GetShell(b), b.targetMark.ring
+        T.truthy(tile.radius > 0, why .. ": the tile is rounded")
+        T.near(ring.radius, tile.radius + Px(b, ns.GroupParts.MARK_PX), 1e-6,
+            why .. ": the ring's curve is the tile's, a ring wider")
+        T.truthy(ring.border.TOPLEFT:IsShown(), why .. ": its square end's corner is drawn round")
+    end
+    DUI:Set("UnitFrames", "party.slant", false)
+    stub.RunTimers()
+    check("default")
+    -- A tile far rounder than the ring's thin border would allow on its own.
+    DUI:Set("UnitFrames", "party.shell", { own = true, borderPx = 8, cornerPx = 16, shadowPx = 4 })
+    stub.RunTimers()
+    check("own rounding")
+    -- Angled: its square end still follows a rounding change on the tile alone.
+    DUI:Set("UnitFrames", "party.slant", true)
+    stub.RunTimers()
+    DUI:Set("UnitFrames", "party.shell", { own = true, borderPx = 8, cornerPx = 10, shadowPx = 4 })
+    stub.RunTimers()
+    check("angled")
+end)
+
 T.test("the target outline: a secret answer in a battleground goes straight to the client", function()
     local _, ns = login()
     local b = button(ns, 1, "party1", { name = "Kaladin", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10 })
@@ -1038,4 +1064,17 @@ T.test("Show leader crown in combat counts for the crown on the name tab", funct
     ns.UF.UpdateLeader(b)
     T.eq(b.status.icons.leader:GetAlpha(), 0, "hidden in a fight")
     ns.UF.fighting = false
+end)
+
+T.test("a party button's corner crown is drawn at its pixel size times the crown scale, as the slider shows", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "party.portrait", "none")
+    DUI:Set("UnitFrames", "party.nameOnBar", true)
+    DUI:Set("UnitFrames", "party.leaderPx", 20)
+    DUI:Set("UnitFrames", "party.leaderSize", 1.5)
+    stub.RunTimers()
+    local b = button(ns, 1, "party1", { name = "Kaladin", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10, leader = true })
+    T.truthy(b.cornerMode)
+    T.eq(b.leaderIcon:GetWidth(), 30, "20 px times 1.5")
+    T.eq(#stub.errors, 0)
 end)

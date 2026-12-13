@@ -146,8 +146,8 @@ local function shut(f)
     Win.Shut(f)
 end
 
--- Close this window now and the game frame with HideUIPanel. In combat
--- HideUIPanel is blocked for addon code, so that part waits.
+-- Close this window now and the game's frame with it (Win.HideGame). The game's
+-- frame is protected, so in a fight that part waits.
 function Book.Close()
     local f = Book.frame
     if not f then return end
@@ -157,11 +157,11 @@ function Book.Close()
     if InCombatLockdown() then
         DUI.AfterCombat(function()
             local now = Book.Game()
-            if now and now:IsShown() and not Win.IsOpen(Book.frame) then HideUIPanel(now) end
+            if now and now:IsShown() and not Win.IsOpen(Book.frame) then Win.HideGame(now) end
         end, "book:close")
         return
     end
-    HideUIPanel(g)
+    Win.HideGame(g)
 end
 
 -- Hand an inspected tree or the spec tab over to the game's window.

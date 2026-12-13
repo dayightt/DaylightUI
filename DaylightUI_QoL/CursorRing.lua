@@ -361,12 +361,33 @@ local function castOver()
     f.castFrom, f.castTo = nil, nil
 end
 
+-- The cast and cooldown events, wired the first time the ring shows, so a
+-- ring that stays off never hears them. Only your own casts reach Lua.
+local listening
+local function listen()
+    if listening then return end
+    listening = true
+    DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", Ring.Gcd)
+    for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START",
+        "UNIT_SPELLCAST_CHANNEL_UPDATE" }) do
+        DUI.RegisterUnitEvent(e, Ring.Cast, "player")
+    end
+    for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED" }) do
+        DUI.RegisterUnitEvent(e, Ring.Gcd, "player")
+    end
+    for _, e in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+        "UNIT_SPELLCAST_CHANNEL_STOP" }) do
+        DUI.RegisterUnitEvent(e, castOver, "player")
+    end
+end
+
 -- Shown or not, as the settings and the fight say: in at FAST (a fight
 -- needs it at once), out at NORMAL.
 function Ring.Update(instant)
     local want = on()
     if want then
         if not f then build() end
+        listen()
         Ring.Paint()
         f.leaving = nil
         if not f:IsShown() then
@@ -395,19 +416,6 @@ function Ring.Enable(m)
     wantFight = InCombatLockdown() and true or false
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() wantFight = true; Ring.Update() end)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() wantFight = false; Ring.Update() end)
-    DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", Ring.Gcd)
-    local function mine(fn) return function(event, unit) if unit == "player" then fn(event) end end end
-    for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_START",
-        "UNIT_SPELLCAST_CHANNEL_UPDATE" }) do
-        DUI.RegisterEvent(e, mine(Ring.Cast))
-    end
-    for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_SUCCEEDED" }) do
-        DUI.RegisterEvent(e, mine(Ring.Gcd))
-    end
-    for _, e in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
-        "UNIT_SPELLCAST_CHANNEL_STOP" }) do
-        DUI.RegisterEvent(e, mine(castOver))
-    end
     DUI.On("StyleChanged", Ring.Paint)
     Ring.Update(true)
 end

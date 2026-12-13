@@ -16,7 +16,7 @@ local UF, CB = ns.UF, ns.CastBar
 local Test = {}
 ns.Test = Test
 
-Test.UNITS = { "target", "focus", "pet", "targettarget", "focustarget" }
+Test.UNITS = { "target", "focus", "pet", "targettarget", "focustarget", "pettarget" }
 
 Test.SAMPLES = {
     target = { name = "Torol Sadeas", reaction = 2, health = 62, healthValue = 3120, power = 45, powerValue = 1800, powerToken = "MANA",
@@ -27,6 +27,7 @@ Test.SAMPLES = {
     pet = { name = "Syl", reaction = 5, health = 91, healthValue = 880, portraitClass = "HUNTER" },
     targettarget = { class = "self", health = 100, healthValue = 4100 },
     focustarget = { name = "Torol Sadeas", reaction = 2, health = 62, healthValue = 3120 },
+    pettarget = { name = "Torol Sadeas", reaction = 2, health = 62, healthValue = 3120 },
 }
 
 Test.CASTS = {
@@ -93,8 +94,12 @@ function Test.Start()
         end
     end
     local casts = DUI.TestPartShown("castbars")
-    if casts and cfg and cfg.playerCastbar.enabled then CB.ShowSample(ns.playerCastbar, Test.CASTS.player) end
-    if cfg and cfg.swing.enabled and DUI.TestPartShown("swing") then ns.Swing.ShowSample(ns.swing) end
+    local swings = cfg and cfg.swing.enabled and DUI.TestPartShown("swing")
+    -- With the swing timer inside the cast bar, its sample has the bar: a
+    -- sample cast over it would hide the two halves.
+    local inside = swings and ns.swing and ns.swing.merge
+    if casts and cfg and cfg.playerCastbar.enabled and not inside then CB.ShowSample(ns.playerCastbar, Test.CASTS.player) end
+    if swings then ns.Swing.ShowSample(ns.swing) end
     if DUI.TestPartShown("personal") then ns.Personal.ShowSample() end
     ns.Arena.ShowSamples()
     if casts and cfg and cfg.targetCastbar.enabled and ns.frames.target.test then
@@ -200,6 +205,7 @@ DUI.RegisterTestPart("focus", "Focus", 20, frameOn("focus"))
 DUI.RegisterTestPart("pet", "Pet", 30, frameOn("pet"))
 DUI.RegisterTestPart("targettarget", "Target of target", 40, frameOn("targettarget"))
 DUI.RegisterTestPart("focustarget", "Focus target", 45, frameOn("focustarget"))
+DUI.RegisterTestPart("pettarget", "Pet target", 46, frameOn("pettarget"))
 DUI.RegisterTestPart("castbars", "Cast bars", 50, function()
     local cfg = db()
     return cfg ~= nil and (cfg.playerCastbar.enabled or cfg.targetCastbar.enabled or cfg.focusCastbar.enabled
@@ -209,7 +215,7 @@ end)
 DUI.RegisterTestPart("auras", "Auras", 75)
 
 -- A box was ticked or unticked, so redo the samples.
-local PARTS = { target = true, focus = true, pet = true, targettarget = true, focustarget = true, castbars = true, personal = true, arena = true,
+local PARTS = { target = true, focus = true, pet = true, targettarget = true, focustarget = true, pettarget = true, castbars = true, personal = true, arena = true,
                 auras = true }
 DUI.On("TestPartChanged", function(key)
     if not (PARTS[key] and Test.active) or InCombatLockdown() then return end

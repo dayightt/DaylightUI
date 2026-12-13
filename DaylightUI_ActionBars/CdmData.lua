@@ -32,9 +32,19 @@ Data.BAR_LOOK = { color = "class", icon = true, text = 11, time = true }
 -- group, only with a target, not while mounted, and where (anywhere | instance =
 -- dungeons, raids, battlegrounds, arenas | world). tether: the lead's Unlock Frames key, or false;
 -- the root's top-left sits tetherX, tetherY from the lead's tetherAt point.
+-- panel: a background behind the whole group, as the action bars' Bar background
+-- (panelColor {r,g,b,a}, panelPad px past the pieces), with a border of its own:
+-- panelStyle daylight | flat | none, panelBorderPx (unset is General's thickness),
+-- corners, shadow, border color and Border glow, named as an action bar's look.
 Data.CHAIN = { grow = "start", combat = false, always = false, collapse = true, spacing = Data.GAP,
     group = false, target = false, mounted = false, where = "any",
-    tether = false, tetherAt = "CENTER", tetherX = 0, tetherY = 0 }
+    tether = false, tetherAt = "CENTER", tetherX = 0, tetherY = 0,
+    panel = false, panelColor = { 0.06, 0.055, 0.05, 0.6 }, panelBorder = true, panelPad = 4,
+    panelStyle = "daylight", panelCorners = "round", panelShadow = true,
+    panelBorderColor = "shell", panelBorderCustom = { 0.72, 0.70, 0.66 },
+    panelGlow = "general", panelGlowColor = "border",
+    panelGlowCustom = { 0.184, 0.420, 1.000 }, panelGlowCustom2 = { 1.000, 0.227, 0.549 },
+    panelGlowPx = 8, panelGlowAlpha = 0.5 }
 
 -- The game's info for a cooldown id. GetCooldownViewerCooldownInfo builds a new
 -- table on every call, and the pieces ask for it many times per pass, so in a fight
@@ -818,6 +828,14 @@ function Data.PieceBlock(set, id)
         collapse = Data.ChainValue(set, id, "collapse") ~= false }
 end
 
+-- A group background's border style. A layout saved while the border was a plain
+-- switch reads None when that switch was off.
+function Data.PanelStyle(set, id)
+    local c = set.chains[Data.Root(set, id)]
+    if type(c) == "table" and c.panelStyle == nil and c.panelBorder == false then return "none" end
+    return Data.ChainValue(set, id, "panelStyle")
+end
+
 -- Whether a piece's block is hidden right now by its chain's show rules.
 -- now = { fight, group, target, mounted, instance } (plain values, from Rows.Now).
 function Data.Away(block, now)
@@ -1303,6 +1321,13 @@ Data.CHAIN_FIELDS = {
     group = true, target = true, mounted = true, where = { "any", "instance", "world" },
     tether = { key = true }, tetherX = { -4096, 4096 }, tetherY = { -4096, 4096 },
     tetherAt = { "CENTER", "TOP", "BOTTOM", "LEFT", "RIGHT", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" },
+    panel = true, panelColor = { color = true, alpha = true }, panelBorder = true, panelPad = { 0, 16 },
+    panelStyle = { "daylight", "flat", "none" }, panelBorderPx = { 1, 12 }, panelCorners = { "round", "square" },
+    panelShadow = true, panelBorderColor = { "shell", "accent", "class", "custom" }, panelBorderCustom = { color = true },
+    panelGlow = { "general", "off", "soft", "neon" },
+    panelGlowColor = { "border", "accent", "class", "classGradient", "daylight", "custom", "custom2" },
+    panelGlowCustom = { color = true }, panelGlowCustom2 = { color = true },
+    panelGlowPx = { 2, 32 }, panelGlowAlpha = { 0.05, 1, float = true },
 }
 -- Spell options (defaults live in CdmEffects). icon / bar = that shape only.
 Data.SPELL_FIELDS = {
@@ -1408,7 +1433,10 @@ local function check(spec, v)
     elseif spec.key then
         if v == false or isFrameKey(v) then return v end
     elseif isNumberRange(spec) then
-        if type(v) == "number" and v == v then return max(spec[1], min(spec[2], floor(v + 0.5))) end
+        if type(v) ~= "number" or v ~= v then return nil end
+        -- A share (a glow's strength) keeps its fraction; pixels are whole.
+        if spec.float then return max(spec[1], min(spec[2], v)) end
+        return max(spec[1], min(spec[2], floor(v + 0.5)))
     elseif oneOf(spec, v) then
         return v
     end

@@ -57,6 +57,34 @@ T.test("legacy: on by default, built at login, the game's addon never loaded by 
     clean()
 end)
 
+-- Pages are made the first time they're shown, not at login: a player who never opens
+-- the window never pays for them.
+T.test("legacy: pages are built on first show; events before that do nothing; first open in a fight works", function()
+    local ns = load()
+    local f = ns.Window.frame
+    for _, id in ipairs(ns.Window.PAGES) do T.isnil(f.pages[id], id .. " not built at login") end
+    for _, e in ipairs({ "MAJOR_FACTION_RENOWN_LEVEL_CHANGED", "TRAIT_TREE_CURRENCY_INFO_UPDATED", "CRITERIA_UPDATE",
+        "ACHIEVEMENT_EARNED", "TRAIT_CONFIG_UPDATED", "CONFIG_COMMIT_FAILED", "ACHIEVEMENT_SEARCH_UPDATED" }) do
+        stub.FireEvent(e)
+    end
+    frame(5)
+    for _, id in ipairs(ns.Window.PAGES) do T.isnil(f.pages[id], id .. " still not built") end
+    -- The game's window parks only out of a fight, so it loads first, as after any earlier open.
+    LW.Load()
+    frame(5)
+    T.isnil(f.pages.progress, "loading the game's window builds nothing")
+    stub.EnterCombat()
+    open(ns)
+    T.truthy(DaylightUI.Win.IsOpen(f), "opens in a fight")
+    T.truthy(f.pages.progress and f.pages.progress:IsShown(), "Progress built on open")
+    T.isnil(f.pages.challenges, "other tabs wait for their click")
+    T.eq(ns.Progress.page.medal.num:GetText(), "16")
+    tab(ns, "trees")
+    T.truthy(f.pages.trees and f.pages.trees:IsShown(), "Trees built on its tab")
+    stub.LeaveCombat()
+    clean()
+end)
+
 T.test("legacy: switched off, the game's window stays the game's", function()
     local ns = load({ enabled = false })
     T.isnil(ns.Window.frame, "nothing built")

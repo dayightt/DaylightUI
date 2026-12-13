@@ -1191,3 +1191,63 @@ T.test("controller mode: a piece whose default is a center offset or an anchored
     DUI.Movers.DEFAULTS.byPair, DUI.Movers.DEFAULTS.byAt = nil, nil
     _G.GamepadMode, _G.InputUtil = nil, nil
 end)
+
+-- A player's report: in unlock mode the player frame vanished, with its handle,
+-- the moment it was dragged (after its editor had been opened and closed), and
+-- stayed gone. The game's own StartMoving had been moving the frame. Now the
+-- mouse moves the handle, the frame is put under it with a plain SetPoint, and a
+-- drop with no spot to read puts the frame back where it was saved.
+T.test("dragging the player frame moves its handle, the frame follows, and a drop never leaves it lost", function()
+    local DUI, ns = stub.Load({ module = true })
+    local M = DUI.Movers
+    local f = ns.frames.player
+    local key = "unitframes.player"
+    local halfW, halfH = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    local d = M.DEFAULTS[key]
+    DUI.DB.General().magnet = false     -- the grid path: the drop's spot is exact
+    M.Unlock()
+    local h = M.Handle(key)
+    T.truthy(h and h:IsShown(), "the player frame has its handle")
+    M.OpenEditor(key)
+    M.Editor().close:Click()
+    -- The fake game has no layout: the handle and the frame are told where they are.
+    f.__center = { halfW + d[1], halfH + d[2] }
+    h.__center = { halfW + d[1], halfH + d[2] }
+    h:GetScript("OnMouseDown")(h, "LeftButton")
+    h:GetScript("OnDragStart")(h)
+    T.falsy(f.__moving, "the frame itself is never handed to the game's StartMoving")
+    T.truthy(h.__moving, "the handle is what the mouse moves")
+    T.eq(select(2, h:GetPoint(1)), UIParent, "the handle stands on its own while dragged")
+    h.__center = { halfW - 100, halfH - 140 }
+    h:GetScript("OnUpdate")(h, 0.016)
+    local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(rel, UIParent); T.eq(rp, "CENTER")
+    T.near(x, -100 / r, 1e-6); T.near(y, -140 / r, 1e-6, "the frame is under the handle each frame")
+    h:GetScript("OnDragStop")(h)
+    h:GetScript("OnMouseUp")(h, "LeftButton")
+    T.falsy(h.__moving)
+    T.isnil(h:GetScript("OnUpdate"), "nothing runs once dropped")
+    local saved = DUI.DB.Positions()[key]
+    T.truthy(saved, "the drop is saved")
+    T.near(saved[1], DUI.Pixel.Snap(UIParent, M.OnGrid(-100)), 1e-6, "where the handle was let go")
+    T.near(saved[2], DUI.Pixel.Snap(UIParent, M.OnGrid(-140)), 1e-6)
+    p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(rel, UIParent); T.near(x, saved[1] / r, 1e-6); T.near(y, saved[2] / r, 1e-6, "the frame sits on its saved spot")
+    T.eq(select(2, h:GetPoint(1)), f, "the handle hangs over its frame again")
+    -- The worst case: the game loses the frame mid-drag and neither it nor the
+    -- handle can say where they are. The drop puts it back on its saved spot.
+    DUI.DB.General().magnet = true
+    h:GetScript("OnMouseDown")(h, "LeftButton")
+    h:GetScript("OnDragStart")(h)
+    f:ClearAllPoints()
+    f.__center, h.__center = nil, nil
+    h:GetScript("OnUpdate")(h, 0.016)
+    T.noerror(function() h:GetScript("OnDragStop")(h) end, "a drop with nothing to read")
+    p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(p, "CENTER", "the frame is placed again, not left lost"); T.eq(rel, UIParent)
+    T.near(x, saved[1] / r, 1e-6); T.near(y, saved[2] / r, 1e-6, "back on its saved spot")
+    T.eq(select(2, h:GetPoint(1)), f, "its handle over it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    M.Lock()
+end)

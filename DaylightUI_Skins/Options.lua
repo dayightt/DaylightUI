@@ -1,8 +1,20 @@
--- The window skins' options page: one switch per pack.
+-- The window skins' options page: one switch per window.
 
 local _, ns = ...
 
 local lookRows = DaylightUI.Options.LookRows("frameStyle", nil)
+
+-- A card's switches (ns.SWITCHES), one per game window.
+local function windowRows(card)
+    local out = {}
+    for _, s in ipairs(ns.SWITCHES) do
+        if s.card == card then
+            out[#out + 1] = { type = "toggle", key = "windows." .. s.key, label = s.label, reload = true,
+                desc = "Dressed in Daylight UI style. When off, it looks the way the game draws it." }
+        end
+    end
+    return out
+end
 
 -- One switch per addon that has a skin (Packs/Addons), shown only while that
 -- addon is installed. The card is hidden when none are.
@@ -38,14 +50,6 @@ local function rollsPage()
             row({ type = "toggle", key = "rolls.popups", since = "2.2.2", label = "Restyle the game's roll popups", reload = true,
               disabled = function(get) return get("rolls.enabled") ~= false end,
               desc = "With Daylight UI loot rolls off, the game's roll popups wear Daylight UI style, with how many players picked Need, Greed and Pass on each button. When off, they look the way the game draws them." }),
-            row({ type = "dropdown", key = "rolls.list", label = "Group list",
-              values = { auto = "With one roll", always = "Always", hover = "On mouseover", off = "Never" },
-              order = { "auto", "always", "hover", "off" },
-              desc = "When a roll shows who picked what and everyone's rolls. A roll stays small until you've picked, then its list opens. With one roll up the list shows on its own, and with several, on the one under your mouse or the one just won." }),
-            row({ type = "toggle", key = "rolls.compact", label = "Compact rolls when several drop",
-              desc = "With more than one roll up, each shows just the item, your buttons and a row of ticks for who has picked, so several rolls fit on screen at once. When off, every roll shows in full." }),
-            row({ type = "toggle", key = "rolls.fightCompact", label = "Compact rolls in a fight",
-              desc = "In a fight, rolls stay compact and their lists open only under your mouse, so they never cover more of the screen than they need." }),
             row({ type = "slider", key = "rolls.linger", label = "Result time", min = 0, max = 15, step = 1,
               desc = "How many seconds a roll stays up after someone wins it. At 0 it leaves as soon as the winner is known." }),
             row({ type = "toggle", key = "rolls.holdOnHover", label = "Keep results under the mouse",
@@ -72,17 +76,10 @@ local function rollsPage()
               order = { "daylight", "game" },
               desc = "Daylight UI's die, coin and cross, each in its own color, or the game's own dice and coins." }),
         } },
-        { label = "Group list", tab = "List", items = {
-            row({ type = "dropdown", key = "rolls.sort", label = "List order", values = { best = "Best roll first", picked = "As they picked" },
-              order = { "best", "picked" },
-              desc = "Best roll first puts Need above Greed above Pass, highest roll on top, so the winner leads. As they picked keeps the order people chose in." }),
+        { label = "Who picked what", tab = "Group", items = {
             row({ type = "toggle", key = "rolls.showPass", label = "Show players who passed",
-              desc = "Players who passed stay in the list, dimmed. When off, they're left out." }),
-            row({ type = "toggle", key = "rolls.rollBars", label = "Roll bars",
-              desc = "A thin bar beside each roll, as long as the number, to compare rolls at a glance." }),
-            row({ type = "toggle", key = "rolls.ticks", label = "Pick ticks",
-              desc = "A row of small ticks on a compact roll, one per player: tall for a high roll, faint for Greed, flat for Pass." }),
-            row(DaylightUI.NameStyleOption("rolls", "in the roll list (two players sharing a first name always show in full)")),
+              desc = "Players who passed get a dimmed chip. When off, they're left out." }),
+            row(DaylightUI.NameStyleOption("rolls", "on the roll chips (two players sharing a first name always show in full)")),
             row({ type = "toggle", key = "rolls.twins", label = "Mark duplicate drops",
               desc = "Two of the same item are tagged 1 of 2 and 2 of 2 and joined by a line. Once one is won, its winner is tagged \"has one\" on the other." }),
         } },
@@ -101,38 +98,30 @@ ns.OPTIONS = { pages = {
     { id = "skins", label = "Game window skins",
       desc = "The game's own windows in Daylight UI style: Daylight UI borders, window background, font, controls and scroll bars.",
       groups = {
-        { label = "Restyled game windows", desc = "The game's windows Daylight UI didn't rebuild. Rebuilt windows have their own switches under Extras.", items = {
-            { type = "toggle", key = "packs.npc", label = "Flight maps, stable and books", reload = true,
-              desc = "Flight maps, books and letters, tabards and petitions, the stable, and the game's own talk, vendor and trainer windows when you pick them over Daylight UI's." },
-            { type = "toggle", key = "packs.social", label = "Guild, calendar and trading", reload = true,
-              desc = "Guild and communities, the calendar, trading, the guild bank, the game's mailbox, friends window and group finder." },
-            { type = "toggle", key = "packs.collections", label = "Collections and journals", reload = true,
-              desc = "Collections, achievements, the dungeon journal, the game's Legacy window, the dressing room." },
-            { type = "toggle", key = "packs.system", label = "Menus, loot and items", reload = true,
-              desc = "The game menu, addon list, macros, clock, loot, socketing, upgrading, the scrapper, the auction house, the professions book, the game's character, spellbook, profession and inspect windows, the world map's frame, the breath bar, the box that splits a stack." },
-        } },
+        { label = "Restyled game windows", desc = "The game's windows in Daylight UI style.", items = windowRows("windows") },
+        { label = "Menus and pop-ups", desc = "The game's menus and notices in Daylight UI style.", items = windowRows("popups") },
+        { label = "Game windows Daylight UI replaces", desc = "For when you use these instead of Daylight UI's own windows.", items = windowRows("replaced") },
         { label = "Windows", items = {
         } },
         { label = "Borders and background", items = lookRows },
         { label = "Alerts and timers", items = {
             DaylightUI.Options.EndRows({ name = "Breath bar", note = "The fatigue and feign death bars too.",
-                disabled = function(get) return get("packs.system") == false end,
+                disabled = function(get) return get("windows.breath") == false end,
                 left = { on = "breathSlantLeft", flip = "breathUnderLeft" }, right = { on = "breathSlant", flip = "breathUnder" } })[1],
             DaylightUI.Options.EndRows({ name = "Breath bar", note = "The fatigue and feign death bars too.",
-                disabled = function(get) return get("packs.system") == false end,
+                disabled = function(get) return get("windows.breath") == false end,
                 left = { on = "breathSlantLeft", flip = "breathUnderLeft" }, right = { on = "breathSlant", flip = "breathUnder" } })[2],
             { type = "slider", key = "barSlant", label = "Slant angle", min = 0.05, max = 1, step = 0.01, unit = "%",
               desc = "How far the angled ends lean on the breath bar and on BigWigs and Deadly Boss Mods timer bars, as a share of the bar's height. 60% is the usual look." },
             { type = "toggle", key = "ccAlert", label = "Crowd control alert", reload = true,
-              desc = "The alert in the middle of the screen when you're stunned, feared or silenced, as a light line in Daylight UI style. When off, the game's own alert shows instead.",
-              disabled = function(get) return get("packs.system") == false end },
+              desc = "The alert in the middle of the screen when you're stunned, feared or silenced, as a light line in Daylight UI style. When off, the game's own alert shows instead." },
         } },
         { label = "Other addons", desc = "Other addons' windows in Daylight UI style. One switch per addon you have installed.",
           items = addonItems },
         { label = "World map", items = {
             { type = "toggle", key = "mapLogBeside", label = "Quest list beside the map",
               desc = "With the map maximized, the quest list opens beside it, as it does on the small map, instead of taking its room from the map. On a narrow screen the map gives up only what doesn't fit.",
-              disabled = function(get) return get("packs.system") == false end },
+              disabled = function(get) return get("windows.map") == false end },
             { type = "toggle", key = "mapReveal", label = "Show unexplored areas",
               desc = "Parts of the world map you haven't explored yet show too, dimmed so you can still tell where you haven't been." },
             { type = "slider", key = "mapRevealDim", label = "Unexplored area brightness", min = 0.2, max = 1, step = 0.05, unit = "%",

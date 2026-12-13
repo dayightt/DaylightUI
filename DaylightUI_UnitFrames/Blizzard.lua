@@ -4,6 +4,7 @@
 
 local _, ns = ...
 local DUI = DaylightUI
+local isSecret = DUI.IsSecret
 
 local Blizzard = {}
 ns.Blizzard = Blizzard
@@ -196,7 +197,51 @@ local function tileFor(unit)
     end
 end
 
-local aimed = setmetatable({}, { __mode = "k" }) -- game button -> the tile its cursor sits on, or false
+local aimed = setmetatable({}, { __mode = "k" }) -- game button -> the frame its cursor sits on, or false
+
+-- Where the D-pad's cursor sits on each tile. The game's navigation sorts the
+-- members into columns by the x of that spot, and only an exact match shares a
+-- column. A group header hangs a column's first tile by its left edge and the
+-- ones under it by their middle, so rounding can leave them a hair apart, and
+-- the top row was then a column of its own: up and down skipped it, left and
+-- right went diagonally. So a column's spots all hang from the one frame by the
+-- one x, which comes out the same for each.
+Blizzard.COLUMN_SLACK = 1   -- screen units two tiles of one column may differ by
+local spots = {}            -- game button -> its spot
+
+local function placeSpots(list)
+    local rows = {}
+    for _, e in ipairs(list) do
+        local left, bottom, _, height = e.tile:GetScaledRect()
+        if type(left) == "number" and not isSecret(left) then
+            rows[#rows + 1] = { b = e.b, tile = e.tile, left = left, top = bottom + height, height = height }
+        end
+    end
+    table.sort(rows, function(a, b) return a.left < b.left end)
+    local out = {}
+    local column, from, scale, x, y
+    for _, r in ipairs(rows) do
+        if not column or r.left - column > Blizzard.COLUMN_SLACK then
+            -- The header stays put while its tiles come and go in a fight.
+            from = r.tile:GetParent()
+            local l, b, _, h = from:GetScaledRect()
+            if type(l) ~= "number" or isSecret(l) then return out end
+            column, scale = r.left, from:GetEffectiveScale()
+            x, y = (column - l) / scale, b + h
+        end
+        local spot = spots[r.b]
+        if not spot then
+            spot = CreateFrame("Frame", nil, UIParent)
+            spots[r.b] = spot
+        end
+        spot:SetScale(scale / UIParent:GetEffectiveScale())
+        spot:SetSize(1, r.height / scale)
+        spot:ClearAllPoints()
+        spot:SetPoint("TOPLEFT", from, "TOPLEFT", x, (r.top - y) / scale)
+        out[r.b] = spot
+    end
+    return out
+end
 
 -- The game's group buttons draw their target box and ready check icon with
 -- ignoreParentAlpha (CompactUnitFrameTemplate), so the see-through frame didn't
@@ -240,25 +285,32 @@ function Blizzard.AimGroup()
         _G.SmartNavigation_MarkFrameIgnored, _G.SmartNavigation_ClearIgnoreStatus
     local canAim = type(setSpot) == "function" and type(ignore) == "function"
         and type(unignore) == "function" and type(CreateAnchor) == "function"
+    local list = {}
     for frame in pairs(kept) do
         mouseOff(frame)
         for _, b in ipairs(gameButtons(frame, {})) do
             seeThrough(b)
+            list[#list + 1] = { b = b, tile = tileFor(b:GetAttribute("unit")) }
         end
         hideHoverBox()
-        if canAim then
-            for _, b in ipairs(gameButtons(frame, {})) do
-                local tile = tileFor(b:GetAttribute("unit")) or false
-                if aimed[b] ~= tile then
-                    aimed[b] = tile
-                    if tile then
-                        setSpot(b, CreateAnchor("RIGHT", tile, "LEFT", 0, 0))
-                        unignore(b)
-                    else
-                        setSpot(b, nil)
-                        ignore(b)
-                    end
-                end
+    end
+    if not canAim then return end
+    local shown = {}
+    for _, e in ipairs(list) do
+        if e.tile then shown[#shown + 1] = e end
+    end
+    local spotOf = placeSpots(shown)
+    for _, e in ipairs(list) do
+        local b = e.b
+        local at = e.tile and (spotOf[b] or e.tile) or false
+        if aimed[b] ~= at then
+            aimed[b] = at
+            if at then
+                setSpot(b, CreateAnchor("RIGHT", at, "LEFT", 0, 0))
+                unignore(b)
+            else
+                setSpot(b, nil)
+                ignore(b)
             end
         end
     end
@@ -278,6 +330,10 @@ function Blizzard.WatchGroup()
         end)
     end
     for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "UNIT_PET" }) do DUI.RegisterEvent(e, soon) end
+    -- The tiles were laid out anew.
+    DUI.On("FrameLaidOut", function(key)
+        if key == "unitframes.raid" or key == "unitframes.party" then soon() end
+    end)
 end
 
 local veiled, uiWatched = {}, false   -- frames hidden by alpha (Blizzard.HideCastBar)
@@ -340,17 +396,24 @@ end
 
 -- Turning a DaylightUI frame off later does not bring Blizzard's back until
 -- the next reload.
+-- A plugin drawing that frame its own way (DaylightUI.API's StandIn) keeps the
+-- game's hidden too, while Daylight UI's is off for it.
+local function stoodIn(what)
+    local R = DUI.APIReport
+    return R ~= nil and R.StoodIn ~= nil and R.StoodIn(what)
+end
+
 function Blizzard.Apply(db)
     for unit, name in pairs(UNIT_FRAMES) do
-        if db[unit].enabled then
+        if db[unit].enabled or stoodIn(unit) then
             Blizzard.Hide(name)
             if unit == "player" then
                 for _, bar in ipairs(ALT_POWER_BARS) do unregister(_G[bar]) end
             end
         end
     end
-    if db.party.enabled then Blizzard.Hide("PartyFrame") end
-    if db.raid.enabled then
+    if db.party.enabled or stoodIn("party") then Blizzard.Hide("PartyFrame") end
+    if db.raid.enabled or stoodIn("raid") then
         Blizzard.Hide("CompactRaidFrameContainer")
         Blizzard.Hide("CompactRaidFrameManager")
     end
@@ -358,7 +421,7 @@ function Blizzard.Apply(db)
     -- on first use, so Arena.lua asks again when a carrier turns up.
     if db.arena.enabled then Blizzard.HideArena() end
     if db.combo.enabled then Blizzard.HideCastBar("ComboFrame") end
-    if db.playerCastbar.enabled then
+    if db.playerCastbar.enabled or stoodIn("playerCastbar") then
         Blizzard.HideCastBar("PlayerCastingBarFrame")
         Blizzard.HideCastBar("PetCastingBarFrame")
         -- The profession window borrows this one in place of the player cast bar
@@ -366,8 +429,14 @@ function Blizzard.Apply(db)
         -- so it would be a second bar beside Daylight UI's own.
         Blizzard.HideCastBar("OverlayPlayerCastingBarFrame")
     end
+    -- A plugin drawing the target's cast bar while the game's target frame
+    -- is the player's: that frame stays, its cast bar doesn't.
+    if stoodIn("targetCastbar") and type(_G.TargetFrame) == "table" then
+        local bar = rawget(_G.TargetFrame, "spellbar")
+        if type(bar) == "table" then Blizzard.HideCastBar(bar) end
+    end
     -- The game's own swing timers (shown when its option is on).
-    if db.swing.enabled and ns.swing then
+    if (db.swing.enabled or stoodIn("swing")) and ns.swing then
         for _, name in ipairs(SWING_FRAMES) do Blizzard.HideCastBar(name) end
     end
 end

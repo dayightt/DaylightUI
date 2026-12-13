@@ -339,10 +339,24 @@ function CC.Attributes(list)
     return out
 end
 
+-- Plugins' own frames (DaylightUI.API's ClickCast): frame -> "button" or
+-- "header" (a group header: the buttons it has, and through its initial
+-- attributes the ones it makes later, in a fight too).
+CC.extra = {}
+
 -- Every frame a click can land on: the single frames and every group button a
--- header has made.
+-- header has made, ours and the plugins'.
 function CC.EachFrame(fn)
     for _, f in pairs(ns.frames or EMPTY) do fn(f) end
+    for f, kind in pairs(CC.extra) do
+        if kind == "header" then
+            for _, b in ipairs({ f:GetChildren() }) do
+                if b.SetAttribute and b:IsProtected() then fn(b) end
+            end
+        else
+            fn(f)
+        end
+    end
     if ns.Group then
         for _, b in ns.Group.Buttons() do
             fn(b)
@@ -360,6 +374,9 @@ local function headers(fn)
         if g.header then fn(g.header) end
         for _, h in ipairs(g.headers or EMPTY) do fn(h) end
     end
+    for f, kind in pairs(CC.extra) do
+        if kind == "header" then fn(f) end
+    end
 end
 
 -- Moves one frame from what it had (old) to what it should have (new).
@@ -370,6 +387,20 @@ local function write(f, old, new)
     for k, v in pairs(new) do
         if f:GetAttribute(k) ~= v then f:SetAttribute(k, v) end
     end
+end
+
+-- A header's initial attributes, which it copies onto each button it makes
+-- (in a fight too, in secure code).
+local function writeHeader(h, old, new, list)
+    if h:GetAttribute("_initialAttributeNames") == list and list == nil then return end
+    local ignore = h:GetAttribute("_ignore")
+    h:SetAttribute("_ignore", true)
+    for k in pairs(old) do
+        if new[k] == nil then h:SetAttribute("_initialAttribute-" .. k, nil) end
+    end
+    for k, v in pairs(new) do h:SetAttribute("_initialAttribute-" .. k, v) end
+    h:SetAttribute("_initialAttributeNames", list)
+    h:SetAttribute("_ignore", ignore)
 end
 
 -- Applies to every frame and header now. Protected, out of combat only. A
@@ -385,22 +416,48 @@ function CC.ApplyNow()
     local old = CC.applied
     CC.EachFrame(function(f) write(f, old, new) end)
     local list = #names > 0 and table.concat(names, ",") or nil
-    headers(function(h)
-        if h:GetAttribute("_initialAttributeNames") == list and list == nil then return end
-        local ignore = h:GetAttribute("_ignore")
-        h:SetAttribute("_ignore", true)
-        for k in pairs(old) do
-            if new[k] == nil then h:SetAttribute("_initialAttribute-" .. k, nil) end
-        end
-        for k, v in pairs(new) do h:SetAttribute("_initialAttribute-" .. k, v) end
-        h:SetAttribute("_initialAttributeNames", list)
-        h:SetAttribute("_ignore", ignore)
-    end)
+    headers(function(h) writeHeader(h, old, new, list) end)
     CC.applied = new
 end
 
 function CC.Apply()
     DUI.AfterCombat(CC.ApplyNow, "clickcast:apply")
+end
+
+-- A plugin's frame joins in: a button, or a group header (it has a
+-- "template" attribute). With Clique loaded it goes in Clique's list instead.
+-- False for a frame that can't cast (not protected).
+function CC.AddFrame(f)
+    if type(f) ~= "table" or type(f.SetAttribute) ~= "function" or type(f.IsProtected) ~= "function" then return false end
+    if not f:IsProtected() then return false end
+    local kind = f:GetAttribute("template") ~= nil and "header" or "button"
+    if CC.Stepped() then
+        if type(ClickCastFrames) == "table" and kind == "button" then ClickCastFrames[f] = true end
+        CC.extra[f] = kind
+        return true
+    end
+    CC.extra[f] = kind
+    CC.Apply()
+    return true
+end
+
+-- A plugin gives its frame back: the bindings come off it after the fight.
+function CC.DropFrame(f)
+    local kind = CC.extra[f]
+    if not kind then return end
+    CC.extra[f] = nil
+    if type(ClickCastFrames) == "table" and ClickCastFrames[f] then ClickCastFrames[f] = nil end
+    DUI.AfterCombat(function()
+        local had = CC.applied
+        if kind == "header" then
+            writeHeader(f, had, EMPTY, nil)
+            for _, b in ipairs({ f:GetChildren() }) do
+                if b.SetAttribute and b:IsProtected() then write(b, had, EMPTY) end
+            end
+        else
+            write(f, had, EMPTY)
+        end
+    end, "clickcast:drop:" .. tostring(f))
 end
 
 -- A group button just created gets what every frame has. Out of combat only;
@@ -425,25 +482,43 @@ function CC.Changed()
     end
 end
 
--- Once the frames are built (Units.lua). A talent set swap brings the other
--- list, a spell's name can arrive late (SPELLS_CHANGED), and key bindings can
--- move a forwarded mouse button (UPDATE_BINDINGS). Frames are only rewritten
--- when something actually changed.
+-- Whether the frames carry exactly what this character's list holds now, the
+-- list the options page shows. A later binding on the same click wins, as in
+-- CC.ApplyNow.
+function CC.InSync()
+    local want = {}
+    for _, a in ipairs(CC.Stepped() and EMPTY or CC.Attributes(CC.List())) do want[a[1]] = a[2] end
+    for k, v in pairs(want) do
+        if CC.applied[k] ~= v then return false end
+    end
+    for k in pairs(CC.applied) do
+        if want[k] == nil then return false end
+    end
+    return true
+end
+
+-- Rewrites the frames (after a fight) when they no longer match the list.
+-- The frames are first dressed early in loading, when the game may not give
+-- the last name or realm yet, so the saved entry found then can be another
+-- one (an older key, or another character with the same first name). Its
+-- bindings must not stay on the frames once this character's list is read: a
+-- left-click spell nobody can see on the page stops every frame targeting.
 local started
+function CC.Sync()
+    if started and not CC.InSync() then CC.Apply() end
+end
+
+-- Once the frames are built (Units.lua). A talent set swap brings the other
+-- list, a spell's name can arrive late (SPELLS_CHANGED), key bindings can move
+-- a forwarded mouse button (UPDATE_BINDINGS), and entering the world is a
+-- second look once the character is known. Frames are only rewritten when
+-- something actually changed.
 function CC.Start()
     CC.ApplyNow()
     if started then return end
     started = true
-    for _, e in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "UPDATE_BINDINGS" }) do
-        DUI.RegisterEvent(e, function()
-            local want = CC.Stepped() and EMPTY or CC.Attributes(CC.List())
-            local same = 0
-            for _, a in ipairs(want) do
-                if CC.applied[a[1]] == a[2] then same = same + 1 end
-            end
-            local had = 0
-            for _ in pairs(CC.applied) do had = had + 1 end
-            if same ~= #want or had ~= #want then CC.Apply() end
-        end)
+    for _, e in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED",
+                         "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD" }) do
+        DUI.RegisterEvent(e, CC.Sync)
     end
 end

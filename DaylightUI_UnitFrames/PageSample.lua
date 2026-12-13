@@ -30,6 +30,7 @@ local function db() return ns.module and ns.module.db end
 
 local function at(field) return function(f) return f[field] end end
 local function status(icon) return function(f) return f.status and f.status.icons[icon] end end
+local function restOrSwords(f) return f.status and { f.status.icons.rest, f.status.icons.combat } end
 
 -- The name: its tab (a tile's own when its name sits outside it), or the text
 -- itself when it sits on the bar (or on a style's name row, which it shares
@@ -81,7 +82,7 @@ PageSample.PARTS = {
     -- A classic portrait on the frame is nudged off its place; set into the
     -- frame (2.0) it stays at the frame's end, and on its own it moves in
     -- unlock mode instead.
-    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitRing", "%s.portraitRingWidth",
+    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitShade", "%s.portraitRing", "%s.portraitRingWidth",
                                                        "%s.portraitDragon", "%s.portraitDragonColor", "%s.portraitScale", "%s.portraitX", "%s.portraitY" },
       move = { home = true, x = "%s.portraitX", y = "%s.portraitY" },
       moveIf = function(f) return f.portraitNudge == true end },
@@ -104,23 +105,25 @@ PageSample.PARTS = {
       move = { home = true, x = "%s.powerTextX", y = "%s.powerTextY" } },
     { label = "Raid marker", at = at("marker"), keys = { "%s.showMarker", "%s.markerSize", "%s.markerPos" },
       move = { spot = "%s.markerPos", x = "%s.markerX", y = "%s.markerY" }, size = { s = "%s.markerSize" } },
-    { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification", "%s.crestCircle", "%s.eliteOutline" } },
+    { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification", "%s.eliteDragon", "%s.crestCircle", "%s.eliteOutline", "%s.crestPos" },
+      move = { spot = "%s.crestPos", x = "%s.crestX", y = "%s.crestY" } },
     -- Only the target's has one. A spot of its own, or its own mover (threatTagAt) which the
     -- sample doesn't have.
     { label = "Threat tag", at = at("threatTag"), keys = { "%s.threatTag", "%s.threatTagPos", "%s.threatTagAt", "%s.threatTagWidth", "%s.threatTagHeight",
                                                           "%s.threatTagSize", "%s.threatTagColor", "%s.threatTagBox", "%s.threatTagSlant", "%s.media.threatFont" },
       move = { spot = "%s.threatTagPos", x = "%s.threatTagX", y = "%s.threatTagY" },
       size = { w = "%s.threatTagWidth", h = "%s.threatTagHeight" } },
-    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle", "%s.levelShape", "%s.levelRingWidth", "%s.levelWidthPx", "%s.levelHeightPx", "%s.levelTextPx", "%s.levelColor", "%s.levelRing" },
+    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle", "%s.levelShape", "%s.levelRing", "%s.levelRingWidth", "%s.levelWidthPx", "%s.levelHeightPx", "%s.levelTextSize", "%s.levelColor", "%s.media.levelFont" },
       move = { spot = "%s.levelPos", x = "%s.levelX", y = "%s.levelY" } },
     -- With the name or portrait. A party button's moves to a spot (UF.IconSpot).
     { label = "Leader crown", at = status("leader"), keys = { "%s.showLeader", "%s.leaderPos" },
       move = { spot = "%s.leaderPos", x = "%s.leaderX", y = "%s.leaderY" } },
     { label = "Leader crown", at = at("leaderIcon"), keys = { "%s.showLeader", "%s.leaderPos", "%s.leaderPx" },
       move = { spot = "%s.leaderPos", x = "%s.leaderX", y = "%s.leaderY" }, size = { s = "%s.leaderPx" } },
-    { label = "PvP flag", at = status("pvp"), keys = { "%s.showPvP", "%s.pvpPos" },
+    { label = "PvP flag", at = status("pvp"), keys = { "%s.showPvP", "%s.pvpPos", "%s.pvpPx" },
       move = { spot = "%s.pvpPos", x = "%s.pvpX", y = "%s.pvpY" } },
-    { label = "Resting", at = status("rest"), keys = { "%s.showResting", "%s.restPos" },
+    -- The combat swords stand in the Zzz's place, so they open the same rows.
+    { label = "Resting", at = restOrSwords, keys = { "%s.showResting", "%s.showCombat", "%s.restPx", "%s.restPos" },
       move = { spot = "%s.restPos", x = "%s.restX", y = "%s.restY" } },
     { label = "Role icon", at = roleRegion, keys = { "%s.showRole", "%s.rolePos", "%s.roleSize" },
       move = { spot = "%s.rolePos", x = "%s.roleX", y = "%s.roleY" }, size = { s = "%s.roleSize" } },
@@ -164,10 +167,10 @@ end
 -- The personal display's pieces (Personal.lua). Its keys are its own, so no "%s".
 PageSample.PERSONAL_PARTS = {
     { label = "Health bar", at = at("healthBar"),
-      keys = { "personal.width", "personal.height", "personal.showHealth", "personal.colorHealth",
+      keys = { "personal.width", "personal.height", "personal.showHealth", "personal.colorHealth", "personal.backHealth",
                "personal.predictHeals", "personal.predictAbsorbs", "personal.strata" },
       size = { w = "personal.width", h = "personal.height" } },
-    { label = "Power bar", at = at("powerBar"), keys = { "personal.showPower", "personal.powerHeight", "personal.colorPower" },
+    { label = "Power bar", at = at("powerBar"), keys = { "personal.showPower", "personal.powerHeight", "personal.colorPower", "personal.backPower" },
       size = { w = "personal.width", h = "personal.powerHeight" } },
     { label = "Health text", at = at("healthText"),
       keys = { "personal.showPercent", "personal.healthText", "personal.healthTextPos", "personal.healthTextSize" } },
@@ -428,7 +431,14 @@ end
 
 -- Who the sample is: you on your own frame, test mode's units elsewhere.
 local function sampleUnit(id)
-    if id == "player" then return ns.Sample.You() end
+    if id == "player" then
+        -- Resting, so the Zzz shows on the page and can be picked and dragged,
+        -- and fighting, so with Combat icon on its swords show there instead.
+        local s = ns.Sample.You()
+        s.rest = true
+        s.combat = true
+        return s
+    end
     if id == "arena" then return ns.Arena.SAMPLES[1] end
     if id == "partyTarget" then return ns.PartyTargets.PageSample() end
     return ns.Test.SampleFor(id)
@@ -493,7 +503,7 @@ local function refreshSingle(s, width, maxH)
     ns.Sample.UseSettings(d)
     local f = s.f
     local cfg, text = ns.ConfigFor(d, f.spec)
-    f.iconStyle, f.classIcons = d.portraits.icons, d.portraits.classIcons
+    UF.WearIcons(f, d.portraits)
     f:SetScale(1)
     f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
     UF.Layout(f, cfg, text, true)
@@ -1114,7 +1124,13 @@ function PageSample.NewCasts(parent)
     function s.Refresh(width, maxH)
         for kind, h in pairs(s.bars) do if kind ~= s.view then h:Hide() end end
         s.bars[s.view] = s.bars[s.view] or castBar(s.frame, s.view)
-        return drawCast(s, s.bars[s.view], s.view, width, maxH, PageSample.CHIP_ROOM)
+        local used = drawCast(s, s.bars[s.view], s.view, width, maxH, PageSample.CHIP_ROOM)
+        -- Show instant casts just switched on: your bar plays one.
+        local d = db()
+        local on = type(d) == "table" and type(d.casts) == "table" and d.casts.instant == true
+        if on and s.instantWas == false and s.view == "player" then ns.CastBar.PlayInstant(s.bars.player) end
+        s.instantWas = on
+        return used
     end
     -- Display only: each bar's own settings are on its frame's page.
     function s.Parts() return {} end

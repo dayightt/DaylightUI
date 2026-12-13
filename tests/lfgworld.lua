@@ -17,7 +17,27 @@
 --   * Search answers a frame later (LFG_LIST_SEARCH_RESULTS_RECEIVED, 0.4 s in
 --     game). GetFilteredSearchResults returns the last search's results.
 --   * SendWho answers a frame later (WHO_LIST_UPDATE). SetWhoToUi is one switch
---     for the whole client.
+--     for the whole client (FriendListDocumentation). A quoted name ('"Mira
+--     Dawnsong"') finds that player (LW.PEOPLE and LW.WHO), with or without a
+--     "-Realm" after the name: LFG Forever found that in the client. Whether others
+--     come with them (a guild or zone holding the same words) is UNKNOWN:
+--     world{ whoExtra = rows } adds them. Anything else answers world{ who } or
+--     LW.WHO, and a /who typed in chat answers LW.CROWD (or LW.ChatWho's rows).
+--     With SetWhoToUi off an answer with no rows goes to chat lines only, no
+--     WHO_LIST_UPDATE (seen in game, `/dui lfgprobe whochat`); a big one
+--     fires the event (a typed /who opens the window, seen in game). One of 1 to
+--     LW.WHO_TO_CHAT rows is UNKNOWN: world{ smallToChat = true } sends it to chat,
+--     the default fires the event. world{ whoHold = true } holds every answer until LW.WhoAnswer().
+--   * The game's Who list (WhoList.lua LFGWhoListMixin) listens to WHO_LIST_UPDATE
+--     from its OnLoad and ends every answer with PanelTemplates_SetTab(LFGParentFrame,
+--     3) and ShowUIPanel(LFGParentFrame) when C_SocialUI.IsSystemEnabled() is false
+--     (UpdateWhoList; false here, as the window opening in game shows); its page's
+--     OnShow/OnHide flip SetWhoToUi.
+--     LFGParentFrame's OnShow shows the page of its selectedTab
+--     (Blizzard_LFGVanilla_ParentFrame.lua). Taken away with UnregisterEvent, the
+--     event isn't delivered.
+--   * C_GameRules.IsGameRuleActive(Enum.GameRule.IngameWhoListDisabled): the game's
+--     /who does nothing while it's on (SlashCommands.lua). LW.state.rules[rule] = true.
 --   * A new listing needs a playstyle (Enum.LFGEntryGeneralPlaystyle 1-4). The
 --     game's page keeps List off without one (GROUP_FINDER_PLAYSTYLE_REQUIRED);
 --     that the client refuses one without it (LFG_LIST_ENTRY_CREATION_FAILED) is a
@@ -60,7 +80,7 @@ LW.ACTIVITIES = {
     [799] = { fullName = "Wailing Caverns", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 12, maxLevelSuggestion = 25, maxNumPlayers = 5, displayType = 1, orderIndex = 1 },
     [800] = { fullName = "Scarlet Monastery", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 26, maxLevelSuggestion = 45, maxNumPlayers = 5, displayType = 1, orderIndex = 2 },
     [801] = { fullName = "Upper Blackrock Spire", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 55, maxLevelSuggestion = 60, maxNumPlayers = 10, displayType = 1, orderIndex = 3 },
-    [900] = { fullName = "Molten Core", shortName = "", categoryID = 114, groupFinderActivityGroupID = 290, minLevelSuggestion = 60, maxLevelSuggestion = 60, maxNumPlayers = 40, displayType = 2, orderIndex = 0 },
+    [839] = { fullName = "Molten Core", shortName = "", categoryID = 114, groupFinderActivityGroupID = 290, minLevelSuggestion = 60, maxLevelSuggestion = 60, maxNumPlayers = 40, displayType = 2, orderIndex = 0 },
     [950] = { fullName = "The Barrens", shortName = "", categoryID = 116, groupFinderActivityGroupID = 300, minLevelSuggestion = 10, maxLevelSuggestion = 25, maxNumPlayers = 5, displayType = 1, orderIndex = 0 },
     [990] = { fullName = "Custom", shortName = "", categoryID = 120, groupFinderActivityGroupID = 0, minLevelSuggestion = 0, maxLevelSuggestion = 0, maxNumPlayers = 0, displayType = 6, orderIndex = 0 },
 }
@@ -83,6 +103,24 @@ LW.WHO = {
     { fullName = "Daemon Process", fullGuildName = "", level = 14, raceStr = "Orc", classStr = "Warlock", area = "Agama'gor", filename = "WARLOCK" },
     { fullName = "Lava Flows", fullGuildName = "Stormcallers", level = 14, raceStr = "Windshaper Skyborne", classStr = "Shaman", area = "Boulder Lode Mine", filename = "SHAMAN" },
 }
+
+-- Players online that only a /who by name finds (a whisper's sender). The server
+-- sends a name with a realm on the end for some ("-Forever"), and an empty zone
+-- for one it can't place.
+LW.PEOPLE = {
+    { fullName = "Mira Dawnsong", fullGuildName = "", level = 14, raceStr = "Human", classStr = "Priest", area = "Westfall", filename = "PRIEST" },
+    { fullName = "Tuk Ironhide-Forever", fullGuildName = "", level = 15, raceStr = "Dwarf", classStr = "Hunter", area = "Loch Modan", filename = "HUNTER" },
+    { fullName = "Sela Moonbrook", fullGuildName = "", level = 16, raceStr = "Night Elf", classStr = "Druid", area = "", filename = "DRUID" },
+}
+
+-- What a /who typed in chat answers: enough rows that the game shows its Who list
+-- rather than chat lines.
+LW.CROWD = {}
+for i = 1, 6 do
+    LW.CROWD[i] = { fullName = "Crowd Member" .. string.char(64 + i), fullGuildName = "", level = 60, raceStr = "Orc",
+        classStr = "Warrior", area = "Orgrimmar", filename = "WARRIOR" }
+end
+LW.WHO_TO_CHAT = 3
 
 local function result(id)
     for _, r in ipairs(S().results) do if r.id == id then return r end end
@@ -138,6 +176,18 @@ local function frame()
     end)
     who:SetScript("OnShow", function() C_FriendList.SetWhoToUi(true) end)
     who:SetScript("OnHide", function() C_FriendList.SetWhoToUi(false) end)
+    -- LFGParentFrameMixin:OnShow: the page of the tab picked last shows.
+    p:SetScript("OnShow", function(self) LW.SetTab(self.selectedTab or 1) end)
+    -- LFGWhoListMixin: every answer, asked by anyone, turns the window to Who and shows it.
+    who:RegisterEvent("WHO_LIST_UPDATE")
+    who:SetScript("OnEvent", function()
+        if C_SocialUI.IsSystemEnabled() then return end
+        asGame(function()
+            record("GameWhoList")
+            p.selectedTab = 3   -- PanelTemplates_SetTab: only the tab, not the page
+            ShowUIPanel(p)
+        end)
+    end)
     record("Loaded")
     stub.FireEvent("ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
     return p
@@ -171,17 +221,55 @@ end
 
 function LW.Close() asGame(function() HideUIPanel(frame()) end) end
 
--- /who typed in chat: the answer comes a frame later, and the game's ShowWhoPanel
--- (FriendsFrame.lua) puts its window on the Who tab and shows it.
-function LW.ChatWho()
-    C_Timer.After(0, function()
-        stub.FireEvent("WHO_LIST_UPDATE")
-        asGame(function()
-            local p = frame()
-            p.selectedTab = 3
-            if p:IsShown() then LW.SetTab(3) else ShowUIPanel(p); LW.SetTab(3) end
-        end)
-    end)
+-- /who typed in chat (SlashCommands.lua): the game's own SendWho, origin Chat. Its
+-- answer (rows, LW.CROWD by default) comes a frame later, and the game's Who list
+-- puts its window on the Who tab and shows it.
+-- The client no longer has this chat line (see the report window above).
+function LW.ChatLineGone(id) S().goneLines[id] = true end
+function LW.Unreportable(on) S().unreportable = on end
+
+function LW.ChatWho(rows, text)
+    frame()
+    S().chatRows = rows or LW.CROWD
+    asGame(function() C_FriendList.SendWho(text or "60", Enum.SocialWhoOrigin.Chat) end)
+end
+
+-- Who a /who asks about answers. A quoted name finds that player only, also when
+-- the server adds a "-Realm".
+local function whoRows(text, origin)
+    if origin == Enum.SocialWhoOrigin.Chat then return S().chatRows or LW.CROWD end
+    local name = type(text) == "string" and text:match('^"(.*)"$')
+    if not name then return S().who or LW.WHO end
+    name = name:lower()
+    local out = {}
+    for _, list in ipairs({ LW.WHO, S().people }) do
+        for _, w in ipairs(list) do
+            local full = w.fullName:lower()
+            if full == name or full:match("^(.-)%-[^%-]*$") == name then out[#out + 1] = w end
+        end
+    end
+    for _, w in ipairs(S().whoExtra or {}) do out[#out + 1] = w end
+    return out
+end
+
+-- The server's answer arrives: the client's one result list is replaced, then it
+-- comes as WHO_LIST_UPDATE, or with SetWhoToUi off as chat lines when it has no rows
+-- (or, with world{ smallToChat }, a few).
+local function whoAnswer(q)
+    S().whoResults = whoRows(q.text, q.origin)
+    local n = #S().whoResults
+    if not S().whoToUi and (n == 0 or (S().smallToChat and n <= LW.WHO_TO_CHAT)) then
+        record("WhoChat", q.text)
+        return
+    end
+    stub.FireEvent("WHO_LIST_UPDATE")
+end
+
+-- world{ whoHold = true }: the oldest held answer arrives now.
+function LW.WhoAnswer()
+    local q = table.remove(S().whoQueue, 1)
+    if q then whoAnswer(q) end
+    return q ~= nil
 end
 
 -- The player types a note into the game's box (a hardware event, in the game's code).
@@ -211,6 +299,16 @@ function LW.Update(id, change)
     local r = result(id)
     for k, v in pairs(change) do r[k] = v end
     stub.FireEvent("LFG_LIST_SEARCH_RESULT_UPDATED", id)
+end
+
+-- A boss fight starts (on) or ends: the encounter restriction and chat lockdown, as
+-- in game. In chat lockdown every listing read reads secret by the game's docs
+-- (SecretInChatMessagingLockdown on GetSearchResultInfo and GetSearchResultPlayerInfo),
+-- all but the ids GetFilteredSearchResults hands out.
+function LW.BossFight(on)
+    stub.WrapSecrets()   -- the faked C_LFGList answers secrets like the client's
+    stub.SetRestriction("Encounter", on)
+    stub.SetRestriction("Chat", on)
 end
 
 local original = {}
@@ -255,6 +353,24 @@ local function setEntry(t, created)
             S().searched = { cat = a and a.categoryID, acts = { unpack(S().entry.activityIDs) } }
             C_Timer.After(0, function() stub.FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED") end)
         end
+    end)
+    return true
+end
+
+-- The game's own Browse search (LFGBrowse_DoSearch, Blizzard_LFGVanilla_Browse.lua) on a
+-- click of its own button: with nothing ticked it reads the level switch through
+-- LFGUtil_GetFilteredActivities, from the CVar cache. A tainted slot taints the rest of
+-- the click, and C_LFGList.Search (HasRestrictions) is then refused.
+function LW.GameBrowseSearch(cat)
+    local cache = CVarCallbackRegistry.cvarValueCache
+    local secure, by = issecurevariable(cache, "disableSuggestedLevelActivityFilter")
+    if not secure then
+        stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: " .. tostring(by) .. " tainted C_LFGList.Search (the level switch's cached value)"
+        return false
+    end
+    asGame(function()
+        record("GameSearch", cat, filtered(cat))
+        S().searched = { cat = cat }
     end)
     return true
 end
@@ -311,9 +427,30 @@ local function install()
         if S().cvars[k] ~= nil then return S().cvars[k] == "1" end
         return cvar and cvar(k) or false
     end
-    -- The client tells everyone a CVar changed (CVAR_UPDATE, name and value).
+    -- The client tells everyone a CVar changed (CVAR_UPDATE, name and value). The game's
+    -- CVarCallbackRegistry (CvarUtil.lua) keeps the finder's level switch in its cache
+    -- (Blizzard_LFGVanilla_ParentFrame.lua: SetCVarCachable) and stores the new value
+    -- in the event without checking issecure(): written from add-on code, the slot
+    -- stays tainted, and every later read by the game's finder runs tainted.
+    local cache = {}
+    _G.CVarCallbackRegistry = { cvarValueCache = cache, cachable = { disableSuggestedLevelActivityFilter = true } }
+    -- Its readers, as CvarUtil.lua's: other code loaded with this world (the action
+    -- buttons' countdown switch) reads through them.
+    function CVarCallbackRegistry:GetCVarValue(k)
+        local v = self.cvarValueCache[k]
+        if v == nil then v = S().cvars[k] end
+        return v
+    end
+    function CVarCallbackRegistry:GetCVarValueBool(k)
+        local v = self:GetCVarValue(k)
+        return v ~= nil and v ~= "0"
+    end
     _G.SetCVar = function(k, v)
         S().cvars[k] = tostring(v == true and "1" or v == false and "0" or v)
+        if CVarCallbackRegistry.cachable[k] then
+            cache[k] = S().cvars[k]
+            stub.Mark(cache, k, (stub.inSecure or 0) == 0 and "DaylightUI" or nil)
+        end
         stub.FireEvent("CVAR_UPDATE", k, S().cvars[k])
     end
     -- The game's playstyle words (GlobalStrings, as the dropdown shows them in game).
@@ -382,9 +519,18 @@ local function install()
         end,
         Search = function(cat, filter, preferred, lang, cross, adv, acts)
             if not stub.HardwareOnly("C_LFGList.Search") then return end
-            record("Search", cat, acts)
+            record("Search", cat, acts, lang)
             S().searched = { cat = cat, acts = acts }
             C_Timer.After(0, function() stub.FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED") end)
+        end,
+        -- The game's languages, as its own menu reads them (LFGList.lua,
+        -- LFGListSearchPanel_SetupLanguageFilter): a list of locale codes, and a set of
+        -- the ones always searched (shown ticked and locked).
+        GetAvailableLanguageSearchFilter = function() return { unpack(S().languages) } end,
+        GetDefaultLanguageSearchFilter = function()
+            local out = {}
+            for k, v in pairs(S().defaultLanguages) do out[k] = v end
+            return out
         end,
         GetFilteredSearchResults = function()
             local q = S().searched
@@ -422,29 +568,89 @@ local function install()
     local who = keep(_G, "C_FriendList")
     _G.C_FriendList = setmetatable({
         SendWho = function(text, origin)
+            if issecretvalue(text) then error("SendWho: secret argument", 2) end
             if not stub.HardwareOnly("C_FriendList.SendWho") then return end
             record("SendWho", text, origin)
-            C_Timer.After(0, function() stub.FireEvent("WHO_LIST_UPDATE") end)
+            local q = { text = text, origin = origin }
+            if S().whoHold then table.insert(S().whoQueue, q); return end
+            C_Timer.After(0, function() whoAnswer(q) end)
         end,
-        GetNumWhoResults = function() return #LW.WHO, #LW.WHO end,
-        GetWhoInfo = function(i) return LW.WHO[i] end,
+        GetNumWhoResults = function() return #S().whoResults, #S().whoResults end,
+        GetWhoInfo = function(i) return S().whoResults[i] end,
         SetWhoToUi = function(on) record("SetWhoToUi", on); S().whoToUi = on end,
-        SortWho = function(mode, up) record("SortWho", mode, up) end,
+        -- Sorts the client's one list and answers with WHO_LIST_UPDATE (seen in game,
+        -- `/dui lfgprobe whosort`; the game's own Sort menu relies on it:
+        -- WhoList.lua InitSortOptions calls only SortWho).
+        SortWho = function(mode, up)
+            if issecretvalue(mode) then error("SortWho: secret argument", 2) end
+            record("SortWho", mode, up)
+            local key = { name = "fullName", class = "classStr", level = "level" }
+            local field = key[mode]
+            if not field then return end
+            local list = {}
+            for i, w in ipairs(S().whoResults) do list[i] = w end
+            table.sort(list, function(a, b)
+                if a[field] == b[field] then return a.fullName < b.fullName end
+                if up == false then return a[field] > b[field] end
+                return a[field] < b[field]
+            end)
+            S().whoResults = list
+            stub.FireEvent("WHO_LIST_UPDATE")
+        end,
     }, { __index = who or nil })
+    local social = keep(_G, "C_SocialUI")
+    _G.C_SocialUI = setmetatable({ IsSystemEnabled = function() return false end }, { __index = social or nil })
     Enum.SocialWhoOrigin = Enum.SocialWhoOrigin or { Unknown = 0, Social = 1, Chat = 2, Item = 3 }
+    -- The game's report window. A chat line's player location (PlayerLocation.lua
+    -- CreateFromChatLineID) or a character's (CreateFromGUID); ReportType numbers from
+    -- ReportSystemConstantsDocumentation. When the client stops counting a chat line as
+    -- valid (C_ChatInfo.IsValidChatLine) is UNKNOWN: LW.ChatLineGone(id) drops one.
+    Enum.ReportType = Enum.ReportType or {}
+    Enum.ReportType.Chat, Enum.ReportType.Friend = 0, 8
+    _G.PlayerLocation = {
+        CreateFromChatLineID = function(_, id) return { chatLineID = id } end,
+        CreateFromGUID = function(_, guid) return { guid = guid } end,
+    }
+    _G.C_ReportSystem = { CanReportPlayer = function(loc)
+        if issecretvalue(loc) or type(loc) ~= "table" then error("CanReportPlayer: bad location") end
+        return not S().unreportable
+    end }
+    _G.ReportInfo = { CreateReportInfoFromType = function(_, t) return { reportType = t } end }
+    _G.ReportFrame = { InitiateReport = function(_, info, name, loc, bnet) record("Report", info.reportType, name, loc, bnet) end }
+    local chat = keep(_G, "C_ChatInfo")
+    _G.C_ChatInfo = setmetatable({ IsValidChatLine = function(id)
+        if issecretvalue(id) then error("IsValidChatLine: secret") end
+        return type(id) == "number" and not S().goneLines[id]
+    end }, { __index = chat or nil })
+    -- The game's rules (C_GameRules): the world's own for the Who list's switch, the
+    -- rest passed on. The rule's number is made up; only its name is the game's.
+    Enum.GameRule = Enum.GameRule or {}
+    Enum.GameRule.IngameWhoListDisabled = Enum.GameRule.IngameWhoListDisabled or 9001
+    local rules = keep(_G, "C_GameRules")
+    _G.C_GameRules = setmetatable({
+        IsGameRuleActive = function(rule)
+            if issecretvalue(rule) then error("IsGameRuleActive: secret argument", 2) end
+            if S().rules[rule] ~= nil then return S().rules[rule] == true end
+            return rules and rules.IsGameRuleActive and rules.IsGameRuleActive(rule) or false
+        end,
+    }, { __index = rules or nil })
 end
 
 -- spec: results (default LW.Sample()), level (14), roles, enabled (the module's
 -- switch, default true here since the tests are about Daylight UI's window), lag (a
 -- search right after you list leaves your listing out), secured (false: an account
--- without an authenticator).
+-- without an authenticator), languages and defaultLanguages (the search's language
+-- lists; your own alone by default).
 function LW.world(spec)
     spec = spec or {}
     return function()
         LW.DUNGEONS = {}
         LW.state = { calls = {}, results = spec.results or LW.Sample(), level = (spec.level == nil) and 14 or (spec.level or nil),
             roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = {}, lag = spec.lag == true,
-            secured = spec.secured ~= false }
+            secured = spec.secured ~= false,
+            goneLines = {}, whoResults = spec.who or LW.WHO, who = spec.who, whoExtra = spec.whoExtra, smallToChat = spec.smallToChat == true,
+            people = spec.people or LW.PEOPLE, whoHold = spec.whoHold == true, whoQueue = {}, rules = {},
+            languages = spec.languages or { "enUS" }, defaultLanguages = spec.defaultLanguages or { enUS = true } }
         _G.LFGParentFrame, _G.LFGListingFrame, _G.LFGBrowseFrame, _G.LFGWhoListFrame, _G.LFGListingComment = nil, nil, nil, nil, nil
         install()
         DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { GroupFinder = { enabled = spec.enabled ~= false } } } } }

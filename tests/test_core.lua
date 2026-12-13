@@ -170,11 +170,20 @@ T.test("name styles: every style on every element, and the fallbacks", function(
     stub.units.party1 = { name = "Élodie", lastName = "Ånstrøm", isPlayer = true }
     DUI:Set("general", "lastNames.party", "initials")
     T.eq(DUI.UnitName("party1"), "É. Å.")
-    -- No last name (most NPCs): every style shows the one name whole.
-    stub.units.party1 = { name = "Defias Pillager" }
+    -- No last name (creatures): the last word is the last name, small
+    -- joining words drop out of initials.
+    stub.units.party1 = { name = "Captain of the Scarlet Guard" }
+    local npc = { full = "Captain of the Scarlet Guard", first = "Captain of the Scarlet Guard", last = "Guard",
+        initialLast = "C. S. Guard", firstInitial = "Captain S. G.", initials = "C. S. G." }
     for _, style in ipairs(DUI.NAME_STYLE_ORDER) do
         DUI:Set("general", "lastNames.party", style)
-        T.eq(DUI.UnitName("party1"), "Defias Pillager", "no last name: " .. style)
+        T.eq(DUI.UnitName("party1"), npc[style], "a creature: " .. style)
+    end
+    -- One word: as given in every style.
+    stub.units.party1 = { name = "Hogger" }
+    for _, style in ipairs(DUI.NAME_STYLE_ORDER) do
+        DUI:Set("general", "lastNames.party", style)
+        T.eq(DUI.UnitName("party1"), "Hogger", "one word: " .. style)
     end
     -- A hidden name can't be cut: it shows as the game gives it.
     stub.units.party1 = { name = stub.Secret("Bone"), lastName = stub.Secret("Money"), isPlayer = true }

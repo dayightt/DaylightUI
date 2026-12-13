@@ -58,7 +58,23 @@ function Window.Tabard(tex, emblem)
     local bg = type(t) == "table" and t.backgroundColor
     if bg and type(bg.GetRGB) == "function" and t.emblemFileID then
         tex:SetColorTexture(bg:GetRGB())
-        emblem:SetTexture(t.emblemFileID)
+        emblem:ClearAllPoints()
+        local h = tex:GetHeight()
+        if type(t.emblemStyle) == "number" and h and h > 0 then
+            -- Drawn as the game's own guild portrait does: one 64px cell of the
+            -- big emblem sheet (16 a row), 7/8 as wide as it is tall, centered.
+            -- The emblem file by itself sits off center in a round portrait.
+            local cell = 1 / 16
+            local x, y = (t.emblemStyle % 16) * cell, math.floor(t.emblemStyle / 16) * cell
+            emblem:SetTexture("Interface\\GuildFrame\\GuildEmblemsLG_01")
+            emblem:SetTexCoord(x, x + cell, y, y + cell)
+            emblem:SetPoint("CENTER", tex, "CENTER")
+            emblem:SetSize(h * 7 / 8, h)
+        else
+            emblem:SetTexCoord(0, 1, 0, 1)
+            emblem:SetAllPoints(tex)
+            emblem:SetTexture(t.emblemFileID)
+        end
         if type(t.emblemColor) == "table" and t.emblemColor.GetRGB then emblem:SetVertexColor(t.emblemColor:GetRGB()) end
         emblem:Show()
         return
@@ -381,7 +397,10 @@ function Window.Voice()
     local v = f and f.voice
     if not v then return end
     local show = call(C_VoiceChat, "IsEnabled") == true and ns.Data.Club() ~= nil
-    v:SetShown(show)
+    if f.voiceShown ~= show then
+        f.voiceShown = show
+        f.headerIcons.Layout()
+    end
     if not show then return end
     v.SetOff(Window.VoiceOff() ~= nil)
     v.on = Window.VoiceActive()
@@ -473,7 +492,7 @@ local function shut(f)
     DUI.Fire("GuildClosed")
 end
 
--- Close this one now; the game's closes its own way (HideUIPanel). The game's frame
+-- Close this one now and the game's with it (Win.HideGame). The game's frame
 -- isn't protected (seen in game), so this works in a fight too.
 function Window.Close()
     local f = Window.frame
@@ -482,7 +501,7 @@ function Window.Close()
     if P and P.Leave then P.Leave() end
     shut(f)
     local g = Window.Game()
-    if g and g:IsShown() then HideUIPanel(g) end
+    if g and g:IsShown() then Win.HideGame(g) end
 end
 
 -- Which window opens, Daylight UI's or the game's own (Win.Swap): the header's swap
@@ -496,7 +515,7 @@ function Window.GiveAway()
     local f, g = Window.frame, Window.Game()
     if f and Win.IsOpen(f) then shut(f) end
     if not (Window.follow and g) or InCombatLockdown() then return end
-    if g:IsShown() then HideUIPanel(g) end
+    if g:IsShown() then Win.HideGame(g) end
     Win.Followers.Release(Window.follow, "guild")
 end
 
@@ -513,7 +532,7 @@ function Window.Lend()
     local f, g = Window.frame, Window.Game()
     if f and Win.IsOpen(f) then shut(f) end
     if not (Window.follow and g) or InCombatLockdown() then return false end
-    if g:IsShown() then HideUIPanel(g) end
+    if g:IsShown() then Win.HideGame(g) end
     return Win.Followers.Hand(Window.follow, "guild")
 end
 
@@ -528,18 +547,22 @@ function Window.Handing(control, pre, enter, leave, attrs)
     if Window.hand and Window.hand.button and Window.hand.button.row == control and not pre then Window.hand.Hide() end
     if control.handHooked then return end
     control.handHooked = true
-    control:HookScript("OnEnter", function(self)
-        if not self.handAttrs then return end
-        if not Window.hand then
-            -- One strata above whatever it lies on: the window, or a menu over it.
-            Window.hand = Win.Caster({ name = "DaylightUIGuildHand", above = function() return Window.handOn or Window.frame end,
-                pre = function(row, button) if row.handPre then row.handPre(button) end end,
-                enter = function(row) if row.handEnter then row.handEnter(row) end end,
-                leave = function(row) if row.handLeave then row.handLeave(row) end end })
-        end
-        Window.handOn = self
-        Window.hand.Over(self, self.handAttrs)
-    end)
+    control:HookScript("OnEnter", function(self) Window.HandOver(self) end)
+end
+
+-- Lays the hand-over button on a control now (its hover does it too): for one
+-- that takes it while the mouse is already on it, such as an armed Remove.
+function Window.HandOver(control)
+    if not control.handAttrs then return end
+    if not Window.hand then
+        -- One strata above whatever it lies on: the window, or a menu over it.
+        Window.hand = Win.Caster({ name = "DaylightUIGuildHand", above = function() return Window.handOn or Window.frame end,
+            pre = function(row, button) if row.handPre then row.handPre(button) end end,
+            enter = function(row) if row.handEnter then row.handEnter(row) end end,
+            leave = function(row) if row.handLeave then row.handLeave(row) end end })
+    end
+    Window.handOn = control
+    Window.hand.Over(control, control.handAttrs)
 end
 
 -- Switched back: an open game window closes, is parked, and opens again out of
@@ -548,10 +571,10 @@ end
 function Window.TakeBack()
     local g = Window.Game()
     if not (Window.follow and g and g:IsShown()) or Win.Followers.Parked(Window.follow, "guild") then return end
-    HideUIPanel(g)
+    Win.HideGame(g)
     Win.Followers.Tick()
     if not Win.Followers.Parked(Window.follow, "guild") then return end
-    ShowUIPanel(g)
+    g:Show()
 end
 
 -- The game's window sits under this one (or will when it opens), so the Skins
@@ -667,9 +690,10 @@ function Window.Build(mod)
             function() DUI.Widgets.HideTooltip() end)
     end
     -- The gear: the guild's menu, as its card's right-click, plus Chat settings.
-    f.gear = Win.HeaderIcon(f, Window.GEAR_ICON, OPTIONS or L["Options"], function(b) ns.Menus.Club(b or f.gear, true) end)
-    f.voice = Win.HeaderIcon(f, Window.VOICE_ICON, voiceTip, function() Window.VoiceClick() end)
-    f.voice:Hide()
+    f.gear = Win.HeaderIcon(f, Window.GEAR_ICON, OPTIONS or L["Options"], function(b) ns.Menus.Club(b or f.gear, true) end, "options")
+    -- The headset only shows with voice chat on; its room stays either way.
+    f.voice = Win.HeaderIcon(f, Window.VOICE_ICON, voiceTip, function() Window.VoiceClick() end, "voice",
+        { wanted = function() return f.voiceShown == true end, keep = true })
     Win.Tabs(f, { { id = "roster", text = L["Roster"] }, { id = "chat", text = CHAT or L["Chat"] },
         { id = "news", text = L["News"] }, { id = "info", text = INFO or L["Info"] } },
         function(id) Window.ShowTab(id, true) end)

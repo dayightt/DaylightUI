@@ -224,7 +224,7 @@ local hidesCard = DaylightUI.Fade.Card("fade.", {
       end },
 })
 for _, item in ipairs(hidesCard.items) do
-    if item.key ~= "fade.opacity" and string.find(item.key, "^fade%.") then
+    if type(item.key) == "string" and item.key ~= "fade.opacity" and string.find(item.key, "^fade%.") then
         item.hidden = function() return true end
     end
 end

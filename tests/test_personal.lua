@@ -179,6 +179,62 @@ local function detachedSwing(DUI)
     stub.RunTimers()
 end
 
+T.test("its bars' empty part: the Look page's until given its own color", function()
+    local DUI, ns, PR = login()
+    local Style = DUI.Style
+    stub.RunTimers()
+    local h = PR.frame
+    local back, pback = Style.BarBack(h.healthBar), Style.BarBack(h.powerBar)
+    local function shows(tex, r, g, b, a, why)
+        local c = tex.__vertex
+        T.near(c[1], r, 0.001, why); T.near(c[2], g, 0.001, why); T.near(c[3], b, 0.001, why); T.near(c[4], a, 0.001, why)
+    end
+    local was, pwas = { unpack(back.__vertex) }, { unpack(pback.__vertex) }
+    -- The player frame's own color is the player frame's only.
+    DUI:Set("UnitFrames", "player.backHealth", "custom")
+    DUI:Set("UnitFrames", "player.backHealthColor", { 0.7, 0.1, 0.1 })
+    stub.RunTimers()
+    shows(back, was[1], was[2], was[3], was[4], "left as it was")
+    DUI:Set("UnitFrames", "personal.backHealth", "custom")
+    DUI:Set("UnitFrames", "personal.backHealthColor", { 0.8, 0.1, 0.2 })
+    DUI:Set("UnitFrames", "personal.backHealthAlpha", 1)
+    stub.RunTimers()
+    shows(back, 0.8, 0.1, 0.2, 1, "its own color")
+    shows(pback, pwas[1], pwas[2], pwas[3], pwas[4], "power apart")
+    DUI:Set("UnitFrames", "personal.colorHealth", "dark")
+    stub.RunTimers()
+    PR.UpdateHealth()
+    shows(back, 0.8, 0.1, 0.2, 1, "Dark, too")
+    DUI:Set("UnitFrames", "personal.backPower", "custom")
+    DUI:Set("UnitFrames", "personal.backPowerColor", { 0.1, 0.2, 0.6 })
+    stub.RunTimers()
+    shows(pback, 0.1, 0.2, 0.6, 0.8, "the power bar's own")
+    DUI:Set("UnitFrames", "personal.colorHealth", "player")
+    DUI:Set("UnitFrames", "personal.backHealth", "global")
+    DUI:Set("UnitFrames", "personal.backPower", "global")
+    stub.RunTimers()
+    shows(back, was[1], was[2], was[3], was[4], "shared again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("its page has every bar row: the empty part's color and a custom gradient's colors", function()
+    local DUI = login()
+    local found = {}
+    local function walk(t, seen)
+        if type(t) ~= "table" or seen[t] then return end
+        seen[t] = true
+        if type(t.key) == "string" then found[t.key] = true end
+        for _, v in pairs(t) do walk(v, seen) end
+    end
+    for id, page in DUI.Options.Pages() do
+        if id == "UnitFrames.personal" then walk(page, {}) end
+    end
+    for _, k in ipairs({ "personal.backHealth", "personal.backHealthColor", "personal.backPower", "personal.backPowerColor",
+                         "personal.colorHealthGradient.count", "personal.colorPowerGradient.count" }) do
+        T.truthy(found[k], k)
+    end
+end)
+
 T.test("docked bars keep their own look and spot: switching it on moves nothing", function()
     local DUI, ns = login()
     local Style, sw, cb = DUI.Style, ns.swing, ns.playerCastbar
@@ -700,6 +756,7 @@ end)
 T.test("only when something changes: the mouse over it brings it back, like every other area", function()
     local DUI, _, PR = login()
     local h = PR.frame
+    stub.units.player.power = 0   -- empty rage: at rest
     DUI:Set("UnitFrames", "personal.fade.mode", "float")
     for _ = 1, 40 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
     T.eq(DUI.Fade.State(PR.FADE), 0, "out of a fight, nothing changing: gone")
@@ -718,7 +775,7 @@ T.test("only when something changes: mana spent or coming back shows it until it
         for _ = 1, seconds * 4 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
     end
     local p = stub.units.player
-    p.power, p.maxPower = 900, 1000
+    p.power, p.maxPower = 1000, 1000
     DUI:Set("UnitFrames", "personal.fade.mode", "float")
     DUI:Set("UnitFrames", "personal.fade.delay", 4)
     stepFade(DUI, 10)
@@ -738,22 +795,153 @@ T.test("only when something changes: mana spent or coming back shows it until it
         stepFade(DUI, 0.5)
     end
     T.truthy(DUI.Fade.State(PR.FADE) > 0, "still up while mana is coming back, past its delay")
+    p.power = 1000
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
     stepFade(DUI, 10)
     T.eq(DUI.Fade.State(PR.FADE), 0, "and gone its delay after the mana holds still")
-    -- Secret mana (a fight, the client's restrictions) can't be compared: no error, no wake.
+    -- Secret mana (a fight, the client's restrictions) can't be compared: no
+    -- error, and each change heard counts (the secret test below).
     p.power = stub.Secret(700)
     stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
     p.power = stub.Secret(650)
     stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
     stepFade(DUI, 1)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-    T.eq(DUI.Fade.State(PR.FADE), 0, "a secret value never wakes it")
-    p.power = 880
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "a secret change heard shows it")
+    p.power = 1000
+    stepFade(DUI, 15)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "and it goes once nothing more is heard")
     -- Health changing brings it back too.
     p.health = 50
     stub.FireEvent("UNIT_HEALTH", "player")
     stepFade(DUI, 1)
     T.truthy(DUI.Fade.State(PR.FADE) > 0, "a health change brings it back")
+end)
+
+-- The same player after 2.6: it still faded while mana was coming back. After
+-- a cast the game holds mana still for five seconds, longer than the delay.
+T.test("only when something changes: stays up while mana isn't full, through the five second pause", function()
+    local DUI, _, PR = login("PALADIN", "MANA")
+    local function stepFade(_, seconds)
+        for _ = 1, seconds * 4 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
+    end
+    local p = stub.units.player
+    p.power, p.maxPower = 1000, 1000
+    DUI:Set("UnitFrames", "personal.fade.mode", "float")
+    DUI:Set("UnitFrames", "personal.fade.delay", 2)
+    stepFade(DUI, 6)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "full and still: gone")
+    p.power = 700
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stepFade(DUI, 6)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "mana spent and held still by the game: still up")
+    p.power = 1000
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stepFade(DUI, 1)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "just full: it waits its delay")
+    stepFade(DUI, 6)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "then fades")
+end)
+
+T.test("only when something changes: a warrior's rage at zero is at rest", function()
+    local DUI, _, PR = login("WARRIOR", "RAGE")
+    local function stepFade(_, seconds)
+        for _ = 1, seconds * 4 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
+    end
+    local p = stub.units.player
+    p.power, p.maxPower = 30, 100
+    DUI:Set("UnitFrames", "personal.fade.mode", "float")
+    DUI:Set("UnitFrames", "personal.fade.delay", 2)
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "RAGE")
+    stepFade(DUI, 6)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "rage left to drain: up")
+    p.power = 0
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "RAGE")
+    stepFade(DUI, 6)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "empty rage: gone")
+end)
+
+-- The same player after 2.6.2: healing themselves didn't bring it up, and it
+-- faded while mana came back, even after hovering it. For some players power
+-- reads secret out of a fight too (the client's restrictions), so it can't be
+-- compared with full or with the last value: each power event is the change.
+T.test("only when something changes: secret mana out of a fight still shows it while it changes", function()
+    local DUI, ns, PR = login("PALADIN", "MANA")
+    local function stepFade(_, seconds)
+        for _ = 1, seconds * 4 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
+    end
+    local h, p = PR.frame, stub.units.player
+    p.power, p.maxPower = 1000, 1000
+    DUI:Set("UnitFrames", "personal.fade.mode", "float")
+    DUI:Set("UnitFrames", "personal.fade.delay", 4)
+    stepFade(DUI, 10)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "full and still: gone")
+    stub.SetRestriction("Map", true)
+    T.truthy(DUI.IsSecret(UnitPower("player")), "the fake game hides the mana here")
+    stepFade(DUI, 10)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "nothing heard: still gone")
+    -- A heal on yourself at full health: only the mana moves.
+    p.power = 800
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stepFade(DUI, 1)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "a cast spending secret mana brings it back")
+    -- The game holds mana still for five seconds after a cast.
+    stepFade(DUI, 5)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "still up through the five second pause")
+    -- Regen ticks a couple of seconds apart, far past the delay, with a hover
+    -- in the middle.
+    for i = 1, 10 do
+        p.power = p.power + 20
+        stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+        h.__over = i == 3 or nil
+        stepFade(DUI, 2)
+    end
+    h.__over = nil
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "still up while mana keeps coming back, hovered or not")
+    -- Full: the events stop.
+    stepFade(DUI, ns.MANA_QUIET + 4 + 2)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "gone once the mana has gone quiet and its delay passed")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("only when something changes: other modes ignore secret power, and a fight's end reads it again", function()
+    local DUI, _, PR = login("PALADIN", "MANA")
+    local function stepFade(_, seconds)
+        for _ = 1, seconds * 4 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
+    end
+    local p = stub.units.player
+    p.power, p.maxPower = 1000, 1000
+    DUI:Set("UnitFrames", "personal.fade.mode", "always")
+    DUI:Set("UnitFrames", "personal.fade.delay", 2)
+    stepFade(DUI, 6)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "until mouseover: gone")
+    stub.SetRestriction("Map", true)
+    p.power = 800
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stepFade(DUI, 1)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "a change only counts for Only when something changes")
+    stub.SetRestriction("Map", false)
+    -- A fight on float, mana spent in it, full again as it ends.
+    DUI:Set("UnitFrames", "personal.fade.mode", "float")
+    stub.EnterCombat()
+    for _ = 1, 4 do
+        p.power = p.power - 50
+        stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+        stepFade(DUI, 0.5)
+    end
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "a fight shows it")
+    p.power = 1000
+    stub.LeaveCombat()
+    stepFade(DUI, 2 + 2)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "full when the fight ends: gone its delay later, no extra wait")
+    -- Short when the fight ends: held while it refills.
+    stub.EnterCombat()
+    p.power = 600
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stub.LeaveCombat()
+    stepFade(DUI, 12)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "short when the fight ends: up until it fills")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- The five second rule sweep (PowerBar.lua). A finished cast that costs mana
@@ -1480,4 +1668,29 @@ T.test("the personal display's power bar off takes the mana strip with it", func
     stub.FireEvent("UNIT_DISPLAYPOWER", "player")
     local strip = PR.frame.body.altMana
     T.truthy(not strip or not strip:IsShown())
+end)
+
+T.test("ghost bar: the personal display's health and power keep the part just lost", function()
+    local DUI, ns, PR = login()
+    DUI:Set("UnitFrames", "colors.ghost", "both")
+    stub.RunTimers()
+    PR.UpdateHealth(true)
+    PR.UpdatePower(true)
+    local h = PR.frame
+    local hs, ps = h.healthBar.ghost, h.powerBar.ghost
+    T.truthy(hs and hs.on, "health")
+    T.truthy(ps and ps.on, "power")
+    T.eq(stub.Plain(hs.helper:GetValue()), 60)
+    stub.units.player.health, stub.units.player.power = 40, 5
+    -- The game's events start the waits: UNIT_HEALTH, UNIT_POWER_FREQUENT.
+    h.__scripts.OnEvent(h, "UNIT_HEALTH")
+    h.__scripts.OnEvent(h, "UNIT_POWER_FREQUENT")
+    PR.FeedPower()
+    T.eq(stub.Plain(hs.helper:GetValue()), 60, "holds the old health")
+    T.eq(stub.Plain(ps.helper:GetValue()), 20, "holds the old power")
+    DUI:Set("UnitFrames", "colors.ghost", "off")
+    stub.RunTimers()
+    PR.UpdateHealth(true)
+    T.falsy(hs.tex:IsShown(), "off again")
+    T.eq(ns.UF.GhostOn(), false)
 end)

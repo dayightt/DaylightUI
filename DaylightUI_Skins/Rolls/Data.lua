@@ -156,7 +156,7 @@ local function setPick(drop, p, pick, offSpec, record)
     if p.self then
         if record then drop.said = pick else drop.took = pick end
         if drop.mine ~= pick then drop.mine = pick; changed = true end
-        drop.pending = nil
+        drop.pending, drop.asking = nil, nil
         if pick ~= "pass" then drop.timedOut = nil end
     end
     return changed
@@ -379,7 +379,7 @@ end
 function RollData.Press(rollID, kind)
     local drop = RollData.drops[rollID]
     if not drop or drop.mine then return end
-    drop.pending = kind
+    drop.pending, drop.asking = kind, nil
     fire(rollID, "pick")
 end
 
@@ -646,6 +646,11 @@ function RollData.Wire()
     DUI.RegisterEvent("CANCEL_LOOT_ROLL", function(_, rollID)
         rollID = num(rollID)
         if rollID then RollData.Cancel(rollID) end
+    end)
+    -- The game's "this item will bind" box, opened from inside RollOnLoot.
+    DUI.RegisterEvent("CONFIRM_LOOT_ROLL", function(_, rollID)
+        local drop = RollData.drops[num(rollID) or 0]
+        if drop and not drop.mine then drop.asking = true; fire(drop.rollID, "pick") end
     end)
     DUI.RegisterEvent("CANCEL_ALL_LOOT_ROLLS", function() RollData.AllCancel(GetTime()) end)
     DUI.RegisterEvent("GROUP_LEFT", function(_, category)

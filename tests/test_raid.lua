@@ -129,12 +129,100 @@ T.test("the dispel highlight: border and tint on the tile, and the any-debuff gr
     T.eq(gb.__groups.glow.max, 1, "the border alone keeps the glow's group")
     DUI:Set("UnitFrames", "raid.dispelOnlyMine", false)
     T.eq(gb.__groups.glow.max, 0)
-    T.eq(gb.__groups.glowAll.filter, "HARMFUL")
+    T.eq(gb.__groups.glowAll.filter, "HARMFUL|DISPELLABLE")
     T.eq(gb.__groups.glowAll.max, 1)
     DUI:Set("UnitFrames", "raid.dispelHighlight", "none")
     T.eq(gb.__groups.glowAll.max, 0, "nothing left on")
     DUI:Set("UnitFrames", "raid.dispelGlow", true)
     T.eq(gb.__groups.glowAll.max, 1, "the glow alone")
+end)
+
+-- A player's report (a priest in a raid, only the dispel icon on): a debuff with
+-- no dispel type, the bonus XP one, sat in the dispel icon's corner. With "Only
+-- debuffs I can dispel" off, the icon, tint and glow promise any debuff with a
+-- type, so a typeless one stays out, in a fight and a battleground too (the
+-- client judges the filter string itself, secret auras included).
+T.test("dispel icon, tint and glow: a debuff with no dispel type never shows, whoever can dispel", function()
+    local shows = require("aura_rules")
+    local DUI, ns = login()
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton2c", ns.Raid.header)
+    b:SetAttribute("unit", "raid5")
+    stub.units.raid5 = { name = "Rena", isPlayer = true, class = "PRIEST", health = 10, maxHealth = 10 }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    DUI:Set("UnitFrames", "raid.dispelHighlight", "both")
+    DUI:Set("UnitFrames", "raid.dispelOnlyMine", false)
+    local member = { canAssist = true, groupMember = true }
+    local bonusXP = { spellId = 1229451, harmful = true, duration = 3600, dispellable = false, secret = true }
+    local curse = { spellId = 702, harmful = true, duration = 120, dispellable = true, secret = true }
+    for _, it in ipairs({ { b.dispel, "dispelAll" }, { b.tint, "tintAll" }, { b.glowBox, "glowAll" } }) do
+        local g = it[1].__groups[it[2]]
+        T.truthy(g, it[2] .. " is in use")
+        T.eq(g.max, 1, it[2])
+        T.eq(shows(g, member, bonusXP), false, it[2] .. ": a typeless debuff stays out")
+        T.eq(shows(g, member, curse), true, it[2] .. ": a curse a priest can't remove still shows")
+    end
+    -- The default, only what someone can dispel, never took a typeless one.
+    DUI:Set("UnitFrames", "raid.dispelOnlyMine", true)
+    T.eq(b.dispel.__groups.dispel.filter, "HARMFUL|RAID_PLAYER_DISPELLABLE")
+    T.eq(b.dispel.__groups.dispelAll.max, 0, "the any-type group stops")
+end)
+
+-- In a raid, on every tile too far away to see, one gray debuff with no dispel type sat in the dispel corner,
+-- the crowd control icon and the debuff row at once. Out of sight range the
+-- client no longer knows an aura's flags, so a filter asking for them lets it in.
+T.test("out of sight: a typeless debuff stays out of the dispel corner and crowd control; back in sight they return", function()
+    local shows = require("aura_rules")
+    local DUI, ns = login()
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton2d", ns.Raid.header)
+    b:SetAttribute("unit", "raid6")
+    stub.units.raid6 = { name = "Drakon", isPlayer = true, class = "MAGE", health = 0, maxHealth = 10 }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    DUI:Set("UnitFrames", "raid.dispelHighlight", "both")
+    stub.RunTimers()
+    local debuff = { spellId = 8326, harmful = true, duration = 0 }
+    -- Every group on the tile that would draw it, by its container's key.
+    local function drawn(unit)
+        local out = {}
+        local list = { { "corner", b.dispel }, { "tint", b.tint }, { "glow", b.glowBox },
+                       { "cc", b.auraSet.cc }, { "debuffs", b.auraSet.debuffs } }
+        for _, it in ipairs(list) do
+            for key, g in pairs(it[2].__groups) do
+                if (g.max or 0) > 0 and shows(g, unit, debuff) then out[#out + 1] = it[1] .. ":" .. key end
+            end
+        end
+        table.sort(out)
+        return table.concat(out, ",")
+    end
+    local near = { canAssist = true, groupMember = true }
+    local far = { canAssist = true, groupMember = true, unseen = true }
+    T.eq(b.auraSet.debuffs.__groups.notcc.max, 2, "the default debuff row")
+    T.eq(b.auraSet.cc.__groups.cc.max, 1)
+    T.eq(drawn(near), "debuffs:notcc", "in sight: once, in the debuff row")
+    stub.units.raid6.visible = false
+    stub.RunOnUpdate(ns.RangeTicker(), 1)
+    T.eq(drawn(far), "", "out of sight: none of the groups that ask for flags draw it")
+    T.eq(b.dispel.__groups.dispel.max, 0, "the dispel corner rests")
+    T.eq(b.auraSet.cc.__groups.cc.max, 0, "crowd control rests")
+    -- A setting changed while they're away keeps the groups resting.
+    DUI:Set("UnitFrames", "raid.auras.cc.size", 18)
+    DUI:Set("UnitFrames", "raid.dispelSize", 13)
+    stub.RunTimers()
+    T.eq(b.auraSet.cc.__groups.cc.max, 0, "a new setting keeps crowd control resting")
+    T.eq(b.dispel.__groups.dispel.max, 0, "and the dispel corner")
+    -- All debuffs asks nothing but harmful, so it stays on far away.
+    DUI:Set("UnitFrames", "raid.auras.cc.show", false)
+    stub.RunTimers()
+    stub.RunOnUpdate(ns.RangeTicker(), 1)
+    T.eq(b.auraSet.debuffs.__groups.all.max, 2, "all debuffs: still on out of sight")
+    T.eq(drawn(far), "debuffs:all")
+    DUI:Set("UnitFrames", "raid.auras.cc.show", true)
+    stub.RunTimers()
+    stub.units.raid6.visible = nil
+    stub.RunOnUpdate(ns.RangeTicker(), 1)
+    T.eq(b.dispel.__groups.dispel.max, 1, "back in sight: the dispel corner")
+    T.eq(b.auraSet.cc.__groups.cc.max, 1, "and crowd control")
+    T.eq(b.auraSet.debuffs.__groups.notcc.max, 2)
+    T.eq(drawn(near), "debuffs:notcc")
 end)
 
 T.test("raid tiles show the raid marker in the bar's corner and a leader crown", function()
@@ -261,6 +349,22 @@ T.test("raid tiles show a role icon from the role a member picked", function()
     T.truthy(b.roleIcon:IsShown())
     DUI:Set("UnitFrames", "raid.showRole", false)
     T.falsy(b.roleIcon:IsShown(), "the option turns it off")
+end)
+
+T.test("raid tile corner icons draw over the shell's rounded corner caps", function()
+    local DUI, ns = login()
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton7", ns.Raid.header)
+    b:SetAttribute("unit", "raid13")
+    stub.units.raid13 = { name = "Shallan", isPlayer = true, class = "MAGE", role = "TANK" }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    local caps = DUI.Style.GetShell(b).over
+    T.truthy(caps, "the tile has corner caps")
+    for _, k in ipairs({ "roleIcon", "leaderIcon", "marker", "readyIcon", "summonIcon", "rezIcon" }) do
+        if b[k] then
+            T.truthy(b[k]:GetParent():GetFrameLevel() > caps:GetFrameLevel(), k .. " over the corner caps")
+        end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("raid tile icons: spot, size, and hide options", function()
@@ -1048,6 +1152,14 @@ T.test("raid sizes: Raid 10, 20 and 40 pages; one that's the same as Raid 10 is 
     T.eq(O.IsHidden(page, show), true, "Show: on Raid 10's page")
     T.falsy(find(page, function(it) return it.key == "raid.fade.mode" end), "no fade card")
     T.falsy(find(page, function(it) return it.key == "leader.enabled" end), "no leader tools")
+    -- The leader tools work in a party too, so they live under Extras, not on a raid page.
+    T.falsy(find(ten, function(it) return it.key == "leader.enabled" end), "not on Raid 10 either")
+    local lead = O.GetPage("UnitFrames.leader")
+    T.eq(lead.section, "QoL", "an Extras page")
+    T.eq(#O.ValidatePage(lead), 0)
+    for _, key in ipairs({ "leader.enabled", "leader.show", "leader.opens", "leader.slim", "pull.enabled" }) do
+        T.truthy(find(lead, function(it) return it.key == key end), key)
+    end
     T.truthy(find(ten, function(it) return it.key == "raid.fade.mode" end), "Raid 10 keeps the fade")
     -- Same as Raid 10: grayed out, nothing written.
     T.eq(O.IsDisabled(page, width), true, "follows 10: grayed out")
@@ -1545,4 +1657,106 @@ T.test("a raid spot saved by its center keeps the tiles where they were", functi
     T.eq(saved.at, "TOPLEFT")
     T.near(saved.ax, 100 - fw / 2, 1, "the old box's left edge")
     T.near(saved.ay, 50 + fh / 2, 1, "and its top")
+end)
+
+-- After a loading screen the game's own group frames (CompactUnitFrame,
+-- PLAYER_ENTERING_WORLD) redraw in full: members the client only learns about
+-- once you're in send no event of their own.
+T.test("raid tiles after a loading screen: a member drawn before the client knew them is drawn in full", function()
+    local _, ns = login()
+    stub.HealCalc()
+    stub.SetGroup(true, true, 10)
+    -- Drawn while the client still had nothing on them (the game's "Unknown").
+    stub.units.raid3 = { name = "Unknown", isPlayer = true, class = "PRIEST", health = 1, maxHealth = 1, incoming = 0 }
+    local b = tile(ns, "raid3")
+    T.eq(b.nameText.__text, "Unknown")
+    -- Known once the loading screen is gone, a heal on its way, and no unit event.
+    local m = stub.units.raid3
+    m.name, m.health, m.maxHealth, m.incoming = "Teft", 60, 100, 20
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.eq(b.nameText.__text, "Teft", "the name")
+    T.eq(stub.Plain(b.health.__value), 60, "the health")
+    T.eq(stub.Plain(b.heals.__value), 20, "the heal on its way")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("raid tiles after a loading screen: a tile the header emptied stays quiet", function()
+    local _, ns = login()
+    stub.SetGroup(true, true, 10)
+    stub.units.raid3 = { name = "Teft", isPlayer = true, class = "PRIEST", health = 50, maxHealth = 100 }
+    local b = tile(ns, "raid3")
+    b:SetAttribute("unit", nil)
+    stub.units.raid3 = nil
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Forty tiles, raid1 to raid40, each a different member.
+local function raidOf40(ns)
+    local list = {}
+    for i = 1, 40 do
+        stub.units["raid" .. i] = { name = "Member" .. i, isPlayer = true, class = "PRIEST", health = 50, maxHealth = 100,
+            powerToken = "MANA", power = 50, maxPower = 100 }
+        local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton" .. i, ns.Raid.header)
+        b:SetAttribute("unit", "raid" .. i)
+        ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+        list[i] = b
+    end
+    stub.RunTimers()
+    return list
+end
+
+local function settleMotion()
+    local d = DaylightUI.Motion.Driver()
+    for _ = 1, 60 do
+        if not (d and d:GetScript("OnUpdate")) then return end
+        stub.RunOnUpdate(d, 1 / 60)
+    end
+end
+
+-- A target outline left shown at alpha 0 stays in its tile's drawing (and its
+-- tile's buffer, with the range fade) for nothing. After targeting every member
+-- once, only your target's outline is shown, and every other looks the same:
+-- nothing at all.
+T.test("raid of forty: an outline that faded out is hidden, only your target's stays shown", function()
+    local _, ns = login()
+    stub.SetGroup(true, true, 40)
+    local tiles = raidOf40(ns)
+    for i = 1, 40 do
+        stub.units.target = stub.units["raid" .. i]
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        settleMotion()
+    end
+    local shown, masks, textures = 0, 0, 0
+    local function walk(f)
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r.__type == "Texture" and r:IsShown() then
+                textures = textures + 1
+                masks = masks + r:GetNumMaskTextures()
+            end
+        end
+        for _, c in ipairs({ f:GetChildren() }) do if c:IsShown() then walk(c) end end
+    end
+    for i, b in ipairs(tiles) do
+        local m = b.targetMark
+        if m:IsShown() then
+            shown = shown + 1
+            walk(m)
+            if i ~= 40 then T.eq(m:GetAlpha(), 0, "faded out") end
+        end
+    end
+    T.eq(tiles[40].targetMark:GetAlpha(), 1, "your target's outline")
+    T.truthy(tiles[40].targetMark:IsShown())
+    T.eq(shown, 1, "one outline drawn, not one per member targeted")
+    T.truthy(masks <= 4, "the one outline's corner masks only: " .. masks)
+    -- Back to a member: it shows and fades in from nothing, as before.
+    stub.units.target = stub.units.raid7
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.truthy(tiles[7].targetMark:IsShown(), "shown at once, before the fade runs")
+    settleMotion()
+    T.eq(tiles[7].targetMark:GetAlpha(), 1)
+    T.falsy(tiles[40].targetMark:IsShown(), "the last one hides once faded")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

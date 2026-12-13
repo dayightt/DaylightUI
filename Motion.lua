@@ -393,6 +393,9 @@ function Motion.Window(frame, rise, ownEscape)
     end
     if DUI.Pad then DUI.Pad.Follow(frame, function() Motion.Vanish(frame) end) end
     frame:HookScript("OnShow", function(self)
+        -- The whole UI came back (Alt+Z) during the fade out: it goes on closing.
+        -- Shown on purpose, the Show hook below stops the fade.
+        if self.__duiVanishing then return end
         if esc then esc:Show() end
         if DUI.Sound then DUI.Sound.Play("open", self.duiGameSounds and self.duiGameSounds.open) end
         Motion.Appear(self, rise)
@@ -401,8 +404,13 @@ function Motion.Window(frame, rise, ownEscape)
         if self.__duiVanishing then
             self.__duiVanishing = nil
             local Feel = feel()
-            if Feel then Feel.Cancel(fadeKey(self), "vanish") end
+            if Feel then
+                Feel.Cancel(fadeKey(self), "vanish")
+                Feel.Cancel(self, "pluginMotion")
+            end
             self:SetAlpha(1)
+            -- Hidden along with the whole UI mid-fade: it was closing, so it stays closed.
+            if self:IsShown() then self:Hide() end
         end
         if esc then esc:Hide() end
     end)
@@ -484,8 +492,10 @@ end
 -- fading out over CLOSE. Nothing of the game's is touched, only read.
 -- dress(ghost) styles a new ghost once (the skin's window look). Call from
 -- the window's OnHide.
+-- unhooked: leaves the window without an OnShow hook, for one that mustn't run
+-- addon code as it opens. Reopened mid-fade, the ghost then finishes under it.
 local ghosts = {}
-function Motion.Ghost(frame, dress)
+function Motion.Ghost(frame, dress, unhooked)
     if not Motion.On() then return end
     -- Still shown, so only the UI around it was hidden (Alt+Z), not closed.
     if frame:IsShown() or not UIParent:IsVisible() then return end
@@ -520,7 +530,7 @@ function Motion.Ghost(frame, dress)
         g.fade = fade
         ghosts[frame] = g
         -- Reopened mid-fade: the real window is back, so the ghost goes.
-        frame:HookScript("OnShow", function() fade:Stop(); g:Hide() end)
+        if not unhooked then frame:HookScript("OnShow", function() fade:Stop(); g:Hide() end) end
     end
     local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
     g:SetFrameStrata(frame:GetFrameStrata())
@@ -604,6 +614,27 @@ function Motion.Spring(key, dur, step, done)
     end, done)
 end
 
+-- A plain clock for a move that shapes its own curves (a fuse running along a
+-- glow): step gets the seconds so far and the plain progress (0 to 1).
+function Motion.Clock(key, dur, step, done)
+    Motion.Tween(key, 0, 1, dur, function(e)
+        local p = 1 - (1 - math.min(1, math.max(0, e))) ^ (1 / 3)
+        step(p * dur, p)
+    end, done)
+end
+
+-- Ease in and out (cubic): slow away, quick through the middle, slow to rest.
+function Motion.InOut(p)
+    if p < 0.5 then return 4 * p * p * p end
+    local q = -2 * p + 2
+    return 1 - q * q * q / 2
+end
+
+-- Ease out (cubic): quick away, settling into place.
+function Motion.Out(p)
+    return 1 - (1 - p) ^ 3
+end
+
 -- The shared tween driver (nil until the first tween). Tests run it.
 function Motion.Driver() return driver end
 
@@ -676,7 +707,9 @@ function Motion.AlphaTo(region, to, dur, hide)
     local from = region:GetAlpha()
     if DUI.IsSecret(from) then from = to end
     local snap = type(dur) == "number" and dur <= 0
-    if key.goal == to and from ~= to and not snap then return end
+    -- Already on its way there: let it finish. Only while a tween really runs,
+    -- so a goal left behind never strands the region short of it.
+    if key.goal == to and from ~= to and not snap and tweens[key] then return end
     key.goal, key.to, key.hide = to, to, hide
     Motion.Tween(key, from, to, dur or Motion.FAST, key.step, key.done)
 end
@@ -712,14 +745,18 @@ end
 -- A light that runs once across `over` from left to right. `tex` is one of Daylight UI's
 -- textures (an additive band). It fades in and out at the ends, so it needs
 -- no mask. opts: width, dur (0.5), alpha (peak, 1), color {r,g,b}, inset (px
--- kept clear at both ends), key (tween key, default tex), done. Does nothing
--- with motion off.
+-- kept clear at both ends), key (tween key, default tex), done, inside (the
+-- light is cut off at the frame's own edges instead of running past them: for
+-- a frame with no mask or clipping frame to stop it, such as a straight end).
+-- Does nothing with motion off.
 function Motion.Sweep(tex, over, opts)
     opts = opts or {}
     if not Motion.On() then return end
     local inset, peak = opts.inset or 0, opts.alpha or 1
     tex:ClearAllPoints()
     if opts.width then tex:SetWidth(opts.width) end
+    local full = opts.width or tex:GetWidth() or 0
+    if opts.inside then tex:SetTexCoord(0, 1, 0, 1) end
     local c = opts.color
     if c then tex:SetVertexColor(c[1], c[2], c[3]) end
     tex:SetAlpha(0)
@@ -733,11 +770,30 @@ function Motion.Sweep(tex, over, opts)
             return
         end
         tex:ClearAllPoints()
-        tex:SetPoint("CENTER", over, "LEFT", inset + (opts.reverse and 1 - p or p) * (w - 2 * inset), 0)
+        local x = inset + (opts.reverse and 1 - p or p) * (w - 2 * inset)
         local a = p < 0.15 and p / 0.15 or (p > 0.75 and (1 - p) / 0.25 or 1)
+        if opts.inside and full > 0 then
+            -- Only the part of the light over the frame is drawn, the texture
+            -- cropped to match, so it keeps its shape as it leaves an edge.
+            local from = x - full / 2
+            local l, r = math.max(0, from), math.min(w, from + full)
+            if r - l < 1 then
+                tex:SetAlpha(0)
+                return
+            end
+            tex:SetPoint("LEFT", over, "LEFT", l, 0)
+            tex:SetWidth(r - l)
+            tex:SetTexCoord((l - from) / full, (r - from) / full, 0, 1)
+        else
+            tex:SetPoint("CENTER", over, "LEFT", x, 0)
+        end
         tex:SetAlpha(peak * a)
     end, function()
         tex:Hide()
+        if opts.inside and full > 0 then
+            tex:SetWidth(full)
+            tex:SetTexCoord(0, 1, 0, 1)
+        end
         if opts.done then opts.done() end
     end)
 end
@@ -1298,17 +1354,30 @@ function Motion.Roll(fs, text, up, who)
     holder:ClearAllPoints()
     holder:SetPoint("TOPLEFT", fs, "TOPLEFT", -padL, 0)
     holder:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", padR, 0)
-    -- Each piece: its character, x from where it was to where it goes, y the
+    -- Each piece: its characters, x from where it was to where it goes, y the
     -- same, and whether it fades out (an old digit) or cools from light (a new one).
+    -- A run of characters that stay ("Making ", "/10") is one piece, so it keeps
+    -- the font's spacing between its letters: drawn one by one, a pair the font
+    -- tucks together ("Ma") stood apart until the roll landed.
     local dir = up and 1 or -1
     local jobs, n = {}, 0
+    local runs = {}   -- the still runs, by the new index of their last character
+    table.sort(list, function(p, q) return (p.new or math.huge) < (q.new or math.huge) end)
     for _, pr in ipairs(list) do
         local nx = pr.new and padL + newAt + widthOf(r, b, pr.new - 1)
         local ox = pr.old and padL + oldAt + widthOf(r, a, pr.old - 1)
-        if pr.same then
+        local run = pr.same and runs[pr.new - 1]
+        if run and run.lastOld == pr.old - 1 and run.hex == bc[pr.new] then
+            run.text = run.text .. b[pr.new]
+            run.lastOld = pr.old
+            run.p:SetText(run.text)
+            runs[pr.new - 1], runs[pr.new] = nil, run
+        elseif pr.same then
             n = n + 1
-            jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = nx, y0 = 0, y1 = 0, hex = bc[pr.new] }
+            jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = nx, y0 = 0, y1 = 0, hex = bc[pr.new],
+                text = b[pr.new], lastOld = pr.old }
             jobs[n].p:SetText(b[pr.new])
+            runs[pr.new] = jobs[n]
         else
             if pr.old then
                 n = n + 1
