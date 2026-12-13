@@ -66,6 +66,19 @@ function MapMove.Scale()
     return math.max(MapMove.MIN, math.min(MapMove.MAX, s))
 end
 
+-- Sizes the map. Another addon may have put its own SetScale on the map, one
+-- that drops or undoes the size. A player who has used the grip asked for this
+-- size, so it's then set with the plain method, taken from the grip. A map
+-- never sized by the grip keeps whatever the other addon gives it.
+local function setScale(f, want)
+    f:SetScale(want)
+    if math.abs((f:GetScale() or 1) - want) <= 0.001 then return end
+    local grip = MapMove.grip
+    if not grip or not (MapMove.forced or type(cfg and cfg.mapScale) == "number") then return end
+    MapMove.forced = true   -- so forgetting the size puts it back to 1 too
+    grip.SetScale(f, want)
+end
+
 local function isFrame(x) return type(x) == "table" and type(x.SetPoint) == "function" end
 
 -- Moves the zone buttons up into the title row, and the map up and the window
@@ -172,7 +185,7 @@ function MapMove.Apply()
     local big = maximized(f)
     MapMove.Slim(f, MapMove.slim)
     local want = big and 1 or MapMove.Scale()
-    if math.abs((f:GetScale() or 1) - want) > 0.001 then f:SetScale(want) end
+    if math.abs((f:GetScale() or 1) - want) > 0.001 then setScale(f, want) end
     if MapMove.grip then MapMove.grip:SetShown(not big) end
     local spot = savedSpot()
     if not spot or big then return end

@@ -249,6 +249,33 @@ T.test("bags: a slot's cooldown numbers count down in Daylight UI's duration for
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game counts a cooldown's start in 32-bit milliseconds since the computer
+-- started, so one begun before a restart (a 3-day Salt Shaker) comes back
+-- 2^32 ms (~49.7 days) late. Seen in game: the slot read "3d" with 1h 49m left.
+T.test("bags: a long cooldown begun before the computer restarted counts the time left", function()
+    local ns = login()
+    -- The game's own (Cooldown.lua), which the bag slots call.
+    _G.CooldownFrame_Set = function(self, start, duration, enable)
+        if enable and enable ~= 0 and start > 0 and duration > 0 then self:SetCooldown(start, duration) else self:Clear() end
+    end
+    local now = GetTime()
+    local wrap = 2 ^ 32 / 1000
+    local day3 = 3 * 86400
+    local left = 6540   -- 1h 49m
+    world.cooldowns = { ["0:1"] = { now - (day3 - left) + wrap, day3, 1 } }
+    open(ns)
+    stub.FireEvent("BAG_UPDATE_COOLDOWN"); stub.RunTimers()
+    local cd = ns.Bags.Button(0, 1).Cooldown.__cooldown
+    T.truthy(cd, "the sweep is set")
+    T.near(cd[1] + cd[2] - now, left, 0.01, "it ends when the item is ready, not 49 days on")
+    -- A cooldown that started this session is left as the game gave it.
+    world.cooldowns = { ["0:1"] = { now - 10, 60, 1 } }
+    stub.FireEvent("BAG_UPDATE_COOLDOWN"); stub.RunTimers()
+    T.near(ns.Bags.Button(0, 1).Cooldown.__cooldown[1], now - 10, 0.001)
+    _G.CooldownFrame_Set = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- ---------------------------------------------------------------------
 -- The controller in a fight. The game hands the D-pad to a window only from its
 -- own code in a fight (FrameControlsManager FrameShown, wrapped by SecureHelper

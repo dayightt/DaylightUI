@@ -52,6 +52,25 @@ T.test("only the chosen group counts; debuffs skip crowd control while that grou
     T.eq(set.buffs.__groups.all.max, 4); T.isnil(set.buffs.__groups.mine)
 end)
 
+T.test("out of sight: groups that filter by flags rest, extra rows too; harmful alone stays", function()
+    local ns, tile, set = setup()
+    local all = cfg()
+    all.x1 = { show = true, what = "debuffs", debuffWhich = "dispel", spot = "topleft", grow = "right", size = 12, max = 2,
+               rows = 1, spacing = 2, x = 0, y = 0 }
+    ns.AuraGroups.Place(set, tile, all, BOX)
+    local extra = set.extra.x1.debuffs
+    T.eq(extra.__groups.dispel.max, 2)
+    ns.AuraGroups.SetSeen(set, false)
+    T.eq(set.debuffs.__groups.notcc.max, 0); T.eq(set.cc.__groups.cc.max, 0)
+    T.eq(extra.__groups.dispel.max, 0, "an extra row too")
+    ns.AuraGroups.Place(set, tile, cfg({ cc = { show = false } }), BOX)
+    T.eq(set.debuffs.__groups.all.max, 3, "all debuffs asks nothing more")
+    ns.AuraGroups.SetSeen(set, true)
+    T.eq(set.debuffs.__groups.all.max, 3); T.eq(set.debuffs.__groups.notcc.max, 0)
+    ns.AuraGroups.Place(set, tile, all, BOX)
+    T.eq(set.debuffs.__groups.notcc.max, 3); T.eq(set.cc.__groups.cc.max, 1); T.eq(extra.__groups.dispel.max, 2)
+end)
+
 T.test("heals and shields: your class's heals by spell id, every rank; a class without any shows none", function()
     local ns, tile, set = setup()
     stub.units.player = { class = "PRIEST" }

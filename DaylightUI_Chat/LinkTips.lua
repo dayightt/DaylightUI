@@ -15,6 +15,8 @@ LinkTips.TYPES = { item = true, spell = true, enchant = true, quest = true, tale
                    achievement = true, currency = true, instancelock = true, unit = true }
 
 local shownFor -- chat frame whose link tooltip is showing
+local shownLink -- the link it shows
+local shownShift -- whether the compare key was held when it was drawn
 local anchoredOn -- panel the tooltip is anchored to
 local lifted -- extra offset above the panel for a tall compare tooltip
 local waiting -- the hover the delay is waiting on (a fresh table per hover)
@@ -73,7 +75,8 @@ function LinkTips.Show(cf, link)
     end
     tip:SetHyperlink(link)
     tip:Show()
-    shownFor = cf
+    shownFor, shownLink, shownShift = cf, link, LinkTips.CompareHeld()
+    LinkTips.Watch()
     if anchoredOn then
         if not driver then
             driver = CreateFrame("Frame")
@@ -102,8 +105,31 @@ function LinkTips.OnLeave(cf)
     waiting = nil
     local tip = _G.GameTooltip
     if shownFor and shownFor == cf and type(tip) == "table" and tip:GetOwner() == cf then tip:Hide() end
-    shownFor, anchoredOn = nil, nil
+    shownFor, shownLink, anchoredOn = nil, nil, nil
     if driver then driver:Hide() end
+end
+
+-- The game only decides on the compare when the tooltip is drawn, and an
+-- item button gets Shift pressed mid-hover through its UpdateTooltip. The chat
+-- frames are the game's, so nothing is written on them: the key's own event
+-- draws the tooltip again instead, the same way holding Shift first does.
+function LinkTips.CompareHeld()
+    return type(IsModifiedClick) == "function" and IsModifiedClick("COMPAREITEMS") == true
+end
+
+function LinkTips.OnModifier()
+    local cf, link = shownFor, shownLink
+    if not (cf and link) then return end
+    local tip = _G.GameTooltip
+    if type(tip) ~= "table" or not tip:IsShown() or tip:GetOwner() ~= cf then return end
+    if LinkTips.CompareHeld() == shownShift then return end
+    LinkTips.Show(cf, link)
+end
+
+function LinkTips.Watch()
+    if LinkTips.watching or not DaylightUI.RegisterEvent then return end
+    LinkTips.watching = true
+    DaylightUI.RegisterEvent("MODIFIER_STATE_CHANGED", LinkTips.OnModifier)
 end
 
 function LinkTips.Apply(cfg)

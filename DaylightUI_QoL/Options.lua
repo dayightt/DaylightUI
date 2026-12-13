@@ -11,6 +11,7 @@ ns.CAMERA_SLIDER = setmetatable({ type = "slider", key = "cameraZoom", label = "
 
 -- Battleground timer rows do nothing while the whole feature is off.
 local function bgOff(get) return get("bgTimers") ~= true end
+local bgLook = DaylightUI.Options.LookRows("bgFrame", bgOff, "2.8")
 
 -- The loot feed page's pieces.
 local LOOT_MOVER = "qol.loot"
@@ -26,7 +27,8 @@ local function logOn(get) return get("lootFeedStyle") == "log" end
 local function logFadeOff(get) return lootOff(get) or not logOn(get) end
 local logFade = DaylightUI.Fade.Card("lootFeedFade.", nil, logFadeOff, "Loot feed")
 for _, item in ipairs(logFade.items) do
-    item.hidden = logFadeOff
+    local own = item.hidden   -- kept: in a fade group the feed shows a line instead of its rows
+    item.hidden = function(get) return logFadeOff(get) or (own ~= nil and own(get) == true) end
     -- The log doesn't come back in a fight, only for new loot.
     if item.key == "lootFeedFade.mode" then
         item.desc = "Fade out of combat: fades a while after a fight and comes back in one. Fade in combat: fades a while into a fight and comes back after. Fade until mouseover: stays faded until your mouse is over it. Only when something changes: gone until you loot something or a skill goes up, then back for a moment."
@@ -124,7 +126,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "fastLoot", label = "Faster looting",
               desc = "When auto loot is on, everything is picked up at once instead of one item at a time." },
             { type = "toggle", key = "lootSparkles", label = "Show quest item sparkles",
-              desc = "Lootable quest objects sparkle, and so do quest givers (the game has no setting for one alone). The game only sparkles with its outline around what you point at off, so this keeps that outline off. Turning this off puts the outline back; the sparkle may stay until you restart the game." },
+              desc = "Lootable quest objects sparkle, and so do quest givers (the game has no setting for one alone). Your outline mode and Self Highlight are left as you set them. Turning this off may leave the sparkle until you restart the game." },
         } },
         { label = "Cursor ring", items = {
             { type = "toggle", key = "cursorRing", label = "Ring around the cursor",
@@ -228,7 +230,7 @@ ns.OPTIONS = { pages = {
         { label = "Battlegrounds", items = {
             { type = "toggle", key = "bgTimers", since = "2.7", label = "Battleground timers",
               search = "battleground alterac arathi av ab capture base tower graveyard timer win",
-              desc = "A start countdown in Daylight UI's look in every battleground. In Alterac Valley and Arathi Basin, each side's towers and graveyards (or bases held) under the score, and a chip for each base being taken that drains until it falls. In Arathi Basin it also tells you which side wins first and when. Shift-click a chip to tell your team in chat." },
+              desc = "A start countdown in Daylight UI's look in every battleground. In Alterac Valley and Arathi Basin, each side's towers and graveyards (or bases held) under the score, and a chip for each base being taken that fills up until it falls. In Arathi Basin it also tells you which side wins first and when. Shift-click a chip to tell your team in chat." },
             { type = "button", label = "Preview battleground timers", text = "Preview",
               desc = "Shows a sample of Arathi Basin in test mode. Also /dui bg.",
               func = function() DaylightUI.SetTestMode(true) end },
@@ -252,10 +254,10 @@ ns.OPTIONS = { pages = {
               desc = "A line over the summary saying which side reaches the score first at the bases held now, and when.",
               disabled = bgOff },
             { type = "toggle", key = "bgChips", since = "2.7", label = "Capture chips",
-              desc = "A chip for each base being taken, with its map icon and short name, and a line in the taker's color that drains until the base falls.",
+              desc = "A chip for each base being taken, with its map icon and short name, and a line in the taker's color that fills up until the base falls.",
               disabled = bgOff },
             { type = "toggle", key = "bgChipSeconds", since = "2.7", label = "Seconds on capture chips",
-              desc = "Each chip shows the time left before its base falls, beside its icon. When off, only the line drains.",
+              desc = "Each chip shows the time left before its base falls, beside its icon. When off, only the line fills.",
               disabled = function(get) return bgOff(get) or get("bgChips") == false end },
             { type = "slider", key = "bgScale", since = "2.7", label = "Battleground timers scale", min = 0.5, max = 2, step = 0.05, unit = "%",
               desc = "The summary, winner line and chips together. Works with the size of their handle in unlock mode (/dui unlock).",
@@ -270,7 +272,7 @@ ns.OPTIONS = { pages = {
               desc = "How tall the Alliance and Horde halves are.",
               disabled = function(get) return bgOff(get) or get("bgSides") == false end },
             { type = "slider", key = "bgChipWidth", since = "2.7", label = "Capture chip width", min = 24, max = 80, step = 1, unit = "px",
-              desc = "Wider chips make the draining line easier to read.",
+              desc = "Wider chips make the capture line easier to read.",
               disabled = function(get) return bgOff(get) or get("bgChips") == false end },
             { type = "slider", key = "bgChipHeight", since = "2.7", label = "Capture chip height", min = 20, max = 60, step = 1, unit = "px",
               desc = "How tall each chip is; its icon grows with it.",
@@ -279,6 +281,7 @@ ns.OPTIONS = { pages = {
               desc = "The chips' short names and seconds.",
               disabled = function(get) return bgOff(get) or get("bgChips") == false end },
         } },
+        { label = "Battleground borders and background", items = bgLook },
         { label = "Error messages", items = {
             { type = "toggle", key = "quietErrors", label = "Quiet error messages",
               desc = "Hides the red text and voice line from pressing a button too soon: not enough rage, mana or energy, not ready yet, out of range, no target. The useful ones still show: bags full, interrupted, line of sight, quest messages." },

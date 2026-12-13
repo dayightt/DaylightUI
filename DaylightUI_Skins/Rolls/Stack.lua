@@ -114,7 +114,6 @@ local fit
 local cards = {}     -- rollID -> its card
 local spare = {}     -- cards that left, ready for the next roll
 local order = {}     -- the cards in the order Shown() gives
-local chosen = {}    -- rollID -> true/false: its list opened or folded by a click
 RollStack.brackets = {}
 
 local function now() return GetTime() end
@@ -183,62 +182,22 @@ end
 
 function RollStack.Cards() return order end
 
-function RollStack.Mode()
-    local s = RollStack.Settings()
-    if fighting() and s.fightCompact ~= false then return "compact" end
-    if #RollStack.Shown() > 1 and s.compact ~= false then return "compact" end
-    return "full"
-end
-
-local function hovered(drop)
+local function under(drop)
     local card = cards[drop.rollID]
     return card ~= nil and card:IsShown() and card:IsMouseOver() == true
 end
 
+-- The mouse anywhere on the rolls, gaps between cards too. While it is, no
+-- finished roll leaves, so nothing slides under the mouse; they go once it
+-- moves off.
+local function held()
+    local f = RollStack.frame
+    return f ~= nil and f:IsShown() and f:IsMouseOver() == true
+end
+RollStack.Held = held
+
 local function lingering(drop, t)
     return drop.done and drop.doneAt and t <= drop.doneAt + (RollStack.Settings().linger or 5)
-end
-
-local function hoverOnly(s)
-    return s.list == "hover" or (fighting() and s.fightCompact ~= false)
-end
-
--- The one list shown on compact cards: the card under the mouse, else the
--- roll just finished, else the only roll. A layout pass hands in the list it
--- already has.
-local function openCompact(shown)
-    shown = shown or RollStack.Shown()
-    local s = RollStack.Settings()
-    for _, d in ipairs(shown) do if hovered(d) then return d end end
-    if hoverOnly(s) then return nil end
-    local newest
-    local t = now()
-    for _, d in ipairs(shown) do
-        if lingering(d, t) and (not newest or d.doneAt > newest.doneAt) then newest = d end
-    end
-    if newest then return newest end
-    if #shown == 1 then return shown[1] end
-    return nil
-end
-
--- Whether a roll's group list shows.
-local function listOpen(drop, mode, shown)
-    local s = RollStack.Settings()
-    -- Until you've picked, a roll stays small: the list comes after your roll.
-    if s.list == "off" or not (drop.mine or drop.done or drop.watch) then return false end
-    -- A click on the card has the last word, until the roll leaves.
-    if chosen[drop.rollID] ~= nil then return chosen[drop.rollID] end
-    if hoverOnly(s) then return hovered(drop) end
-    if mode == "full" then return true end
-    return openCompact(shown) == drop
-end
-
-function RollStack.Open()
-    local mode = RollStack.Mode()
-    for _, d in ipairs(RollStack.Shown()) do
-        if listOpen(d, mode) then return d end
-    end
-    return nil
 end
 
 local function makeFrame()
@@ -290,11 +249,13 @@ local function cardFor(drop)
     card.leaving = nil
     mouseBack(card)
     card:EnableMouse(true)
-    card:SetScript("OnEnter", function() RollStack.Layout() end)
-    card:SetScript("OnLeave", function() RollStack.Layout() end)
+    card:SetScript("OnEnter", nil)
+    -- Leaving the card, or one of its own pieces (the mouse may be off the
+    -- rolls now), lets a finished roll that waited for the mouse go.
+    card:SetScript("OnLeave", function() if RollStack.wasHeld and not held() then RollStack.Layout() end end)
+    card.onPieceLeave = function() if RollStack.wasHeld and not held() then RollStack.Layout() end end
     card:SetScript("OnMouseUp", function(self, button)
-        if button == "RightButton" then RollStack.PutAway(self)
-        elseif button == "LeftButton" then RollStack.Toggle(self) end
+        if button == "RightButton" then RollStack.PutAway(self) end
     end)
     card.onHeight = function() RollStack.Place() end
     Motion.AlphaTo(card, 1, 0)
@@ -304,7 +265,15 @@ local function cardFor(drop)
     -- else in its strata: other addons open panels there as a roll starts
     -- (OneForAll's loot list) and those took the clicks. The game's own confirm
     -- box still comes up over the stack, since the game raises it as it shows.
+    -- Raising moves every card's level, and the client then lifts each card's
+    -- background up over its own buttons, so the backgrounds go back under.
+    local was = RollStack.frame:GetFrameLevel()
     RollStack.frame:Raise()
+    if RollStack.frame:GetFrameLevel() ~= was then
+        Style.LevelShell(card)
+        for _, other in pairs(cards) do Style.LevelShell(other) end
+        for _, other in ipairs(spare) do Style.LevelShell(other) end
+    end
     cards[drop.rollID] = card
     return card, true
 end
@@ -319,9 +288,6 @@ local function leave(rollID, atOnce)
     card.leaving = true
     card.drop = nil
     card.filled = nil
-    -- Waiting for room is not leaving: the roll keeps the list state its
-    -- player clicked for it.
-    if not atOnce then chosen[rollID] = nil end
     local R = DUI.APIReport
     if R then
         R.Gone("rollcard", card, false)
@@ -331,19 +297,11 @@ local function leave(rollID, atOnce)
     mouseOff(card)
     -- A slide-in still playing would hold the card in sight over the fade.
     Motion.Settle(card)
-    Motion.AlphaTo(card, 0, atOnce and 0 or Motion.NORMAL, true)
+    -- Quickly gone, so it's hardly drawn through the cards gliding into its
+    -- spot. Its frame level stays put: moving it let the card's own
+    -- background draw over its buttons once it came back.
+    Motion.AlphaTo(card, 0, atOnce and 0 or Motion.FAST, true)
     spare[#spare + 1] = card
-end
-
--- A click opens or folds a card's list. Before your pick there is no list yet,
--- only your buttons, so the click does nothing then.
-function RollStack.Toggle(card)
-    local drop = card and card.drop
-    if not drop or card.leaving or RollStack.Settings().list == "off" then return end
-    if not (drop.mine or drop.watch or drop.done) then return end
-    chosen[drop.rollID] = not (card.look and card.look.open)
-    if DUI.Sound then DUI.Sound.Play("click") end
-    RollStack.Layout()
 end
 
 -- A right-click puts a card away once nothing is asked of you on it: you've
@@ -381,6 +339,7 @@ local function bracket(i)
     if not b then
         b = RollStack.frame:CreateTexture(nil, "ARTWORK")
         b:SetTexture("Interface\\Buttons\\WHITE8X8")
+        b:Hide()
         RollStack.brackets[i] = b
     end
     return b
@@ -406,7 +365,7 @@ function RollStack.Place()
         if up then w:SetPoint("BOTTOM", f, "BOTTOM", 0, y) else w:SetPoint("TOP", f, "TOP", 0, -y) end
         y = y + Style.SIZE.small + gap
     end
-    f:SetSize(s.width or 300, math.max(1, y))
+    f:SetSize(s.width or 260, math.max(1, y))
 end
 
 -- A thin line in the item's color down the left of copies of one item.
@@ -428,11 +387,13 @@ local function layBrackets(shown, up)
             b:SetPoint("BOTTOMRIGHT", low, "BOTTOMLEFT", -4, 0)
             local c = ns.LootRoll.QualityColor(a.quality) or Style.INK.LABEL
             DUI.Palette.Paint(b, "SetVertexColor", c, 0.8)
-            b:Show()
+            -- Its cards slide in, so it fades in with them rather than
+            -- standing there whole before they arrive.
+            Motion.AlphaTo(b, 1, Motion.NORMAL)
         end
         i = last + 1
     end
-    for n = used + 1, #RollStack.brackets do RollStack.brackets[n]:Hide() end
+    for n = used + 1, #RollStack.brackets do Motion.AlphaTo(RollStack.brackets[n], 0, Motion.FAST, true) end
 end
 
 -- The room left between the stack's handle and the screen's edge it grows
@@ -456,31 +417,33 @@ local function needed(s)
     return h + Style.SIZE.small + gap
 end
 
--- Fills a card unless it already shows this roll, unchanged, in this look.
-local function fill(card, d, mode, open, s)
+-- While the mouse is on the rolls, a card with a card stacked beyond it keeps
+-- its button row's room after the pick, so the cards beyond it don't slide
+-- under the mouse; it folds once the mouse leaves.
+local function keepRoom(card)
+    if not held() then return false end
+    return order[#order] ~= card
+end
+
+-- Fills a card unless it already shows this roll, unchanged.
+local function fill(card, d, s)
     local f = card.filled
-    if f and not everything and not changed[d.rollID] and f.drop == d and f.mode == mode
-        and f.open == open and f.settings == s then
+    local hold = RollStack.wasHeld
+    if f and not everything and not changed[d.rollID] and f.drop == d and f.settings == s and f.hold == hold then
         return
     end
     f = f or {}
-    f.drop, f.mode, f.open, f.settings = d, mode, open, s
+    f.drop, f.settings, f.hold = d, s, hold
     card.filled = f
-    Card.Fill(card, d, { mode = mode, open = open, settings = s })
+    Card.Fill(card, d, { settings = s, keepRoom = keepRoom })
 end
 
--- Keeps the stack on screen: lists fold first (the one under the mouse keeps
--- its own), then rolls past what fits wait their turn, the ones you've picked
--- or that are over first. A roll waiting on your pick keeps its place.
+-- Keeps the stack on screen: rolls past what fits wait their turn, the ones
+-- you've picked or that are over first. A roll waiting on your pick keeps its
+-- place.
 function fit(shown, s, keep)
     local room = RollStack.Room()
     if not room or needed(s) <= room then return shown end
-    for i, card in ipairs(order) do
-        local d = shown[i]
-        if card.look and card.look.open and not hovered(d) then
-            fill(card, d, "compact", false, s)
-        end
-    end
     while #order > 1 and needed(s) > room do
         local drop = #order
         for i = #order, 1, -1 do
@@ -522,18 +485,18 @@ layout = function()
     anchor()
     local s = RollStack.Settings()
     local shown = RollStack.Shown()
-    local mode = RollStack.Mode()
     local up = s.grow ~= "down"
     local was, before = {}, {}
     for i, card in ipairs(order) do was[card], before[card] = i, card.y end
     wipe(order)
     local keep = {}
+    RollStack.wasHeld = held()
     for i, d in ipairs(shown) do
         keep[d.rollID] = true
         local card, new = cardFor(d)
         order[i] = card
-        card:SetWidth(s.width or 300)
-        fill(card, d, mode, listOpen(d, mode, shown), s)
+        card:SetWidth(s.width or 260)
+        fill(card, d, s)
         card.isNew = new
     end
     shown = fit(shown, s, keep)
@@ -580,9 +543,12 @@ function RollStack.Tick(t)
     for _, card in ipairs(order) do Card.Tick(card, t) end
     Data.Expire(t)
     local s, gone = RollStack.Settings(), false
+    local hold = held()
+    -- The mouse just left the rolls: what waited settles now.
+    if RollStack.wasHeld and not hold then gone = true end
     for id, d in pairs(Data.drops) do
         if d.done and d.doneAt and t > d.doneAt + (s.linger or 5)
-            and not (s.holdOnHover ~= false and hovered(d)) then
+            and not (s.holdOnHover ~= false and (under(d) or hold)) then
             Data.Remove(id)
             gone = true
         end

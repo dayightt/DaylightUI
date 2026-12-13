@@ -102,6 +102,18 @@ function Keys.Owner()
     return Keys.owner
 end
 
+-- The game's flyout tray sets itself to the dialog layer, then takes the button
+-- it opens on as its parent, and a new parent hands it the button's layer. There
+-- another bar's buttons could sit above it and take its clicks while it drew on
+-- top. Fixing its layer keeps it above every bar. Out of combat only: the tray
+-- holds secure buttons.
+function Keys.LiftTray(tray)
+    if type(tray) ~= "table" or type(tray.SetFixedFrameStrata) ~= "function" then return end
+    if InCombatLockdown() or (tray.HasFixedFrameStrata and tray:HasFixedFrameStrata()) then return end
+    tray:SetFrameStrata("DIALOG")
+    tray:SetFixedFrameStrata(true)
+end
+
 -- A key pressing the hidden twin of a flyout slot would open the flyout on a button
 -- nobody sees, so those keys click Daylight UI's button instead. Rebuilt out of combat only,
 -- since override bindings are protected.
@@ -113,6 +125,7 @@ function Keys.UpdateFlyouts()
     ClearOverrideBindings(owner)
     for _, btn in ipairs(buttons()) do
         if type(btn.UpdateFlyout) == "function" then btn:UpdateFlyout() end
+        Keys.LiftTray(btn.GetPopup and btn:GetPopup())
         local slot = ns.Buttons.SlotOf(btn)
         if slot and GetActionInfo(slot) == "flyout" then
             for _, key in ipairs({ GetBindingKey(btn.commandName) }) do

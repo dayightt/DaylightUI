@@ -153,7 +153,7 @@ T.test("style speed: asking for the same slant again lays nothing out", function
     local piece = f:CreateTexture()
     Style.Clip(f, piece, "inner")
     Style.Slant(f, "both", 10)
-    T.eq(Style.TakeLayoutCount(), 1, "a new clip")
+    T.eq(Style.TakeLayoutCount(), 0, "a new clip: only its masks are laid")
     T.truthy(#piece.__masks > 0, "and the new clip is cut")
     Style.Slant(f, "both", 10)
     T.eq(Style.TakeLayoutCount(), 0, "then nothing again")
@@ -240,16 +240,231 @@ T.test("style speed: a repaint or a look change still reaches a slanted shell", 
     stub.RunTimers()
     Style.TakeLayoutCount()
     Style.Slant(f, "right", 10)
-    T.eq(Style.TakeLayoutCount(), 1, "the repaint laid it out, so the next slant checks again")
+    T.eq(Style.TakeLayoutCount(), 0, "the repaint laid it out in this shape: nothing to redo")
+    DUI:Set("general", "borderPx", 3)
+    Style.Slant(f, "right", 10)
+    T.eq(Style.TakeLayoutCount(), 1, "a look changed since the repaint")
     Style.Slant(f, "right", 10)
     T.eq(Style.TakeLayoutCount(), 0, "and then rests")
     -- Hidden through a repaint: marked for its next show, so the slant lays it out.
     f:Hide()
     DUI.Fire("RepaintCore")
+    Style.TakeLayoutCount()
     f:Show()
+    Style.Slant(f, "right", 10)
+    T.eq(Style.TakeLayoutCount(), 1, "laid out once, when shown")
+    -- Marked, then asked for its slant before it shows: the slant lays it out.
+    f:Hide()
+    DUI.Fire("RepaintCore")
     Style.TakeLayoutCount()
     Style.Slant(f, "right", 10)
-    T.truthy(Style.TakeLayoutCount() >= 1, "laid out")
+    T.eq(Style.TakeLayoutCount(), 1, "laid out by the slant")
+end)
+
+-- Everything a frame's tree draws with (each region's and frame's points, size,
+-- shown, texture, coords, colors, blend, masks), as one string. Frames are
+-- named by their place in the tree. Textures and masks are described by what
+-- they hold, and each frame's are sorted, since some are made in table order.
+-- Two frames built the same way compare equal only when every piece and every
+-- mask on it is the same.
+local SKIP = { __parent = true, __scripts = true, __events = true, __unitEvents = true, __attrs = true,
+    __name = true, __level = true }
+local function isRegion(w)
+    local t = rawget(w, "__type")
+    return t == "Texture" or t == "MaskTexture" or t == "FontString" or t == "Line"
+end
+local function drawState(root)
+    local frames, id = {}, {}
+    local function visit(w)
+        frames[#frames + 1] = w
+        id[w] = #frames
+        for _, k in ipairs(stub.Children(w)) do
+            if not isRegion(k) then visit(k) end
+        end
+    end
+    visit(root)
+    local enc
+    local function fields(w, depth)
+        local keys = {}
+        for k in pairs(w) do
+            if type(k) == "string" and k:sub(1, 2) == "__" and not SKIP[k] then keys[#keys + 1] = k end
+        end
+        table.sort(keys)
+        local out = {}
+        for _, k in ipairs(keys) do
+            local v = rawget(w, k)
+            if k == "__masks" then
+                -- Which masks, not the order they went on in.
+                local list = {}
+                for i, m in ipairs(v) do list[i] = enc(m, depth) end
+                table.sort(list)
+                out[#out + 1] = k .. "={" .. table.concat(list, ",") .. "}"
+            else
+                out[#out + 1] = k .. "=" .. enc(v, depth)
+            end
+        end
+        return table.concat(out, " ")
+    end
+    enc = function(v, depth)
+        local t = type(v)
+        if t == "number" then return string.format("%.6g", v) end
+        if t == "table" then
+            if rawget(v, "__type") then
+                if id[v] then return "#" .. id[v] end
+                if isRegion(v) and depth < 4 then return "<" .. fields(v, depth + 1) .. ">" end
+                return "ext:" .. tostring(rawget(v, "__name"))
+            end
+            if depth > 6 then return "{...}" end
+            local keys, list = {}, {}
+            for k in pairs(v) do keys[#keys + 1] = k end
+            local seq = #keys == #v
+            if seq then
+                for i = 1, #v do list[i] = enc(v[i], depth + 1) end
+            else
+                for _, k in ipairs(keys) do list[#list + 1] = tostring(k) .. "=" .. enc(v[k], depth + 1) end
+                table.sort(list)
+            end
+            return "{" .. table.concat(list, ",") .. "}"
+        end
+        if t == "function" then return "fn" end
+        return tostring(v)
+    end
+    local lines = {}
+    for i, w in ipairs(frames) do
+        local regions = {}
+        for _, k in ipairs(stub.Children(w)) do
+            if isRegion(k) then regions[#regions + 1] = "  " .. fields(k, 1) end
+        end
+        table.sort(regions)
+        lines[#lines + 1] = i .. " " .. fields(w, 1) .. "\n" .. table.concat(regions, "\n")
+    end
+    return table.concat(lines, "\n")
+end
+
+-- The ways a shell and its angled end are made and made again across the addon.
+-- Each builds one frame and returns it.
+local PATTERNS = {
+    { "a new straight frame", function(S, f) S.Shell(f); S.Slant(f, nil, 0) end },
+    { "a new angled frame", function(S, f) S.Shell(f); S.Slant(f, "right", 10) end },
+    { "a heavy frame leaning under", function(S, f) S.Shell(f, { borderPx = 5 }); S.Slant(f, "both", 8, nil, "left") end },
+    { "a shell made again, then its slant", function(S, f)
+        local o = { borderPx = 3, noBevel = true }
+        S.Shell(f, o); S.Slant(f, "both", 8, nil, "left")
+        S.Shell(f, o); S.Slant(f, "both", 8, nil, "left")
+    end },
+    { "a straight shell made again", function(S, f)
+        S.Shell(f); S.Slant(f, nil, 0)
+        S.Shell(f); S.Slant(f, nil, 0)
+    end },
+    { "a slant, then a clip", function(S, f)
+        S.Shell(f); S.Slant(f, "right", 10)
+        S.Clip(f, f:CreateTexture(), "inner"); S.Slant(f, "right", 10)
+    end },
+    { "a straight slant, then a clip", function(S, f)
+        S.Shell(f); S.Slant(f, nil, 0)
+        S.Clip(f, f:CreateTexture(), "outer", nil, "left"); S.Slant(f, nil, 0)
+    end },
+    { "a clip and slant before the shell", function(S, f)
+        S.Clip(f, f:CreateTexture(), "outer")
+        S.Slant(f, "left", 6); S.Shell(f); S.Slant(f, "left", 6)
+    end },
+    { "a straight end turned angled and back", function(S, f)
+        S.Shell(f); S.Slant(f, nil, 0); S.Slant(f, "right", 9); S.Slant(f, nil, 0)
+    end },
+    { "a seam after the slant", function(S, f)
+        S.Shell(f); S.Slant(f, "right", 10); S.Seams(f, true, false); S.Slant(f, "right", 10)
+    end },
+    { "a slant continuing another frame", function(S, f)
+        local top = CreateFrame("Frame", nil, UIParent)
+        top:SetSize(200, 40)
+        local ref = { frame = top, height = 52, drop = { right = 4 } }
+        S.Shell(f); S.Slant(f, "right", 12, ref)
+        S.Shell(f); S.Slant(f, "right", 12, ref)
+    end },
+}
+
+-- Builds every pattern, then runs what follows on each (a repaint, a scale change).
+local function buildAll(DUI, after)
+    local made = {}
+    for i, p in ipairs(PATTERNS) do
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetSize(180, 30)
+        p[2](DUI.Style, f)
+        made[i] = f
+    end
+    if after then after(DUI, made) end
+    return made
+end
+
+-- What each pattern draws now, and what it draws once laid out again in full:
+-- a layout that was skipped must have had nothing left to change.
+local function sameAsFullLayout(DUI, made, when)
+    local Style = DUI.Style
+    for i, f in ipairs(made) do
+        local now = drawState(f)
+        Style.LayoutShell(Style.GetShell(f))
+        T.eq(drawState(f), now, PATTERNS[i][1] .. when .. ": nothing left for a full layout to change")
+    end
+end
+
+T.test("style speed: a shell and its slant are laid out once, not twice", function()
+    local DUI = stub.Load()
+    local Style = DUI.Style
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(180, 30)
+    Style.TakeLayoutCount()
+    Style.Shell(f)
+    Style.Slant(f, nil, 0)
+    T.eq(Style.TakeLayoutCount(), 1, "a new straight frame")
+    Style.Shell(f)
+    Style.Slant(f, nil, 0)
+    T.eq(Style.TakeLayoutCount(), 1, "made again, straight")
+    Style.Slant(f, "right", 10)
+    T.eq(Style.TakeLayoutCount(), 1, "turned angled")
+    Style.Shell(f)
+    Style.Slant(f, "right", 10)
+    T.eq(Style.TakeLayoutCount(), 1, "made again, angled")
+    Style.Seams(f, true, false)
+    Style.Slant(f, "right", 10)
+    T.eq(Style.TakeLayoutCount(), 1, "a seam, then the same slant")
+    DUI.Fire("RepaintCore")
+    Style.Slant(f, "right", 10)
+    T.eq(Style.TakeLayoutCount(), 1, "a repaint, then the same slant")
+    -- A new clip only needs the masks laid: the shell's own pieces stand.
+    Style.Clip(f, f:CreateTexture(), "inner")
+    Style.Slant(f, "right", 10)
+    T.eq(Style.TakeLayoutCount(), 0, "a new clip")
+    -- What changes the shell's shape still lays it out.
+    Style.Slant(f, "right", 12)
+    T.eq(Style.TakeLayoutCount(), 1, "a new cut")
+    f:SetHeight(34)
+    Style.Slant(f, "right", 12)
+    T.eq(Style.TakeLayoutCount(), 1, "a new height")
+    Style.GetShell(f).opts.borderPx = 4
+    Style.Slant(f, "right", 12)
+    T.eq(Style.TakeLayoutCount(), 1, "an option changed in place")
+end)
+
+T.test("style speed: one layout pass draws exactly what two did", function()
+    local DUI = stub.Load()
+    local made = buildAll(DUI)
+    T.truthy(drawState(made[1]) ~= drawState(made[2]), "the record tells a straight end from an angled one")
+    sameAsFullLayout(DUI, made, "")
+end)
+
+T.test("style speed: one layout pass draws what two did after a repaint and a scale change", function()
+    local DUI = stub.Load()
+    local made = buildAll(DUI, function(D, list)
+        D:Set("general", "borderPx", 4)
+        stub.RunTimers()
+        for i, f in ipairs(list) do PATTERNS[i][2](D.Style, f) end
+    end)
+    sameAsFullLayout(DUI, made, " after a repaint")
+    UIParent:SetScale(0.8)
+    DUI.Fire("RepaintCore")
+    for i, f in ipairs(made) do PATTERNS[i][2](DUI.Style, f) end
+    sameAsFullLayout(DUI, made, " after a scale change")
+    UIParent:SetScale(1)
 end)
 
 T.test("style speed: an alpha snap or repeat makes no garbage", function()

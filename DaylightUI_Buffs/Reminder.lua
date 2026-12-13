@@ -314,26 +314,34 @@ end
 
 -- Arcane Intellect also counts as up under a stronger buff of its stat (an
 -- Elixir of Greater Intellect) that beats the best rank you know.
+-- The second answer says the first is sure: every name was there and every read plain.
 local function strongerUp(unit, fam)
-    if not fam.stronger then return false end
+    if not fam.stronger then return false, true end
     local best = 0
     local mine = highest(fam.single)
     if mine then best = Data.AMOUNTS[mine] or 0 end
+    local sure = true
     for id, amount in pairs(fam.stronger) do
         if amount > best then
             local name = spellName(id)
-            if name and auraByName(unit, name) then return true end
+            local aura = name and auraByName(unit, name)
+            if aura then return true, true end
+            if aura == nil then sure = false end
         end
     end
-    return false
+    return false, sure
+end
+
+-- true, false, or nil when the client won't say; then whether that's sure.
+local function readHas(unit, fam)
+    local aura = Reminder.FamilyAura(unit, fam)
+    if aura == nil then return nil, false end
+    if aura then return true, true end
+    return strongerUp(unit, fam)
 end
 
 local function unitHas(unit, fam)
-    local aura = Reminder.FamilyAura(unit, fam)
-    if aura == nil then return nil end
-    if aura then return true end
-    if strongerUp(unit, fam) then return true end
-    return false
+    return (readHas(unit, fam))
 end
 Reminder.UnitHas = unitHas
 
@@ -348,15 +356,23 @@ local function famReadable(state, fam)
 end
 Reminder.FamReadable = famReadable
 
+-- What one look learns about each member, asked once however many buffs need
+-- it (all within one frame, so the answers can't move). Wiped by Collect.
+local look = { ok = {}, near = {}, me = {} }
+
 -- Connected, alive, a player.
 local function unitOk(u)
-    return call(UnitExists, u) == true and call(UnitIsConnected, u) ~= false
+    local v = look.ok[u]
+    if v ~= nil then return v end
+    v = call(UnitExists, u) == true and call(UnitIsConnected, u) ~= false
         and call(UnitIsDeadOrGhost, u) ~= true and call(UnitIsPlayer, u) == true
+    look.ok[u] = v
+    return v
 end
 
 -- In range when the client says so plainly, else in sight (UnitInRange is
 -- secret on this client); a secret answer counts as near.
-local function inRange(u)
+local function readRange(u)
     if u == "player" or call(UnitIsUnit, u, "player") == true then return true end
     if type(UnitInRange) == "function" then
         local ok, near, checked = read(UnitInRange, u)
@@ -366,6 +382,11 @@ local function inRange(u)
     local ok, vis = read(UnitIsVisible, u)
     if not ok or DUI.IsSecret(vis) then return true end
     return vis == true
+end
+local function inRange(u)
+    local v = look.near[u]
+    if v == nil then v = readRange(u); look.near[u] = v end
+    return v
 end
 
 -- Whether a unit wants the buff: mana buffs for mana users, Battle Shout for
@@ -394,7 +415,39 @@ local function tokens()
     return out
 end
 
-local function isMe(u) return u == "player" or call(UnitIsUnit, u, "player") == true end
+local function isMe(u)
+    if u == "player" then return true end
+    local v = look.me[u]
+    if v == nil then v = call(UnitIsUnit, u, "player") == true; look.me[u] = v end
+    return v
+end
+
+-- A member's raid buffs can carry over from the last look while none of their
+-- auras changed since (UNIT_AURA says when): a raider's own auras change many
+-- times a second, and each look would read all 40 again. Only a look started
+-- by aura changes alone takes them (Reminder.AuraChanged); any other look, and
+-- you, are read afresh. A member left out of a look is read afresh next time.
+local hasLast, hasNow = {}, {} -- [unit] = { [fam] = true | false }, sure answers only
+local reuse = false             -- this look may take hasLast
+local changedUnits = {}         -- [unit] = true: auras changed since the last look
+local watched = {}              -- [unit] = true: its UNIT_AURA reaches a watcher (watchGroup)
+
+local function groupHas(u, fam)
+    local now = hasNow[u]
+    local v = now and now[fam]
+    if v ~= nil then return v end
+    local sure = true
+    if reuse and watched[u] and not changedUnits[u] and not isMe(u) then
+        local last = hasLast[u]
+        v = last and last[fam]
+    end
+    if v == nil then v, sure = readHas(u, fam) end
+    if v ~= nil and sure then
+        if not now then now = {}; hasNow[u] = now end
+        now[fam] = v
+    end
+    return v
+end
 
 -- The classes of the others here, in range: { [CLASS] = how many }.
 local function groupClasses()
@@ -416,7 +469,7 @@ local function coverage(fam)
     local have, total, first, lacking = 0, 0, nil, {}
     for _, u in ipairs(tokens()) do
         if unitOk(u) and inRange(u) and benefits(u, fam) then
-            local has = unitHas(u, fam)
+            local has = groupHas(u, fam)
             if has ~= nil then
                 total = total + 1
                 if has then
@@ -452,7 +505,7 @@ end
 -- Someone other than you wears it.
 local function worn(fam)
     for _, u in ipairs(tokens()) do
-        if not isMe(u) and unitOk(u) and unitHas(u, fam) == true then return true end
+        if not isMe(u) and unitOk(u) and groupHas(u, fam) == true then return true end
     end
     return false
 end
@@ -477,7 +530,8 @@ end
 local function raidEntries(state, out, mine, grouped)
     local r = section("raid")
     local others, getOn = r.others ~= false, r.mine == true
-    local classes = grouped and groupClasses() or {}
+    -- Others' classes matter only to the buffs you get (blessings too).
+    local classes = grouped and getOn and groupClasses() or {}
     state.giving = false
     local gave = 0
     for _, fam in ipairs(Data.FAMILIES) do
@@ -592,6 +646,9 @@ Reminder.NewState = newState
 -- given a new spell in a fight.
 function Reminder.Collect()
     local out = {}
+    wipe(look.ok); wipe(look.near); wipe(look.me)
+    hasLast, hasNow = hasNow, hasLast
+    wipe(hasNow)
     Reminder.nextLook, Reminder.giving, Reminder.unread = nil, false, {}
     local c = cfg()
     if not c or c.enabled ~= true then return out end
@@ -755,8 +812,29 @@ function Reminder.Refresh()
 end
 
 -- Once next frame, however many came in: a raid's roster and a pre-pull
--- rebuff come in bursts, and each look reads every member.
-Reminder.RefreshSoon = DUI.Soon(function() DUI.SafeCall(Reminder.Refresh) end)
+-- rebuff come in bursts. A look asked for by anything but aura changes reads
+-- every member again; one asked for by aura changes alone reads only the
+-- members whose auras changed (and you).
+local fullLook = true
+local lookSoon = DUI.Soon(function()
+    reuse = not fullLook
+    fullLook = false
+    DUI.SafeCall(Reminder.Refresh)
+    reuse = false
+    wipe(changedUnits)
+end)
+function Reminder.RefreshSoon()
+    fullLook = true
+    lookSoon()
+end
+function Reminder.AuraChanged(unit)
+    if DUI.IsSecret(unit) or type(unit) ~= "string" then
+        fullLook = true
+    else
+        changedUnits[unit] = true
+    end
+    lookSoon()
+end
 
 -- The sample: test mode (until it ends) or the options' preview.
 function Reminder.ShowSample(on)
@@ -814,16 +892,19 @@ end
 Reminder.Want = want
 
 local function watchGroup(units)
+    wipe(watched)
     local n = 0
     for i = 1, #units, 2 do
         n = n + 1
         local f = watchers[n]
         if not f then
             f = CreateFrame("Frame")
-            f:SetScript("OnEvent", function() Reminder.RefreshSoon() end)
+            f:SetScript("OnEvent", function(_, _, unit) Reminder.AuraChanged(unit) end)
             watchers[n] = f
         end
         local a, b = units[i], units[i + 1]
+        watched[a] = true
+        if b then watched[b] = true end
         if f.a ~= a or f.b ~= b then
             f:UnregisterAllEvents()
             if b then f:RegisterUnitEvent("UNIT_AURA", a, b) else f:RegisterUnitEvent("UNIT_AURA", a) end
@@ -951,7 +1032,7 @@ end)
 DUI.On("BuffRemindersChanged", function() Reminder.RefreshSoon() end)
 
 BL.OnPlayer("UNIT_AURA", function()
-    if registered then Reminder.RefreshSoon() end
+    if registered then Reminder.AuraChanged("player") end
 end)
 
 -- Test mode ---------------------------------------------------------------

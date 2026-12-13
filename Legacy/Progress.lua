@@ -135,9 +135,9 @@ local function makeCard(parent)
     end)
     b:SetScript("OnClick", function(self)
         local r = self.reward
-        if r and r.itemID and IsModifiedClick and IsModifiedClick() and type(HandleModifiedItemClick) == "function" then
+        if r and r.itemID and IsModifiedClick and IsModifiedClick() then
             local link = select(2, pcall(function() return select(2, C_Item.GetItemInfo(r.itemID)) end))
-            if type(link) == "string" then HandleModifiedItemClick(link) end
+            if type(link) == "string" then DUI.Win.Parts.ItemClick(link) end
         end
     end)
     return b

@@ -110,20 +110,24 @@ local function fileOf(t)
     return t[1] == "TITLE" and W.TITLE or W.BODY
 end
 
-function W.TrackFont(fs, font, size, parent)
+function W.TrackFont(fs, font, size, parent, shadow)
     local slot = parent and Style.WindowSlotOf(parent) or nil
-    if font == W.BODY then tracked[fs] = { "BODY", size, slot }
-    elseif font == W.TITLE then tracked[fs] = { "TITLE", size, slot } end
+    if font == W.BODY then tracked[fs] = { "BODY", size, slot, shadow }
+    elseif font == W.TITLE then tracked[fs] = { "TITLE", size, slot, shadow } end
     return tracked[fs] and fileOf(tracked[fs]) or font
 end
 
 DUI.On("RepaintCore", function()
-    for fs, t in pairs(tracked) do fs:SetFont(fileOf(t), t[2], "") end
+    for fs, t in pairs(tracked) do Style.SetFace(fs, fileOf(t), t[2], "", t[4]) end
 end)
+
+local function setTrackedFont(fs, font, size, parent, shadow)
+    Style.SetFace(fs, W.TrackFont(fs, font, size, parent, shadow), size, "", shadow)
+end
 
 function W.Font(parent, font, size, color, justify, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY")
-    fs:SetFont(W.TrackFont(fs, font, size, parent), size, "")
+    setTrackedFont(fs, font, size, parent, 0.7)
     fs:SetShadowOffset(1, -1)
     fs:SetShadowColor(0, 0, 0, 0.7)
     -- Through the palette, so a theme's color reaches text made before it.
@@ -1740,15 +1744,17 @@ function W.DressClose(b)
     x:SetTexture(MEDIA .. "ui-close.png")
     x:SetSize(W.CLOSE_ICON, W.CLOSE_ICON)
     x:SetPoint("CENTER", b, "CENTER", 0, 0)
-    local down = false
-    local function paint(over)
-        if over then W.Tint(x, { Style.Accent() }) else W.Tint(x, Style.INK.LABEL) end
+    local down, over = false, false
+    local function paint(lit)
+        if lit then W.Tint(x, { Style.Accent() }) else W.Tint(x, Style.INK.LABEL) end
         x:SetAlpha(down and 0.6 or 1)
     end
-    b:HookScript("OnEnter", function() paint(true) end)
-    b:HookScript("OnLeave", function() down = false; paint(false) end)
+    -- Hover is kept from enter and leave: while the game's window shows a secret,
+    -- its button's IsMouseOver answers a secret that can't be tested.
+    b:HookScript("OnEnter", function() over = true; paint(true) end)
+    b:HookScript("OnLeave", function() over, down = false, false; paint(false) end)
     b:HookScript("OnMouseDown", function() down = true; paint(true) end)
-    b:HookScript("OnMouseUp", function() down = false; paint(b:IsMouseOver() == true) end)
+    b:HookScript("OnMouseUp", function() down = false; paint(over) end)
     b:HookScript("PostClick", function() if DUI.Sound then DUI.Sound.Play("click") end end)
     paint(false)
     return x
@@ -1806,7 +1812,11 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(W.ICON_BUTTON_ICON, W.ICON_BUTTON_ICON)
     b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
-    function b.SetIcon(file) b.icon:SetTexture(MEDIA .. file) end
+    -- b.art, when a row sets it, may answer with another picture for this file.
+    function b.SetIcon(file)
+        b.file = file
+        b.icon:SetTexture(b.art and b.art(file) or MEDIA .. file)
+    end
     b.SetIcon(icon)
     b.over = 0
     local function paint(p)
@@ -1881,6 +1891,247 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
     end
     paint(0)
     return b
+end
+
+-- A row of icon buttons that lays itself out: the chat header's icons, the
+-- meter's tools, the bags' tool row, a window header's icons. The owner anchors
+-- the row by its right end; the icons sit left to right in the order added,
+-- the last one at the right end, and the row is as wide as what shows.
+-- opts: name (a public name other addons reach the row by through the API;
+-- several rows may share one), gap (pixels between icons), size (each icon's
+-- hit box), motion (a leaving icon fades, the rest glide into place; without
+-- it they snap), onChange(row) after a layout that changed the width or the
+-- order.
+-- row.Add(key, spec, first) makes an icon: spec.icon, tip, desc, onClick as
+-- W.IconButton takes them, spec.wanted() false leaves it out (the rest close
+-- up, or with spec.keep its room stays empty). first puts it leftmost.
+-- row.Layout(snap) places them; run it again when a wanted() answer changes.
+-- row.icons[key] is the button, row.order Daylight UI's own order, row.Order()
+-- the order drawn, row.Wanted(key) whether one shows, row.width the width,
+-- row.first the leftmost button in the row (nil when it's empty).
+--
+-- Holds: W.IconHold(name, key, what, value, owner) changes an icon of every
+-- row with that name for as long as it's held. what is "hide" (value true),
+-- "place" (its place from the left among the row's icons), "icon" (a texture
+-- path, one of Daylight UI's media files, or a function given the icon's own
+-- file), "tip" or "desc" (text, or a function). One owner per icon and thing:
+-- a second one gets nil and the holder's name. W.IconDrop(handle) lets go.
+-- A hold may come before its row does.
+W.IconRows = {}
+local iconHolds = {}   -- name -> key -> what -> handle
+local holdCount = 0
+local HOLD_KINDS = { "hide", "place", "icon", "tip", "desc" }
+
+local function iconHeld(name, key, what)
+    local byKey = name and iconHolds[name]
+    local whats = byKey and byKey[key]
+    return whats and whats[what] or nil
+end
+
+function W.IconRow(parent, opts)
+    opts = opts or {}
+    local size, gap = opts.size or W.ICON_BUTTON, opts.gap or 0
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetSize(1, size)
+    row.name, row.icons, row.order, row.width = opts.name, {}, {}, 0
+    local specs = {}
+
+    -- A held value, with a function already run. Nil when nothing is held or
+    -- the function has nothing to say.
+    local function heldValue(key, what, ...)
+        local h = iconHeld(row.name, key, what)
+        if not h then return nil end
+        local v = h.value
+        if type(v) == "function" then v = v(...) end
+        return v
+    end
+
+    -- The words for an icon: what's held, else the owner's (text or function).
+    function row.Say(key, what, own)
+        local v = heldValue(key, what)
+        if type(v) == "string" and v ~= "" then return v end
+        if type(own) == "function" then return own() end
+        return own
+    end
+
+    function row.Add(key, spec, first)
+        spec = spec or {}
+        specs[key] = spec
+        -- The owner's tip may answer with its second line too; a held line wins.
+        local function tip()
+            local words, more
+            if type(spec.tip) == "function" then words, more = spec.tip() else words = spec.tip end
+            local mine = heldValue(key, "tip")
+            if type(mine) == "string" and mine ~= "" then words = mine end
+            local line = heldValue(key, "desc")
+            if type(line) == "string" and line ~= "" then more = line end
+            return words, more
+        end
+        local function desc() return row.Say(key, "desc", spec.desc) end
+        local b = W.IconButton(row, spec.icon, tip, spec.onClick, spec.size or size, desc)
+        b.key = key
+        function b.art(file)
+            local v = heldValue(key, "icon", file)
+            if type(v) ~= "string" or v == "" then return nil end
+            -- A bare file name is one of Daylight UI's media files.
+            if string.find(v, "[/\\]") then return v end
+            return MEDIA .. v
+        end
+        b.SetIcon(b.file)
+        row.icons[key] = b
+        if first then table.insert(row.order, 1, key) else row.order[#row.order + 1] = key end
+        return b
+    end
+
+    local function ownWant(key)
+        local spec = specs[key]
+        return not spec or spec.wanted == nil or spec.wanted() ~= false
+    end
+    function row.Wanted(key)
+        return row.icons[key] ~= nil and ownWant(key) and iconHeld(row.name, key, "hide") == nil
+    end
+
+    -- Daylight UI's order with each held place applied, oldest hold first.
+    function row.Order()
+        local out, moves = {}, nil
+        for i, key in ipairs(row.order) do
+            out[i] = key
+            local h = iconHeld(row.name, key, "place")
+            if h then moves = moves or {}; moves[#moves + 1] = h end
+        end
+        if not moves then return out end
+        table.sort(moves, function(a, b) return a.count < b.count end)
+        for _, h in ipairs(moves) do
+            for i = #out, 1, -1 do
+                if out[i] == h.key then table.remove(out, i) end
+            end
+            local at = type(h.value) == "number" and math.floor(h.value) or #out + 1
+            table.insert(out, math.max(1, math.min(at, #out + 1)), h.key)
+        end
+        return out
+    end
+
+    -- Repaints each icon's picture, after a hold on one came or went.
+    function row.Dress()
+        for _, b in pairs(row.icons) do b.SetIcon(b.file) end
+    end
+
+    local last
+    function row.Layout(snap)
+        local M = DUI.Motion
+        local moving = opts.motion and not snap and M ~= nil
+        local order = row.Order()
+        local x, shown = 0, 0
+        row.first = nil
+        for i = #order, 1, -1 do
+            local key = order[i]
+            local b = row.icons[key]
+            local want, from, first = row.Wanted(key), b.at, b.placed == nil
+            -- An icon that keeps its room stays in line while only its owner hides it.
+            local room = want or (specs[key].keep and iconHeld(row.name, key, "hide") == nil)
+            b.placed = true
+            if room then
+                b:ClearAllPoints()
+                b:SetPoint("RIGHT", row, "RIGHT", -x, 0)
+                if moving and want and from and from ~= x then M.Glide(b, x - from, 0, M.FAST) end
+                x = x + b:GetWidth() + gap
+                shown = shown + 1
+                row.first = b
+            end
+            if want then
+                b.at = room and (x - b:GetWidth() - gap) or nil
+                if b.gone then
+                    b.gone = nil
+                    b:Show()
+                    if moving then M.Tween(b, b:GetAlpha(), 1, M.FAST, function(a) b:SetAlpha(a) end) else b:SetAlpha(1) end
+                end
+            else
+                b.at = nil
+                if not b.gone then
+                    b.gone = true
+                    if moving and not first then
+                        M.Tween(b, b:GetAlpha(), 0, M.FAST, function(a) b:SetAlpha(a) end,
+                            function() if b.gone then b:Hide() end end)
+                    else
+                        b:Hide()
+                    end
+                end
+            end
+        end
+        local width = shown > 0 and x - gap or 0
+        row.width = width
+        row:SetWidth(math.max(width, 0.01))
+        local now = table.concat(order, " ") .. ":" .. tostring(width)
+        if now ~= last then
+            last = now
+            if opts.onChange then opts.onChange(row) end
+        end
+    end
+
+    if row.name then
+        local list = W.IconRows[row.name]
+        if not list then list = {}; W.IconRows[row.name] = list end
+        list[#list + 1] = row
+    end
+    return row
+end
+
+local function iconRefresh(name)
+    local list = W.IconRows[name]
+    if not list then return end
+    for _, row in ipairs(list) do
+        row.Dress()
+        if next(row.icons) then row.Layout() end
+    end
+end
+
+function W.IconHold(name, key, what, value, owner)
+    if type(name) ~= "string" or type(key) ~= "string" then return nil end
+    local byKey = iconHolds[name]
+    if not byKey then byKey = {}; iconHolds[name] = byKey end
+    local whats = byKey[key]
+    if not whats then whats = {}; byKey[key] = whats end
+    local h = whats[what]
+    if h then
+        if h.owner ~= owner then return nil, h.owner end
+        h.value = value
+    else
+        holdCount = holdCount + 1
+        h = { row = name, key = key, what = what, value = value, owner = owner, count = holdCount }
+        whats[what] = h
+    end
+    iconRefresh(name)
+    return h
+end
+
+function W.IconDrop(h)
+    if type(h) ~= "table" then return false end
+    local whats = iconHolds[h.row] and iconHolds[h.row][h.key]
+    if not whats or whats[h.what] ~= h then return false end
+    whats[h.what] = nil
+    iconRefresh(h.row)
+    return true
+end
+
+-- The handle holding one thing on an icon, or nil.
+function W.IconHeld(name, key, what) return iconHeld(name, key, what) end
+
+-- Who holds anything on an icon, or nil.
+function W.IconHeldBy(name, key)
+    for _, what in ipairs(HOLD_KINDS) do
+        local h = iconHeld(name, key, what)
+        if h then return h.owner end
+    end
+    return nil
+end
+
+function W.IconRowsOf(name) return W.IconRows[name] or {} end
+
+function W.IconRowNames()
+    local out = {}
+    for name in pairs(W.IconRows) do out[#out + 1] = name end
+    table.sort(out)
+    return out
 end
 
 -- An icon beside a button's word, the pair centered (the loot roll buttons'
@@ -2037,8 +2288,7 @@ function W.Input(parent, opts)
     inputs[e] = true
     e:SetHeight(h)
     e:SetAutoFocus(false)
-    e:SetFont(W.BODY, size, "")
-    W.TrackFont(e, W.BODY, size)
+    setTrackedFont(e, W.BODY, size, nil, 0)
     W.TextColor(e, C.text)
     e:SetJustifyH(opts.justify or "LEFT")
     -- The client lets a full box delete a selection but then drops the key that
@@ -2276,8 +2526,7 @@ function W.TextArea(parent, opts)
     end
     edit:SetMultiLine(true)
     edit:SetAutoFocus(false)
-    edit:SetFont(W.BODY, SIZE.body, "")
-    W.TrackFont(edit, W.BODY, SIZE.body)
+    setTrackedFont(edit, W.BODY, SIZE.body, nil, 0)
     W.TextColor(edit, C.text)
     edit:SetWidth(opts.width or 400)
     if opts.maxLetters then edit:SetMaxLetters(opts.maxLetters) end
@@ -2444,6 +2693,10 @@ function W.TabLook(b, s, text, opts)
     return s
 end
 
+-- b.Glow()'s light: how far it reaches past the tab, how tall, how bright, and
+-- how long it rests lit between rising and fading (Motion.SLOW each way).
+W.TAB_GLOW_OUT, W.TAB_GLOW_H, W.TAB_GLOW_ALPHA, W.TAB_GLOW_REST = 6, 22, 0.55, 1.2
+
 function W.Tab(parent, text, opts)
     opts = opts or {}
     local b = CreateFrame("Button", nil, parent)
@@ -2457,6 +2710,36 @@ function W.Tab(parent, text, opts)
         b.off = on and true or nil
         b:SetEnabled(not on)
         b.Paint(false)
+    end
+    -- Something new arrived on the tab's page (a whisper): a soft light under the
+    -- label rises, rests and fades, about 2 s, each time this is called, picked
+    -- or not. Nothing runs while it rests dark.
+    function b.Glow()
+        local g = b.glow
+        if not g then
+            g = b:CreateTexture(nil, "BACKGROUND")
+            g:SetTexture(MEDIA .. "glow.png")
+            g:SetBlendMode("ADD")
+            g:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", -W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
+            g:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
+            g:SetHeight(W.TAB_GLOW_H)
+            g:SetAlpha(0)
+            b.glow = g
+        end
+        local M = DUI.Motion
+        local function set(a) g:SetAlpha(a * W.TAB_GLOW_ALPHA) end
+        Style.PaintAccent(g, 1)
+        g:Show()
+        -- A newer call takes over: the older one's rest ends without fading.
+        b.glowGen = (b.glowGen or 0) + 1
+        local gen = b.glowGen
+        local from = (g:GetAlpha() or 0) / W.TAB_GLOW_ALPHA
+        M.Tween(g, from, 1, M.SLOW, set, function()
+            C_Timer.After(W.TAB_GLOW_REST, function()
+                if b.glowGen ~= gen then return end
+                M.Tween(g, 1, 0, M.SLOW, set, function() if b.glowGen == gen then g:Hide() end end)
+            end)
+        end)
     end
     -- Width fits the text plus padding. The line follows resizes.
     function b.FitWidth(pad, min)
@@ -3312,6 +3595,11 @@ function W.FormatValue(item, v)
         return t .. " s"
     end
     if item.unit == "c" then return string.format("%d c", math.floor(v + 0.5)) end
+    -- Stored in yards, the game's unit; shown in meters when the player picked them.
+    if item.unit == "yd" then
+        if DUI.Distance.Meters() then return DUI.Distance.Short(v, true) end
+        return tostring(math.floor(v + 0.5))
+    end
     if (item.step or 1) < 1 then return string.format("%.2f", v) end
     return tostring(math.floor(v + 0.5))
 end
@@ -3322,6 +3610,7 @@ function W.ParseValue(item, text)
     local n = tonumber((string.gsub(text or "", "[^%d%.%-]", "")))
     if not n then return nil end
     if item.unit == "%" then n = n / 100 end
+    if item.unit == "yd" and DUI.Distance.Meters() then n = n / DUI.Distance.PER_YARD end
     -- "71" on a scale that tops out at 1.15x is a percent, as it was when this
     -- slider showed whole percents.
     if item.free and item.unit == "x" and item.max and n > item.max and n >= 10 then n = n / 100 end
@@ -3866,7 +4155,7 @@ local function fillRow(r, n)
     r.text:SetText(values[k])
     -- Previews: a font in its own face, a texture as a strip.
     local file = opts.fetch and opts.fetch(k)
-    r.text:SetFont((opts.preview == "font" and file) or W.BODY, SIZE.body, "")
+    Style.SetFace(r.text, (opts.preview == "font" and file) or W.BODY, SIZE.body, "", 0.7)
     if opts.preview == "bar" and file then
         r.swatch:SetTexture(file)
         r.swatch:SetVertexColor(0.45, 0.45, 0.5, 1)
@@ -3896,11 +4185,11 @@ local function fillRow(r, n)
     -- The player's accent, read now, not the fixed Daylight sweep.
     if picked then Style.PaintAccent(r.check) end
     if title then
-        r.text:SetFont(W.BODY, SIZE.small, "")
+        Style.SetFace(r.text, W.BODY, SIZE.small, "", 0.7)
         r.text:SetText(DUI.Style.Upper(values[k] or ""))
         W.TextAccent(r.text)
     elseif hint then
-        r.text:SetFont(W.BODY, SIZE.small, "")
+        Style.SetFace(r.text, W.BODY, SIZE.small, "", 0.7)
         W.TextColor(r.text, Style.INK.LABEL)
     elseif open.armed == k then
         r.text:SetText(L["Click again"])
@@ -4309,7 +4598,7 @@ function W.dropdown(row, page, item)
             Options.Set(page, item, k)
             -- Extra action for this choice (the accent's "Custom color" opens the
             -- color picker).
-            if item.onPick then item.onPick(k) end
+            if item.onPick then item.onPick(k, page) end
             W.Redraw(row, page, item)
         end, nil, (item.preview or item.hover or titles) and { preview = item.preview, fetch = item.fetch, onHover = item.hover, titles = titles } or nil)
     end)
@@ -4347,6 +4636,14 @@ local function colorRelease()
     if p then p.save(p.color) end
 end
 
+local function sameColor(a, b)
+    for i = 1, 4 do
+        local x, y = a[i], b[i]
+        if (x == nil) ~= (y == nil) or (x and math.abs(x - y) > 1e-4) then return false end
+    end
+    return true
+end
+
 -- Opens the game's color picker. onChange({ r, g, b }) fires on change (once,
 -- on release, for a drag; onPreview(c) shows each step if given). Cancel
 -- restores the starting color.
@@ -4357,6 +4654,16 @@ function W.OpenColorPicker(start, onChange, hasAlpha, onPreview)
     local startA = start[4] or 1
     local previous = { start[1], start[2], start[3] }
     if hasAlpha then previous[4] = startA end
+    -- The game's picker calls back on open and on Okay too, with the color
+    -- unchanged. A General color repaints the whole UI when saved, so only a
+    -- color that differs from the last one saved is passed on.
+    local saved = previous
+    local realChange = onChange
+    onChange = function(c)
+        if sameColor(c, saved) then return end
+        saved = c
+        realChange(c)
+    end
     local function current()
         local r, g, b = cp:GetColorRGB()
         if not hasAlpha then return { r, g, b } end
@@ -4402,7 +4709,11 @@ function W.OpenColorPicker(start, onChange, hasAlpha, onPreview)
         opacity = startA,
         swatchFunc = moved,
         opacityFunc = hasAlpha and moved or nil,
-        cancelFunc = function() colorPending = nil; onChange(previous) end,
+        cancelFunc = function()
+            colorPending = nil
+            if onPreview then onPreview(previous) end
+            onChange(previous)
+        end,
     }
     if cp.SetupColorPickerAndShow then
         cp:SetupColorPickerAndShow(info)
@@ -4528,8 +4839,7 @@ end
 -- A full-width paragraph with no control.
 function W.text(row, page, item)
     local fs = row.label
-    fs:SetFont(W.BODY, SIZE.body, "")
-    W.TrackFont(fs, W.BODY, SIZE.body)
+    setTrackedFont(fs, W.BODY, SIZE.body, nil, 0.7)
     W.TextColor(fs, C.dim)
     fs:ClearAllPoints()
     fs:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, -8)
@@ -4618,7 +4928,7 @@ function W.CompactRow(parent, page, item, width, opts)
     row.label:SetText(Options.Label(item))
     row.label:SetWordWrap(false)
     -- The builders hook these onto their parts.
-    function row.Enter() W.Tooltip(row, Options.Label(item), Options.Text(item.desc)) end
+    function row.Enter() W.Tooltip(row, Options.Label(item), Options.Desc(page, item)) end
     function row.Leave() if not row:IsMouseOver() then W.HideTooltip() end end
     row:SetScript("OnEnter", row.Enter)
     row:SetScript("OnLeave", row.Leave)
@@ -4729,7 +5039,7 @@ function W.Row(card, page, group, item)
     function row.Enter()
         if item.type == "text" or item.type == "custom" then return end
         row.hl:Show()
-        W.Tooltip(row, Options.Label(item), Options.Text(item.desc))
+        W.Tooltip(row, Options.Label(item), Options.Desc(page, item))
     end
     function row.Leave()
         if row.padOn or row:IsMouseOver() then return end
@@ -5204,6 +5514,9 @@ function W.Tag(parent, font)
     t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
     t.text:SetWordWrap(false)
     function t.Set(text, color, edge)
+        -- Pooled on the tooltip card: a mob's secret creature type left the
+        -- text unmeasurable, and every later tag came out the same width.
+        Style.ClearSecret(t.text)
         t.text:SetText(Style.Upper(text or ""))
         local c = color or Style.INK.LABEL
         DUI.Palette.Paint(t.text, "SetTextColor", c, 1)
@@ -5405,6 +5718,9 @@ function W.Chip(parent, text)
         W.Tint(b.edge, C.cardEdge, (C.cardEdge[4] or 1) * (1 - f))
         if f > 0.5 then
             W.TextColor(b.text, W.OnAccent())
+        elseif b.ink then
+            -- A chip that stands for something with its own color (a roll's pick).
+            W.TextColor(b.text, b.ink)
         else
             W.TextColor(b.text, b.glow > 0.5 and C.text or C.dim)
         end
@@ -5581,6 +5897,11 @@ end
 -- reload: Yes reloads the UI. Addon code can't call ReloadUI, so Yes is then a
 --   secure /reload button over the footer's, out of combat only, and onYes runs
 --   first in that click. In combat the question waits for the fight to end.
+-- macro = "text" or function(value) -> text: Yes runs this macro as the game's
+--   own code would, the same way as reload (the game's guild /ginvite, /gremove...,
+--   which it refuses from addon code). With input, the function gets the box's
+--   trimmed text; nothing runs when it returns nil. Enter can't press it: only a
+--   click can.
 -- onClose: Escape and the X run this instead of onNo, for a question whose No
 --   button means more than "not now" (the clash box's Keep both).
 -- onYes and onNo run inside the click, since the game refuses some calls from
@@ -5604,10 +5925,37 @@ end
 
 local askShow
 
+-- A question whose Yes is a secure macro (reload or macro).
+local function askSecure(spec) return spec ~= nil and (spec.reload == true or spec.macro ~= nil) end
+
+-- The macro Yes runs for this answer, or nil for none.
+local function askMacro(spec, value)
+    if spec.reload then return "/reload" end
+    local m = spec.macro
+    if type(m) == "function" then
+        local ok, text = DUI.SafeReturn(m, value)
+        m = ok and text or nil
+    end
+    if type(m) ~= "string" or m == "" then return nil end
+    return m
+end
+
+-- The box's answer as onYes gets it: the trimmed text, the copper, or nil.
+local function askValue(f, spec)
+    if spec.input then return strtrim(f.input:GetText() or "") end
+    if spec.money then return f.coins.Copper() end
+end
+
+-- An empty answer that onYes isn't called for.
+local function askNone(spec, value)
+    return (spec.input and value == "" and not spec.input.empty)
+        or (spec.money and value == 0 and not spec.money.empty)
+end
+
 local function askNext()
     local spec = table.remove(askQueue, 1)
     if not spec then return end
-    if spec.reload and InCombatLockdown() then
+    if askSecure(spec) and InCombatLockdown() then
         DUI.AfterCombat(function() W.Ask(spec) end, "ask:" .. (spec.key or "reload"))
         return askNext()
     end
@@ -5632,19 +5980,20 @@ local function askAnswer(yes)
     local f = askBox
     local spec = f and f.spec
     if not spec then return end
-    local value
-    if spec.input then value = strtrim(f.input:GetText() or "") end
-    if spec.money then value = f.coins.Copper() end
+    local value = askValue(f, spec)
     askLetGo(f)
     if yes then
-        local none = (spec.input and value == "" and not spec.input.empty)
-            or (spec.money and value == 0 and not spec.money.empty)
+        local none = askNone(spec, value)
         if not none and spec.onYes then
             DUI.SafeCall(spec.onYes, value)
         end
-        -- Pressed without the secure button (a controller, or it couldn't be
-        -- made): addon code can't reload, so say how.
-        if spec.reload then DUI.Print(L["Type /reload to finish."]) end
+        -- Pressed without the secure button (it couldn't be made): addon code
+        -- can't run it, so say how.
+        if spec.reload then DUI.Print(L["Type /reload to finish."])
+        elseif spec.macro and not none then
+            local macro = askMacro(spec, value)
+            if macro then DUI.Print(string.format(L["Type %s to finish."], macro)) end
+        end
     elseif spec.onNo then
         DUI.SafeCall(spec.onNo)
     end
@@ -5677,11 +6026,16 @@ local function askShowReload(f)
         b:SetAttribute("macrotext", "/reload")
         b:RegisterForClicks("LeftButtonUp")
         b:SetAttribute("useOnKeyDown", false)   -- nil follows the key-down CVar, which would ignore the Up click
-        -- onYes before the /reload; the box lets go only after it, so nothing
+        -- The macro is read from the answer as the click comes (a typed name),
+        -- then onYes runs before it; the box lets go only after it, so nothing
         -- hides the button while its own click runs.
-        b:SetScript("PreClick", function()
+        b:SetScript("PreClick", function(self)
             local spec = W.Asking()
-            if spec and spec.onYes then DUI.SafeCall(spec.onYes) end
+            if not spec then self:SetAttribute("macrotext", nil); return end
+            local value = askValue(askBox, spec)
+            local none = askNone(spec, value)
+            self:SetAttribute("macrotext", not none and askMacro(spec, value) or nil)
+            if not none and spec.onYes then DUI.SafeCall(spec.onYes, value) end
         end)
         b:SetScript("PostClick", function()
             if W.Asking() then askLetGo(askBox) end
@@ -5712,7 +6066,8 @@ local function askBuild()
     f.preview = CreateFrame("Frame", nil, f.host)
     f.preview:Hide()
     f.input = W.Input(f.host)
-    f.input:SetScript("OnEnterPressed", function() askAnswer(true) end)
+    -- Enter can't press a secure Yes: only a click on it can.
+    f.input:SetScript("OnEnterPressed", function() if not askSecure(f.spec) then askAnswer(true) end end)
     f.input:SetScript("OnEscapePressed", function() askAnswer(false) end)
     -- input.onKey(box, key): a question's own keys, such as Up/Down through sent lines.
     f.input:HookScript("OnKeyDown", function(box, key)
@@ -5739,10 +6094,10 @@ local function askBuild()
     -- over it, as a mouse click does. The footer's own Yes can't reload (addon
     -- code can't), so without this A only printed "Type /reload".
     f.padKeys = {
-        { key = "A", label = RELOADUI or L["Reload"],
+        { key = "A", label = function() return f.spec and not f.spec.reload and f.spec.yes or RELOADUI or L["Reload"] end,
           when = function(stop)
               local spec = f.spec
-              return spec ~= nil and spec.reload == true
+              return askSecure(spec)
                   and stop == f.foot.buttons[1] and askReload ~= nil and askReload:IsShown()
           end,
           secure = function() return { type = "click", clickbutton = askReload } end },
@@ -5751,7 +6106,7 @@ local function askBuild()
     Win.Keys(f, function(key)
         if key == "ESCAPE" then askClose(); return true end
         -- Enter can't reload: only a click on the secure button can.
-        if (key == "ENTER" or key == "NUMPADENTER") and f.spec and not f.spec.reload then
+        if (key == "ENTER" or key == "NUMPADENTER") and f.spec and not askSecure(f.spec) then
             return f.foot:Press(1)
         end
     end)
@@ -5831,11 +6186,11 @@ askShow = function(spec)
         f.input:HighlightText()
     end
     if money then f.coins.Focus() end
-    if spec.reload then askShowReload(f) else askHideReload() end
+    if askSecure(spec) then askShowReload(f) else askHideReload() end
 end
 
 function W.Ask(spec)
-    if spec.reload and InCombatLockdown() then
+    if askSecure(spec) and InCombatLockdown() then
         DUI.AfterCombat(function() W.Ask(spec) end, "ask:" .. (spec.key or "reload"))
         return
     end
@@ -5875,7 +6230,7 @@ end
 DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
     askHideReload(true)
     local spec = W.Asking()
-    if not (spec and spec.reload) then return end
+    if not askSecure(spec) then return end
     askBox.spec = nil
     DUI.Win.KeysOn(askBox, false)
     DUI.Win.Close(askBox)

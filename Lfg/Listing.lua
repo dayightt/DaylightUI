@@ -1,6 +1,6 @@
 -- List yourself page. The filters sit in one soft panel, each a row of buttons with its
--- word over it: playstyle (required for a new listing) and Sort by side by side while they
--- fit, the category buttons, and the role buttons (the class's possible roles). Under it, the
+-- word over it: playstyle (required for a new listing), the category buttons with the Sort
+-- button at their right end, and the role buttons (the class's possible roles). Under it, the
 -- selected category's activities to tick (16 max, levels in the game's trivial/difficult
 -- colors). The note, with the New player friendly switch on its word's row, is the panel's last row. The current listing
 -- shows in the header and footer rather than a separate box. Footer: List me (Update while
@@ -58,7 +58,8 @@ function Listing.Load()
     Listing.cat = a and a.categoryID or Listing.cat
     Listing.sel = {}
     for _, id in ipairs(e.activityIDs) do Listing.sel[id] = true end
-    Listing.npf = e.newPlayerFriendly == true
+    -- In chat lockdown the listing's switches read secret; Plain gives nil then.
+    Listing.npf = Data().Plain(e.newPlayerFriendly) == true
     local style = Data().Plain(e.generalPlaystyle)
     if Data().PlaystyleWord(style) then Listing.style = style end
     return true
@@ -81,7 +82,7 @@ function Listing.Changed()
     local was = {}
     for _, id in ipairs(e.activityIDs) do was[id] = true end
     for _, id in ipairs(ids) do if not was[id] then return true end end
-    if (e.newPlayerFriendly == true) ~= (Listing.npf == true) then return true end
+    if (Data().Plain(e.newPlayerFriendly) == true) ~= (Listing.npf == true) then return true end
     if Data().Plain(e.generalPlaystyle) ~= Listing.style then return true end
     local note = Data().Plain(e.comment)
     if type(note) == "string" and note ~= Listing.NoteText() then return true end
@@ -477,8 +478,8 @@ local function rowWidth(list)
     return w + math.max(0, n - 1) * W().CHIP_GAP
 end
 
--- Top part, one panel of filters, each a row of buttons with its word over it: playstyle and Sort
--- by (side by side while they fit), category (wrapping), then the roles. The note and the
+-- Top part, one panel of filters, each a row of buttons: playstyle, category (wrapping, with the
+-- Sort button at the right end of its first row), then the roles. The note and the
 -- new-player switch are the window's last blocks. The listing itself shows in the header
 -- ("Listed: ...") and footer (Update / Unlist). Returns where the activities start.
 -- width is the page's width while the window is being dragged (a size change), else the one it
@@ -508,45 +509,28 @@ local function top(page, width)
     end
     local cats = {}
     for _, c in ipairs(Data().Categories()) do cats[#cats + 1] = { id = c.id, text = c.name, lit = c.id == Listing.cat } end
-    local sorts = {}
-    for _, k in ipairs(Data().SORTS) do sorts[#sorts + 1] = { id = k, text = Listing.SORT_WORD[k](), lit = k == Data().SortMode() } end
     choiceChips(page, "styleChips", styles, Listing.PickStyle, not canEdit)
     choiceChips(page, "catChips", cats, Listing.PickCat)
-    choiceChips(page, "sortChips", sorts, Listing.PickSort)
     for _, b in ipairs(page.styleChips) do if not canEdit then b:Hide() end end
-    -- One row of the panel: its cells side by side. A cell is { chips } or { chips, word }, the
-    -- word standing at the row's left end, level with the buttons. The buttons name themselves
-    -- (playstyles, categories, roles), so only Sort by has one.
+    -- One row of the panel: its cells side by side. A cell is { chips } or { chips, room }, room
+    -- keeping the right end of its rows free. The buttons name themselves (playstyles,
+    -- categories, roles), so no cell has a word.
     local function place(cells)
         local x, tall = fx, 0
         for _, c in ipairs(cells) do
-            local at = x
-            if c.word then
-                local fs = c.word
-                Style.InkText(fs, "LABEL")
-                fs:ClearAllPoints()
-                fs:SetPoint("LEFT", page, "TOPLEFT", x + 2, -(y + W().CHIP_HEIGHT / 2))
-                fs:Show()
-                local ww = fs:GetStringWidth()
-                if type(ww) ~= "number" or ww <= 0 then ww = 50 end
-                at = x + math.floor(ww + 0.5) + 2 * gap
-            end
-            local h = layoutRow(c.chips, y, at, 0, Listing.IN, wide)
+            local h = layoutRow(c.chips, y, x, c.room or 0, Listing.IN, wide)
             tall = math.max(tall, h)
-            x = at + rowWidth(c.chips) + Listing.CELL_GAP
+            x = x + rowWidth(c.chips) + Listing.CELL_GAP
         end
         y = y + tall + Listing.ROW_GAP
     end
-    local style, sort = { chips = page.styleChips }, { chips = page.sortChips, word = page.sortByLabel }
-    local sortW = page.sortByLabel:GetStringWidth()
-    if type(sortW) ~= "number" or sortW <= 0 then sortW = 50 end
-    if canEdit and rowWidth(page.styleChips) + Listing.CELL_GAP + math.floor(sortW + 0.5) + 2 * gap + rowWidth(page.sortChips) <= inner then
-        place({ style, sort })
-    else
-        if canEdit then place({ style }) end
-        place({ sort })
-    end
-    place({ { chips = page.catChips } })
+    if canEdit then place({ { chips = page.styleChips } }) end
+    -- Sort (level or A to Z) at the right end of the categories' first row, as main has it.
+    page.sort.text:SetText(string.format(L["Sort: %s"], Listing.SORT_WORD[Data().SortMode()]()))
+    page.sort.FitWidth(0)
+    page.sort:ClearAllPoints()
+    page.sort:SetPoint("TOPRIGHT", page, "TOPRIGHT", -fx, -y)
+    place({ { chips = page.catChips, room = page.sort:GetWidth() + gap } })
     -- Roles, under the filters: solo, the ones listed with; in a group, the single role (leader
     -- or not). All three are offered to everyone like the game's page; ones not recommended for
     -- the class are just dimmer, with the game's text on hover.
@@ -606,9 +590,14 @@ end
 
 Listing.SORT_WORD = { level = function() return LEVEL or L["Level"] end, name = function() return NAME or L["Name"] end }
 
-function Listing.PickSort(mode)
-    if mode == Data().SortMode() then return end
-    DUI:Set("GroupFinder", "activitySort", mode)
+-- Only two orders, so a click flips between them (no menu).
+function Listing.ToggleSort()
+    local sorts, cur = Data().SORTS, Data().SortMode()
+    local nextKey = sorts[1]
+    for i, k in ipairs(sorts) do
+        if k == cur then nextKey = sorts[i % #sorts + 1] end
+    end
+    DUI:Set("GroupFinder", "activitySort", nextKey)
     Listing.Render()
 end
 
@@ -658,7 +647,9 @@ function Listing.PaintFooter()
     local list = { { text = listed and (LFG_LIST_UPDATE or L["Update"]) or L["List me"], primary = true,
         off = why ~= nil or not Listing.Changed(), onClick = Listing.Post } }
     if listed then
-        list[2] = { text = L["Unlist"], tone = "no", off = not can, onClick = Listing.Unlist }
+        -- Unlist shares the short rest with Ask to Join and Invite, as on the Find card.
+        list[2] = { text = L["Unlist"], tone = "no", off = not can,
+            onClick = function() if ns.Say.Rested() then Listing.Unlist() end end }
     else
         list[2] = { text = L["Clear"], off = next(Listing.sel) == nil, onClick = Listing.Clear }
     end
@@ -805,15 +796,10 @@ function Listing.Build(page)
     page.npfHit:EnableMouse(true)
     page.npfHit:SetScript("OnEnter", npfTip)
     page.npfHit:SetScript("OnLeave", function() W().HideTooltip() end)
-    -- Each filter's word, and the lists its buttons go in (made as they are first needed).
-    local function word(key, text)
-        local fs = Style.Text(page, Style.SIZE.small, "LEFT")
-        fs:SetText(text)
-        Style.InkText(fs, "LABEL")
-        page[key] = fs
-    end
-    word("sortByLabel", _G.WHO_SORT_LABEL or L["Sort by"])
-    page.styleChips, page.catChips, page.sortChips = {}, {}, {}
+    -- The lists its buttons go in (made as they are first needed).
+    page.styleChips, page.catChips = {}, {}
+    page.sort = W().Button(page, L["Sort"], W().CHIP_HEIGHT)
+    page.sort:SetScript("OnClick", function() Listing.ToggleSort() end)
     page.stack = Win.Parts.Stack(page, { top = 200, bottom = Listing.LIST_BOTTOM })
     page.note = Style.Text(page, Style.SIZE.body, "CENTER")
     page.note:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 40, Listing.LIST_BOTTOM + 40)
@@ -863,9 +849,10 @@ end
 function Listing.Pieces(page)
     local out = {}
     for _, b in ipairs(page.roleChips) do if b:IsShown() then out[#out + 1] = b end end
-    for _, list in ipairs({ page.styleChips, page.catChips, page.sortChips }) do
+    for _, list in ipairs({ page.styleChips, page.catChips }) do
         for _, b in ipairs(list) do if b:IsShown() then out[#out + 1] = b end end
     end
+    out[#out + 1] = page.sort
     out[#out + 1] = page.noteBox
     for i, p in ipairs(page.pieces or {}) do
         if i > 8 then break end

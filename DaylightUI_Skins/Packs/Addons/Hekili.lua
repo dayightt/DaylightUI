@@ -79,7 +79,7 @@ end
 local function hekiliText(fs)
     if type(fs) ~= "table" or type(fs.GetFont) ~= "function" then return end
     local _, size = fs:GetFont()
-    Style.DressText(fs, type(size) == "number" and size > 0 and size or nil)
+    Style.DressText(fs, type(size) == "number" and size > 0 and Style.DrawnSize(fs, size) or nil)
 end
 
 -- The keybind as the action bars show it: font, size and color. Its spot stays

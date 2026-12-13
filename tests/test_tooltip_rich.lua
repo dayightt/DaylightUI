@@ -496,6 +496,26 @@ T.test("simple tooltip: a party member's zone as a line, once", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Reported from a battleground: with the zone switched off, every raid
+-- member's Simple tooltip still ended in "Zone: Warsong Gulch".
+T.test("simple tooltip: the zone switch hides a raid member's zone line", function()
+    local Tip = login()
+    DaylightUI:Set("Tooltip", "pieces.player.zone", false)
+    stub.RunTimers()
+    player({ raid = true })
+    withZones({}, "Warsong Gulch", function()
+        hover("mouseover", { "Aelindra", "Level 60 Night Elf Mage" })
+        T.truthy(not Tip.HasLine(GameTooltip, Tip.ZONE_LABEL), "no zone line with the switch off")
+    end)
+    DaylightUI:Set("Tooltip", "pieces.player.zone", true)
+    stub.RunTimers()
+    withZones({}, "Warsong Gulch", function()
+        hover("mouseover", { "Aelindra", "Level 60 Night Elf Mage" })
+        T.truthy(Tip.HasLine(GameTooltip, Tip.ZONE_LABEL, "Warsong Gulch"), "back with it on")
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rich tooltip: a friendly player's buffs, out of combat only", function()
     local _, Panel = login("rich")
     DaylightUI:Set("Tooltip", "buffs", true)
@@ -1053,6 +1073,55 @@ T.test("rich tooltip: a quest item says Quest Item once, not its type as well", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- TSM's item post-call (LibTSMWoW TooltipWrapper.OnTooltipSetItem) shows the
+-- tooltip, adds its price lines, then shows it again. The frame rate dropped
+-- while hovering items with Rich on, worse the more lines such an addon added:
+-- each 0.2 s refill built the card twice, once without the addon's lines and
+-- once with them.
+T.test("rich tooltip: an item refilled with another addon's lines added after a Show builds nothing", function()
+    local _, Panel = login("rich")
+    items()
+    local price = "12 sold"
+    local function tsm(tip)
+        tip:Show()
+        tip:AddLine("TradeSkillMaster")
+        for i = 1, 30 do tip:AddDoubleLine("Price source " .. i, price) end
+        tip:Show()
+    end
+    local function says(p, words)
+        for i = 1, p.count do
+            for _, v in pairs(p.items[i]) do
+                if type(v) == "table" and v.GetText and (stub.Text(v) or ""):find(words, 1, true) then return true end
+            end
+        end
+        return false
+    end
+    fillItem(GameTooltip, "greaves", GREAVES, tsm)
+    update()
+    local p = Panel.Get(GameTooltip)
+    T.truthy(says(p, "Price source 30"), "the addon's lines are on the card")
+    -- One item card built = one Items.Build (Panel.Begin runs twice in it).
+    local Items = stub.tooltip.RichItems
+    local builds = 0
+    local build = Items.Build
+    Items.Build = function(...) builds = builds + 1; return build(...) end
+    for _ = 1, 5 do fillItem(GameTooltip, "greaves", GREAVES, tsm); update() end
+    T.eq(builds, 0, "five refills with the same lines: no card built")
+    T.truthy(says(p, "Price source 30"), "the addon's lines still on the card")
+    -- A price changed (Shift over a stack): one build, with every line in.
+    price = "24 sold"
+    fillItem(GameTooltip, "greaves", GREAVES, tsm); update()
+    T.eq(builds, 1, "new prices: built once, not once without them as well")
+    T.truthy(says(p, "Price source 30") and not says(p, "12 sold"), "the new prices show")
+    -- The addon adds nothing this time: the card loses its lines by the next update.
+    fillItem(GameTooltip, "greaves", GREAVES)
+    update()
+    Items.Build = build
+    T.eq(builds, 2, "the lines went: built again")
+    T.falsy(says(p, "Price source"), "the addon's lines are gone from the card")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rich tooltip: an epic item's light sweeps once, not on every refill", function()
     local _, Panel = login("rich")
     items()
@@ -1448,6 +1517,42 @@ T.test("rich tooltip: TSM's vendor price rows stay TSM's, the foot keeps the gam
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report with Auctionator's vendor price on: its row is "Vendor"
+-- with its own coins on the right, the same word as the card's foot. It is
+-- another addon's line, so it stays on the card, and the foot keeps the
+-- game's own price.
+T.test("rich tooltip: Auctionator's Vendor row stays on the card, the foot keeps the game's coins", function()
+    local _, Panel = login("rich")
+    items()
+    local W = DaylightUI.Widgets
+    -- Auctionator's CreatePaddedMoneyString: digits, a space, the old coin icons.
+    local SILVER = "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12:0:0|t"
+    local COPPER = "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12:0:0|t"
+    local list = { "Coal", "Crafting Reagent", "Sell Price: 2|A:coin-silver:0:0|a 50|A:coin-copper:0:0|a" }
+    fillItem(GameTooltip, "cloth", list, function(t)
+        t:AddDoubleLine("Vendor", "|cffffffff2 " .. SILVER .. " 50 " .. COPPER .. "|r")
+        t:AddDoubleLine("Auction", "|cffffffff4 " .. SILVER .. " 98 " .. COPPER .. "|r")
+        -- Auctionator shows the tooltip again to fit its lines.
+        t:Show()
+    end, { [3] = 11 })
+    local p = Panel.Get(GameTooltip)
+    local rows = kinds(p, "row")
+    local foot = rows[#rows]
+    T.eq(stub.Text(foot.label), "Vendor")
+    T.eq(stub.Text(foot.value), W.Money(250), "the game's own sell price at the foot")
+    local vendor, auction
+    for i = 1, #rows - 1 do
+        local label = stub.Text(rows[i].label)
+        if label == "Vendor" then vendor = rows[i] end
+        if label == "Auction" then auction = rows[i] end
+    end
+    T.truthy(vendor, "Auctionator's Vendor row is on the card")
+    T.eq(stub.Text(vendor.value), W.Money(250), "in coins")
+    T.truthy(auction, "and its Auction row")
+    T.eq(stub.Text(auction.value), W.Money(498))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A quest reward's price is added by Daylight UI (the client's data has no
 -- sell price line then): it still goes to the foot, and an addon's row
 -- starting with the same word stays with that addon.
@@ -1467,7 +1572,8 @@ T.test("rich tooltip: a quest reward's added price goes to the foot, not an addo
     end)
     GameTooltip.infoList = nil
     C_Item.GetItemInfo, _G.GetQuestLogChoiceInfo = was[1], was[2]
-    T.eq(GameTooltipTextLeft3:GetText(), "Vendor: " .. W.Money(175), "the price Daylight UI added")
+    T.eq(GameTooltipTextLeft3:GetText(), "Vendor", "the price Daylight UI added")
+    T.eq(GameTooltipTextRight3:GetText(), W.Money(175))
     local rows = kinds(Panel.Get(GameTooltip), "row")
     local foot = rows[#rows]
     T.eq(stub.Text(foot.label), "Vendor")
@@ -1750,6 +1856,13 @@ T.test("rich tooltip: a spell's card, as the board lays it out", function()
     T.rgb({ tiles[2].value:GetTextColor() }, { Style.PowerColor("MANA") }, "the cost in its power color")
     T.eq(stub.Text(tiles[3].value), "30 yd")
     T.eq(stub.Text(tiles[3].caption), "RANGE")
+    DaylightUI:Set("general", "distance", "meters")
+    stub.RunTimers()
+    fillSpell(116, FROSTBOLT)
+    T.eq(stub.Text(kinds(Panel.Get(GameTooltip), "tiles")[1].list[3].value), "27 m", "the range in meters when picked")
+    DaylightUI:Set("general", "distance", "yards")
+    stub.RunTimers()
+    fillSpell(116, FROSTBOLT)
     local H = DaylightUI.Win.Parts.Hex
     local desc = stub.Text(kinds(p, "text")[1].fs)
     T.truthy(desc:find(H(INK.DAMAGE) .. "412|r to " .. H(INK.DAMAGE) .. "448|r", 1, true), "damage soft red: " .. desc)
@@ -1942,6 +2055,56 @@ T.test("rich tooltip: an aura and a macro's spell get the card; an item macro th
     update()
     T.eq(#kinds(p, "tiles"), 0)
     T.eq(stub.Text(p.items[1].title), "Hearthstone", "an item macro: the plain card")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The text item showing exactly these words, or nil.
+local function textOf(p, words)
+    for _, it in ipairs(kinds(p, "text")) do
+        if stub.Text(it.fs) == words then return it end
+    end
+end
+
+T.test("rich tooltip: a spell's white 'Requires' line is a fact however many stances it names", function()
+    local _, Panel = login("rich")
+    spells()
+    local INK, SIZE = DaylightUI.Style.INK, DaylightUI.Style.SIZE
+    local function isFact(p, words, what)
+        local it = textOf(p, words)
+        T.truthy(it, what .. ": shown")
+        T.rgb({ it.fs:GetTextColor() }, INK.LABEL, what .. ": in the label color")
+        T.eq(select(2, it.fs:GetFont()), SIZE.small, what .. ": small")
+        local list = kinds(p, "text")
+        T.eq(list[#list], it, what .. ": under the description")
+    end
+    local stances = "Requires Battle Stance, Berserker Stance"
+    T.truthy(#stances > DaylightUI.Tips.SHORT_LINE, "longer than a short line")
+    fillSpell(7372, {
+        { "Hamstring", "Rank 2", WHITE_LINE, RANK_GRAY },
+        { "10 Rage", "Melee Range" },
+        { "Instant", stances },
+        { "Maims the enemy, reducing movement speed by 50% for 15 sec.", nil, YELLOW },
+    })
+    local p = Panel.Get(GameTooltip)
+    T.eq(p.kind, "spell")
+    isFact(p, stances, "two stances")
+    fillSpell(1680, {
+        { "Whirlwind", nil, WHITE_LINE },
+        { "25 Rage", "Melee Range" },
+        { "Instant", "10 sec cooldown" },
+        { "Requires Berserker Stance", nil, WHITE_LINE },
+        { "In a whirlwind of steel you attack up to 4 enemies within 8 yards.", nil, YELLOW },
+    })
+    update()
+    isFact(p, "Requires Berserker Stance", "one stance")
+    -- Any other long white line is an aura's sentence: the description.
+    local sentence = "Increases Intellect by 31 for all party members."
+    fillSpell(10157, { "Arcane Intellect", { sentence, nil, WHITE_LINE } }, Enum.TooltipDataType.UnitAura)
+    update()
+    local desc = kinds(p, "text")[1]
+    T.truthy(stub.Text(desc.fs):find("Increases Intellect by", 1, true), "the aura's sentence first")
+    T.rgb({ desc.fs:GetTextColor() }, INK.TEXT, "in the text color")
+    T.eq(select(2, desc.fs:GetFont()), SIZE.body, "full size")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2138,6 +2301,28 @@ T.test("rich tooltip: a mob in a restricted dungeon gets its whole card out of a
     T.eq(stub.Text(pill.name), "Krol'dok Brute", "with the mob's name")
     T.truthy(pill.bar:IsShown(), "and its health")
     stub.LeaveCombat()
+    stub.SetRestriction("Map", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Reported from Scholomance: a mob's card showed ELITE and HOSTILE but no
+-- creature type, which the game hands back secret in a dungeon.
+T.test("rich tooltip: a mob in a restricted dungeon keeps its creature type tag", function()
+    local _, Panel = login("rich")
+    stub.units.mouseover = { name = "Instructor Malicia", isPlayer = false, reaction = 2, level = 60,
+        classification = "elite", health = 87, maxHealth = 100, creatureType = "Humanoid", creatureTypeID = 7 }
+    stub.SetRestriction("Map", true)
+    T.truthy(issecretvalue((UnitCreatureType("mouseover"))), "the game hands the type back secret here")
+    local tip = hoverRestricted("Instructor Malicia", "Level 60 Elite Humanoid")
+    local p = Panel.Get(tip)
+    T.truthy(p and p:IsShown() and not p.chrome, "the whole card")
+    local words = {}
+    for i, t in ipairs(p.items[1].tags or {}) do words[i] = tostring(stub.Text(t.text)) end
+    local list = table.concat(words, ",")
+    T.truthy(list:find("Humanoid", 1, true), "the creature type among the tags: " .. list)
+    T.truthy(list:find("HOSTILE", 1, true) and list:find("ELITE", 1, true), "beside the others: " .. list)
+    local kindTag = p.items[1].tags[#p.items[1].tags]
+    T.truthy(kindTag:GetWidth() > 0 and not issecretvalue(kindTag:GetWidth()), "a tag the card can measure")
     stub.SetRestriction("Map", false)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -3766,6 +3951,24 @@ T.test("a card text that once showed a secret draws plain text and coins again w
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("a header tag that once showed a secret is measured again when reused", function()
+    foreignLogin()
+    local W = DaylightUI.Widgets
+    local Style = DaylightUI.Style
+    -- A mob's card in a dungeon wrote a secret creature type into a pooled
+    -- tag; an item card then reused it (every tag came out the same width).
+    local tag = W.Tag(UIParent)
+    tag.Set(stub.Secret("Humanoid"), Style.INK.LABEL)
+    tag.Set("Binds when picked up", Style.INK.LABEL)
+    T.falsy(tag.text:HasAnySecretAspect(), "the tag's text is plain again")
+    T.truthy(tag.text.__font, "its font back on")
+    local short = W.Tag(UIParent)
+    short.Set("Plate", Style.INK.LABEL)
+    T.truthy(tag:GetWidth() > short:GetWidth(), "a long tag is wider than a short one: "
+        .. tag:GetWidth() .. " vs " .. short:GetWidth())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("other addons: a score popped; Questie's rows as a quest", function()
     foreignLogin()
     local p = withAddon({ "Aelindra" }, function(t)
@@ -4696,5 +4899,43 @@ T.test("rich tooltip: the fight pill follows the cursor and keeps its health wit
     T.truthy(#specs >= 2, "repainted on its clock")
     T.truthy(specs[1] == specs[#specs], "one spec, kept")
     T.isnil(pill.at)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player: over a stack of cloth the Vendor price stayed the stack's with
+-- Shift held, where Simple shows one item's.
+T.test("rich tooltip: Shift over a stack puts one item's price in the foot", function()
+    local _, Panel = login("rich")
+    items()
+    local W = DaylightUI.Widgets
+    local was = { C_Item.GetItemInfo, _G.IsShiftKeyDown, _G.SELL_PRICE, Enum.TooltipDataLineType }
+    _G.SELL_PRICE = "Sell Price"
+    Enum.TooltipDataLineType = { SellPrice = 11 }
+    C_Item.GetItemInfo = function(link)
+        if link == "cloth" then return "Mageweave Cloth", link, 1, 30, 1, "", "", 20, "", 1, 250 end
+    end
+    local shift = false
+    _G.IsShiftKeyDown = function() return shift end
+    local list = { { "Mageweave Cloth", nil, { 1, 1, 1 } }, "Crafting Reagent",
+        "Sell Price: 17|A:coin-silver:0:0|a 50|A:coin-copper:0:0|a" }
+    local data = {
+        { type = 0, leftText = "Mageweave Cloth", lineIndex = 1 },
+        { type = 0, leftText = "Crafting Reagent", lineIndex = 2 },
+        { type = 11, price = 1750, lineIndex = 2 },
+    }
+    local function foot()
+        fillItem(GameTooltip, "cloth", list, nil, nil, nil, data)
+        local p = Panel.Get(GameTooltip)
+        for i = 1, p.count do
+            local it = p.items[i]
+            if it.label and stub.Text(it.label) == "Vendor" then return stub.Text(it.value) end
+        end
+    end
+    T.eq(foot(), W.Money(1750), "the stack at rest")
+    shift = true
+    T.eq(foot(), W.Money(250), "one item with Shift, no 'each'")
+    shift = false
+    T.eq(foot(), W.Money(1750), "the stack again")
+    C_Item.GetItemInfo, _G.IsShiftKeyDown, _G.SELL_PRICE, Enum.TooltipDataLineType = unpack(was, 1, 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

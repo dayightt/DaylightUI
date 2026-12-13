@@ -771,7 +771,7 @@ end
 
 T.test("pad options: each row is one stop, its control and reset arrow skipped", function()
     local DUI, pf, marks = optionsOnPad()
-    local row = rowWhere(pf, function(r) return r.item.key == "softness" end)
+    local row = rowWhere(pf, function(r) return r.item.key == "accentSoftness" end)
     T.truthy(marks.focus[row], "the row is a stop")
     T.truthy(marks.ignored[row.control], "its slider isn't")
     T.truthy(marks.ignored[row.reset], "nor its reset arrow")
@@ -781,8 +781,8 @@ end)
 
 T.test("pad options: the D-pad moves freely; A picks a slider up, then left and right slide it until A or B puts it down", function()
     local DUI, pf = optionsOnPad()
-    local row = rowWhere(pf, function(r) return r.item.key == "softness" end)
-    local before = DUI:Get("general", "softness")
+    local row = rowWhere(pf, function(r) return r.item.key == "accentSoftness" end)
+    local before = DUI:Get("general", "accentSoftness")
     row.OnSmartNavSelect()
     T.truthy(row.hl:IsShown(), "lit as under the mouse")
     T.eq(stub.overrides.PADDRIGHT, nil, "just landing on it leaves left and right to the D-pad")
@@ -795,13 +795,13 @@ T.test("pad options: the D-pad moves freely; A picks a slider up, then left and 
     right:GetScript("OnClick")(right, "LeftButton", true)
     right:GetScript("OnClick")(right, "LeftButton", false)
     local step = row.item.step or 1
-    T.eq(DUI:Get("general", "softness"), math.min(row.item.max, before + step), "one step right")
+    T.eq(DUI:Get("general", "accentSoftness"), math.min(row.item.max, before + step), "one step right")
     -- Repeats while held, stops on release.
-    local v = DUI:Get("general", "softness")
+    local v = DUI:Get("general", "accentSoftness")
     local left = _G[stub.overrides.PADDLEFT.click]
     left:GetScript("OnClick")(left, "LeftButton", true)
     stub.RunTimers()
-    T.truthy(DUI:Get("general", "softness") < v - step / 2, "held: more than one step")
+    T.truthy(DUI:Get("general", "accentSoftness") < v - step / 2, "held: more than one step")
     left:GetScript("OnClick")(left, "LeftButton", false)
     local said = {}
     for _, r in ipairs(DUI.Pad.HintList(DUI.OptionsPanel.Frame())) do said[#said + 1] = r[2] end
@@ -843,7 +843,7 @@ end)
 T.test("pad options: Y puts a changed row back; LB and RB step the page's tabs or pages", function()
     local DUI, pf = optionsOnPad()
     local f = DUI.OptionsPanel.Frame()
-    local row = rowWhere(pf, function(r) return r.item.key == "softness" end)
+    local row = rowWhere(pf, function(r) return r.item.key == "accentSoftness" end)
     local start = DUI.Options.Get(row.page, row.item)
     DUI.Options.Set(row.page, row.item, start == row.item.max and row.item.min or row.item.max)
     stub.RunTimers()   -- a General change repaints the frame on the next timer
@@ -914,6 +914,108 @@ T.test("pad options: the D-pad starts on the page in the list; landing on anothe
     stub.RunTimers()
     T.truthy(aimed ~= nil, "the D-pad handed to the page")
     T.eq(aimed, P.FirstStop())
+    clearAll(); clearMarks()
+end)
+
+T.test("pad options: while searching, right from the page in the list goes to the first result", function()
+    local DUI = optionsOnPad()
+    local jumps = {}
+    _G.SMART_NAV_INPUT_DIRECTION = { RIGHT = { dirKey = "right" }, LEFT = { dirKey = "left" } }
+    _G.SmartNavigation_AddJumpNavigationOverride = function(b, dir, to) jumps[b] = jumps[b] or {}; jumps[b][dir.dirKey] = to end
+    _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = function(b, dir) if jumps[b] then jumps[b][dir.dirKey] = nil end end
+    local P = DUI.OptionsPanel
+    local pb = P.PageButton("appearance")
+    pb.OnSmartNavSelect()
+    local before = jumps[pb].right
+    T.truthy(before ~= nil, "aimed into the page")
+    P.Search("softness")
+    local first = P.FirstStop()
+    T.truthy(first ~= nil and first.padRow, "a result row is the first stop")
+    local p = first
+    while p and p ~= P.Results() do p = p:GetParent() end
+    T.eq(p, P.Results(), "it's in the results")
+    T.eq(jumps[pb].right, first, "right from the page in the list goes to it, not the hidden page")
+    P.Search("")
+    T.eq(jumps[pb].right, P.FirstStop(), "and back to the page once the search is cleared")
+    _G.SMART_NAV_INPUT_DIRECTION, _G.SmartNavigation_AddJumpNavigationOverride = nil, nil
+    _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = nil
+    clearAll(); clearMarks()
+end)
+
+T.test("pad options: another tab moves the D-pad off a row that just hid, onto the new tab's first", function()
+    local DUI = optionsOnPad()
+    local P = DUI.OptionsPanel
+    local pf, tabbed
+    for id in pairs(P.Nav().pageButtons) do
+        P.Show(id)
+        pf = P.PageFrame()
+        if pf.tabs and #pf.tabs >= 2 then tabbed = id; break end
+    end
+    T.truthy(tabbed, "a page with tabs")
+    stub.RunTimers()
+    local row = P.FirstStop()
+    T.truthy(row ~= nil, "a row on the first tab")
+    local aimed
+    _G.SmartNavigation = { RefreshButtonGroups = function() end,
+        SetTargetButtonForFrame = function(_, _, b) aimed = b end, GetCurrentButton = function() return row end }
+    P.SetTab(pf.tabs[2])
+    stub.RunTimers()
+    T.falsy(row:IsVisible(), "the old tab's row is hidden")
+    T.truthy(aimed ~= nil and aimed:IsVisible(), "the D-pad went to a row shown now")
+    T.eq(aimed, P.FirstStop())
+    clearAll(); clearMarks()
+end)
+
+T.test("pad options: a change that keeps the D-pad's row on screen leaves the D-pad there", function()
+    local DUI, pf = optionsOnPad()
+    local P = DUI.OptionsPanel
+    stub.RunTimers()
+    local row = P.FirstStop()
+    local card
+    for _, c in ipairs(pf.cards) do
+        for _, r in ipairs(c.rows or {}) do if r == row then card = c end end
+    end
+    T.truthy(card, "the first row's card")
+    local aimed
+    _G.SmartNavigation = { RefreshButtonGroups = function() end,
+        SetTargetButtonForFrame = function(_, _, b) aimed = b end, GetCurrentButton = function() return row end }
+    P.Focus(card)   -- that card on its own
+    stub.RunTimers()
+    T.truthy(row:IsVisible(), "the row still shows")
+    T.eq(aimed, nil, "a row still shown keeps the D-pad")
+    clearAll(); clearMarks()
+end)
+
+T.test("pad options: Design mode with no piece picked hides the rows; right from the page in the list stops aiming at them", function()
+    local marks = navMarks()
+    local DUI = stub.Load({ module = true, nameplates = true })
+    local m = strict(true)
+    function m:HandlePopupShown() end
+    function m:HandlePopupHide() end
+    fresh(m)
+    local P = DUI.OptionsPanel
+    P.Show("Nameplates.plates")
+    stub.RunTimers()
+    local jumps = {}
+    _G.SMART_NAV_INPUT_DIRECTION = { RIGHT = { dirKey = "right" }, LEFT = { dirKey = "left" } }
+    _G.SmartNavigation_AddJumpNavigationOverride = function(b, dir, to) jumps[b] = jumps[b] or {}; jumps[b][dir.dirKey] = to end
+    _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = function(b, dir) if jumps[b] then jumps[b][dir.dirKey] = nil end end
+    local pb = P.PageButton("Nameplates.plates")
+    pb.OnSmartNavSelect()
+    local row = jumps[pb].right
+    T.truthy(row ~= nil, "aimed at the page's first row")
+    local aimed
+    _G.SmartNavigation = { RefreshButtonGroups = function() end,
+        SetTargetButtonForFrame = function(_, _, b) aimed = b end, GetCurrentButton = function() return row end }
+    P.SetDesign(true)
+    stub.RunTimers()
+    T.falsy(row:IsVisible(), "the cards hid")
+    T.eq(jumps[pb].right, nil, "right no longer aims at a hidden row")
+    T.eq(aimed, pb, "a D-pad on a hidden row goes to the page in the list")
+    P.SetDesign(false)
+    T.eq(jumps[pb].right, P.FirstStop(), "and aims at the rows again once they show")
+    _G.SMART_NAV_INPUT_DIRECTION, _G.SmartNavigation_AddJumpNavigationOverride = nil, nil
+    _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = nil
     clearAll(); clearMarks()
 end)
 
@@ -1113,6 +1215,66 @@ T.test("pad: in a group, Select goes from the leader card through the pieces and
     clearAll()
 end)
 
+T.test("pad: a game popup that waits for the D-pad gets Select from the leader card and the pieces", function()
+    local DUI = stub.Load()
+    local m = fresh(strict(true)) or GamepadMode.FrameControlsManager
+    local Pad = DUI.Pad
+    local key = Pad.KeyOf("MENU_LEFT")
+    DUI.DB.General().padFeatures = true
+    local tab = CreateFrame("Button", "DaylightUILeaderTab", UIParent)
+    local card = CreateFrame("Frame", "DaylightUILeaderCard", tab)
+    CreateFrame("Button", nil, card):SetSize(10, 10)
+    card:Hide()
+    tab:Show()
+    Pad.Follow(card, function() Pad.Leaving(card); card:Hide() end)
+    local piece = CreateFrame("Frame", "PadHudPopupPiece", UIParent)
+    CreateFrame("Button", nil, piece):SetSize(10, 10)
+    piece.has = true
+    Pad.Follow(piece, function() Pad.Leaving(piece) end, true)
+    Pad.HudAdd(piece, function() return piece.has end)
+    piece:Show()
+    -- Someone asks to join: the game lists its popup without focusing it
+    -- (GROUP_INVITE_CONFIRMATION has skipGamepadAutoFocus).
+    local popup = CreateFrame("Frame", "PadTestJoinPopup", UIParent)
+    popup:Show()
+    GamepadMode.PopupHandler = { visiblePopups = { popup } }
+    local function ask() m:FrameShown(popup, true, false) end
+    card:Show()        -- the card was open
+    stub.RunTimers()
+    ask()
+    Pad.HudChanged()
+    T.eq(m:GetActiveFrame(), card)
+    stub.PressKey(key)
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), popup, "Select on the card goes to the popup")
+    T.falsy(card:IsShown(), "the card closes")
+    m:FrameHidden(popup)
+    -- On a piece, the same.
+    Pad.FocusManual(piece)
+    ask()
+    T.eq(m:GetActiveFrame(), piece)
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), popup, "Select on a piece goes to the popup")
+    T.falsy(has(m, piece))
+    m:FrameHidden(popup)
+    -- With no piece to go on to, the card still offers Select for the popup.
+    piece.has = false
+    card:Show()
+    stub.RunTimers()
+    ask()
+    Pad.HudChanged()
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.KEY_BUTTON .. "MENU_LEFT", "Select is bound on the card")
+    stub.PressKey(key)
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), popup)
+    m:FrameHidden(popup)
+    popup:Hide()
+    GamepadMode.PopupHandler = nil
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    clearAll()
+end)
+
 -- The controller bars' storage: 3 pages of 28 slots, the top bar's face buttons
 -- holding none (ActionBindingUtil.lua).
 local function padBars(first, page)
@@ -1189,6 +1351,70 @@ T.test("pad bind: B on the top bar cancels, and a fight or the window closing en
     stub.SetRestriction("Combat", false)
     f:Hide()
     _G.C_GamepadUI, _G.GamepadMainActionBarFrame = nil, nil
+    clearAll()
+end)
+
+T.test("pad bind: picked in a dropdown, the prompt stays as the menu closes and the window gets the D-pad back", function()
+    local DUI = stub.Load()
+    local m = strict(true)
+    function m:HandlePopupShown() end
+    function m:HandlePopupHide() end
+    fresh(m)
+    stub.ActionSlots({})
+    padBars(200)
+    local Pad = DUI.Pad
+    local listeners = {}
+    _G.EventRegistry = {
+        RegisterCallback = function(_, event, fn) listeners[event] = fn end,
+        TriggerEvent = function(_, event) if listeners[event] then listeners[event]() end end,
+    }
+    local f = DUI.Win.New({ name = "PadTestBindMenu", title = "Test" })
+    f.padKeys = { { key = "X", label = "Bind", run = function() end } }
+    f:Show()
+    stub.RunTimers()
+    local menu = CreateFrame("Frame", nil, UIParent)
+    menu.padKeys = { { key = "A", label = "Pick", run = function() end } }
+    Pad.Popup(menu)
+    -- The game: the item's menu takes the D-pad from the window...
+    f:UnfocusGamepad()
+    menu:Show()
+    menu:FocusGamepad()
+    -- ...a few seconds go by in the menu...
+    stub.Advance(5)
+    -- ...the pick starts the prompt, then the menu closes and the window has it again.
+    T.truthy(Pad.BindAction({ name = "Smite", pickup = function() C_Spell.PickupSpell(585) end }))
+    menu:UnfocusGamepad()
+    menu:Hide()
+    f:FocusGamepad()
+    -- In the same call the game sets its own keys for the window (LT and RT step
+    -- between windows), then reports the change (RefreshFocus).
+    SetOverrideBindingClick(UIParent, true, "PADLTRIGGER", "GameFocusPreviousFrame")
+    SetOverrideBindingClick(UIParent, true, "PADRTRIGGER", "GameFocusNextFrame")
+    EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+    T.truthy(Pad.prompt and Pad.prompt:IsShown(), "the prompt still waits")
+    T.eq(stub.overrides.PAD3.click, Pad.BIND_BUTTON .. "5", "X is still a bar button")
+    T.eq(stub.overrides.PADLTRIGGER.click, Pad.BIND_BUTTON .. "LT", "LT picks the prompt's bar again")
+    T.eq(stub.overrides.PADRTRIGGER.click, Pad.BIND_BUTTON .. "RT")
+    stub.keysDown.PADLTRIGGER = true
+    stub.PressKey("PADLTRIGGER")
+    stub.PressKey("PAD1")
+    stub.keysDown.PADLTRIGGER = nil
+    T.eq(stub.slots[200 + 11] and stub.slots[200 + 11].spellID, 585, "placed on LT's bar")
+    T.eq(Pad.prompt, nil)
+    T.eq(stub.overrides.PAD3.click, Pad.KEY_BUTTON .. "X", "the window's own X is back")
+    -- A window that closed before the pick isn't the prompt's: opening it again ends the prompt.
+    f:UnfocusGamepad()
+    f:Hide()
+    menu:Show()
+    menu:FocusGamepad()
+    T.truthy(Pad.BindAction({ name = "Smite", pickup = function() C_Spell.PickupSpell(585) end }))
+    menu:UnfocusGamepad()
+    menu:Hide()
+    f:Show()
+    f:FocusGamepad()
+    T.eq(Pad.prompt, nil, "the prompt ends")
+    f:Hide()
+    _G.C_GamepadUI, _G.GamepadMainActionBarFrame, _G.EventRegistry = nil, nil, nil
     clearAll()
 end)
 

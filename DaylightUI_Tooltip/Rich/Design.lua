@@ -152,7 +152,7 @@ Design.SAMPLES.spell = function(p)
         tagGap = Spells.TAG_GAP, tags = { ns.RichItems.Tag(L["Frost"], fc), ns.RichItems.Tag(L["Rank 4"], pop()) } })
     return {
         tiles = function()
-            Panel.Tiles(p, { { L["2.5 sec"], L["Cast"] }, { "120", L["Cost"], { Style.PowerColor("MANA") } }, { L["30 yd"], L["Range"] } })
+            Panel.Tiles(p, { { L["2.5 sec"], L["Cast"] }, { "120", L["Cost"], { Style.PowerColor("MANA") } }, { DUI.Distance.Short(30), L["Range"] } })
         end,
         cooldown = function()
             Panel.Row(p, L["Ready in"], L["4.2 sec"], pop(), INK.LABEL)

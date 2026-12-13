@@ -176,11 +176,11 @@ function Rich.Step(tip)
     local s = state[tip]
     if not s then return end
     s.filling = false
-    if s.dirty then return Rich.Build(tip) end
+    if s.dirty then return Rich.Build(tip, true) end
     local Pill = ns.RichPill
     if s.unit or s.world then
         local want = (s.unit and Pill.Wanted(tip, s.unit)) or (s.world and Pill.WantedWorld(tip)) or false
-        if (s.pill == true) ~= want then return Rich.Build(tip) end
+        if (s.pill == true) ~= want then return Rich.Build(tip, true) end
     end
     if s.pill then
         -- A line another addon adds under the pill is muted too.
@@ -195,16 +195,16 @@ function Rich.Step(tip)
     end
     local p = Panel.Get(tip)
     -- Showing with no card and no pill (nothing marked it for a build): one now.
-    if not (p and p:IsShown()) then return Rich.Build(tip) end
+    if not (p and p:IsShown()) then return Rich.Build(tip, true) end
     local n = tip.NumLines and tip:NumLines()
-    if not isSecret(n) and n ~= s.lines then return Rich.Build(tip) end
+    if not isSecret(n) and n ~= s.lines then return Rich.Build(tip, true) end
     if not p.chrome then
         Panel.MuteNew(p)
         Panel.KeepTags(p)
     end
     local sp = s.spell
     if sp and not p.chrome then
-        if sp.ends and ns.RichSpells.Tick(p, sp) then return Rich.Build(tip) end
+        if sp.ends and ns.RichSpells.Tick(p, sp) then return Rich.Build(tip, true) end
     end
     if not Panel.Fit(p) and not s.fromUnit then
         -- The size went secret since the build: the frame only.
@@ -764,7 +764,8 @@ local function keepExtras(seen, ok)
     seen.extraN = extraN
 end
 
-function Rich.Build(tip)
+-- final: the fill is over (the tooltip's update), so no more lines will come.
+function Rich.Build(tip, final)
     local s = stateOf(tip)
     s.dirty = false
     if not Rich.On(tip) then return Rich.Off(tip) end
@@ -816,8 +817,18 @@ function Rich.Build(tip)
         canSkip = extrasOK and sameExtras(s.seen)
             and (unit ~= nil or (lastSpell ~= nil and ns.RichSpells.SameCounts(lastSpell)))
     end
-    if canSkip and Read.Same(s.seen, n, lines) then
+    local same = canSkip and Read.Same(s.seen, n, lines)
+    -- An addon like TSM shows the tooltip from its own post-call, then adds its
+    -- lines and shows it again. Built at that first Show, every 0.2 s refill
+    -- made two whole cards, one without the addon's lines and one with them,
+    -- and the more lines it added the worse the frame rate. A refill that so
+    -- far matches the start of the last card waits for the rest: the next Show
+    -- builds (or skips) with every line in, and if no lines come the next
+    -- update builds it (final).
+    local early = canSkip and not same and not final and Read.Leads(s.seen, n, lines)
+    if same or early then
         s.spell = lastSpell
+        if early then s.dirty, s.refill = true, true end
         if back then
             s.swept, s.key, s.spell = back.swept, back.key, back.spell
             p.wantW, p.wantH = back.w, back.h

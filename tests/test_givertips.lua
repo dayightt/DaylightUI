@@ -310,3 +310,22 @@ T.test("Mob tooltip: quest lines look their quest up without walking the log eac
     T.eq(ns.GiverTips.QuestByName("Kobold Camp Cleanup"), 700)
     T.eq(walks, 2, "read again after the log changed")
 end)
+
+-- The game shows a tooltip itself once all its post-calls have run. A Show from
+-- inside one rebuilt the tooltip before the later post-calls had added theirs.
+T.test("NPC and object tooltips: the quest lines leave the Show to the game", function()
+    load({ questie = true })
+    inZone(40)
+    local shows, show = 0, GameTooltip.Show
+    GameTooltip.Show = function(self, ...) shows = shows + 1 return show(self, ...) end
+    local npc = hover(GIVER)
+    local npcShows = shows
+    shows = 0
+    local obj = hoverObject("Wanted Poster")
+    GameTooltip.Show = show
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(find(npc, "Bears"), "the NPC's quests listed")
+    T.eq(npcShows, 1, "NPC: only the hover's own Show, none from the post-call")
+    T.truthy(find(obj, "Wanted: Hogger"), "the poster's quest listed")
+    T.eq(shows, 1, "object: only the hover's own Show, none from the post-call")
+end)

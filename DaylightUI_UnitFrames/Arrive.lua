@@ -67,7 +67,7 @@ end
 
 -- The tab's corner icons (leader, rest, PvP) hang off the tab, so they come
 -- in with it instead of over the body.
-local TAB_ICONS = { "leader", "rest", "pvp" }
+local TAB_ICONS = { "leader", "rest", "combat", "pvp" }
 local function tabIcons(f, a)
     local icons = f.status and f.status.icons
     if not icons then return end
@@ -109,11 +109,17 @@ function Arrive.Start(f, fadeKey, fromHere)
     f.arriving = GetTime() + Motion.SLOW
     if not fromHere then DUI.Fade.Arrive(fadeKey or ("UnitFrames." .. u), Motion.NORMAL) end
     -- Fills start from empty and the client glides them to the real values.
+    local hp = ns.UF.ShownHealth(u)
     f.health:SetValue(0)
-    Style.GlideBar(f.health, UnitHealth(u))
+    Style.GlideBar(f.health, hp)
+    -- A ghost grows in with its fill, so none shows.
+    ns.UF.GhostFollow(f.health, 0)
+    ns.UF.GhostFollow(f.health, hp, true)
     if f.power and f.power:IsShown() then
         f.power:SetValue(0)
         Style.GlideBar(f.power, UnitPower(u))
+        ns.UF.GhostFollow(f.power, 0)
+        ns.UF.GhostFollow(f.power, UnitPower(u), true)
     end
     local k = keys(f)
     local p = f.portrait
@@ -181,20 +187,30 @@ function Arrive.Leave(f)
     if f.gone or f.test or not f:IsShown() then return end
     f.gone = true
     Arrive.Finish(f)
-    DUI.Fade.Leave(fadeKey(f), Motion.NORMAL)
     local k = keys(f)
-    if not Motion.On() then
+    local tab = f.tab and f.tab:IsShown()
+    -- The tab slides down while the frame fades, from the moment it starts.
+    local function out(dur)
+        if not (tab and dur > 0 and Motion.On()) then return end
+        f.tabClip:SetClipsChildren(true)
+        Motion.Tween(k.leave, 0, 1, dur, function(e) tabStep(f, 1 - e) end)
+    end
+    local function gone()
+        Motion.Tween(k.leave, 0, 0, 0, function() end)
+        if tab then tabStep(f, 1); tabDone(f) end
         hide(f)
+    end
+    -- The fade engine says when it's out of sight: set to fade, the frame waits
+    -- its delay first, like the frames sharing its settings.
+    if DUI.Fade.Leave(fadeKey(f), Motion.NORMAL, out, gone) then return end
+    if not Motion.On() then
+        gone()
         return
     end
-    local tab = f.tab and f.tab:IsShown()
     if tab then f.tabClip:SetClipsChildren(true) end
     Motion.Tween(k.leave, 0, 1, Motion.NORMAL, function(e)
         if tab then tabStep(f, 1 - e) end
-    end, function()
-        if tab then tabStep(f, 1); tabDone(f) end
-        hide(f)
-    end)
+    end, gone)
 end
 
 -- A unit came back while it was leaving. It returns right away and arrives,

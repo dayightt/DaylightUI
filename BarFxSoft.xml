@@ -9,4 +9,8 @@
     <AnimationGroup name="DaylightUIBarFxDriftLeft" looping="REPEAT" virtual="true">
         <TextureCoordTranslation duration="10" offsetU="1" offsetV="0"/>
     </AnimationGroup>
+    <!-- Slosh's bubbles: the tile scrolled up one bar height a loop. -->
+    <AnimationGroup name="DaylightUIBarFxRise" looping="REPEAT" virtual="true">
+        <TextureCoordTranslation duration="10" offsetU="0" offsetV="1"/>
+    </AnimationGroup>
 </Ui>

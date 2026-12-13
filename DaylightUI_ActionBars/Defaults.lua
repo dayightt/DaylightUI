@@ -54,6 +54,9 @@ ns.DEFAULTS = {
     bagBarFade = DaylightUI.Fade.Defaults({ delay = 3 }),
     microMenuFade = DaylightUI.Fade.Defaults({ delay = 3 }),
     padBarsFade = DaylightUI.Fade.Defaults({ delay = 3 }), -- the game's controller crossbar
+    padTargetMarks = true,  -- the green L and red R markers above the controller bars (PadSkin.lua)
+    padTriggerHints = true, -- the LT, RT and LT+RT hints under the controller bars (PadSkin.lua)
+    padClassHints = true,   -- the LB+LT and RB+RT hints under the class buttons (PadSkin.lua)
     -- The totem timers above the player frame (Totems.lua): shown, and how they fade.
     totemTimers = true,
     totemTimersFade = DaylightUI.Fade.Defaults(),
@@ -135,6 +138,11 @@ ns.DEFAULTS = {
         borderStyle = "daylight",            -- "daylight" (the band), "flat" (an outline) or "none"
         corners = "round",                   -- "round" (Appearance's corners) or "square"
         shadow = true,
+        -- Its own Border glow: "general" follows General > Appearance, or "off",
+        -- "soft" or "neon" with the color, size and strength here.
+        glowPart = "general", glowColor = "border",
+        glowCustom = { 0.184, 0.420, 1.000 }, glowCustom2 = { 1.000, 0.227, 0.549 },
+        glowPx = 8, glowAlpha = 0.5,
         zoom = 0,                            -- extra icon crop as a share of the icon (0-0.4)
         borderColor = "shell",               -- "shell", "accent", "class" or "custom"
         borderCustom = { 0.72, 0.70, 0.66 },

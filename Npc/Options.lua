@@ -49,7 +49,7 @@ ns.OPTIONS = { pages = {
               disabled = function(get) return get("keys") == false end,
               desc = "Which key accepts, continues and completes. Enter is also the key that opens chat." },
             { type = "toggle", key = "popupKeys", label = "Pop-up keys",
-              desc = "Enter says yes when someone asks you something: a group invite, a shared quest, a summon, a resurrect. Never on anything that binds, rolls or costs, and never in combat. Making an inn your home takes your Accept key too." },
+              desc = "Enter says yes when someone asks you something: a group invite, a shared quest, a resurrect. Never on anything that binds, rolls or costs, and never in combat. Making an inn your home takes your Accept key too." },
         } },
     } },
 } }

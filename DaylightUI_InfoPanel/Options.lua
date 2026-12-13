@@ -118,6 +118,8 @@ local function shellGroup(id, label, gate, attached)
             { type = "slider", key = k("shadowPx"), label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far the bar's shadow spreads. 0 leaves no shadow.", disabled = dis },
             colors[3], colors[4],
+            -- Its own Border glow, whichever border it wears.
+            unpack(DaylightUI.Options.GlowPartRows(k(""), "bar")),
         } }
 end
 
@@ -136,6 +138,9 @@ ns.OPTIONS = { pages = {
         { tab = "General", label = "Experience bar", desc = "At the level cap it shows the reputation you're watching. Before that, it turns to that faction for a few seconds when you gain reputation, and while the mouse is over it.", items = {
             { type = "toggle", key = "xp.enabled", label = "Show the experience bar",
               desc = "The experience bar on top of the panel, or reputation at the level cap." },
+            { type = "toggle", key = "xp.hideEmpty", label = "Hide when there's nothing to show",
+              desc = "At the level cap with no reputation watched, the bar steps aside and the minimap moves up into its place. Watch a reputation and it comes back.",
+              disabled = off("xp.enabled") },
             { type = "toggle", key = "xp.gameBar", label = "Use the game's experience bar instead",
               desc = "With the experience bar above off, show the game's own bar at the bottom of the screen. When off, there's no experience bar at all.",
               hidden = function(get) return get("xp.enabled") == true end },

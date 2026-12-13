@@ -252,14 +252,18 @@ function Auras.BorderLook(cfg)
     local px = tonumber(cfg.px)
     px = px and math.max(0, math.min(Auras.BORDER_MAX, math.floor(px + 0.5))) or d.px
     local c = type(cfg.color) == "table" and type(cfg.color[1]) == "number" and cfg.color or nil
+    -- part: the settings table itself, where the icons' Border glow menu lives
+    -- (read live by the glow, so a change there needs no restyle).
     return { px = px, debuff = DEBUFF_LOOKS[cfg.debuff] and cfg.debuff or d.debuff,
              noType = cfg.noType == "plain" and "plain" or d.noType,
              buff = BUFF_LOOKS[cfg.buff] and cfg.buff or d.buff,
-             color = c and { c[1], c[2], c[3] } or nil, glow = cfg.glow ~= false }
+             color = c and { c[1], c[2], c[3] } or nil, glow = cfg.glow ~= false,
+             part = cfg.glowPart ~= nil and cfg or nil }
 end
 
 local function sameLook(a, b)
-    if a.px ~= b.px or a.debuff ~= b.debuff or a.noType ~= b.noType or a.buff ~= b.buff or a.glow ~= b.glow then
+    if a.px ~= b.px or a.debuff ~= b.debuff or a.noType ~= b.noType or a.buff ~= b.buff or a.glow ~= b.glow
+        or a.part ~= b.part then
         return false
     end
     if a.buff ~= "custom" then return true end   -- the color counts only for a custom border
@@ -330,7 +334,11 @@ local function dressBorder(btn, parts, again)
     local shell = Style.Shell(btn, {
         noBackground = true, noBevel = true, borderPx = look.px > 0 and look.px or Auras.BORDER_PX, lean = true,
         noBorder = not buff, borderAlpha = look.px == 0 and 0 or nil,
+        -- A buff's plain border is lit by the border glow (the frame's own
+        -- menu for its icons); a debuff keeps its type's color.
+        glowFrom = look.part,
     })
+    shell.opts.glowFrom = look.part
     -- Kept out of the global style repaint sets: the client owns the button.
     Style.Untrack(shell)
     if buff and not auraOwned(btn, "border") then Style.SetShellColors(shell, Auras.BuffBorderColor(look)) end
@@ -814,15 +822,56 @@ local function perRowOf(set, kind)
     return math.max(1, math.floor(((set[kind .. "Row"] or s[1]) + gap) / (s[1] + gap)))
 end
 
--- The wanted counts per group in turn, cut to what `rows` lines can hold.
-local function capCounts(set, kind, want, rows)
+-- The wanted counts per group, cut to what `rows` lines can hold. Groups claim
+-- room in turn: in list order, or in `order` (group indexes) when given.
+local function capCounts(set, kind, want, rows, order)
     local room = rows and rows * perRowOf(set, kind) or math.huge
     local out = {}
-    for i, n in ipairs(want) do
+    for i = 1, #want do out[i] = 0 end
+    if not order then
+        order = {}
+        for i = 1, #want do order[i] = i end
+    end
+    for _, i in ipairs(order) do
+        local n = want[i] or 0
         out[i] = math.min(n, room)
         room = room - out[i]
     end
     return out
+end
+
+-- Whether the row's unit is one you can't attack and that exists: a friend,
+-- yourself. Nil when it can't be read (no container, a stand-in, a secret).
+local function helpable(set)
+    local c = set.debuffs
+    if not c or plain[c] or type(c.GetUnit) ~= "function" then return nil end
+    local unit = c:GetUnit()
+    if type(unit) ~= "string" then return nil end
+    local exists = UnitExists(unit)
+    if DUI.IsSecret(exists) then return nil end
+    if exists ~= true then return false end
+    local enemy = UnitCanAttack("player", unit)
+    if DUI.IsSecret(enemy) then return nil end
+    return enemy ~= true
+end
+
+-- The order the debuff groups claim room in. The list's own order lets the
+-- rest go before the ones you can dispel, so an enemy (nothing to dispel)
+-- keeps every icon. On someone you can help the ones you can dispel go
+-- first: with the rows short the rest took all the room, and a curse a mage
+-- can remove showed on a warrior's frame but not on the mage's.
+local function debuffOrder(set)
+    if not set.helpable then return nil end
+    local groups = groupsOf(set, "debuff")
+    local cure, rest
+    for i, g in ipairs(groups) do
+        if g.key == "cure" then cure = i elseif g.key == "rest" then rest = i end
+    end
+    if not (cure and rest) or cure < rest then return nil end
+    local order = {}
+    for i = 1, #groups do order[i] = i end
+    order[rest], order[cure] = cure, rest
+    return order
 end
 
 -- Sets how many of each group can show (Auras.Height reserves their rows).
@@ -830,8 +879,10 @@ end
 function Auras.Limit(set)
     if not set or not set.want then return end
     local rows = set.rows or {}
+    local h = helpable(set)
+    if h ~= nil then set.helpable = h end
     set.counts = {
-        debuff = capCounts(set, "debuff", set.want.debuff, rows.debuff),
+        debuff = capCounts(set, "debuff", set.want.debuff, rows.debuff, debuffOrder(set)),
         buff = capCounts(set, "buff", set.want.buff, rows.buff),
     }
     local d = set.debuffs
@@ -928,6 +979,10 @@ end
 -- Call this whenever the unit behind "target" changes.
 function Auras.Refresh(set)
     if not set then return end
+    -- A friend or an enemy now: which debuff group claims the room first.
+    -- Only the two groups' counts swap, so the rows keep their height.
+    local h = helpable(set)
+    if h ~= nil and h ~= set.helpable then Auras.Limit(set) end
     for _, c in ipairs({ set.debuffs, set.buffs }) do
         if c and c.UpdateAllAuras then DUI.SafeCall(c.UpdateAllAuras, c) end
     end
@@ -962,6 +1017,50 @@ function Auras.SetBuffsSeen(c, seen)
     local g = groupOf("tilebuff", mineKey[c] or "mine")
     if g and g.yours then
         setCount(c, g.key, seen and (mineCount[c] or 0) or 0)
+    end
+end
+
+-- Out of sight range the game no longer knows an aura's flags either, so a
+-- filter that asks for more than helpful or harmful lets every aura through:
+-- one debuff then filled the crowd control icon, the dispel corner and the
+-- debuff row at once on far away raid members, whatever its type. Groups with
+-- such a filter rest at 0 while the unit is out of sight. Counts set through
+-- SetGroupCount are kept so they come back when the unit is seen again.
+local wantCount = setmetatable({}, { __mode = "k" })   -- c -> { [key] = n }
+local flagged = setmetatable({}, { __mode = "k" })     -- c -> { [key] = true }
+local away = setmetatable({}, { __mode = "k" })        -- c -> true while unseen
+
+function Auras.Flagged(filter)
+    return type(filter) == "string" and filter ~= "HARMFUL" and filter ~= "HELPFUL"
+end
+
+-- Sets group key's count on c. filter: the group's filter string, nil to look
+-- it up in Auras.KINDS by the container's kind.
+function Auras.SetGroupCount(c, key, n, filter)
+    if not c or plain[c] then return end
+    if filter == nil then
+        local g = Auras.KINDS[c.dluiKind] and groupOf(c.dluiKind, key)
+        filter = g and g.filter
+    end
+    local want = wantCount[c] or {}
+    wantCount[c] = want
+    local f = flagged[c] or {}
+    flagged[c] = f
+    want[key], f[key] = n, Auras.Flagged(filter) or nil
+    DUI.SafeCall(c.SetAuraGroupMaxFrameCount, c, key, (away[c] and f[key]) and 0 or n)
+end
+
+-- seen: the unit is within sight range. From the range ticker, so only a change
+-- touches the container.
+function Auras.SetSeen(c, seen)
+    if not c or plain[c] then return end
+    local now = not seen or nil
+    if away[c] == now then return end
+    away[c] = now
+    local want, f = wantCount[c], flagged[c]
+    if not want then return end
+    for key, n in pairs(want) do
+        if f[key] then DUI.SafeCall(c.SetAuraGroupMaxFrameCount, c, key, now and 0 or n) end
     end
 end
 
@@ -1325,4 +1424,50 @@ function Auras.HideSample(set)
     set.sample = nil
     hideRow(set.debuffs)
     hideRow(set.buffs)
+end
+
+-- A row of auras for a plugin (DaylightUI.API's AuraRow): the client's own
+-- container like a unit frame's, so nothing is read in a fight, with the
+-- player's aura lists and Daylight UI's look. kind "debuffs" lists yours
+-- first, then the ones you can dispel, then the rest; "buffs" every buff.
+-- opts: size (icon width), count (icons of each part), hide / only (aura list
+-- ids), grow "right" | "left", down. Nothing may be anchored to a container
+-- once it has groups, so it sits in a holder of Daylight UI's that the plugin
+-- places; holder.SetUnit(unit) points it at another unit.
+Auras.PLUGIN_COUNT = 8
+local PLUGIN_KINDS = { debuffs = "debuff", buffs = "selfbuff" }
+local pluginRows = 0
+function Auras.PluginRow(parent, unit, opts)
+    opts = type(opts) == "table" and opts or {}
+    local kind = PLUGIN_KINDS[opts.kind or "buffs"]
+    if not kind or type(unit) ~= "string" then return nil end
+    local width = tonumber(opts.size) or sizeOf[kind][1]
+    local gap = Auras.SPACING[kind]
+    local count = math.max(1, math.floor(tonumber(opts.count) or Auras.PLUGIN_COUNT))
+    local side, down = opts.grow == "left" and "left" or "right", opts.down == true
+    local holder = CreateFrame("Frame", nil, parent)
+    pluginRows = pluginRows + 1
+    local c = newContainer(holder, kind, side, unit, down, function(box)
+        Auras.SetOwnSize(box, width, gap)
+        Auras.SetTextSizes(box, nil, nil)
+        Auras.SetRowLook(box, {}, kind)
+        ns.AuraLists.Use(box, { hide = opts.hide, only = opts.only, boss = false, maxTime = 0 })
+    end, nil, "DaylightUIPluginAuras" .. pluginRows)
+    if not c then
+        holder:Hide()
+        return nil
+    end
+    for key in pairs(c.dluiGroups) do setCount(c, key, count) end
+    local s = dimsOf(c, kind)
+    local w, h = count * s[1] + (count - 1) * gap, s[2]
+    holder:SetSize(w, h)
+    local corner = (down and "TOP" or "BOTTOM") .. (side == "left" and "RIGHT" or "LEFT")
+    clear(c)
+    put(c, corner, holder, corner, 0, 0)
+    size(c, w, h)
+    holder.container = c
+    function holder.SetUnit(u)
+        if type(u) == "string" then Auras.Point(c, u) end
+    end
+    return holder
 end

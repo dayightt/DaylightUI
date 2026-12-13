@@ -90,6 +90,7 @@ function Insp.Refill()
     local def = f.current and f.defs[f.current]
     local page = f.current and f.pages[f.current]
     if def and def.Fill and page then def.Fill(page) end
+    ns.StatsPanel.Fill()
 end
 
 function Insp.Open()
@@ -100,6 +101,7 @@ function Insp.Open()
     place(f)
     header(f, Insp.unit)
     Insp.Show(ns.PAGES[1] and ns.PAGES[1].id)
+    ns.StatsPanel.Fill()
     Win.Open(f)
     return true
 end
@@ -108,7 +110,7 @@ end
 -- hidden with it (Win.Shut).
 local function shut(f) Win.Shut(f) end
 
--- Close this one now; the game's closes its own way (HideUIPanel, whose OnHide clears
+-- Close this one now and the game's with it (Win.HideGame; its OnHide clears
 -- the inspect), after combat if addon code can't close it during.
 function Insp.Close()
     local f = Insp.frame
@@ -119,11 +121,11 @@ function Insp.Close()
     if InCombatLockdown() then
         DUI.AfterCombat(function()
             local now = Insp.Game()
-            if now and now:IsShown() and not Win.IsOpen(Insp.frame) then HideUIPanel(now) end
+            if now and now:IsShown() and not Win.IsOpen(Insp.frame) then Win.HideGame(now) end
         end, "inspect:close")
         return
     end
-    HideUIPanel(g)
+    Win.HideGame(g)
 end
 
 -- Which inspect window opens, Daylight UI's or the game's own (Win.Swap): the header's
@@ -174,6 +176,7 @@ function Insp.Changed(_, shown)
         -- Forget who each page showed, so the next open (even of the same player) dresses the
         -- model fresh.
         for _, page in pairs(f and f.pages or {}) do page.unitShown = nil end
+        if ns.StatsPanel.side then ns.StatsPanel.side.panel.who = nil end
         if Win.IsOpen(f) then shut(f) end
         return
     end
@@ -255,6 +258,7 @@ function Insp.Apply()
     if spot() and Win.IsOpen(f) then place(f) end   -- new UI scale keeps the dragged spot
     Win.Repaint(f)
     for _, page in pairs(f.pages or {}) do page.drawn = nil end   -- pages that skip an identical refill repaint anyway
+    ns.StatsPanel.Apply(Win.IsOpen(f))
     Insp.Refill()
     if Insp.follow then Win.Followers.WriteWidth(Insp.follow) end
 end
@@ -268,12 +272,13 @@ function Insp.Build(mod)
     Insp.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
     local tabs = {}
     for _, p in ipairs(ns.PAGES) do
+        -- Made the first time it shows (Win.ShowPage), in a fight too: nothing on it is protected.
         Win.AddPage(f, p.id, { Build = p.Build, Fill = p.Fill, w = p.w or Insp.W, h = p.h or Insp.H, pieces = p.pieces })
-        Win.Build(f, p.id)
         tabs[#tabs + 1] = { id = p.id, text = p.text }
     end
     -- Left of the X, before the tabs line up from it: the game's own window instead.
     Insp.swap.Icon(f)
+    ns.StatsPanel.Build(f)
     if #tabs > 1 then Win.Tabs(f, tabs, Insp.Show) end
     -- Controller: like the game's inspect window, Y opens the dressing room on a gear slot.
     local function link(b)
@@ -289,7 +294,7 @@ function Insp.Build(mod)
     DUI.RegisterEvent("INSPECT_READY", function(_, guid) Insp.Ready(guid) end)
     DUI.RegisterEvent("UNIT_INVENTORY_CHANGED", function(_, unit) Insp.ItemsChanged(unit) end)
     Insp.follow = Win.Follow({ key = "inspect", frames = { inspect = Insp.Game }, aside = { inspect = true },
-        changed = Insp.Changed, leave = function() return not Insp.Ours() end, width = function() return Insp.W * Win.Scale(ns.Setting("scale")) end })
+        changed = Insp.Changed, leave = function() return not Insp.Ours() end, width = function() return (Insp.W + (f.sideW or 0)) * Win.Scale(ns.Setting("scale")) end })
     Insp.Apply()
     return f
 end
