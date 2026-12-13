@@ -145,7 +145,7 @@ local function shut(f)
     Win.Close(f)
 end
 
--- Close this one now; the game's closes its own way (HideUIPanel).
+-- Close this one now and the game's with it (Win.HideGame).
 function Legacy.Close()
     local f = Legacy.frame
     if not f then return end
@@ -155,11 +155,11 @@ function Legacy.Close()
     if InCombatLockdown() and g:IsProtected() then
         DUI.AfterCombat(function()
             local now = Legacy.Game()
-            if now and now:IsShown() and not Win.IsOpen(Legacy.frame) then HideUIPanel(now) end
+            if now and now:IsShown() and not Win.IsOpen(Legacy.frame) then Win.HideGame(now) end
         end, "legacy:close")
         return
     end
-    HideUIPanel(g)
+    Win.HideGame(g)
 end
 
 -- Follower callback: the game's frame shown or hidden.
@@ -198,7 +198,7 @@ local function pick(ours)
         local g = Legacy.Game()
         if g and g:IsShown() and not Win.Followers.Parked(Legacy.follow, "legacy") then
             local page = Legacy.AskedPage()
-            HideUIPanel(g)
+            Win.HideGame(g)
             Legacy.Open(page)
         end
         return
@@ -332,10 +332,11 @@ function Legacy.Build(mod)
     Win.SetIcon(f, Legacy.ICON)
     -- Left of the X, before the tabs line up from it: the game's own window instead.
     Legacy.swap.Icon(f)
+    -- Each page is made the first time it shows (Win.ShowPage): nothing on them is
+    -- protected, so that works in a fight too.
     for _, id in ipairs(Legacy.PAGES) do
         local P = pageOf(id)
         Win.AddPage(f, id, { Build = P.Build, Fill = P.Fill, pieces = P.Pieces, w = Legacy.W, h = Legacy.H })
-        Win.Build(f, id)
     end
     Win.Tabs(f, { { id = "progress", text = L["Progress"] }, { id = "challenges", text = L["Challenges"] },
         { id = "trees", text = L["Legacy trees"] } }, function(id) Legacy.ShowTab(id) end)

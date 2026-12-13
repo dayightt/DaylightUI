@@ -307,9 +307,18 @@ DUI.WithLanguage(function()
     end
 end)
 
-local last = {}   -- row id -> its last plain sum
+-- Row id -> its last plain sum, kept per character so a window first opened in a
+-- battleground, or after a /reload there, still has a number to show dimmed.
+local scratch = {}
+local function lastSums()
+    local c = DUI.DB and DUI.DB.Character and DUI.DB.Character()
+    if type(c) ~= "table" then return scratch end
+    if type(c.statLast) ~= "table" then c.statLast = {} end
+    return c.statLast
+end
 
 function Stats.Row(def)
+    local last = lastSums()
     local raw = { def.read() }
     local n = table.maxn(raw)
     local secret = false
@@ -333,6 +342,37 @@ function Stats.Row(def)
     end
     if not secret and def.buff then row.buff = def.buff(unpack(raw, 1, n)) end
     return row
+end
+
+-- Reads every summed row while the stats are plain, window open or not: a
+-- battleground hides them for the whole match, so what's read before it is
+-- what the window has to show there.
+function Stats.Remember()
+    if DUI.Restricted() then return end
+    for _, defs in pairs(Stats.ROWS or {}) do
+        for _, def in ipairs(defs) do
+            if def.compute and not (def.skip and def.skip()) and (def.unit ~= "pet" or UnitExists("pet")) then
+                Stats.Row(def)
+            end
+        end
+    end
+end
+
+-- Stat events come in bursts (a buff changes several at once): one read a frame.
+Stats.WATCH = { "UNIT_STATS", "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER", "UNIT_SPELL_HASTE", "UNIT_DEFENSE" }
+Stats.WATCH_ALL = { "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "COMBAT_RATING_UPDATE", "SPELL_POWER_CHANGED", "PLAYER_LEVEL_UP" }
+function Stats.Watch()
+    if Stats.watching then return end
+    Stats.watching = true
+    local queued = false
+    local function soon()
+        if queued then return end
+        queued = true
+        C_Timer.After(0, function() queued = false; Stats.Remember() end)
+    end
+    for _, e in ipairs(Stats.WATCH) do DUI.RegisterUnitEvent(e, soon, "player", "pet") end
+    for _, e in ipairs(Stats.WATCH_ALL) do DUI.RegisterEvent(e, soon) end
+    Stats.Remember()
 end
 
 -- A row with hideAt is hidden while its value equals it (a pet with no spell

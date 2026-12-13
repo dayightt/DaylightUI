@@ -4,8 +4,8 @@
 -- Out of combat, Enter is bound to a secure button that clicks the popup's first
 -- button, so the game's own code runs the accept untainted. Combat clears the
 -- binding right away, and Enter goes back to chat whenever no popup is shown.
--- Only popups in P.YES get this (invites, shares, summons, resurrects, battleground
--- entry). Unknown popups could bind an item, spend gold or roll Need, so they are
+-- Only popups in P.YES get this (invites, shares, resurrects, battleground entry).
+-- Summons are left out: one moves you away, and Enter is also the chat key. Unknown popups could bind an item, spend gold or roll Need, so they are
 -- never touched, and neither are popups with an edit box or that already take Enter.
 --
 -- Space only answers popups in P.ASKED, the follow-up to something the player just
@@ -23,7 +23,6 @@ P.MAX = 4
 -- Popups Enter may answer (names from Blizzard_StaticPopup_Game/GameDialogDefs.lua).
 P.YES = {
     PARTY_INVITE = true, GROUP_INVITE_CONFIRMATION = true, QUEST_ACCEPT = true,
-    CONFIRM_SUMMON = true, CONFIRM_SUMMON_STARTING_AREA = true, CONFIRM_SUMMON_SCENARIO = true,
     RESURRECT = true, RESURRECT_NO_SICKNESS = true, RESURRECT_NO_TIMER = true,
     CONFIRM_BATTLEFIELD_ENTRY = true, BFMGR_INVITED_TO_QUEUE = true, BFMGR_INVITED_TO_ENTER = true,
     CHAT_CHANNEL_INVITE = true, CHANNEL_INVITE = true,

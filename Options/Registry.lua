@@ -8,7 +8,7 @@
 --        pages; later cards belong to it until the next tab.
 -- Items:
 --   toggle   { key, label }
---   slider   { key, label, min, max, step?, unit? ("%", "px" or "x") }
+--   slider   { key, label, min, max, step?, unit? ("%", "px", "x", "s", "c", or "yd": yards, shown in meters when picked) }
 --   dropdown { key, label, values = { key = text }, order? }   or choices() returning values, order;
 --                                               fallback (key shown when the saved one is gone), onPick(k),
 --                                               preview ("font"/"bar") with fetch(k) giving the file
@@ -25,6 +25,7 @@
 --   reload = true  a change prompts for a reload
 --   restart = "sentence"   shown with only an Okay, for things the game reads at startup
 --   noSearch = true   leave it out of search (e.g. a row duplicated on another page)
+--   onSet(v)   runs after the row saves a value, also the same one again
 --   alsoKeys = { keys }   other settings a get/set row also writes, for jumps
 -- Value items can use get()/set(v) instead of a key, plus default() to
 -- support reset. A page's resetAll() runs first on Reset page.
@@ -47,7 +48,7 @@ local sections, pages = {}, {}
 local KNOWN = { toggle = true, slider = true, dropdown = true, button = true, text = true, custom = true, color = true, gradient = true }
 local VALUE = { toggle = true, slider = true, dropdown = true, color = true, gradient = true }
 -- s = seconds, c = copper.
-local UNITS = { ["%"] = true, px = true, x = true, s = true, c = true }
+local UNITS = { ["%"] = true, px = true, x = true, s = true, c = true, yd = true }
 Options.VALUE = VALUE
 
 -- Runs on every page at login, so it allocates nothing for valid items.
@@ -219,6 +220,7 @@ end
 -- sample(parent) builds the live sample (Options/SampleStrip.lua).
 -- mod.section files the pages under another section, ordered by
 -- mod.pageOrder. Skins and the extra windows go under Extras this way.
+-- One page can do the same on its own with p.section and p.order.
 -- A plugin's custom row: build, update and height run under its name, so an
 -- error is reported and leaves the row empty instead of breaking the page.
 -- Returns a copy; the plugin's own table is left as it was.
@@ -289,10 +291,10 @@ function Options.RegisterModule(mod)
             end
         end
         Options.RegisterPage({
-            id = mod.name .. "." .. tostring(p.id), section = section, label = p.label, desc = p.desc,
-            order = (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
-            preview = p.preview, sample = sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked,
-            onShow = p.onShow, hideLocked = p.hideLocked,
+            id = mod.name .. "." .. tostring(p.id), section = p.section or section, label = p.label, desc = p.desc,
+            order = p.order or (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
+            preview = p.preview, sample = sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked, within = p.within,
+            onShow = p.onShow, hideLocked = p.hideLocked, resetAll = p.resetAll,
         })
     end
 end
@@ -319,6 +321,7 @@ function Options.AddWindowCard(mod)
                     item.get = function() return DUI:Get(mod.name, src.key) end
                     item.set = function(v) DUI:Set(mod.name, src.key, v) end
                     item.default = function() return DUI.DB.GetPath(defaults, src.key) end
+                    item.saves = { mod.name, src.key }
                 end
                 if src.disabled then item.disabled = function() return src.disabled(get) end end
                 if src.hidden then item.hidden = function() return src.hidden(get) end end
@@ -429,7 +432,15 @@ local function tellRestart(item)
     DUI.Widgets.Ask({ key = "restart", text = L[item.restart], yes = OKAY or L["Okay"], no = false })
 end
 
+local setRow
+-- A row's change is the player's (SettingChanged's source), unless a plugin
+-- writing through it already said it's its own.
 function Options.Set(page, item, value)
+    if DUI.WithSource then return DUI.WithSource("player", setRow, page, item, value) end
+    return setRow(page, item, value)
+end
+
+setRow = function(page, item, value)
     if Options.Locked(page, item) then return false end
     if item.invert then value = value ~= true end
     -- `value` is the saved value here, not the displayed (inverted) one.
@@ -446,6 +457,7 @@ function Options.Set(page, item, value)
     else
         ok = DUI:Set(page.scope, Options.Key(page, item.key), value)
     end
+    if ok and item.onSet then item.onSet(value) end
     if ok and before ~= value then
         if item.reload then askReload(item) end
         if item.restart then tellRestart(item) end
@@ -527,7 +539,142 @@ function Options.ResetPage(page)
     end
 end
 
+-- ---------------------------------------------------------------------
+-- Rows by the setting they save (DaylightUI.API's settings rows)
+-- ---------------------------------------------------------------------
+
+-- Every page in window order, hidden ones too.
+local function allPages()
+    local list = {}
+    for _, s in pairs(sections) do list[#list + 1] = s end
+    table.sort(list, function(a, b)
+        if a.order ~= b.order then return a.order < b.order end
+        return a.id < b.id
+    end)
+    local out = {}
+    for _, s in ipairs(list) do
+        for _, p in ipairs(s.pages) do out[#out + 1] = p end
+    end
+    return out
+end
+
+-- The setting a row saves: scope and path, and for a bar end menu its flip
+-- switch third. Nil for a row that saves no one setting of its own. A row
+-- with its own get and set names it with item.saves = { scope, path }.
+function Options.Saves(page, item)
+    if item.saves then return item.saves[1], item.saves[2] end
+    if not VALUE[item.type] or item.get or type(item.key) ~= "string" then return nil end
+    if item.ends then return page.scope, Options.Key(page, item.ends.on), Options.Key(page, item.ends.flip) end
+    return page.scope, Options.Key(page, item.key)
+end
+
+-- page.within(path, fn): a page whose rows edit one of several things at a
+-- time (the Meters page, one window) runs fn with the one path belongs to
+-- picked, and puts its own pick back after. Every read and write of a found
+-- row goes through here.
+function Options.Within(row, fn)
+    if row.page.within then return row.page.within(row.path, fn) end
+    return fn()
+end
+
+local function saves(page, item, scope, path)
+    local s, p, flip = Options.Saves(page, item)
+    return s == scope and (p == path or flip == path)
+end
+
+-- scope .. "\1" .. path -> { page, item, group }. Built when first asked,
+-- dropped when pages change. A page's keys can follow saved settings (Raid
+-- 20 while it follows Raid 10), so every hit is checked again, and a miss
+-- builds it again once.
+local rowIndex
+DUI.On("OptionsChanged", function() rowIndex = nil end)
+
+local function buildIndex()
+    rowIndex = {}
+    local function put(scope, path, entry)
+        if not path then return end
+        local key = scope .. "\1" .. path
+        local had = rowIndex[key]
+        if not had or (had.item.noSearch and not entry.item.noSearch) then rowIndex[key] = entry end
+    end
+    for _, page in ipairs(allPages()) do
+        for _, group in ipairs(page.groups or {}) do
+            for _, item in ipairs(group.items or {}) do
+                -- A within page's own rows change with its pick: found by asking it.
+                if not page.within or item.saves then
+                    local scope, path, flip = Options.Saves(page, item)
+                    if scope then
+                        local entry = { page = page, item = item, group = group }
+                        put(scope, path, entry)
+                        put(scope, flip, entry)
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function rowAt(scope, path, page, item, group)
+    return { page = page, item = item, group = group, scope = scope, path = path }
+end
+
+local function scanWithin(page, scope, path)
+    return page.within(path, function()
+        for _, group in ipairs(page.groups or {}) do
+            for _, item in ipairs(group.items or {}) do
+                if not item.saves and saves(page, item, scope, path) then return rowAt(scope, path, page, item, group) end
+            end
+        end
+    end)
+end
+
+-- The row that saves scope's path, as { page, item, group, scope, path }, or nil.
+function Options.FindRow(scope, path)
+    if type(scope) ~= "string" or type(path) ~= "string" then return nil end
+    local key = scope .. "\1" .. path
+    if not rowIndex then buildIndex() end
+    local e = rowIndex[key]
+    if e and saves(e.page, e.item, scope, path) then return rowAt(scope, path, e.page, e.item, e.group) end
+    for _, page in ipairs(allPages()) do
+        if page.within and page.scope == scope then
+            local row = scanWithin(page, scope, path)
+            if row then return row end
+        end
+    end
+    buildIndex()
+    e = rowIndex[key]
+    if e and saves(e.page, e.item, scope, path) then return rowAt(scope, path, e.page, e.item, e.group) end
+end
+
+-- Every row saving one of scope's settings, in window order, one per
+-- setting. target: a path picking what a within page edits (a meter window's
+-- settings), else what it edits now.
+function Options.Rows(scope, target)
+    local out, at = {}, {}
+    for _, page in ipairs(allPages()) do
+        local function collect()
+            for _, group in ipairs(page.groups or {}) do
+                for _, item in ipairs(group.items or {}) do
+                    local s, p = Options.Saves(page, item)
+                    if s == scope then
+                        local i = at[p]
+                        if not i then
+                            out[#out + 1] = rowAt(s, p, page, item, group)
+                            at[p] = #out
+                        elseif out[i].item.noSearch and not item.noSearch then
+                            out[i] = rowAt(s, p, page, item, group)
+                        end
+                    end
+                end
+            end
+        end
+        if page.within and target then page.within(target, collect) else collect() end
+    end
+    return out
+end
+
 function Options.HasValues(page)
+    if page.resetAll then return true end
     for _, group in ipairs(page.groups) do
         for _, item in ipairs(group.items) do
             if VALUE[item.type] then return true end
@@ -549,6 +696,19 @@ function Options.IsHidden(page, item)
 end
 
 -- An item's displayed label, resolving label functions.
+-- A row's tooltip text, with a line when a plugin holds its setting for now
+-- (DaylightUI.API's Override): changing it there would seem not to stick.
+function Options.Desc(page, item)
+    local desc = Options.Text(item.desc)
+    local R = DUI.APIReport
+    local key = type(item.key) == "string" and item.key or nil
+    local who = page and page.scope and key and R and R.HeldBy and R.HeldBy(page.scope, Options.Key(page, key))
+    if not who then return desc end
+    local line = string.format(L["%s sets this for now. Changing it here takes it back from %s."], who, who)
+    if type(desc) == "string" and desc ~= "" then return desc .. "\n\n" .. line end
+    return line
+end
+
 function Options.Label(item)
     if type(item.label) == "function" then return Options.Text(item.label()) end
     return Options.Text(item.label)
@@ -569,10 +729,11 @@ end
 
 -- Matches an item's label, description, button text, card title or its
 -- search words (the name players know a setting by when the row doesn't
--- print it, like "paging" for the bars' page rows). Text items never match.
+-- print it, like "paging" for the bars' page rows). Text items never match;
+-- a custom item only when it names its own search words.
 function Options.Matches(group, item, query)
     if query == nil or query == "" then return true end
-    if item.type == "text" or item.type == "custom" or item.noSearch then return false end
+    if item.type == "text" or (item.type == "custom" and not item.search) or item.noSearch then return false end
     query = string.lower(query)
     return has(item.label, query) or has(item.desc, query) or has(item.text, query) or has(group.label, query)
         or has(item.search, query)
@@ -624,7 +785,8 @@ end
 function Options.LanguageChoices()
     local names = {}
     for _, lang in ipairs(DUI.LANGUAGES) do names[lang[1]] = lang[2] end
-    local client = names[DUI.LANGUAGE_FILE[DUI.CLIENT_LOCALE] or DUI.CLIENT_LOCALE]
+    local file = DUI.LANGUAGE_FILE[DUI.CLIENT_LOCALE] or DUI.CLIENT_LOCALE
+    local client = names[DUI.LANGUAGE_PICKED_ONLY[file] and "enUS" or file]
     local values = { auto = client and string.format(L["Automatic (%s)"], client) or L["Automatic"] }
     local order = { "auto" }
     for _, lang in ipairs(DUI.LANGUAGES) do
@@ -983,6 +1145,8 @@ end
 -- the section's own look table (Style.LookOf). Switching it off starts the
 -- section from General's values (Style.lua). extra: more rows that belong to
 -- the section's own look (a border color), shown only while it's off too.
+-- borderOnly: just the border and shadow rows, for a piece with no window
+-- background and a Border glow menu elsewhere (nameplates).
 local function lookOff(path) return function(get) return get(path .. ".global") ~= false end end
 
 -- The Border color and Shadow color rows, each with its One color picker under
@@ -1034,19 +1198,181 @@ function Options.BorderColorRows(prefix, kind, dis)
     return border, borderCustom, shadow, shadowCustom
 end
 
-function Options.LookRows(path, dis, since, extra)
+-- General's Border glow rows (General > Appearance > Border glow). prefix,
+-- kind and dis as in Options.BorderColorRows. collapse: the rows under Border
+-- glow hide while it is Off, so a card grows by one row until a style is picked.
+Options.GLOW_SINCE = "2.7.0"
+Options.GLOW_LIT_SINCE = "2.8"
+local GLOW_WORDS = {
+    general = "Lights up the border of every Daylight UI frame and window, with a soft light around it in place of the shadow.",
+}
+function Options.GlowRows(prefix, kind, dis, collapse)
+    local since = Options.GLOW_SINCE
+    local function key(k) return prefix .. k end
+    local function gate(own)
+        return function(get)
+            if dis and dis(get) == true then return true end
+            if get(key("glow")) == "off" then return true end
+            return own ~= nil and own(get) == true
+        end
+    end
+    local function neonOff(get) return get(key("glow")) ~= "neon" end
+    local hidden = collapse and function(get) return get(key("glow")) == "off" end or nil
+    local size = { type = "slider", key = key("glowPx"), label = "Glow size", min = 2, max = 32, step = 1, unit = "px", since = since,
+        desc = "How far the glow reaches past the border, in screen pixels.", disabled = gate(nil) }
+    local strength = { type = "slider", key = key("glowAlpha"), label = "Glow strength", min = 0.05, max = 1, step = 0.05, unit = "%",
+        since = since, desc = "How bright the glow is at the border's edge.", disabled = gate(nil) }
+    local style = { type = "dropdown", key = key("glow"), label = "Border glow", since = since, search = "halo neon",
+        values = { off = "Off", soft = "Soft", neon = "Neon" }, order = { "off", "soft", "neon" },
+        desc = (GLOW_WORDS[kind] or GLOW_WORDS.general) .. " Soft is the lit border with a tight light around it; Neon is brighter and wider. "
+            .. "Picking a style sets Glow size and Glow strength to that style's own. Each part can pick its own under its Border glow.",
+        disabled = dis,
+        -- A style's own size and strength go into the two sliders.
+        onPick = function(k, page)
+            local preset = DUI.ShellGlow and DUI.ShellGlow.PRESETS[k]
+            if not (preset and page) then return end
+            Options.Set(page, size, preset.px)
+            Options.Set(page, strength, preset.a)
+        end }
+    local color = { type = "dropdown", key = key("glowColor"), label = "Glow color", since = since,
+        values = { border = "Match the border", accent = "Accent color", class = "Class color", classGradient = "Class gradient",
+                   daylight = "Daylight gradient", custom = "One color", custom2 = "Two colors" },
+        order = { "border", "accent", "class", "classGradient", "daylight", "custom", "custom2" },
+        desc = "What the border and its glow are lit in. Match the border follows the border's color and its gradient, and turns with it when a frame lights up (a hover, aggro). "
+            .. "On Daylight UI's own dark outline it uses your accent.",
+        disabled = gate(nil) }
+    local custom = { type = "color", key = key("glowCustom"), label = "Custom glow color", since = since,
+        desc = "The glow, when Glow color is One color, and the left end of Two colors.",
+        disabled = gate(function(get) local c = get(key("glowColor")); return c ~= "custom" and c ~= "custom2" end) }
+    local custom2 = { type = "color", key = key("glowCustom2"), label = "Second glow color", since = since,
+        desc = "The right end of the glow, when Glow color is Two colors.",
+        disabled = gate(function(get) return get(key("glowColor")) ~= "custom2" end) }
+    local blend = { type = "dropdown", key = key("glowBlend"), label = "Glow blend", since = since,
+        values = { normal = "Normal", bright = "Bright" }, order = { "normal", "bright" },
+        desc = "Normal lays the color over what's behind it, so it shows on any scene. Bright adds its light instead: stronger on dark scenes, faint on snow and sky.",
+        disabled = gate(nil) }
+    local lit = { type = "toggle", key = key("glowLit"), label = "Light the border", since = Options.GLOW_LIT_SINCE,
+        search = "glow lit border color",
+        desc = "The border itself lights up in the glow's color. When off, the border keeps its own Border color and opacity, and only the glow around it is lit.",
+        disabled = gate(nil) }
+    local shadow = { type = "toggle", key = key("glowShadow"), label = "Drop shadow under the glow", since = since,
+        desc = "Keeps the dark shadow under the glow, which helps frames stand out on bright scenes. When off, the glow takes the shadow's place.",
+        disabled = gate(nil) }
+    local core = { type = "slider", key = key("glowCore"), label = "Neon core line", min = 0, max = 1, step = 0.05, unit = "%", since = since,
+        desc = "A thin white line along the middle of the border in the Neon style. At 0 there is none.", disabled = gate(neonOff) }
+    local tight = { type = "slider", key = key("glowTight"), label = "Neon edge light", min = 0, max = 1, step = 0.05, unit = "%", since = since,
+        desc = "The bright light hugging the border in the Neon style, inside the wide glow. At 0 there is none.", disabled = gate(neonOff) }
+    if kind == "general" then
+        color.onPick = pickOnChoose("glowCustom", DUI.DB.GENERAL_DEFAULTS.glowCustom)
+    end
+    local rows = { style, color, custom, custom2, size, strength, blend, lit, shadow, core, tight }
+    for i = 2, #rows do rows[i].hidden = hidden end
+    return rows
+end
+
+-- One part's own Border glow rows (a unit frame's body, power bar or portrait,
+-- a bar, a window section): Same as General, Off, Soft or Neon, and with Soft
+-- or Neon the part's own color, size and strength. prefix and dis as above.
+-- kind words the first row's description and, for a piece that shares its
+-- page with others (a frame's power bar, portrait and icons), names the piece
+-- in every label. hide: the whole set is hidden while it says so (a power bar
+-- inside its frame has no border of its own).
+local GLOW_PART_WORDS = {
+    section = "The border glow here.",
+    frame = "The border glow on this frame.",
+    bar = "The border glow on this bar.",
+    power = "The border glow on the power bar, when it has a border of its own: under the frame or on its own.",
+    portrait = "The border glow on the portrait's ring.",
+    icons = "The lit border on this frame's buff and debuff icons. Small icons get the lit line only, with no light around it, and a debuff keeps its type's color.",
+    buttons = "The border glow on this bar's buttons, or on its background when that has a border.",
+    plates = "The border glow on nameplates.",
+}
+local GLOW_PART_LABELS = {
+    power = { "Power bar border glow", "Power bar glow color", "Power bar custom glow color", "Power bar second glow color",
+              "Power bar glow size", "Power bar glow strength" },
+    portrait = { "Portrait border glow", "Portrait glow color", "Portrait custom glow color", "Portrait second glow color",
+                 "Portrait glow size", "Portrait glow strength" },
+    icons = { "Icon border glow", "Icon glow color", "Icon custom glow color", "Icon second glow color" },
+}
+-- unit: the part belongs to a unit frame that knows its unit's colors, so its
+-- Glow color menu also offers them.
+function Options.GlowPartRows(prefix, kind, dis, hide, unit)
+    local since = Options.GLOW_SINCE
+    local function key(k) return prefix .. k end
+    local function plain(get)
+        if hide and hide(get) == true then return true end
+        local v = get(key("glowPart"))
+        return v ~= "soft" and v ~= "neon"
+    end
+    local function gate(own)
+        return function(get)
+            if dis and dis(get) == true then return true end
+            return own ~= nil and own(get) == true
+        end
+    end
+    local size = { type = "slider", key = key("glowPx"), label = "Glow size", min = 2, max = 32, step = 1, unit = "px", since = since,
+        desc = "How far the glow reaches past the border, in screen pixels.", disabled = dis, hidden = plain }
+    local strength = { type = "slider", key = key("glowAlpha"), label = "Glow strength", min = 0.05, max = 1, step = 0.05, unit = "%",
+        since = since, desc = "How bright the glow is at the border's edge.", disabled = dis, hidden = plain }
+    local style = { type = "dropdown", key = key("glowPart"), label = "Border glow", since = since, search = "halo neon",
+        values = { general = "Same as General", off = "Off", soft = "Soft", neon = "Neon" },
+        order = { "general", "off", "soft", "neon" },
+        desc = (GLOW_PART_WORDS[kind] or GLOW_PART_WORDS.section) .. " Same as General follows General > Appearance > Border glow, and Off keeps it plain. "
+            .. "Soft or Neon gives it a glow of its own, with its own color, size and strength in the rows below.",
+        disabled = dis,
+        -- A style's own size and strength go into the two sliders.
+        onPick = function(k, page)
+            local preset = DUI.ShellGlow and DUI.ShellGlow.PRESETS[k]
+            if not (preset and page) then return end
+            Options.Set(page, size, preset.px)
+            Options.Set(page, strength, preset.a)
+        end }
+    local color = { type = "dropdown", key = key("glowColor"), label = "Glow color", since = since,
+        values = { border = "Match the border", accent = "Accent color", class = "Class color", classGradient = "Class gradient",
+                   daylight = "Daylight gradient", custom = "One color", custom2 = "Two colors" },
+        order = { "border", "accent", "class", "classGradient", "daylight", "custom", "custom2" },
+        desc = "What the border and its glow are lit in. Match the border follows the border's color and its gradient, and turns with it when it lights up (a hover, aggro). "
+            .. "On Daylight UI's own dark outline it uses your accent.",
+        disabled = dis, hidden = plain }
+    if unit then
+        color.values.unit = "The unit's class or reaction"
+        table.insert(color.order, 5, "unit")
+        color.desc = color.desc .. " The unit's class or reaction: a player's class gradient, others in friendly, neutral or hostile. "
+            .. "Class color and Class gradient are your own class."
+    end
+    local custom = { type = "color", key = key("glowCustom"), label = "Custom glow color", since = since,
+        desc = "The glow, when Glow color is One color, and the left end of Two colors.", hidden = plain,
+        disabled = gate(function(get) local c = get(key("glowColor")); return c ~= "custom" and c ~= "custom2" end) }
+    local custom2 = { type = "color", key = key("glowCustom2"), label = "Second glow color", since = since,
+        desc = "The right end of the glow, when Glow color is Two colors.", hidden = plain,
+        disabled = gate(function(get) return get(key("glowColor")) ~= "custom2" end) }
+    style.hidden = hide
+    local rows = { style, color, custom, custom2, size, strength }
+    local names = GLOW_PART_LABELS[kind]
+    if names then
+        -- Small icons have no light around them, so no size or strength.
+        for i = #rows, #names + 1, -1 do rows[i] = nil end
+        for i, row in ipairs(rows) do row.label = names[i] end
+        if #names < 5 then style.onPick = nil end
+    end
+    return rows
+end
+
+function Options.LookRows(path, dis, since, extra, borderOnly)
     local off = lookOff(path)
     local colors = { Options.BorderColorRows(path .. ".", "section") }
     local function row(item)
         item.since = item.since or since
         local own = item.disabled
         item.disabled = own and function(get) return (dis and dis(get) == true) or own(get) == true end or dis
-        item.hidden = off
+        local hide = item.hidden
+        item.hidden = hide and function(get) return off(get) or hide(get) == true end or off
         return item
     end
     local rows = {
         { type = "toggle", key = path .. ".global", label = "Use Daylight UI global style", since = "2.2", disabled = dis,
-          desc = "When on, this wears the borders, shadows and background set on General > Appearance, like every Daylight UI window. Turn it off to give it its own in the rows below." },
+          desc = borderOnly and "When on, this wears the borders and shadows set on General > Appearance. Turn it off to give it its own in the rows below."
+              or "When on, this wears the borders, shadows and background set on General > Appearance, like every Daylight UI window. Turn it off to give it its own in the rows below." },
         row({ type = "toggle", key = path .. ".heavyBorder", label = "Heavy border",
               desc = "Adds a warm band inside the black outline, lit along the top. When off, the border is a plain dark line." }),
         row({ type = "toggle", key = path .. ".gradientBorder", label = "Accent gradient border",
@@ -1067,6 +1393,14 @@ function Options.LookRows(path, dis, since, extra)
         row({ type = "slider", key = path .. ".shadowAlpha", label = "Shadow opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How dark the shadow around it is." }),
         row(colors[3]), row(colors[4]),
+    }
+    if borderOnly then
+        for _, item in ipairs(extra or {}) do rows[#rows + 1] = row(item) end
+        return rows
+    end
+    -- Its own Border glow, whether or not it wears the global style.
+    for _, item in ipairs(Options.GlowPartRows(path .. ".", "section", dis)) do rows[#rows + 1] = item end
+    for _, item in ipairs({
         row({ type = "slider", key = path .. ".windowAlpha", label = "Background opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How solid its background is: at 0 it's fully see-through." }),
         row({ type = "dropdown", key = path .. ".windowTint", label = "Background color",
@@ -1076,7 +1410,7 @@ function Options.LookRows(path, dis, since, extra)
         row({ type = "color", key = path .. ".windowTintColor", label = "Custom background color",
               desc = "The background, when Background color is One color. Dark colors keep text easy to read.",
               disabled = function(get) return get(path .. ".windowTint") ~= "custom" end }),
-    }
+    }) do rows[#rows + 1] = item end
     for _, item in ipairs(extra or {}) do rows[#rows + 1] = row(item) end
     return rows
 end
@@ -1594,6 +1928,10 @@ Options.RegisterPage({
               values = DUI.Health.NUMBERS, order = DUI.Health.NUMBER_ORDER,
               desc = "How health and power numbers are written on unit frames, extra texts and nameplates. "
                   .. "Percents stay as they are." },
+            { type = "dropdown", key = "distance", label = "Distances",
+              values = { yards = "Yards", meters = "Meters" }, order = { "yards", "meters" },
+              desc = "How far things are, in yards (the game's own unit) or meters: the quest marker and arrow, "
+                  .. "the ranged bar, the nameplate view distance and spell ranges and descriptions in tooltips." },
         } },
         { label = "Names", items = {
             { type = "toggle", key = "rpNames", label = "Roleplay names", since = "1.6.5",
@@ -1664,8 +2002,8 @@ Options.RegisterPage({
                 colorDescs = { "Where your custom gradient starts.", "The next color along your custom gradient.",
                     "The next color along your custom gradient.", "The next color along your custom gradient.",
                     "The next color along your custom gradient." } }), {
-            { type = "slider", key = "softness", label = "Color softness", min = 0, max = 0.8, step = 0.05, unit = "%",
-              desc = "Eases class, reaction and power colors toward gray for a gentler look." },
+            { type = "slider", key = "accentSoftness", label = "Color softness", min = 0, max = 0.8, step = 0.05, unit = "%",
+              desc = "Eases your accent color toward gray for a gentler look." },
             { type = "slider", key = "brightness", label = "Bar brightness", min = 0.4, max = 1, step = 0.05, unit = "%",
               desc = "Dims every bar color." },
         }) },
@@ -1699,6 +2037,7 @@ Options.RegisterPage({
               desc = "How dark the shadow around Daylight UI's frames and windows is." },
             generalColors[3], generalColors[4],
         } },
+        { label = "Border glow", items = Options.GlowRows("", "general") },
         { label = "Windows", items = {
             { type = "slider", key = "windowAlpha", label = "Window background opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How solid every window and panel is: bags, character, spellbook, NPC, group finder, the game's windows Daylight UI restyles, "
@@ -1845,6 +2184,7 @@ local fadePage = Options.RegisterPage({
     desc = "Every part's fade in one place. Each is the same setting as on that part's own page.",
     resetAll = function() DUI.Fade.ResetAll() end,
     groups = {
+        DUI.Fade.GroupsCard(),
         { label = "Everywhere", items = {
             -- Sets every part to "Only when something changes". Reads on only if all are.
             { type = "toggle", label = "Show everything only when something changes",
@@ -1854,8 +2194,12 @@ local fadePage = Options.RegisterPage({
               default = function() return false end },
             { type = "toggle", key = "fadeIn", label = "Fade in on login",
               desc = "After a login or /reload the UI starts invisible and glides in. Anything set to fade ends faded." },
+            -- Sets every card's own switch below. Reads on only if all are.
             { type = "toggle", key = "fadeOpenWorldOnly", label = "Fade only in the open world",
-              desc = "In dungeons, raids, battlegrounds and arenas, everything set to fade stays shown, as if its fade were Never. It fades again once you're back outside." },
+              desc = "In dungeons, raids, battlegrounds and arenas, everything set to fade stays shown, as if its fade were Never. It fades again once you're back outside. Each card below has its own switch, to keep some parts fading in there.",
+              get = function() return DUI.Fade.AllOpenWorldOnly() end,
+              set = function(v) DUI.Fade.SetAllOpenWorldOnly(v == true) end,
+              default = function() return false end },
             { type = "toggle", key = "fadeOnFlight", since = "2.2.1", label = "Fade everything on a flight path",
               desc = "While a flight master flies you somewhere, the whole UI slowly fades away so you can watch the world go by. Point at a part to see it. It all comes back as you land; the flight timer stays." },
         } },
@@ -1983,6 +2327,11 @@ Options.RegisterPage({
             { type = "toggle", key = "magnet", label = "Snap to other frames",
               desc = "While moving frames, edges and centers line up with other frames. Hold Shift to drop anywhere." },
             RESET_POSITIONS,
+        } },
+        { label = "Controller", items = {
+            { type = "toggle", key = "padLootHigh", label = "Loot window in the upper middle", since = "2.8.3",
+              desc = "Opens the loot window in the upper middle of the screen, clear of the controller bars, or where you moved its handle in unlock mode. When off, the game opens it at the hidden mouse pointer.",
+              hidden = function() return not DUI.Pad.Features() end },
         } },
         { label = "Beta", items = {
             { type = "toggle", key = "hidePTRButton", invert = true, label = "Show the issue reporter",

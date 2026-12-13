@@ -618,24 +618,46 @@ T.test("clubs: right-click the guild's card: the game's menu, its show rules and
     T.eq(#GW.Calls("AddonLoad"), 0)
     clean()
 
-    -- Invite: the name box, then C_GuildInfo.Invite. Leave guild: asks first.
+    -- Leave guild: asks first, then the game's /gquit.
     ns = load(clubsSpec())
     open(ns)
     local W = DaylightUI.Widgets
-    local realPrompt, accept = W.Prompt, nil
-    W.Prompt = function(_, _, onAccept) accept = onAccept end
     m = rightClick(ns.Clubs.Line("guild"))
-    m.pick("invite")
-    W.Prompt = realPrompt
-    T.truthy(accept, "a name box")
-    accept("Mirelle")
-    T.eq(GW.Calls("GuildInvite")[1][1], "Mirelle")
     m.pick("leave")
     T.truthy(W.Asking(), "asks first")
     T.eq(#GW.Calls("GuildLeave"), 0)
-    W.Answer(true)
+    stub.ClickReload()
     T.eq(#GW.Calls("GuildLeave"), 1)
     clean()
+
+    -- Invite: the client refuses C_GuildInfo.Invite from addon code and from any
+    -- macro, the game's own /ginvite too. So the row hands over: the game's
+    -- window opens on the guild and its own Invite button opens its name box.
+    ns = load(clubsSpec())
+    open(ns)
+    m = rightClick(ns.Clubs.Line("guild"))
+    local row = onScreen(CreateFrame("Button", nil, UIParent))
+    m.opts.over(row, "invite")
+    row:GetScript("OnEnter")(row)
+    T.truthy(_G.DaylightUIGuildHand:IsShown(), "invite: hand-over on its row")
+    stub.SecureClick(_G.DaylightUIGuildHand, "LeftButton")
+    T.eq(#GW.Calls("GameInviteBox"), 1, "the game's own name box")
+    T.eq(GW.Calls("GameInviteBox")[1][1], "game")
+    GW.AcceptInvite("Mirelle")
+    T.eq(#GW.Calls("GuildInvite"), 1)
+    T.eq(GW.Calls("GuildInvite")[1][1], "Mirelle")
+    T.eq(#GW.Calls("AddonLoad"), 0)
+    clean()
+    -- The old way, a secure /ginvite macro button, gets the game's "A macro
+    -- script has been blocked" box.
+    local mac = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    mac:SetAttribute("useOnKeyDown", false)
+    mac:SetAttribute("type", "macro")
+    mac:SetAttribute("macrotext", "/ginvite Kaelen")
+    stub.SecureClick(mac, "LeftButton")
+    T.eq(#GW.Calls("GuildInvite"), 1, "refused")
+    T.eq(stub.errors[1], "MACRO_ACTION_FORBIDDEN: C_GuildInfo.Invite()")
+    stub.errors = {}
 end)
 
 T.test("clubs: Join or create opens the game's dialog through the game's own command", function()
@@ -862,30 +884,6 @@ T.test("roster: until the client has the members it says it's loading, and asks 
     clean()
 end)
 
-T.test("roster: the invite box offers online names outside the guild, as the game's does", function()
-    local ns = load()
-    open(ns)
-    _G.Enum.AutoCompleteEntryFlag = { InGuild = 4, Bnet = 8, Online = 16 }
-    local asked
-    _G.C_AutoComplete = { GetAutoCompleteResults = function(text, n, cursor, full, include, exclude)
-        asked = { text, include, exclude }
-        return { { name = "Kaelen" }, { name = "Kaelith" } }
-    end }
-    ns.Menus.Invite()
-    local box = _G.DaylightUIAsk.input
-    box:SetText("Kae")
-    box:GetScript("OnTextChanged")(box, true)
-    T.eq(asked[1], "Kae")
-    T.eq(asked[2], 16, "online only")
-    T.eq(asked[3], 4 + 8, "not already in a guild, not Battle.net")
-    local list = ns.Menus.InviteNames("Kae")
-    T.eq(list[1].insert, "Kaelen")
-    T.eq(list[2].label, "Kaelith")
-    _G.C_AutoComplete, _G.Enum.AutoCompleteEntryFlag = nil, nil
-    DaylightUI.Widgets.CloseAsk()
-    clean()
-end)
-
 T.test("roster: a member of the other faction gets the game's faction mark and its tooltip lines", function()
     local members = GW.Members()
     members[4].faction = 0
@@ -949,7 +947,7 @@ T.test("roster: right-click is the game's member menu, in its order, with its sh
     T.eq(keys, "title,friend,interact,invite,whisper,ignore,promote,other,copy")
     m.pick("promote")
     T.truthy(DaylightUI.Widgets.Asking(), "asks first")
-    DaylightUI.Widgets.Answer(true)
+    stub.ClickReload()
     T.eq(GW.Calls("SetLeader")[1][1], "Brannoc")
     clean()
 end)
@@ -962,13 +960,16 @@ T.test("roster: Invite to guild is off with the game's reason when full or not a
     local inv = foot.buttons[1]
     T.eq(plain(inv.text:GetText()), "Invite to guild")
     T.falsy(inv.spec.off)
-    local W = DaylightUI.Widgets
-    local real, accept = W.Prompt, nil
-    W.Prompt = function(_, _, onAccept) accept = onAccept end
-    inv:Click()
-    W.Prompt = real
-    accept("Mirelle")
+    handOver(inv)
+    T.eq(GW.Calls("GameInviteBox")[1][1], "game", "the game's own name box")
+    GW.AcceptInvite("Mirelle")
     T.eq(GW.Calls("GuildInvite")[1][1], "Mirelle")
+    -- The + beside the search box does the same.
+    ns = load(showOffline())
+    open(ns)
+    handOver(ns.Roster.page.add)
+    GW.AcceptInvite("Kaelen")
+    T.eq(GW.Calls("GuildInvite")[1][1], "Kaelen")
     -- Full: 12 of 12.
     ns = load(showOffline({ capacity = 12 }))
     open(ns)
@@ -1114,43 +1115,55 @@ T.test("card: the rank menu lists only the ranks you may give; one needing an au
     clean()
 end)
 
-T.test("card: a rank two steps away is reached one step per server answer", function()
+-- A rank row of the menu: hovered, it carries the secure button; clicked, the
+-- game's own /gpromote or /gdemote runs, once per rank between.
+local function rankRow(seen, rank)
+    local row = onScreen(CreateFrame("Button", nil, UIParent))
+    seen.opts.over(row, rank)
+    return handOver(row)
+end
+
+T.test("card: a rank two steps away is two of the game's /gpromote in one click", function()
     local ns = load(showOffline())
     open(ns)
     local f = pick(ns, "Garrett")   -- an Initiate (5)
     local seen = menuOf(function() f.rankMenu:Click() end)
-    seen.pick(3)   -- Veteran: two promotions
-    T.eq(#GW.Calls("Promote"), 1, "one step at a time")
-    T.eq(GW.Calls("Promote")[1][1], "Garrett")
-    tick(5)        -- the server answers; the next step goes
-    tick(5)
+    local hand = rankRow(seen, 3)   -- Veteran: two promotions
+    T.eq(hand:GetAttribute("macrotext1"), "/gpromote Garrett\n/gpromote Garrett")
     T.eq(#GW.Calls("Promote"), 2)
+    T.eq(GW.Calls("Promote")[1][1], "Garrett")
+    tick(10)
     T.eq(plain(f.rankMenu.text:GetText()), "Veteran")
-    tick(5)
-    T.eq(#GW.Calls("Promote"), 2, "there: no more steps")
     T.eq(#GW.Calls("Demote"), 0)
     -- Down two: Demote twice.
     seen = menuOf(function() f.rankMenu:Click() end)
-    seen.pick(5)
+    rankRow(seen, 5)
     tick(10)
     T.eq(#GW.Calls("Demote"), 2)
     T.eq(#GW.Calls("SetGuildRankOrder"), 0, "never the restricted call")
+    -- On a controller, A on the row clicks the same macro.
+    seen = menuOf(function() f.rankMenu:Click() end)
+    T.eq(seen.opts.secure(4).macrotext, "/gpromote Garrett")
     clean()
 end)
 
-T.test("card: a step the server ignores stops the walk instead of sending more", function()
-    local ns = load(showOffline({ drop = 5 }))
+T.test("card: a plain click on a rank row calls nothing the client refuses", function()
+    local ns = load(showOffline())
     open(ns)
     local f = pick(ns, "Garrett")
     local seen = menuOf(function() f.rankMenu:Click() end)
-    seen.pick(3)
+    stub.Key(function() seen.pick(3) end)
     tick(10)
-    T.eq(#GW.Calls("Promote"), 1, "the rank didn't move: no second step")
-    stub.Advance(10)
-    GW.Roster()
-    tick(5)
-    T.eq(#GW.Calls("Promote"), 1, "given up after a while")
-    T.isnil(ns.Card.walk)
+    T.eq(#GW.Calls("Promote"), 0)
+    -- A rank that needs an authenticator gets no button.
+    ns = load(showOffline({ authRanks = { [3] = true } }))
+    open(ns)
+    f = pick(ns, "Garrett")
+    seen = menuOf(function() f.rankMenu:Click() end)
+    local row = onScreen(CreateFrame("Button", nil, UIParent))
+    seen.opts.over(row, 3)
+    row:GetScript("OnEnter")(row)
+    T.falsy(_G.DaylightUIGuildHand and _G.DaylightUIGuildHand:IsShown() and _G.DaylightUIGuildHand.row == row)
     clean()
 end)
 
@@ -1163,22 +1176,67 @@ T.test("card: Remove is off unless you may remove and they rank below you; it as
     T.truthy(f.remove.off, "the same rank")
     f = pick(ns, "Brannoc")
     T.falsy(f.remove.off)
-    f.remove:Click()
+    onScreen(f.remove)
+    stub.MouseEnter(f.remove)
+    stub.Key(function() f.remove:Click() end)
     T.eq(#GW.Calls("Uninvite"), 0, "the first click only asks")
     T.eq(f.remove.text:GetText(), "Click again")
+    -- Armed, the game's /gremove sits on it: the client refuses Uninvite from
+    -- addon code, even in a click.
+    local hand = _G.DaylightUIGuildHand
+    T.truthy(hand and hand:IsShown() and hand.row == f.remove, "the secure button sits on the armed Remove")
+    T.eq(hand:GetAttribute("macrotext1"), "/gremove Brannoc")
     stub.Advance(1)
-    f.remove:Click()
+    stub.SecureClick(hand, "LeftButton")
     T.eq(GW.Calls("Uninvite")[1][1], "Brannoc")
     T.eq(#GW.Calls("RemoveFromGuild"), 0, "never the restricted call")
     tick(10)
     T.isnil(ns.Roster.Picked(), "the card closes")
     T.isnil(ns.Window.side.roster)
     T.falsy(roster(ns):find("Brannoc", 1, true))
+    -- Left armed, it lets go after a while and the secure button goes with it.
+    f = pick(ns, "Garrett")
+    onScreen(f.remove)
+    stub.MouseEnter(f.remove)
+    stub.Key(function() f.remove:Click() end)
+    T.truthy(hand:IsShown() and hand.row == f.remove)
+    stub.Advance(DaylightUI.Widgets.CONFIRM + 1)
+    tick(5)
+    T.falsy(hand:IsShown(), "no secure /gremove left on a disarmed Remove")
     -- Without the right: off.
     ns = load(showOffline({ rights = { viewOfficer = true } }))
     open(ns)
     f = pick(ns, "Garrett")
     T.truthy(f.remove.off)
+    clean()
+end)
+
+T.test("card: a long invite word gets its own row instead of spilling out of the button", function()
+    local real, word = _G.GetDisplayedInviteType, _G.REQUEST_INVITE
+    _G.REQUEST_INVITE = "Request to Join Group"   -- the game's English string
+    local kind = "INVITE"
+    _G.GetDisplayedInviteType = function() return kind end
+    local ns = load(showOffline())
+    open(ns)
+    local function inside(f, b)
+        local tw, bw = b.text:GetStringWidth(), b:GetWidth()
+        return tw + ns.Card.BUTTON_ROOM <= bw + 0.5, ("%s: text %d in a %d button"):format(b.text:GetText(), tw, bw)
+    end
+    local f = pick(ns, "Corvin")
+    T.falsy(f.wide, "a plain Invite shares the row with Whisper")
+    T.truthy(inside(f, f.invite)); T.truthy(inside(f, f.whisper))
+    kind = "REQUEST_INVITE"
+    f = pick(ns, "Lirien"); f = pick(ns, "Corvin")
+    T.eq(f.invite.text:GetText(), REQUEST_INVITE)
+    T.truthy(f.wide, "Request to Join Group takes the full width")
+    T.truthy(inside(f, f.invite))
+    local point, rel, relPoint = f.whisper:GetPoint(1)
+    T.eq(point .. " " .. relPoint, "BOTTOMLEFT TOPLEFT", "Whisper sits above Invite, not on top of it")
+    T.truthy(rel == f.invite)
+    kind = "INVITE"
+    f = pick(ns, "Lirien"); f = pick(ns, "Corvin")
+    T.falsy(f.wide, "back on one row for the next member")
+    _G.GetDisplayedInviteType, _G.REQUEST_INVITE = real, word
     clean()
 end)
 
@@ -1295,6 +1353,37 @@ local function chatTab(ns)
     tab(ns, "chat")
     return ns.Chat.page
 end
+
+T.test("chat: the game font preserves Russian letters on an English client", function()
+    local originalLocale, originalFace, originalFactory = _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily
+    local ok, err = pcall(function()
+        _G.GetLocale = function() return "enUS" end
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+        local ns = load(chatSpec({ enabled = true }))
+        _G.CreateFontFamily = function(name, definitions)
+            local family = CreateFont(name)
+            local members = {}
+            for _, definition in ipairs(definitions) do
+                local member = CreateFont(nil)
+                member:SetFont(definition.file, definition.height, definition.flags)
+                members[definition.alphabet] = member
+            end
+            family:SetFont(definitions[1].file, definitions[1].height, definitions[1].flags)
+            rawset(family, "GetFontObjectForAlphabet", function(_, alphabet) return members[alphabet] end)
+            return family
+        end
+        DaylightUI:Set("general", "font", "game")
+        DaylightUI.Style.PickFont()
+        local page = chatTab(ns)
+        local family = page.log:GetFontObject()
+        T.truthy(family and family.GetFontObjectForAlphabet, "the chat log uses an alphabet font family")
+        T.eq(family:GetFontObjectForAlphabet("roman"):GetFont(), "Fonts\\FRIZQT__.TTF")
+        T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+    end)
+    _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily = originalLocale, originalFace, originalFactory
+    if not ok then error(err, 0) end
+    clean()
+end)
 
 T.test("chat: hovering an item link in a line shows its tooltip; a name link or a secret one doesn't", function()
     local ns = load(chatSpec())
@@ -1444,6 +1533,50 @@ T.test("chat: older lines come 100 at a time when scrolled near the top, never p
     clean()
 end)
 
+-- What was said while you were offline: the client holds none of it until asked,
+-- and the game asks once the channel is connected (RequestInitialMessages).
+local function hasHistory(page)
+    local all = table.concat(lines(page), " | ")
+    return all:find("raid at eight", 1, true) ~= nil and all:find("count me in", 1, true) ~= nil, all
+end
+
+T.test("chat: lines from while you were offline come in once the channel connects after opening", function()
+    local ns = load(chatSpec({ held = 0, lateSubscribe = true }))
+    local page = chatTab(ns)
+    tick(5)
+    local ok, all = hasHistory(page)
+    T.truthy(ok, "the offline lines show: " .. all)
+    -- Officer connects the same way when picked.
+    page.chips.byId[2]:Click()
+    tick(5)
+    T.truthy(table.concat(lines(page), " | "):find("officers only", 1, true), "Officer's lines too")
+    clean()
+end)
+
+T.test("chat: an empty range the client holds is asked for, as the game's RangeIsEmpty does", function()
+    local ns = load(chatSpec({ held = 0, emptyRange = true }))
+    local page = chatTab(ns)
+    tick(5)
+    local ok, all = hasHistory(page)
+    T.truthy(ok, "the offline lines show: " .. all)
+    clean()
+end)
+
+T.test("chat: opened in chat lockdown, the offline lines are asked for once it ends", function()
+    local ns = load(chatSpec({ held = 0, lateSubscribe = true }))
+    stub.SetRestriction("Chat", true)
+    local page = chatTab(ns)
+    tick(5)
+    T.eq(#GW.Calls("RequestMore"), 0, "nothing asked while locked")
+    stub.SetRestriction("Chat", false)
+    GW.Presence("Odessa", "Online")   -- the roster changes, so the page draws again
+    tick(5)
+    local ok, all = hasHistory(page)
+    T.truthy(ok, "the offline lines show: " .. all)
+    T.eq(#GW.Calls("RequestMore"), 1, "asked once")
+    clean()
+end)
+
 T.test("chat: Enter sends from the key press, empties the box and lets go of the keyboard; empty sends nothing", function()
     local ns = load(chatSpec())
     local page = chatTab(ns)
@@ -1504,6 +1637,27 @@ T.test("chat: a name click whispers, a right-click opens the member's menu; othe
     T.eq(refs[1], "item:19019")
     T.eq(#refs, 1, "never SetItemRef for a name: from Daylight UI's code it taints the game's menu")
     S.Whisper, _G.SetItemRef = realW, realRef
+    clean()
+end)
+
+T.test("chat: a community invite never goes to SetItemRef from the guild page; Shift pastes it", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    local club = stub.Communities()
+    local realRef = _G.SetItemRef
+    _G.SetItemRef = stub.ClubTicketLink
+    local onLink = page.log:GetScript("OnHyperlinkClick")
+    onLink(page.log, "clubTicket:ABC123", "[Join: Friends]", "LeftButton")
+    T.eq(club.taint, nil, "the game's invite listener isn't made from Daylight UI's click")
+    T.eq(#club.requested, 0)
+    local pasted
+    local realInsert = DaylightUI.InsertLink
+    DaylightUI.InsertLink = function(text) pasted = text return true end
+    local realMod = _G.IsModifiedClick
+    _G.IsModifiedClick = function(what) return what == "CHATLINK" end
+    onLink(page.log, "clubTicket:ABC123", "[Join: Friends]", "LeftButton")
+    T.eq(pasted, "[Join: Friends]")
+    _G.IsModifiedClick, DaylightUI.InsertLink, _G.SetItemRef = realMod, realInsert, realRef
     clean()
 end)
 
@@ -2314,5 +2468,66 @@ T.test("data: a lockdown the client didn't report doesn't stop the roster for go
     for _, r in ipairs(ns.Data.Members()) do if r.name == "Odessa" then odessa = r end end
     T.eq(odessa.presence, "online")
     C_ChatInfo.InChatMessagingLockdown = said
+    clean()
+end)
+
+-- The game draws a guild's emblem from its big emblem sheet, cut by the
+-- tabard's emblemStyle and 7/8 as wide as it is tall (SetLargeGuildTabardTextures).
+-- The emblem file alone sat off center in the round portrait.
+T.test("header: the guild's emblem is cut from the game's sheet and centered", function()
+    local ns = load()
+    local function color(r, g, b) return { GetRGB = function() return r, g, b end } end
+    _G.C_GuildInfo.GetGuildTabardInfo = function()
+        return { backgroundColor = color(0.2, 0.1, 0.1), borderColor = color(1, 1, 1),
+            emblemColor = color(1, 0.4, 0.6), emblemFileID = 135026, emblemStyle = 18 }
+    end
+    local f = open(ns)
+    local e = f.emblem
+    T.truthy(e:IsShown(), "the emblem shows")
+    T.truthy(tostring(e:GetTexture()):find("GuildEmblemsLG_01", 1, true), "from the game's emblem sheet")
+    local l, r, t, b = e:GetTexCoord()
+    T.near(l, (18 % 16) / 16, 1e-6, "its column on the sheet")
+    T.near(r, (18 % 16 + 1) / 16, 1e-6, "one cell wide")
+    T.near(t, 1 / 16, 1e-6, "its row on the sheet")
+    T.near(b, 2 / 16, 1e-6, "one cell tall")
+    local h = f.portrait:GetHeight()
+    T.near(e:GetHeight(), h, 0.01, "as tall as the portrait")
+    T.near(e:GetWidth(), h * 7 / 8, 0.01, "7/8 as wide, as the game draws it")
+    local p, rel, rp = e:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(rel, f.portrait); T.eq(rp, "CENTER")
+    clean()
+end)
+
+-- The header's icons are a row other addons reach through the API. Hiding the
+-- headset there closes its gap; voice chat off keeps the room it always had.
+T.test("window: the header's icons are a row named after the window, and the API can take one out", function()
+    local ns = load(chatSpec({ voice = true }))
+    local f = open(ns)
+    local API = DaylightUI.API
+    local function names()
+        local out = {}
+        for i, e in ipairs(API.Icons(ns.Window.NAME)) do out[i] = e.key .. (e.shown and "" or "-") end
+        return table.concat(out, " ")
+    end
+    T.eq(names(), "voice options swap")
+    T.eq(f.headerRight, f.voice)
+    local room = f.headerRoom
+    local h = API.For("Neon").HideIcon(ns.Window.NAME, "voice")
+    T.falsy(f.voice:IsShown())
+    T.eq(names(), "voice- options swap")
+    T.eq(f.headerRight, f.gear, "the tabs hang on the gear now")
+    T.eq(f.headerRoom, room - 26)
+    T.eq(select(2, f.tabs[#f.tabs]:GetPoint(1)), f.gear)
+    API.Off(h)
+    T.truthy(f.voice:IsShown())
+    T.eq(f.headerRoom, room)
+    T.eq(select(2, f.tabs[#f.tabs]:GetPoint(1)), f.voice)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    clean()
+    ns = load(chatSpec())
+    f = open(ns)
+    T.falsy(f.voice:IsShown(), "voice chat off: no headset")
+    T.eq(f.headerRoom, room, "its room stays")
+    T.eq(f.headerRight, f.voice)
     clean()
 end)

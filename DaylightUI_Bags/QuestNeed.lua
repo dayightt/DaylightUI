@@ -134,8 +134,9 @@ function Need.OnTip(tip, data)
     if not (type(owner) == "table" and owner.dluiQuestDone) then return end
     if type(data.id) ~= "number" or isSecret(data.id) or owner.dluiQuestDone ~= data.id then return end
     local c = DUI.Style.INK.GOOD
+    -- No Show here: this runs as one of the item's post-calls, and the game
+    -- shows the tooltip after all of them (see Saved.OnTip).
     tip:AddLine(Need.TIP_ICON .. L["No quest you have needs this."], c[1], c[2], c[3])
-    if tip.Show and tip:IsShown() then tip:Show() end
 end
 
 local hooked = false

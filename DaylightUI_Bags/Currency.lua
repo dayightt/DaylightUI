@@ -15,18 +15,44 @@ Currency.SIZE = 14
 Currency.GAP = 8
 Currency.MAX = 6             -- the footer only has so much room
 
--- The Currency page, as the game's tracked currencies open it. Not in a fight,
--- where the game refuses ToggleCharacter from addon code; with the controller
--- UI on, opening the game's window from here would taint it, so the character
--- window opens on its own.
+-- The Currency page, as the game's tracked currencies open it, out of a fight.
+-- With the mouse, a shut character window is opened first by a secure click on
+-- the game's own button (Currency.Over), as if the player pressed it; this then
+-- turns it to the page. Opening it from Daylight UI's code instead would run
+-- the game's panel code under Daylight UI's taint, and the next window the game
+-- opened (the world map) would have its protected calls blocked.
 function Currency.OpenPage()
     if InCombatLockdown() then return end
-    if DUI.Pad and DUI.Pad.On() then
-        local follow = DUI.Char and DUI.Char.Follow
-        if follow and follow.OpenAlone then follow.OpenAlone("currency") end
-        return
+    local follow = DUI.Char and DUI.Char.Follow
+    if follow and follow.TogglePage then DUI.SafeCall(follow.TogglePage, "TokenFrame") end
+end
+
+Currency.OPEN_CLICK = "/click CharacterMicroButton"
+
+-- The secure button over a hovered currency. Its plain click opens the game's
+-- character window when it's shut; every click then goes on to Currency.Click.
+local caster
+function Currency.Over(b)
+    if InCombatLockdown() or not (DUI.Win and DUI.Win.Caster) or (DUI.Pad and DUI.Pad.On()) then return end
+    if type(_G.CharacterMicroButton) ~= "table" or type(_G.CharacterFrame) ~= "table" then return end
+    if not caster then
+        caster = DUI.Win.Caster({ name = "DaylightUIBagCurrency",
+            above = function() return caster and caster.over and caster.over:GetParent() end,
+            enter = function(s) local fn = s:GetScript("OnEnter"); if fn then fn(s) end end,
+            leave = function(s) local fn = s:GetScript("OnLeave"); if fn then fn(s) end end,
+            -- Asked again at the click: C may have opened it since the hover.
+            pre = function(_, button)
+                local b = caster.button
+                if b and button == "LeftButton" then
+                    b:SetAttribute("type1", (not CharacterFrame:IsShown()) and "macro" or nil)
+                end
+            end,
+            post = function(s, button) if button == "LeftButton" then Currency.Click(s.currencyID) end end })
     end
-    if type(ToggleCharacter) == "function" then DUI.SafeCall(ToggleCharacter, "TokenFrame") end
+    local c = caster
+    if c.button and c.button.row == b and c.button:IsShown() then return end
+    c.over = b
+    c.Over(b, { type1 = (not CharacterFrame:IsShown()) and "macro" or nil, macrotext1 = Currency.OPEN_CLICK })
 end
 
 function Currency.Click(id)
@@ -67,6 +93,7 @@ local function slot(f, i)
         Tips.Hint(L["Shift-click: stop showing it in your bag"])
         Tips.Flush(GameTooltip)
         GameTooltip:Show()
+        DUI.SafeCall(Currency.Over, self)
     end)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.currencySlots[i] = b

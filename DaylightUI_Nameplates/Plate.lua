@@ -30,8 +30,11 @@ DUI.Media.RegisterSlot(Plate.MEDIA.bars.execute, "Nameplates", "media.execute", 
 
 -- Never thicker than half the bar's own height, or a thin bar (friendly ones by
 -- default) is all border and no visible fill.
+-- General's border is sized for windows: a plate wears half of it, never under 3.
+function Plate.GeneralBorder(px) return math.max(3, math.floor(px * 0.5 + 0.5)) end
+-- The plates' own Border thickness is the real one.
 Plate.BORDER = function(px, h)
-    local t = math.max(3, math.floor(px * 0.5 + 0.5))
+    local t = Style.LookOwn(ns.Body.LOOK) and px or Plate.GeneralBorder(px)
     if type(h) == "number" and h > 0 then
         t = math.min(t, math.max(1, math.floor((h - 2) / 2)))
     end
@@ -155,7 +158,7 @@ Plate.THREAT_PULSE = { strength = 0.25, aggro = 0.7, warn = 0.4, glowLow = 0.35 
 Plate.EXECUTE_CLASSES = {
     WARRIOR = { 5308, 20658, 20660, 20661, 20662, always = true }, -- Execute
     PALADIN = { 24275, 24274, 24239, always = true }, -- Hammer of Wrath
-    PRIEST = { 32379, 32996 }, -- Shadow Word: Death
+    PRIEST = { 1309595, 1309633, 1309635, 1309636 }, -- Shadow Word: Death (this game's own ids, not retail's)
 }
 Plate.EXECUTE_ICON = 5308 -- the icon for "Always" on a class with no finisher (Execute's)
 Plate.EXECUTE_ICON_SIZE = 1.25 -- the icon, in bar heights
@@ -392,12 +395,26 @@ function Plate.Painted(p)
     R.Painted("nameplate", p, p.unit)
 end
 
--- Only the empty part's color, when a plugin holds the fill.
+-- Only the empty part's color: a dimmed copy of the bar's color r, g, b, or the
+-- one color picked (Bar background color, every plate's health and power bar).
 function Plate.SetBackColor(bar, r, g, b)
     local back = Style.BarBack(bar)
     if not back then return end
-    local k = Style.BAR_BACK_DIM
-    back:SetVertexColor(r * k, g * k, b * k, Style.BackAlphaOf(bar))
+    local c, a = ns.cfg, Style.BackAlphaOf(bar)
+    if c and c.backMode == "custom" and type(c.backColor) == "table" then
+        DUI.Palette.Paint(back, "SetVertexColor", c.backColor, a)
+        return
+    end
+    local k = c and tonumber(c.backBrightness) or Style.BAR_BACK_DIM
+    back:SetVertexColor(r * k, g * k, b * k, a)
+end
+
+-- A bar's fill, and its empty part as Plate.SetBackColor paints it. Also the
+-- paintBack handed to the gradient painters.
+function Plate.SetBarColor(bar, r, g, b)
+    bar:SetStatusBarColor(r, g, b, 1)
+    Style.NoteFillRGB(bar:GetStatusBarTexture(), r, g, b)
+    Plate.SetBackColor(bar, r, g, b)
 end
 
 -- ---------------------------------------------------------------------
@@ -1760,9 +1777,9 @@ function Plate.PaintThreatBar(p, c)
     local G = DUI.Gradients
     if not G then return end
     if cfg().threatFill == "pair" then
-        G.Paint(p.health, Plate.THREAT_PAIR[p.threatState])
+        G.Paint(p.health, Plate.THREAT_PAIR[p.threatState], Plate.SetBarColor)
     elseif Plate.GradientBar(c) then
-        G.PaintFrom(p.health, p.threatNow)
+        G.PaintFrom(p.health, p.threatNow, Plate.SetBarColor)
     end
 end
 
@@ -1779,7 +1796,7 @@ end
 -- real plate's or the preview's).
 function Plate.PaintKindBar(bar, c, rgb)
     if DUI.Gradients and Plate.GradientBar(c) then
-        DUI.Gradients.PaintFrom(bar, rgb)
+        DUI.Gradients.PaintFrom(bar, rgb, Plate.SetBarColor)
     end
 end
 
@@ -1829,7 +1846,9 @@ end
 -- name, by default a player's in their class color and anyone else's white, so
 -- you see at a glance who each mob is on. In a PvP match the name and class can
 -- be secret: the name goes whole to SetText and a secret class reads as unknown.
--- Redrawn on the mob's own UNIT_TARGET only, so nothing runs while it holds.
+-- Redrawn on the mob's own UNIT_TARGET, and asked again after its other events
+-- (Plate.MobTargetSoon), since the client doesn't send UNIT_TARGET for every
+-- plate's mob. Nothing runs while the mob does nothing.
 function Plate.MobTargetSize(p, c)
     local own = tonumber(c.mobTargetSize) or 0
     if own > 0 then return own end
@@ -1867,6 +1886,40 @@ function Plate.UpdateMobTarget(p)
     fs:SetText(name)
     Plate.PaintMobTarget(fs, tu)
     fs:Show()
+end
+
+-- The client leaves out UNIT_TARGET for some plates' mobs, so a mob that pulled
+-- or turned on someone else kept no line or the old name. Its health, threat,
+-- flag and cast events (Plate.MOB_TARGET_HINTS) ask again, every plate that
+-- had one at most once per MOB_TARGET_GAP, together on one timer.
+Plate.MOB_TARGET_GAP = 0.2
+Plate.MOB_TARGET_HINTS = {
+    UNIT_HEALTH = true, UNIT_THREAT_LIST_UPDATE = true, UNIT_FLAGS = true,
+    UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_STOP = true,
+    UNIT_SPELLCAST_CHANNEL_START = true, UNIT_SPELLCAST_CHANNEL_STOP = true,
+}
+local targetDue, targetQueued = {}, false
+
+local function recheckTargets()
+    targetQueued = false
+    for p, unit in pairs(targetDue) do
+        targetDue[p] = nil
+        if p.unit == unit then DUI.SafeCall(Plate.UpdateMobTarget, p) end
+    end
+end
+
+function Plate.MobTargetSoon(p)
+    if not p.mobTargetOn or targetDue[p] then return end
+    targetDue[p] = p.unit
+    if not targetQueued then
+        targetQueued = true
+        C_Timer.After(Plate.MOB_TARGET_GAP, recheckTargets)
+    end
+end
+
+-- A plate leaving forgets its pending ask.
+function Plate.ForgetMobTarget(p)
+    targetDue[p] = nil
 end
 
 -- Your threat on the mob as a % (threatPct, enemy plates only): the game's scaled
@@ -2015,18 +2068,18 @@ function Plate.UpdateBarColor(p)
         Plate.UpdateThreatSize(p)
         return Plate.Painted(p)
     end
-    Style.SetBarColor(p.health, r, g, b)
+    Plate.SetBarColor(p.health, r, g, b)
     if c.healthColor == "gradient" and not onBar and not kc then
-        Style.SetBarColor(p.health, Style.Neutral())
+        Plate.SetBarColor(p.health, Style.Neutral())
         DUI.Health.ApplyGradient(p.health, u)
     end
     -- Class gradient: the unit's pair, painted last so nothing plain clears it. A
     -- tapped mob (below) still goes gray.
     if c.healthColor == "classGradient" and not onBar and not kc and DUI.Gradients then
-        DUI.Gradients.PaintUnit(p.health, u)
+        DUI.Gradients.PaintUnit(p.health, u, Plate.SetBarColor)
     end
     local own = c.healthColor == "customGradient" and not onBar and not kc and DUI.Gradients
-    if own then DUI.Gradients.PaintStops(p.health, c.healthGradient) end
+    if own then DUI.Gradients.PaintStops(p.health, c.healthGradient, Plate.SetBarColor) end
     if kc then Plate.PaintKindBar(p.health, c, kc) end
     if onBar then Plate.PaintThreatBar(p, c) end
     -- A player whose class the game hides: the class layers carry the color.
@@ -2055,7 +2108,7 @@ function Plate.UpdateBarColor(p)
             pcall(fill.SetVertexColorFromBoolean, fill, tapped, tappedColor(), untappedColor(r, g, b))
         end
     elseif tapped then
-        Style.SetBarColor(p.health, Style.Neutral())
+        Plate.SetBarColor(p.health, Style.Neutral())
     end
     Plate.Painted(p)
 end
@@ -2151,17 +2204,7 @@ Plate.SHORT_ROOM = 0.22 -- share of the bar kept for the health text (each end f
 function Plate.ShortName(text, c)
     if not (c and c.shortNames == true) or type(text) ~= "string" or isSecret(text) then return text end
     if (strlenutf8 and strlenutf8(text) or #text) <= Plate.SHORT_AT then return text end
-    local words = {}
-    for w in text:gmatch("%S+") do words[#words + 1] = w end
-    if #words < 2 then return text end
-    local out = {}
-    for i = 1, #words - 1 do
-        local first = words[i]:match("^[%z\1-\127\194-\244][\128-\191]*")
-        -- A lowercase joining word ("of", "the") is dropped, not made an initial.
-        if first and first:lower() ~= first then out[#out + 1] = first .. "." end
-    end
-    out[#out + 1] = words[#words]
-    return table.concat(out, " ")
+    return DUI.ShortenName(text)
 end
 
 -- The name, each letter in the unit's gradient when chosen (not on a name a
@@ -3622,6 +3665,7 @@ local THREAT_EVENTS = { UNIT_THREAT_LIST_UPDATE = true }
 
 function Plate.OnEvent(p, event, unit, ...)
     if not p.unit then return end
+    if p.mobTargetOn and Plate.MOB_TARGET_HINTS[event] then Plate.MobTargetSoon(p) end
     local what = Plate.UNIT_EVENTS[event]
     if what == "health" then
         Plate.UpdateCorpse(p)
@@ -3755,6 +3799,7 @@ function Plate.Uninstall(p)
     p.questKindNow, p.questRNow = nil, nil
     p.level:SetText("")
     p.threatPct:Hide()
+    Plate.ForgetMobTarget(p)
     p.mobTarget:SetText("")
     p.mobTarget:Hide()
     p.dragon:Hide()
@@ -3804,6 +3849,8 @@ if DUI.APIReport then
             healthText = p.percent, power = pw, powerFill = pw and pw:GetStatusBarTexture(),
             powerBack = pw and Style.BarBack(pw), name = p.name, guild = p.sub, level = p.level,
             dragon = p.dragon, marker = p.marker, cast = p.cast,
+            -- 1.23: the quest mark ("!" or the objective's icon frame, its .icon) and its count.
+            quest = p.quest, questArt = p.questArt, questCount = p.questCount,
         }
     end)
     DUI.APIReport.Repainter("nameplate", function(p)

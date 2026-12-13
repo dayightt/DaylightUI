@@ -1,12 +1,14 @@
 -- Who page: a search box (the game's /who syntax: name, zone, class, guild, level or a
 -- range like "20-25"), drop-downs to tick any number of races, classes and zones (the game's
--- own lists; they go in the /who text, one term for each pick) and a Sort by drop-down (name, class, level via
--- C_FriendList.SortWho), Search and Reset, how many the server found, then the results: name in class color with guild, level, race
+-- own lists; they go in the /who text, one term for each pick) and a Sort by drop-down (name, class, level), Search and Reset, how many the server found, then the results: name in class color with guild, level, race
 -- and class below and zone on the right. Click picks one and opens a detail card beside
 -- the list (Social's, DUI.Social.Detail) with what is known of them and Whisper and
 -- Invite; click again to close it. Right-click offers the same at the cursor. Who results are routed to this page
 -- only while it shows (C_FriendList.SetWhoToUi, which is one client-wide switch; the
--- game's page does the same).
+-- game's page does the same). The client keeps one result list, which Location's
+-- lookup (Lookup.lua) also fills, so this page draws its own copy of the last answer
+-- that wasn't the lookup's, and sorts that copy itself: the client's SortWho would
+-- sort its one list, the lookup's answer included.
 
 local _, DUI = ...
 DUI.Lfg = DUI.Lfg or {}
@@ -103,6 +105,26 @@ function Who.Signature(text)
     return table.concat(parts, "|")
 end
 
+local function lookupsOwn() return ns.Lookup ~= nil and ns.Lookup.Mine() end
+
+-- This page's last answer: { list, total }, nil before any. The client keeps one result list,
+-- which Location's lookup (Lookup.lua) also fills, so this page keeps its own copy of the last
+-- answer that wasn't the lookup's, and Who.Sorted orders that copy: the client's SortWho
+-- would sort its one list, the lookup's answer included.
+local kept
+
+function Who.Results()
+    if not kept then return {}, 0 end
+    return kept.list, kept.total
+end
+
+-- Every answer but the lookup's, read when it comes, whether the page shows or not.
+DUI.RegisterEvent("WHO_LIST_UPDATE", function()
+    if lookupsOwn() then return end
+    local list, total = Data().Who()
+    kept = { list = list, total = total }
+end)
+
 -- A /who from the search box (Enter), a filter or a tab click. Empty search with no
 -- filter = everyone at the player's level.
 function Who.Send(text)
@@ -120,6 +142,7 @@ function Who.Send(text)
     Who.waitMsg = nil
     Who.token = (Who.token or 0) + 1
     local mine = Who.token
+    if ns.Lookup and ns.Lookup.WhoSent then ns.Lookup.WhoSent() end
     local origin = Enum and Enum.SocialWhoOrigin and Enum.SocialWhoOrigin.Social
     DUI.SafeCall(F.SendWho, text, origin)
     C_Timer.After(Who.COOL, function() Who.Render() end)
@@ -135,12 +158,12 @@ end
 
 -- The game turned the search down with WHO_COOLDOWN ("You must wait %d s. before using /who
 -- again", a red error line, in the player's language). Only that line counts: its pattern
--- is made from the game's own sentence, so another error with a number in it is not ours.
+-- is made from the game's own sentence, so another error with a number in it does not count.
 function Who.WaitPattern()
     local fmt = _G.WHO_COOLDOWN
     if type(fmt) ~= "string" or fmt == "" then fmt = "You must wait %d s. before using /who again." end
     -- The %d aside, the rest escaped so its punctuation is only text, then the %d takes its place.
-    local pattern = fmt:gsub("%%d", ""):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("", "(%%d+)")
+    local pattern = fmt:gsub("%%d", "\1"):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"):gsub("\1", "(%%d+)")
     return "^" .. pattern .. "$"
 end
 
@@ -197,8 +220,6 @@ end
 
 function Who.Sort(mode)
     Who.sort = mode
-    local F = friends()
-    if F and F.SortWho then DUI.SafeCall(F.SortWho, mode) end
     Who.Render()
 end
 
@@ -488,7 +509,7 @@ function Who.Render(page)
     page = page or Who.page
     if not (page and page:IsShown()) then return end
     layoutBar(page)
-    local list, total = Data().Who()
+    local list, total = Who.Results()
     -- Asking: the old answer goes and the list says so, as Find a group does.
     if Who.searching then list, total = {}, 0 end
     list = Who.Sorted(list)
@@ -620,11 +641,14 @@ function Who.Build(page)
         if F and F.SetWhoToUi then DUI.SafeCall(F.SetWhoToUi, true) end
     end)
     page:HookScript("OnHide", function()
+        -- A lookup still waiting needs its answer in the list; it switches this back itself.
+        if ns.Lookup and ns.Lookup.Busy() then return end
         local F = friends()
         if F and F.SetWhoToUi then DUI.SafeCall(F.SetWhoToUi, false) end
     end)
     DUI.RegisterEvent("UI_ERROR_MESSAGE", function(_, _, message) Who.Refused(message) end)
     DUI.RegisterEvent("WHO_LIST_UPDATE", function()
+        if lookupsOwn() then return end
         Who.searching = false
         -- Closed but the page still counts as shown: only draw while visible (opening fills it).
         -- Fresh results: rows lift in one after another.

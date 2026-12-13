@@ -3,8 +3,9 @@
 -- so a missing line never breaks anything and a half-done language still
 -- helps. Nothing is ever stored on a miss (the tests read the table).
 --
--- Each language gets a file next to this one (deDE.lua, ...) that hands its
--- lines over in a function:
+-- Each language gets a file next to this one (deDE.lua, ...), listed in
+-- DaylightUI.toc for its own client only and in DaylightUI_Languages' .toc,
+-- that hands its lines over in a function:
 --   local _, DUI = ...
 --   DUI.AddLanguage("deDE", function(L)
 --   L["Width"] = "Breite"
@@ -34,10 +35,14 @@ DUI.L = setmetatable({}, { __index = english })
 -- The languages there are, in the menu's order, each named in its own words.
 DUI.LANGUAGES = {
     { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Español" }, { "frFR", "Français" },
-    { "ruRU", "Русский" }, { "koKR", "한국어" }, { "zhCN", "简体中文" },
+    { "ruRU", "Русский" }, { "koKR", "한국어" }, { "zhCN", "简体中文" }, { "zhTW", "傳統中文" },
 }
 -- Clients whose language shares another's file.
 DUI.LANGUAGE_FILE = { esMX = "esES", enGB = "enUS" }
+
+-- Drafts no native speaker has checked whole: on only once a player picks
+-- one, so a client in that language keeps English on Automatic.
+DUI.LANGUAGE_PICKED_ONLY = { zhTW = true }
 
 local fills = {}
 local later = {}
@@ -53,19 +58,45 @@ local function fileOf(locale)
     return DUI.LANGUAGE_FILE[locale] or locale
 end
 
+-- The client compiles only its own language's file (DaylightUI.toc). The
+-- others live in this load-on-demand addon, loaded only for a player who
+-- picked a language that isn't the client's.
+DUI.LANGUAGES_ADDON = "DaylightUI_Languages"
+
+local function known(locale)
+    for _, lang in ipairs(DUI.LANGUAGES) do
+        if lang[1] == locale then return true end
+    end
+    return false
+end
+
+-- Loads the other languages' files. Switched off in the AddOns list or not
+-- installed, the client says no and the pick falls back like one with no file.
+local function loadOthers()
+    local A = C_AddOns
+    if not (A and type(A.LoadAddOn) == "function") then return end
+    A.LoadAddOn(DUI.LANGUAGES_ADDON)
+end
+
 function DUI.AddLanguage(locale, fill)
+    -- The language addon lists the client's own file too: it is in already.
+    if fills[locale] then return end
     fills[locale] = fill
-    if locale == fileOf(DUI.LOCALE) then fill(DUI.L) end
+    if locale == fileOf(DUI.LOCALE) and not DUI.LANGUAGE_PICKED_ONLY[locale] then fill(DUI.L) end
 end
 
 -- Puts the picked language on, once, as the saved variables load. nil or
--- "auto" keeps the client's; a language with no file here does too. The
+-- "auto" keeps the client's (English while that one is a draft); a language with no file here does too. The
 -- other languages' lines are let go after, so only one is ever kept.
 function DUI.UseLanguage(pick)
     if not later then return end
     local want = DUI.CLIENT_LOCALE
+    if type(pick) == "string" and pick ~= "enUS" and not fills[fileOf(pick)] and known(fileOf(pick)) then
+        loadOthers()
+    end
     if type(pick) == "string" and pick ~= "auto" and (pick == "enUS" or fills[fileOf(pick)]) then want = pick end
-    if fileOf(want) ~= fileOf(DUI.LOCALE) then
+    local draft = DUI.LANGUAGE_PICKED_ONLY[fileOf(want)] and want == pick
+    if fileOf(want) ~= fileOf(DUI.LOCALE) or draft then
         local L = DUI.L
         for k in pairs(L) do L[k] = nil end
         setmetatable(L, { __index = english })

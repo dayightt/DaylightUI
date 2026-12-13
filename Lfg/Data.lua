@@ -1,6 +1,6 @@
 -- What the group finder window reads from C_LFGList, mirroring
 -- Blizzard_GroupFinder_VanillaStyle: categories with activities at the player's level,
--- the player's listing, search results in the game's sort order, and the who list.
+-- the player's listing, search results (friends and guild members first, Order.Sort), and the who list.
 -- Names, notes and leaders come back secret during the client's chat lockdown. Secret
 -- fields are left out (never compared or used as keys), and results whose basics are
 -- secret are skipped.
@@ -82,10 +82,9 @@ function Data.LevelColor(a)
     return Style.INK.VALUE
 end
 
+-- The gear's "Show all levels" (Window.lua: Lfg.AllLevels).
 local function filterOff()
-    if type(GetCVarBool) ~= "function" then return false end
-    local ok, on = pcall(GetCVarBool, "disableSuggestedLevelActivityFilter")
-    return ok and on == true
+    return ns.Window ~= nil and ns.Window.AllLevels() == true
 end
 
 -- A category's activities at the player's level (LFGUtil_GetFilteredActivities): the
@@ -267,11 +266,27 @@ function Data.SortMode()
     return ORDER[mode] and mode or "level"
 end
 
+-- What Find's activity menu offers: the category's activities at the player's level,
+-- plus favorites the server still lists at any level.
+function Data.Offered(cat)
+    local out = Data.Filtered(cat)
+    local fav = ns.Filters and ns.Filters.Favorites()
+    if not fav or not next(fav) then return out end
+    local seen = {}
+    for _, id in ipairs(out) do seen[id] = true end
+    for _, id in ipairs(ask("GetAvailableActivities", cat) or {}) do
+        id = plain(id)
+        if fav[id] and not seen[id] and Data.Activity(id) then out[#out + 1] = id end
+    end
+    return out
+end
+
 -- A category's activities under their groups (groups in the game's order,
--- LFGUtil_SortActivityGroupIDs), each group sorted by Data.SortMode.
-function Data.Groups(cat)
+-- LFGUtil_SortActivityGroupIDs), each group sorted by Data.SortMode. offered: Find's
+-- menu, with favorites at any level, listed first.
+function Data.Groups(cat, offered)
     local byGroup, groups = {}, {}
-    for _, id in ipairs(Data.Filtered(cat)) do
+    for _, id in ipairs(offered and Data.Offered(cat) or Data.Filtered(cat)) do
         local a = Data.Activity(id)
         local gid = a.groupFinderActivityGroupID or 0
         if not byGroup[gid] then
@@ -287,7 +302,13 @@ function Data.Groups(cat)
         return x.id < y.id
     end)
     local order = ORDER[Data.SortMode()]
-    for _, g in ipairs(groups) do table.sort(g.acts, order) end
+    local fav = offered and ns.Filters and ns.Filters.Favorites() or {}
+    local function sort(x, y)
+        local fx, fy = fav[x.id] == true, fav[y.id] == true
+        if fx ~= fy then return fx end
+        return order(x, y)
+    end
+    for _, g in ipairs(groups) do table.sort(g.acts, sort) end
     return groups
 end
 
@@ -413,7 +434,7 @@ function Data.Result(id)
     local out = { id = id, acts = acts, mine = plain(r.hasSelf) == true, delisted = plain(r.isDelisted) == true,
         age = plain(r.age), note = plain(r.comment), newcomers = plain(r.newPlayerFriendly) == true,
         style = Data.PlaystyleWord(plain(r.generalPlaystyle)), styleInk = Data.PlaystyleInk(plain(r.generalPlaystyle)),
-        solo = n <= 1, members = {} }
+        styleID = plain(r.generalPlaystyle), solo = n <= 1, members = {} }
     if type(out.note) == "string" and out.note == "" then out.note = nil end
     for i = 1, n do
         local m = ask("GetSearchResultPlayerInfo", id, i)
@@ -448,7 +469,7 @@ function Data.Mine()
     if #acts == 0 then return nil end
     local style = plain(e.generalPlaystyle)
     local out = { id = "mine", acts = acts, mine = true, note = plain(e.comment), newcomers = plain(e.newPlayerFriendly) == true,
-        style = Data.PlaystyleWord(style), styleInk = Data.PlaystyleInk(style), members = {}, counts = {} }
+        style = Data.PlaystyleWord(style), styleInk = Data.PlaystyleInk(style), styleID = style, members = {}, counts = {} }
     if type(out.note) ~= "string" or out.note == "" then out.note = nil end
     if type(Data.listedAt) == "number" then out.age = math.max(0, GetTime() - Data.listedAt) end
     -- The home group, the way the game lists it; alone, just the player.
@@ -516,71 +537,48 @@ function Data.Places(r)
 end
 Data.FIVE_SHAPE = { TANK = 1, HEALER = 1, DAMAGER = 3 }
 
--- Does the listing have an open slot for one of the player's roles (HasRemainingSlotsForLocalPlayerRole).
-local function slotFor(r, mine)
-    local _, open, free = Data.Places(r)
-    local t = (open.TANK > 0 or free > 0) and mine.tank
-    local h = (open.HEALER > 0 or free > 0) and mine.healer
-    local d = (open.DAMAGER > 0 or free > 0) and mine.dps
-    return (t or h or d) == true, t == true, h == true
-end
-
--- The game's sort (LFGBrowseUtil_SortSearchResults): own listing first, then listings
--- matching the player's activities, then solo players first when in a group (groups
--- first when alone). Solo players by role (tank, healer, damage); groups by a slot for
--- the player's role, size, then tank and healer slots; then older first, then id.
+-- Who comes first (Order.Sort): groups and players listed alone each in their own
+-- order, your listing, friends and guild members before the rest. Browse splits them
+-- into their sections again, keeping this order.
 function Data.Sort(list)
-    local entry = Data.Entry()
-    local listed = {}
-    for _, id in ipairs(entry and entry.activityIDs or {}) do listed[id] = true end
-    local inGroup = IsInGroup and IsInGroup() == true
-    local mine = Data.Roles()
-    local function match(r)
-        for _, id in ipairs(r.acts) do if listed[id] then return true end end
-        return false
+    local groups, solo = {}, {}
+    for _, r in ipairs(list) do
+        if r.solo then solo[#solo + 1] = r else groups[#groups + 1] = r end
     end
-    local lead = { TANK = "tank", HEALER = "healer", DAMAGER = "dps" }
-    table.sort(list, function(a, b)
-        if a.mine ~= b.mine then return a.mine end
-        if entry then
-            local ma, mb = match(a), match(b)
-            if ma ~= mb then return ma end
-        end
-        if a.solo ~= b.solo then
-            if inGroup then return a.solo end
-            return b.solo
-        end
-        if a.solo then
-            for _, role in ipairs(Data.ROLES) do
-                local ca = a.roles and a.roles[lead[role]] == true
-                local cb = b.roles and b.roles[lead[role]] == true
-                if ca ~= cb then return ca end
-                if ca then break end
-            end
-        else
-            local sa, ta, ha = slotFor(a, mine)
-            local sb, tb, hb = slotFor(b, mine)
-            if sa ~= sb then return sa end
-            if #a.members ~= #b.members then return #a.members > #b.members end
-            if ta ~= tb then return ta end
-            if ha ~= hb then return ha end
-        end
-        local aa, ab = a.age or 0, b.age or 0
-        if aa ~= ab then return aa > ab end
-        return a.id < b.id
-    end)
+    ns.Order.Sort(groups, false)
+    ns.Order.Sort(solo, true)
+    for i = #list, 1, -1 do list[i] = nil end
+    for _, r in ipairs(groups) do list[#list + 1] = r end
+    for _, r in ipairs(solo) do list[#list + 1] = r end
     return list
 end
 
--- The last search's results (GetFilteredSearchResults), read and sorted.
+-- In a boss fight (chat lockdown) the client hides every listing: each reads secret
+-- but its id. Judged by the first listing that answers, as its member count is never
+-- missing otherwise.
+local function hiddenNow(ids)
+    for _, id in ipairs(ids) do
+        local v = plain(id)
+        local info = v and ask("GetSearchResultInfo", v)
+        if type(info) ~= "nil" then
+            return type(info) ~= "table" or secret(info.numMembers)
+        end
+    end
+    return false
+end
+
+-- The last search's results (GetFilteredSearchResults), read and sorted, and whether
+-- the client is hiding them (a boss fight): then the list is empty.
 function Data.Results()
     local _, ids = ask("GetFilteredSearchResults")
+    ids = type(ids) == "table" and ids or {}
+    if hiddenNow(ids) then return {}, true end
     local out = {}
-    for _, id in ipairs(type(ids) == "table" and ids or {}) do
+    for _, id in ipairs(ids) do
         local r = plain(id) and Data.Result(id)
         if r then out[#out + 1] = r end
     end
-    return Data.Sort(out)
+    return Data.Sort(out), false
 end
 
 -- Invite: a solo listed player, when the player is alone, leads or assists

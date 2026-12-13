@@ -82,7 +82,10 @@ local function shellFor(f)
     return s
 end
 
+-- Every portrait layout asks this first, with the frame's settings, so it
+-- also notes whether the picture's edges are shaded for Socket.Layout.
 function Socket.Wanted(f, cfg, mode)
+    f.portraitShade = cfg.portraitShade ~= false
     return cfg.portraitLook ~= "classic" and mode ~= "none" and shellFor(f) ~= nil
 end
 
@@ -144,9 +147,18 @@ function Socket.JoinX(reach, dy, off, square, wide)
     return math.sqrt(reach * reach - dy * dy) - off
 end
 
+local GLOW_PIECES = { "glow", "glowTight", "core", "coreCover", "coreUnder" }
+local function hideGlow(set)
+    set.glowOn = nil
+    for _, k in ipairs(GLOW_PIECES) do
+        if set[k] then set[k]:Hide() end
+    end
+end
+
 local function hideSet(set)
     if not set then return end
     set.outline:Hide(); set.band:Hide(); set.shadow:Hide()
+    hideGlow(set)
     for _, t in ipairs(set.outlines or {}) do t:Hide() end
     for _, t in ipairs(set.bands or {}) do t:Hide() end
 end
@@ -223,6 +235,71 @@ local function shadowSize(m, shell, half)
     return 2 * (half + S)
 end
 
+-- The border glow on a ring (General > Appearance, or the frame's own border
+-- look): halos of the ring's own shape in place of its shadow, and Neon's
+-- core line, a white shape with one in the ring's own color a pixel smaller
+-- over it, so one pixel of white shows on the middle of the ring's colored
+-- layer. Over a frame's border (over = true) one more shape in the ring's
+-- color first covers the frame's own core line where the ring sits.
+local function glowPieces(set, holder, layer, sub, over)
+    if set.glow then return end
+    set.glow = holder:CreateTexture(nil, "BACKGROUND", nil, -8)
+    set.glowTight = holder:CreateTexture(nil, "BACKGROUND", nil, -8)
+    if over then set.coreUnder = holder:CreateTexture(nil, layer, nil, sub - 1) end
+    set.core = holder:CreateTexture(nil, layer, nil, sub)
+    set.coreCover = holder:CreateTexture(nil, layer, nil, sub + 1)
+    hideGlow(set)
+end
+
+-- Places a set's glow around a ring of half-size half (T: the frame's border,
+-- m: where pixels are measured). Returns whether the shadow still shows.
+local function placeGlow(set, shell, m, T, ring, holder, layer, sub, over)
+    local Glow = DUI.ShellGlow
+    local spec = Glow and Glow.OfJoin(set, shell)
+    if not spec then
+        if set.glow then hideGlow(set) end
+        return true
+    end
+    glowPieces(set, holder, layer, sub, over)
+    set.glowOn = true
+    local half, D = ring.half, ring.wide
+    local function place(tex, size, file)
+        tex:SetTexture(file)
+        placeWhole(tex, ring.rel, size, ring.x, ring.y, ring.point, D)
+        tex:Show()
+    end
+    -- A halo drawn for this ring and reach: the shadow's art is solid nearly to
+    -- its edge, and a glow wider than a shadow showed as a flat slab.
+    local reach = Pixel.Px(m, spec.px)
+    place(set.glow, 2 * (half + reach), Glow.RingArt(ring.shape, half, reach))
+    if spec.tight > 0 then
+        local tight = Pixel.Px(m, Glow.TightPx(spec))
+        place(set.glowTight, 2 * (half + tight), Glow.RingArt(ring.shape, half, tight))
+    else
+        set.glowTight:Hide()
+    end
+    -- The colored layer: the band between its dark outline and inner line on a
+    -- heavy border, else the outline itself. Its middle, in whole pixels.
+    local one = Pixel.Px(m, 1)
+    local heavy = ring.heavy
+    local edge = heavy and one or 0
+    local thick = heavy and (T - 2 * one) or (T - one)
+    -- Two shapes stacked show through each other on a see-through border: no
+    -- core line on the ring there.
+    local solidBorder = (shell.opts.borderAlpha or Style.ShellLook(shell).borderAlpha or 1) >= 1
+    if spec.core > 0 and solidBorder and thick >= one - 1e-6 then
+        local d = edge + math.max(0, math.floor((thick / one - 1) / 2 + 1e-6)) * one
+        place(set.core, 2 * (half - d), ring.solid)
+        place(set.coreCover, 2 * (half - d - one), ring.solid)
+        if set.coreUnder then place(set.coreUnder, 2 * (half - one), ring.solid) end
+        set.coreHeavy = heavy
+    else
+        set.core:Hide(); set.coreCover:Hide()
+        if set.coreUnder then set.coreUnder:Hide() end
+    end
+    return spec.shadow
+end
+
 -- The fillet's box for a ring of radius r whose middle is e from the bar's
 -- edge, in the ring's own terms (x along the bar from the ring's middle, y away
 -- from the bar's middle): x0, x1, y0, y1. nil when the ring doesn't reach past
@@ -289,13 +366,40 @@ function Socket.LayoutEdges(f, shell, join, geo, cx, cy, one, heavy)
 end
 
 -- geo = { R, half, wide, off, outerRight, shapeArt, opening, free }, or nil for off.
+-- The ring's border inside the bar: the frame's border color, or lit with the
+-- ring by the border glow, in the ring's end color.
+local function paintGap(socket, join, shell)
+    local bc = shell.opts.borderColor or (Style.RestColors(shell))
+    local gspec = not (shell.opts.borderColor or shell.opts.bandColor or shell.opts.borderPair)
+        and DUI.ShellGlow and DUI.ShellGlow.OfJoin(join, shell)
+    if gspec and gspec.lit then
+        local glo, ghi = DUI.ShellGlow.Colors(gspec, shell, join.glowOver)
+        bc = join.side == "right" and ghi or glo
+    end
+    DUI.Palette.Paint(socket.gap, "SetVertexColor", bc, 1)
+end
+
+-- The portrait's colors again with nothing moved, for a glow that follows the
+-- unit's colors. The joined ring itself is repainted with the frame's border.
+function Socket.Repaint(f)
+    local p, shell = f.portrait, shellFor(f)
+    if not (p and shell and f.socketOn) then return end
+    local join = Socket.Join(f)
+    if not join then return end
+    if f.portraitFree then
+        Style.PaintJoin(join, shell)
+    elseif f.socket then
+        paintGap(f.socket, join, shell)
+    end
+end
+
 function Socket.Layout(f, geo)
     local p = f.portrait
     local shell = shellFor(f)
     local join = shell and Style.ShellJoin(f)
     if not geo or not shell or not p then
         f.socketOn = false
-        f.socketJoinX = nil
+        f.socketJoinX, f.socketJoinTopX = nil, nil
         clearSet(join)
         if p then
             clearSet(p.own)
@@ -323,7 +427,7 @@ function Socket.Layout(f, geo)
     p.vignette:SetSize(open + 2 * D, open)
     p.vignetteMask:SetTexture(solid, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     p.vignetteMask:SetSize(open + 2 * D, open)
-    p.vignette:Show()
+    p.vignette:SetShown(f.portraitShade ~= false)
 
     local socket = f.socket or makeSocket(f)
     socket:SetFrameLevel(math.max(0, p:GetFrameLevel() - 1))
@@ -331,10 +435,12 @@ function Socket.Layout(f, geo)
     if geo.free then
         clearSet(join)
         socket.gap:Hide(); socket.gapBand:Hide(); socket.cast:Hide()
-        f.socketJoinX = nil
+        f.socketJoinX, f.socketJoinTopX = nil, nil
         if not p.own then makeOwn(p) end
         local own = p.own
         own.side, own.shadowK = side, Socket.SHADOW_K
+        -- On its own it sweeps the glow's two colors across itself.
+        own.glowFrom, own.sweep = f.glowPortrait, true
         own.outline:SetTexture(solid)
         own.band:SetTexture(solid)
         own.shadow:SetTexture(soft)
@@ -343,7 +449,8 @@ function Socket.Layout(f, geo)
         placeWhole(own.shadow, p, shadowSize(m, shell, half), 0, -one, nil, D)
         own.outline:Show()
         own.band:SetShown(heavy)
-        own.shadow:Show()
+        local ring = { half = half, wide = D, rel = p, x = 0, y = 0, solid = solid, shape = geo.shapeArt, heavy = heavy }
+        own.shadow:SetShown(placeGlow(own, shell, m, Pixel.Px(m, Style.BorderPx(f)), ring, p, "BACKGROUND", -4))
         Style.PaintJoin(own, shell)
         Socket.Threat(f, f.threatNow, f.threatFlag)
         return
@@ -356,6 +463,7 @@ function Socket.Layout(f, geo)
     local cy = H / 2 + (f.portraitY or 0)
 
     join.side, join.shadowK = side, Socket.SHADOW_K
+    join.glowFrom = f.glowPortrait
     -- The bar's lit top line would end at the ring on top, with nothing like
     -- it below: off, so the frame meets the ring the same top and bottom.
     shell.opts.noLit = true
@@ -367,7 +475,9 @@ function Socket.Layout(f, geo)
     placeWhole(join.shadow, f, shadowSize(f, shell, half), cx, cy - one, "BOTTOMLEFT", D)
     join.outline:Show()
     join.band:SetShown(heavy)
-    join.shadow:Show()
+    -- Over the frame's own border: above its core line (ShellGlow, BORDER 4).
+    local ring = { half = half, wide = D, rel = f, x = cx, y = cy, point = "BOTTOMLEFT", solid = solid, shape = geo.shapeArt, heavy = heavy }
+    join.shadow:SetShown(placeGlow(join, shell, f, T, ring, shell, "BORDER", 6, true))
     Socket.LayoutEdges(f, shell, join, geo, cx, cy, one, heavy)
     join.rings = { socket.gapBand }
     Style.PaintJoin(join, shell)
@@ -375,9 +485,8 @@ function Socket.Layout(f, geo)
     -- Inside the bar the ring keeps its whole border, outline and band, so it
     -- is as thick there as outside, with a soft shadow it casts on the bar.
     local box = { T, W - T, T, H - T }
-    local bc = shell.opts.borderColor or (Style.RestColors(shell))
     socket.gap:SetTexture(solid)
-    DUI.Palette.Paint(socket.gap, "SetVertexColor", bc, 1)
+    paintGap(socket, join, shell)
     placeCrop(socket.gap, f, cx, cy, half, box, D)
     socket.gapBand:SetTexture(solid)
     placeCrop(socket.gapBand, f, cx, cy, half - one, box, D)
@@ -389,9 +498,11 @@ function Socket.Layout(f, geo)
     placeCrop(socket.cast, f, cx + toward * shift, cy - shift,
         half * (1 + Socket.CAST_REACH), box, D)
 
-    -- The level tag sits on the bottom join, when the ring reaches past it.
-    f.socketJoinX = Socket.JoinX(half, cy, geo.off, geo.shapeArt ~= nil, D)
-        and (Socket.TAG_AT * geo.R + D - geo.off) or nil
+    -- The level tag sits on the bottom join, when the ring reaches past it,
+    -- or the top join while a bar hangs from the bottom edge.
+    local tagX = Socket.TAG_AT * geo.R + D - geo.off
+    f.socketJoinX = Socket.JoinX(half, cy, geo.off, geo.shapeArt ~= nil, D) and tagX or nil
+    f.socketJoinTopX = Socket.JoinX(half, H - cy, geo.off, geo.shapeArt ~= nil, D) and tagX or nil
     -- The set just shown takes the threat color the frame has now.
     Socket.Threat(f, f.threatNow, f.threatFlag)
 end

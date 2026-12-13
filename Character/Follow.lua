@@ -4,9 +4,9 @@
 -- sight. This window shows while that one is open, on the same page. A frame
 -- under a hidden parent never gets OnShow, so it's polled with one IsShown per frame.
 --
--- The X and tabs go through ToggleCharacter so the two can't disagree. In combat
--- the game refuses HideUIPanel from addons, so the X fades this window at once
--- and closes the game's after combat.
+-- Tabs go through ToggleCharacter so the two can't disagree; the X hides the
+-- game's window (Win.HideGame). In combat the X fades this window at once and
+-- closes the game's after combat.
 
 local _, DUI = ...
 DUI.Char = DUI.Char or {}   -- the character window's own namespace
@@ -62,13 +62,15 @@ end
 
 -- Brings the game's window back on screen for pages it must show itself, like
 -- the currency transfer. Out of combat only. It's parked again once closed.
+-- Only an open one: opening a shut one from here would run the game's panel
+-- code under Daylight UI's taint (Follow.TogglePage).
 function Follow.Unpark(frameName)
     local g = Follow.Game()
-    if not (g and Follow.parked) or InCombatLockdown() then return false end
+    if not (g and Follow.parked and g:IsShown()) or InCombatLockdown() then return false end
     if ns.Slots then ns.Slots.Return() end
     Follow.parked = false
     g:SetParent(UIParent)
-    if g:IsShown() then ToggleCharacter(frameName, true) else ToggleCharacter(frameName) end
+    ToggleCharacter(frameName, true)
     DUI.Fire("GameWindowBack", "character", "character", g)
     return true
 end
@@ -88,21 +90,25 @@ function Follow.Close()
         DUI.AfterCombat(Follow.Sync, "characterSync")
         return
     end
-    if g:IsShown() then ToggleCharacter(g.activeSubframe or "PaperDollFrame")
+    -- Hidden, not toggled: ToggleCharacter from here closes it through HideUIPanel,
+    -- which leaves the game's panel manager tainted (Win.HideGame).
+    if g:IsShown() then
+        DUI.Win.HideGame(g)
+        if Follow.override == false then Follow.override = nil end
     elseif Follow.override == true then Follow.override = nil end   -- opened alone (Follow.OpenAlone)
 end
 
--- After combat, bring the game's window in line with this one.
+-- After combat, bring the game's window in line with this one. Opened in the
+-- fight, this one stays open by itself (as Follow.OpenAlone): opening the game's
+-- from here would run its panel code under Daylight UI's taint, and the next
+-- window the game opened (the world map) would have its protected calls blocked.
 function Follow.Sync()
     local g = Follow.Game()
     local want = Follow.override
     Follow.override = nil
     if not g then return end
-    if want == false and g:IsShown() then ToggleCharacter(g.activeSubframe or "PaperDollFrame") end
-    if want == true and not g:IsShown() then
-        local p = ns.Window.PageInfo(ns.window and ns.window.current or "character")
-        ToggleCharacter(p and p.frame or "PaperDollFrame")
-    end
+    if want == false and g:IsShown() then DUI.Win.HideGame(g) end
+    if want == true and not g:IsShown() and Follow.Ready() then Follow.override = true end
 end
 
 -- Pressing C after closing with the X in combat: the game's hidden window was
@@ -147,6 +153,33 @@ function Follow.ToggleInFight()
 end
 
 local wasOpen, wasPage = false, nil
+
+-- Opens or closes this window on one page (a frame name, "TokenFrame") for
+-- Daylight UI's own clicks: a bag's currency, a data text. Out of combat. The
+-- game's window is never opened or closed through ToggleCharacter from here,
+-- which runs its panel code under Daylight UI's taint: open, only its page
+-- changes (ToggleCharacter with onlyShow stops before that code) or it's
+-- hidden (Win.HideGame); shut, this window opens by itself. Returns false when
+-- nothing could be done (the game's own window picked, and shut).
+function Follow.TogglePage(frameName)
+    local g = Follow.Game()
+    if not g or InCombatLockdown() then return false end
+    local id = Follow.PageOfFrame(frameName) or "character"
+    if g:IsShown() then
+        local sub = _G[frameName]
+        if type(sub) == "table" and sub:IsShown() then
+            if Follow.parked then Follow.Close() else DUI.Win.HideGame(g) end
+        elseif Follow.parked and DUI.Pad.On() then
+            -- On a controller the game's page change taints it (Follow.Select).
+            ns.Window.ShowPage(id)
+        else
+            ToggleCharacter(frameName, true)
+        end
+        return true
+    end
+    if Follow.Want() and ns.window and ns.window.current == id then Follow.Close(); return true end
+    return Follow.OpenAlone(id)
+end
 
 -- Opens this window on a page by itself, with the game's window left shut. For
 -- what the game opens its own window for but Daylight UI can't ask it to: with

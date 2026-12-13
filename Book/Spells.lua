@@ -652,7 +652,11 @@ function Spells.Build(page)
         if Spells.binding and not (f and Win.IsOpen(f)) then DUI.ClickBind.Set(false) end
     end)
     for _, e in ipairs(Spells.EVENTS) do
-        DUI.RegisterEvent(e, function() Spells.Soon() end)
+        -- UNIT_PET fires for every group member's pet; only the player's changes the book.
+        DUI.RegisterEvent(e, function(_, unit)
+            if e == "UNIT_PET" and unit ~= "player" then return end
+            Spells.Soon()
+        end)
     end
     DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", function() Spells.Cooldowns() end)
     DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function() Spells.BarsSoon() end)

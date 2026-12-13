@@ -28,10 +28,9 @@ Store.TRIM_SLICE = 2000          -- items the login trim looks at a frame (a com
 local added = 0   -- new keys recorded so far: a walk across frames starts again after one
 
 -- The ruleset's table for reading, nil when it has none (a read makes no
--- entry). Read-only, the session copy: it may hold this session's writes.
+-- entry).
 local function peek(rkey)
     if rkey == nil then return nil end
-    if DB.readOnly then return DB.RulesetData(rkey) end
     local prices = DB.Prices()
     local rulesets = prices and prices.rulesets
     local data = type(rulesets) == "table" and rulesets[rkey]
@@ -269,15 +268,13 @@ local function trimSliced(list, now)
 end
 
 -- Old items go at login, in every saved ruleset (an alt on another ruleset
--- would otherwise keep its stale items until someone plays there). A
--- read-only session trims only the current one: its session copy, the
--- one this session reads; the others aren't copied just to be trimmed.
+-- would otherwise keep its stale items until someone plays there).
 ns.On("Login", function()
     local now, current = ns.Game.Now(), ns.Ruleset.Key()
     local prices = DB.Prices()
     local rulesets = type(prices) == "table" and prices.rulesets
     local list = {}
-    if DB.readOnly or type(rulesets) ~= "table" then
+    if type(rulesets) ~= "table" then
         list[1] = current
     else
         for rkey in pairs(rulesets) do list[#list + 1] = rkey end

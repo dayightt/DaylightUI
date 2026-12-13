@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: |cffa335eeDaylightUI|r Languages by |cff1e90ffD|r|cff4a7ff2a|r|cff766ee0y|r|cffa25ec7l|r|cffc9559fi|r|cffe65a72g|r|cfff67a44h|r|cffff9a1ft|r
+## Notes: Daylight UI's text in a language other than the game's. Loads only when one is picked on Daylight UI's Home page.
+## Author: Daylight
+## Category: DaylightUI
+## Version: 2.8.4
+## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
+## Dependencies: DaylightUI
+## LoadOnDemand: 1
+
+Languages.lua
+..\DaylightUI\Locales\ruRU.lua
+..\DaylightUI\Locales\zhCN.lua
+..\DaylightUI\Locales\zhTW.lua
+..\DaylightUI\Locales\koKR.lua
+..\DaylightUI\Locales\frFR.lua
+..\DaylightUI\Locales\esES.lua
+..\DaylightUI\Locales\deDE.lua

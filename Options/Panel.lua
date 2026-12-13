@@ -387,10 +387,11 @@ local function build()
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)
     frame:RegisterForDrag("LeftButton")
-    -- When the row the D-pad was on goes away (a setting that redraws its page),
-    -- it stays on this page instead of the window's top left, the page list,
-    -- whose first entry would show Home.
-    frame.padFallback = function() return Panel.FirstStop() end
+    -- When the row the D-pad was on goes away (a setting that redraws its page,
+    -- a search, another tab), it goes to the first row shown, or to the page in
+    -- the list when none shows (Design mode before a piece is picked), instead
+    -- of the window's top left, the page list, whose first entry would show Home.
+    frame.padFallback = function() return Panel.FirstStop() or Panel.PageButton(current) end
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     frame:SetScript("OnHide", function()
@@ -401,7 +402,7 @@ local function build()
     frame.bg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
     DUI.Palette.Paint(frame.bg, "SetColorTexture", C.window, 0.97)
     topLine = frame:CreateTexture(nil, "ARTWORK")
-    topLine:SetTexture(Style.GRADIENT_FILE)
+    topLine:SetColorTexture(1, 1, 1, 1)
     topLine:SetHeight(2)
     -- Fade only, no lift: moving a window this full costs fps.
     -- Escape closes it through the motion kit's stand-in so it still fades.
@@ -486,6 +487,9 @@ local function layoutFrame()
     topLine:ClearAllPoints()
     topLine:SetPoint("TOPLEFT", frame, "TOPLEFT", T, -T)
     topLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -T, -T)
+    -- The top line takes the player's accent, read when painting so an
+    -- accent change shows on the next repaint.
+    W.TintAccent(topLine, 1)
 end
 
 -- State for the nav: current page, and while searching the match counts
@@ -737,6 +741,14 @@ end
 -- end, LB/RB switch tabs or pages, and the right stick scrolls.
 -- This finds the page's first stop, where A from the page list lands.
 function Panel.FirstStop()
+    -- While searching, the results stand in for the page: their first row
+    -- (the first block sits top left).
+    if results and results:IsVisible() then
+        for _, row in ipairs(results.shown or {}) do
+            if row.padRow and row:IsVisible() then return row end
+        end
+        return nil
+    end
     local pf = pageFrames[current]
     if not pf or not pf:IsVisible() then return nil end
     -- Cards are laid out top left first, so take the first row in view.
@@ -825,6 +837,18 @@ function Panel.PadAim(row)
     local rows = Panel.PadRows()
     aim(row, D.RIGHT, across(rows, row, 1))
     aim(row, D.LEFT, across(rows, row, -1) or Panel.PageButton(current))
+end
+
+-- What the page shows changed in place (a search's results, another tab or
+-- card, Design mode): Right from the page in the list aims at what shows now,
+-- and Pad.Settle lets the game learn the new rows and moves a D-pad left on a
+-- row that just hid to the window's padFallback (else the game moves on from
+-- the hidden row: Up from a row of the old tab landed on the section list).
+function Panel.PadChanged()
+    if not (frame and frame:IsShown()) or InCombatLockdown() or not (DUI.Pad and DUI.Pad.On()) then return end
+    local b = Panel.PageButton(current)
+    if b then Panel.PadAimList(b) end
+    DUI.Pad.Settle()
 end
 
 -- Right from the page in the list goes into the page, like A.
@@ -998,6 +1022,7 @@ function Panel.Search(text)
             DUI.Motion.SlideIn(results, 0, -Panel.SLIDE)
             fadeInChrome()
         end
+        Panel.PadChanged()
         return
     end
     local page = Options.GetPage(current)
@@ -1012,6 +1037,7 @@ function Panel.Search(text)
     DUI.Motion.SlideIn(pf, 0, -Panel.SLIDE)
     fadeInChrome()
     updateScrollBar()
+    Panel.PadChanged()
 end
 
 -- Opens a result heading's page at those settings.
@@ -1033,6 +1059,7 @@ function Panel.SetTab(name)
     scroll:SetVerticalScroll(0)
     Panel.Refresh()
     DUI.Motion.SlideIn(pf, Panel.SLIDE * (to > from and 1 or -1), 0)
+    Panel.PadChanged()
 end
 
 -- Shows one card on its own, or all of them with nil. Picking the card
@@ -1047,6 +1074,7 @@ function Panel.Focus(card)
     Panel.Refresh()
     -- Animate the cards in like a page.
     if changed and pf:IsVisible() then DUI.Motion.SlideIn(pf, 0, -Panel.SLIDE) end
+    if changed then Panel.PadChanged() end
 end
 
 -- Jumps to settings, e.g. from a click on the live sample. If they all sit in
@@ -1182,6 +1210,7 @@ function Panel.SetDesign(on)
     if not current then return end
     designPages[current] = on == true or nil
     Panel.Refresh()
+    Panel.PadChanged()
 end
 function Panel.Strip() return sampleStrip end
 function Panel.Chips() return chips end
@@ -1275,7 +1304,7 @@ DUI.On("Login", function()
         b:SetWidth(220)
         b:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
         b:SetScript("OnClick", function()
-            if SettingsPanel and HideUIPanel then HideUIPanel(SettingsPanel) end
+            if SettingsPanel then DUI.Win.HideGame(SettingsPanel) end
             Panel.Show()
         end)
         Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(f, "DaylightUI"))

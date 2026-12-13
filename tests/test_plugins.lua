@@ -278,3 +278,131 @@ T.test("plugins page: an addon that changes things without registering gets a ca
     T.truthy(byLabel.NotAnAddon, "a card")
     T.truthy(DUI.Options.IsHidden(page, rowOf(byLabel.NotAnAddon, "toggle")), "not an addon: no switch")
 end)
+
+-- Only real plugins run. An addon that requires Daylight UI must be named
+-- "Name (DaylightUI Plugin)" in the AddOns list, and the DaylightUI_ folder
+-- names are Daylight UI's own. Anything else is refused: whatever it asks of
+-- Daylight UI does nothing, with one line in chat, and no error.
+
+-- The client's call stack while an addon's file runs (the folder is what's read).
+local function from(folder, ...)
+    local lines = {}
+    for _, f in ipairs({ ... }) do lines[#lines + 1] = '[string "@Interface/AddOns/' .. f .. '/Core.lua"]:12: in function <x>' end
+    lines[#lines + 1] = '[string "@Interface/AddOns/' .. folder .. '/' .. folder .. '.lua"]:5: in main chunk'
+    return table.concat(lines, "\n")
+end
+
+-- deps: addon -> its required addons, as GetAddOnDependencies returns them.
+local function asAddon(stack, deps, fn)
+    local oldStack, oldDeps = _G.debugstack, C_AddOns.GetAddOnDependencies
+    _G.debugstack = function() return stack end
+    C_AddOns.GetAddOnDependencies = function(n)
+        if deps[n] then return unpack(deps[n]) end
+    end
+    local ok, err = pcall(fn)
+    _G.debugstack = oldStack
+    return ok, err, function() C_AddOns.GetAddOnDependencies = oldDeps end
+end
+
+local function chatCount(text)
+    local n = 0
+    for _, m in ipairs(stub.chat) do
+        if string.find(m, text, 1, true) then n = n + 1 end
+    end
+    return n
+end
+
+T.test("plugins: a plugin that requires Daylight UI without the name in the AddOns list is refused, its modules never run", function()
+    local enabled = false
+    local ok, err, undo
+    local DUI = withPlugin(function(DUI)
+        stub.addonMeta.Rip = { Title = "Rip Bars" }
+        ok, err, undo = asAddon(from("Rip"), { Rip = { "DaylightUI" } }, function()
+            DUI.RegisterPlugin("Rip", { needs = { 1, 0 } })
+            DUI:RegisterModule("RipBars", barsModule("RipBars", "Rip", { OnEnable = function() enabled = true end }))
+        end)
+    end)
+    undo()
+    T.truthy(ok, tostring(err))
+    T.truthy(DUI.Plugins.list.Rip.off, "off")
+    T.falsy(enabled, "its module never started")
+    T.isnil(sectionOf(DUI, "plugin:Rip"), "no section")
+    T.eq(chatCount("Rip Bars"), 1, "one line in chat")
+    T.truthy(stub.ChatContains("(DaylightUI Plugin)"), "says how it should be named")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
+T.test("plugins: a plugin named right, and an addon that only uses Daylight UI when it's there, both run", function()
+    local ok1, ok2, undo1, undo2
+    local DUI = withPlugin(function(DUI)
+        stub.addonMeta.Good = { Title = "Good Bars (DaylightUI Plugin)" }
+        stub.addonMeta.Maps = { Title = "Maps" }
+        ok1, _, undo1 = asAddon(from("Good"), { Good = { "DaylightUI" } }, function() DUI.RegisterPlugin("Good") end)
+        ok2, _, undo2 = asAddon(from("Maps"), { Maps = {} }, function() DUI.RegisterPlugin("Maps") end)
+    end)
+    undo1(); undo2()
+    T.truthy(ok1 and ok2)
+    T.falsy(DUI.Plugins.list.Good.off)
+    T.falsy(DUI.Plugins.list.Maps.off, "optional: not a plugin, so not held to the name")
+    T.truthy(DUI.Plugins.list.Maps.untagged, "still told on General > Plugins")
+end)
+
+T.test("plugins: an addon in a DaylightUI_ folder that isn't Daylight UI's gets nothing, without an error", function()
+    local DUI = withPlugin(function() end)
+    stub.addonMeta.DaylightUI_FakeIcons = { Title = "Fake Icons (DaylightUI Plugin)" }
+    local me, handle
+    local ok, err, undo = asAddon(from("DaylightUI_FakeIcons"), {}, function()
+        me = DUI.API.For("FakeIcons")
+        me.AddNpcPortraits("cats", { label = "Cats", friendly = "a.png", foes = "b.png", size = 256 })
+        handle = DUI.API.On("Login", function() end)
+        me.AddNpcPortraits("dogs", { label = "Dogs", friendly = "a.png", foes = "b.png", size = 256 })
+    end)
+    undo()
+    T.truthy(ok, tostring(err))
+    T.truthy(me, "a view, so its calls don't error")
+    T.isnil(handle, "no listener")
+    T.isnil(DUI.APIReport.Changes("FakeIcons"), "nothing added")
+    T.eq(chatCount("Fake Icons"), 1, "one line, however many calls")
+    T.truthy(stub.ChatContains("DaylightUI_"), "says why")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
+T.test("plugins: a refused addon's module without a plugin isn't registered either", function()
+    local ok, err, undo
+    local DUI = withPlugin(function(DUI)
+        stub.addonMeta.Loner = { Title = "Loner" }
+        ok, err, undo = asAddon(from("Loner"), { Loner = { "DaylightUI", "DaylightUI_UnitFrames" } }, function()
+            DUI:RegisterModule("LonerThing", { label = "Loner" })
+        end)
+    end)
+    undo()
+    T.truthy(ok, tostring(err))
+    T.isnil(DUI:GetModule("LonerThing"))
+end)
+
+T.test("plugins: the addon judged is the first one on the stack that isn't Daylight UI's", function()
+    local DUI = withPlugin(function() end)
+    stub.addonMeta.Rip = { Title = "Rip" }
+    stub.addonMeta.Good = { Title = "Good (DaylightUI Plugin)" }
+    local deps = { Rip = { "DaylightUI" }, Good = { "DaylightUI" } }
+    local a, b, c
+    local _, _, u1 = asAddon(from("Rip", "DaylightUI", "DaylightUI_UnitFrames"), deps, function() a = DUI.API.On("Login", function() end) end)
+    local _, _, u2 = asAddon(from("Good", "DaylightUI"), deps, function() b = DUI.API.On("Login", function() end) end)
+    local _, _, u3 = asAddon(from("DaylightUI_UnitFrames"), deps, function() c = DUI.API.On("Login", function() end) end)
+    u1(); u2(); u3()
+    T.isnil(a, "called through Daylight UI's own code: still the plugin")
+    T.truthy(b)
+    T.truthy(c, "Daylight UI's own modules")
+end)
+
+T.test("plugins: Daylight UI's own folders are exactly the ones it ships", function()
+    local DUI = withPlugin(function() end)
+    local f = assert(io.open(".pkgmeta"))
+    local text = f:read("*a")
+    f:close()
+    local shipped = { DaylightUI = true }
+    for name in string.gmatch(text, "DaylightUI/(DaylightUI_%w+):") do shipped[name] = true end
+    for name in pairs(shipped) do T.truthy(DUI.Plugins.Own(name), name) end
+    T.falsy(DUI.Plugins.Own("DaylightUI_FakeIcons"))
+    T.falsy(DUI.Plugins.Own("daylightui_unitframes2"))
+end)

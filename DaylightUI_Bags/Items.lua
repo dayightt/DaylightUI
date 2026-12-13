@@ -1178,18 +1178,22 @@ local function skillPattern()
 end
 
 -- A recipe the game calls usable can still need more profession skill: its
--- own red "Requires <profession> (<skill>)" line says so. Other red lines
--- belong to the item it makes (its level), so they don't count.
+-- own red "Requires <profession> (<skill>)" line says so. It can also be
+-- learned already: the game calls it usable then too, and only its "Already
+-- known" line (ITEM_SPELL_KNOWN, in the client's language) tells. Other red
+-- lines belong to the item it makes (its level), so they don't count.
 local function recipeSkillTooLow(bag, slot)
     local pattern = skillPattern()
-    if not (pattern and C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
+    local learned = type(ITEM_SPELL_KNOWN) == "string" and ITEM_SPELL_KNOWN ~= "" and ITEM_SPELL_KNOWN or nil
+    if not ((pattern or learned) and C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
     local ok, tip = pcall(C_TooltipInfo.GetBagItem, bag, slot)
     if not ok or type(tip) ~= "table" or isSecret(tip.lines) or type(tip.lines) ~= "table" then return nil end
     for _, line in ipairs(tip.lines) do
         if type(line) == "table" then
             local text = line.leftText
             if isSecret(text) then return nil end
-            if type(text) == "string" and text:find(pattern) then
+            if learned and text == learned then return true end
+            if pattern and type(text) == "string" and text:find(pattern) then
                 local r = red(line.leftColor)
                 if r == nil then return nil end
                 if r then return true end
@@ -1203,12 +1207,19 @@ local function readUnusable(bag, slot, link)
     -- Not loaded yet: the tooltip is a single red "Retrieving item information" line.
     -- Unknown for now; the slot's fill after loading asks again.
     if C_Item.GetItemInfo and C_Item.GetItemInfo(link) == nil then return nil end
-    local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(link)
+    local itemID, _, _, _, _, classID = C_Item.GetItemInfoInstant(link)
     if classID == Items.RECIPE then
         -- A recipe's tooltip includes the crafted item's lines (its level in red too),
-        -- so ask the game whether the recipe can be learned instead.
-        if not C_Item.IsUsableItem then return false, true end
-        local ok, usable = pcall(C_Item.IsUsableItem, link)
+        -- so ask the game whether the recipe can be learned instead. IsUsableItem
+        -- says no to anything lying in the bank, and the answer is kept per link,
+        -- so it would follow the recipe into the bags: CanUseItem asks about the
+        -- character alone.
+        local ask, what = C_Item.IsUsableItem, link
+        if type(itemID) == "number" and C_PlayerInfo and C_PlayerInfo.CanUseItem then
+            ask, what = C_PlayerInfo.CanUseItem, itemID
+        end
+        if not ask then return false, true end
+        local ok, usable = pcall(ask, what)
         if not ok or isSecret(usable) then return nil end
         if not usable then return true, true end
         local low = recipeSkillTooLow(bag, slot)
@@ -1264,7 +1275,7 @@ end
 
 -- After leveling or learning a skill or recipe (Items.ForgetUsable): re-check the
 -- tint only, no fill. all = every slot with an item; otherwise only slots that
--- can change in a fight (red ones, and recipes whose IsUsableItem is cheap),
+-- can change in a fight (red ones, and recipes whose CanUseItem is cheap),
 -- since weapon skill rises often there and gear needs a tooltip read.
 function Items.Retint(btn, all)
     if btn.dluiShown == nil then return end
@@ -1431,17 +1442,31 @@ local function retrySoon()
 end
 
 -- The game says an item's data is in (ITEM_DATA_LOAD_RESULT, GET_ITEM_INFO_RECEIVED).
--- A slot that still has no picture after its fill stays waiting, with no new
--- request, so an answer never asks again.
+-- One load sends both, every other addon's request for the item sends them
+-- again, and an item the game already has answers at once, inside the call that
+-- asked (a slot's own request in the middle of its fill). So the items heard
+-- are gathered and their waiting slots filled once, on the next frame, not once
+-- per answer. A slot that still has no picture after its fill stays waiting,
+-- with no new request, so an answer never asks again.
+local heard, heardDue = {}, false
+local function fillHeard()
+    heardDue = false
+    local due = {}
+    for btn, w in pairs(iconWait) do
+        if heard[w.id] and btn:IsShown() then due[#due + 1] = btn end
+    end
+    wipe(heard)
+    for _, btn in ipairs(due) do Items.Fill(btn, tooltipOwner()) end
+end
+
 function Items.Loaded(itemID)
     -- GET_ITEM_INFO_RECEIVED comes often (other addons ask for items too): skip it
     -- at once when no slot waits.
-    if type(itemID) ~= "number" or next(iconWait) == nil then return end
-    local due = {}
-    for btn, w in pairs(iconWait) do
-        if w.id == itemID and btn:IsShown() then due[#due + 1] = btn end
-    end
-    for _, btn in ipairs(due) do Items.Fill(btn, tooltipOwner()) end
+    if type(itemID) ~= "number" or isSecret(itemID) or next(iconWait) == nil then return end
+    heard[itemID] = true
+    if heardDue then return end
+    heardDue = true
+    C_Timer.After(0, fillHeard)
 end
 
 -- Fills each waiting slot in view whose picture can now be read (or whose item
@@ -1598,7 +1623,7 @@ function Items.Fill(btn, tooltipOwner)
     local waitFor = info and (not texture or not link or pending) and (info.itemID or link or texture) or nil
     -- Reads empty, but the game holds an item there whose data hasn't arrived (new
     -- quest reward, loot, mail). No bag update follows when it does, so the window
-    -- handles that bag's update then (layout and fill).
+    -- handles that bag's update then (layout and fill, Window.ItemLoaded).
     local loading = false
     if not info and not ns.Saved.Is(bag) then
         local hok, has = pcall(C_Container.HasContainerItem, bag, slot)
@@ -1620,7 +1645,7 @@ function Items.Fill(btn, tooltipOwner)
             btn.dluiWaiting, btn.dluiWaited = waitFor, waitFor
             item:ContinueOnItemLoad(function()
                 if btn.dluiWaiting == waitFor then btn.dluiWaiting = nil end
-                if loading and w and ns.Window then ns.Window.Changed(w, { [bag] = true })
+                if loading and w and ns.Window then ns.Window.ItemLoaded(w, bag, slot)
                 elseif w and w.sorting and ns.Window then ns.Window.MarkDirty(w, bag)   -- filled when the cleanup ends
                 else Items.Fill(btn) end
             end)
@@ -1708,7 +1733,15 @@ function Items.Cooldown(btn, bag, slot, has)
     if type(start) ~= "number" or type(duration) ~= "number" or isSecret(start) or isSecret(duration) or isSecret(enable) then
         return
     end
-    set(cd, start, duration, enable)
+    -- A long cooldown begun before the computer restarted starts before zero once
+    -- read right (DUI.CooldownStart), which CooldownFrame_Set takes for none.
+    local real = DUI.CooldownStart(start)
+    if real ~= start and enable ~= 0 and duration > 0 then
+        cd:SetDrawEdge(false)
+        cd:SetCooldown(real, duration)
+    else
+        set(cd, start, duration, enable)
+    end
     local icon = btn.icon or btn.Icon
     if type(icon) == "table" and icon.SetVertexColor then
         local v = (duration > 0 and enable == 0) and 0.4 or 1

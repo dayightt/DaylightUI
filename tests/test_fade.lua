@@ -332,7 +332,8 @@ end)
 T.test("fade: the options rows read the same everywhere and dim while Never", function()
     local DUI = stub.Load()
     local items = DUI.Fade.Items("player.fade.")
-    T.eq(#items, 7)
+    T.eq(#items, 8)
+    T.truthy(items[8].groupNote, "last: the line shown instead while it's in a fade group")
     T.eq(items[1].key, "player.fade.opacity"); T.eq(items[1].label, "Opacity")
     T.eq(items[1].min, 0); T.eq(items[1].max, 1); T.eq(items[1].unit, "%")
     T.eq(items[2].key, "player.fade.mode"); T.eq(items[2].label, "Visible")
@@ -360,10 +361,11 @@ T.test("fade: the options rows read the same everywhere and dim while Never", fu
     T.deq(fixed[2].order, { "never", "ooc", "combat", "always" })
     local off = DUI.Fade.Items("x.fade.", { { type = "toggle", key = "x.idle", label = "Idle" } },
                                function() return true end)
-    T.eq(#off, 8, "extra rows go last")
+    T.eq(#off, 9, "extra rows after the base rows")
+    T.eq(off[8].key, "x.idle"); T.truthy(off[9].groupNote, "the group line last")
     T.truthy(off[1].disabled(get), "the page's own disabled applies to every row")
     local card = DUI.Fade.Card("player.fade.")
-    T.eq(card.label, "Opacity & fade"); T.eq(#card.items, 7)
+    T.eq(card.label, "Opacity & fade"); T.eq(#card.items, 8)
     local d = DUI.Fade.Defaults({ mode = "always", delay = 3 })
     T.eq(d.mode, "always"); T.eq(d.delay, 3); T.eq(d.alpha, 0); T.eq(d.mouseover, true); T.eq(d.opacity, 1)
     T.eq(d.target, false, "Show with a target: off unless picked")
@@ -1039,7 +1041,8 @@ end
 T.test("fade page: a card per module, each listing its areas by name", function()
     local DUI = stub.Load(ALL)
     local page = DUI.Options.GetPage("fade")
-    T.eq(page.groups[1].label, "Everywhere")
+    T.eq(page.groups[1].label, "Fade groups", "the groups card first")
+    T.eq(page.groups[2].label, "Everywhere")
     local names = {}
     for _, g in ipairs(page.groups) do names[#names + 1] = g.label end
     for _, want in ipairs({ "Unit Frames", "Action Bars", "Buffs & Debuffs", "Chat", "Info Panel", "Quest Tracker" }) do
@@ -1125,6 +1128,71 @@ T.test("fade page: Reset page puts every area's fade back", function()
     T.eq(DUI:Get("ActionBars", "bagBarFade.delay"), DUI:GetModule("ActionBars").defaults.bagBarFade.delay)
     T.eq(DUI:Get("Chat", "fade.opacity"), 1)
     T.eq(DUI:Get("general", "fadeIn"), true)
+end)
+
+T.test("fade page: each card's own open-world switch: unit frames shown in a dungeon, action bars still fade", function()
+    local DUI = stub.Load(ALL)
+    local F, O, page = DUI.Fade, DUI.Options, DUI.Options.GetPage("fade")
+    F.SkipIntro()
+    DUI:Set("UnitFrames", "player.fade.mode", "always")
+    DUI:Set("UnitFrames", "player.fade.mouseover", false)
+    DUI:Set("ActionBars", "bars.main.fade.mode", "always")
+    DUI:Set("ActionBars", "bars.main.fade.mouseover", false)
+    local uf, ab = hubCard(DUI, "Unit Frames"), hubCard(DUI, "Action Bars")
+    local ufRow, abRow = hubRow(uf, "Fade only in the open world"), hubRow(ab, "Fade only in the open world")
+    T.truthy(ufRow and abRow, "a switch on each card")
+    T.eq(O.Get(page, ufRow), false, "off, like the switch above, out of the box")
+    local everywhere = hubRow(hubCard(DUI, "Everywhere"), "Fade only in the open world")
+    -- The player's pick: unit frames stay in instances, the bars keep fading.
+    O.Set(page, ufRow, true)
+    T.eq(O.Get(page, abRow), false, "only that card")
+    T.eq(O.Get(page, everywhere), false, "the switch above reads on only when every card is")
+    stub.SetInstance("party")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.Advance(10); F.Step()
+    local _, ufGoal, _, ufOpacity = F.State("UnitFrames.player")
+    local _, abGoal, abFaded = F.State("ActionBars.main")
+    T.eq(ufGoal, ufOpacity, "unit frames shown in a dungeon")
+    T.eq(abGoal, abFaded, "action bars still faded in a dungeon")
+    -- Out in the world both fade.
+    stub.SetInstance(nil)
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.Advance(10); F.Step()
+    T.eq(select(2, F.State("UnitFrames.player")), select(3, F.State("UnitFrames.player")), "open world: unit frames fade")
+    -- The switch above sets every card at once, and reads on then.
+    O.Set(page, everywhere, true)
+    T.eq(O.Get(page, abRow), true, "every card on")
+    T.eq(O.Get(page, everywhere), true)
+    O.Set(page, abRow, false)
+    T.eq(O.Get(page, ufRow), true, "a card turned off alone leaves the others")
+    O.Set(page, everywhere, false)
+    T.eq(O.Get(page, ufRow), false, "off for every card")
+    -- Reset page clears every card's own pick.
+    O.Set(page, ufRow, true)
+    O.ResetPage(page)
+    T.eq(O.Get(page, ufRow), false, "reset")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("fade page: a saved profile with the old open-world switch on keeps every card on", function()
+    local DUI = stub.Load(ALL)
+    local O, page = DUI.Options, DUI.Options.GetPage("fade")
+    -- A profile from before the cards had their own switch: only the one above saved.
+    DUI.DB.General().fadeOpenWorldOnly = true
+    DUI:Set("general", "fadeIn", DUI:Get("general", "fadeIn")) -- any write: settings read again
+    for _, label in ipairs({ "Unit Frames", "Action Bars", "Chat" }) do
+        T.eq(O.Get(page, hubRow(hubCard(DUI, label), "Fade only in the open world")), true, label .. " on, as before")
+    end
+    T.eq(O.Get(page, hubRow(hubCard(DUI, "Everywhere"), "Fade only in the open world")), true, "and the switch above")
+    local F = DUI.Fade
+    F.SkipIntro()
+    DUI:Set("ActionBars", "bars.main.fade.mode", "always")
+    DUI:Set("ActionBars", "bars.main.fade.mouseover", false)
+    stub.SetInstance("party")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.Advance(10); F.Step()
+    local _, goal, _, opacity = F.State("ActionBars.main")
+    T.eq(goal, opacity, "bars still shown in a dungeon, as before")
 end)
 
 T.test("fade page: the picked areas show at their opacity while it's open, and the window draws it", function()
@@ -1849,4 +1917,292 @@ T.test("fade: measuring the cursor on a frame with a secret answer makes no garb
     function f:GetBottom() return 10 end
     local kb = H.garbageMadeBy(function() F.Over(f) end, 500)
     T.truthy(kb < 1, string.format("500 checks made %.2f KB", kb))
+end)
+
+-- Fade groups (General > Fade): members share the group's settings and come back together.
+local function groups(DUI, list) DUI:Set("general", "fadeGroups", list) end
+local function group(id, name, members, fade)
+    local m = {}
+    for _, k in ipairs(members) do m["general:" .. k] = true end
+    return { id = id, name = name, members = m, fade = fade }
+end
+
+T.test("fade groups: members read the group's settings, not their own", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local a, b, c = frame(), frame(), frame()
+    area(DUI, "ga", { mode = "never", delay = 2 }, { a })
+    area(DUI, "gb", { mode = "always", alpha = 0.6, delay = 2 }, { b })
+    area(DUI, "gc", { mode = "never", delay = 2 }, { c })
+    groups(DUI, { group(1, "Bars", { "ga", "gb" }, { mode = "ooc", alpha = 0.2, mouseover = true, delay = 2, opacity = 1 }) })
+    stub.Advance(3); settle(F)
+    T.near(a:GetAlpha(), 0.2, 1e-6, "a member on Never fades with its group")
+    T.near(b:GetAlpha(), 0.2, 1e-6, "a member's own faded opacity isn't used")
+    T.eq(c:GetAlpha(), 1, "an area outside keeps its own")
+    T.eq(F.GroupOf("general", "ga").name, "Bars")
+    T.eq(F.GroupOf("general", "gc"), nil)
+    T.eq(DUI.DB.General().ga.mode, "never", "the member's own setting is left alone")
+end)
+
+T.test("fade groups: groups written in place (a profile filled without Set) are picked up; none puts each area back", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local a = frame()
+    area(DUI, "gr", { mode = "never", delay = 0 }, { a })
+    DUI.DB.General().fadeGroups = { group(1, "G", { "gr" }, { mode = "always", alpha = 0, delay = 0, mouseover = false, opacity = 1 }) }
+    stub.Advance(F.REREAD + 0.1); settle(F)
+    T.eq(a:GetAlpha(), 0, "the new group is read")
+    DUI.DB.General().fadeGroups = {}
+    stub.Advance(F.REREAD + 0.1); settle(F)
+    T.eq(a:GetAlpha(), 1, "no groups: its own Never again")
+end)
+
+T.test("fade groups: a group on Float reads Fade out of combat for a member that can't float", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local t, p = frame(), frame()
+    area(DUI, "gt", { mode = "never", delay = 0 }, { t }, { float = false })
+    area(DUI, "gp", { mode = "never", delay = 0 }, { p })
+    groups(DUI, { group(1, "Frames", { "gt", "gp" }, { mode = "float", alpha = 0, delay = 0, mouseover = true, opacity = 1 }) })
+    stub.Advance(1); settle(F)
+    T.eq(t:GetAlpha(), 0, "out of combat: away, not Never")
+    T.eq(F.Floats("gp"), true, "the floating member floats")
+    T.eq(F.Floats("gt"), false, "the other doesn't")
+    stub.EnterCombat(); play(F, F.IN)
+    T.eq(t:GetAlpha(), 1, "in a fight: back")
+end)
+
+T.test("fade groups: Float everything and SetAll reach groups too; Reset page empties them", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    area(DUI, "h1", { mode = "never" }, { frame() })
+    area(DUI, "h2", { mode = "never" }, { frame() })
+    groups(DUI, { group(1, "G", { "h2" }, { mode = "ooc", alpha = 0, delay = 1, mouseover = true, opacity = 1 }) })
+    F.SetAllFloat(true)
+    T.eq(DUI:Get("general", "fadeGroups")[1].fade.mode, "float", "the group floats too")
+    T.eq(F.AllFloat(), true)
+    groups(DUI, (function() local g = DUI:Get("general", "fadeGroups"); g[1].fade.mode = "combat"; return g end)())
+    T.eq(F.AllFloat(), false, "a group not floating: off")
+    F.SetAllFloat(true)
+    F.SetAllFloat(false)
+    T.eq(DUI:Get("general", "fadeGroups")[1].fade.mode, "combat", "off: the group's own pick back")
+    T.eq(F.SetAll("alpha", 0.4), true)
+    T.eq(DUI:Get("general", "fadeGroups")[1].fade.alpha, 0.4, "SetAll reaches the group")
+    F.ResetAll()
+    T.eq(next(DUI:Get("general", "fadeGroups")), nil, "Reset page: no groups")
+end)
+
+T.test("fade groups: mouse over one member brings the whole group back in the same tick, and they fade together", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local a, b, c = frame(), frame(), frame()
+    -- c is registered first so it's checked before the member under the mouse.
+    area(DUI, "m3", { mode = "never" }, { c })
+    area(DUI, "m1", { mode = "never" }, { a })
+    area(DUI, "m2", { mode = "never" }, { b })
+    groups(DUI, { group(1, "Bars", { "m1", "m2", "m3" }, { mode = "ooc", alpha = 0, delay = 2, mouseover = true, opacity = 1 }) })
+    stub.Advance(3); settle(F)
+    T.eq(c:GetAlpha(), 0)
+    b.__over = true
+    F.Step()
+    play(F, F.IN)
+    T.eq(a:GetAlpha(), 1, "the one before it comes back")
+    T.eq(c:GetAlpha(), 1, "the one checked first comes back too")
+    b.__over = false
+    stub.Advance(1.5); settle(F)
+    T.eq(a:GetAlpha(), 1, "inside the delay: all still shown")
+    stub.Advance(1); settle(F)
+    T.eq(a:GetAlpha(), 0); T.eq(b:GetAlpha(), 0); T.eq(c:GetAlpha(), 0, "then they fade together")
+end)
+
+T.test("fade groups: a member checked first comes back on the same tick as the one under the mouse", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local a, b = frame(), frame()
+    area(DUI, "s1", { mode = "never" }, { a })
+    area(DUI, "s2", { mode = "never" }, { b })
+    groups(DUI, { group(1, "G", { "s1", "s2" }, { mode = "always", alpha = 0, delay = 1, mouseover = true, opacity = 1 }) })
+    stub.Advance(2); settle(F)
+    T.eq(a:GetAlpha(), 0, "faded before the mouse comes")
+    b.__over = true
+    F.Step()
+    play(F, 0.05)
+    T.truthy(a:GetAlpha() > 0, "s1 started back on the very tick s2 was hovered")
+    T.near(a:GetAlpha(), b:GetAlpha(), 1e-6, "side by side")
+end)
+
+T.test("fade groups: in combat mode, the mouse on one member mid-fight brings all back; leaving, all dim again", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local a, b = frame(), frame()
+    area(DUI, "c1", { mode = "never" }, { a })
+    area(DUI, "c2", { mode = "never" }, { b })
+    groups(DUI, { group(1, "G", { "c1", "c2" }, { mode = "combat", alpha = 0, delay = 1, mouseover = true, opacity = 1 }) })
+    settle(F)
+    stub.EnterCombat(); F.Step(); play(F, F.FIGHT_OUT + 0.1)
+    T.eq(a:GetAlpha(), 0); T.eq(b:GetAlpha(), 0)
+    a.__over = true
+    settle(F)
+    T.eq(b:GetAlpha(), 1, "the other member is back mid-fight")
+    a.__over = false
+    stub.Advance(1.5); settle(F)
+    T.eq(a:GetAlpha(), 0); T.eq(b:GetAlpha(), 0, "both dim again after the delay")
+end)
+
+T.test("fade groups: a Float wake or Fade.Show on one member brings the group", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local p, t, o = frame(), frame(), frame()
+    area(DUI, "w1", { mode = "never" }, { p })
+    area(DUI, "w2", { mode = "never" }, { t })
+    area(DUI, "w3", { mode = "float", delay = 0 }, { o })
+    groups(DUI, { group(1, "Frames", { "w1", "w2" }, { mode = "float", alpha = 0, delay = 2, mouseover = true, opacity = 1 }) })
+    stub.Advance(3); settle(F)
+    T.eq(t:GetAlpha(), 0)
+    F.Wake("w1")
+    settle(F)
+    T.eq(t:GetAlpha(), 1, "the health change on one wakes the other")
+    T.eq(o:GetAlpha(), 0, "not an area outside")
+    stub.Advance(3); settle(F)
+    T.eq(t:GetAlpha(), 0)
+    F.Show("w2", "test", true)
+    settle(F)
+    T.eq(p:GetAlpha(), 1, "Fade.Show on one shows the group")
+    F.Show("w2", "test", false)
+    stub.Advance(3); settle(F)
+    T.eq(p:GetAlpha(), 0)
+end)
+
+-- The Fade groups card (General > Fade).
+local function groupsCard(DUI) return hubCard(DUI, "Fade groups") end
+local function keysOf(keys) local t = {} for _, k in ipairs(keys) do t[k] = true end return t end
+
+T.test("fade groups: every area on the Fade page can join a group from the + Add menu", function()
+    local DUI = stub.Load(ALL)
+    local F = DUI.Fade
+    local id = F.NewGroup("Frames")
+    local keys, values, opts = F.AddMenu(id)
+    local has = keysOf(keys)
+    T.truthy(has["UnitFrames:player.fade"], "the player frame is offered")
+    T.eq(values["UnitFrames:player.fade"], "Player")
+    T.truthy(has["ActionBars:bars.main.fade"], "action bar 1 too")
+    local titled = false
+    for k in pairs(opts.titles) do if values[k] == "Unit Frames" then titled = true end end
+    T.truthy(titled, "each module under its own title")
+    T.falsy(has["ActionBars:bagBarFade"], "an area switched off on its page is left out")
+    DUI:Set("ActionBars", "bagBar", "shown")
+    T.truthy(keysOf((F.AddMenu(id)))["ActionBars:bagBarFade"], "shown again: offered")
+    T.eq(opts.keepOpen, true, "a menu of switches")
+    T.eq(opts.checked("UnitFrames:player.fade"), false)
+    F.JoinGroup(id, "UnitFrames:player.fade")
+    T.eq(select(3, F.AddMenu(id)).checked("UnitFrames:player.fade"), true, "a member is ticked")
+end)
+
+T.test("fade groups: the first member's settings are copied into a new group; a member joins one group at most", function()
+    local DUI = stub.Load(ALL)
+    local F = DUI.Fade
+    DUI:Set("UnitFrames", "player.fade.mode", "combat")
+    DUI:Set("UnitFrames", "player.fade.alpha", 0.3)
+    local a = F.NewGroup("Frames")
+    T.eq(F.GroupById(a).fade, nil, "no settings until a part joins")
+    F.JoinGroup(a, "UnitFrames:player.fade")
+    T.eq(F.GroupById(a).fade.mode, "combat", "the first member's own Visible")
+    T.eq(F.GroupById(a).fade.alpha, 0.3)
+    F.JoinGroup(a, "UnitFrames:pet.fade")
+    T.eq(F.GroupById(a).fade.mode, "combat", "a second member doesn't change it")
+    local b = F.NewGroup("Other")
+    T.truthy(b ~= a)
+    F.JoinGroup(b, "UnitFrames:player.fade")
+    T.falsy(F.GroupById(a).members["UnitFrames:player.fade"], "moved out of the first group")
+    T.eq(F.GroupOf("UnitFrames", "player.fade").name, "Other")
+    F.LeaveGroup(b, "UnitFrames:player.fade")
+    T.eq(F.GroupOf("UnitFrames", "player.fade"), nil)
+    T.eq(DUI:Get("UnitFrames", "player.fade.mode"), "combat", "its own settings untouched")
+    F.RenameGroup(a, "Mine")
+    T.eq(F.GroupById(a).name, "Mine")
+    F.DeleteGroup(a)
+    T.eq(F.GroupById(a), nil)
+    T.eq(F.GroupOf("UnitFrames", "pet.fade"), nil, "its members back on their own")
+end)
+
+T.test("fade groups: changing the group's Visible row changes every member; Float only while every member can", function()
+    local DUI = stub.Load(ALL)
+    local F, O = DUI.Fade, DUI.Options
+    local page = O.GetPage("fade")
+    local id = F.NewGroup("Frames")
+    F.JoinGroup(id, "UnitFrames:player.fade")
+    F.JoinGroup(id, "UnitFrames:pet.fade")
+    F.PickGroup(id)
+    local visible = hubRow(groupsCard(DUI), "Visible")
+    T.truthy(visible, "the group's Visible row")
+    T.falsy(O.IsHidden(page, visible), "shown with a group picked")
+    O.Set(page, visible, "always")
+    T.eq(F.GroupById(id).fade.mode, "always")
+    T.eq(F.Read({ key = "x", scope = "UnitFrames", path = "pet.fade" }), "always", "every member reads it")
+    T.truthy(select(1, visible.choices()).float, "Float offered")
+    F.JoinGroup(id, "UnitFrames:target.fade")
+    T.falsy(select(1, visible.choices()).float, "the target frame can't float: not offered")
+    local reset = hubRow(groupsCard(DUI), "Faded opacity")
+    T.truthy(reset.default ~= nil, "a reset arrow")
+end)
+
+T.test("fade groups: a grouped area's own card says where its fade lives; leaving brings its rows back", function()
+    local DUI = stub.Load(ALL)
+    local F, O = DUI.Fade, DUI.Options
+    local pg = O.GetPage("UnitFrames.player")
+    local function own(label)
+        for _, g in ipairs(pg.groups) do
+            for _, item in ipairs(g.items) do
+                local text = type(item.label) == "function" and item.label() or item.label
+                if text == label or (label == "note" and item.groupNote) then return item end
+            end
+        end
+    end
+    local note, vis = own("note"), own("Visible")
+    T.truthy(note and vis)
+    T.truthy(O.IsHidden(pg, note), "not in a group: no note")
+    local id = F.NewGroup("Frames")
+    F.JoinGroup(id, "UnitFrames:player.fade")
+    T.falsy(O.IsHidden(pg, note), "in a group: the note")
+    T.eq(note.label(), "Fades with the Frames group. Set its fade on General > Fade.")
+    T.truthy(O.IsHidden(pg, vis), "its own rows hidden")
+    F.LeaveGroup(id, "UnitFrames:player.fade")
+    T.falsy(O.IsHidden(pg, vis), "back once it leaves")
+end)
+
+T.test("fade groups: the card draws, hides a member whose module isn't loaded, and says when there are none", function()
+    local all = {}
+    for k, v in pairs(ALL) do all[k] = v end
+    all.buffs = nil
+    local DUI = stub.Load(all)
+    local F, P = DUI.Fade, DUI.OptionsPanel
+    P.Show("fade")
+    local card = P.PageFrame().cards[1]
+    local list = card.rows[1]
+    T.eq(list.empty:IsShown(), true, "No fade groups yet.")
+    T.eq(list.empty:GetText(), "No fade groups yet.")
+    local id = F.NewGroup("Frames")
+    F.JoinGroup(id, "UnitFrames:player.fade")
+    DUI:Set("general", "fadeGroups", (function()
+        local g = F.CopyGroups(); g[1].members["Buffs:buffs.fade"] = true; return g end)())
+    P.Refresh()
+    T.eq(list.empty:IsShown(), false)
+    T.eq(list.lines[1].chipCount, 1, "only the loaded member gets a chip")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("fade groups: the picked group's members show at their opacity while the Fade page is open", function()
+    local DUI = stub.Load(ALL)
+    local F, P = DUI.Fade, DUI.OptionsPanel
+    local id = F.NewGroup("Bars")
+    F.JoinGroup(id, "ActionBars:bars.bar2.fade")
+    F.JoinGroup(id, "ActionBars:bars.left.fade")
+    F.SetGroupField(id, "mode", "always")
+    F.SetGroupField(id, "mouseover", false)
+    stub.Advance(10); settle(F); stub.Advance(10); settle(F)
+    T.eq(select(2, F.State("ActionBars.left")), 0, "faded with the window shut")
+    P.Show("fade")
+    F.PickGroup(id)
+    settle(F)
+    T.eq(select(2, F.State("ActionBars.left")), 1, "the picked group shows")
 end)
