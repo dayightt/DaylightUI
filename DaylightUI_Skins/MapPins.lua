@@ -12,6 +12,12 @@
 -- Like the map reveal, everything is an addon frame over the map canvas at the
 -- game's dungeon entrance level. The map's id, canvas and level table are only
 -- read. Pins keep their on-screen size as the map zooms.
+--
+-- Ctrl-click on a pin puts the game's map waypoint on the pin's own spot (the
+-- map's own ctrl-click puts it under the cursor, a little off the pin) and
+-- tracks it once the map closes. Pins only take clicks while Ctrl is held out
+-- of a fight, so every other click still reaches the map, and in a fight the
+-- map's own ctrl-click places it as before.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -242,6 +248,7 @@ local function onEnter(b)
         local range = line[3] and ns.MapLevels and ns.MapLevels.InstanceText(line[1], nil, line[3] == "raid", line[4]) or ""
         if line[2] then Tips.Sub(line[2] .. range) end
     end
+    Tips.Hint(L["Ctrl-click: set a waypoint"])
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
 end
@@ -249,6 +256,75 @@ end
 local function onLeave(b)
     grow(b, false)
     GameTooltip:Hide()
+end
+
+-- Whether a pin takes a click now: Ctrl held, out of a fight.
+function Pins.Clickable()
+    return type(IsControlKeyDown) == "function" and IsControlKeyDown() == true and not InCombatLockdown()
+end
+
+local clickable = false
+local function setClicks(on)
+    clickable = on
+    for i = 1, #pool do
+        if pool[i].SetMouseClickEnabled then pool[i]:SetMouseClickEnabled(on) end
+    end
+end
+
+-- The waypoint's map and spot: this map if the game takes a waypoint on it,
+-- else the nearest map above it that does, the spot carried over through world
+-- coordinates. nil if none does.
+function Pins.WaypointSpot(mapID, x, y)
+    for _ = 1, 8 do
+        if type(mapID) ~= "number" then return nil end
+        if call(C_Map and C_Map.CanSetUserWaypointOnMap, mapID) ~= false then return mapID, x, y end
+        local info = call(C_Map.GetMapInfo, mapID)
+        local parent = type(info) == "table" and info.parentMapID
+        local vec = type(CreateVector2D) == "function" and CreateVector2D(x, y)
+        if type(parent) ~= "number" or parent == 0 or not vec then return nil end
+        local cont, world = call(C_Map.GetWorldPosFromMapPos, mapID, vec)
+        if type(cont) ~= "number" or type(world) ~= "table" then return nil end
+        local _, pos = call(C_Map.GetMapPosFromWorldPos, cont, world, parent)
+        if type(pos) ~= "table" or type(pos.GetXY) ~= "function" then return nil end
+        x, y = pos:GetXY()
+        if type(x) ~= "number" or type(y) ~= "number" or x < 0 or x > 1 or y < 0 or y > 1 then return nil end
+        mapID = parent
+    end
+end
+
+-- Puts the map waypoint on a pin. Setting it with the map open places the game's
+-- own waypoint pin at once; tracking it waits for the map to close, because the
+-- client announces tracking changes inside the call, and the map's quest pins
+-- refreshed from here would be tainted (blocked in a fight).
+local trackOnClose = false
+function Pins.SetWaypoint(p)
+    local point = _G.UiMapPoint
+    local mapID, x, y = Pins.WaypointSpot(drawnFor, p.x, p.y)
+    if not mapID or type(point) ~= "table" or type(point.CreateFromCoordinates) ~= "function"
+        or type(C_Map.SetUserWaypoint) ~= "function" then
+        local red = _G.RED_FONT_COLOR
+        if _G.UIErrorsFrame and _G.MAP_PIN_INVALID_MAP and red then
+            UIErrorsFrame:AddMessage(MAP_PIN_INVALID_MAP, red:GetRGBA())
+        end
+        return
+    end
+    DUI.SafeCall(C_Map.SetUserWaypoint, point.CreateFromCoordinates(mapID, x, y))
+    DUI.Sound.Kit("UI_MAP_WAYPOINT_CONTROL_CLICK")
+    trackOnClose = true
+end
+
+function Pins.TrackWaypoint()
+    if not trackOnClose then return end
+    trackOnClose = false
+    local ST = _G.C_SuperTrack
+    if ST and type(ST.SetSuperTrackedUserWaypoint) == "function" and call(C_Map.HasUserWaypoint) == true then
+        DUI.SafeCall(ST.SetSuperTrackedUserWaypoint, true)
+    end
+end
+
+local function onMouseUp(b, mouse)
+    if mouse ~= "LeftButton" or not b.pin or not Pins.Clickable() then return end
+    Pins.SetWaypoint(b.pin)
 end
 
 local function button()
@@ -262,10 +338,12 @@ local function button()
         b.icon:SetSize(Pins.SIZE, Pins.SIZE)
         b.fade = {} -- tween key for its fade (the grow uses the button)
         b:EnableMouse(true)
-        -- Hover only, so clicks still reach the map (zoom, pick a zone).
-        if b.SetMouseClickEnabled then b:SetMouseClickEnabled(false) end
+        -- Hover only, so clicks still reach the map (zoom, pick a zone), except
+        -- a ctrl-click (Pins.Clickable).
+        if b.SetMouseClickEnabled then b:SetMouseClickEnabled(clickable) end
         b:SetScript("OnEnter", onEnter)
         b:SetScript("OnLeave", onLeave)
+        b:SetScript("OnMouseUp", onMouseUp)
         pool[used] = b
     end
     return b
@@ -335,8 +413,15 @@ local function build()
     if reg and reg.RegisterCallback then reg:RegisterCallback("MapCanvas.MapSet", Pins.MapSet, Pins) end
     -- A zoom or canvas resize has no callback, so its scale and width are
     -- watched while the map is shown.
+    -- Ctrl is watched the same way, for the pins' clicks.
     frame:SetScript("OnUpdate", function()
         if child:GetWidth() ~= drawnW or child:GetScale() ~= drawnScale then Pins.Place() end
+        if Pins.Clickable() ~= clickable then setClicks(not clickable) end
+    end)
+    -- A waypoint set from a pin is tracked once the map has closed.
+    f:HookScript("OnHide", function()
+        setClicks(false)
+        C_Timer.After(0, Pins.TrackWaypoint)
     end)
     return true
 end

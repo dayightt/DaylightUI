@@ -3263,6 +3263,82 @@ T.test("skins: world map pins show entrances, your flight masters and boats, mer
     T.eq(P.frame:IsShown(), false)
 end)
 
+-- Ctrl-click on a pin puts the map waypoint on the pin's spot, tracked once the
+-- map closes. Pins only take clicks while Ctrl is held out of a fight.
+T.test("skins: ctrl-click on a world map pin sets the waypoint there", function()
+    local f
+    local set, tracked = {}, {}
+    login(function()
+        f = window("WorldMapFrame")
+        f.ScrollContainer = CreateFrame("ScrollFrame", nil, f)
+        f.ScrollContainer.Child = CreateFrame("Frame", nil, f.ScrollContainer)
+        f.ScrollContainer.Child:SetSize(1000, 700)
+        f.mapID = 1434
+        _G.C_Map = _G.C_Map or {}
+        C_Map.GetMapInfo = function(id)
+            if id == 1434 then return { mapType = 3, name = "Stranglethorn Vale", parentMapID = 1415 } end
+        end
+        _G.CreateVector2D = function(x, y) return { GetXY = function() return x, y end } end
+        C_Map.GetMapPosFromWorldPos = function(cont, v, id)
+            local x = v:GetXY()
+            if id == 1434 and cont == 0 and x == -11916.1 then return id, { GetXY = function() return 0.53, 0.17 end } end
+            -- Stranglethorn's spot on the Eastern Kingdoms map.
+            if id == 1415 and cont == 0 and x == 0.53 then return id, { GetXY = function() return 0.45, 0.8 end } end
+        end
+        C_Map.GetWorldPosFromMapPos = function(id, v) return 0, v end
+        C_Map.CanSetUserWaypointOnMap = function(id) return id == 1434 end
+        C_Map.SetUserWaypoint = function(p) set[#set + 1] = p end
+        C_Map.HasUserWaypoint = function() return #set > 0 end
+        _G.UiMapPoint = { CreateFromCoordinates = function(m, x, y) return { uiMapID = m, x = x, y = y } end }
+        _G.C_SuperTrack = { SetSuperTrackedUserWaypoint = function(on) tracked[#tracked + 1] = on end }
+        stub.SetUnits({ player = { faction = "Horde" } })
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    local P = stub.skins.MapPins
+    DaylightUI:Set("Skins", "mapFlights", false)
+    DaylightUI:Set("Skins", "mapTravel", false)
+    stub.RunTimers()
+    f:Show()
+    local raid
+    for _, b in ipairs({ P.frame:GetChildren() }) do
+        if b:IsShown() and b.pin and b.pin.kind == "raid" then raid = b end
+    end
+    T.truthy(raid, "Zul'Gurub's pin")
+    T.eq(raid.__clicks, false, "clicks go through to the map")
+    -- A plain click does nothing of ours.
+    raid.__scripts.OnMouseUp(raid, "LeftButton")
+    T.eq(#set, 0)
+    -- Ctrl held: the pin takes the click.
+    stub.ctrl = true
+    stub.RunOnUpdate(P.frame)
+    T.eq(raid.__clicks, true)
+    raid.__scripts.OnMouseUp(raid, "RightButton")
+    T.eq(#set, 0, "only the left button")
+    raid.__scripts.OnMouseUp(raid, "LeftButton")
+    T.eq(#set, 1)
+    T.eq(set[1].uiMapID, 1434); T.near(set[1].x, 0.53, 0.0001); T.near(set[1].y, 0.17, 0.0001)
+    T.eq(#tracked, 0, "not tracked while the map is open")
+    -- A map the game takes no waypoint on: the one above it, at the same spot.
+    C_Map.CanSetUserWaypointOnMap = function(id) return id == 1415 end
+    raid.__scripts.OnMouseUp(raid, "LeftButton")
+    T.eq(set[2].uiMapID, 1415); T.near(set[2].x, 0.45, 0.0001)
+    -- In a fight the map's own ctrl-click handles it.
+    stub.combat = true
+    stub.RunOnUpdate(P.frame)
+    T.eq(raid.__clicks, false)
+    stub.combat = false
+    stub.RunOnUpdate(P.frame)
+    T.eq(raid.__clicks, true)
+    -- Closing the map tracks it and gives the clicks back.
+    f:Hide()
+    T.eq(raid.__clicks, false)
+    stub.RunTimers()
+    T.eq(tracked[1], true)
+    T.eq(#tracked, 1)
+    stub.ctrl = false
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A dungeon's or raid's levels after its line on the entrance's tooltip
 -- (MapLevels.InstanceText): the group finder's suggested levels for the activity
 -- of that name, colored for your level.

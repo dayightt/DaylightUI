@@ -724,6 +724,7 @@ L["Blocks, absorbs and resists"] = "Блоки, поглощения и сопр
 L["Blue"] = "Синий"
 L["BoP"] = "БпП"
 L["Boat to %s"] = "Корабль до: %s"
+L["Ctrl-click: set a waypoint"] = "Ctrl-щелчок: поставить путевую точку"
 L["Boats and zeppelins"] = "Корабли и дирижабли"
 L["Border"] = "Кайма"
 L["Border and shadow"] = "Кайма и тень"
