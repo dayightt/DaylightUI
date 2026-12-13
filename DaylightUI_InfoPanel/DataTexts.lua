@@ -299,10 +299,17 @@ local function rates(count)
     return count.gained / span * 3600, recent / math.min(span, DT.RECENT) * 3600, count.gained, spent
 end
 
--- A level up shows as less XP than before, or as a higher level when one
--- turn-in is worth more than the whole level. The level's max is taken only
--- then: the game can report the new max a moment before the new XP, and that
--- max must not be used for what was left of the old level.
+-- A level up counts what was left of the old level plus what is already in
+-- the new one. The game doesn't update the level, the XP and the max at the
+-- same moment, so each can read old for a while:
+-- - The XP goes round while the level still reads old: the level is counted
+--   as up then, so the level catching up later adds nothing.
+-- - The level reads new while the XP still reads the old level's: only what
+--   was left is counted, and the new level counts from 0 once the XP moves.
+-- - The level reads new and the XP is higher than before: one turn-in worth
+--   more than the rest of the level.
+-- The max can read new a moment before the XP goes round, so it is taken
+-- only from a gain within a level, or at a level up for want of better.
 function DT.XPSeen()
     if atCap() then return end
     local cur, max = known(call(_G.UnitXP, "player")), known(call(_G.UnitXPMax, "player"))
@@ -314,10 +321,24 @@ function DT.XPSeen()
         c.xpSession = { start = GetTime(), gained = 0, cur = cur, max = max, level = level }
         return
     end
-    if cur < s.cur or (level and s.level and level > s.level) then
+    local up = level and s.level and level > s.level
+    if s.oldXP then
+        if cur == s.oldXP and not up then return end -- still the old level's XP
+        s.oldXP = nil
+    end
+    if cur < s.cur then
         addGain(s, math.max(0, s.max - s.cur) + cur)
-        s.max, s.level = max, level or s.level
+        s.max = max
+        s.level = up and level or (s.level and s.level + 1)
+    elseif up and cur == s.cur then
+        addGain(s, math.max(0, s.max - s.cur))
+        s.oldXP, s.max, s.level = cur, max, level
+        cur = 0
+    elseif up then
+        addGain(s, math.max(0, s.max - s.cur) + cur)
+        s.max, s.level = max, level
     else
+        if cur > s.cur then s.max = max end
         addGain(s, cur - s.cur)
     end
     s.cur = cur

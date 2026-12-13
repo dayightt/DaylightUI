@@ -1688,6 +1688,42 @@ T.test("data texts: experience per hour counts a level up once, whatever the gam
     T.truthy(tipText():find("This session | 1,750", 1, true), "1,400 to finish 11, then 200: " .. tipText())
 end)
 
+-- The kill that finishes a level gives only what was left of it. The game can
+-- read the new level before the XP goes round, or the XP before the level.
+T.test("data texts: experience per hour counts only what was left of a level, read in either order", function()
+    local p = { cur = 1500, max = 1650, level = 10 }
+    local DUI = login(nil, xpPlayer(p))
+    DUI:Set("InfoPanel", "data.slot4", "xprate")
+    stub.RunTimers()
+    measureLikeTheGame()
+    local function seen() stub.FireEvent("PLAYER_XP_UPDATE", "player") end
+    local function session()
+        hover(4)
+        return tipText():match("This session | ([%d,]+)")
+    end
+    -- The last 150 of level 10: the level reads 11 while the XP still reads 1,500.
+    stub.Advance(600)
+    p.level = 11
+    seen()
+    T.eq(session(), "150", "only what was left of level 10: " .. tipText())
+    p.cur, p.max = 0, 1800
+    seen()
+    T.eq(session(), "150", "the XP going round adds nothing more")
+    p.cur = 1700
+    seen()
+    T.eq(session(), "1,850", "then 1,700 into level 11")
+    -- The last 100 of level 11: now the XP goes round while the level still reads 11.
+    p.cur = 0
+    seen()
+    T.eq(session(), "1,950", "the 100 left of level 11")
+    p.level, p.max = 12, 1950
+    seen()
+    T.eq(session(), "1,950", "the level catching up adds nothing more")
+    p.cur = 300
+    seen()
+    T.eq(session(), "2,250", "and level 12 counts from its start")
+end)
+
 T.test("data texts: experience per hour keeps counting through a reload; a new login starts over", function()
     local p = { cur = 300, max = 1200, level = 10 }
     local DUI = login(nil, xpPlayer(p))
