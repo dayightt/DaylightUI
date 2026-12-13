@@ -52,6 +52,17 @@ local function hex(c) return DUI.Win.Parts.Hex(c) end
 
 local function near(a, b) return type(a) == "number" and math.abs(a - b) < 0.02 end
 
+-- How far Attune pulls a marked step's fill toward its badge, and the badges:
+-- dungeon orange, dungeon purple (colorblind mode), raid red.
+AT.MARK_MIX = 0.15
+AT.MARK_TINTS = { { 1, 0.5 }, { 0.68, 0.36 }, { 0.9, 0.15 } }
+
+local function classify(r, g)
+    if near(r, AT.DONE[1]) or (near(r, AT.DONE[2]) and near(g, 0.306)) then return "done" end
+    if near(r, AT.NEXT) then return "next" end
+    if near(r, AT.GOAL[1]) then return "goal" end
+end
+
 -- "done" | "next" | "goal" | "locked" | "spacer", from the step's backdrop color.
 function AT.StateOf(node)
     if type(node.GetBackdropColor) ~= "function" then return "locked" end
@@ -60,9 +71,17 @@ function AT.StateOf(node)
     local r, g, _, a = node:GetBackdropColor()
     if type(r) ~= "number" or isSecret(r) then return "locked" end
     if a == 0 then return "spacer" end
-    if near(r, AT.DONE[1]) or (near(r, AT.DONE[2]) and near(g, 0.306)) then return "done" end
-    if near(r, AT.NEXT) then return "next" end
-    if near(r, AT.GOAL[1]) then return "goal" end
+    local state = classify(r, g)
+    if state then return state end
+    -- A step marked as done inside a dungeon or raid has its fill pushed part of
+    -- the way toward the badge's tint (Attune_ShowStepMarker), so take that back
+    -- out for each tint it could be before calling it locked.
+    if type(g) ~= "number" or isSecret(g) then return "locked" end
+    local k = AT.MARK_MIX
+    for _, t in ipairs(AT.MARK_TINTS) do
+        state = classify((r - t[1] * k) / (1 - k), (g - t[2] * k) / (1 - k))
+        if state then return state end
+    end
     return "locked"
 end
 

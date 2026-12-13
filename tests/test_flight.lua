@@ -607,8 +607,79 @@ T.test("flight: a saved flight is dropped when you're no longer on a taxi", func
     DaylightUI.DB.Character().flight = { key = "2>6", name = "Ironforge", wall = time() - 30 }
     stub.FireEvent("PLAYER_ENTERING_WORLD")
     T.falsy(shown())
-    T.isnil(DaylightUI.DB.Character().flight)
-    T.truthy(F, "loaded")
+    T.truthy(DaylightUI.DB.Character().flight, "waits a moment for the taxi flag")
+    stub.Advance(F.RESUME_WAIT + 1)
+    F.Tick()
+    T.falsy(shown())
+    T.isnil(DaylightUI.DB.Character().flight, "no taxi came: dropped")
+end)
+
+-- A real login: the saved flight is there before the addon loads, and the
+-- client sets the taxi flag a moment after entering the world.
+local function loginInFlight(savedFlight)
+    stub.Load({ qol = true, login = false, before = function() world() end })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    DaylightUI.DB.Character().flight = savedFlight
+    stub.FireEvent("PLAYER_LOGIN")
+    if DaylightUI.Fade then DaylightUI.Fade.SkipIntro() end
+    stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+    return stub.qol.Flight
+end
+
+T.test("flight: logging back in mid-flight brings the timer back once the taxi flag comes", function()
+    local F = loginInFlight({ key = "2>6", name = "Ironforge, Dun Morogh", from = "Stormwind, Elwynn",
+                              wall = time() - 40, seen = time() - 30 })
+    T.truthy(DaylightUI.DB.Character().flight, "the saved flight outlives the moment before the taxi flag")
+    onTaxi = true
+    F.Tick()
+    settle()
+    T.truthy(shown(), "the timer is back")
+    T.eq(bar().f.name:GetText(), "Ironforge")
+    stub.Advance(5)
+    land(F)
+    T.falsy(shown(), "gone on landing")
+    T.isnil(DaylightUI.DB.Character().flight, "and the saved flight with it")
+    T.isnil(F.Routes()["2>6"], "a flight over a logout isn't learned")
+end)
+
+T.test("flight: after a logout the time left counts from where the flight was last seen", function()
+    -- Ten seconds flown, then two minutes logged out: 90 of 100 s left.
+    local F = loginInFlight({ key = "2>6", name = "Ironforge, Dun Morogh", wall = time() - 130,
+                              seen = time() - 120 })
+    F.Routes()["2>6"] = 100
+    onTaxi = true
+    F.Tick()
+    settle()
+    T.truthy(shown())
+    T.eq(bar().f.time:GetText(), "1:30", "the time logged out isn't counted as flown")
+end)
+
+T.test("flight: a flight seen last over an hour ago still comes back at login", function()
+    local F = loginInFlight({ key = "2>6", name = "Ironforge, Dun Morogh", wall = time() - 7210,
+                              seen = time() - 7200 })
+    F.Routes()["2>6"] = 100
+    onTaxi = true
+    F.Tick()
+    settle()
+    T.truthy(shown())
+    T.eq(bar().f.time:GetText(), "1:30")
+end)
+
+T.test("flight: the saved flight keeps its last-seen time while flying", function()
+    local F = login()
+    fly(F)
+    stub.Advance(3)
+    F.Tick()
+    T.eq(DaylightUI.DB.Character().flight.seen, time(), "written as it flies, for a logout")
+end)
+
+T.test("flight: a new pick while a saved flight waits for the taxi is the one shown", function()
+    local F = loginInFlight({ key = "2>7", name = "Menethil Harbor, Wetlands", wall = time() - 40,
+                              seen = time() - 30 })
+    fly(F, 2)
+    settle()
+    T.truthy(shown())
+    T.eq(bar().f.name:GetText(), "Ironforge", "the new flight, not the old saved one")
 end)
 
 T.test("flight: test mode shows a sample, and it has a mover", function()

@@ -1400,6 +1400,23 @@ T.test("attune: its window ours, each step a talent tile, its lines the talents'
     _G.Attune_CreateNode({ id = "9", kind = "Spacer" }, _G.Attune_GraphRoot, 0, 400)
     SK.Attune.Chain("KARA")
     T.eq(SK.Attune.StateOf(_G.Attune_Node_9), "spacer")
+    -- A step marked "inside the dungeon/raid" has its fill mixed 15% toward the
+    -- badge (Attune_ShowStepMarker); it keeps its real state, every badge tint.
+    local step = _G.Attune_Node_1
+    local was = { step:GetBackdropColor() }
+    local function marked(c, t)
+        step:SetBackdropColor(c[1] + (t[1] - c[1]) * 0.15, c[2] + (t[2] - c[2]) * 0.15,
+            c[3] + (t[3] - c[3]) * 0.15, c[4])
+        return SK.Attune.StateOf(step)
+    end
+    for _, t in ipairs({ { 1, 0.5, 0.05 }, { 0.68, 0.36, 0.95 }, { 0.9, 0.15, 0.12 } }) do
+        T.eq(marked(AW.COLORS.done, t), "done", "a marked done step")
+        T.eq(marked(AW.COLORS.next, t), "next", "a marked next step")
+        T.eq(marked(AW.COLORS.goal, t), "goal", "a marked goal")
+        T.eq(marked(AW.COLORS.goalDone, t), "done", "a marked goal done")
+        T.eq(marked(AW.COLORS.locked, t), "locked", "a marked locked step")
+    end
+    step:SetBackdropColor(unpack(was))
     T.falsy(SK.Attune.tiles[_G.Attune_Node_9].well:IsShown(), "a spacer gets no tile")
     _G.Attune_Node_9:Hide()
     -- Step ids repeat across chains, so a node drawn as a step can come back as a

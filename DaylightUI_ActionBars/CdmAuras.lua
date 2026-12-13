@@ -311,6 +311,27 @@ function A.Unseen(id)
     return own ~= nil and (C.Trap(own) or C.OnPet(own) or C.SummonFacts(own) ~= nil) or false
 end
 
+-- Whether only an aura on you counts for one of the game's rows. Its selfAura flag
+-- alone doesn't say: talents whose linked aura lands on your target carry it too
+-- (Demonic Brand's brand, Improved Shadow Bolt's Shadow Vulnerability, Ignite), and
+-- the game's item finds those there, looking on you and then on your target. Only
+-- a row whose own spell is a buff you wear means "on you": Touch of Weakness links
+-- the debuff it leaves on whoever hit you, which says nothing about the buff.
+function A.WornRow(id)
+    local info = infoOf(id)
+    local self_ = type(info) == "table" and info.selfAura
+    if type(self_) ~= "boolean" or isSecret(self_) or not self_ then return false end
+    local links, any = info.linkedSpellIDs, false
+    if type(links) == "table" then
+        for _, s in ipairs(links) do
+            if plain(s) then any = true; break end
+        end
+    end
+    if not any then return true end
+    local fact = ns.CdmCustom and ns.CdmCustom.Fact(plain(info.spellID))
+    return type(fact) == "table" and fact.on == "self" and fact.lasts ~= nil
+end
+
 -- A buff you cast on a friend (Renew, Prayer of Mending): watched on your friendly
 -- target, else on you, as the game's own icon looks for it.
 function A.Friend(id)
@@ -573,9 +594,7 @@ local function setup(h, id)
     if custom then
         self_ = C.SelfOnly(id) or nil
     else
-        local info = infoOf(id)
-        self_ = info and info.selfAura
-        if type(self_) ~= "boolean" or isSecret(self_) then self_ = nil end
+        self_ = A.WornRow(id) or nil
     end
     -- Self debuffs (Arcane Blast's stack) watch your debuffs, never the target's.
     h.selfDebuff = A.SelfDebuff(id)
