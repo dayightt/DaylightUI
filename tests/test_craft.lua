@@ -1230,6 +1230,62 @@ T.test("craft: Create all makes every one; a failed cast ends it", function()
     T.falsy(ns.Make.Busy())
 end)
 
+-- One cast of the craft under way at times of the test's own, in seconds.
+local function castFrom(id, from, to, ok)
+    PW.state.castInfo = { name = "Craft", from = from * 1000, to = to * 1000 }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-x", id)
+    PW.state.castInfo = nil
+    if ok then stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-x", id) end
+end
+
+T.test("craft: the progress row says how long the rest will take", function()
+    local ns = load()
+    open(ns)
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    local row = ns.Make.row
+    castFrom(102, 1000, 1003)
+    T.truthy(row.time:IsShown())
+    T.eq(row.time:GetText(), "0:06 left", "this cast's 3 s and one more like it")
+    stub.Advance(1)
+    stub.RunOnUpdate(row, 1)
+    T.eq(row.time:GetText(), "0:05 left", "counts down with the cast")
+    stub.SetTime(nil, 1003)
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-x", 102)
+    stub.SetTime(nil, 1003.5)
+    castFrom(102, 1003.5, 1006.5)
+    T.eq(row.time:GetText(), "0:03 left", "the last one: its own cast")
+end)
+
+T.test("craft: the time left counts the pause between casts once it's seen one", function()
+    local profs = PW.Sample()
+    local ns = load({ profs = profs })
+    open(ns)
+    stub.SetTime(nil, 1000)
+    ns.Make.Start(ns.Make.recipe, 4)
+    local row = ns.Make.row
+    castFrom(102, 1000, 1002, true)
+    stub.SetTime(nil, 1003)
+    castFrom(102, 1003, 1005)
+    T.eq(row.time:GetText(), "0:08 left", "2 s left of this one, then two more 3 s apart")
+end)
+
+T.test("craft: a run's own pace counts down the next run from its first cast", function()
+    local ns = load()
+    open(ns)
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    castFrom(102, 1000, 1003, true)
+    stub.SetTime(nil, 1003.5)
+    castFrom(102, 1003.5, 1006.5, true)
+    frame(3)
+    T.falsy(ns.Make.Busy(), "done")
+    stub.SetTime(nil, 1100)
+    footer(ns).buttons[2]:Click()
+    castFrom(102, 1100, 1103)
+    T.eq(ns.Make.row.time:GetText(), "0:07 left", "3 s of this cast, then one more 3.5 s apart")
+end)
+
 T.test("craft: Stop is the secure /stopcasting over our button, out of combat", function()
     local ns = load()
     open(ns)

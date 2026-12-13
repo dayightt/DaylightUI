@@ -35,6 +35,18 @@ Make.STEP_W = 24     -- - and + buttons
 Make.TARGETS = 12    -- items remembered as enchant targets, per character
 Make.GAP = 2         -- s a run can pause between two enchants before it counts as done
 Make.laid = {}       -- item GUID -> the enchant applied to it this session
+Make.periods = {}    -- recipe id -> s from one cast's start to the next, seen this session
+
+-- The time left of a run under way, in seconds, or nil before its first cast
+-- starts: the rest of this cast, then each craft still to come.
+function Make.TimeLeft(s, now)
+    if not (s and s.from and s.to) then return nil end
+    now = now or GetTime() * 1000
+    local seen = Make.periods[s.id]
+    local each = s.period or (type(seen) == "number" and seen * 1000) or (s.to - s.from)
+    local rest = math.max(0, s.total - s.done - (s.casting and 1 or 0))
+    return (math.max(0, s.to - now) + rest * each) / 1000
+end
 
 local function TS() return type(C_TradeSkillUI) == "table" and C_TradeSkillUI or nil end
 local secret = DUI.IsSecret
@@ -244,12 +256,24 @@ local function progressText()
     DUI.Motion.Roll(row.text, string.format(L["Making %s of %s"], pop .. math.min(s.done + 1, s.total) .. "|r", pop .. s.total .. "|r"))
 end
 
+-- The time the rest of the run will take ("3:54 left"), set only when the
+-- shown second changes. Hidden until the first cast says how long one takes.
+local function paintTime(row, now)
+    local left = Make.TimeLeft(Make.state, now)
+    local text = left and string.format(L["%s left"], DUI.FormatClock(math.ceil(left - 1e-6))) or nil
+    if text == row.timeText then return end
+    row.timeText = text
+    row.time:SetText(text or "")
+    row.time:SetShown(text ~= nil)
+end
+
 -- The bar follows the current cast (UnitCastingInfo start and end, in ms).
 local function drive(row)
     local s = Make.state
     if not (s and s.from and s.to) then return end
     local now = GetTime() * 1000
     row.bar:SetValue(math.max(s.from, math.min(s.to, now)))
+    paintTime(row, now)
 end
 
 function Make.ShowProgress(on)
@@ -260,6 +284,8 @@ function Make.ShowProgress(on)
         progressText()
         row.bar:SetMinMaxValues(0, 1)
         row.bar:SetValue(0)
+        row.timeText = nil
+        row.time:Hide()
         DUI.Widgets.BarAccent(row.bar)
         row:Show()
         foot.frame:Hide()
@@ -301,9 +327,16 @@ function Make.OnCast(event, unit, _, spellID)
         local _, _, _, from, to = UnitCastingInfo("player")
         if DUI.IsSecret(from) or DUI.IsSecret(to) then from, to = nil, nil end
         if type(from) == "number" and type(to) == "number" and to > from then
+            -- One cast's start to the next: the cast and the game's pause after it.
+            if s.first and s.done > 0 then
+                s.period = (from - s.first) / s.done
+                Make.periods[s.id] = s.period / 1000
+            end
+            s.first = s.first or from
             s.from, s.to = from, to
             row.bar:SetMinMaxValues(from, to)
             row:SetScript("OnUpdate", drive)
+            paintTime(row)
         end
         progressText()
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -340,7 +373,13 @@ local function progressRow(pane, foot)
     row.stop:SetPoint("RIGHT", row, "RIGHT", 0, 0)
     row.bar = W.Bar(row)
     row.bar:SetPoint("LEFT", row, "LEFT", 130, 0)
-    row.bar:SetPoint("RIGHT", row.stop, "LEFT", -12, 0)
+    -- The time left, at the bar's end: wide enough for "59:59 left" so the bar holds still.
+    row.time = Style.Text(row, Style.SIZE.body, "RIGHT")
+    row.time:SetPoint("RIGHT", row.stop, "LEFT", -12, 0)
+    row.time:SetWidth(84)
+    Style.InkText(row.time, "TEXT")
+    row.time:Hide()
+    row.bar:SetPoint("RIGHT", row.time, "LEFT", -8, 0)
     -- Stop: the secure /stopcasting over this button (see the top of the file).
     row.stop:HookScript("OnEnter", function(self)
         if Make.caster then Make.caster.Over(self, { type1 = "macro", macrotext1 = "/stopcasting" }) end
