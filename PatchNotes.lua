@@ -25,6 +25,7 @@ DUI.PatchNotes = {
         { "QoL", "Battleground timers no longer get stuck at 0:00 when a base is defended and then assaulted again" },
         { "Skins", "Attune: steps done inside a dungeon or raid show as done instead of locked" },
         { "Controller", "The game's loot roll window shows above Daylight UI's party frames and stays on screen, so rolls in dungeons appear again" },
+        { "Action bars", "Cooldown Manager: talents whose debuff lands on your target, like Demonic Brand and Shadow Vulnerability, show as up" },
     } },
     { version = "2.8.4", date = "2026-12-11", summary = "Background colors for the personal display, smoother bags and tooltips, and fixes for portraits, druid bars and raid frames.", new = {
         { "Unit frames", "The personal display's bars can have their own background color (Personal Display > Bars)" },
