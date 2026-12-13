@@ -17,6 +17,8 @@ DUI.PatchNotes = {
         { "NPC window", "Ctrl-clicking a quest reward while you talk in the Immersive look shows the dressing room" },
         { "Look", "Words next to a rolling count keep their letter spacing while the number rolls" },
         { "Unit frames", "Paladins: Light's Vigil shows on party and raid heal indicators when it's on someone" },
+        { "Tooltip", "Turning off Zone on player cards also hides the zone line on Simple tooltips, which kept showing in battlegrounds" },
+        { "Tooltip", "Rich tooltips show what a creature is (Humanoid, Undead...) in dungeons and raids again" },
     } },
     { version = "2.8.4", date = "2026-12-11", summary = "Background colors for the personal display, smoother bags and tooltips, and fixes for portraits, druid bars and raid frames.", new = {
         { "Unit frames", "The personal display's bars can have their own background color (Personal Display > Bars)" },

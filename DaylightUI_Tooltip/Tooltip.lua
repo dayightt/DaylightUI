@@ -822,7 +822,9 @@ function Tip.AddExtras(tip, unit)
     end
     -- The rich card draws the buffs, the target and the zone itself.
     if ns.Rich.On(tip) then return end
-    local zone = Tip.ZoneOf(unit)
+    -- The same switch hides it in every style: in a battleground every player
+    -- around is in the raid, so the line showed on all of them.
+    local zone = ns.RichLayout.Shown("player", "zone") and Tip.ZoneOf(unit) or nil
     if zone and not Tip.HasLine(tip, zone) and not Tip.HasLine(tip, Tip.ZONE_LABEL) then
         local ar, ag, ab = Style.Accent()
         local ink = Style.INK.TEXT
