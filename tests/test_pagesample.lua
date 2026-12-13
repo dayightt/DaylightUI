@@ -563,6 +563,23 @@ T.test("the player's level badge shows on its preview and drags in Design mode",
     T.truthy(part, "the badge is on the preview")
     T.truthy(part.move and part.move.spotKey == "player.levelPos", "it moves by levelPos")
     T.eq(part.move.xKey, "player.levelX")
+    local at = part.region or (part.at and part.at(s.f))
+    T.truthy(at and at:IsShown(), "what the preview picks stays shown, whatever the badge's style")
+    DUI:Set("UnitFrames", "player.levelCircle", false)
+    local s2 = sample(ns, "player")
+    local part2
+    for _, p in ipairs(s2.Parts()) do if p.label == "Level" then part2 = p end end
+    T.truthy(part2, "still on the preview as just the number")
+end)
+
+T.test("the target's threat tag shows on its preview and drags in Design mode", function()
+    local DUI, ns = load()
+    local s = sample(ns, "target")
+    local part
+    for _, p in ipairs(s.Parts()) do if p.label == "Threat tag" then part = p end end
+    T.truthy(part, "the tag is on the preview")
+    T.eq(part.move.spotKey, "target.threatTagPos", "it moves by threatTagPos")
+    T.eq(part.move.xKey, "target.threatTagX")
 end)
 
 T.test("the resting Zzz drags in Design mode", function()
@@ -600,7 +617,7 @@ T.test("the player's sample shows the combat swords while Combat icon is on", fu
     T.eq(part.region, icons.combat, "the swords themselves")
     local have = {}
     for _, k in ipairs(part.keys) do have[k] = true end
-    T.truthy(have["player.showResting"] and have["player.restSize"] and have["player.showCombat"], "the Zzz's rows")
+    T.truthy(have["player.showResting"] and have["player.restPx"] and have["player.showCombat"], "the Zzz's rows")
     T.truthy(part.move and part.move.spotKey == "player.restPos", "and they drag by the Zzz's spot")
     T.eq(#s.missing, 0, tostring(s.missing[1]))
 end)

@@ -107,16 +107,23 @@ PageSample.PARTS = {
       move = { spot = "%s.markerPos", x = "%s.markerX", y = "%s.markerY" }, size = { s = "%s.markerSize" } },
     { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification", "%s.eliteDragon", "%s.crestCircle", "%s.eliteOutline", "%s.crestPos" },
       move = { spot = "%s.crestPos", x = "%s.crestX", y = "%s.crestY" } },
-    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle", "%s.levelTextSize", "%s.levelColor", "%s.media.levelFont" },
+    -- Only the target's has one. A spot of its own, or its own mover (threatTagAt) which the
+    -- sample doesn't have.
+    { label = "Threat tag", at = at("threatTag"), keys = { "%s.threatTag", "%s.threatTagPos", "%s.threatTagAt", "%s.threatTagWidth", "%s.threatTagHeight",
+                                                          "%s.threatTagSize", "%s.threatTagColor", "%s.threatTagBox", "%s.threatTagSlant", "%s.media.threatFont" },
+      move = { spot = "%s.threatTagPos", x = "%s.threatTagX", y = "%s.threatTagY" },
+      size = { w = "%s.threatTagWidth", h = "%s.threatTagHeight" } },
+    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle", "%s.levelShape", "%s.levelRing", "%s.levelRingWidth", "%s.levelWidthPx", "%s.levelHeightPx", "%s.levelTextSize", "%s.levelColor", "%s.media.levelFont" },
       move = { spot = "%s.levelPos", x = "%s.levelX", y = "%s.levelY" } },
     -- With the name or portrait. A party button's moves to a spot (UF.IconSpot).
-    { label = "Leader crown", at = status("leader"), keys = { "%s.showLeader", "%s.leaderSize", "%s.leaderPos" },
+    { label = "Leader crown", at = status("leader"), keys = { "%s.showLeader", "%s.leaderPos" },
       move = { spot = "%s.leaderPos", x = "%s.leaderX", y = "%s.leaderY" } },
     { label = "Leader crown", at = at("leaderIcon"), keys = { "%s.showLeader", "%s.leaderPos", "%s.leaderPx" },
       move = { spot = "%s.leaderPos", x = "%s.leaderX", y = "%s.leaderY" }, size = { s = "%s.leaderPx" } },
-    { label = "PvP flag", at = status("pvp"), keys = { "%s.showPvP", "%s.pvpSize" } },
+    { label = "PvP flag", at = status("pvp"), keys = { "%s.showPvP", "%s.pvpPos", "%s.pvpPx" },
+      move = { spot = "%s.pvpPos", x = "%s.pvpX", y = "%s.pvpY" } },
     -- The combat swords stand in the Zzz's place, so they open the same rows.
-    { label = "Resting", at = restOrSwords, keys = { "%s.showResting", "%s.showCombat", "%s.restSize", "%s.restPos" },
+    { label = "Resting", at = restOrSwords, keys = { "%s.showResting", "%s.showCombat", "%s.restPx", "%s.restPos" },
       move = { spot = "%s.restPos", x = "%s.restX", y = "%s.restY" } },
     { label = "Role icon", at = roleRegion, keys = { "%s.showRole", "%s.rolePos", "%s.roleSize" },
       move = { spot = "%s.rolePos", x = "%s.roleX", y = "%s.roleY" }, size = { s = "%s.roleSize" } },

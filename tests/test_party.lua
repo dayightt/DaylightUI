@@ -1065,3 +1065,16 @@ T.test("Show leader crown in combat counts for the crown on the name tab", funct
     T.eq(b.status.icons.leader:GetAlpha(), 0, "hidden in a fight")
     ns.UF.fighting = false
 end)
+
+T.test("a party button's corner crown is drawn at its pixel size times the crown scale, as the slider shows", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "party.portrait", "none")
+    DUI:Set("UnitFrames", "party.nameOnBar", true)
+    DUI:Set("UnitFrames", "party.leaderPx", 20)
+    DUI:Set("UnitFrames", "party.leaderSize", 1.5)
+    stub.RunTimers()
+    local b = button(ns, 1, "party1", { name = "Kaladin", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10, leader = true })
+    T.truthy(b.cornerMode)
+    T.eq(b.leaderIcon:GetWidth(), 30, "20 px times 1.5")
+    T.eq(#stub.errors, 0)
+end)
