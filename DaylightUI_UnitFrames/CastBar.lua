@@ -1416,6 +1416,8 @@ function CB.OnEvent(h, event, ...)
     end
     local start = event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START"
     if start then CB.Unkick(h) end
+    -- A channel's success comes right after it starts, not at its end.
+    if start then h.castChannel = event == "UNIT_SPELLCAST_CHANNEL_START" end
     -- A cast that started is never taken for an instant when it succeeds.
     if start and h.kind == "player" then
         local guid = select(2, ...)
@@ -1553,6 +1555,8 @@ end
 -- that same cast, the hold is taken back and the bar leaves as a finished
 -- cast does. True when it did.
 function CB.Unfail(h, guid)
+    -- A channel's success comes as it starts: it says nothing of how it ends.
+    if h.castChannel then return false end
     if sameCast(h, guid, h.castGuid) then h.doneGuid = guid end
     if not (h.holding and sameCast(h, guid, h.kickedGuid)) then return false end
     h.kickedGuid = nil

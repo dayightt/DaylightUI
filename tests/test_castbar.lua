@@ -416,6 +416,33 @@ T.test("cast bars: a success for another cast leaves a real interrupt red", func
     T.eq(h.bar:GetStatusBarTexture().__vertex[1], ns.CastBar.cfg.interrupted[1], "red")
 end)
 
+-- A channel's success comes right after it starts: an interrupt halfway is still real.
+local function channelKicked(first)
+    local h, ns = setup()
+    stub.units.player = { channel = { name = "Mind Flay", spellID = 15407, notInterruptible = false, duration = stub.Duration(3) } }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-C", 15407)
+    if first == "success" then stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-C", 15407) end
+    stub.units.player = {}
+    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-C", 15407)
+    if first == "interrupt" then stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-C", 15407) end
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player", "Cast-C", 15407)
+    return h, ns
+end
+
+T.test("cast bars: a channel interrupted after its success shows interrupted", function()
+    local h, ns = channelKicked("success")
+    T.truthy(h.holding, "held")
+    T.eq(h.text.__text, INTERRUPTED or "Interrupted")
+    T.eq(h.bar:GetStatusBarTexture().__vertex[1], ns.CastBar.cfg.interrupted[1], "red")
+end)
+
+T.test("cast bars: a success after a channel's interrupt doesn't take it back", function()
+    local h, ns = channelKicked("interrupt")
+    T.truthy(h.holding, "still held")
+    T.eq(h.text.__text, INTERRUPTED or "Interrupted")
+    T.eq(h.bar:GetStatusBarTexture().__vertex[1], ns.CastBar.cfg.interrupted[1], "red")
+end)
+
 T.test("cast bars: an earlier interrupt's timer doesn't cut a newer hold short", function()
     local h = setup()
     local holds, real = {}, C_Timer.After
