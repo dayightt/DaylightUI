@@ -934,6 +934,80 @@ T.test("the arrow keys nudge the clicked frame, Shift a grid step, and others pa
     DUI.Movers.Nudge = nudge
 end)
 
+-- The editor's hold driver: the one child of the editor with an OnUpdate.
+local function holdDriver(editor)
+    for _, c in ipairs({ editor:GetChildren() }) do
+        if c:GetScript("OnUpdate") then return c end
+    end
+end
+
+T.test("a held arrow key keeps nudging after a wait, and stops when let go", function()
+    local DUI = stub.Load()
+    local a = demo(DUI)
+    a.__center = { UIParent:GetWidth() / 2, UIParent:GetHeight() / 2 }
+    DUI.Movers.Unlock()
+    DUI.Movers.OpenEditor("demo")
+    local editor = DUI.Movers.Editor()
+    local seen = 0
+    local nudge = DUI.Movers.Nudge
+    DUI.Movers.Nudge = function() seen = seen + 1 end
+    stub.keysDown.LEFT = true
+    editor:GetScript("OnKeyDown")(editor, "LEFT")
+    T.eq(seen, 1, "one step at once")
+    local driver = holdDriver(editor)
+    T.truthy(driver and driver:IsShown(), "the driver runs while held")
+    stub.RunOnUpdate(driver, DUI.Movers.HOLD_WAIT / 2)
+    T.eq(seen, 1, "nothing more before the wait")
+    stub.RunOnUpdate(driver, DUI.Movers.HOLD_WAIT)
+    T.eq(seen, 2, "then it repeats")
+    stub.RunOnUpdate(driver, DUI.Movers.HOLD_BEAT)
+    T.eq(seen, 3, "each beat")
+    stub.keysDown.LEFT = nil
+    editor:GetScript("OnKeyUp")(editor, "LEFT")
+    T.falsy(driver:IsShown(), "let go: nothing runs while idle")
+    stub.RunOnUpdate(driver, 1)
+    T.eq(seen, 3)
+    -- A release the editor never hears (over a typing box) still ends it.
+    stub.keysDown.UP = true
+    editor:GetScript("OnKeyDown")(editor, "UP")
+    stub.keysDown.UP = nil
+    stub.RunOnUpdate(driver, 1)
+    T.eq(seen, 4)
+    T.falsy(driver:IsShown())
+    DUI.Movers.Nudge = nudge
+end)
+
+T.test("a held nudge button keeps nudging, and its click isn't counted twice", function()
+    local DUI = stub.Load()
+    local a = demo(DUI)
+    a.__center = { UIParent:GetWidth() / 2, UIParent:GetHeight() / 2 }
+    DUI.Movers.Unlock()
+    DUI.Movers.OpenEditor("demo")
+    local editor = DUI.Movers.Editor()
+    local seen = {}
+    local nudge = DUI.Movers.Nudge
+    DUI.Movers.Nudge = function(_, dx, dy) seen[#seen + 1] = dx .. "," .. dy end
+    local wasDown = _G.IsMouseButtonDown
+    local down = true
+    _G.IsMouseButtonDown = function() return down end
+    stub.MouseEnter(editor.right)
+    editor.right:GetScript("OnMouseDown")(editor.right, "LeftButton")
+    T.eq(#seen, 1, "one step on the press")
+    local driver = holdDriver(editor)
+    stub.RunOnUpdate(driver, DUI.Movers.HOLD_WAIT + 0.01)
+    T.eq(#seen, 2)
+    T.eq(seen[2], "1,0", "buttons step one pixel, Shift or not")
+    down = false
+    editor.right:GetScript("OnMouseUp")(editor.right, "LeftButton")
+    editor.right:Click()
+    T.eq(#seen, 2, "the click that ends a press is already counted")
+    T.falsy(driver:IsShown())
+    editor.right:Click()
+    T.eq(#seen, 3, "a click with no press (the gamepad's) nudges once")
+    _G.IsMouseButtonDown = wasDown
+    DUI.Movers.Nudge = nudge
+end)
+
 T.test("Options leaves unlock mode for the frame's settings", function()
     local DUI = stub.Load()
     demo(DUI)
