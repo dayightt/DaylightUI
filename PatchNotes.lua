@@ -11,7 +11,12 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Bags", "Pick what the item counts on tooltips include: your bags, your bank, the account bank, other characters and the total" },
+    }, fixed = {
+        { "NPC window", "Ctrl-clicking a quest reward while you talk in the Immersive look shows the dressing room" },
+        { "Look", "Words next to a rolling count keep their letter spacing while the number rolls" },
+    } },
     { version = "2.8.4", date = "2026-12-11", summary = "Background colors for the personal display, smoother bags and tooltips, and fixes for portraits, druid bars and raid frames.", new = {
         { "Unit frames", "The personal display's bars can have their own background color (Personal Display > Bars)" },
     }, fixed = {
