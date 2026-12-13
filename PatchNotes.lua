@@ -11,22 +11,23 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
-        { "Bags", "Pick what the item counts on tooltips include: your bags, your bank, the account bank, other characters and the total" },
+    { version = "Unreleased" },
+    { version = "2.8.5", date = "2026-12-13", summary = "Choose what tooltip item counts include, plus fixes for profiles, loot rolls, the Cooldown Manager and bags.", new = {
+        { "Bags", "Choose what tooltip item counts include: bags, bank, account bank, other characters, total" },
     }, fixed = {
-        { "Profiles", "On servers that sometimes leave out the realm name, a character no longer jumps to another character's profile and layout and asks to reload each time" },
-        { "NPC window", "Ctrl-clicking a quest reward while you talk in the Immersive look shows the dressing room" },
-        { "Look", "Words next to a rolling count keep their letter spacing while the number rolls" },
-        { "Unit frames", "Paladins: Light's Vigil shows on party and raid heal indicators when it's on someone" },
-        { "Tooltip", "Turning off Zone on player cards also hides the zone line on Simple tooltips, which kept showing in battlegrounds" },
-        { "Tooltip", "Rich tooltips show what a creature is (Humanoid, Undead...) in dungeons and raids again" },
-        { "QoL", "The crafting scene's item count no longer shows two numbers on top of each other as each item is made" },
+        { "Profiles", "On some servers, characters no longer jump to another character's profile and ask to reload" },
+        { "Controller", "Loot roll windows in dungeons show again, above Daylight UI's party frames" },
+        { "Action bars", "Cooldown Manager: target debuff talents like Demonic Brand and Shadow Vulnerability show as up" },
+        { "Unit frames", "Paladins: Light's Vigil shows on party and raid heal indicators" },
+        { "Tooltip", "Turning off Zone also hides the zone line on Simple tooltips in battlegrounds" },
+        { "Tooltip", "Rich tooltips show creature types (Humanoid, Undead...) in dungeons and raids again" },
+        { "NPC window", "Ctrl-clicking a quest reward in the Immersive talk look no longer hides the dressing room" },
+        { "Bags", "Bags no longer hitch now and then while new loot or mail loads in" },
         { "QoL", "The flight timer comes back when you log in again mid-flight" },
-        { "QoL", "Battleground timers no longer get stuck at 0:00 when a base is defended and then assaulted again" },
+        { "QoL", "Battleground timers no longer get stuck at 0:00 when a base is retaken" },
+        { "QoL", "The crafting scene's item count no longer shows two numbers on top of each other" },
         { "Skins", "Attune: steps done inside a dungeon or raid show as done instead of locked" },
-        { "Controller", "The game's loot roll window shows above Daylight UI's party frames and stays on screen, so rolls in dungeons appear again" },
-        { "Action bars", "Cooldown Manager: talents whose debuff lands on your target, like Demonic Brand and Shadow Vulnerability, show as up" },
-        { "Bags", "The bags no longer hitch now and then while new loot or mail finishes loading in" },
+        { "Look", "Words next to a rolling number keep their letter spacing while it rolls" },
     } },
     { version = "2.8.4", date = "2026-12-11", summary = "Background colors for the personal display, smoother bags and tooltips, and fixes for portraits, druid bars and raid frames.", new = {
         { "Unit frames", "The personal display's bars can have their own background color (Personal Display > Bars)" },
