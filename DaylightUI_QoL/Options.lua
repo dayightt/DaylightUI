@@ -381,6 +381,8 @@ ns.OPTIONS = { pages = {
             { type = "button", label = "Preview the welcome on landing", text = "Preview", disabled = welcomeOff,
               desc = "Plays it now. Also /dui landing.",
               func = function() if ns.Flight then ns.Flight.PreviewWelcome() end end },
+            { type = "toggle", key = "flightMapTime", label = "Flight time on the flight map",
+              desc = "Pointing at a flight point on the flight master's map shows how long the flight takes, under the price: your own last flight of that route, else the game's path lengths. Works with the flight timer off, but only the flight timer learns your own times." },
         } },
         { label = "What shows", items = {
             { type = "toggle", key = "flightLabel", label = "Show Flying to", disabled = flightOff,

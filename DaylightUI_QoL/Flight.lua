@@ -939,6 +939,40 @@ function Flight.OnTake(slot)
     startDriver()
 end
 
+-- How long a flight to a slot on the open map would take, in seconds, or nil:
+-- the same time the flight timer would count down from.
+function Flight.TimeTo(slot)
+    if type(slot) ~= "number" then return nil end
+    if not (here and nodes[slot]) then Flight.ReadMap() end
+    local to = nodes[slot]
+    if not (here and to) or to == here then return nil end
+    local guess, _, sure = Flight.Guess(here, to, Flight.Hops(slot))
+    sure = sure == true and type(guess) == "number" or nil
+    local t = knownTime(Flight.Key(here, to), Flight.Key(to, here), guess, sure)
+    if type(t) == "number" and t > 0 then return t end
+end
+
+-- The flight map's tooltip over a point you can fly to: its flight time
+-- under the game's own lines (the name and the price).
+function Flight.OnNodeEnter(button)
+    if not (mod and mod.db and mod.db.flightMapTime ~= false) then return end
+    if not (button and button.GetID and GameTooltip and GameTooltip.AddLine) then return end
+    local slot = button:GetID()
+    if type(TaxiNodeGetType) == "function" and TaxiNodeGetType(slot) ~= "REACHABLE" then return end
+    local t = Flight.TimeTo(slot)
+    if not t then return end
+    GameTooltip:AddLine(L["Flight time: %s"]:format(Flight.FormatTime(t)), 1, 1, 1)
+    GameTooltip:Show()
+end
+
+-- The game's handler for pointing at a flight map point, once it exists.
+local mapHooked
+local function hookMap()
+    if mapHooked or type(TaxiNodeOnButtonEnter) ~= "function" then return end
+    mapHooked = true
+    hooksecurefunc("TaxiNodeOnButtonEnter", function(button) Flight.OnNodeEnter(button) end)
+end
+
 -- The flight a flight master's words would start where you stand, or nil.
 function Flight.TalkedRoute()
     local maps = C_Map
@@ -1041,7 +1075,12 @@ function Flight.Enable(m)
         if type(TaxiRequestEarlyLanding) == "function" then
             hooksecurefunc("TaxiRequestEarlyLanding", function() Flight.OnEarly() end)
         end
-        DUI.RegisterEvent("TAXIMAP_OPENED", function() if enabled() then Flight.ReadMap() end end)
+        hookMap()
+        -- (Read for the map's flight times too, so they never come from another flight master.)
+        DUI.RegisterEvent("TAXIMAP_OPENED", function()
+            hookMap()
+            if enabled() or (mod and mod.db and mod.db.flightMapTime ~= false) then Flight.ReadMap() end
+        end)
         DUI.RegisterEvent("GOSSIP_CLOSED", Flight.OnTalked)
         DUI.RegisterEvent("PLAYER_CONTROL_LOST", Flight.OnTalked)
         DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
