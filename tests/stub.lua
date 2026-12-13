@@ -285,8 +285,10 @@ function stub.ChatChannels(names, zones)
             h.saved[ta], h.saved[tb] = h.saved[tb], h.saved[ta]
         end,
     }, { __index = was[2] })
-    -- A new session: channels join in this order and the saved colors load.
+    -- A new session: the last one leaves, channels join in this order and the
+    -- saved colors load.
     function h.Login(order)
+        stub.FireEvent("PLAYER_LEAVING_WORLD")
         if order then
             h.slots = {}
             for i, n in ipairs(order) do h.slots[i] = n end

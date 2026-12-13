@@ -391,34 +391,29 @@ DaylightUI.RegisterEvent("CHANNEL_UI_UPDATE", function()
     C_Timer.After(1, Kinds.WorldFirst)
 end)
 
--- The game saves a channel's color by number (CHANNEL5), and numbers change when
--- addons join their channels in another order. Colors are kept by kind instead.
+-- The game saves a channel's color by number (CHANNEL5), per character, and
+-- numbers change when addons join their channels in another order. A color
+-- picked in the Channels window is kept by kind, per character too; the others
+-- are remembered for the session.
+local shown = {}
+local watching, setting = false, nil
+
 function Kinds.SavedColors()
-    local saved = DaylightUI:Get("Chat", "channelColors")
+    local saved = DaylightUI.DB.Character().channelColors
     return type(saved) == "table" and saved or {}
 end
 
--- A copy of saved plus the color each joined channel shows now, for kinds not
--- kept yet, and whether any was added.
-local function withShown(saved)
-    local colors, added = {}, false
-    for k, v in pairs(saved) do colors[k] = v end
-    local info = type(ChatTypeInfo) == "table" and ChatTypeInfo or {}
-    for _, ch in ipairs(Kinds.Joined()) do
-        local now = info["CHANNEL" .. ch.id]
-        if not colors[ch.kind] and type(now) == "table" and type(now.r) == "number" then
-            colors[ch.kind] = { now.r, now.g, now.b }
-            added = true
-        end
-    end
-    return colors, added
+local function keep(kind, c)
+    local colors = {}
+    for k, v in pairs(Kinds.SavedColors()) do colors[k] = v end
+    colors[kind] = { c[1], c[2], c[3] }
+    DaylightUI.DB.Character().channelColors = colors
 end
 
 function Kinds.SetColor(kind, c)
     if type(kind) ~= "string" or type(c) ~= "table" then return end
-    local colors = withShown(Kinds.SavedColors())
-    colors[kind] = { c[1], c[2], c[3] }
-    DaylightUI:Set("Chat", "channelColors", colors)
+    keep(kind, c)
+    shown[kind] = nil
     Kinds.ApplyColors()
 end
 
@@ -428,24 +423,28 @@ local function same(info, c)
     return type(info) == "table" and near(info.r, c[1]) and near(info.g, c[2]) and near(info.b, c[3])
 end
 
--- Once the login reorder is over, a channel without a kept color keeps the one
--- it shows, so it can't take a moved channel's color later.
+-- Once the login reorder is over, a channel with no color of its own yet is
+-- remembered with the one it shows, so it can't take a moved channel's later.
 function Kinds.ApplyColors()
     local Chat = ns.Chat
     if not Chat then return end
     local saved = Kinds.SavedColors()
     local info = type(ChatTypeInfo) == "table" and ChatTypeInfo or {}
+    local settled = GetTime() > settleUntil
     for _, ch in ipairs(Kinds.Joined()) do
-        local c = saved[ch.kind]
         local t = "CHANNEL" .. ch.id
-        if type(c) == "table" and type(c[1]) == "number" and not same(info[t], c) then
-            Chat.SetColor(t, c)
+        local c = saved[ch.kind] or shown[ch.kind]
+        if type(c) == "table" and type(c[1]) == "number" then
+            if not same(info[t], c) then
+                setting = t
+                Chat.SetColor(t, c)
+                setting = nil
+            end
+        elseif settled and type(info[t]) == "table" and type(info[t].r) == "number" then
+            shown[ch.kind] = { info[t].r, info[t].g, info[t].b }
         end
     end
-    if GetTime() > settleUntil then
-        local colors, added = withShown(saved)
-        if added then DaylightUI:Set("Chat", "channelColors", colors) end
-    end
+    if settled then watching = true end
 end
 
 -- Channels change in bursts (login, zones): apply once each settles.
@@ -464,9 +463,23 @@ DaylightUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
     if isLogin then C_Timer.After(Kinds.WORLD_SETTLE + 1, applySoon) end
     applySoon()
 end)
-DaylightUI.RegisterEvent("UPDATE_CHAT_COLOR", function(_, chatType)
-    -- The game loads its saved colors after login, over ours.
-    if type(chatType) == "string" and not secret(chatType) and string.find(chatType, "^CHANNEL%d") then applySoon() end
+-- The game loads its saved colors by number while a session starts: only a
+-- change after that is the player's (the game's chat settings, another addon),
+-- and stays with the channel on that number.
+DaylightUI.RegisterEvent("PLAYER_LEAVING_WORLD", function()
+    watching = false
+    wipe(shown)
+end)
+DaylightUI.RegisterEvent("UPDATE_CHAT_COLOR", function(_, chatType, r, g, b)
+    if not watching or chatType == setting or type(chatType) ~= "string" or secret(chatType) then return end
+    local id = tonumber(string.match(chatType, "^CHANNEL(%d+)$"))
+    if not id or type(r) ~= "number" or secret(r) or secret(g) or secret(b) then return end
+    for _, ch in ipairs(Kinds.Joined()) do
+        if ch.id == id then
+            if Kinds.SavedColors()[ch.kind] then keep(ch.kind, { r, g, b }) else shown[ch.kind] = { r, g, b } end
+            return
+        end
+    end
 end)
 
 -- A quest's reward lines ("Experience gained: 975.", "Received 4 Silver.") come

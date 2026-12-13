@@ -7237,7 +7237,7 @@ T.test("chat: a channel's color stays with the channel when its number changes",
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
     T.near(info.CHANNEL3.g, 0.9, 0.01, "Trade, now on 3, has its color back")
     T.near(info.CHANNEL1.r, 0.7, 0.01, "the addon channel, now on 1, has its own back")
-    T.near(info.CHANNEL2.r, 1, 0.01, "General keeps the color it showed when you picked the others")
+    T.falsy(Kinds.SavedColors().general, "General, never picked, isn't saved")
     -- Colors come back rounded to 1/255: nothing is set again and again.
     local before = h.sets
     stub.FireEvent("UPDATE_CHAT_COLOR", "CHANNEL3", info.CHANNEL3.r, info.CHANNEL3.g, info.CHANNEL3.b)
@@ -7256,25 +7256,86 @@ T.test("chat: a channel's color stays with the channel when its number changes",
         local secure, by = issecurevariable(ChatTypeInfo, "CHANNEL" .. n)
         T.truthy(secure, "ChatTypeInfo.CHANNEL" .. n .. " not tainted (written by " .. tostring(by) .. ")")
     end
-    T.near(info.CHANNEL1.r, 1, 0.01, "General's kept color is on 1")
+    T.near(info.CHANNEL1.r, 0.3, 0.01, "General's color moved with it to 1")
     T.near(info.CHANNEL2.g, 0.9, 0.01, "Trade's picked color is on 2")
     T.near(info["CHANNEL" .. at("MyGuildSync")].r, 0.7, 0.01, "the addon channel keeps its own wherever it went")
     T.near(info["CHANNEL" .. at("Other")].r, 0.2, 0.01, "a channel never picked takes its color along")
     for n = 1, 4 do
         T.near(h.saved["CHANNEL" .. n][1], info["CHANNEL" .. n].r, 0.01, "the game saved what CHANNEL" .. n .. " shows")
     end
-    T.falsy(Kinds.SavedColors()["ch:other"], "while the login settles, a channel never picked isn't kept yet")
-    -- Once it settles, a channel never picked keeps the color it shows, also on
-    -- another number next session.
+    -- Once it settles, a channel never picked is remembered for the session with
+    -- the color it shows (never saved), and keeps it when its number changes.
     stub.Advance(Kinds.WORLD_SETTLE + 2)
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
-    T.truthy(Kinds.SavedColors()["ch:other"], "kept after the login settles")
-    h.Login({ "General - Elwynn Forest", "Trade - City", "MyGuildSync", "Other" })
-    stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+    T.falsy(Kinds.SavedColors()["ch:other"], "a channel never picked isn't saved")
+    h.slots = { "General - Elwynn Forest", "Trade - City", "MyGuildSync", "Other" }
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
     T.near(info.CHANNEL4.r, 0.2, 0.01, "a channel never picked keeps its color on a new number")
+    T.falsy(DaylightUI:Get("Chat", "channelColors"), "nothing saved in the profile")
     h.Restore()
-    DaylightUI:Set("Chat", "channelColors", nil)
+    DaylightUI.DB.Character().channelColors = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("chat: each character on one profile keeps its own channel colors", function()
+    local order = { "General - Elwynn Forest", "Trade - City" }
+    local h = stub.ChatChannels(order, { General = 1, Trade = 2 })
+    local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
+    local was = stub.playerName
+    -- Each character has its own colors in the game; both share this profile.
+    local savedBy = { [was] = h.saved, Second = {} }
+    for n = 1, 20 do savedBy.Second["CHANNEL" .. n] = { 0, 1, 0 } end
+    local function play(name)
+        stub.Advance(Kinds.WORLD_SETTLE + 2)
+        stub.playerName = name
+        h.saved = savedBy[name]
+        h.Login(order)
+        stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+        stub.Advance(Kinds.WORLD_SETTLE + 2)
+        stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    end
+    play(was)
+    Filter.SetColor("trade", { 1, 0, 0 })
+    T.near(h.info.CHANNEL2.r, 1, 0.01, "the first character's Trade is red")
+    play("Second")
+    T.near(h.info.CHANNEL2.g, 1, 0.01, "the second character's Trade keeps its own green")
+    T.near(h.info.CHANNEL2.r, 0, 0.01, "not the first character's red")
+    T.falsy(Kinds.SavedColors().trade, "the second character has no picked colors")
+    play(was)
+    T.near(h.info.CHANNEL2.r, 1, 0.01, "the first character's Trade is still red")
+    T.falsy(DaylightUI:Get("Chat", "channelColors"), "nothing saved in the shared profile")
+    DaylightUI.DB.Character().channelColors = nil
+    stub.playerName = was
+    h.Restore()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("chat: a channel color set outside the Channels window stays", function()
+    local h = stub.ChatChannels({ "General - Elwynn Forest", "Trade - City", "MyGuildSync" },
+        { General = 1, Trade = 2 })
+    local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    h.Login()
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    Filter.SetColor("trade", { 1, 0, 0 })
+    -- The game's own chat settings (or another addon) change Trade and General.
+    ChangeChatColor("CHANNEL2", 0, 0, 1)
+    ChangeChatColor("CHANNEL1", 1, 1, 0)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.near(h.info.CHANNEL2.b, 1, 0.01, "Trade stays blue")
+    T.near(h.info.CHANNEL1.g, 1, 0.01, "General stays yellow")
+    T.near(Kinds.SavedColors().trade[3], 1, 0.01, "Trade's picked color is now the blue")
+    T.falsy(Kinds.SavedColors().general, "General's isn't saved")
+    -- Both follow their channel to another number this session.
+    h.slots = { "MyGuildSync", "General - Elwynn Forest", "Trade - City" }
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.near(h.info.CHANNEL3.b, 1, 0.01, "Trade, now on 3, is blue")
+    T.near(h.info.CHANNEL2.g, 1, 0.01, "General, now on 2, is yellow")
+    T.near(h.info.CHANNEL2.b, 0, 0.01, "General isn't Trade's blue")
+    DaylightUI.DB.Character().channelColors = nil
+    h.Restore()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
