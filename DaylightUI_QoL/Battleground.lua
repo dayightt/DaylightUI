@@ -52,6 +52,7 @@ Bg.ICON = 0.7              -- the icon's share of a chip's height
 Bg.WIN_GAP = 6
 Bg.SAY_GAP = 5             -- the same base is said at most once in this many seconds
 Bg.RECHECK = 1             -- the map is read again this often while a base is being taken
+Bg.LATE = 10               -- a base still being taken this long after its count ran out counts again
 Bg.ASK_DELAY = 2           -- after the loading screen, before asking
 -- The start countdown: a bar until the last seconds, then big numbers, and a
 -- burst of light as the last one goes. The game's own goes to alpha 0 meanwhile
@@ -254,6 +255,15 @@ local function read()
                     b.taker, b.total, b.endsAt = nil, nil, nil
                     b.owner = st and st.owner or nil
                 end
+            elseif b.taker and b.endsAt and now - b.endsAt > Bg.LATE then
+                -- Still being taken well after the count ran out: the base was
+                -- defended and assaulted again between two reads of the map (or
+                -- the game's seconds were left over from the first assault). When
+                -- that assault started is unknown, so it counts again from the full
+                -- time, like a capture picked up after a /reload.
+                local exact = secondsLeft(id)
+                b.total = exact or here.cap
+                b.endsAt = now + b.total
             end
         end
     end

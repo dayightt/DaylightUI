@@ -1756,6 +1756,41 @@ T.test("qol: forge: a batch runs on one tide and counts its items", function()
     T.near(frame().tide:GetWidth() / full, 0.5, 0.03)
 end)
 
+-- Ticket: "146 / 320" read "148 // 320" as each craft landed. The scene wrote
+-- the count's alpha every frame, showing the text again under its own roll.
+T.test("qol: forge: the count rolls as one number, also with crafts back to back", function()
+    local Scene = forge(true)
+    stub.left = 5
+    craft(HELM, 0.5)
+    play(1)   -- the scene glows in, the count at full alpha
+    local fs = frame().count
+    for n = 2, 4 do
+        done(HELM)
+        stub.left = 6 - n
+        craft(HELM, 0.5)
+        T.eq(fs:GetText(), n .. " / 6")
+        local r = fs.__duiRoll
+        T.truthy(r and r.holder:IsShown(), "the count rolls to " .. n)
+        -- A few frames in, mid-roll; the next craft lands before it settles.
+        for _ = 1, 3 do
+            stub.RunOnUpdate(frame(), 1 / 30)
+            T.eq(fs:GetAlpha(), 0, "only the rolling number shows, not the text under it")
+            stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1 / 30)
+            stub.Advance(1 / 30)
+        end
+    end
+    for _ = 1, 30 do
+        stub.RunOnUpdate(frame(), 1 / 30)
+        stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1 / 30)
+        stub.Advance(1 / 30)
+    end
+    T.falsy(fs.__duiRoll.holder:IsShown(), "the roll settled")
+    T.eq(fs:GetAlpha(), 1, "the count's own text is back")
+    T.truthy(frame().countBox:GetAlpha() > 0.5, "the scene's fade is on the count's frame")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(Scene.state, "line")
+end)
+
 T.test("qol: forge: each item throws sparks, the same recipe made one at a time starts over", function()
     local Scene = forge(true)
     craft(HELM, 1)

@@ -1442,17 +1442,31 @@ local function retrySoon()
 end
 
 -- The game says an item's data is in (ITEM_DATA_LOAD_RESULT, GET_ITEM_INFO_RECEIVED).
--- A slot that still has no picture after its fill stays waiting, with no new
--- request, so an answer never asks again.
+-- One load sends both, every other addon's request for the item sends them
+-- again, and an item the game already has answers at once, inside the call that
+-- asked (a slot's own request in the middle of its fill). So the items heard
+-- are gathered and their waiting slots filled once, on the next frame, not once
+-- per answer. A slot that still has no picture after its fill stays waiting,
+-- with no new request, so an answer never asks again.
+local heard, heardDue = {}, false
+local function fillHeard()
+    heardDue = false
+    local due = {}
+    for btn, w in pairs(iconWait) do
+        if heard[w.id] and btn:IsShown() then due[#due + 1] = btn end
+    end
+    wipe(heard)
+    for _, btn in ipairs(due) do Items.Fill(btn, tooltipOwner()) end
+end
+
 function Items.Loaded(itemID)
     -- GET_ITEM_INFO_RECEIVED comes often (other addons ask for items too): skip it
     -- at once when no slot waits.
-    if type(itemID) ~= "number" or next(iconWait) == nil then return end
-    local due = {}
-    for btn, w in pairs(iconWait) do
-        if w.id == itemID and btn:IsShown() then due[#due + 1] = btn end
-    end
-    for _, btn in ipairs(due) do Items.Fill(btn, tooltipOwner()) end
+    if type(itemID) ~= "number" or isSecret(itemID) or next(iconWait) == nil then return end
+    heard[itemID] = true
+    if heardDue then return end
+    heardDue = true
+    C_Timer.After(0, fillHeard)
 end
 
 -- Fills each waiting slot in view whose picture can now be read (or whose item
@@ -1631,7 +1645,7 @@ function Items.Fill(btn, tooltipOwner)
             btn.dluiWaiting, btn.dluiWaited = waitFor, waitFor
             item:ContinueOnItemLoad(function()
                 if btn.dluiWaiting == waitFor then btn.dluiWaiting = nil end
-                if loading and w and ns.Window then ns.Window.ItemLoaded(w, bag)
+                if loading and w and ns.Window then ns.Window.ItemLoaded(w, bag, slot)
                 elseif w and w.sorting and ns.Window then ns.Window.MarkDirty(w, bag)   -- filled when the cleanup ends
                 else Items.Fill(btn) end
             end)
