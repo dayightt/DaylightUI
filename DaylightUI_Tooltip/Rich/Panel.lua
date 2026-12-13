@@ -409,10 +409,7 @@ end
 -- come back secret, and inline icons like coins don't draw (seen in game).
 -- SetToDefaults clears that, and takes the font and shadow with it.
 local function unsecret(fs)
-    if type(fs.HasAnySecretAspect) ~= "function" or fs:HasAnySecretAspect() ~= true then return end
-    fs:SetToDefaults()
-    fs:SetShadowOffset(Style.TEXT_SHADOW[1], Style.TEXT_SHADOW[2])
-    fs:SetDrawLayer("OVERLAY")
+    if not Style.ClearSecret(fs) then return end
     fs:Show()
     fs.slot = nil
 end

@@ -69,7 +69,7 @@ function Sample.Layout(box)
     for _, unit in ipairs(Sample.UNITS) do
         local f = box.frames[unit]
         local cfg, text = ns.ConfigFor(db, f.spec)
-        f.iconStyle, f.classIcons = db.portraits.icons, db.portraits.classIcons
+        UF.WearIcons(f, db.portraits)
         f:SetScale(1)
         f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
         UF.Layout(f, cfg, text, true)
@@ -147,7 +147,7 @@ function Sample.LayoutLooks(box, width)
         cfg.portraitLook = look.key
         cfg.portraitAt = "frame"
         cfg.style = "daylight"
-        f.iconStyle, f.classIcons = D.portraits.icons, D.portraits.classIcons
+        UF.WearIcons(f, D.portraits)
         f:SetScale(1)
         f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
         UF.Layout(f, cfg, text, true)
@@ -180,6 +180,126 @@ function Sample.LayoutLooks(box, width)
         Style.InkText(line, "LABEL")
         name:ClearAllPoints()
         name:SetPoint("TOP", box, "TOPLEFT", mid, -(Sample.LOOK_FRAME + Sample.LOOK_GAP))
+        name:SetWidth(half - 8)
+        line:ClearAllPoints()
+        line:SetPoint("TOP", name, "BOTTOM", 0, -4)
+        line:SetWidth(half - 8)
+    end
+end
+
+-- Instant casts on or off (the setup guide and the welcome): your frame from
+-- the defaults twice, the On one with your cast bar under it playing an
+-- instant of your class every INSTANT_EVERY seconds while it shows, the Off
+-- one with nothing under it, as an instant leaves it.
+Sample.INSTANT_LOOKS = {
+    { key = "on", name = "Show them", line = "It comes out full and empties over the global cooldown." },
+    { key = "off", name = "Casts only", line = "The bar comes out only while you cast, as before." },
+}
+Sample.INSTANT_ART = 84     -- the frame and the bar under it
+Sample.INSTANT_EVERY = 2    -- seconds between two instants in the preview
+Sample.INSTANT_DROP = 2     -- the bar's gap under the frame
+Sample.INSTANT_NAME = 14    -- room between the bar's shadow and the look's name
+
+function Sample.InstantLooks(parent)
+    local Style = DUI.Style
+    local L = DUI.L
+    local box = CreateFrame("Frame", nil, parent)
+    box.frames, box.names, box.lines, box.bars = {}, {}, {}, {}
+    local spec
+    for _, s in ipairs(ns.SPECS) do
+        if s.unit == "player" then spec = s end
+    end
+    for _, look in ipairs(Sample.INSTANT_LOOKS) do
+        local holder = CreateFrame("Frame", nil, box)
+        local f = CreateFrame("Button", nil, holder)
+        UF.Build(f, spec)
+        f:EnableMouse(false)
+        holder.unitFrame = f
+        if look.key == "on" then
+            local h = ns.CastBar.Create("player", nil, nil, { kind = "player", parent = holder, preview = true })
+            h:EnableMouse(false)
+            box.bars.on = h
+            -- An instant now and again while the card shows, none while it's away.
+            local function play()
+                if h:IsVisible() then ns.CastBar.PlayInstant(h, true) end
+            end
+            holder:SetScript("OnShow", function(self)
+                play()
+                if not self.ticker then self.ticker = C_Timer.NewTicker(Sample.INSTANT_EVERY, play) end
+            end)
+            holder:SetScript("OnHide", function(self)
+                if self.ticker then self.ticker:Cancel() end
+                self.ticker = nil
+            end)
+        end
+        box.frames[look.key] = holder
+        local name = Style.Text(box, Style.SIZE.body, "CENTER")
+        name:SetText(L[look.name])
+        box.names[look.key] = name
+        local line = Style.Text(box, Style.SIZE.small, "CENTER")
+        line:SetText(L[look.line])
+        box.lines[look.key] = line
+    end
+    box.HEIGHT = Sample.INSTANT_ART + Sample.INSTANT_NAME + Style.SIZE.body + 4 + Style.SIZE.small + 2
+    function box.Refresh(width) Sample.LayoutInstantLooks(box, width) end
+    return box
+end
+
+function Sample.LayoutInstantLooks(box, width)
+    local D = ns.DEFAULTS
+    if not (D and ns.module) then return end
+    local Style = DUI.Style
+    width = (type(width) == "number" and width > 0) and width or 340
+    box:SetSize(width, box.HEIGHT)
+    local half = width / 2
+    for i, look in ipairs(Sample.INSTANT_LOOKS) do
+        local holder = box.frames[look.key]
+        local f = holder.unitFrame
+        local cfg, text = ns.ConfigFor(D, f.spec)
+        UF.WearIcons(f, D.portraits)
+        f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
+        UF.Layout(f, cfg, text, true)
+        f.test = Sample.You()
+        UF.ShowSample(f)
+        local c = D.playerCastbar
+        local barH = c.height
+        -- Everything that reaches past the frame: the name tab above it, the
+        -- portrait ring out at its end and above and below it, the bar under it.
+        local fH, fW = f:GetHeight(), f:GetWidth()
+        local reach = Sample.Reach(f)
+        local p = f.portrait
+        local ringH = (p and p:IsShown()) and p:GetHeight() or 0
+        local tab = (f.tab and f.tab:IsShown()) and (f.tabHeight or UF.TAB_HEIGHT) or 0
+        local over = math.max(tab, (ringH - fH) / 2)
+        local under = math.max(Sample.INSTANT_DROP + barH, (ringH - fH) / 2)
+        local tall, wide = over + fH + under, fW + reach
+        holder:SetSize(wide, tall)
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", holder, "TOPLEFT", reach, -over)
+        local h = box.bars[look.key]
+        if h then
+            ns.CastBar.Layout(h, { enabled = true, at = "free", x = 0, y = 0, width = fW, height = barH,
+                showIcon = c.showIcon, slant = c.slant, slantLeft = c.slantLeft, slantUnder = c.slantUnder,
+                slantUnderLeft = c.slantUnderLeft, ownAngle = c.ownAngle, lean = c.lean, reverseFill = c.reverseFill,
+                fitFrame = false, spell = c.spell, time = c.time, shell = c.shell })
+            h:ClearAllPoints()
+            h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -Sample.INSTANT_DROP)
+            ns.CastBar.ShowSample(h, ns.Test.CASTS.player)
+            -- Away until an instant goes off, as in play.
+            DUI.Motion.AlphaTo(h, 0, 0)
+            ns.CastBar.PlayInstant(h, true)
+        end
+        -- Shrink it all to the card, centered on its column.
+        local scale = math.min(1, (half - 24) / wide, Sample.INSTANT_ART / tall)
+        holder:SetScale(scale)
+        local mid = (i - 0.5) * half
+        holder:ClearAllPoints()
+        holder:SetPoint("TOP", box, "TOPLEFT", mid / scale, -(Sample.INSTANT_ART - tall * scale) / 2 / scale)
+        local name, line = box.names[look.key], box.lines[look.key]
+        Style.InkText(name, "VALUE")
+        Style.InkText(line, "LABEL")
+        name:ClearAllPoints()
+        name:SetPoint("TOP", box, "TOPLEFT", mid, -(Sample.INSTANT_ART + Sample.INSTANT_NAME))
         name:SetWidth(half - 8)
         line:ClearAllPoints()
         line:SetPoint("TOP", name, "BOTTOM", 0, -4)

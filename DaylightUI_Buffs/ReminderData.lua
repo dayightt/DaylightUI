@@ -86,13 +86,14 @@ Data.BLESSING_ORDER = {
 -- yours). ownMemory: only yours is remembered, anyone's holds the reminder
 -- back (a blessing). also: ranks per line that count too (Greater Blessings).
 -- label: the icon's short name (else the spell name's first word); menu: the
--- name in the options' list.
+-- name in the options' list. unmounted: held back while you ride (a mount
+-- takes it off and it can't be cast in the saddle).
 Data.CLASS_BUFFS = {
     DRUID = {
         { key = "thorns", lines = { { 467, 782, 1075, 8914, 9756, 9910 } } },
     },
     HUNTER = {
-        { key = "aspect", label = L["Aspect"], on = true, own = true, lines = {
+        { key = "aspect", label = L["Aspect"], on = true, own = true, unmounted = true, lines = {
             { 34074, 415423 }, { 469145 },
             { 13159 }, { 5118 }, { 13163 },
             { 13161, 1299445, 1299446, 1299447 },

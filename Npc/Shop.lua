@@ -391,7 +391,10 @@ function Shop.Buy(it, tile, n)
         BuybackItem(it.index)
         return
     end
-    if cost > money() or Shop.SoldOut(it) or it.purchasable == false then
+    -- Not purchasable stays a red warning, not a block: the client marks food above
+    -- your level that way too, yet the vendor sells it, and the game's own shop
+    -- still asks for it. The server refuses what it really won't sell.
+    if cost > money() or Shop.SoldOut(it) then
         if tile and DUI.Motion then DUI.Motion.Bump(tile, 0.97) end
         return
     end
@@ -719,7 +722,8 @@ local function tiles(list)
                 nameColor = red and Shop.BAD or gone and Style.INK.OFF or nil, quest = it.quest,
                 tooltip = tileTip, compare = not it.buyback and "always" or nil,
                 leave = tileLeave, link = it.link,
-                onClick = tileClick, onReceive = Shop.SellCursor, shopItem = it,
+                onClick = tileClick,   -- either button: a click with a key held links or dresses up first (Parts)
+                onReceive = Shop.SellCursor, shopItem = it,
                 onDrag = not ns.Window.state.sample and tileDrag or nil }
         end
     end

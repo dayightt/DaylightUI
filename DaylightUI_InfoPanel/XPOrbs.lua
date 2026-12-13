@@ -4,6 +4,13 @@
 -- mob), else at a spot above the middle of the screen. The fill steps up as each orb lands; the last one sweeps a
 -- light over the gained piece and shows the "+N".
 --
+-- A kill whose mob had a nameplate blooms on the corpse itself. The client
+-- won't say where a plate is, but a frame may be anchored to one: the orbs
+-- bloom and hold on a small frame hung off the plate, leave along the stream
+-- and fade out, then fade back in on the screen on their way to the bar. The
+-- screen half flies from the cursor's guess, so a bad guess only moves where
+-- they reappear, while nothing is drawn.
+--
 -- What a gain was and where it started is XPSource.lua's. Everything here is
 -- one frame over the screen with pooled textures and one OnUpdate, which stops
 -- as soon as the last orb, spark and ring are gone.
@@ -37,6 +44,12 @@ XPOrbs.LIFT = 0.4           -- the core's color, this far toward white
 XPOrbs.TRAIL = { { 0.03, 0.45, 0.85 }, { 0.06, 0.30, 0.70 }, { 0.09, 0.15, 0.55 } }  -- seconds behind, alpha, size
 XPOrbs.SPARK = { 2, 8, 0.8 }           -- landing ring radius from, to, alpha
 XPOrbs.SOURCE = { 8, 6, 42, 32, 0.6 }  -- the spot's ring: from w, h to w, h (radii), alpha
+-- The hand-off, as shares of the flight: the plate copy fades out between the
+-- first two, the screen copy fades in between the last two.
+XPOrbs.HANDOFF = { 0.15, 0.38, 0.46, 0.62 }
+-- How far below the plate's bottom the body is: a + b / max(zoom, c), the
+-- camera zoom in yards (fitted in game by the XP Orbs addon).
+XPOrbs.BODY = { 5, 175, 5 }
 
 local GLOW = DUI.MEDIA .. "glow.png"
 local RINGTEX = DUI.MEDIA .. "cursor-ring-thin.png"
@@ -129,10 +142,66 @@ local function release(t)
     t.pool[#t.pool + 1] = t
 end
 
+-- x, y from the layer's bottom left, or from its middle on a plate's frame.
 local function place(t, x, y, w, h)
     t:ClearAllPoints()
-    t:SetPoint("CENTER", t.layer, "BOTTOMLEFT", x, y)
+    t:SetPoint("CENTER", t.layer, t.layer.origin or "BOTTOMLEFT", x, y)
     t:SetSize(w, h or w)
+end
+
+-- Shown at a, or hidden at none: a hidden texture costs nothing to draw.
+local function show(t, x, y, w, a)
+    if a <= 0 then t:Hide(); return end
+    t:Show()
+    t:SetAlpha(a)
+    place(t, x, y, w)
+end
+
+-- How far below the plate the body is, by the camera's zoom.
+local function bodyBelow()
+    local B = XPOrbs.BODY
+    local z = type(GetCameraZoom) == "function" and GetCameraZoom() or nil
+    if type(z) ~= "number" or DUI.IsSecret(z) then z = 15 end
+    return B[1] + B[2] / math.max(z, B[3])
+end
+
+-- A small frame hung off a plate by one point, so it follows the plate (and
+-- stays where it was once the plate is gone). Nothing ever measures it: the
+-- client refuses to, for anything anchored to a plate.
+local spares = {}
+local function hangOn(plate)
+    local f = table.remove(spares)
+    if not f then
+        f = CreateFrame("Frame", nil, layer())
+        f.origin = "CENTER"
+        f:SetSize(1, 1)
+    end
+    f:ClearAllPoints()
+    local ok = DUI.SafeCall(f.SetPoint, f, "CENTER", plate, "BOTTOM", 0, -bodyBelow())
+    if not ok then
+        f:ClearAllPoints()
+        spares[#spares + 1] = f
+        return nil
+    end
+    f:Show()
+    return f
+end
+
+local function letGo(b)
+    local f = b.pop
+    if not f or b.popGone then return end
+    b.popGone = true
+    f:Hide()
+    f:ClearAllPoints()
+    spares[#spares + 1] = f
+end
+
+-- An orb's alpha on the plate and on the screen at t into its burst.
+local function handoff(o, t, flight)
+    if t < o.leave then return 1, 0 end
+    local H, p = XPOrbs.HANDOFF, (t - o.leave) / flight
+    local plate = 1 - math.max(0, math.min(1, (p - H[1]) / (H[2] - H[1])))
+    return plate, math.max(0, math.min(1, (p - H[3]) / (H[4] - H[3])))
 end
 
 local function alive()
@@ -238,13 +307,24 @@ local function startDriver()
     layer():SetScript("OnUpdate", function(_, dt) XPOrbs.Step(dt) end)
 end
 
+local function releaseOrb(o)
+    release(o.halo); release(o.core); release(o.ph); release(o.pc)
+    for _, g in ipairs(o.ghosts) do release(g) end
+    for _, g in ipairs(o.pghosts) do release(g) end
+    o.halo, o.core, o.ph, o.pc, o.ghosts, o.pghosts = nil, nil, nil, nil, {}, {}
+end
+
 local function finish(b)
     release(b.ring)
     b.ring = nil
-    for _, o in ipairs(b.orbs) do
-        release(o.halo); release(o.core)
-        for _, g in ipairs(o.ghosts) do release(g) end
-        o.halo, o.core, o.ghosts = nil, nil, {}
+    for _, o in ipairs(b.orbs) do releaseOrb(o) end
+    letGo(b)
+end
+
+-- The game gave a plate to another unit: whatever blooms on it fades at once.
+function XPOrbs.PlateReused(plate)
+    for _, b in ipairs(XPOrbs.bursts) do
+        if b.plate == plate and not b.reused then b.reused = b.t end
     end
 end
 
@@ -274,13 +354,16 @@ function XPOrbs.Step(dt)
         local len = math.sqrt(mx * mx + my * my)
         if len > 0 then b.ux, b.uy = mx / len, my / len else b.ux, b.uy = 0, 1 end
         b.w, b.h = W, H
+        -- What blooms on a plate fades fast once the game gives it away.
+        local fade = b.reused and math.max(0, 1 - (t - b.reused) / M.FAST) or 1
+        local px, py = b.pop and b.x or 0, b.pop and b.y or 0
         if b.ring then
             local s, p = XPOrbs.SOURCE, t / (M.SLOW * math.max(1, b.flight / M.SLOW))
             if p >= 1 then release(b.ring); b.ring = nil
             else
                 local e = 1 - (1 - p) ^ 3
-                place(b.ring, b.x, b.y, 2 * (s[1] + (s[3] - s[1]) * e), 2 * (s[2] + (s[4] - s[2]) * e))
-                b.ring:SetAlpha(s[5] * (1 - p))
+                place(b.ring, b.x - px, b.y - py, 2 * (s[1] + (s[3] - s[1]) * e), 2 * (s[2] + (s[4] - s[2]) * e))
+                b.ring:SetAlpha(s[5] * (1 - p) * fade)
             end
         end
         for _, o in ipairs(b.orbs) do
@@ -288,9 +371,7 @@ function XPOrbs.Step(dt)
                 local x, y, landed = spot(b, o, t, tx, ty)
                 if landed then
                     o.done = true
-                    release(o.halo); release(o.core)
-                    for _, g in ipairs(o.ghosts) do release(g) end
-                    o.ghosts = {}
+                    releaseOrb(o)
                     b.landed = b.landed + 1
                     b.sparks[#b.sparks + 1] = { tex = texture(RINGTEX, b.layer), t = t, x = tx, y = ty }
                     if b.onLand then
@@ -303,18 +384,30 @@ function XPOrbs.Step(dt)
                     end
                     if b.landed == b.n then XPOrbs.Done(b) end
                 elseif x then
-                    place(o.halo, x, y, 2 * XPOrbs.HALO * o.r)
-                    place(o.core, x, y, 2 * XPOrbs.CORE * o.r)
+                    -- On a plate the same path is drawn less the guess, so it
+                    -- starts on the plate; the screen copy takes over midway.
+                    local pa, sa = 0, 1
+                    if b.pop then pa, sa = handoff(o, t, b.flight) end
+                    show(o.halo, x, y, 2 * XPOrbs.HALO * o.r, sa)
+                    show(o.core, x, y, 2 * XPOrbs.CORE * o.r, sa)
+                    if b.pop then
+                        show(o.ph, x - px, y - py, 2 * XPOrbs.HALO * o.r, pa * fade)
+                        show(o.pc, x - px, y - py, 2 * XPOrbs.CORE * o.r, pa * fade)
+                    end
                     for k, g in ipairs(o.ghosts) do
                         local spec = XPOrbs.TRAIL[k]
                         local gt = t - spec[1] * b.k
+                        local pg = o.pghosts[k]
                         if gt > o.leave then
                             local gx, gy = spot(b, o, gt, tx, ty)
-                            g:Show()
-                            g:SetAlpha(spec[2])
-                            place(g, gx, gy, 2 * XPOrbs.HALO * o.r * spec[3])
+                            local w = 2 * XPOrbs.HALO * o.r * spec[3]
+                            local gp, gs = 0, 1
+                            if b.pop then gp, gs = handoff(o, gt, b.flight) end
+                            show(g, gx, gy, w, spec[2] * gs)
+                            if pg then show(pg, gx - px, gy - py, w, spec[2] * gp * fade) end
                         else
                             g:Hide()
+                            if pg then pg:Hide() end
                         end
                     end
                 end
@@ -331,6 +424,7 @@ function XPOrbs.Step(dt)
             end
         end
         if b.landed == b.n and not b.ring and #b.sparks == 0 then
+            letGo(b)
             table.remove(XPOrbs.bursts, bi)
         else
             busy = true
@@ -371,7 +465,10 @@ local function burst(g, src, opts)
     local trails = alive() < XPOrbs.NO_TRAILS
     local x, y = src.x, src.y
     local size, flight, K = look()
+    -- Only a gain's own burst on the screen blooms on a plate, never a preview's.
+    local pop = not on and type(src.plate) == "table" and hangOn(src.plate) or nil
     local b = { x = x, y = y, t = 0, n = n, landed = 0, orbs = {}, sparks = {}, step = g.gain / n, plugin = g.plugin,
+                pop = pop, plate = pop and src.plate or nil,
                 from = g.from, to = g.to, max = g.max, gain = g.gain, level = g.level, flight = flight, k = K,
                 layer = on, aim = opts.aim, onLand = opts.onLand, preview = opts.aim ~= nil,
                 ux = 0, uy = 1, w = (on or UIParent):GetWidth() or 0, h = (on or UIParent):GetHeight() or 0 }
@@ -382,7 +479,7 @@ local function burst(g, src, opts)
         restedN = math.floor(n * math.min(1, src.bonus / g.gain) + 0.5)
     end
     local tx, ty = aim()
-    local wide = not src.known
+    local wide = not src.known and not pop
     for i = 1, n do
         local a = (i - 1) / n * 2 * math.pi + math.random() * 0.4
         local r = XPOrbs.RING[1] + math.random() * XPOrbs.RING[2]
@@ -393,18 +490,27 @@ local function burst(g, src, opts)
         local o = { i = i, rested = rested, color = color, r = (XPOrbs.SIZE[1] + math.random() * XPOrbs.SIZE[2]) * size,
             sx = x + (math.random() - 0.5) * 2 * XPOrbs.BORN[1], sy = y + (math.random() - 0.5) * 2 * XPOrbs.BORN[2],
             rx = x + math.cos(a) * rxr, ry = y + math.sin(a) * r * XPOrbs.SQUASH,
-            dx = math.cos(a), dy = math.sin(a), ghosts = {} }
-        o.halo = texture(GLOW, on)
-        DUI.Palette.Paint(o.halo, "SetVertexColor", color, 1)
+            dx = math.cos(a), dy = math.sin(a), ghosts = {}, pghosts = {} }
         local c = lift(color, XPOrbs.LIFT)
-        o.core = texture(GLOW, on)
-        DUI.Palette.Paint(o.core, "SetVertexColor", c, 1)
-        if trails then
-            for k = 1, #XPOrbs.TRAIL do
-                local gtex = texture(GLOW, on)
-                DUI.Palette.Paint(gtex, "SetVertexColor", color, 1)
-                gtex:Hide()
-                o.ghosts[k] = gtex
+        -- Each orb is drawn once on the screen and, blooming on a plate, once
+        -- on the plate's frame: the screen copy then waits hidden.
+        for _, where in ipairs(pop and { on or layer(), pop } or { on or layer() }) do
+            local onPlate = where == pop
+            local halo, core = texture(GLOW, where), texture(GLOW, where)
+            DUI.Palette.Paint(halo, "SetVertexColor", color, 1)
+            DUI.Palette.Paint(core, "SetVertexColor", c, 1)
+            if onPlate then o.ph, o.pc = halo, core
+            else
+                o.halo, o.core = halo, core
+                if pop then halo:Hide(); core:Hide() end
+            end
+            if trails then
+                for k = 1, #XPOrbs.TRAIL do
+                    local gtex = texture(GLOW, where)
+                    DUI.Palette.Paint(gtex, "SetVertexColor", color, 1)
+                    gtex:Hide()
+                    if onPlate then o.pghosts[k] = gtex else o.ghosts[k] = gtex end
+                end
             end
         end
         b.orbs[i] = o
@@ -423,7 +529,7 @@ local function burst(g, src, opts)
     -- They hold a moment once the ring has settled, then leave one by one;
     -- slower flights hold and spread out in step.
     for rank, o in ipairs(order) do o.leave = M.NORMAL + M.FAST * K + (rank - 1) * M.NORMAL * K / n end
-    b.ring = texture(RINGTEX, on)
+    b.ring = texture(RINGTEX, pop or on)
     local hi = { XPOrbs.ColorAt(1) }
     DUI.Palette.Paint(b.ring, "SetVertexColor", hi, 1)
     XPOrbs.bursts[#XPOrbs.bursts + 1] = b

@@ -273,7 +273,7 @@ local function shut(f)
     if ns.Raid and ns.Raid.Closed then ns.Raid.Closed() end
 end
 
--- Close this one now; the game's closes its own way (HideUIPanel), deferred until after
+-- Close this one now and the game's with it (Win.HideGame), deferred until after
 -- combat only if the game ever makes its frame protected.
 function Social.Close()
     local f = Social.frame
@@ -284,11 +284,11 @@ function Social.Close()
     if InCombatLockdown() and g:IsProtected() then
         DUI.AfterCombat(function()
             local now = Social.Game()
-            if now and now:IsShown() and not Win.IsOpen(Social.frame) then HideUIPanel(now) end
+            if now and now:IsShown() and not Win.IsOpen(Social.frame) then Win.HideGame(now) end
         end, "social:close")
         return
     end
-    HideUIPanel(g)
+    Win.HideGame(g)
 end
 
 -- Which window opens, Daylight UI's or the game's own (Win.Swap): the header's swap
@@ -310,11 +310,11 @@ function Social.TakeBack()
     local g = Social.Game()
     if not (Social.follow and g and g:IsShown()) or Win.Followers.Parked(Social.follow, "social") then return end
     local ok, tab = pcall(g.GetSelectedTab, g)
-    HideUIPanel(g)
+    Win.HideGame(g)
     Win.Followers.Tick()
     if not Win.Followers.Parked(Social.follow, "social") then return end
     if ok and Social.GAME_TAB[tab] then Social.page = Social.GAME_TAB[tab] end
-    ShowUIPanel(g)
+    g:Show()
 end
 
 -- The game's window sits under this one (or will when it opens), so the Skins
@@ -438,8 +438,10 @@ function Social.Build(mod)
     for _, id in ipairs(Social.PAGES) do
         local P = pageOf(id)
         Win.AddPage(f, id, { Build = P.Build, Fill = P.Fill, pieces = P.Pieces, w = width(id), h = Social.H })
-        Win.Build(f, id)
     end
+    -- Each page is made the first time it shows (Win.ShowPage), in a fight too: the Raid
+    -- page's secure target buttons are a layer of their own, made only out of a fight.
+    ns.Allies.Listen()
     if Social.swap then Social.swap.Icon(f) end   -- left of the X: the game's own window instead
     Win.Tabs(f, { { id = "friends", text = FRIENDS or L["Friends"] }, { id = "allies", text = L["Recent allies"] },
         { id = "requests", text = L["Requests"] }, { id = "raid", text = RAID or L["Raid"] } },

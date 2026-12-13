@@ -623,3 +623,61 @@ T.test("sleeping bag: laying it out by the fire doesn't wake the campfire; the t
     T.eq(C.state, "idle")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- DaylightUI.API 1.23: plugins hear the fire, read its minute, and may send
+-- their own areas away with it.
+
+T.test("campfire api: shown and hidden events, once each, with the minute left", function()
+    local C = login()
+    local API = DaylightUI.API
+    local log = {}
+    API.On("CampfireShown", function(isPreview) log[#log + 1] = "shown:" .. tostring(isPreview) end, "Hud")
+    API.On("CampfireHidden", function() log[#log + 1] = "hidden" end, "Hud")
+    T.eq(API.Campfire().state, "idle")
+    auras({ sitAura() })
+    T.eq(API.Campfire().state, "sitting")
+    T.truthy(API.Campfire().timeLeft > 50, "the minute's time left")
+    stub.FireEvent("PLAYER_STARTED_MOVING")
+    stub.FireEvent("PLAYER_STARTED_MOVING")
+    T.deq(log, { "shown:false", "hidden" })
+    T.eq(API.Campfire().state, "idle")
+    T.isnil(API.Campfire().timeLeft)
+end)
+
+T.test("campfire api: a plugin's areas go with the fire only when it asks", function()
+    login()
+    local API = DaylightUI.API
+    local me = API.For("Hud")
+    local own = CreateFrame("Frame", nil, UIParent)
+    own:Show()
+    function own:IsMouseOver() return false end
+    me.RegisterFade({ key = "hud", frames = function() return { own } end })
+    auras({ sitAura() })
+    play(4)
+    T.eq(own:GetAlpha(), 1, "not asked: it stays")
+    me.HushWithCampfire(true)
+    play(4)
+    T.eq(own:GetAlpha(), 0, "asked while sitting: it goes now")
+    stub.FireEvent("PLAYER_STARTED_MOVING")
+    play(4)
+    T.eq(own:GetAlpha(), 1, "back with everything")
+    me.HushWithCampfire(false)
+    auras({})
+    auras({ sitAura() })
+    play(4)
+    T.eq(own:GetAlpha(), 1, "turned off again")
+end)
+
+T.test("fade api: every area listed, and one choice set on all of them", function()
+    login()
+    local API = DaylightUI.API
+    local areas = API.FadeAreas()
+    local found
+    for _, a in ipairs(areas) do if a.key == "ActionBars.campTest" then found = a end end
+    T.truthy(found)
+    T.eq(found.scope, "general"); T.eq(found.path, "campTestFade")
+    T.eq(API.SetFadeAll("mode", "ooc"), true)
+    T.eq(DaylightUI:Get("general", "campTestFade.mode"), "ooc")
+    T.eq(API.SetFadeAll("mode", "sideways"), false, "not a mode")
+    T.eq(API.SetFadeAll("nope", 1), false)
+end)

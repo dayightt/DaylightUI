@@ -52,9 +52,7 @@ local function makeSlot(holder)
     btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     btn:SetScript("OnClick", function(self)
         local info = infoOf(self)
-        if info and info.hyperlink and type(HandleModifiedItemClick) == "function" then
-            pcall(HandleModifiedItemClick, info.hyperlink)
-        end
+        if info and info.hyperlink then DUI.Win.Parts.ItemClick(info.hyperlink) end
     end)
     return btn
 end

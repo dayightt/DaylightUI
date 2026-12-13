@@ -91,29 +91,31 @@ function Header.New(area, actions)
     h.total = Style.Text(h.info, Style.SIZE.small, "RIGHT")
     h.total:SetPoint("RIGHT", h.timer, "LEFT", -8, 0)
     h.total:Hide()
-    h.tools = CreateFrame("Frame", nil, p)
+    -- The buttons are a shared icon row ("meter", one per meter window), so
+    -- other addons can hide, move or redress one through the API. A change
+    -- from there gives the fight's name the room.
+    h.tools = W.IconRow(p, { name = "meter", onChange = function()
+        if h.built then Header.PlaceFight(h) end
+    end })
     h.tools:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, 0)
     h.tools:SetHeight(Header.H)
     h.tools:SetAlpha(0)
     h.tools:Hide()
     h.buttons = {}
-    local prev
-    for i = #Header.BUTTONS, 1, -1 do
-        local def = Header.BUTTONS[i]
-        local b = W.IconButton(h.tools, def.icon, L[def.tip], function(self)
+    for _, def in ipairs(Header.BUTTONS) do
+        local b = h.tools.Add(def.key, { icon = def.icon, tip = L[def.tip], onClick = function(self)
             if W.menuOwner == self then W.CloseMenu() return end
             local act = actions[def.key]
             if act then act(self) end
-        end)
+        end })
         b.kind = def.key
-        if prev then b:SetPoint("RIGHT", prev, "LEFT", 0, 0) else b:SetPoint("RIGHT", h.tools, "RIGHT", 0, 0) end
-        prev = b
         h.buttons[def.key] = b
     end
+    h.tools.Layout()
     h.buttons.mode, h.buttons.fight = h.modeLink, h.fightLink
-    h.tools:SetWidth(#Header.BUTTONS * W.ICON_BUTTON)
     Header.PlaceFight(h, true)
     h.hovered = false
+    h.built = true
     return h
 end
 

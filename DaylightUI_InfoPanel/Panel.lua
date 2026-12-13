@@ -507,6 +507,8 @@ function Panel.Look(f, look, shell)
         -- Its own opacity, Border color and Shadow color, else the look's.
         s.opts.borderAlpha = own and tonumber(own.borderAlpha) or nil
         s.opts.colorsFrom = own
+        -- A bar's Border glow menu, read whichever border it wears.
+        s.opts.glowFrom = type(shell) == "table" and shell or nil
     end
 end
 
@@ -676,10 +678,14 @@ function Panel.Layout(db)
     -- this, so the chat stays put while the meter comes and goes.
     local rest = (mapOn or stripOn or (m.enabled == true and not detached)) and panelH or 0
     local xpDetached = db.xp.detached
+    local xpOn = Panel.XPOn(db)
     -- Free to move, it's no longer part of the panel's own size.
     local xpH = (db.xp.enabled and not xpDetached) and (db.xp.height + 2 * xT) or 0
     local panelOn = meterIn or mapOn or stripOn
-    local xpTop = xpH + ((xpH > 0 and panelOn) and Panel.GAP or 0)
+    local xpFull = xpH + ((xpH > 0 and panelOn) and Panel.GAP or 0)
+    local xpGeo = { full = xpFull, h = xpH, panelOn = panelOn, panelH = panelH, column = column }
+    local xpP = Panel.XPRoom(xpOn and xpH > 0, xpGeo)
+    local xpTop = xpFull * xpP
     -- Under or over the map: one column as wide as the map (the meter's own
     -- width with no map), the meter as tall as its height setting, and the
     -- slide grows the panel's height instead of its width.
@@ -699,7 +705,7 @@ function Panel.Layout(db)
         holder:SetHeight(xpTop + (panelOn and panelH or 0))
     end
 
-    xp:SetShown(db.xp.enabled)
+    xp:SetShown(xpOn or (xpH > 0 and xpP > 0))
     xp:ClearAllPoints()
     if xpDetached then
         xp:SetParent(UIParent)
@@ -730,7 +736,7 @@ function Panel.Layout(db)
         xp:SetParent(holder)
         xp:SetPoint("TOPLEFT", holder, "TOPLEFT")
         xp:SetPoint("TOPRIGHT", holder, "TOPRIGHT")
-        xp:SetHeight(math.max(xpH, 1))
+        xp:SetHeight(math.max(xpH * xpP, 1))
     end
     Style.LayoutShell(Style.GetShell(xp))
     Panel.PlaceXPFade(db)
@@ -890,7 +896,7 @@ function Panel.Layout(db)
     -- bottom one.
     Panel.tabEdge = nil
     if column then
-        local xpOnTop = db.xp.enabled and not xpDetached
+        local xpOnTop = xpOn and not xpDetached
         Panel.tabEdge = (side == "above" and not xpOnTop) and "TOP" or "BOTTOM"
     end
     -- On the bottom edge the tab hangs below the panel, right where the quest
@@ -927,6 +933,65 @@ function Panel.Layout(db)
         DUI.Fire("InfoPanelRestChanged")
     end
     return xT
+end
+
+-- The experience bar is shown unless it's off, or empty and set to step aside
+-- (at the level cap with no reputation watched).
+function Panel.XPOn(db)
+    if db.xp.enabled ~= true then return false end
+    local empty = ns.XP.Read() == nil
+    Panel.xpEmpty = empty
+    return not (db.xp.hideEmpty == true and empty)
+end
+
+-- How much of the experience bar's room on top of the panel is open (0 to 1).
+-- It glides when the bar steps aside or comes back on a panel already on
+-- screen, so the map moves up or down smoothly; anything else jumps.
+local function stepXPRoom(p)
+    local g = Panel.xpGeo
+    Panel.xpP = p
+    if not g then return end
+    local holder, xp = Panel.holder, Panel.xp
+    -- In a group the map makes the panel protected: mid-fight it waits.
+    if InCombatLockdown() and holder:IsProtected() then
+        DUI.AfterCombat(function() stepXPRoom(Panel.xpP or 1) end, "infopanel:xproom")
+        return
+    end
+    if g.h > 0 then
+        xp:SetHeight(math.max(g.h * p, 1))
+        xp:SetShown(p > 0 or Panel.xpGoal == 1)
+    end
+    Style.GetShell(xp):SetAlpha(g.h > 0 and p or 1)
+    if g.column then
+        if Panel.geo then Panel.geo.top = g.full * p end
+        Panel.ApplySlide()
+    else
+        holder:SetHeight(g.full * p + (g.panelOn and g.panelH or 0))
+    end
+    Style.LayoutShell(Style.GetShell(xp))
+end
+
+function Panel.XPRoom(open, geo)
+    local goal = open and 1 or 0
+    local last = Panel.xpGeo
+    Panel.xpGeo = geo
+    local same = last ~= nil and last.h == geo.h and geo.h > 0
+    -- Already gliding there: the glide carries on with the new sizes.
+    if Panel.xpGliding and same and Panel.xpGoal == goal then return Panel.xpP end
+    local glide = same and Panel.placed == true and Panel.xpGoal ~= nil and Panel.xpGoal ~= goal
+        and Panel.holder:IsVisible()
+    Panel.xpGoal = goal
+    if glide and DUI.Motion.On() then
+        Panel.xpGliding = true
+        DUI.Motion.Tween("infopanel:xproom", Panel.xpP or (1 - goal), goal, DUI.Motion.NORMAL, stepXPRoom,
+            function() Panel.xpGliding = false end)
+        return Panel.xpP
+    end
+    -- Jumps: any glide still running stops here.
+    Panel.xpGliding = false
+    DUI.Motion.Tween("infopanel:xproom", goal, goal, 0, function(p) Panel.xpP = p end)
+    Style.GetShell(Panel.xp):SetAlpha(1)
+    return goal
 end
 
 -- The panel's resting height (its own units), 0 while it has nothing to show.

@@ -284,7 +284,7 @@ T.test("installer questions: every one writes a setting the options have, with a
             end
         end
     end
-    T.eq(n, 18)
+    T.eq(n, 20)
     for _, k in ipairs(P.Keys(P.Questions("quick"))) do T.truthy(P.Find(k[1], k[2]), "quick: " .. k[1] .. " " .. k[2]) end
     T.eq(P.Where("appearance"), "General > Appearance")
     T.eq(P.Module("Bags").addon, "DaylightUI_Bags")
@@ -1897,6 +1897,38 @@ T.test("installer opening: with the controller, Down from any card reaches the b
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("installer: with the controller, every page the guide shows is scanned again for the D-pad", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    stub.RunTimers()
+    -- The game lists a window's stops once, when it's told the window opened,
+    -- and again only when asked (SmartNavigation RefreshButtonGroups).
+    local nav = { scans = 0 }
+    function nav:RefreshButtonGroups(f) self.scans = self.scans + 1; self.scanned = f end
+    function nav:SetTargetButtonForFrame(_, b) self.target = b end
+    function nav:GetCurrentButton() return self.current end
+    function nav:SelectTopLeftButton() self.top = true end
+    local was = { _G.SmartNavigation, _G.GamepadMode, _G.InputUtil, DUI.Pad.focused }
+    _G.SmartNavigation = nav
+    _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local guide = _G.DaylightUIInstaller
+    DUI.Pad.focused = guide
+    nav.current = DUI.Installer.pages.welcome.cards[1]
+    choose(DUI, "mine")
+    go(DUI)
+    stub.RunTimers()
+    T.truthy(nav.scans > 0, "the next page's stops are found")
+    T.eq(nav.scanned, guide)
+    T.truthy(nav.top, "the D-pad leaves the old page's card for the new page")
+    nav.scans = 0
+    press(_G.DaylightUIInstaller.back)
+    stub.RunTimers()
+    T.truthy(nav.scans > 0, "back on the opening, its cards and profile menu are found again")
+    _G.SmartNavigation, _G.GamepadMode, _G.InputUtil, DUI.Pad.focused = was[1], was[2], was[3], was[4]
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("installer opening: a set-up character gets a fifth card, lit, and Keep it changes nothing", function()
     local DUI = login()
     DUI.Installer.Install()
@@ -2038,18 +2070,18 @@ local function every(extra)
     return o
 end
 
-T.test("installer: Make it mine walks fifteen questions, each with its pick lit, and Next alone gets to the end", function()
+T.test("installer: Make it mine walks seventeen questions, each with its pick lit, and Next alone gets to the end", function()
     local DUI = login(every())
     stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
     choose(DUI, "mine"); go(DUI)
     local I = DUI.Installer
     T.eq(I.flow.page, "q:role")
     local duel = I.pages.duel
-    T.eq(plainText(duel.stepText), "Step 1 of 15")
+    T.eq(plainText(duel.stepText), "Step 1 of 17")
     local unlit = {}
-    for i = 1, 15 do
+    for i = 1, 17 do
         if duel.picked == nil then unlit[#unlit + 1] = I.flow.page end
-        T.eq(duel.next.text:GetText(), i == 15 and "Finish" or "Next")
+        T.eq(duel.next.text:GetText(), i == 17 and "Finish" or "Next")
         press(duel.next)
     end
     T.eq(table.concat(unlit, ","), "", "every question has its pick lit")
@@ -2078,8 +2110,8 @@ T.test("installer: with nameplates off its four questions are left out and the c
     stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
     choose(DUI, "mine"); go(DUI)
     for _, q in ipairs(DUI.Installer.Questions()) do T.truthy(q.part ~= "Nameplates", q.id) end
-    T.eq(#DUI.Installer.Questions(), 11)
-    T.eq(plainText(DUI.Installer.pages.duel.stepText), "Step 1 of 11")
+    T.eq(#DUI.Installer.Questions(), 13)
+    T.eq(plainText(DUI.Installer.pages.duel.stepText), "Step 1 of 13")
 end)
 
 T.test("installer: another addon drawing nameplates is asked about right after the layout, in both paths, and nothing is switched off unasked", function()

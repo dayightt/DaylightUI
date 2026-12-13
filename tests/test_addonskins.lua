@@ -1400,6 +1400,23 @@ T.test("attune: its window ours, each step a talent tile, its lines the talents'
     _G.Attune_CreateNode({ id = "9", kind = "Spacer" }, _G.Attune_GraphRoot, 0, 400)
     SK.Attune.Chain("KARA")
     T.eq(SK.Attune.StateOf(_G.Attune_Node_9), "spacer")
+    -- A step marked "inside the dungeon/raid" has its fill mixed 15% toward the
+    -- badge (Attune_ShowStepMarker); it keeps its real state, every badge tint.
+    local step = _G.Attune_Node_1
+    local was = { step:GetBackdropColor() }
+    local function marked(c, t)
+        step:SetBackdropColor(c[1] + (t[1] - c[1]) * 0.15, c[2] + (t[2] - c[2]) * 0.15,
+            c[3] + (t[3] - c[3]) * 0.15, c[4])
+        return SK.Attune.StateOf(step)
+    end
+    for _, t in ipairs({ { 1, 0.5, 0.05 }, { 0.68, 0.36, 0.95 }, { 0.9, 0.15, 0.12 } }) do
+        T.eq(marked(AW.COLORS.done, t), "done", "a marked done step")
+        T.eq(marked(AW.COLORS.next, t), "next", "a marked next step")
+        T.eq(marked(AW.COLORS.goal, t), "goal", "a marked goal")
+        T.eq(marked(AW.COLORS.goalDone, t), "done", "a marked goal done")
+        T.eq(marked(AW.COLORS.locked, t), "locked", "a marked locked step")
+    end
+    step:SetBackdropColor(unpack(was))
     T.falsy(SK.Attune.tiles[_G.Attune_Node_9].well:IsShown(), "a spacer gets no tile")
     _G.Attune_Node_9:Hide()
     -- Step ids repeat across chains, so a node drawn as a step can come back as a
@@ -1415,6 +1432,56 @@ T.test("attune: its window ours, each step a talent tile, its lines the talents'
     T.eq((ring("3")), TL.FULL[1], "gold once done")
     T.truthy(SK.Attune.tiles[_G.Attune_Node_3].flash:IsShown(), "the flash of a ring closing")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    AW.Remove()
+end)
+
+-- In game a texture has one alpha: hiding a step's backdrop by alpha makes its
+-- color read clear, and the skin took every step for a spacer (no tiles at all).
+T.test("attune: a step's tile shows when its hidden backdrop reads clear, as in game", function()
+    local AW = require("attuneworld")
+    stub.AlphaRule = true    -- a texture's one alpha, as in game
+    login(function() AW.Install() end)
+    stub.RunTimers()
+    local Style = DaylightUI.Style
+    local SK, TL = stub.skins, DaylightUI.Book.Talents
+    _G.Attune_Frame()
+    _G.Attune_Select("KARA")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    local function tile(id) return SK.Attune.tiles[_G["Attune_Node_" .. id]] end
+    T.eq(select(4, _G.Attune_Node_1.Center:GetVertexColor()), 0, "its backdrop out of sight")
+    for _, id in ipairs({ "1", "2", "3", "4", "5" }) do
+        T.truthy(tile(id).well:IsShown(), "step " .. id .. ": a tile, not taken for a spacer")
+        T.truthy(tile(id).ring:IsShown(), "step " .. id .. ": its ring")
+    end
+    T.eq(tile("1").state, "done")
+    T.eq(tile("3").state, "next")
+    T.eq(tile("4").state, "locked")
+    T.eq(tile("5").state, "goal")
+    T.eq((tile("1").ring:GetVertexColor()), TL.FULL[1], "a done step: the gold ring")
+    T.eq((tile("3").ring:GetVertexColor()), (Style.Accent()), "the next step: the accent")
+    T.truthy(tile("2").head:IsShown(), "a chevron where a line comes in")
+    -- Drawn again (it redraws the chain each time it's picked): still tiles.
+    _G.Attune_Select("KARA")
+    T.truthy(tile("2").well:IsShown(), "a redraw keeps the tile")
+    T.eq(tile("2").state, "done")
+    T.eq(select(4, _G.Attune_Node_2.Center:GetVertexColor()), 0, "its backdrop hidden again")
+    -- A style change redresses steps whose backdrops are already hidden.
+    DaylightUI.Fire("StyleChanged")
+    T.truthy(tile("1").well:IsShown(), "a style change keeps the tile")
+    T.eq(tile("1").state, "done")
+    -- Its hover on the goal recolors the backdrop: hidden again, ring lit.
+    local goal = _G.Attune_Node_5
+    goal:GetScript("OnEnter")(goal)
+    T.eq(select(4, goal.Center:GetVertexColor()), 0, "its own box stays out of sight on hover")
+    goal:GetScript("OnLeave")(goal)
+    T.eq(select(4, goal.Center:GetVertexColor()), 0, "and after")
+    local locked = _G.Attune_Node_4
+    locked:GetScript("OnEnter")(locked)
+    T.eq((tile("4").ring:GetVertexColor()), TL.AVAIL[1], "after a redraw, a ring still lights under the mouse")
+    locked:GetScript("OnLeave")(locked)
+    T.eq((tile("4").ring:GetVertexColor()), TL.LOCKED[1], "and goes back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.AlphaRule = nil
     AW.Remove()
 end)
 

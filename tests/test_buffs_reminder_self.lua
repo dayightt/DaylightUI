@@ -53,6 +53,16 @@ T.test("buffs reminder self: a click casts the highest rank you know; the label 
     T.isnil(entry(BL.Reminder.Collect(), "innerfire"), "rank 1 up counts")
 end)
 
+-- Getting on a mount takes Aspect of the Cheetah off, and no aspect can be
+-- cast in the saddle, so the aspect waits until you're down again.
+T.test("buffs reminder self: a mount takes the aspect off without calling it missing", function()
+    local BL = login(party("HUNTER"), { known = { 13165, 5118 } })
+    stub.mounted = true
+    T.isnil(entry(BL.Reminder.Collect(), "aspect"), "mounted: not missing")
+    stub.mounted = false
+    T.truthy(entry(BL.Reminder.Collect(), "aspect"), "down again: missing")
+end)
+
 T.test("buffs reminder self: own: another hunter's aspect reads absent", function()
     local BL = login(party("HUNTER"), { known = { 13165, 5118 } })
     T.truthy(entry(BL.Reminder.Collect(), "aspect"))

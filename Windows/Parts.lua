@@ -56,6 +56,14 @@ Parts.PICKED = { 1, 1, 1, 0.08 }
 -- link may be the item link or a function returning it; location, for an item
 -- the player owns, its ItemLocation (or a function returning it), so Ctrl tries
 -- on its own look as the game's bag and gear buttons do.
+function Parts.DressingRoomOpen()
+    for _, name in ipairs({ "DressUpFrame", "SideDressUpFrame" }) do
+        local f = _G[name]
+        if type(f) == "table" and f.IsShown and f:IsShown() then return true end
+    end
+    return false
+end
+
 function Parts.ItemClick(link, location)
     if type(HandleModifiedItemClick) ~= "function" then return false end
     if type(link) == "function" then link = link() end
@@ -64,6 +72,20 @@ function Parts.ItemClick(link, location)
     -- The game's own link step, through DUI.InsertLink: the game's insert would
     -- hand a chat box the keyboard from inside this click (Pad.lua says why).
     if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") and DUI.InsertLink(link) then return true end
+    -- The game opens the dressing room through its window manager, which turns
+    -- every addon away in a fight. A closed one opens with the item once the
+    -- fight ends; an open one takes the item at once.
+    if InCombatLockdown() and type(IsModifiedClick) == "function" and IsModifiedClick("DRESSUP") and not Parts.DressingRoomOpen() then
+        local dressable = C_Item and C_Item.IsDressableItemByID
+        if type(dressable) == "function" and type(link) == "string" and not dressable(link) then return false end
+        DUI.AfterCombat(function()
+            if type(DressUpLink) ~= "function" then return end
+            DUI.SafeCall(function()
+                if not (location and type(DressUpItemLocation) == "function" and DressUpItemLocation(location)) then DressUpLink(link) end
+            end)
+        end, "dressUp")
+        return true
+    end
     return HandleModifiedItemClick(link, location) == true
 end
 
@@ -1739,6 +1761,18 @@ function Parts.Tone(b, tone)
     DUI.Widgets.ButtonInk(b, c)
 end
 
+-- spec.tip() adds DUI.Tips rows for a hover (what it does, a second action on
+-- right-click, why it's off), drawn again on each hover so a cost stays current.
+local function showTip(b)
+    local spec = b.spec
+    if not (spec and spec.tip and GameTooltip) then return end
+    GameTooltip:SetOwner(b, "ANCHOR_TOP")
+    DUI.Tips.Clear()
+    spec.tip()
+    DUI.Tips.Flush(GameTooltip)
+    GameTooltip:Show()
+end
+
 local function button(foot, i)
     local b = foot.buttons[i]
     if b then return b end
@@ -1747,17 +1781,7 @@ local function button(foot, i)
     -- An off button still hovers, so its tip can say why it's off (the game's
     -- Create button does).
     b:SetMotionScriptsWhileDisabled(true)
-    -- spec.tip() adds DUI.Tips rows for a hover (what it does, a second action on
-    -- right-click, why it's off), drawn again on each hover so a cost stays current.
-    b:HookScript("OnEnter", function(self)
-        local spec = self.spec
-        if not (spec and spec.tip and GameTooltip) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        DUI.Tips.Clear()
-        spec.tip()
-        DUI.Tips.Flush(GameTooltip)
-        GameTooltip:Show()
-    end)
+    b:HookScript("OnEnter", showTip)
     b:HookScript("OnLeave", function(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
@@ -1873,6 +1897,16 @@ function Footer:Beside(b, dir)
     for i, x in ipairs(order) do
         if x == b then return order[i + dir] end
     end
+end
+
+-- Draw the hover of button i again while the mouse is on it, after Set gave the
+-- button a new tip or took it away (a modifier key changing what it does). The
+-- old hover goes, and the new one shows if the button has a tip now.
+function Footer:Hover(i)
+    local b = self.buttons[i or 1]
+    if not (b and b:IsShown() and b:IsMouseOver() and GameTooltip) then return end
+    if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+    showTip(b)
 end
 
 -- Press a footer button from the keyboard (Enter or Space), with a bump.

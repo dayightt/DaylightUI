@@ -32,7 +32,7 @@ local function noneCombine() return not (BL.Categories and BL.Categories.AnyCons
 -- A text pill that is lit (accent) while its flag is on.
 local function pill(parent, text)
     local b = UI().Button(parent, text, 20)
-    b.text:SetFont(UI().BODY, DUI.Style.SIZE.body, "")
+    DUI.Style.SetFace(b.text, UI().BODY, DUI.Style.SIZE.body, "", 0.7)
     b.FitWidth(70)
     function b.SetUsable(on)
         b:SetAlpha(on and 1 or 0.25)

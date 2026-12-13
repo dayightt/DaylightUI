@@ -6,21 +6,23 @@ DaylightUI:RegisterModule("UnitFrames", {
     -- Every file that defines a part. If one is missing after an update, the
     -- module turns itself off with a single line in chat.
     ns = ns,
-    parts = { "UF", "HealSpells", "AuraLists", "Auras", "Spots", "AuraGroups", "Indicators", "Texts", "Looks", "Combo", "Happiness", "FormModel", "DruidBars", "Blizzard", "Group", "Raid", "RaidPets", "PartyPets", "PartyTargets", "PartyCasts", "Party", "Arena", "Leader", "Pull", "Test", "Sample",
-               "PageSample", "Sweep", "Layers", "CastBar", "PowerBar", "Personal", "Arrive", "Moments", "Socket", "Swing", "GroupParts", "GroupPrivate",
-               "ClickCast", "ClickBinder", "ClickCastPage", "AuraListsPage" },
+    parts = { "UF", "HealSpells", "AuraLists", "Auras", "Spots", "AuraGroups", "Indicators", "Texts", "Looks", "Combo", "Happiness", "HealLook", "FormModel", "DruidBars", "Blizzard", "Group", "Raid", "RaidPets", "PartyPets", "PartyTargets", "PartyCasts", "Party", "Arena", "Leader", "Pull", "Test", "Sample",
+               "PageSample", "Sweep", "Layers", "CastBar", "PowerBar", "Personal", "Arrive", "Moments", "Socket", "Ignite", "Swing", "GroupParts", "GroupPrivate",
+               "ClickCast", "ClickBinder", "ClickCastPage", "AuraListsPage", "IconGallery" },
     label = "Unit Frames",
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod) ns.Build(mod) end,
     -- A list edit only changes what the aura rows match, no layout.
     OnSettingChanged = function(mod, path)
+        ns.PieceSpotPicked(path)
         if ns.AuraLists.IsListPath(path) then ns.AuraLists.Changed() else ns.Refresh(mod, path) end
     end,
     -- Several settings changed together (DUI.Batch): the frames redraw once,
     -- as far as the widest of them reaches.
     OnSettingsChanged = function(mod, paths)
         local lists, last = false, nil
+        for _, path in ipairs(paths) do ns.PieceSpotPicked(path) end
         for _, path in ipairs(paths) do
             if ns.AuraLists.IsListPath(path) then
                 lists = true

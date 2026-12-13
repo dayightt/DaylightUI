@@ -10,7 +10,7 @@ DUI.ADDON_NAME = ADDON_NAME
 
 -- What the core files define. If one is missing at login (an update caught
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
-DUI.CORE_PARTS = { "DB", "Pixel", "Style", "Palette", "Tips", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
+DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
     "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
     "OptionsNav", "OptionsResults", "OptionsPanel", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
     "InstallerUI", "InstallerChrome", "InstallerSteps", "InstallerPlugins", "InstallerLooks", "InstallerDuel", "Welcome", "Clashes", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
@@ -212,12 +212,58 @@ local function initial(word)
     return letter and (letter .. ".") or word
 end
 
--- first and last written in a style. No last name (most creatures) or a
--- secret one (it can't be cut or joined): the first name as given.
+-- A name's words, and the first letters of the capitalized ones as initials.
+-- Small joining words ("of", "the") have no initial.
+local function nameWords(text)
+    local words = {}
+    for w in text:gmatch("%S+") do words[#words + 1] = w end
+    return words
+end
+local function initialsOf(words, from, to)
+    local out = {}
+    for i = from, to do
+        local letter = words[i]:match("^[%z\1-\127\194-\244][\128-\191]*")
+        if letter and letter:lower() ~= letter then out[#out + 1] = letter .. "." end
+    end
+    return table.concat(out, " ")
+end
+
+-- A long name made short: its last word whole and the words before it as
+-- initials, so "Scarlet Crusade Commander" reads "S. C. Commander". One word,
+-- or a secret name (it can't be looked at): as given.
+function DUI.ShortenName(text)
+    if not plainString(text) then return text end
+    local words = nameWords(text)
+    if #words < 2 then return text end
+    local lead = initialsOf(words, 1, #words - 1)
+    return lead ~= "" and (lead .. " " .. words[#words]) or words[#words]
+end
+
+-- A name with no last name of its own (a creature: "Veteran Guard Thomas")
+-- in a style: its last word stands for the last name. "first" and "full"
+-- keep it whole, so a mob's name never shrinks to its first word.
+local function styleOneName(name, style)
+    local words = nameWords(name)
+    if #words < 2 or style == "first" or style == "full" then return name end
+    if style == "last" then return words[#words] end
+    if style == "initialLast" then return DUI.ShortenName(name) end
+    local tail = initialsOf(words, 2, #words)
+    if style == "firstInitial" then return tail ~= "" and (words[1] .. " " .. tail) or name end
+    if style == "initials" then
+        local all = initialsOf(words, 1, #words)
+        return all ~= "" and all or name
+    end
+    return name
+end
+
+-- first and last written in a style. A secret name (it can't be cut or
+-- joined): the first name as given. No last name (most creatures): the
+-- first name's own words in the style.
 function DUI.StyleName(first, last, style)
-    if style == "first" or type(first) ~= "string" or type(last) ~= "string" then return first end
-    if issecretvalue and (issecretvalue(first) or issecretvalue(last)) then return first end
-    if first == "" or last == "" then return first end
+    if not plainString(first) then return first end
+    if issecretvalue and issecretvalue(last) then return first end
+    if type(last) ~= "string" or last == "" then return styleOneName(first, style) end
+    if style == "first" then return first end
     if style == "last" then return last end
     if style == "initialLast" then return initial(first) .. " " .. last end
     if style == "firstInitial" then return first .. " " .. initial(last) end
@@ -312,13 +358,20 @@ end
 -- once a secret was touched, and is dropped then so the report stays plain
 -- and each error keeps its own count.
 local function isSecretValue(v) return DUI.IsSecret(v) end
+-- First lines already kept with their stack. A repeat skips debugstack: an
+-- error in a per-frame or per-event handler can repeat thousands of times,
+-- and walking the stack each time would turn one bug into a frame-rate drop.
+-- The entry keeps the stack of its first time.
+local stacked = {}
 local function withStack(err)
     if isSecretValue(err) then return err end
+    local text = tostring(err)
+    if stacked[string.match(text, "^[^\n]*")] then return text end
     if type(debugstack) == "function" then
         local stack = debugstack(2)
-        if not isSecretValue(stack) then return tostring(err) .. "\n" .. stack end
+        if not isSecretValue(stack) then return text .. "\n" .. stack end
     end
-    return tostring(err)
+    return text
 end
 
 -- One report per error, not a flood. The same message (its first line: file,
@@ -329,23 +382,34 @@ local seen = {}
 local REPORT_AT = { [1] = true, [10] = true, [100] = true, [1000] = true }
 
 -- The session's errors for /dui bug, the latest last: one entry per message
--- (its first line) with its count and the stack it last came with. The oldest
--- drop off past ERROR_LOG_MAX.
+-- (its first line) with its count, when it was last seen and the stack of its
+-- first time. The oldest drop off past ERROR_LOG_MAX. A repeat only bumps the
+-- count and time, and moves the entry to the end unless it is already there.
 DUI.ERROR_LOG_MAX = 20
 local errorLog, errorIndex = {}, {}
-local function remember(key, n, stack)
+local function remember(key, n, stack, raw)
     local entry = errorIndex[key]
     if entry then
-        for i = 1, #errorLog do
-            if errorLog[i] == entry then table.remove(errorLog, i); break end
+        entry.count, entry.at = n, time()
+        if errorLog[#errorLog] ~= entry then
+            for i = 1, #errorLog do
+                if errorLog[i] == entry then table.remove(errorLog, i); break end
+            end
+            errorLog[#errorLog + 1] = entry
         end
-    else
-        entry = { text = key }
-        errorIndex[key] = entry
+        return entry
     end
-    entry.count, entry.stack, entry.at = n, stack, time()
+    entry = { text = key, raw = raw, count = n, stack = stack, at = time() }
+    errorIndex[key] = entry
+    if raw then stacked[raw] = true end
     errorLog[#errorLog + 1] = entry
-    if #errorLog > DUI.ERROR_LOG_MAX then errorIndex[table.remove(errorLog, 1).text] = nil end
+    if #errorLog > DUI.ERROR_LOG_MAX then
+        local old = table.remove(errorLog, 1)
+        errorIndex[old.text] = nil
+        -- Dropped from the log: its next time starts a fresh entry, stack and all.
+        if old.raw then stacked[old.raw] = nil end
+    end
+    return entry
 end
 function DUI.Errors() return errorLog end
 
@@ -360,13 +424,16 @@ local function report(ok, err, label)
             return ok
         end
         local text = tostring(err)
+        local raw = string.match(text, "^[^\n]*")
         -- Prefix a plugin's name so players report it to the right author.
-        if label then text = label .. ": " .. text end
-        local key = string.match(text, "^[^\n]*")
+        local key = raw
+        if label then text, key = label .. ": " .. text, label .. ": " .. raw end
         local n = (seen[key] or 0) + 1
         seen[key] = n
-        remember(key, n, string.sub(text, #key + 2))
+        local entry = remember(key, n, string.sub(text, #key + 2), raw)
         if REPORT_AT[n] then
+            -- A repeat came without its stack: hand on the one kept from its first time.
+            if n > 1 and entry.stack ~= "" then text = key .. "\n" .. entry.stack end
             geterrorhandler()(n == 1 and text or ("(seen " .. n .. " times) " .. text))
         end
     end
@@ -387,7 +454,7 @@ function DUI.NoteError(err)
     local key = string.match(text, "^[^\n]*")
     local n = (seen[key] or 0) + 1
     seen[key] = n
-    remember(key, n, string.sub(text, #key + 2))
+    remember(key, n, string.sub(text, #key + 2), key)
 end
 
 -- SafeCall for a call whose answer is needed: true and what fn returned, or
@@ -401,7 +468,16 @@ function DUI.SafeReturn(fn, ...)
 end
 
 -- SafeCall with the report prefixed by label (a plugin's name).
+-- While /dui plugintime measures, DUI.callClock(label, ms) hears how long
+-- each call took; otherwise nothing is timed.
 function DUI.SafeCallAs(label, fn, ...)
+    local clock = DUI.callClock
+    if clock then
+        local t0 = debugprofilestop()
+        local ok, err = xpcall(fn, withStack, ...)
+        clock(label, debugprofilestop() - t0)
+        return report(ok, err, label)
+    end
     local ok, err = xpcall(fn, withStack, ...)
     return report(ok, err, label)
 end
@@ -487,6 +563,19 @@ end
 -- through here, so there's one place to change if the client's rules move.
 function DUI.IsSecret(v)
     return issecretvalue ~= nil and issecretvalue(v) == true
+end
+
+-- A cooldown's start as the game means it. The game counts it in 32-bit
+-- milliseconds since the computer started, so a long cooldown begun before a
+-- restart (a 3-day item) comes back 2^32 ms (~49.7 days) late, and a sweep set
+-- from it reads the whole duration. The real start is then before zero. A start
+-- a little ahead of the clock is real (lag, a cooldown that waits for its buff),
+-- so only one weeks ahead is taken for the wrap.
+DUI.CLOCK_WRAP = 2 ^ 32 / 1000
+function DUI.CooldownStart(start)
+    if type(start) ~= "number" or DUI.IsSecret(start) then return start end
+    if start - GetTime() > DUI.CLOCK_WRAP / 2 then return start - DUI.CLOCK_WRAP end
+    return start
 end
 
 -- Whether t is a table addon code may read. The client locks some of its own
@@ -785,6 +874,8 @@ local modules, moduleOrder = {}, {}
 function DUI:RegisterModule(name, def)
     assert(type(name) == "string" and name ~= "", "module name required")
     assert(not modules[name], "module already registered: " .. name)
+    -- An addon that isn't a proper plugin gets its table back and nothing more.
+    if DUI.Plugins and DUI.Plugins.Refused() then return def end
     def.name = name
     modules[name] = def
     moduleOrder[#moduleOrder + 1] = name
@@ -846,6 +937,9 @@ function DUI.EnableModule(mod)
     mod.db = DUI.DB.Module(mod.name, mod.defaults or {})
     mod.enabled = true
     if mod.options and DUI.Options then DUI.Options.RegisterModule(mod) end
+    -- Plugins' settings held for a while (DaylightUI.API's Override) that waited
+    -- for it go in before it builds anything.
+    if DUI.APIReport and DUI.APIReport.ModuleUp then DUI.SafeCall(DUI.APIReport.ModuleUp, mod.name) end
     if mod.OnEnable then moduleCall(mod, mod.OnEnable, mod, mod.db) end
 end
 
@@ -1066,6 +1160,8 @@ DUI.RegisterEvent("PLAYER_LOGIN", function()
     local missing = DUI.MissingParts(DUI, DUI.CORE_PARTS)
     if #missing > 0 then restartLine("DaylightUI", missing) end
     DUI.loggedIn = true
+    if DUI.APIReport and DUI.APIReport.ModuleUp then DUI.SafeCall(DUI.APIReport.ModuleUp, "general") end
+    if DUI.Plugins then DUI.SafeCall(DUI.Plugins.MoveFormerSpots) end
     -- Each separately, so one failing can't keep the rest from starting.
     for _, mod in DUI.Modules() do DUI.SafeCall(DUI.EnableModule, mod) end
     DUI.Fire("Login")

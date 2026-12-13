@@ -125,7 +125,9 @@ T.test("a pixel sheet sits on an angled end without leaning", function()
         DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
         local sheet = sheetOf(bar)
         local _, _, _, x, y = sheet:GetPoint(1)
-        T.truthy(near(x, -DUI.Pixel.Snap(bar, 4)), key .. ": pulled back by half the cut (" .. tostring(x) .. ")")
+        -- Flush with the slant's tip: set back, the art's head ended in a flat
+        -- line short of the slant, cut off on its far side.
+        T.eq(x, 0, key .. ": right on the end, the slant trims it (" .. tostring(x) .. ")")
         T.eq(y, 0, key .. ": centered")
         for i = 1, 4 do
             local o = (sheet.__vertexOffsets or {})[i] or { 0, 0 }
@@ -162,7 +164,7 @@ T.test("pixel styles turn around on a leftward bar", function()
         T.eq(point, "LEFT", key .. ": pinned to the left end")
         T.eq(rel, fill, key)
         T.eq(relPoint, "LEFT", key)
-        T.truthy(near(x, DUI.Pixel.Snap(bar, 2)), key .. ": pulled in by half the cut (" .. tostring(x) .. ")")
+        T.eq(x, 0, key .. ": right on the end (" .. tostring(x) .. ")")
         bar:SetSize(200, 8)
         DUI.BarFx.Apply(bar)
         local _, thin = sheetOf(bar)

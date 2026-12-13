@@ -234,12 +234,15 @@ local function clubLine(frame)
     end
     if id and type(C_Club) == "table" and type(C_Club.GetClubInfo) == "function" then
         local ok, info = pcall(C_Club.GetClubInfo, id)
-        if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then
-            return info.name
-        end
+        local name = ok and type(info) == "table" and info.name
+        -- In chat lockdown the name comes back secret: it can't be checked,
+        -- only handed to SetText.
+        if issecretvalue and issecretvalue(name) then return name end
+        if type(name) == "string" and name ~= "" then return name end
     end
     if type(IsInGuild) == "function" and IsInGuild() and type(GetGuildInfo) == "function" then
         local ok, name = pcall(GetGuildInfo, "player")
+        if ok and issecretvalue and issecretvalue(name) then return name end
         if ok and type(name) == "string" and name ~= "" then return name end
     end
     local none = _G.ERR_GUILD_PLAYER_NOT_IN_GUILD
@@ -267,7 +270,7 @@ function placeSubtitle(frame, title)
     sub:SetJustifyH("LEFT")
     if sub.SetWordWrap then sub:SetWordWrap(false) end
     local line = clubLine(frame)
-    if type(line) == "string" then sub:SetText(line); if sub.Show then sub:Show() end
+    if type(line) ~= "nil" then sub:SetText(line); if sub.Show then sub:Show() end
     elseif sub.Hide then sub:Hide() end
 end
 

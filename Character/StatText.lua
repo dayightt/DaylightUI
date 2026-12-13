@@ -118,8 +118,8 @@ function StatText.Numbers(text, c)
     end))
 end
 
--- Recolors the game's tooltip after it's drawn. Only runs out of combat, so
--- the text is never secret.
+-- Recolors the game's tooltip after it's drawn. A line can still read secret
+-- under the client's restrictions, even out of combat: those are left alone.
 function StatText.Restyle(tip, look)
     if type(look) ~= "table" or type(tip.NumLines) ~= "function" or type(tip.GetName) ~= "function" then return end
     local name = tip:GetName()
@@ -128,7 +128,7 @@ function StatText.Restyle(tip, look)
         for _, side in ipairs({ "Left", "Right" }) do
             local fs = _G[name .. "Text" .. side .. i]
             local text = type(fs) == "table" and fs.GetText and fs:GetText()
-            if type(text) == "string" and text ~= "" then
+            if type(text) == "string" and not issecretvalue(text) and text ~= "" then
                 local c = (i > 1 and side == "Left") and look.body or look.title
                 text = StatText.Recode(text, look)
                 if c == look.body and look.value then

@@ -290,10 +290,15 @@ function Craft.TabCaster(f, b, spellID)
                 -- lays it again: the profession it opened is the open one now, and
                 -- the open one's tab casts nothing.
                 local btn = Craft.tabCaster.button
+                local cast = btn and btn:GetAttribute("type1")
                 if btn and not InCombatLockdown() then btn:SetAttribute("type1", nil) end
                 if f.tab == row.id then return end
-                Win.PickTab(f, row.id)
                 if DUI.Sound then DUI.Sound.Play("click") end
+                -- The tab is picked once the game has really switched (Craft.Refill).
+                -- A cast can open nothing (seen in game: Blacksmithing's tab stayed lit
+                -- over Mining's list), so a click that cast nothing opens the
+                -- profession by its skill line, from the click itself.
+                if not cast then Craft.Switch(row.id) end
             end })
         f:HookScript("OnHide", function() Craft.tabCaster.Hide() end)
     end
@@ -588,10 +593,9 @@ end
 
 Craft.Place, Craft.Shut = place, shut   -- the small view window (View.lua) uses the same spot
 
--- Close this one now; the game's closes its own way (HideUIPanel, whose OnHide closes
--- the trade skill). In combat HideUIPanel does nothing from addon code
--- (CheckProtectedFunctionsAllowed), so close the trade skill instead and the game's
--- frame hides itself on TRADE_SKILL_CLOSE.
+-- Close this one now and the game's with it (Win.HideGame; its OnHide closes the
+-- trade skill). In a fight the trade skill is closed instead and the game's frame
+-- hides itself on TRADE_SKILL_CLOSE.
 function Craft.Close()
     local f = Craft.frame
     if not f then return end
@@ -603,11 +607,11 @@ function Craft.Close()
         if C_TradeSkillUI and C_TradeSkillUI.CloseTradeSkill then C_TradeSkillUI.CloseTradeSkill() end
         DUI.AfterCombat(function()
             local now = Craft.Game()
-            if now and now:IsShown() and not Win.IsOpen(Craft.frame) then HideUIPanel(now) end
+            if now and now:IsShown() and not Win.IsOpen(Craft.frame) then Win.HideGame(now) end
         end, "craft:close")
         return
     end
-    HideUIPanel(g)
+    Win.HideGame(g)
 end
 
 -- Guild list or NPC crafting: the game's own window, for now.
@@ -946,6 +950,8 @@ function Craft.Build(mod)
     -- Left of the X, before the tabs line up from it: the game's own window instead
     -- (Swap.lua), for addons that build on it.
     ns.Swap.it.Icon(f)
+    -- A change to the header's icons moves the tabs, so the skill bar refits too.
+    f.onHeaderRoom = function(w) Win.FitHeader(w); Craft.FitBar(w) end
     -- Over the icon and name: Shift-click links the profession into the open chat box
     -- (ns.Share, as the game's book does on its icon), right-click opens Unlearn
     -- (Craft.WhoMenu), and a left drag still moves the window.

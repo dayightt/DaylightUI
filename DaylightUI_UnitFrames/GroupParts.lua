@@ -2,7 +2,7 @@
 -- icon in a corner, the whole-frame dispel highlight (border, tint and a soft
 -- glow around the frame) and buffs on the frame. Used by raid tiles and party
 -- buttons. The client's aura containers fill them (Auras.DISPEL_FILTER, or
--- HARMFUL), so no aura is read and they work in combat.
+-- GP.DISPEL_ALL_FILTER), so no aura is read and they work in combat.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -20,9 +20,12 @@ local function dispelLayout(size)
     return { layoutIndex = 1, elementWidth = size, elementHeight = size, elementSpacing = 0, lineSpacing = 0 }
 end
 
--- With "only mine" off, the same icon takes any debuff that has a dispel type.
--- It's a second group, so the filter doesn't have to change.
-GP.DISPEL_ALL_FILTER = "HARMFUL"
+-- With "only mine" off, the same icon takes any debuff that has a dispel type,
+-- whoever can remove it. It's a second group, so the filter doesn't have to
+-- change. Plain HARMFUL also took debuffs with no type at all (a bonus XP
+-- debuff sat in the dispel corner); the client judges DISPELLABLE itself, so it
+-- holds in a fight too.
+GP.DISPEL_ALL_FILTER = "HARMFUL|DISPELLABLE"
 
 -- The glow uses the shell's soft shadow art (Media/shadow.png, a corner whose
 -- solid core fills its inner half), cropped to the fading half and drawn in
@@ -343,7 +346,7 @@ function GP.LayoutDispel(b, cfg)
         end
         if c.dluiGroups[key] then
             DUI.SafeCall(c.SetAuraGroupLayout, c, key, dispelLayout(size))
-            DUI.SafeCall(c.SetAuraGroupMaxFrameCount, c, key, n)
+            ns.Auras.SetGroupCount(c, key, n, g[1])
         end
     end
     local t = b.tint
@@ -360,7 +363,7 @@ function GP.LayoutDispel(b, cfg)
             end
             if t.dluiGroups[key] then
                 DUI.SafeCall(t.SetAuraGroupLayout, t, key, dispelLayout(8))
-                DUI.SafeCall(t.SetAuraGroupMaxFrameCount, t, key, n)
+                ns.Auras.SetGroupCount(t, key, n, g[1])
             end
         end
     end
@@ -376,7 +379,7 @@ function GP.LayoutDispel(b, cfg)
             end
             if gb.dluiGroups[key] then
                 DUI.SafeCall(gb.SetAuraGroupLayout, gb, key, dispelLayout(8))
-                DUI.SafeCall(gb.SetAuraGroupMaxFrameCount, gb, key, n)
+                ns.Auras.SetGroupCount(gb, key, n, g[1])
             end
         end
     end
@@ -407,8 +410,9 @@ function GP.PointAuras(b)
     ns.AuraGroups.SetUnit(b.auraSet, b.unitToken)
 end
 
--- From the range ticker: "only mine" buffs hide while the unit is out of sight
--- range. A secret answer leaves them as they are.
+-- From the range ticker: "only mine" buffs, and every debuff group that
+-- filters by flags (dispel corner, tint, glow, crowd control), rest while the
+-- unit is out of sight range. A secret answer leaves them as they are.
 function GP.UpdateBuffsSeen(b)
     if type(b.unitToken) ~= "string" then return end
     local seen = UnitIsVisible(b.unitToken)
@@ -416,6 +420,10 @@ function GP.UpdateBuffsSeen(b)
     seen = seen == true
     ns.Auras.SetBuffsSeen(b.auraSet and b.auraSet.buffs, seen)
     ns.Indicators.SetSeen(b.auraSet, seen)
+    ns.AuraGroups.SetSeen(b.auraSet, seen)
+    ns.Auras.SetSeen(b.dispel, seen)
+    ns.Auras.SetSeen(b.tint, seen)
+    ns.Auras.SetSeen(b.glowBox, seen)
 end
 
 -- Your target's tile: a thin ring just outside its border so it never covers
@@ -429,7 +437,7 @@ function GP.MakeTargetMark(b)
     f:SetFrameLevel(b:GetFrameLevel() + 1)
     f:EnableMouse(false)
     f.ring = Style.Shell(f, { borderPx = GP.MARK_PX, flat = true, noBackground = true, noBevel = true,
-        shadowAlpha = 0, noCutFill = true })
+        shadowAlpha = 0, noCutFill = true, around = function() return Style.GetShell(b) end })
     -- Its corner caps would fill around the tile's corners from above
     -- everything, covering the portrait.
     if f.ring then f.ring.over:Hide() end
@@ -554,6 +562,11 @@ function GP.UpdateTargetMark(b)
             b.markA = a
             f:SetAlpha(a)
         end
+        -- Faded out, it's hidden: an outline left shown at alpha 0 on every
+        -- member once targeted still went into each tile's drawing.
+        b.markDone = function()
+            if b.markWas == false then f:Hide() end
+        end
     end
     local unit = b.unitToken
     local ok, is = false, nil
@@ -570,7 +583,7 @@ function GP.UpdateTargetMark(b)
     b.markWas = want
     f:Show()
     -- Start from wherever a running fade left it (a quick target hop).
-    DUI.Motion.Tween(key, b.markA or 0, want and 1 or 0, DUI.Motion.FAST, b.markStep)
+    DUI.Motion.Tween(key, b.markA or 0, want and 1 or 0, DUI.Motion.FAST, b.markStep, b.markDone)
 end
 
 -- Every group tile, on a target change.

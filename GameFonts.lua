@@ -168,6 +168,10 @@ local function members(obj, fn)
     end
 end
 
+-- What each font the pass changed had before, so a plugin that names its fonts
+-- after the pass (GameFonts.Keep) gets them back as they were.
+local before = setmetatable({}, { __mode = "k" })
+
 -- One member (or a plain font) takes the face at its own size and flags. A
 -- member several fonts share is set once.
 local function setMember(member, face, done)
@@ -176,6 +180,7 @@ local function setMember(member, face, done)
     if face == nil or type(member.GetFont) ~= "function" then return end
     local ok, current, size, flags = pcall(member.GetFont, member)
     if not ok or type(size) ~= "number" or size <= 0 or current == face then return end
+    if not before[member] then before[member] = { current, size, flags or "" } end
     DUI.SafeCall(member.SetFont, member, face, size, flags or "")
 end
 
@@ -253,9 +258,39 @@ function GameFonts.SetObjectFont(obj, face, size, flags)
     one(obj, takes(clientAlphabet(), face) and face or nil)
 end
 
+-- Fonts other addons made for their own text (DaylightUI.API's OwnFonts): the
+-- pass leaves them whole, as it leaves Daylight UI's own families.
+local kept = setmetatable({}, { __mode = "k" })
+local applied = false
+
+local function isFont(obj)
+    if type(obj) ~= "table" or type(obj.GetFont) ~= "function" or type(obj.SetFont) ~= "function" then return false end
+    if type(obj.IsObjectType) ~= "function" then return true end
+    local ok, font = DUI.SafeReturn(obj.IsObjectType, obj, "Font")
+    return ok and font == true
+end
+
+local function restore(obj)
+    local was = before[obj]
+    if not was then return end
+    before[obj] = nil
+    DUI.SafeCall(obj.SetFont, obj, was[1], was[2], was[3])
+end
+
+-- True when obj is a font object, now left out of the pass. Named after the
+-- pass ran, it and its members get back what they had before it.
+function GameFonts.Keep(obj)
+    if not isFont(obj) then return false end
+    kept[obj] = true
+    if applied then
+        if isFamily(obj) then members(obj, function(_, member) restore(member) end) end
+        restore(obj)
+    end
+    return true
+end
+
 -- Puts the wanted font on the game's text. Only the first call of a session
 -- does anything.
-local applied = false
 function GameFonts.ApplyGameText()
     if applied then return end
     applied = true
@@ -275,6 +310,7 @@ function GameFonts.ApplyGameText()
         local obj = _G[name]
         if type(obj) == "table" then keepFaces(obj, done) end
     end
+    for obj in pairs(kept) do leaveWhole(obj, done) end
     -- Daylight UI's own families are named fonts too: each carries a face picked
     -- for its own text (the chat's, for one) and keeps it.
     local own = DUI.Style.OwnFamily

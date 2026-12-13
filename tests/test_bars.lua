@@ -1704,6 +1704,20 @@ T.test("paint: a plain cooldown is set the game's way, a secret one by its durat
     noBlocked()
 end)
 
+-- The game counts a cooldown's start in 32-bit milliseconds since the computer
+-- started: one begun before a restart comes back 2^32 ms (~49.7 days) late, and
+-- the countdown read the whole "3d" with under two hours left.
+T.test("paint: a long cooldown begun before the computer restarted counts the time left", function()
+    local left = 6540
+    login({ slots = { [1] = { texture = "salt", item = 15846, cooldown = true,
+        cdStart = GetTime() - (259200 - left) + 2 ^ 32 / 1000, cdDuration = 259200 } } })
+    stub.FireEvent("ACTIONBAR_UPDATE_COOLDOWN"); stub.RunTimers()
+    local cd = btn("main", 1).cooldown
+    T.truthy(cd.__cooldown, "set")
+    T.near(cd.__cooldown[1] + cd.__cooldown[2] - GetTime(), left, 1, "ends when the item is ready")
+    noBlocked()
+end)
+
 -- The ready ping. bumps[icon] counts icon pops.
 local function watchPings(DUI)
     local bumps, real = {}, DUI.Motion.Bump
@@ -2159,6 +2173,22 @@ T.test("bars: a flyout dragged onto a bar opens when clicked", function()
     stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
     stub.RunTimers()
     T.falsy(b:HasPopup(), "a spell again: no popup")
+    noBlocked()
+end)
+
+-- Opened on a button, the tray takes that button's strata, so another bar's
+-- buttons on the same layer took its clicks (Greater Blessings over a macro on
+-- the next bar). It stays on the dialog layer, above every bar.
+T.test("bars: a flyout tray stays above every bar once it opens on a button", function()
+    login({ bindings = BINDINGS })
+    local b = btn("main", 4)
+    stub.slots[4] = { texture = "blessings", flyout = 10 }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
+    stub.RunTimers()
+    b:TogglePopup()
+    T.truthy(b:IsPopupOpen(), "the tray opens on the button")
+    T.eq(b:GetPopup():GetFrameStrata(), "DIALOG", "the tray sits above every bar")
+    b:ClosePopup()
     noBlocked()
 end)
 
@@ -2858,6 +2888,33 @@ T.test("positions: converted once; a move or a reset afterwards stays", function
     T.isnil(pos["actionbars.old.right"], "Reset bar positions clears the old spots too")
 end)
 
+T.test("positions: a bar first moved after converting ran stays where it was put", function()
+    local DUI = login()
+    onOurLayout(DUI)                                      -- nothing moved yet: nothing to convert
+    local pos = DUI.DB.Positions()
+    pos["actionbars.left"] = { -500, -300 }               -- moved with the new bars
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.deq(pos["actionbars.left"], { -500, -300 }, "a loading screen doesn't send it to the game's bar")
+end)
+
+T.test("positions: a profile from Daylight UI 2.8 keeps its bar spots on import", function()
+    local DUI = login()
+    onOurLayout(DUI)
+    -- As the shared string carried them: bar 2 converted long ago, bar 1 and the
+    -- side bars moved since, so they have no old spot.
+    local shared = { v = 1, modules = { ActionBars = { barsUpgrade = 2 } }, positions = {
+        ["actionbars.main"] = { -226, -560 }, ["actionbars.bar2"] = { 226, -560 },
+        ["actionbars.old.bar2"] = { 0, -525 }, ["actionbars.left"] = { 691, -425 } } }
+    DUI.Profiles.ImportInto(shared, { general = true, positions = true, ActionBars = true })
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    local pos = DUI.DB.Positions()
+    T.deq(pos["actionbars.main"], { -226, -560 }, "bar 1 where the maker put it")
+    T.deq(pos["actionbars.left"], { 691, -425 }, "bar 3 too")
+    T.deq(pos["actionbars.bar2"], { 226, -560 })
+end)
+
 T.test("positions: each profile converts on its own, when it's used", function()
     local DUI = login({ positions = { ["actionbars.left"] = { -500, -300 } } })
     local data = DaylightUIDB.profileData
@@ -2889,6 +2946,28 @@ T.test("profiles: copying bar positions keeps each bar's spot and old spot toget
     data.From.positions["actionbars.old.left"] = { 9, 9 }
     DUI.Profiles.CopyActionBarPositions("From", "To")
     T.deq(data.To.positions["actionbars.old.left"], { 9, 9 }, "a converted one travels whole")
+    data.From.modules = { ActionBars = { spotsConverted = true } }
+    DUI.Profiles.CopyActionBarPositions("From", "To")
+    T.eq(data.To.modules.ActionBars.spotsConverted, true, "so does the profile's converted mark")
+end)
+
+T.test("positions: a bar whose buttons weren't placed yet converts later; the rest stay", function()
+    local DUI = login({ positions = { ["actionbars.left"] = { -500, -300 }, ["actionbars.right"] = { 500, -300 } } })
+    local Bars = AB().Bars
+    local game = Bars.GameButtons
+    Bars.GameButtons = function(def)
+        if def.key == "right" then return {} end
+        return game(def)
+    end
+    onOurLayout(DUI)
+    local pos = DUI.DB.Positions()
+    T.deq(pos["actionbars.right"], { 500, -300 }, "nothing to measure yet")
+    T.truthy(pos["actionbars.old.left"])
+    Bars.GameButtons = game
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.deq(pos["actionbars.old.right"], { 500, -300 }, "converted once its buttons are placed")
+    T.deq(pos["actionbars.old.left"], { -500, -300 }, "bar 3 converted once only")
 end)
 
 T.test("info panel: the experience bar measures our bar 1 when the new bars run", function()

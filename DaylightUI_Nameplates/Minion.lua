@@ -251,8 +251,8 @@ function Minion.PaintBar(p)
     local element = p.minionBar and Minion.Element(p.unit)
     local col = element and Minion.COLORS[element]
     if not col then return end
-    Style.SetBarColor(p.health, col[1], col[2], col[3])
-    if DUI.Gradients then DUI.Gradients.PaintFrom(p.health, col) end
+    ns.Plate.SetBarColor(p.health, col[1], col[2], col[3])
+    if DUI.Gradients then DUI.Gradients.PaintFrom(p.health, col, ns.Plate.SetBarColor) end
 end
 
 -- Your target's badge glows in the accent, fading in and out.
