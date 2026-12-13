@@ -683,3 +683,48 @@ T.test("loot rolls: in a profile without Controller features the controller roll
     T.eq((w:GetPoint(1)), "TOPLEFT")
     padRolls(false)
 end)
+
+-- Ticket 1358: in a dungeon the game's window, left on the left of the screen,
+-- sat under Daylight UI's party frames (same strata, made later), so no roll showed.
+T.test("loot rolls: in controller mode the game's roll window draws above the party frames and stays on screen, in every profile", function()
+    local DUI = stub.Load({ before = function()
+        CreateFrame("Frame", "GroupLootContainer", UIParent)
+        local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)
+        w:SetSize(300, 345)
+        w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 38, -347)
+        w:Hide()
+    end })
+    stub.RunTimers()
+    local w = _G.GamepadGroupLootRollFrame
+    padRolls(true, false)
+    w:Show()
+    T.eq((w:GetPoint(1)), "TOPLEFT", "outside the Gamepad profile it keeps the game's spot")
+    T.eq(select(4, w:GetPoint(1)), 38)
+    T.eq(w:GetFrameStrata(), "DIALOG", "but draws above Daylight UI's party frames")
+    T.truthy(w:IsClampedToScreen(), "and never leaves the screen")
+    w:Hide()
+    -- The Gamepad profile with the slot moved up to the top: its bottom on the
+    -- slot, it would grow past the screen's top edge.
+    padRolls(true)
+    DUI.DB.Positions()["game.GroupLootContainer"] = { 0, UIParent:GetHeight() / 2 - 60 }
+    w:Show()
+    T.eq((w:GetPoint(1)), "BOTTOM")
+    T.truthy(w:IsClampedToScreen(), "kept on screen when it grows up from a high slot")
+    T.eq(w:GetFrameStrata(), "DIALOG")
+    w:Hide()
+    DUI.DB.Positions()["game.GroupLootContainer"] = nil
+    padRolls(false)
+end)
+
+T.test("loot rolls: with mouse and keyboard the game's controller roll window keeps its strata", function()
+    stub.Load({ before = function()
+        local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)
+        w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 38, -347)
+        w:Hide()
+    end })
+    stub.RunTimers()
+    local w = _G.GamepadGroupLootRollFrame
+    w:Show()
+    T.truthy(w:GetFrameStrata() ~= "DIALOG")
+    T.falsy(w:IsClampedToScreen())
+end)

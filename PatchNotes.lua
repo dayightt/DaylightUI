@@ -12,6 +12,23 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "2.8.5", date = "2026-12-13", summary = "Choose what tooltip item counts include, plus fixes for profiles, loot rolls, the Cooldown Manager and bags.", new = {
+        { "Bags", "Choose what tooltip item counts include: bags, bank, account bank, other characters, total" },
+    }, fixed = {
+        { "Profiles", "On some servers, characters no longer jump to another character's profile and ask to reload" },
+        { "Controller", "Loot roll windows in dungeons show again, above Daylight UI's party frames" },
+        { "Action bars", "Cooldown Manager: target debuff talents like Demonic Brand and Shadow Vulnerability show as up" },
+        { "Unit frames", "Paladins: Light's Vigil shows on party and raid heal indicators" },
+        { "Tooltip", "Turning off Zone also hides the zone line on Simple tooltips in battlegrounds" },
+        { "Tooltip", "Rich tooltips show creature types (Humanoid, Undead...) in dungeons and raids again" },
+        { "NPC window", "Ctrl-clicking a quest reward in the Immersive talk look no longer hides the dressing room" },
+        { "Bags", "Bags no longer hitch now and then while new loot or mail loads in" },
+        { "QoL", "The flight timer comes back when you log in again mid-flight" },
+        { "QoL", "Battleground timers no longer get stuck at 0:00 when a base is retaken" },
+        { "QoL", "The crafting scene's item count no longer shows two numbers on top of each other" },
+        { "Skins", "Attune: steps done inside a dungeon or raid show as done instead of locked" },
+        { "Look", "Words next to a rolling number keep their letter spacing while it rolls" },
+    } },
     { version = "2.8.4", date = "2026-12-11", summary = "Background colors for the personal display, smoother bags and tooltips, and fixes for portraits, druid bars and raid frames.", new = {
         { "Unit frames", "The personal display's bars can have their own background color (Personal Display > Bars)" },
     }, fixed = {

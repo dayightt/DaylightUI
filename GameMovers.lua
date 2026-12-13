@@ -132,7 +132,7 @@ end
 -- party frames stand, at their strata, so the two drew through each other. It
 -- stands on the Loot Rolls slot instead (the spot the roll cards use with mouse
 -- and keyboard, moved with the same handle), its bottom on the slot's, and
--- above the unit frames. Only in the Gamepad profile (Pad.Features),
+-- above the unit frames. The move only in the Gamepad profile (Pad.Features),
 -- and only when it shows: outside controller mode the
 -- game keeps it hidden. The game makes it with its other loot frames, before
 -- any addon loads (GroupLootFrame.xml in Blizzard_UIPanels_Game, which isn't
@@ -163,20 +163,27 @@ function GM.RollHome()
     return x, y + GM.PadRollLift(x, y - h / 2), w, h
 end
 
+-- In every profile the window draws above the unit frames and stays on the
+-- screen: left where the game puts it, Daylight UI's party frames covered it in
+-- a group, so a dungeon's rolls never showed. Only the Gamepad profile moves it.
 function GM.PlacePadRolls()
     local f = _G[GM.PAD_ROLLS]
-    if type(f) ~= "table" or not f.SetPoint or not (DUI.Pad and DUI.Pad.Features()) then return end
+    if type(f) ~= "table" or not f.SetPoint or not (DUI.Pad and DUI.Pad.On()) then return end
     if f.IsForbidden and f:IsForbidden() then return end
     if f.IsProtected and f:IsProtected() and InCombatLockdown() then
         DUI.AfterCombat(GM.PlacePadRolls, "gamemovers:padrolls")
         return
     end
+    f:SetFrameStrata("DIALOG")
+    -- Its bottom stands on the slot and it grows up as rolls come in, so a slot
+    -- near the top of the screen would push it past the edge.
+    if f.SetClampedToScreen then f:SetClampedToScreen(true) end
+    if not DUI.Pad.Features() then return end
     local x, y, _, h = GM.RollSlot()
     local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
     if not (r and r > 0) then return end
     local bottom = y - h / 2
     bottom = bottom + GM.PadRollLift(x, bottom)
-    f:SetFrameStrata("DIALOG")
     f:ClearAllPoints()
     f:SetPoint("BOTTOM", UIParent, "CENTER", x / r, bottom / r)
 end

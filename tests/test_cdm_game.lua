@@ -634,6 +634,95 @@ T.test("cdm game: Touch of Weakness reads missing once used up, its debuff on yo
 end)
 end
 
+-- Demonic Brand's row (a talent) says selfAura like Touch of Weakness's, but its
+-- linked aura is the brand your Searing Pain leaves on your target, and the game's
+-- item finds it there. That brand is the thing to show (a player's bar never came
+-- up). Improved Shadow Bolt's Shadow Vulnerability is the same kind of row.
+for _, talent in ipairs({ { 1293695, 1293696, "Demonic Brand" }, { 17793, 17794, "Shadow Vulnerability" } }) do
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: " .. talent[3] .. " on your target is up (" .. shape .. ")", function()
+    local TALENT, DEBUFF = talent[1], talent[2]
+    local DUI, AB, D, R, Fx = classWorld("WARLOCK", TALENT, { TALENT })
+    local id = CW.ID(TALENT, BUFFS)
+    T.truthy(id, "the game has a buff row for it")
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    set.pieces[id].missingGlow = true
+    pass(AB)
+    local function lit() return shape == "bar" and AB.CdmBars.AuraFrame(id) or CW.Item(id) end
+    -- The game's icon row hides an inactive item, so only a bar shows "missing" then.
+    if shape == "bar" then
+        T.truthy(Fx.GlowShown(lit()), "not up yet: missing")
+        local h, onTarget = AB.CdmBars.AuraFrame(id), false
+        for _, k in ipairs(h.containers or {}) do
+            if k.unit == "target" then onTarget = true end
+        end
+        T.truthy(onTarget, "the bar watches your target for it")
+    end
+    for _, fight in ipairs({ false, true }) do
+        if fight then stub.EnterCombat() end
+        CW.Aura("target", DEBUFF, { harmful = true, duration = 10, applications = 3 }); stub.RunTimers()
+        T.truthy(CW.Item(id).isActive, "the game's item went active for it")
+        T.falsy(Fx.GlowShown(lit()), "on your target" .. (fight and " in a fight" or "") .. ": up, no missing glow")
+        CW.Unaura("target", DEBUFF); stub.RunTimers()
+        if shape == "bar" then
+            T.truthy(Fx.GlowShown(lit()), "gone" .. (fight and " in a fight" or "") .. ": missing again")
+        end
+        if fight then stub.LeaveCombat() end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+end
+
+-- A player's Lightning Mastery (2 min cooldown, a 15 s buff on you), set to Both
+-- with When ready Hide: shown while the buff is up and on cooldown, then hidden
+-- once both are over. It stayed shown after its first use until a reload. The
+-- game's icon counts the buff's time on its own frame, which can run out a moment
+-- before the client takes the buff off (frameFirst).
+local LIGHTNING_MASTERY = 16166
+for _, fight in ipairs({ false, true }) do
+for _, frameFirst in ipairs({ false, true }) do
+T.test("cdm game: Both with When ready Hide hides again after the buff and cooldown end (fight "
+    .. tostring(fight) .. ", frame first " .. tostring(frameFirst) .. ")", function()
+    local DUI, AB, D, R, Fx = classWorld("SHAMAN", LIGHTNING_MASTERY, { LIGHTNING_MASTERY })
+    local id = CW.ID(LIGHTNING_MASTERY, ESSENTIAL)
+    T.truthy(id, "its cooldown row")
+    local set = D.Current()
+    D.AddPiece(set, id, "icon", 0, 0)
+    set.pieces[id].track = "both"
+    set.pieces[id].onReady = "hide"
+    set.pieces[id].buffEndSound = "dui:done"
+    pass(AB)
+    local function item() return CW.Item(id) end
+    local function frameDone()
+        local cd = item().Cooldown
+        local f = cd and cd:GetScript("OnCooldownDone")
+        if f then f(cd) end
+        stub.RunTimers()
+    end
+    T.eq(R.DrawnBy(id), "game")
+    T.eq(item():GetAlpha(), 0, "ready: hidden")
+    if fight then stub.EnterCombat(); stub.RunTimers() end
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", LIGHTNING_MASTERY)
+    CW.Cooldown(LIGHTNING_MASTERY, 120)
+    CW.Aura("player", LIGHTNING_MASTERY, { duration = 15 }); stub.RunTimers()
+    T.eq(item():GetAlpha(), 1, "buff up and on cooldown: shown")
+    stub.Advance(15)
+    if frameFirst then frameDone() end
+    CW.Unaura("player", LIGHTNING_MASTERY); stub.RunTimers()
+    T.eq(item():GetAlpha(), 1, "buff over, still on cooldown: shown")
+    stub.Advance(105)
+    CW.Cooldown(LIGHTNING_MASTERY, nil)
+    frameDone()
+    T.eq(item():GetAlpha(), 0, "cooldown over: hidden again")
+    if fight then stub.LeaveCombat(); stub.RunTimers() end
+    T.eq(item():GetAlpha(), 0, "and after the fight")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+end
+
 -- New candidate filters make the client hand each button its aura again (a full
 -- rebuild), which replays the slide-in. SPELLS_CHANGED comes often, so the filters
 -- go out again only when a spell's ids really changed.

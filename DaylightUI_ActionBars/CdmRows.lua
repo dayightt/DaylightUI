@@ -374,12 +374,13 @@ local function itemUp(item, auraItem)
     -- A buff item also lights up for a linked aura it finds on your target, after
     -- looking on you. For a buff that lands on you, that's another aura: Touch of
     -- Weakness links the debuff it leaves on whoever hit you, so its item stayed
-    -- active for two minutes after the buff was used up.
+    -- active for two minutes after the buff was used up. A talent's debuff on your
+    -- target (Demonic Brand) is the aura itself (CdmAuras.WornRow).
     if v and auraItem then
         local unit = item.auraDataUnit
-        if unit == "target" and not isSecret(unit) then
-            local info = Data.Info(num(item.cooldownID))
-            if type(info) == "table" and info.selfAura == true then return false end
+        if not isSecret(unit) and unit == "target" then
+            local A = ns.CdmAuras
+            if A and A.WornRow(num(item.cooldownID)) then return false end
         end
     end
     return v

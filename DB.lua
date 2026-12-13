@@ -325,13 +325,16 @@ function DB.AdoptOldKeys()
     local c = DB.Character()
     local chars = DB.Root().characters
     -- An entry saved while the game gave no realm name ("First Last-"): this
-    -- entry's own values win, the rest comes along. Its profile choice stays
-    -- behind: it was made while the character looked reset, and this entry
-    -- having none means it was on the standard profile.
+    -- entry's own values win, the rest comes along. When this entry was set up
+    -- too, the other's profile choice stays behind: it was made while the
+    -- character looked reset. When this entry is new, the character was set up
+    -- under the empty realm (some servers give one on most logins), so its
+    -- profile choice comes along, or it would land on someone else's profile.
     local bare = string.match(key, "^(.-%-)")
     if bare and bare ~= key and type(chars[bare]) == "table" then
+        local isNew = c.install == nil
         for k, v in pairs(chars[bare]) do
-            if c[k] == nil and not DB.PICK_KEYS[k] then c[k] = v end
+            if c[k] == nil and (isNew or not DB.PICK_KEYS[k]) then c[k] = v end
         end
         chars[bare] = nil
     end

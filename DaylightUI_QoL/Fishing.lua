@@ -452,7 +452,12 @@ local function build()
     f.hammer = light("ARTWORK", 2, DUI.MEDIA .. "forge-hammer.png", "BLEND")
     f.hammer:SetSize(Scene.HAMMER, Scene.HAMMER)
     f.hammer:Hide()
-    f.count = DUI.Style.Text(f, DUI.Style.SIZE.head, "CENTER")
+    -- The count fades with the scene through its own frame. Setting the text's
+    -- alpha each frame showed it again under its own roll, so two numbers overlapped.
+    f.countBox = CreateFrame("Frame", nil, f)
+    f.countBox:SetAllPoints(f)
+    f.countBox:EnableMouse(false)
+    f.count = DUI.Style.Text(f.countBox, DUI.Style.SIZE.head, "CENTER")
     f.count:Hide()
     f.drops = {}
     for i = 1, Scene.DROPS do
@@ -788,7 +793,7 @@ step = function(dt)
     stepHammer(dt, fade)
     stepGears(dt, fade)
     stepNeedle(fade)
-    f.count:SetAlpha(fade)
+    f.countBox:SetAlpha(fade)
     if moving then
         if theme.calm and Scene.state == "line" and bob.phase == "float" and clock >= ripAt then
             ripAt = clock + Scene.RIPPLE_EVERY
