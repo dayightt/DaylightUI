@@ -322,6 +322,35 @@ T.test("bags on a controller: X on an item that starts a quest uses it", functio
     _G.GamepadMode, _G.InputUtil, _G.SmartNavigation = nil, nil, nil
 end)
 
+-- The tool row's spell buttons cast through a secure button the mouse brings over
+-- them. The D-pad lands on the plain one, whose own click casts nothing.
+T.test("bags on a controller: A on Disenchant or Comprehend Scroll casts it", function()
+    local ns = login()
+    local known = { [ns.Disenchant.SPELL] = true, [ns.Comprehend.SPELL] = true }
+    local was = _G.IsPlayerSpell
+    _G.IsPlayerSpell = function(id) return known[id] == true end
+    stub.FireEvent("SPELLS_CHANGED")
+    padOn()
+    local f = open(ns)
+    local entry
+    for _, e in ipairs(f.padKeys) do if e.key == "A" then entry = e end end
+    T.truthy(entry and entry.secure, "A has an action of its own in the bag")
+    T.deq(entry.secure(f.disenchantButton), { type = "spell", spell = ns.Disenchant.SPELL })
+    T.deq(entry.secure(f.comprehendButton), { type = "spell", spell = ns.Comprehend.SPELL })
+    T.isnil(entry.secure(f.pickLockButton), "a spell not known: nothing")
+    T.isnil(entry.secure(f.viewButton), "the other tools keep their own press")
+    T.isnil(entry.secure(ns.Bags.buttons[0][1]), "so do the items")
+    T.isnil(entry.secure(nil), "no stop yet")
+    -- Staying on: A presses the plain button, which turns it off.
+    ns.Disenchant.SetOn(true)
+    T.isnil(entry.secure(f.disenchantButton), "on: no second cast")
+    f.disenchantButton:Click()
+    T.falsy(ns.Disenchant.on, "A turned it off")
+    _G.IsPlayerSpell = was
+    _G.GamepadMode, _G.InputUtil, _G.SmartNavigation = nil, nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Ticket: a hunter on a controller found no Feed Pet in the bag's More actions,
 -- which the game's own bag has for food the pet eats (ContainerFrame.lua
 -- Gamepad_FeedToPet). Feeding casts a spell, so A on that row must go through a

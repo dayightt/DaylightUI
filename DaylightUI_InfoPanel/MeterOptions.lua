@@ -31,6 +31,24 @@ end
 
 local function kind() local e = MO.Entry(); return e and e.kind end
 
+-- Runs fn with the window whose settings hold path picked, so the rows read
+-- and write that window (a plugin showing these settings in its own window),
+-- then puts the page's own pick back.
+function MO.Within(path, fn)
+    local was, out = MO.picked, nil
+    if type(path) == "string" then
+        for _, e in ipairs(Windows().List()) do
+            if type(e.path) == "string" and path:sub(1, #e.path + 1) == e.path .. "." then
+                MO.picked = e.id
+                break
+            end
+        end
+    end
+    DUI.SafeCall(function() out = fn() end)
+    MO.picked = was
+    return out
+end
+
 -- Where a row applies: kinds = { meter = true, ... }; only = "main" (the
 -- panel's meter), "threat" (the threat meter beside it) or "own" (one of
 -- the player's windows).
@@ -405,9 +423,9 @@ function MO.Page()
               values = { class = "Class", none = "None" }, order = { "class", "none" },
               desc = "The small square before each name: the player's class icon, or nothing." }),
         win({ type = "toggle", key = "win.showTotal", label = "Show totals", kinds = METER,
-              desc = "Each player's total, the first number on their bar." }),
+              desc = "Each player's total, in brackets after the per second number, or first where a meter has none." }),
         win({ type = "toggle", key = "win.showRate", label = "Show per second", kinds = METER,
-              desc = "Damage or healing per second, in brackets after the total." }),
+              desc = "Damage or healing per second, the first number on their bar." }),
         win({ type = "toggle", key = "win.showShare", label = "Show share", kinds = METER,
               desc = "Each player's share of everyone's total, in brackets. The game hides the numbers during a fight, so it shows once the fight is over." }),
         win({ type = "toggle", key = "win.showMe", label = "Always show yourself", kinds = METER,
@@ -540,6 +558,7 @@ function MO.Page()
         end,
         -- Rows that don't apply to the picked window: never written.
         locked = function(_, item) return item.applies ~= nil and not item.applies(item) end,
+        within = MO.Within,
         groups = {
             { label = "Your windows", tab = "Windows", desc = "Click a name to rename it. A click on Settings edits that window on the other tabs.",
               items = { windowList, newWindow } },

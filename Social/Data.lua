@@ -433,6 +433,40 @@ function Data.Report(kind, name, guid, bnet)
     end)
 end
 
+-- A whisper is reported as the game's player menu reports a name in chat: by its chat
+-- line while the client still has it ("Report Chat"), else by the character ("Report
+-- Player"; UnitPopupReportChatButtonMixin, UnitPopupReportFriendButtonMixin). Answers the
+-- Enum.ReportType name and the player location, or nil when there is nothing the game
+-- would report.
+local function chatLocation(lineID)
+    local PL, CI = _G.PlayerLocation, _G.C_ChatInfo
+    lineID = num(lineID)
+    if not (lineID and type(PL) == "table" and type(PL.CreateFromChatLineID) == "function"
+        and type(CI) == "table" and type(CI.IsValidChatLine) == "function") then return nil end
+    if call(CI.IsValidChatLine, lineID) ~= true then return nil end
+    return call(PL.CreateFromChatLineID, PL, lineID)
+end
+
+function Data.WhisperReport(guid, lineID)
+    local R = type(C_ReportSystem) == "table" and C_ReportSystem or nil
+    if not R then return nil end
+    local loc, kind = chatLocation(lineID), "Chat"
+    if not loc then loc, kind = location(guid), "Friend" end
+    if loc and call(R.CanReportPlayer, loc) == true then return kind, loc end
+    return nil
+end
+
+function Data.ReportWhisper(name, guid, lineID)
+    local kind, loc = Data.WhisperReport(guid, lineID)
+    local info, frame = _G.ReportInfo, _G.ReportFrame
+    local types = Enum and Enum.ReportType
+    if not (kind and type(info) == "table" and info.CreateReportInfoFromType and type(frame) == "table" and frame.InitiateReport and types and types[kind]) then return end
+    DUI.SafeCall(function()
+        local report = info:CreateReportInfoFromType(types[kind])
+        if report then frame:InitiateReport(report, name, loc, false) end
+    end)
+end
+
 -- A character's name shown selected in a box, to copy with Ctrl+C (the game's Copy
 -- Character Name: an addon can't write the clipboard). The name without its realm, as the
 -- game copies it.

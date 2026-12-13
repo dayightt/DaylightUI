@@ -234,7 +234,8 @@ local nextAuction = 62842353
 -- (COMMODITY_PRICE_UPDATED unit, total), then the won notice and SUCCEEDED,
 -- PURCHASE_COMPLETED 0 and AUCTION_CANCELED 0 (in either order, `completedFirst`),
 -- then the gold a step later. The "Auction won" letter (buyer invoice: bid = total)
--- waits for MW.Deliver.
+-- waits for MW.Deliver. Bought from several sellers, each sends its own letter with
+-- its own part (`sellers`; from a player's invoices, not yet seen in game).
 function MW.BuyCommodity(t)
     local total = t.unit * t.count
     fire("COMMODITY_PRICE_UPDATED", t.unit, total)
@@ -251,9 +252,12 @@ function MW.BuyCommodity(t)
         if t.completedFirst then completed(); won() else won(); completed() end
     end)
     payLater(-total)
-    MW.Arrive({ sender = "Alliance Auction House", subject = "Auction won: " .. t.name .. (t.count > 1 and (" (" .. t.count .. ")") or ""),
-        items = { { name = t.name, itemID = t.itemID, count = t.count, quality = 1 } },
-        invoice = { type = "buyer", item = t.name, player = t.seller, bid = total, buyout = 1, deposit = 0, cut = 0, count = t.count } })
+    -- `sellers` = how many each sold (they add up to count).
+    for _, n in ipairs(t.sellers or { t.count }) do
+        MW.Arrive({ sender = "Alliance Auction House", subject = "Auction won: " .. t.name .. (n > 1 and (" (" .. n .. ")") or ""),
+            items = { { name = t.name, itemID = t.itemID, count = n, quality = 1 } },
+            invoice = { type = "buyer", item = t.name, player = t.seller, bid = t.unit * n, buyout = 1, deposit = 0, cut = 0, count = n } })
+    end
 end
 
 -- Gear bought outright. A guess: PURCHASE_COMPLETED(id) and ITEM_PURCHASED(itemID).

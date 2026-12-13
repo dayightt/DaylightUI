@@ -27,7 +27,8 @@ Junk.PriceOf = priceOf
 -- Sell Junk, saved by the game). The game's sale skips it, so Daylight UI's
 -- own sales do too, and so does the NPC window's Sell junk count (the core's
 -- DUI.JunkSkipsBag).
-function Junk.BagSkipped(bag) return DUI.JunkSkipsBag(bag) end
+-- Through Keep.Held: right after the player flips it, the game's read lags behind.
+function Junk.BagSkipped(bag) return ns.Keep.Held("sell", bag, DUI.JunkSkipsBag(bag)) end
 
 function Junk.Items()
     local out = {}
@@ -313,13 +314,10 @@ function Junk.OnTip(tip, data)
     local cheap = Junk.CheapText(tip.GetOwner and tip:GetOwner())
     if cheap then tip:AddLine(cheap, c[1], c[2], c[3]) end
     local text = Junk.TipText(data.id)
-    if not text then
-        if cheap and tip.Show and tip:IsShown() then tip:Show() end
-        return
-    end
+    -- No Show here: this runs as one of the item's post-calls, and the game
+    -- shows the tooltip after all of them (see Saved.OnTip).
+    if not text then return end
     tip:AddLine(text, c[1], c[2], c[3])
-    -- Refit to the new line, but only if the tooltip is already showing (same as GiverTips.lua).
-    if tip.Show and tip:IsShown() then tip:Show() end
 end
 
 local tipHooked = false

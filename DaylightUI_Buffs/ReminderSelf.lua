@@ -137,8 +137,9 @@ end
 local function classBuffs(state, out, mine)
     local h = H()
     local store = h.charStore()
+    local riding = h.call(IsMounted) == true
     for _, buff in ipairs(Data.CLASS_BUFFS[mine] or {}) do
-        if Self.ClassBuffOn(buff) then
+        if Self.ClassBuffOn(buff) and not (buff.unmounted and riding) then
             local last = store and store.last[buff.key]
             local up, id = collectLines(state, buff.lines, last, buff.also, buff.own or buff.ownMemory, buff.ownMemory)
             if id then

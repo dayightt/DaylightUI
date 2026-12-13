@@ -67,7 +67,10 @@ HealSpells.CLASSES = {
     PALADIN = {
         { 1022, 5599, 10278, color = { 0.95, 0.85, 0.45 } },                -- Blessing of Protection
         { 6940, 20729, color = { 0.95, 0.45, 0.35 } },                       -- Blessing of Sacrifice
-        { 1310911, 1311590, 1311595, color = { 1, 0.95, 0.6 } },                -- Light's Vigil
+        -- The cast's ids, then the buff's: Light's Vigil lands on the ally under
+        -- different ids (1310909, 1311593, 1311597). Rank 1's cast id stays first
+        -- so a square already set to it keeps finding the family.
+        { 1310911, 1311590, 1311595, 1310909, 1311593, 1311597, color = { 1, 0.95, 0.6 } }, -- Light's Vigil
         { 1328548, color = { 1, 0.75, 0.3 }, long = true },                      -- Oath of Light (Holy talent, one ally, 5 min)
         { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25782, 25916, color = { 1, 0.6, 0.35 }, buff = true }, -- Blessing of Might
         { 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918, color = { 0.45, 0.75, 1 }, buff = true }, -- Blessing of Wisdom

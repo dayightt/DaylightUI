@@ -11,6 +11,7 @@
 local _, ns = ...
 local DUI = DaylightUI
 local Style, Pixel = DUI.Style, DUI.Pixel
+local Glow = DUI.ShellGlow
 
 local Body = {}
 ns.Body = Body
@@ -23,7 +24,19 @@ local LEFT_KEYS = { "TOPLEFT", "BOTTOMLEFT", "left" }
 local RIGHT_KEYS = { "TOPRIGHT", "BOTTOMRIGHT", "right" }
 local EDGES = { "TOP", "BOTTOM", "LEFT", "RIGHT" }
 
-local function general() return DUI.DB.General() end
+-- The plates' border, corner and shadow settings: their own while their global
+-- style is off, else General's. Read at paint time.
+Body.LOOK = { "Nameplates", "frameStyle" }
+local function general() return Style.LookOf(Body.LOOK) or DUI.DB.General() end
+
+-- On General's style a plate wears half of General's thickness, and the plates'
+-- own Border thickness is the real one. So the first switch to their own look
+-- starts the slider at what the plates showed, and nothing jumps.
+function Body.StartOwn()
+    if not Style.LookOwn(Body.LOOK) or DUI:Get("Nameplates", "frameStyle.sized") == true then return end
+    DUI:Set("Nameplates", "frameStyle.sized", true)
+    DUI:Set("Nameplates", "frameStyle.borderPx", ns.Plate.GeneralBorder(DUI.DB.General().borderPx))
+end
 
 local function texture(parent, layer, sublevel, file, key)
     local t = parent:CreateTexture(nil, layer, nil, sublevel)
@@ -100,7 +113,9 @@ function Body.New(frame, opts)
     over:SetFrameLevel(frame:GetFrameLevel() + 10)
     b.over = over
     b.fillet = {}
-    for _, key in ipairs(CORNERS) do b.fillet[key] = texture(over, "OVERLAY", 7, ART.FILLET, key) end
+    for _, key in ipairs(CORNERS) do b.fillet[key] = texture(over, "OVERLAY", 6, ART.FILLET, key) end
+    -- A thick border's caps in the band's color, made when first needed (Body.Layout).
+    b.bandCap = {}
     return b
 end
 
@@ -145,11 +160,11 @@ local function placeLayer(b, L, d)
     L.mid:Show()
 end
 
--- One side strip of the shadow. At an angled end it leans with the cut, placed by
--- where the line crosses the strip's bottom and sheared out to where it crosses
--- its top.
-local function placeSideShadow(b, side, S, E)
-    local s, g, sh, o = b.holder, b.geo, b.shadow, b.opts
+-- One side strip of a soft ring (the shadow or a glow halo). At an angled end it
+-- leans with the cut, placed by where the line crosses the strip's bottom and
+-- sheared out to where it crosses its top.
+local function placeSideRing(b, sh, side, S, E)
+    local s, g, o = b.holder, b.geo, b.opts
     local T, e = g.T, g[side]
     local top = (o.joined == true or e.angled) and -T or -E
     local bottom = e.angled and T or E
@@ -174,32 +189,30 @@ local function placeSideShadow(b, side, S, E)
     end
 end
 
--- The soft shadow around the frame, like a shell's: corner pieces centered on the
--- curve, fading edges. At an angled end the side strip leans with the cut and the
--- corners move in to where the cut puts them.
-local function placeShadow(b)
-    local s, g, sh, o = b.holder, b.geo, b.shadow, b.opts
-    local gen = general()
-    local S = Pixel.Px(s, gen.shadowPx)
-    local a = gen.shadowAlpha
-    local _, _, sc = Style.RestColorsOf(gen, g.heavy)
+-- A soft ring around the frame, like a shell's shadow: corner pieces centered on
+-- the curve, fading edges, reaching S past the border. At an angled end the side
+-- strip leans with the cut and the corners move in to where the cut puts them.
+-- square, round: the corner pictures (round(E, S) for a rounded corner; square
+-- a file, or a function of the border and reach like round).
+local function placeRing(b, sh, S, square, round)
+    local s, g, o = b.holder, b.geo, b.opts
     local T, R = g.T, g.R
-    local round = R > T
-    local E = round and R or T
+    local rounded = R > T
+    local E = rounded and R or T
     local joined = o.joined == true
     for _, key in ipairs(CORNERS) do
         local c = sh[key]
         local e = key:find("RIGHT") and g.r or g.l
-        local own = round and not e.angled
+        local own = rounded and not e.angled
         local Ek = own and E or T
         local cut = e.angled and (key:find("TOP") and e.top or e.bottom) or 0
-        c:SetTexture(own and ART.ShadowRound(E, S) or ART.SHADOW, "CLAMP", "CLAMP")
+        local file = own and round(E, S) or (type(square) == "function" and square(T, S)) or square
+        c:SetTexture(file, "CLAMP", "CLAMP")
         c:SetTexCoord(unpack(ART.CORNER_COORDS[key]))
         c:ClearAllPoints()
         c:SetSize(Ek + S, Ek + S)
         local an = ART.SHADOW_ANCHOR[key]
         c:SetPoint(an[1], s, key, an[2] * (Ek + cut), an[3] * Ek)
-        DUI.Palette.Paint(c, "SetVertexColor", sc, a)
         c:SetShown(not (joined and (key == "TOPLEFT" or key == "TOPRIGHT")))
     end
     local l, r = g.l, g.r
@@ -210,14 +223,67 @@ local function placeShadow(b)
     sh.BOTTOM:ClearAllPoints()
     sh.BOTTOM:SetPoint("TOPLEFT", s, "BOTTOMLEFT", l.angled and (l.bottom + T) or E, 0)
     sh.BOTTOM:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -(r.angled and (r.bottom + T) or E), -S)
-    placeSideShadow(b, "l", S, E)
-    placeSideShadow(b, "r", S, E)
+    sh.BOTTOM:Show()
+    placeSideRing(b, sh, "l", S, E)
+    placeSideRing(b, sh, "r", S, E)
+    sh.LEFT:Show()
+    sh.RIGHT:Show()
+end
+
+local function placeShadow(b)
+    local sh = b.shadow
+    local gen = general()
+    local a = gen.shadowAlpha
+    local _, _, sc = Style.RestColorsOf(gen, b.geo.heavy)
+    placeRing(b, sh, Pixel.Px(b.holder, gen.shadowPx), ART.SHADOW, ART.ShadowRound)
+    for _, key in ipairs(CORNERS) do DUI.Palette.Paint(sh[key], "SetVertexColor", sc, a) end
     local full, none = Style.ShadowColors(sc, a)
     -- VERTICAL: first color at the bottom; HORIZONTAL: first color at the left.
     sh.TOP:SetGradient("VERTICAL", full, none)
     sh.BOTTOM:SetGradient("VERTICAL", none, full)
     sh.LEFT:SetGradient("HORIZONTAL", none, full)
     sh.RIGHT:SetGradient("HORIZONTAL", full, none)
+end
+
+-- The plates' Border glow: their own part on the Nameplates page, which follows
+-- General > Appearance until it picks otherwise. The lit border and halos only:
+-- a core line would need masked corners on every plate.
+local function glowSpec()
+    if not Glow then return nil end
+    return Glow.OfPart(DUI:Get("Nameplates", "plateGlow"))
+end
+
+local function hideSet(set)
+    if not set then return end
+    for _, t in pairs(set) do t:Hide() end
+end
+
+-- The glow's halos, made the first time the glow is on. Never in a fight: the
+-- plate is on the game's nameplate then, and the next layout after it makes them.
+local function placeGlow(b)
+    local spec = glowSpec()
+    local gl = b.glow
+    if spec and not gl and not InCombatLockdown() then
+        gl = { wide = Glow.MakeRing(b.holder, true) }
+        b.glow = gl
+    end
+    if not (spec and gl) then
+        if gl then
+            gl.on = false
+            hideSet(gl.wide); hideSet(gl.tight)
+        end
+        return false
+    end
+    gl.on, gl.spec = true, spec
+    local art = ART.HALO
+    placeRing(b, gl.wide, Pixel.Px(b.holder, spec.px), art.square, art.round)
+    if spec.tight > 0 then
+        gl.tight = gl.tight or Glow.MakeRing(b.holder, true)
+        placeRing(b, gl.tight, Pixel.Px(b.holder, Glow.TightPx(spec)), art.square, art.round)
+    else
+        hideSet(gl.tight)
+    end
+    return not spec.shadow
 end
 
 -- A ring's color: plain, or the gradient border's sweep (the long middle runs
@@ -248,6 +314,22 @@ local function sweepPair(lo, hi, a)
     return sweepCache
 end
 
+-- The glow's two ends. Match the border: a highlight (threat) first, then the
+-- border's sweep, then its own color; Daylight UI's dark outline glows in the accent.
+local function glowColors(b, spec, gen, heavy, lo, hi, rp)
+    if spec.color ~= "border" then return Glow.Colors(spec, nil) end
+    local bc = b.borderColor
+    if bc then return bc, bc end
+    if lo then return lo, hi end
+    if rp then return rp[1], rp[2] end
+    local c = gen.borderColor
+    if c == "accent" or c == "class" or c == "custom" then
+        local rb = Style.RestColorsOf(gen, heavy)
+        return rb, rb
+    end
+    return Glow.Colors(spec, nil)
+end
+
 -- Colors from the settings plus any highlight (Body.SetColors).
 function Body.Paint(b)
     local g = b.geo
@@ -262,12 +344,26 @@ function Body.Paint(b)
     local sweepBorder = not b.borderColor and ((lo and not g.heavy and sweepPair(lo, hi, a))
         or (rp and sweepPair(rp[1], rp[2], a)))
     local sweepBand = lo and g.heavy and not b.bandColor and sweepPair(lo, hi, a)
+    -- With the glow on the border is itself the light, in the glow's colors and
+    -- at full strength, unless Light the border is off. A highlight (threat)
+    -- shows in its own color.
+    local gl = b.glow
+    local spec = gl and gl.on and gl.spec or nil
+    local glo, ghi
+    if spec then glo, ghi = glowColors(b, spec, gen, g.heavy, lo, hi, rp) end
+    local litOn = spec ~= nil and spec.lit and a > 0 and not b.borderColor and not b.bandColor
+    if litOn then
+        a = 1
+        bc, nc = glo, glo
+        sweepBorder = glo ~= ghi and CreateColor ~= nil and sweepPair(glo, ghi, a) or false
+        sweepBand = sweepBorder
+    end
     local L = b.layers
     paintLayer(L.outline, bc[1], bc[2], bc[3], a, sweepBorder)
     paintLayer(L.band, nc[1], nc[2], nc[3], a, sweepBand)
     paintLayer(L.line, bc[1], bc[2], bc[3], a, sweepBorder)
     local lc = Style.BAND_LIT
-    DUI.Palette.Paint(b.lit, "SetVertexColor", lc, a)
+    DUI.Palette.Paint(b.lit, "SetVertexColor", lc, litOn and 0 or a)
     local bgc, k, under = Style.BACKGROUND, Style.BACKGROUND_ALPHA, Style.BORDER
     b.bg:SetVertexColor(bgc[1] * k + under[1] * (1 - k), bgc[2] * k + under[2] * (1 - k),
         bgc[3] * k + under[3] * (1 - k), 1)
@@ -279,6 +375,15 @@ function Body.Paint(b)
         else
             DUI.Palette.Paint(f, "SetVertexColor", bc, a)
         end
+        local cap = b.bandCap[key]
+        if cap then
+            local c = sweepBand and (key:find("LEFT") and sweepBand.lo or sweepBand.hi) or nc
+            DUI.Palette.Paint(cap, "SetVertexColor", c, a)
+        end
+    end
+    if spec then
+        Glow.PaintRing(gl.wide, glo, ghi, spec.a, spec.blend)
+        if spec.tight > 0 and gl.tight then Glow.PaintRing(gl.tight, glo, ghi, spec.tight, spec.blend) end
     end
 end
 
@@ -303,8 +408,13 @@ local function shellLayout(b, px, clear)
     local opts = b.shellOpts or {}
     b.shellOpts = opts
     opts.borderPx, opts.flat, opts.noBevel, opts.noBorder = px, o.flat, true, o.noBorder
-    opts.bgAlpha = clear and math.min(Style.BACKGROUND_ALPHA, clear) or nil
+    -- The plates' look gives the border and shadow only. The backing keeps its
+    -- own color and strength (Missing health opacity), never a window's.
+    opts.look = Body.LOOK
+    opts.bgColor = Style.BACKGROUND
+    opts.bgAlpha = clear and math.min(Style.BACKGROUND_ALPHA, clear) or Style.BACKGROUND_ALPHA
     opts.borderColor, opts.bandColor = b.borderColor, b.bandColor
+    opts.glowFrom = DUI:Get("Nameplates", "plateGlow")
     local first = not b.shell
     b.shell = Style.Shell(frame, opts)
     -- Built after the frame's own bars (and maybe after the frame was raised), so put
@@ -422,9 +532,25 @@ function Body.Layout(b, cutTop, cutBottom, leftTop, leftBottom)
         f:SetSize(F, F)
         f:SetPoint(key, s, key, sign[1] * T, sign[2] * T)
         local sharp = (key:find("RIGHT") and r or l).angled
-        f:SetShown(F > 0 and T > 0 and not o.noBorder and not sharp)
+        local capped = F > 0 and T > 0 and not o.noBorder and not sharp
+        f:SetShown(capped)
+        -- On a thick border the dark cap alone swelled the inner line into a wedge
+        -- at each corner. The band's own cap lies over it, a pixel outside the inner
+        -- curve, so the line stays one pixel wide all the way round.
+        local cap = b.bandCap[key]
+        if capped and g.heavy then
+            if not cap then
+                cap = texture(b.over, "OVERLAY", 7, ART.FILLET, key)
+                b.bandCap[key] = cap
+            end
+            cap:ClearAllPoints()
+            cap:SetSize(F + one, F + one)
+            cap:SetPoint(key, s, key, sign[1] * (T - one), sign[2] * (T - one))
+        end
+        if cap then cap:SetShown(capped and g.heavy) end
     end
     placeShadow(b)
+    if placeGlow(b) then hideSet(b.shadow) end
     Body.Paint(b)
 end
 

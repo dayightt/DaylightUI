@@ -130,6 +130,8 @@ local bindingList = {
         row.empty:SetText(L["No spells bound yet."])
     end,
     update = function(row)
+        -- What's listed here is what the frames do (they follow after a fight).
+        CC.Sync()
         local n = 0
         for i, b in ipairs(CC.List()) do
             if type(b) == "table" and type(b.spell) == "number" and CC.SUFFIX[b.button] then

@@ -47,6 +47,7 @@ Donators.LIST = {
     "blukraken",
     "Gimson",
     "Spixx",
+    "Mik",
     "eterion1234",
     "Fang",
     "Manuel",
@@ -87,6 +88,11 @@ Donators.LIST = {
     "Bruno",
     "NorthernApe",
     "Värsta Twisten",
+    "Popelz",
+    "Blazeflurryx",
+    "Wozinak",
+    "majinkhan",
+    "Oakog",
     "HappyS",
     "ramnokri",
     "Shady",
@@ -114,14 +120,18 @@ Donators.LIST = {
     "Cpt NightShade",
     "Gravius Sunmourn",
     "oakh",
+    "Kalle",
+    "Smaptastic",
     "Hugo",
     "Daniel C.",
+    "Patrick",
     "sam",
     "Daniel",
     "Dragon Slayer",
     "Auld Gadgie",
     "Zak",
     "Serzhyk",
+    "Johann",
 }
 
 -- Monthly supporters (a Ko-fi subscription or an active Patreon member), shown
@@ -160,6 +170,10 @@ Donators.MONTHLY = {
     "Valadeus",
     "Plank",
     "Bruno",
+    "Patrick",
+    "Blazeflurryx",
+    "Mik",
+    "Johann",
 }
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"

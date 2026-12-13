@@ -180,6 +180,8 @@ local function gradientKey(f)
     if s.class and DUI.Gradients.Has(s.class) then return s.class end
     return s.reaction and s.reaction <= 3 and "HOSTILE" or s.reaction == 4 and "NEUTRAL" or "FRIENDLY"
 end
+-- For the border glow in the unit's own colors.
+UF.GradientKey = gradientKey
 
 -- Colors the health bar. r, g, b is the unit's own color (or gray while dead
 -- or away). pct is a sample's health percent in test mode.
@@ -199,13 +201,30 @@ function UF.MirrorGradient(f)
     return (f.unitToken == "target" or f.unitToken == "targettarget") and not (UF.colors and UF.colors.mirrorGradient == false)
 end
 
+-- The ghost bar's own color (UnitFrames.lua, UF.PaintGhost), for a fill whose
+-- painted colors don't say it. nil: the ghost reads the fill's.
+local function ghostColor(bar, r, g, b)
+    local st = bar.ghost
+    if st then st.r, st.g, st.b = r, g, b end
+end
+
+local paintHealth
+
 function UF.PaintHealth(f, r, g, b, pct)
+    ghostColor(f.health)
+    local classed = paintHealth(f, r, g, b, pct)
+    UF.PaintGhost(f.health)
+    return classed
+end
+
+function paintHealth(f, r, g, b, pct)
     -- A plugin's fill: white under its texture, no gradient. The missing part
     -- stays in the unit's color unless the plugin holds that too.
     if UF.Owned(f, "healthFill") then
         Style.SetBarGradient(f.health, false)
         Style.ClearBarStops(f.health)
         f.health:SetStatusBarColor(1, 1, 1, 1)
+        ghostColor(f.health, 1, 1, 1)
         if not UF.Owned(f, "healthBack") then UF.SetBackColor(f.health, r, g, b) end
         return false
     end
@@ -253,6 +272,8 @@ function UF.PaintHealth(f, r, g, b, pct)
         local d = UF.DARK_FILL
         f.health:SetStatusBarColor(d[1], d[2], d[3], 1)
         Style.NoteFillRGB(f.health:GetStatusBarTexture(), d[1], d[2], d[3])
+        -- The health lost is missing health, so its ghost takes the missing part's color.
+        ghostColor(f.health, r, g, b)
         -- Dark: the missing health in the unit's full color, unless the
         -- frame's page gives the empty part its own look.
         local back = Style.BarBack(f.health)
@@ -390,10 +411,13 @@ DUI.RegisterEvent("UPDATE_SHAPESHIFT_FORM", function() UF.StanceChanged() end)
 -- unit: the bar's unit, so the target's gradient mirrors like its health.
 -- f (optional): its frame, whose own power color wins.
 function UF.PaintPower(bar, token, unit, f)
+    ghostColor(bar)
     if f and bar == f.power and UF.Owned(f, "powerFill") then
         Style.ClearBarStops(bar)
         bar:SetStatusBarColor(1, 1, 1, 1)
+        ghostColor(bar, 1, 1, 1)
         if not UF.Owned(f, "powerBack") then UF.SetBackColor(bar, Style.PowerColor(token)) end
+        UF.PaintGhost(bar)
         return
     end
     local mode, custom = UF.colors and UF.colors.power, UF.colors and UF.colors.powerColor
@@ -417,6 +441,7 @@ function UF.PaintPower(bar, token, unit, f)
     else
         UF.SetBarColor(bar, Style.PowerColor(token))
     end
+    UF.PaintGhost(bar)
 end
 
 -- Cuts to n whole letters. A UTF-8 letter starts with any byte outside 0x80-0xBF.

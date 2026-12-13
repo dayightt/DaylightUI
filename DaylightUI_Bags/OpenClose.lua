@@ -228,10 +228,33 @@ local RELEASE = {
     CloseAllBags = "close", CloseBackpack = "close",
     ToggleAllBags = "toggle", ToggleBackpack = "toggle", ToggleBag = "toggle",
 }
+
+-- Daylight UI's entries in the Escape menu close that menu with a plain Hide:
+-- closing it through the game's panel manager from addon code taints that. The
+-- game then still counts the menu as open, and refuses every bag key until it
+-- shows its next window, which cleans up. True while it's refusing over a window
+-- that isn't there.
+function OC.Refused()
+    if type(CanOpenPanels) ~= "function" or type(GetUIPanel) ~= "function" then return false end
+    if not UIParent:IsShown() then return false end
+    local ok, can = DUI.SafeReturn(CanOpenPanels)
+    if not ok or can then return false end
+    local read, center = DUI.SafeReturn(GetUIPanel, "center")
+    return read and type(center) == "table" and not center:IsShown()
+end
+
+-- A bag key the game refused that way works this bag by itself, held like the bank's.
+local function flip()
+    if OC.held or (ns.window and DUI.Motion.Shown(ns.window)) then OC.CloseAll() else OC.held = true end
+end
+
 local function after(name)
     local how = RELEASE[name]
+    local toggles = how == "toggle" or name == "ToggleBackpack_Combined"
     return function(frame)
-        if OC.held and how then
+        if toggles and OC.Refused() then
+            flip()
+        elseif OC.held and how then
             if how == "open" then
                 if OC.AnyOpen() then OC.held = nil end
             elseif how == "toggle" then

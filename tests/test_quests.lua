@@ -4310,3 +4310,74 @@ T.test("quests: with the tracker focused by the controller, X uses the item of t
     T.isnil(x.secure(Tr.frames["quest:2"]), "no item: X stays free")
     _G.GamepadMode, _G.InputUtil = nil, nil
 end)
+
+-- A request waiting for the next frame, then a render straight away (a setting,
+-- the tracker coming back, a fight's start): one look at the log, not two.
+T.test("quests tracker: a render that ran meanwhile covers the queued one", function()
+    local Tr, ns = tracker({ quests = { STEW } })
+    local reads, read = 0, ns.Data.Snapshot
+    ns.Data.Snapshot = function(...) reads = reads + 1; return read(...) end
+    stub.FireEvent("SUPER_TRACKING_CHANGED")
+    Tr.Apply()
+    stub.RunTimers()
+    ns.Data.Snapshot = read
+    T.eq(reads, 1, "one read of the log")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests tracker: a dropped request's wishes don't hold back the next", function()
+    local Tr, ns = tracker({ quests = { STEW } })
+    stub.FireEvent("PLAYER_ENTERING_WORLD")   -- asks for no motion
+    Tr.Apply()
+    stub.RunTimers()
+    table.insert(QW.state.quests, 1, QW.quest(7, "Goretusk Liver Pie"))
+    stub.FireEvent("QUEST_ACCEPTED", 7); stub.RunTimers()
+    local new = ns.Animate.State(Tr.frames["quest:7"])
+    T.truthy(new.ch.dx and new.ch.a, "the accepted quest still slides in")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report (2.8.3): a dungeon quest's title wrapped to a third line in
+-- the tracker and its objective was drawn over it. Text is drawn to whole
+-- pixels, so a title that just fits on a line at one scale wraps sooner at
+-- another; the ruler measured at the screen's scale, not the list's.
+T.test("quests tracker: a sized tracker lays a wrapping dungeon title's objective under its last line", function()
+    stub.measure = stub.PixelMeasure(7, 20)
+    local BFD = QW.quest(3, "Blackfathom", { tagID = 81, level = 27, zone = "Blackfathom Deeps",
+        objs = { { text = "0/1 Head of Kelris", have = 0, need = 1 } } })
+    local Tr, ns = tracker({ quests = { BFD } })
+    local f = Tr.frames["quest:3"]
+    local title = f.lines.title.label
+    local room = title:GetWidth()
+    local prefix = f.block.lines[1].text:sub(1, -(#QW.state.quests[1].title + 1))
+    T.eq(f.block.lines[1].tag, "dungeon", "the tag takes its room on the title's line")
+    -- A letter's width in the list's own units at an effective scale e.
+    local function per(e) return math.max(1, math.floor(7 * e + 0.5)) / e end
+    local base = UIParent:GetEffectiveScale()
+    -- A size and a title length that fit one line at the screen's scale but two
+    -- at the tracker's.
+    local size, n
+    for _, s in ipairs({ 0.8, 0.9, 1.1, 1.2, 0.7, 1.3 }) do
+        for k = #prefix + 4, 200 do
+            if k * per(base) <= room and k * per(base * s) > room + 0.001 then size, n = s, k; break end
+        end
+        if size then break end
+    end
+    T.truthy(size, "a size where the wrap differs")
+    DaylightUI.Movers.SetPieceScale(ns.Tracker.MOVER, size)
+    local letters = n - #prefix - 1
+    local half = math.floor(letters / 2)
+    QW.state.quests[1].title = string.rep("a", half) .. " " .. string.rep("b", letters - half)
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    f = Tr.frames["quest:3"]
+    title = f.lines.title.label
+    T.near(Tr.holder:GetEffectiveScale(), base * size, 0.001, "the tracker is drawn at its size")
+    local drawn = title:GetStringHeight()
+    T.eq(drawn, 40, "the title really wraps to two lines")
+    local ln, ob = f.block.lines[1], f.block.lines[2]
+    T.eq(ob.kind, "obj")
+    T.truthy(ln.h >= drawn, "the title's line is as tall as its text: " .. tostring(ln.h))
+    T.truthy(ob.y >= ln.y + drawn, "the objective starts under the title's last line: " .. tostring(ob.y))
+    stub.measure = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

@@ -284,7 +284,8 @@ local Scene = {
     CRAFT_LINGER = 2.5, -- s a craft's scene waits for the next craft
     BUBBLE_LIFE = 2.4,  -- s a bubble lives
     GEAR_RATIO = 2,     -- the small gear turns this much faster: 16 teeth to 8
-    GEAR_APART = 63,    -- between the gears' middles
+    GEAR_APART = 66,    -- between the gears' middles: nearer, the teeth cut into each other
+    GEAR_HALF = math.pi / 8, -- half a tooth of the small gear, so its teeth meet the big one's gaps
     GEAR_KICK = 5,      -- the speed on a finished item, times normal
     GEAR_SETTLE = 0.8,  -- s back to normal
     NEEDLE_SEW = 9,     -- the needle's speed
@@ -451,7 +452,12 @@ local function build()
     f.hammer = light("ARTWORK", 2, DUI.MEDIA .. "forge-hammer.png", "BLEND")
     f.hammer:SetSize(Scene.HAMMER, Scene.HAMMER)
     f.hammer:Hide()
-    f.count = DUI.Style.Text(f, DUI.Style.SIZE.head, "CENTER")
+    -- The count fades with the scene through its own frame. Setting the text's
+    -- alpha each frame showed it again under its own roll, so two numbers overlapped.
+    f.countBox = CreateFrame("Frame", nil, f)
+    f.countBox:SetAllPoints(f)
+    f.countBox:EnableMouse(false)
+    f.count = DUI.Style.Text(f.countBox, DUI.Style.SIZE.head, "CENTER")
     f.count:Hide()
     f.drops = {}
     for i = 1, Scene.DROPS do
@@ -466,7 +472,9 @@ end
 local function dress()
     paint(f.deep, theme.deepColor)
     paint(f.shine, theme.shineColor)
-    paint(f.flare, theme.foam)
+    -- A texture has one alpha, so coloring the bloom at full alpha would
+    -- light it until the first catch. It stays dark until a bloom plays.
+    DUI.Palette.Paint(f.flare, "SetVertexColor", theme.foam, bloomAt and f.flare:GetAlpha() or 0)
     f.tide:SetVertexColor(1, 1, 1)
     f.tide:SetGradient("VERTICAL", CreateColor(unpack(theme.tideLow)), CreateColor(unpack(theme.tideTop)))
     for _, t in ipairs(f.ends) do paint(t, theme.crest) end
@@ -706,7 +714,7 @@ local function stepGears(dt, fade)
         spun = spun + dt * theme.spin * (1 + (Scene.GEAR_KICK - 1) * kick * kick)
     end
     f.bobber:SetRotation(spun)
-    small:SetRotation(-spun * Scene.GEAR_RATIO)
+    small:SetRotation(-spun * Scene.GEAR_RATIO + Scene.GEAR_HALF)
 end
 
 -- The needle works at the end of the seam, dipping into the cloth.
@@ -785,7 +793,7 @@ step = function(dt)
     stepHammer(dt, fade)
     stepGears(dt, fade)
     stepNeedle(fade)
-    f.count:SetAlpha(fade)
+    f.countBox:SetAlpha(fade)
     if moving then
         if theme.calm and Scene.state == "line" and bob.phase == "float" and clock >= ripAt then
             ripAt = clock + Scene.RIPPLE_EVERY
@@ -1036,13 +1044,12 @@ function Fish.Enable(m)
     DUI.RegisterEvent("GLOBAL_MOUSE_DOWN", onMouseDown)
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() disarm(true) end)   -- the last moment it's allowed
     -- A recast cuts the line that was in: that stop is no failed bait.
-    local function failed(_, unit, _, id)
-        if unit ~= "player" then return end
+    local function failed(_, _, _, id)
         if type(id) == "number" and not secret(id) and id == Fish.Spell() then return end
         baitedUntil = 0
     end
-    DUI.RegisterEvent("UNIT_SPELLCAST_INTERRUPTED", failed)
-    DUI.RegisterEvent("UNIT_SPELLCAST_FAILED", failed)
+    DUI.RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", failed, "player")
+    DUI.RegisterUnitEvent("UNIT_SPELLCAST_FAILED", failed, "player")
 end
 
 function Fish.Refresh(m)

@@ -456,6 +456,10 @@ T.test("quest arrow: points to the nearest spawn still needed, with the yards", 
     T.near(turnOf(ns), -math.pi / 2, 0.01, "facing north, the wolf to the east: the arrow points right")
     T.truthy(stub.Text(a.dist):find("100"), "100 yards, got " .. tostring(stub.Text(a.dist)))
     T.truthy(a:GetAlpha() > 0.9, "it shows")
+    DaylightUI:Set("general", "distance", "meters")
+    stub.RunTimers()
+    for _ = 1, 2 do stub.RunOnUpdate(a, 0.1) end
+    T.eq(stub.Text(a.dist), "91 m", "in meters when picked")
 end)
 
 -- Seen in game: the marker on the game's spot, the arrow on the nearest wolf

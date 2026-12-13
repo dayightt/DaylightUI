@@ -197,6 +197,28 @@ T.test("the close X: warm at rest, the accent under the mouse, dim while pressed
     T.truthy(game.__hitRect and game.__hitRect[2] < 0, "the game's X dressed as ours reaches as far")
 end)
 
+-- While a game window shows a secret, its close button's IsMouseOver answers a
+-- secret too (the game's API docs: secret when anchoring is secret), which can't
+-- be compared. The X still stays lit after a click while the pointer is on it.
+T.test("the game's X dressed as ours keeps its hover after a click when the button reads secret", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    DUI.Style.Accent = function() return 1, 0.96, 0.41 end
+    local game = CreateFrame("Button", nil, UIParent)
+    local x = W.DressClose(game)
+    local asked = false
+    function game:IsMouseOver() asked = true return stub.Secret(true) end
+    game:GetScript("OnEnter")(game)
+    game:GetScript("OnMouseDown")(game)
+    game:GetScript("OnMouseUp")(game)
+    T.rgb(x.__vertex, { 1, 0.96, 0.41 }, "still the accent: the pointer never left")
+    T.falsy(asked, "the secret answer is never asked for")
+    T.near(x:GetAlpha(), 1, 0.01, "no longer dimmed")
+    game:GetScript("OnLeave")(game)
+    T.rgb(x.__vertex, DUI.Style.INK.LABEL, "tan once the pointer leaves")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("a tab: tan at rest, light on hover, picked in the accent with its line, off takes no clicks", function()
     local DUI = stub.Load()
     local W = DUI.Widgets
@@ -942,6 +964,38 @@ T.test("two letters or more: every matching setting, live, in a card per page an
     T.rgb(b.heading.text.__textColor, DUI.OptionsTheme.SECTIONS.UnitFrames.color)
     T.truthy(res.Row("player.width"), "the player's width among them")
     T.truthy(res.Row("raid.width"), "and the raid's")
+end)
+
+T.test("options: a custom row's search words find it", function()
+    local DUI = stub.Load({ module = true })
+    local built = 0
+    local function custom(search)
+        return { type = "custom", label = "Message boxes", search = search,
+            build = function(row) built = built + 1; row.box = CreateFrame("Frame", nil, row) end,
+            height = function() return 40 end }
+    end
+    local worded, bare = custom("zephyr message"), custom(nil)
+    DUI.Options.RegisterSection("Test", "Test", 900)
+    DUI.Options.RegisterPage({ id = "Test.custom", section = "Test", label = "Custom", scope = "general", defaults = {},
+        groups = { { label = "Whispers", items = { worded, bare } } } })
+    local function mine(query)
+        local out = {}
+        for _, hit in ipairs(DUI.Options.Search(query)) do
+            if hit.page.id == "Test.custom" then out[#out + 1] = hit.item end
+        end
+        return out
+    end
+    local hits = mine("zephyr")
+    T.eq(#hits, 1, "only the row that names its words")
+    T.eq(hits[1], worded)
+    T.eq(#mine("Message boxes"), 1, "its label too, once it is searchable")
+    local P = DUI.OptionsPanel
+    P.Show("Test.custom")
+    P.Search("zephyr")
+    T.eq(#P.Results().shown, 1, "the results show it")
+    T.truthy(P.Results().shown[1].box, "drawn by its own build")
+    T.eq(P.Results().shown[1]:GetHeight(), 40, "at its own height")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("searching paging finds the bars' page rows, though their labels say only page", function()

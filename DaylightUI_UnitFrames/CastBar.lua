@@ -35,6 +35,16 @@ CB.SLIDE = 0.2        -- seconds the bar under the player frame takes to slide o
 CB.CLIP_MARGIN = 30   -- the slide's clip reaches this far past the frame's sides, for shadows
 CB.AT_GAP = 6         -- gap between a frame and a cast bar above or below it
 
+-- Instant casts (casts.instant): your bar comes out full on a spell with no
+-- cast time and empties over the global cooldown, so you see each one go off
+-- and when the next can. Forever reports the global cooldown on 29515; 61304,
+-- the one newer clients use, answers nothing here.
+CB.GCD_SPELL = 29515
+CB.INSTANT_MIN = 1.0   -- the shortest global cooldown: a spell sooner than this didn't start one
+CB.INSTANT_GAP = 0.15  -- after the global cooldown the bar waits this long for a queued spell
+CB.LIGHT_W = 68        -- the light that runs across the bar as an instant goes off
+CB.LIGHT_ALPHA = 0.75
+
 -- Where each bar may sit (setting "at"), default first. The player's hangs
 -- under its frame ("below", sliding out), the target's and focus's cover the
 -- power bar ("power"). Any of them can sit above or below its frame at its own
@@ -166,16 +176,93 @@ local function timeMode(h)
     return textOpt(h.timeCfg, "format", "time")
 end
 
--- The timer's text: time left, left / total, or none.
+-- Where the time sits, from CB.Layout: a point on the bar and its offsets.
+-- Split, the whole seconds end at that point and the tenths start there, in a
+-- box as wide as the widest tenth, so the seconds stand still while the tenths
+-- count down (the font's digits aren't all one width).
+-- The two pieces overlap by h.fracPad (fracWidth), the room an outline and the
+-- font's spacing add when one number is drawn as two texts.
+local function placeTime(h, split)
+    local at = h.timeAt
+    local pad = split and h.fracPad or 0
+    if not at or (h.timeSplit == split and h.timePad == pad) then return end
+    h.timeSplit, h.timePad = split, pad
+    h.time:ClearAllPoints()
+    h.timeFrac:ClearAllPoints()
+    if split then
+        h.time:SetJustifyH("RIGHT")
+        h.timeFrac:SetJustifyH("LEFT")
+        if at.point == "RIGHT" then
+            h.timeFrac:SetPoint("RIGHT", h.bar, "RIGHT", at.x, at.y)
+            h.time:SetPoint("RIGHT", h.timeFrac, "LEFT", pad, 0)
+        else
+            h.time:SetPoint("RIGHT", h.bar, at.point, at.x, at.y)
+            h.timeFrac:SetPoint("LEFT", h.time, "RIGHT", -pad, 0)
+        end
+    else
+        h.time:SetJustifyH(at.justify)
+        h.time:SetPoint(at.point, h.bar, at.point, at.x, at.y)
+        h.timeFrac:SetText("")
+    end
+end
+
+-- The tenths box's width: the widest ".N" with what follows it. The tenths wear
+-- the seconds' font (a plugin may have set its own on the time text), and are
+-- measured again only when that or the text after them changes.
+local function fracWidth(h, rest)
+    local f = h.timeFrac
+    local font, size, flags = h.time:GetFont()
+    local key = rest .. "|" .. tostring(font) .. tostring(size) .. tostring(flags)
+    if h.fracKey == key then return h.fracW end
+    if font then f:SetFont(font, size, flags) end
+    f:SetWidth(0)
+    local w = 0
+    for n = 0, 9 do
+        f:SetText("." .. n .. rest)
+        local sw = f:GetStringWidth()
+        if type(sw) == "number" and sw > w then w = sw end
+    end
+    -- What drawing "0.0" as "0" and ".0" costs over drawing it whole.
+    local function width(t)
+        f:SetText(t)
+        local sw = f:GetStringWidth()
+        return type(sw) == "number" and sw or 0
+    end
+    local pad = width("0") + width(".0") - width("0.0")
+    h.fracPad = pad > 0 and math.floor(pad + 0.5) or 0
+    h.fracKey, h.fracW = key, math.ceil(w) + 1
+    return h.fracW
+end
+
+-- Time text set whole (cleared, a sample), not split.
+function CB.SetTime(h, text)
+    placeTime(h, false)
+    h.time:SetText(text)
+end
+
+-- The timer's text: time left, left / total, or none. Your own casts' times
+-- are plain and split (placeTime); other units' can be secret, so they're
+-- handed to the text whole.
 function CB.WriteTime(h, d)
     local mode = timeMode(h)
-    if mode == "none" then
-        h.time:SetText("")
-    elseif mode == "total" and d.GetTotalDuration then
-        h.time:SetFormattedText("%.1f / %.1f", d:GetRemainingDuration(), d:GetTotalDuration())
-    else
-        h.time:SetFormattedText("%.1f", d:GetRemainingDuration())
+    if mode == "none" then CB.SetTime(h, "") return end
+    local left = d:GetRemainingDuration()
+    local total = mode == "total" and d.GetTotalDuration and d:GetTotalDuration() or nil
+    local pos = h.timeAt and h.timeAt.point
+    if pos == "LEFT" or isSecret(left) or isSecret(total) or type(left) ~= "number" then
+        placeTime(h, false)
+        if type(total) ~= "nil" then h.time:SetFormattedText("%.1f / %.1f", left, total)
+        else h.time:SetFormattedText("%.1f", left) end
+        return
     end
+    local whole, tenth = string.format("%.1f", math.max(left, 0)):match("^(%d+)%.(%d)$")
+    local rest = type(total) == "number" and string.format(" / %.1f", total) or ""
+    local fw = fracWidth(h, rest)
+    placeTime(h, true)
+    h.timeFrac:SetWidth(fw)
+    h.timeFrac:SetTextColor(h.time:GetTextColor())
+    h.time:SetText(whole or "")
+    h.timeFrac:SetText("." .. (tenth or "0") .. rest)
 end
 
 -- into: a bar inside attachTo to cover while casting (the target's power bar).
@@ -192,8 +279,10 @@ function CB.Create(unit, attachTo, into, opts)
     h.unit, h.attached, h.into = unit, attachTo, into
     h.kind, h.home, h.inFrame = opts.kind or unit, home, type(opts.parent) ~= "nil"
     if into then
-        -- Opaque, so the power bar underneath doesn't show through.
+        -- Opaque, so the power bar underneath doesn't show through. The frame
+        -- keeps it so Layers can move it with the power bar it covers.
         h:SetFrameLevel(into:GetFrameLevel() + 2)
+        attachTo.insideCast = h
         h.bg = h:CreateTexture(nil, "BACKGROUND")
         h.bg:SetAllPoints(h)
         local b = Style.BACKGROUND
@@ -231,12 +320,17 @@ function CB.Create(unit, attachTo, into, opts)
     end
     h.text = Style.Text(overlay, 12, "LEFT", media.font)
     h.time = Style.Text(overlay, 12, "RIGHT", media.font)
+    h.timeFrac = Style.Text(overlay, 12, "LEFT", media.font)
     -- Hung under its frame, it slides down from underneath. When it goes back
     -- under, it hides at the end.
     h.slide = DUI.Motion.Slider(function() CB.Hang(h) end, { parent = h, dur = CB.SLIDE,
         done = function(s) if s.p == 0 then h:Hide() end end })
     h:HookScript("OnShow", function(self)
-        if self.column and self.column.f:IsVisible() then
+        if self.covers and self.covers() then
+            -- The swing timers stand in its spot: it takes their place at once
+            -- instead of sliding out across them.
+            self.slide:Jump(1)
+        elseif self.column and self.column.f:IsVisible() then
             self.slide:Jump(0)
             self.slide:To(1)
         else
@@ -311,6 +405,7 @@ function CB.Create(unit, attachTo, into, opts)
         self.elapsed = 0
         local d = self.duration
         if d then CB.WriteTime(self, d) end
+        if self.instant then CB.InstantTick(self) end
     end)
     return h
 end
@@ -500,6 +595,19 @@ function CB.Depth(h)
     return c.fH - c.lift + c.height * h.slide.p
 end
 
+-- Where a bar hung under its frame sits when it is all the way out, as a box
+-- of its own under the frame's angled edge: the frame, how far in from its
+-- left, how far up past its bottom, and the box's width and height. For what
+-- stands in its spot (the swing timers inside the cast bar).
+function CB.BoxOut(h)
+    local c = h.column
+    if not c then return nil end
+    local f = c.f
+    local inL, inR = 0, 0
+    if c.own or c.slant then inL, inR = CB.EdgeInset(f, c.fH - c.lift) end
+    return f, inL, c.lift, f:GetWidth() - inL - inR, c.height
+end
+
 -- A cast bar's own angle (cut per height) when its switch is on, else nil:
 -- under or matching its frame it then wears the frame's ends and angle.
 function CB.OwnSlope(cfg)
@@ -621,7 +729,7 @@ function CB.Layout(h, cfg, parentCfg)
     -- Its own border, corners and shadow (playerCastbar.shell), else General's.
     local own = not h.into and ns.UF.OwnShell(cfg) or nil
     h.ownBorder = own and tonumber(own.borderPx) or nil
-    local px = h.into and 0 or ns.UF.WriteShell(Style.GetShell(h), own)
+    local px = h.into and 0 or ns.UF.WriteShell(Style.GetShell(h), own, cfg.shell)
     local T = h.into and 0 or Pixel.Px(h, px)
     -- A party bar's height is the bar itself, with the border around it: a
     -- short bar that counted its border had almost no room left for the fill
@@ -827,9 +935,11 @@ function CB.Layout(h, cfg, parentCfg)
     end
     Style.SetTextSize(h.text, sizeOf(spell, "spell"))
     Style.SetTextSize(h.time, sizeOf(time, "time"))
+    Style.SetTextSize(h.timeFrac, sizeOf(time, "time"))
     local sc, tc = textOpt(spell, "color", "spell"), textOpt(time, "color", "time")
     DUI.Palette.Paint(h.text, "SetTextColor", sc, 1)
     DUI.Palette.Paint(h.time, "SetTextColor", tc, 1)
+    DUI.Palette.Paint(h.timeFrac, "SetTextColor", tc, 1)
     -- The text stays clear of angled ends: the frame's when inside it, the
     -- bar's own otherwise.
     local endCut, slant = cut, cut > 0 and side or nil
@@ -868,15 +978,16 @@ function CB.Layout(h, cfg, parentCfg)
     -- Centered text sits at the middle of the whole bar, icon included, with
     -- the same room on both sides: centered past the icon it read as off.
     local room = math.max(iconLead + leftPad, rightPad)
-    h.time:ClearAllPoints()
-    h.time:SetJustifyH(tPos == "left" and "LEFT" or tPos == "center" and "CENTER" or "RIGHT")
     if tPos == "left" then
-        h.time:SetPoint("LEFT", h.bar, "LEFT", leftPad + tx, ty)
+        h.timeAt = { point = "LEFT", justify = "LEFT", x = leftPad + tx, y = ty }
     elseif tPos == "center" then
-        h.time:SetPoint("CENTER", h.bar, "CENTER", -iconLead / 2 + tx, ty)
+        h.timeAt = { point = "CENTER", justify = "CENTER", x = -iconLead / 2 + tx, y = ty }
     else
-        h.time:SetPoint("RIGHT", h.bar, "RIGHT", -rightPad + tx, ty)
+        h.timeAt = { point = "RIGHT", justify = "RIGHT", x = -rightPad + tx, y = ty }
     end
+    local split = h.timeSplit == true
+    h.timeSplit = nil
+    placeTime(h, split)
     h.text:ClearAllPoints()
     h.text:SetJustifyH(sPos == "right" and "RIGHT" or sPos == "center" and "CENTER" or "LEFT")
     local timeUp = textOpt(time, "show", "time") ~= false
@@ -956,7 +1067,11 @@ local function paintLocked(h, pal)
         clipIn(h, o)
         h.lockTex = o
     end
-    o:SetTexture(h.bar:GetStatusBarTexture():GetTexture())
+    -- The Daylight fill is a colored picture, so tinted it would still read as the
+    -- same gradient, only darker. A bar texture picked by the player lies over it all.
+    local grain, sweep = Style.BarGrainOf(h.bar)
+    if sweep then o:SetTexture(grain and "Interface\\Buttons\\WHITE8X8" or Style.BAR.fill)
+    else o:SetTexture(h.bar:GetStatusBarTexture():GetTexture()) end
     o:SetVertexColor(pal.locked.r, pal.locked.g, pal.locked.b, 1)
     -- With a two-color fill, the "Can't interrupt" pair.
     if CB.cfg.fill == "pair" and DUI.Gradients then
@@ -1231,9 +1346,10 @@ end
 -- of vanishing.
 function CB.Stop(h, glide)
     h.duration = nil
+    CB.LightOff(h)
     CB.UpdateKickMark(h)
     CB.SetUp(h, false)
-    if glide and h.column and h:IsVisible() then
+    if glide and h.column and h:IsVisible() and not (h.covers and h.covers()) then
         h.slide:To(0)
     elseif glide and h:IsVisible() then
         h.slide:Jump(1)
@@ -1283,7 +1399,10 @@ end
 -- it's held only a new cast takes it over. ... is the event's payload (an
 -- interrupt's 4th value is who kicked it, possibly secret).
 function CB.OnEvent(h, event, ...)
-    if event == "UNIT_SPELLCAST_SUCCEEDED" then return CB.BatchMade(h, (select(3, ...))) end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        CB.BatchMade(h, (select(3, ...)))
+        return CB.Instant(h, select(2, ...))
+    end
     if event == "UPDATE_TRADESKILL_CAST_STOPPED" then
         if not h.batch then return end
         h.batch = nil
@@ -1295,6 +1414,11 @@ function CB.OnEvent(h, event, ...)
     end
     local start = event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START"
     if start then CB.Unkick(h) end
+    -- A cast that started is never taken for an instant when it succeeds.
+    if start and h.kind == "player" then
+        local guid = select(2, ...)
+        if not isSecret(guid) then h.castGuid = guid end
+    end
     if event == "UNIT_SPELLCAST_INTERRUPTED" and h:IsShown() and not h.test then
         -- The stop event can arrive first and start a fade out. Bring it back
         -- at once, before the kick hides the bar under its pieces.
@@ -1431,7 +1555,7 @@ function CB.Interrupted(h)
         end
     end
     h.text:SetText(INTERRUPTED or DUI.L["Interrupted"])
-    h.time:SetText("")
+    CB.SetTime(h, "")
     CB.Painted(h)
     C_Timer.After(CB.HOLD, function()
         if h.holding and h.holdN == n then CB.Refresh(h, true) end
@@ -1450,14 +1574,17 @@ function CB.ShowSample(h, cast)
         cast = { text = last.name, value = cast.value, icon = last.icon or cast.icon }
     end
     h.sampleSpell = cast.text
+    h.sampleCast = cast
+    h.playing = nil
     h.test = true
-    h.duration = nil
+    h.duration, h.instant = nil, nil
+    CB.LightOff(h)
     CB.PlaceTicks(h, cast.ticks or 0)
     h.bar:SetMinMaxValues(0, 1)
     h.bar:SetValue(cast.value)
     h.text:SetText(showsName(h) and cast.text or "")
     local mode = timeMode(h)
-    h.time:SetText(mode == "none" and "" or mode == "total" and "1.2 / 2.5" or "1.2")
+    CB.SetTime(h, mode == "none" and "" or mode == "total" and "1.2 / 2.5" or "1.2")
     if h.icon then h.icon:SetTexture(cast.icon) end
     h.notInterruptible = nil
     -- Your interrupt back a little before the sample cast ends.
@@ -1572,6 +1699,171 @@ function CB.BatchMade(h, spell)
     end
 end
 
+-- Whether the global cooldown runs. isActive is never secret; its start and
+-- length are in a fight, so they're never read.
+local function gcdRunning()
+    local read = C_Spell and C_Spell.GetSpellCooldown
+    if type(read) ~= "function" then return false end
+    local info = read(CB.GCD_SPELL)
+    return type(info) == "table" and not isSecret(info.isActive) and info.isActive == true
+end
+
+-- One of your spells went off (UNIT_SPELLCAST_SUCCEEDED). An instant one
+-- that started the global cooldown takes your bar. A cast's own success
+-- carries the castGUID its start had, so it's never taken for an instant; a
+-- channel's can come before its start, and the channel then takes over.
+-- Auto Shot and wand shots repeat on their own and never show. A spell sooner
+-- than INSTANT_MIN after the last instant didn't start the global cooldown.
+function CB.Instant(h, guid, spell)
+    if h.kind ~= "player" or h.preview or not h.enabled or CB.cfg.instant ~= true then return end
+    -- With the swing timers inside the bar, a swing on it keeps the bar: an
+    -- instant every global cooldown would keep covering it. An empty bar is
+    -- the instant's.
+    if h.covers and h.covers() then return end
+    if h.test or h.batch or h.holding or (CB.elsewhere and h.unit == "player") then return end
+    if isSecret(guid) or isSecret(spell) or type(spell) ~= "number" then return end
+    if type(guid) ~= "nil" and guid == h.castGuid then return end
+    local rep = C_Spell and C_Spell.IsAutoRepeatSpell
+    if type(rep) == "function" then
+        local auto = rep(spell)
+        if isSecret(auto) or auto == true then return end
+    end
+    local u = h.unit
+    if type(u) ~= "string" then return end
+    if type((UnitCastingInfo(u))) ~= "nil" or type((UnitChannelInfo(u))) ~= "nil" then return end
+    if not gcdRunning() then return end
+    local was = h.instant
+    if was and GetTime() - was.at < CB.INSTANT_MIN then return end
+    h.instant = { spell = spell, at = GetTime() }
+    CB.ShowInstant(h, type(was) ~= "nil" and h:IsShown(), true)
+end
+
+-- The swing timers inside the bar have a swing to show: an instant gives the
+-- bar back to them, leaving the way a cast does.
+function CB.YieldInstant(h)
+    if not h.instant then return end
+    h.instant = nil
+    CB.Refresh(h, true)
+end
+
+-- Which way an instant runs (casts.instantFill): emptying from full, or
+-- filling up like a cast.
+function CB.InstantFills() return CB.cfg.instantFill == "fill" end
+function CB.InstantWay()
+    local dir = Enum.StatusBarTimerDirection
+    return CB.InstantFills() and dir.ElapsedTime or dir.RemainingTime
+end
+
+-- Draws the instant on the bar over the global cooldown (the client runs the
+-- fill), the spell's name and icon, no time. refill: one came right after
+-- another. false when the client has no global cooldown to show.
+function CB.ShowInstant(h, refill, light)
+    local i = h.instant
+    local get = C_Spell and C_Spell.GetSpellCooldownDuration
+    local d = i and type(get) == "function" and get(CB.GCD_SPELL) or nil
+    if type(d) == "nil" then
+        h.instant = nil
+        return false
+    end
+    -- Emptying, one right after another eases back up to full; filling, it
+    -- starts again from empty, as a cast does.
+    local how, fill = Enum.StatusBarInterpolation, CB.InstantFills()
+    h.bar:SetTimerDuration(d, (refill and not fill) and how.ExponentialEaseOut or how.Immediate, CB.InstantWay())
+    h.duration, h.notInterruptible, h.channel, h.spellID = nil, false, false, i.spell
+    i.ended = nil
+    CB.PlaceTicks(h, 0)
+    local name = C_Spell.GetSpellName and C_Spell.GetSpellName(i.spell)
+    h.text:SetText(showsName(h) and name or "")
+    CB.SetTime(h, "")
+    if h.icon then h.icon:SetTexture(C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(i.spell) or nil) end
+    CB.ApplyColor(h)
+    if h.column and h:IsShown() and h.slide.goal == 0 then h.slide:To(1) end
+    showBar(h)
+    if light then CB.Light(h) end
+    return true
+end
+
+-- From the bar's own ticker, only while it shows: once the global cooldown
+-- is over and no spell followed within INSTANT_GAP, the bar goes as a cast does.
+function CB.InstantTick(h)
+    local i = h.instant
+    if gcdRunning() then
+        i.ended = nil
+        return
+    end
+    i.ended = i.ended or GetTime()
+    if GetTime() - i.ended < CB.INSTANT_GAP then return end
+    h.instant = nil
+    CB.Refresh(h, true)
+end
+
+-- A light runs once across the bar, kept inside its angled ends by the fill's
+-- own clip.
+function CB.Light(h)
+    local t = h.light
+    if not t then
+        t = h.bar:CreateTexture(nil, "OVERLAY", nil, 6)
+        t:SetTexture(DUI.MEDIA .. "glow.png")
+        t:SetBlendMode("ADD")
+        Style.ClipLike(t, h.bar:GetStatusBarTexture())
+        t:Hide()
+        h.light = t
+    end
+    local tall = h.bar:GetHeight()
+    t:SetHeight((isSecret(tall) or type(tall) ~= "number") and 1 or math.max(1, tall))
+    DUI.Motion.Sweep(t, h.bar, { width = CB.LIGHT_W, dur = DUI.Motion.NORMAL, alpha = CB.LIGHT_ALPHA,
+        color = Style.INK.TEXT, inside = true })
+end
+
+-- A preview of an instant on a sample bar: the same look over a global
+-- cooldown of its own, a spell of the player's class. Then the Cast Bars
+-- page's bar goes back to its frozen sample; with away (the setup guide's
+-- card) the bar fades in for it and out after, as it comes and goes in play.
+CB.PREVIEW_GCD = 1.5
+CB.INSTANT_SAMPLES = { ROGUE = 1752, MAGE = 2136, PRIEST = 589, DRUID = 8921, HUNTER = 3044,
+                       WARRIOR = 1715, PALADIN = 20271, WARLOCK = 172, SHAMAN = 8042 }
+
+function CB.SampleInstant()
+    local _, token = UnitClass("player")
+    local id = (not isSecret(token) and CB.INSTANT_SAMPLES[token]) or CB.INSTANT_SAMPLES.MAGE
+    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    return name or DUI.L["Instant cast"], icon
+end
+
+function CB.PlayInstant(h, away)
+    local C = rawget(_G, "C_DurationUtil")
+    if type(C) ~= "table" or type(C.CreateDuration) ~= "function" then return end
+    local name, icon = CB.SampleInstant()
+    CB.PlaceTicks(h, 0)
+    if away then DUI.Motion.AlphaTo(h, 1, DUI.Motion.FAST) end
+    local d = C.CreateDuration()
+    d:SetTimeSpan(GetTime(), GetTime() + CB.PREVIEW_GCD)
+    h.bar:SetTimerDuration(d, Enum.StatusBarInterpolation.Immediate, CB.InstantWay())
+    h.text:SetText(showsName(h) and name or "")
+    CB.SetTime(h, "")
+    if h.icon then h.icon:SetTexture(icon) end
+    CB.Light(h)
+    h.playing = (h.playing or 0) + 1
+    local mine = h.playing
+    C_Timer.After(CB.PREVIEW_GCD + CB.INSTANT_GAP, function()
+        if h.playing ~= mine then return end
+        h.playing = nil
+        if away then
+            DUI.Motion.AlphaTo(h, 0, DUI.Motion.FAST)
+        elseif h.test and h.sampleCast then
+            CB.ShowSample(h, h.sampleCast)
+        end
+    end)
+end
+
+function CB.LightOff(h)
+    local t = h.light
+    if not t then return end
+    DUI.Motion.Tween(t, 0, 0, 0)
+    t:Hide()
+end
+
 -- How many times each channel hits, every rank, so the bar can mark where the
 -- next tick lands and the player stops a channel without losing one. Penance's
 -- count is not yet seen in game.
@@ -1588,7 +1880,8 @@ for n, ids in pairs({
             5138, 6226, 11703, 11704,                        -- Drain Mana
             1120, 8288, 8289, 11675,                         -- Drain Soul
             740, 8918, 9862, 9863 },                         -- Tranquility
-    [6] = { 1510, 14294, 14295 },                            -- Volley
+    [6] = { 1510, 14294, 14295,                              -- Volley
+            1316697 },                                       -- Wrack (Forever's Affliction talent, a hit every second for 6 sec)
     [8] = { 10, 6141, 8427, 10185, 10186, 10187 },           -- Blizzard
     [10] = { 755, 3698, 3699, 3700, 11693, 11694, 11695,     -- Health Funnel
              16914, 17401, 17402 },                          -- Hurricane
@@ -1648,6 +1941,7 @@ function CB.Refresh(h, glide)
     end
     if h.test then return end
     h.holding = nil
+    if not h.enabled or (CB.elsewhere and h.unit == "player") or CB.cfg.instant ~= true then h.instant = nil end
     if not h.enabled or (CB.elsewhere and h.unit == "player") then CB.Stop(h); return end
     local u = h.unit
     if type(u) ~= "string" then CB.Stop(h); return end
@@ -1671,9 +1965,15 @@ function CB.Refresh(h, glide)
         if type(real) ~= "nil" then h.batch = nil end
     end
     if type(real) == "nil" then
+        -- An instant's global cooldown still running (a failed press, a setting) keeps it up.
+        if h.instant and gcdRunning() and CB.ShowInstant(h, false, false) then return end
+        h.instant = nil
         if not CB.BatchWait(h) then CB.Stop(h, glide) end
         return
     end
+    -- A real cast or channel always wins over an instant.
+    h.instant = nil
+    CB.LightOff(h)
     if type(name) == "nil" then name = real end
     local duration, count = batch, nil
     if batch then

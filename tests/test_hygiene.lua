@@ -12,13 +12,17 @@ local function shippedTocs()
     return tocs
 end
 
+-- Each .lua file once, read as the client reads the .toc: a language file kept
+-- to one client language and a path into the core's folder both count.
 local function shippedFiles()
-    local files = {}
+    local stub = require("stub")
+    local files, seen = {}, {}
     for _, toc in ipairs(shippedTocs()) do
-        local dir = toc:match("^(.*/)") or ""
-        for line in io.lines(toc) do
-            line = line:gsub("\r", ""):gsub("\\", "/"):gsub("%s+$", "")
-            if not line:find("^#") and line:find("%.lua$") then files[#files + 1] = dir .. line end
+        for _, f in ipairs(assert(stub.TocFiles(toc:match("([^/]+)%.toc$")), toc)) do
+            if f.path:find("%.lua$") and not seen[f.path] then
+                seen[f.path] = true
+                files[#files + 1] = f.path
+            end
         end
     end
     return files
@@ -58,12 +62,25 @@ end)
 
 -- Every control comes from Options/Widgets.lua so they all look the same.
 -- The close X's art is easy to spot, and only the builders may draw it.
-local CLOSE_ART_OK = { ["Options/Widgets.lua"] = true, ["DaylightUI_Skins/Kit.lua"] = true }
+-- true = the whole file; a string = only the one line holding it may use the art.
+local CLOSE_ART_OK = { ["Options/Widgets.lua"] = true, ["DaylightUI_Skins/Kit.lua"] = true,
+    -- Remove on a whisper row: the X art on a row action (W.IconButton, 24 px, tan,
+    -- accent on hover) beside Location and Invite, as the approved mock-up draws all
+    -- three. W.DeleteButton is smaller, rounded and turns red, so it would stand apart.
+    ["Lfg/Whispers.lua"] = 'id = "remove", icon = "ui-close.png"' }
 
 T.test("hygiene: no hand-built close X (use W.Close)", function()
     local bad = {}
     for _, path in ipairs(shippedFiles()) do
-        if not CLOSE_ART_OK[path] and (read(path) or ""):find("ui-close.png", 1, true) then bad[#bad + 1] = path end
+        local ok = CLOSE_ART_OK[path]
+        if ok ~= true then
+            for line in (read(path) or ""):gmatch("[^\r\n]+") do
+                if line:find("ui-close.png", 1, true) and not (type(ok) == "string" and line:find(ok, 1, true)) then
+                    bad[#bad + 1] = path
+                    break
+                end
+            end
+        end
     end
     T.eq(table.concat(bad, ", "), "", "draw the X with W.Close")
 end)
@@ -193,13 +210,18 @@ end)
 -- aren't loaded by the fake game.
 T.test("hygiene: the tests load every shipped file, in the .toc's order", function()
     local stub = require("stub")
-    local loaded, realLoadfile = {}, loadfile
+    -- A German client that picked French: the core loads its German file and
+    -- the language addon (load on demand) loads every language file.
+    local CLIENT = "deDE"
+    local loaded, realLoadfile, realGetLocale = {}, loadfile, _G.GetLocale
+    local current -- the load-on-demand addon loading right now
+    local realLoadAddOn
     _G.loadfile = function(path, ...)
         local chunk, err = realLoadfile(path, ...)
         -- The game's own code in tests/blizzard/ runs in its own environment.
         if not chunk or type(path) ~= "string" or path:find("^tests/") then return chunk, err end
         return function(...)
-            loaded[#loaded + 1] = path
+            loaded[#loaded + 1] = { path = path, addon = current }
             return chunk(...)
         end
     end
@@ -208,24 +230,39 @@ T.test("hygiene: the tests load every shipped file, in the .toc's order", functi
     stub.ForgetCompiled()
     local ok, err = pcall(stub.Load, { module = true, actionbars = true, buffs = true, skins = true, bags = true,
         nameplates = true, tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, quests = true,
-        before = function() ABW.world(); quests() end })
+        before = function()
+            ABW.world(); quests()
+            _G.GetLocale = function() return CLIENT end
+            DaylightUIDB = { language = "frFR" }
+            realLoadAddOn = C_AddOns.LoadAddOn
+            C_AddOns.LoadAddOn = function(n, ...)
+                local was = current
+                current = n
+                local a, b = realLoadAddOn(n, ...)
+                current = was
+                return a, b
+            end
+        end })
     _G.loadfile = realLoadfile
+    _G.GetLocale = realGetLocale
+    if realLoadAddOn then C_AddOns.LoadAddOn = realLoadAddOn end
     stub.ForgetCompiled()
     assert(ok, err)
     local byToc = {}
-    for _, path in ipairs(loaded) do
-        local folder = path:match("^(DaylightUI_[%w_]+)/")
+    for _, e in ipairs(loaded) do
+        local folder = e.addon or e.path:match("^(DaylightUI_[%w_]+)/")
         local toc = folder and (folder .. "/" .. folder .. ".toc") or "DaylightUI.toc"
         byToc[toc] = byToc[toc] or {}
-        table.insert(byToc[toc], path)
+        table.insert(byToc[toc], e.path)
     end
+    T.truthy(byToc["DaylightUI_Languages/DaylightUI_Languages.toc"], "the language addon loaded for the pick")
     local bad = {}
     for _, toc in ipairs(shippedTocs()) do
         local want = {}
-        local dir = toc:match("^(.*/)") or ""
-        for line in io.lines(toc) do
-            line = line:gsub("\r", ""):gsub("\\", "/"):gsub("%s+$", "")
-            if not line:find("^#") and line:find("%.lua$") and not line:find("^Libs/") then want[#want + 1] = dir .. line end
+        for _, f in ipairs(assert(stub.TocFiles(toc:match("([^/]+)%.toc$")), toc)) do
+            if f.path:find("%.lua$") and not f.path:find("^Libs/") and (not f.locales or f.locales[CLIENT]) then
+                want[#want + 1] = f.path
+            end
         end
         local got = byToc[toc] or {}
         local gotSet, wantSet = {}, {}
@@ -489,7 +526,7 @@ local TEXT_COLOR_OK = {
     ["DaylightUI_Nameplates/Plate.lua|fs:SetTextColor(1, 1, 1)"] = "white under per-letter colors (combat frame)",
     ["DaylightUI_Nameplates/Plate.lua|p.name:SetTextColor(1, 1, 1)"] = "white under per-letter colors (combat frame)",
     ["DaylightUI_Nameplates/Sample.lua|p.name:SetTextColor(1, 1, 1)"] = "white under per-letter colors (the plate preview, as Plate.lua)",
-    ["DamageText.lua|if crit then fs:SetTextColor(1, 0.86, 0.35) else DUI.Style.InkText(fs, \"VALUE\") end"] = "the damage numbers sample: the game's crit color",
+    ["DamageText.lua|if crit or n % 2 == 1 then fs:SetTextColor(1, 0.86, 0.35) else DUI.Style.InkText(fs, \"VALUE\") end"] = "the damage numbers sample: the game's spell and crit color",
     ["DaylightUI_QoL/LevelUp.lua|f.old:SetTextColor(1, 0.95, 0.85)"] = "display art: the big level number",
     ["DaylightUI_QoL/LevelUp.lua|f.new:SetTextColor(1, 0.95, 0.85)"] = "display art: the big level number",
     ["GameMenu.lua|local LABEL = \"|cff1e90ffD|r|cff4083f5a|r|cff6276e8y|r|cff8569d8l|r|cffa65dc3i|r\""] = "the brand's letters",
@@ -554,6 +591,7 @@ local DAYLIGHT_OK = {
     ["DaylightUI_UnitFrames/Colors.lua"] = "your bar's Daylight gradient setting (its missing part in the purple)",
     ["DaylightUI_Quests/Look.lua"] = "the focus mode \"daylight\" choice",
     ["DaylightUI_UnitFrames/UnitFrames.lua"] = "the portrait ring's \"daylight\" choice",
+    ["ShellGlow.lua"] = "the border glow's \"Daylight gradient\" Glow color choice",
     ["DaylightUI_ActionBars/Cooldowns.lua"] = "a gradient bar's missing part",
     ["DaylightUI_ActionBars/CdmCard.lua"] = "the bar color's Daylight default",
 }

@@ -724,6 +724,15 @@ end
 
 local function headerUpdate(h)
     local units = headerUnits(h)
+    -- SecureGroupHeader_Update: a header that shows members and groups them
+    -- splits its groupingOrder, so groupBy without one is an error. A name
+    -- list alone skips the grouping.
+    local kind = (IsInRaid() and h:GetAttribute("showRaid")) or (IsInGroup() and h:GetAttribute("showParty"))
+        or h:GetAttribute("showSolo")
+    local filtered = h:GetAttribute("groupFilter") or h:GetAttribute("roleFilter") or not h:GetAttribute("nameList")
+    if kind and filtered and h:GetAttribute("groupBy") and h:GetAttribute("groupingOrder") == nil then
+        error("attempt to index local 'groupingOrder' (a nil value)", 0)
+    end
     local first = h:GetAttribute("startingIndex") or 1
     local shown = #units - (first - 1)
     local perColumn, columns = h:GetAttribute("unitsPerColumn"), 1
@@ -1099,4 +1108,50 @@ T.test("a layout changed with the raid on screen leaves no old anchors behind", 
     DUI:Set("UnitFrames", "raid.perLine", 8)
     stub.RunTimers()
     T.eq(#strayPoints(ns.Raid.header), 0)
+end)
+
+T.test("a sort changed with the raid on screen never leaves the header grouping without an order", function()
+    local DUI, ns = stub.Load({ module = true, before = realHeaders })
+    for i = 1, 40 do stub.units["raid" .. i] = { name = "Member" .. i, isPlayer = true, class = "MAGE", health = 5, maxHealth = 10 } end
+    stub.RunTimers()
+    join(true, 40)
+    stub.RunTimers()
+    local h = ns.Raid.header
+    local function set(key, v)
+        T.noerror(function()
+            DUI:Set("UnitFrames", key, v)
+            stub.RunTimers()
+        end, key .. " = " .. tostring(v))
+    end
+    -- Eight a line lists everyone in order, with no grouping at all.
+    set("raid.perLine", 8)
+    T.isnil(h:GetAttribute("groupBy"))
+    -- Back to five: by raid group again, the header updating on each attribute.
+    set("raid.perLine", 5)
+    T.eq(h:GetAttribute("groupBy"), "GROUP")
+    T.eq(h:GetAttribute("groupingOrder"), "1,2,3,4,5,6,7,8")
+    -- By name has no grouping either, and role or class after it groups again.
+    set("raid.sortBy", "name")
+    set("raid.sortBy", "role")
+    T.eq(h:GetAttribute("groupBy"), "ASSIGNEDROLE")
+    set("raid.sortBy", "name")
+    set("raid.sortBy", "class")
+    T.eq(h:GetAttribute("groupBy"), "CLASS")
+    set("raid.sortBy", "name")
+    set("raid.sortBy", "group")
+    T.eq(h:GetAttribute("groupBy"), "GROUP")
+end)
+
+T.test("a tile left with no unit lays out with class-colored health text", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "party.percentColor", "class")
+    local b = partyButton(ns, 1, "party1")
+    -- The member leaves: the header takes the unit off the dressed tile, as it
+    -- does for every spare it keeps ready.
+    b:SetAttribute("unit", nil)
+    T.isnil(b.unitToken, "it waits with no unit")
+    -- A General change repaints and lays out every tile, empty ones too.
+    DUI:Set("general", "font", "fira")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

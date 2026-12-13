@@ -470,6 +470,36 @@ T.test("loot feed: angled ends can be turned off (straight ribbons, narrower)", 
     T.truthy(DaylightUI.Style.GetSlant(r).cut > 0, "angled again")
 end)
 
+-- The shine's left and right edge along the ribbon, from the point it's set by.
+local function shineSpan(r)
+    local point, _, _, x = r.shine:GetPoint(1)
+    local w = r.shine:GetWidth()
+    local left = point == "CENTER" and x - w / 2 or x
+    return left, left + w
+end
+
+T.test("loot feed: the shine stays inside a straight end, as it does at an angled one", function()
+    for _, side in ipairs({ "lootFeedLeft", "lootFeedRight" }) do
+        local F = login()
+        DaylightUI:Set("QoL", side, false)
+        loot("You receive loot: " .. FANG .. ".")
+        local r = live(F)[1]
+        T.eq(DaylightUI.Style.GetSlant(r).side, side == "lootFeedLeft" and "right" or "left")
+        local d, seen = DaylightUI.Motion.Driver(), 0
+        for _ = 1, 200 do
+            if r.shine:IsShown() and r.shine:GetAlpha() > 0 then
+                seen = seen + 1
+                local a, b = shineSpan(r)
+                T.truthy(a >= -0.5 and b <= r:GetWidth() + 0.5,
+                    ("%s off: the light spans %.1f..%.1f of a %d wide ribbon"):format(side, a, b, r:GetWidth()))
+            end
+            if not (d and d:GetScript("OnUpdate")) then break end
+            stub.RunOnUpdate(d, 1 / 60)
+        end
+        T.truthy(seen > 5, "the shine ran")
+    end
+end)
+
 T.test("loot feed: angled on one end only, either side, the other straight", function()
     local F = login()
     loot("You receive loot: " .. FANG .. ".")
@@ -788,5 +818,27 @@ T.test("loot feed: the Slant angle leans the ribbons' ends, on ribbons already s
     for _, row in ipairs(live(F)) do
         T.near(DaylightUI.Style.GetSlant(row).cut, Pixel.Snap(row, F.ROW_H), 1e-6, "and on the next one")
     end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- On Forever another spell is also called "Cooking" (1240967, a gem), so a
+-- profession's icon comes from the game's own profession list, never from a
+-- lookup by spell name.
+T.test("loot feed: a profession's skill-up shows that profession's own icon", function()
+    local F = login()
+    local spell = C_Spell and C_Spell.GetSpellTexture
+    C_Spell = C_Spell or {}
+    C_Spell.GetSpellTexture = function(name) return name == "Cooking" and 134071 or nil end
+    _G.GetProfessions = function() return 1, nil, 3, 4 end
+    _G.GetProfessionInfo = function(i)
+        if i == 3 then return "Cooking", 133971, 150, 225 end
+        if i == 1 then return "Tailoring", 136249, 152, 225 end
+        if i == 4 then return "First Aid", 135966, 75, 150 end
+    end
+    T.eq(F.SkillOf("Cooking", 151).icon, 133971, "Cooking's own icon, not the gem")
+    T.eq(F.SkillOf("Tailoring", 153).icon, 136249)
+    _G.GetProfessions, _G.GetProfessionInfo = nil, nil
+    T.eq(F.SkillOf("Cooking", 151).icon, 134071, "no profession list: the spell's, as before")
+    C_Spell.GetSpellTexture = spell
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

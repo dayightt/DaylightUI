@@ -458,9 +458,11 @@ T.test("bags: the tooltip counts switch off", function()
     T.eq(#tipRows(ns, { id = 1 }), 5, "back on")
 end)
 
-T.test("bags: item counts show only when some are outside this character's bags", function()
+T.test("bags: item counts show for what this character, its bank and alts hold", function()
     local ns = countWorld()
-    T.eq(#tipRows(ns, { id = 6 }), 0, "only in this character's bags: nothing added")
+    local own = tipRows(ns, { id = 6 })
+    T.eq(#own, 3, "only in this character's bags: its count and the total")
+    T.eq(plainText(own[3][2]), plainText(own[2][2]):match("%d+"), "the total is the bags")
     local banked = tipRows(ns, { id = 4 })
     T.eq(#banked, 4, "this character and the account bank: both counted, then the total")
     T.eq(plainText(banked[2][2]), "Bags 1")
@@ -1734,6 +1736,63 @@ T.test("bags: a recipe your profession skill is too low for wears the red, not o
     T.falsy(recipe.dluiUnusable, "the made item's red level alone doesn't count")
     C_Item.IsUsableItem = nil
     _G.C_TooltipInfo = nil
+end)
+
+T.test("bags: a recipe already learned wears the red in every language, though the game calls it usable", function()
+    local ns = login()
+    -- Seen in game (a Chinese client): IsUsableItem says yes to a recipe already
+    -- learned; only its red "Already known" line (the game's ITEM_SPELL_KNOWN) tells.
+    local RED, WHITE = { r = 1, g = 0.125, b = 0.125 }, { r = 1, g = 1, b = 1 }
+    local was = _G.ITEM_SPELL_KNOWN
+    _G.ITEM_SPELL_KNOWN = "已经学会"
+    C_Item.GetItemInfoInstant = function() return 1, "Recipe", "Alchemy", "", 1, ns.Items.RECIPE, 6 end
+    C_Item.IsUsableItem = function() return true end
+    local learned = true
+    _G.C_TooltipInfo = { GetBagItem = function()
+        local lines = { { leftText = "配方：自由行动药剂", leftColor = WHITE },
+                        { leftText = "需要炼金术（150）", leftColor = WHITE } }
+        if learned then lines[#lines + 1] = { leftText = "已经学会", leftColor = RED } end
+        return { lines = lines }
+    end }
+    open(ns)
+    local recipe = ns.Bags.buttons[0][1]
+    T.truthy(recipe.dluiUnusable, "already learned: red")
+    learned = false
+    ns.Items.ForgetUsable()
+    ns.FillAll(); stub.RunTimers()
+    T.falsy(recipe.dluiUnusable, "not learned: as it is")
+    C_Item.IsUsableItem = nil
+    _G.C_TooltipInfo = nil
+    _G.ITEM_SPELL_KNOWN = was
+end)
+
+T.test("bags: a recipe that lies in the bank isn't red, nor once it's moved to the bags", function()
+    local ns = login()
+    local Items = ns.Items
+    -- Seen in game (Manual: Potent Anti-Venom, First Aid high enough): IsUsableItem
+    -- says no while it lies in the bank and yes in the bags, and the answer is kept
+    -- per link. CanUseItem gives the same answer in both places.
+    local WHITE = { r = 1, g = 1, b = 1 }
+    local link, BANK = "|Hitem:1|h", 6
+    world.bind[link] = world.bind[link] or 1
+    local inBank = true
+    C_Item.GetItemInfoInstant = function() return 255728, "Recipe", "First Aid", "", 1, Items.RECIPE, 7 end
+    C_Item.IsUsableItem = function() return not inBank end
+    local canUse, learnable = C_PlayerInfo.CanUseItem, true
+    C_PlayerInfo.CanUseItem = function(id) return id == 255728 and learnable end
+    _G.C_TooltipInfo = { GetBagItem = function()
+        return { lines = { { leftText = "Manual: Potent Anti-Venom", leftColor = WHITE } } }
+    end }
+    Items.ForgetUsable()
+    T.eq(Items.Unusable(BANK, 1, { hyperlink = link }), false, "in the bank: it can be learned, not red")
+    inBank = false
+    T.eq(Items.Unusable(0, 1, { hyperlink = link }), false, "moved to the bags: still not red")
+    -- One the character can't learn yet is red wherever it lies.
+    learnable = false
+    Items.ForgetUsable()
+    T.eq(Items.Unusable(BANK, 1, { hyperlink = link }), true, "can't be learned: red in the bank")
+    T.eq(Items.Unusable(0, 1, { hyperlink = link }), true, "and in the bags")
+    C_PlayerInfo.CanUseItem, C_Item.IsUsableItem, _G.C_TooltipInfo = canUse, nil, nil
 end)
 
 T.test("bags: an item not loaded yet isn't judged usable or not until it loads", function()
@@ -4297,6 +4356,34 @@ T.test("bags: Syndicator searches turned into the bag search", function()
     T.isnil(as("#locked"), "a keyword only Daylight UI has isn't one of Baganator's")
     T.isnil(as("locked"))
     T.isnil(as(""))
+end)
+
+-- A player's whole Baganator setup left out its mounts, pets, ore and fish
+-- groups and its reputation turn-ins.
+T.test("bags: Baganator's short words, mounts, pets and long lists come over", function()
+    local S = catLogin().Search
+    stub.SlotNames()
+    local function as(text) return (S.FromSyndicator(text)) end
+    -- Baganator matches a keyword by its start: #metal is Metal & Stone, #fish
+    -- is Fishing and Fishing Poles.
+    T.eq(as("#reagent & (#ore | #metal | #parts)"), "#reagent & #metal stone | #reagent & #parts")
+    local s, dropped = S.FromSyndicator("#reagent & (#cooking | #fish | meat)")
+    T.eq(s, "#reagent & #cooking | #reagent & #fishing | #reagent & #fishing poles | #reagent & meat")
+    T.eq(dropped[1], nil, "nothing left out")
+    T.eq(as("#mount"), "#mount")
+    T.eq(as("#battle pet"), "#companion pets")
+    T.eq(as("#pet"), "#companion pets")
+    -- Two bracketed lists multiplied out run long, and still come over.
+    local words = {}
+    for i = 1, 48 do words[i] = "word" .. i end
+    s, dropped = S.FromSyndicator("(#miscellaneous | #reagent) & (" .. table.concat(words, " | ") .. ")")
+    T.truthy(s, table.concat(dropped, "; "))
+    local n = select(2, string.gsub(s, "|", "|")) + 1
+    T.eq(n, 96)
+    -- The words still find the items.
+    local mount = { classID = 15, subClassID = 5 }
+    T.truthy(S.GameWord("mount")(mount))
+    T.truthy(S.GameWord("companion pets")({ classID = 15, subClassID = 2 }))
 end)
 
 T.test("bags: the game's own type and slot names are search words", function()

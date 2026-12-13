@@ -28,6 +28,7 @@ ns.DEFAULTS = {
           customGradient = ns.XP_STOPS,
           ticks = false,        -- 20 segments per level
           banked = true,        -- show XP from completed quests ahead of the fill
+          hideEmpty = true,     -- at the level cap with no reputation watched, step aside for the map
           bankedColor = ink(INK.GOOD), restedColor = { 0.58, 0.32, 0.88 },
           tipSide = "auto",     -- auto | left | right | above | below
           orientation = "horizontal",   -- horizontal | vertical (only when detached)
@@ -170,6 +171,7 @@ for _, bar in ipairs({ "xp", "rep" }) do
     shell.borderAlpha = gd.borderAlpha
     shell.borderColor, shell.borderCustom = gd.borderColor, DaylightUI.DB.Copy(gd.borderCustom)
     shell.shadowColor, shell.shadowCustom = gd.shadowColor, DaylightUI.DB.Copy(gd.shadowCustom)
+    DaylightUI.DB.GlowDefaults(shell)
 end
 
 -- Before that, an own border took the panel's opacity: one already switched on

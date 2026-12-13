@@ -308,11 +308,15 @@ function Own.TimedSpell(id)
     if key == nil then
         key = C.KeyOfSpell(sid)
         if not key then
+            -- A row linking one spell's ranks (Vanish) times that spell. A row linking
+            -- several spells (the paladin's Seals, Curses, Aspects) is none of them, so
+            -- it keeps its own spell and the name the game gives the row.
             local info = infoOf(id)
             local linked = info and info.linkedSpellIDs
             for _, s in ipairs(type(linked) == "table" and linked or {}) do
-                key = plainNumber(s) and C.KeyOfSpell(s)
-                if key then break end
+                local k = plainNumber(s) and C.KeyOfSpell(s)
+                if k and key and k ~= key then key = nil; break end
+                key = k or key
             end
         end
         familyOf[id] = key or false

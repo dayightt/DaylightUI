@@ -103,6 +103,30 @@ T.test("api unit parts: giving the fill back paints the class color again", func
     T.eq(c[1], r); T.eq(c[2], g); T.eq(c[3], b)
 end)
 
+-- Flow lays its own layers over the fill, so a claimed fill keeps none of
+-- them, whether the claim comes before or after Flow starts, and gets them
+-- back when the plugin lets go.
+T.test("api unit parts: a claimed health fill wears no bar style, and gets it back when let go", function()
+    local DUI, ns, API = load()
+    ns.UF.colors.health = "class"
+    DUI:Set("UnitFrames", "player.barFx.health.style", "flow")
+    stub.RunTimers()
+    local f = ns.frames.player
+    DUI.BarFx.Apply(f.health)
+    T.truthy(DUI.BarFx.FlowShown(f.health), "Flow shows on the plain bar")
+    local h = API.For("Neon").Paint("unit", function(fr, parts) parts.healthFill:SetVertexColor(1, 0, 1, 1) end,
+        { owns = { "healthFill" } })
+    stub.RunTimers()
+    T.falsy(DUI.BarFx.FlowShown(f.health), "a claim that starts while Flow draws takes it off")
+    T.isnil(DUI.BarFx.StyleOf(f.health))
+    DUI.BarFx.Apply(f.health)
+    T.falsy(DUI.BarFx.FlowShown(f.health), "and a repaint doesn't put it back")
+    API.Off(h)
+    stub.RunTimers()
+    T.truthy(DUI.BarFx.FlowShown(f.health), "letting go brings Flow back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("api unit parts: the portrait's ring, dragon and badges by name, and a claimed ring and dragon stay the plugin's", function()
     local _, ns, API = load()
     stub.units.target = { name = "Ragnaros", reaction = 2, classification = "elite", health = 50, maxHealth = 100 }

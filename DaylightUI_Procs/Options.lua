@@ -1,7 +1,7 @@
 -- The Proc Alerts pages in the options window. The Alerts page opens on the
--- switch for every alert, then edits one proc at a time, picked under it; its
--- rows read and write that proc's own settings (Alerts.lua). General holds the
--- rest of what applies to every alert.
+-- picker for the proc it edits, across the whole page, so every card below
+-- reads as that proc's settings (Alerts.lua). The switch for every alert sits
+-- in its own card after them; General holds the rest of what applies to all.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -64,7 +64,7 @@ end
 local designValues, designOrder = list(ns.Data.DESIGNS, ns.Data.DESIGN_ORDER)
 local animValues, animOrder = list(ns.Data.ANIMS, ns.Data.ANIM_ORDER)
 
--- Every alert off: the rows below the switch are dimmed.
+-- Every alert off: every other row on the page is dimmed.
 local function allOff() return DUI:Get("Procs", "enabled") == false end
 local function off() return allOff() or ns.Alerts.Get(sel(), "enabled") == false end
 
@@ -162,11 +162,11 @@ ns.OPTIONS = { pages = {
       sample = function(parent) return ns.Sample.New(parent) end,
       desc = "A painted flare around your character when a proc is ready: each one with its own look and sound.",
       groups = {
-          { label = "Every alert", items = EVERY },
-          { label = "Alert", items = ALERT },
+          { label = "Alert", items = ALERT, wide = true },
           { label = "Look", items = LOOK },
           { label = "When it shows", items = WHEN },
           { label = "Try it", items = ACTIONS },
+          { label = "Every alert", items = EVERY },
       } },
     { id = "general", label = "General", desc = "What applies to every proc alert.",
       groups = {

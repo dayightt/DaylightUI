@@ -121,32 +121,16 @@ local function stealthed()
     return not isSecret(v) and v == true
 end
 
--- Overpower outside Battle Stance: the target's dodge opens a 5 s window, kept
--- as a hidden buff on you that can't be read in a fight, and the game says the
--- spell can't be used outside Battle Stance, so it never lit up for a warrior
--- who'd swap stances to use it. So your target's dodge of your own attack
--- (DUI.Dodges) opens the window here. In Battle Stance the game's own answer
--- stands.
-local BATTLE_STANCE = 2457
+-- Overpower: your target dodging your attack opens a 5 s window, and the game
+-- says the spell can't be used outside Battle Stance, so it never lit up for a
+-- warrior who'd swap stances to use it. DUI.Dodges reads the window from the
+-- combo point it gives you, in every stance.
 local dodgedAt = nil
 
--- true or false, or nil when the stance can't be read.
-local function battleStance()
-    if type(GetNumShapeshiftForms) ~= "function" or type(GetShapeshiftFormInfo) ~= "function" then return nil end
-    local n = GetNumShapeshiftForms()
-    if isSecret(n) or type(n) ~= "number" then return nil end
-    for i = 1, n do
-        local _, active, _, sid = GetShapeshiftFormInfo(i)
-        if isSecret(active) or isSecret(sid) then return nil end
-        if active == true then return sid == BATTLE_STANCE end
-    end
-    return false
-end
-
--- When the dodge window opened, while it's open and you're out of Battle Stance.
-local function dodgeOpen(p, now)
-    if not (p.afterDodge and dodgedAt and now - dodgedAt < p.dur) then return nil end
-    if battleStance() ~= false then return nil end
+-- When the dodge window opened, while it's open. A warrior who hasn't trained
+-- Overpower still gets the dodge's combo point, so it counts only once known.
+local function dodgeOpen(p, g, now)
+    if not (p.afterDodge and g.id and dodgedAt and now - dodgedAt < p.dur) then return nil end
     return dodgedAt
 end
 
@@ -168,7 +152,7 @@ CHECKS.usable = function(p, g, now)
             end
         end
     end
-    local dodged = not on and dodgeOpen(p, now)
+    local dodged = not on and dodgeOpen(p, g, now)
     if dodged then on, read = true, true end
     if not read then return end       -- secret or unknown: keep the last answer
     if on and p.combatOnly and not inCombat then on = false end
@@ -661,8 +645,7 @@ local function onCast(_, unit, _, spellID)
     soon()
 end
 
--- The target dodged your attack (DUI.Dodges tells yours from a teammate's):
--- only a warrior watching Overpower cares.
+-- Your attack was dodged (DUI.Dodges): only a warrior watching Overpower cares.
 local function onTargetDodged(now)
     if not started then return end
     local any = false
@@ -700,6 +683,7 @@ function Engine.Start(mod)
         if p.afterDodge then DUI.Dodges.Watch() end
     end
     DUI.On("TargetDodgedYou", onTargetDodged)
+    DUI.On("DodgeWindowEnded", function() if dodgedAt then dodgedAt = nil; soon() end end)
     DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW", onOverlay)
     DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE", onOverlay)
     DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", onCooldowns)

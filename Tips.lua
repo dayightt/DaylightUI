@@ -1,5 +1,6 @@
 local _, DUI = ...
 local Style = DUI.Style
+local L = DUI.L
 
 -- One look for every tooltip, both Daylight UI's own and the game's that get
 -- repainted (Tooltip module's Tip.PaintSpell):
@@ -61,11 +62,38 @@ function Tips.GameColor(r, g, b)
     if r > 0.9 and g < 0.3 and b < 0.3 then return "red" end
 end
 
+-- Whether a line is the game's "Requires ..." line for a stance, form or
+-- equipped weapon ("Requires Battle Stance, Berserker Stance"). It is a label
+-- however many stances it names, not a sentence. The game's own formats as
+-- whole-line patterns, made once (English when the client has none, as in
+-- the tests).
+local requires
+function Tips.Requires(text)
+    if type(text) ~= "string" or DUI.IsSecret(text) then return false end
+    if not requires then
+        requires = {}
+        for _, fmt in ipairs({ SPELL_REQUIRED_FORM or "Requires %s", SPELL_EQUIPPED_ITEM or "Requires %s" }) do
+            requires[#requires + 1] = "^" .. DUI.GamePattern(fmt) .. "$"
+        end
+    end
+    for _, pat in ipairs(requires) do
+        if text:find(pat) then return true end
+    end
+    return false
+end
+
+-- Whether a white line is a label (a cast time, range or requirement), not a
+-- sentence (an aura's).
+function Tips.IsLabel(text)
+    return #text <= Tips.SHORT_LINE or Tips.Requires(text)
+end
+
 -- One side of a game tooltip line, repainted to Daylight UI's rules (Tip.PaintSpell
 -- does the same for the game's lines). The yellow description becomes a
 -- sentence with colored numbers, a white cost takes its power color, other
--- short white lines become labels (long ones sentences), red becomes BAD, and
--- a line with its own color codes or color is left alone. Returns text, color.
+-- short white lines and requirements become labels (other long ones
+-- sentences), red becomes BAD, and a line with its own color codes or color
+-- is left alone. Returns text, color.
 function Tips.GameSide(text, c)
     if type(text) ~= "string" or text == "" then return text, Tips.TEXT end
     local r, g, b
@@ -77,7 +105,7 @@ function Tips.GameSide(text, c)
     if kind == "white" then
         local power = text:find("%d") and Tips.PowerIn(text)
         if power then return text, { Style.PowerColor(power) } end
-        return Tips.Numbers(text), #text <= Tips.SHORT_LINE and Tips.LABEL or Tips.TEXT
+        return Tips.Numbers(text), Tips.IsLabel(text) and Tips.LABEL or Tips.TEXT
     end
     if type(r) == "number" then return text, { r, g, b } end
     return Tips.Numbers(text), Tips.TEXT
@@ -254,7 +282,10 @@ local numbersBuild
 -- strings only, never a secret. other: the color for a number that is none of
 -- those (a spell card gives its school's), else the accent.
 function Tips.Numbers(text, other)
-    if type(text) ~= "string" or DUI.IsSecret(text) or text:find("|[cC]") then return text end
+    if type(text) ~= "string" or DUI.IsSecret(text) then return text end
+    -- Converted first, so the kept copies below are of the text as shown.
+    text = DUI.Distance.Convert(text)
+    if text:find("|[cC]") then return text end
     local or_, og, ob = rgbOf(other)
     local pr, pg, pb = Style.Pop()
     local gen = DUI.DB.General()
@@ -375,4 +406,90 @@ function Tips.OnFill(kind, fn, before)
         if not Tips.Scanner(tip) then fn(tip, data) end
     end)
     return true
+end
+
+-- Distances
+
+-- General `distance`: "yards", the game's own unit, or "meters". Every distance
+-- Daylight UI writes goes through here, and so does the game's text it repaints
+-- (a spell's "30 yd range", "within 8 yards" in a description).
+local Distance = {}
+DUI.Distance = Distance
+Distance.PER_YARD = 0.9144
+
+function Distance.Meters()
+    local g = DUI.DB and DUI.DB.General and DUI.DB.General()
+    return type(g) == "table" and g.distance == "meters"
+end
+
+-- Whole from 10 up, else one decimal without a trailing ".0" (5 yd is 4.6 m).
+-- whole: always whole, for a distance read live that would flicker.
+local function written(v, whole)
+    if whole or v >= 10 then return tostring(math.floor(v + 0.5)) end
+    return (string.format("%.1f", v):gsub("%.0$", ""))
+end
+local function digits(n) return tonumber((n:gsub(",", ""))) end
+local function converted(n)
+    local v = digits(n)
+    return v and written(v * Distance.PER_YARD) or n
+end
+
+-- A distance given in yards (a number, or the game's text for one: "30",
+-- "8-35") with its unit: "30 yd", or "27 m".
+function Distance.Short(yards, whole)
+    if Distance.Meters() then
+        local s
+        if type(yards) == "number" then s = written(yards * Distance.PER_YARD, whole)
+        else s = (tostring(yards):gsub("%d[%d,]*%.?%d*", converted)) end
+        return string.format(L["%s m"], s)
+    end
+    if type(yards) == "number" then yards = written(yards, whole) end
+    return string.format(L["%s yd"], yards)
+end
+
+-- The game's words for a yard, longest first so "yards" isn't read as "yard",
+-- each with what it becomes. Only English for now: the other clients' words
+-- for it aren't known here, and their text is left as the game wrote it.
+Distance.WORDS = {
+    enUS = { { "yards", "meters" }, { "yard", "meters" }, { "yds", "m" }, { "yd", "m" } },
+}
+Distance.WORDS.enGB = Distance.WORDS.enUS
+
+-- The game's text with each distance in yards rewritten in meters, when the
+-- player picked meters ("8-35 yd range" -> "7.3-32 m range"). Plain strings
+-- only; anything else comes back as it was.
+local NUM = "%d[%d,]*%.?%d*"
+function Distance.Convert(text)
+    if type(text) ~= "string" or DUI.IsSecret(text) or not Distance.Meters() then return text end
+    local list = Distance.WORDS[DUI.CLIENT_LOCALE]
+    if not list then return text end
+    local low
+    for _, w in ipairs(list) do
+        low = low or string.lower(text)
+        if low:find(w[1], 1, true) then
+            local word, to = w[1], w[2]
+            local function one(n, gap)
+                local s = converted(n)
+                return s .. gap .. ((to == "meters" and s == "1") and "meter" or to)
+            end
+            -- Matched on the word in any case, so "Yards" at a sentence's start counts too.
+            local ci = word:gsub("%a", function(c) return "[" .. c:lower() .. c:upper() .. "]" end)
+            text = text:gsub("%f[%w](" .. NUM .. ")(%s*%-%s*)(" .. NUM .. ")(%s?)" .. ci .. "%f[%A]",
+                function(a, dash, b, gap) return converted(a) .. dash .. one(b, gap) end)
+            text = text:gsub("%f[%w](" .. NUM .. ")(%s?)" .. ci .. "%f[%A]", one)
+            low = nil
+        end
+    end
+    return text
+end
+
+-- A distance read live, written the way the game's own quest marker writes it
+-- ("120 yds"), or in meters: whole, shortened from 1000 up.
+function Distance.Live(yards)
+    local meters = Distance.Meters()
+    local n = math.floor((meters and yards * Distance.PER_YARD or yards) + 0.5)
+    local s = (n >= 1000 and type(AbbreviateNumbers) == "function") and AbbreviateNumbers(n) or tostring(n)
+    if meters then return string.format(L["%s m"], s) end
+    local fmt = _G.IN_GAME_NAVIGATION_RANGE
+    return type(fmt) == "string" and string.format(fmt, s) or s
 end

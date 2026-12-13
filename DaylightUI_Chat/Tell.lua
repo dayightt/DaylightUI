@@ -67,7 +67,10 @@ function Tell.Check(eb)
     if eb.SetTellTarget then eb:SetTellTarget(target) else eb:SetAttribute("tellTarget", target) end
     if eb.SetChatType then eb:SetChatType("WHISPER") else eb:SetAttribute("chatType", "WHISPER") end
     eb:SetText(body)
-    if eb.UpdateHeader then eb:UpdateHeader() end
+    if eb.UpdateHeader then
+        eb:UpdateHeader()
+        if ns.Chat and ns.Chat.FontInput then ns.Chat.FontInput(eb) end
+    end
 end
 
 local function onKey(eb, key)

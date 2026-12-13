@@ -834,9 +834,20 @@ function Talents.Activate()
     if ns.Spend.Activate(shown) and Talents.page then Talents.Buttons(Talents.page) end
 end
 
+-- The room the button strip may take before its buttons are laid out. FitFoot
+-- then shrinks it to the buttons, so it's widened again first: laid out in a
+-- strip shrunk to Activate alone, Apply came back squeezed to "Apply...".
+Talents.STRIP_W = 228
+local function stripRoom(page)
+    local w = page:GetWidth()
+    w = type(w) == "number" and (w - 2 * Talents.EDGE) / 2 or 0
+    return math.max(Talents.STRIP_W, w)
+end
+
 function Talents.Buttons(page)
     local Spend, TD = ns.Spend, ns.TalentData
     local bar = page.actions
+    bar.frame:SetWidth(stripRoom(page))
     local shown = Talents.group or TD.ActiveGroup()
     if shown ~= TD.ActiveGroup() then
         -- Like the game's button, never off while the switch casts: moving cuts
@@ -937,7 +948,7 @@ function Talents.Build(page)
     local bar = Parts.Footer(page, { edge = Talents.EDGE })
     bar.frame:ClearAllPoints()
     bar.frame:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Talents.EDGE, 12)
-    bar.frame:SetSize(228, 28)   -- width is set by Talents.FitFoot
+    bar.frame:SetSize(Talents.STRIP_W, 28)   -- width is set by Talents.FitFoot
     bar.frame.line:Hide()
     page.actions = bar
     Talents.Buttons(page)

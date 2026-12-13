@@ -1346,9 +1346,13 @@ local function swapWorld()
         return id, "Miscellaneous", "Junk", "", 1, 15, 0
     end
     world.puts = 0
+    -- Seen in game: PutItemInBag runs only in the player's own click or key;
+    -- from a timer the game blocks it ("the game blocked PutItemInBag()").
     _G.PutItemInBag = function(inv)
+        if not stub.HardwareOnly("PutItemInBag()") then return end
         world.puts = world.puts + 1
         local bag, h = inv - 30, world.held
+        if h and h.bag == bag then return end          -- nor a bag into the slot of the one it's inside
         if next(world.items[bag]) then return end      -- the game refuses: "that bag isn't empty"
         world.items[h.bag][h.slot] = { itemID = 99, hyperlink = "|Hitem:99|h", stackCount = 1, iconFileID = 1 }
         world.sizes[bag] = 16
@@ -1372,6 +1376,13 @@ local function swapWorld()
     for s = 1, 3 do world.items[1][s] = { itemID = 60 + s, hyperlink = "|Hitem:" .. (60 + s) .. "|h", stackCount = 1, iconFileID = 1 } end
     world.printed = {}
     DaylightUI.Print = function(msg) world.printed[#world.printed + 1] = msg end
+end
+
+-- The player's second drop once the old bag is empty: their own click, so the
+-- game's PutItemInBag runs and swaps the empty bag.
+local function dropAgain()
+    C_Container.PickupContainerItem(0, 3)
+    stub.Key(PutItemInBag, 31)
 end
 
 -- Fills the backpack's free slots but `leave` with junk (item 70).
@@ -1415,6 +1426,47 @@ T.test("bags: a bag at least as big as the old one is left to the game", functio
     restore()
 end)
 
+-- The game won't swap in a bag that sits inside the one it replaces: the drop just
+-- put it back, and it only worked once Clean Up happened to move it.
+T.test("bags: a bigger bag inside the bag it replaces is moved out for the next drop", function()
+    local ns = login()
+    swapWorld()
+    world.items[1][4], world.items[0][3] = world.items[0][3], nil
+    local restore = bagTooltip(14)
+    C_Container.PickupContainerItem(1, 4)
+    T.truthy(ns.Swap.Try(1, 31), "handled here")
+    stub.RunTimers()
+    T.isnil(world.items[1][4], "out of the old bag")
+    local at
+    for s = 1, 16 do if world.items[0][s] and world.items[0][s].itemID == 50 then at = s end end
+    T.truthy(at, "and in the backpack")
+    T.isnil(world.held, "nothing on the cursor")
+    T.eq(#world.printed, 1)
+    T.truthy(world.printed[1] and world.printed[1]:find("drop it on the bag again", 1, true), tostring(world.printed[1]))
+    C_Container.PickupContainerItem(0, at)
+    T.falsy(ns.Swap.Try(1, 31), "the second drop is the game's")
+    restore()
+end)
+
+T.test("bags: a bigger bag inside the bag it replaces asks for room when every other bag is full", function()
+    local ns = login()
+    swapWorld()
+    world.items[1][4], world.items[0][3] = world.items[0][3], nil
+    fillBackpack(0)
+    for b = 2, 4 do
+        for s = 1, world.sizes[b] or 0 do
+            world.items[b][s] = world.items[b][s] or { itemID = 70, hyperlink = "|Hitem:70|h", stackCount = 1, iconFileID = 1 }
+        end
+    end
+    local restore = bagTooltip(14)
+    C_Container.PickupContainerItem(1, 4)
+    T.truthy(ns.Swap.Try(1, 31), "handled here")
+    T.eq(world.items[1][4] and world.items[1][4].itemID, 50, "it stays where it was")
+    T.isnil(world.held, "nothing on the cursor")
+    T.truthy(world.printed[1] and world.printed[1]:find("free a slot in another bag", 1, true), tostring(world.printed[1]))
+    restore()
+end)
+
 -- Only a bigger bag was seen swapping in game, so a smaller one empties first even
 -- when the items would fit in it.
 T.test("bags: a smaller bag that would hold the items still empties the old one first", function()
@@ -1453,8 +1505,11 @@ T.test("bags: a full bag swap merges half stacks first when that makes the room"
     C_Container.PickupContainerItem(0, 3)
     T.truthy(ns.Swap.Try(1, 31))
     stub.RunTimers()
+    T.eq(world.puts, 0, "the game's PutItemInBag waits for the player's own drop")
+    T.truthy(world.printed[#world.printed]:find("drop the new bag on it again", 1, true), tostring(world.printed[#world.printed]))
+    dropAgain()
     T.eq(world.sizes[1], 16, "the new bag is in")
-    T.eq(#world.printed, 0, tostring(world.printed[1]))
+    T.eq(#world.printed, 1, tostring(world.printed[2]))
 end)
 
 T.test("bags: a full bag swap puts what fits in a profession bag, plain things in the plain bags", function()
@@ -1466,11 +1521,14 @@ T.test("bags: a full bag swap puts what fits in a profession bag, plain things i
     C_Container.PickupContainerItem(0, 3)
     T.truthy(ns.Swap.Try(1, 31))
     stub.RunTimers()
+    T.eq(world.puts, 0, "the game's PutItemInBag waits for the player's own drop")
+    T.truthy(world.printed[#world.printed]:find("drop the new bag on it again", 1, true), tostring(world.printed[#world.printed]))
+    dropAgain()
     T.eq(world.sizes[1], 16, "the new bag is in")
     local herb
     for _, it in pairs(world.items[5]) do if it.itemID == 61 then herb = true end end
     T.truthy(herb, "the herb went in the herb bag")
-    T.eq(#world.printed, 0, tostring(world.printed[1]))
+    T.eq(#world.printed, 1, tostring(world.printed[2]))
     world.family = nil
 end)
 
@@ -1487,6 +1545,9 @@ T.test("bags: a full bag swap at a banker puts the rest in the bank and says so"
     C_Container.PickupContainerItem(0, 3)
     T.truthy(ns.Swap.Try(1, 31))
     stub.RunTimers()
+    T.eq(world.puts, 0, "the game's PutItemInBag waits for the player's own drop")
+    T.truthy(world.printed[#world.printed]:find("drop the new bag on it again", 1, true), tostring(world.printed[#world.printed]))
+    dropAgain()
     T.eq(world.sizes[1], 16, "the new bag is in")
     local banked = 0
     for _ in pairs(world.items[6]) do banked = banked + 1 end
@@ -1495,20 +1556,23 @@ T.test("bags: a full bag swap at a banker puts the rest in the bank and says so"
     ns.Bank.List, ns.Bank.open, ns.Bank.bankType = list, false, nil
 end)
 
-T.test("bags: dropping a bag on a full one empties it into the other bags, then swaps", function()
+T.test("bags: dropping a bag on a full one empties it into the other bags; dropping it again swaps", function()
     local ns = login()
     swapWorld()
     C_Container.PickupContainerItem(0, 3)               -- the new bag in hand
     T.truthy(ns.Swap.Try(1, 31), "handled")
     stub.RunTimers()
     T.isnil(next(world.items[1]) and world.items[1][1] or nil, "bag 1's things moved out")
+    T.eq(world.puts, 0, "the game's PutItemInBag waits for the player's own drop")
+    T.truthy(world.printed[1] and world.printed[1]:find("drop the new bag on it again", 1, true), tostring(world.printed[1]))
+    dropAgain()
     T.eq(world.sizes[1], 16, "the new bag is in")
     T.eq(world.items[0][3].itemID, 99, "the old bag is where the new one was")
     local n = 0
     for _, it in pairs(world.items[0]) do if it.itemID and it.itemID > 60 and it.itemID < 64 then n = n + 1 end end
     T.eq(n, 3, "all three things are in the backpack")
     T.falsy(CursorHasItem(), "nothing left on the cursor")
-    T.eq(#world.printed, 0)
+    T.eq(#world.printed, 1)
 end)
 
 T.test("bags: no room to empty the bag: nothing moves and a chat line says how many slots to free", function()
@@ -1733,11 +1797,13 @@ T.test("bags: a slot whose picture comes after its tries ran out still gets it",
     lands(4261)
     arrives(4261)
     stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4261, true)
+    stub.RunTimersOnce()   -- answers are taken together on the next frame
     T.eq(btn.dluiShown, 134261, "drawn on the game's answer")
     -- Something else asked for the item (its tooltip): that answer counts too.
     lands(4262)
     arrives(4262)
     stub.FireEvent("GET_ITEM_INFO_RECEIVED", 4262, true)
+    stub.RunTimersOnce()
     T.eq(btn.dluiShown, 134262, "drawn when the item's info arrives")
     -- No answer at all: the pointer on the blank slot looks again.
     lands(4263)
@@ -2360,6 +2426,186 @@ T.test("bags: an item that loads still half empty is waited for once, not again 
     ns.Items.Fill(late)
     T.eq(asks, 2, "a new item in the slot asks for itself")
     _G.Item = nil
+end)
+
+-- Stacks of one item the client holds before it has the item's data read empty
+-- (C_Container.HasContainerItem says something is there). The game tells every
+-- one of them on the same ITEM_DATA_LOAD_RESULT (AsyncCallbackSystem fires all
+-- of an ID's callbacks together), and each laid out and refilled its whole bag:
+-- a stutter per item answer with the bag open, worse with more stacks.
+T.test("bags: many stacks of one item still loading lay the bag out once when it loads, not once a stack", function()
+    local ns = login()
+    local f = open(ns)
+    local waits = {}   -- item ID -> callbacks, fired together as the game's listener does
+    _G.Item = { CreateFromBagAndSlot = function(_, bag, slot)
+        return { IsItemEmpty = function() return not (world.items[bag] and world.items[bag][slot]) end,
+                 ContinueOnItemLoad = function(_, fn)
+                     local id = world.items[bag][slot].itemID or (bag .. ":" .. slot)
+                     waits[id] = waits[id] or {}
+                     table.insert(waits[id], fn)
+                 end }
+    end }
+    C_Container.GetContainerItemID = function(bag, slot)
+        local it = world.items[bag] and world.items[bag][slot]
+        return it and it.itemID
+    end
+    local readInfo, ready = C_Container.GetContainerItemInfo, false
+    C_Container.GetContainerItemInfo = function(bag, slot)
+        local it = readInfo(bag, slot)
+        if it and it.itemID == 4304 and not ready then return nil end
+        return it
+    end
+    for slot = 7, 12 do
+        world.items[0][slot] = { iconFileID = 134256, stackCount = 20, quality = 1, itemID = 4304,
+                                 hyperlink = "|Hitem:4304|h" }
+    end
+    bagChanged(0)
+    stub.RunTimers()
+    T.eq(#(waits[4304] or {}), 6, "each stack waits for the item")
+    local changes, fills = 0, 0
+    local changed, fill = ns.Window.Changed, ns.Items.Fill
+    ns.Window.Changed = function(...) changes = changes + 1; return changed(...) end
+    ns.Items.Fill = function(...) fills = fills + 1; return fill(...) end
+    ready = true
+    for _, fn in ipairs(waits[4304]) do fn() end
+    stub.RunTimers()
+    ns.Window.Changed, ns.Items.Fill = changed, fill
+    T.truthy(changes <= 1, "at most one change for the whole answer")
+    T.eq(fills, 6, "each stack's slot filled once, not the bag once a stack")
+    for slot = 7, 12 do
+        T.eq(ns.Bags.buttons[0][slot].calls.SetItemButtonTexture[1], 134256, "stack in slot " .. slot .. " drawn")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    C_Container.GetContainerItemInfo = readInfo
+    _G.Item = nil
+    T.truthy(f:IsShown())
+end)
+
+-- Runs body with the globals it may replace put back afterwards, even when an
+-- assertion in it fails, so a failure never leaks into the next test.
+local function keeping(body)
+    local item, after, instant = _G.Item, C_Timer.After, C_Item.GetItemInfoInstant
+    local info, getID, fill = C_Container.GetContainerItemInfo, C_Container.GetContainerItemID, stub.bags and stub.bags.Items.Fill
+    local ok, err = pcall(body)
+    _G.Item, C_Timer.After, C_Item.GetItemInfoInstant = item, after, instant
+    C_Container.GetContainerItemInfo, C_Container.GetContainerItemID = info, getID
+    if fill then stub.bags.Items.Fill = fill end
+    if not ok then error(err, 0) end
+end
+
+-- New items still loading (loot, mail) are answered one item at a time,
+-- seconds apart. Each answer refilled every slot of its bag (and laid the bag
+-- out again in the grouped views): a long hitch per item (ticket "Stuttering
+-- when opening inventory", 2.8.4). An answer now fills only its own slots, and
+-- one whose slot still reads empty has nothing to show and changes nothing.
+T.test("bags: a loading item's answer fills only its own slot, an empty answer nothing", function()
+    local ns = login()
+    local f = open(ns)
+    keeping(function()
+        local waits = {}   -- item ID (or slot, for an item with none) -> callbacks
+        _G.Item = { CreateFromBagAndSlot = function(_, bag, slot)
+            return { IsItemEmpty = function() return not (world.items[bag] and world.items[bag][slot]) end,
+                     ContinueOnItemLoad = function(_, fn)
+                         local id = world.items[bag][slot].itemID or (bag .. ":" .. slot)
+                         waits[id] = waits[id] or {}
+                         table.insert(waits[id], fn)
+                     end }
+        end }
+        C_Container.GetContainerItemID = function(bag, slot)
+            local it = world.items[bag] and world.items[bag][slot]
+            return it and it.itemID
+        end
+        local readInfo, ready = C_Container.GetContainerItemInfo, {}
+        C_Container.GetContainerItemInfo = function(bag, slot)
+            local it = readInfo(bag, slot)
+            if it and it.itemID and it.itemID >= 4304 and it.itemID <= 4307 and not ready[it.itemID] then return nil end
+            return it
+        end
+        for i, id in ipairs({ 4304, 4305, 4306, 4307 }) do
+            world.items[0][6 + i] = { iconFileID = 134000 + id, stackCount = 1, quality = 1, itemID = id,
+                                      hyperlink = "|Hitem:" .. id .. "|h" }
+        end
+        bagChanged(0)
+        stub.RunTimers()
+        for _, id in ipairs({ 4304, 4305, 4306, 4307 }) do T.eq(#(waits[id] or {}), 1, id .. " waits") end
+        -- The game's clock: a timer runs on the first frame at or past its time.
+        local queue, now = {}, 0
+        C_Timer.After = function(delay, fn) queue[#queue + 1] = { at = now + (tonumber(delay) or 0), fn = fn } end
+        local function frames(n)
+            for _ = 1, n do
+                now = now + 0.016
+                local due, keep = {}, {}
+                for _, t in ipairs(queue) do
+                    if t.at <= now then due[#due + 1] = t.fn else keep[#keep + 1] = t end
+                end
+                queue = keep
+                for _, fn in ipairs(due) do fn() end
+            end
+        end
+        local function answer(id, loaded)
+            ready[id] = loaded
+            local list = waits[id]
+            waits[id] = nil
+            for _, fn in ipairs(list or {}) do fn() end
+        end
+        local fills, fill = 0, ns.Items.Fill
+        ns.Items.Fill = function(...) fills = fills + 1; return fill(...) end
+        -- One answer, then two more seconds apart: each fills its own slot, not the bag's 16.
+        answer(4304, true)
+        frames(30)
+        T.eq(fills, 1, "one answer fills its one slot")
+        answer(4305, true)
+        frames(30)
+        answer(4306, true)
+        frames(30)
+        T.eq(fills, 3, "three answers, three slots filled")
+        for i = 1, 3 do
+            T.eq(ns.Bags.buttons[0][6 + i].dluiShown, 134000 + 4303 + i, "slot " .. (6 + i) .. " drawn")
+        end
+        -- Answered, yet the slot still reads empty: nothing new to show.
+        fills = 0
+        answer(4307, false)
+        frames(30)
+        T.eq(fills, 0, "an answer with nothing to show fills nothing")
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(f:IsShown())
+end)
+
+-- A slot whose picture never came keeps waiting for its item's answer. One load
+-- sends ITEM_DATA_LOAD_RESULT and GET_ITEM_INFO_RECEIVED, every other addon's
+-- request for the item sends both again (dozens on one frame were seen), and
+-- each one refilled every waiting slot of the item.
+T.test("bags: a burst of answers for an item still without a picture fills its slots once", function()
+    local ns = login()
+    open(ns)
+    keeping(function()
+        local instant = C_Item.GetItemInfoInstant
+        C_Item.GetItemInfoInstant = function(item)
+            if item == 4271 or item == "|Hitem:4271|h" then return nil end
+            return instant(item)
+        end
+        for slot = 9, 12 do
+            world.items[0][slot] = { stackCount = 1, quality = 1, itemID = 4271, hyperlink = "|Hitem:4271|h" }
+        end
+        bagChanged(0)
+        for _ = 1, ns.Items.ICON_TRIES + 5 do stub.RunTimersOnce() end
+        for slot = 9, 12 do T.isnil(ns.Bags.buttons[0][slot].dluiShown, "slot " .. slot .. " has no picture yet") end
+        local fills, fill = 0, ns.Items.Fill
+        ns.Items.Fill = function(...) fills = fills + 1; return fill(...) end
+        for _ = 1, 10 do
+            stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4271, true)
+            stub.FireEvent("GET_ITEM_INFO_RECEIVED", 4271, true)
+        end
+        stub.RunTimersOnce()
+        T.eq(fills, 4, "each waiting slot filled once for the whole burst")
+        -- Still waiting: the picture arriving later draws them.
+        for slot = 9, 12 do world.items[0][slot].iconFileID = 134271 end
+        stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4271, true)
+        stub.RunTimersOnce()
+        for slot = 9, 12 do T.eq(ns.Bags.buttons[0][slot].dluiShown, 134271, "slot " .. slot .. " drawn") end
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("bags: grouped empty slots, an item sold while open: the free tile counts it", function()
@@ -4264,6 +4510,64 @@ T.test("bags: the Feed Pet button: shown to hunters who know it, beside the othe
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Where each tool sits, in pixels left of the row's start (the window's
+-- edge, or the bank button with the header off): the numbers players have
+-- always seen.
+T.test("bags: each tool's spot from the right, with and without the header, with a spell tool", function()
+    local ns = login()
+    local known = {}
+    _G.IsPlayerSpell = function(id) return known[id] == true end
+    stub.FireEvent("SPELLS_CHANGED")
+    local f = open(ns)
+    local W = ns.Window
+    local function fromRight(b)
+        local point, to, toPoint, x = b:GetPoint()
+        if to == f then
+            T.eq(point, "TOPRIGHT"); T.eq(toPoint, "TOPRIGHT")
+            return -x - W.EDGE
+        end
+        T.eq(point, "RIGHT")
+        if to == f.bankButton then
+            T.eq(toPoint, "LEFT")
+            return -x
+        end
+        if toPoint == "LEFT" then return fromRight(to) + to:GetWidth() - x end
+        return fromRight(to) - x
+    end
+    local function check(start, list, note)
+        local at = start
+        for _, key in ipairs(list) do
+            local b = f[key]
+            T.truthy(b:IsShown(), note .. ": " .. key .. " shows")
+            T.eq(b:GetWidth(), W.ROW, note .. ": " .. key .. " is as tall as the search")
+            T.eq(fromRight(b), at, note .. ": " .. key)
+            at = at + W.ROW + 4
+        end
+        local point, to, toPoint, x = f.search:GetPoint(2)
+        T.eq(point, "RIGHT"); T.eq(toPoint, "LEFT")
+        T.eq(to, f[list[#list]], note .. ": the search ends at the leftmost tool")
+        T.eq(x, -6)
+    end
+    check(0, { "sort", "slotsButton", "viewButton" }, "no spells")
+    for _, key in ipairs({ "disenchantButton", "comprehendButton", "pickLockButton", "feedPetButton" }) do
+        T.falsy(f[key]:IsShown(), key .. " is hidden")
+    end
+    known[ns.PickLock.SPELL] = true
+    stub.FireEvent("SPELLS_CHANGED")
+    check(0, { "sort", "slotsButton", "viewButton", "pickLockButton" }, "a rogue")
+    known[ns.Disenchant.SPELL] = true
+    stub.FireEvent("SPELLS_CHANGED")
+    check(0, { "sort", "slotsButton", "viewButton", "disenchantButton", "pickLockButton" }, "an enchanter rogue")
+    DaylightUI:Set("Bags", "showHeader", false)
+    stub.RunTimers()
+    check(4, { "sort", "slotsButton", "viewButton", "disenchantButton", "pickLockButton" }, "no header")
+    DaylightUI:Set("Bags", "showHeader", true)
+    stub.RunTimers()
+    check(0, { "sort", "slotsButton", "viewButton", "disenchantButton", "pickLockButton" }, "the header back")
+    _G.IsPlayerSpell = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The Auction House addon takes a bag item on its Sell tab. A plain right
 -- click and an Alt-left-click both reach it, each saying which click it was;
 -- Alt-right-click stays the group menu and other modifiers reach nothing.
@@ -4521,4 +4825,134 @@ T.test("bags: a relayout after loot only places slots whose size or look changed
     stub.RunTimers()
     T.truthy(placed > 0, "so does a new look (fonts, colors)")
     ns.Items.ScaleArt = scaleArt
+end)
+
+-- Each craft grows a stack, and a closed categories bag is laid out again for it
+-- (a combined stack's total can move). That layout hid every slot, anchored it
+-- again and showed it, so the client laid out every piece of every slot once a
+-- craft: a dropped frame each time with full bags.
+T.test("bags: a craft that only grows a stack lays the closed bag out without moving a slot", function()
+    local ns = login({ view = "categories" })
+    quietly(ns)
+    local f = open(ns)
+    f:Hide()
+    quietly(ns)
+    local shownBefore, kept = {}, {}
+    local moved, hidden = 0, 0
+    for _, s in ipairs(f.set.Slots()) do
+        local b = s.button
+        shownBefore[b] = b:IsShown()
+        local sp, hd = b.SetPoint, b.Hide
+        kept[b] = { sp, hd }
+        b.SetPoint = function(...) moved = moved + 1; return sp(...) end
+        b.Hide = function(...) hidden = hidden + 1; return hd(...) end
+    end
+    local relayouts, relayout = 0, ns.Window.Relayout
+    ns.Window.Relayout = function(...) relayouts = relayouts + 1; return relayout(...) end
+    world.items[0][1].stackCount = 6   -- one more made onto a stack
+    bagChanged(0)
+    quietly(ns)
+    ns.Window.Relayout = relayout
+    for b, k in pairs(kept) do b.SetPoint, b.Hide = k[1], k[2] end
+    T.truthy(relayouts >= 1, "the closed bag is laid out again")
+    T.eq(moved .. " / " .. hidden, "0 / 0", "no slot is hidden or anchored again")
+    local same = true
+    for b, was in pairs(shownBefore) do if b:IsShown() ~= was then same = false end end
+    T.truthy(same, "the same slots show")
+    open(ns)
+    T.eq(ns.Bags.buttons[0][1].count, 6, "the stack shows its new count")
+    -- Loot in a new slot still moves what it has to.
+    f:Hide()
+    world.items[0][3] = { iconFileID = 103, stackCount = 1, quality = 4, hyperlink = "|Hitem:3|h" }
+    bagChanged(0)
+    quietly(ns)
+    open(ns)
+    T.truthy(ns.Bags.buttons[0][3]:IsShown(), "the new item is placed and shown")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- DaylightUI.API 1.28: the tool row is an icon row other addons can change.
+T.test("bags: the tool row takes the API's icon calls: hide, move, another picture and name", function()
+    local ns = login()
+    local known = {}
+    _G.IsPlayerSpell = function(id) return known[id] == true end
+    stub.FireEvent("SPELLS_CHANGED")
+    local f = open(ns)
+    local API, me = DaylightUI.API, DaylightUI.API.For("Neon")
+    local function keys()
+        local out = {}
+        for i, e in ipairs(API.Icons("bags")) do out[i] = e.key .. (e.shown and "" or "-") end
+        return table.concat(out, " ")
+    end
+    local function searchEnd() return select(2, f.search:GetPoint(2)) end
+    T.eq(keys(), "feedPet- pickLock- comprehend- disenchant- view slots sort", "left to right; unknown spells aren't in the row")
+
+    local hide = me.HideIcon("bags", "view")
+    T.falsy(f.viewButton:IsShown(), "gone")
+    T.eq(searchEnd(), f.slotsButton, "the search grows to the next tool")
+    local move = me.MoveIcon("bags", "sort", 1)
+    T.eq(searchEnd(), f.sort, "sort moved leftmost: the search ends at it")
+    T.eq(-select(4, f.slotsButton:GetPoint()), 0, "and the bag slots button is at the right end")
+    API.Off(move)
+    T.eq(-select(4, f.sort:GetPoint()), 0)
+
+    -- A spell learned while the row is held: it still joins.
+    known[ns.PickLock.SPELL] = true
+    stub.FireEvent("SPELLS_CHANGED")
+    T.truthy(f.pickLockButton:IsShown())
+    T.eq(searchEnd(), f.pickLockButton)
+
+    -- Every tool away: the search runs to the window's edge.
+    local all = { me.HideIcon("bags", "sort"), me.HideIcon("bags", "slots"), me.HideIcon("bags", "pickLock") }
+    T.eq(searchEnd(), f, "nothing left: the window's edge")
+    for _, h in ipairs(all) do API.Off(h) end
+    API.Off(hide)
+    T.truthy(f.viewButton:IsShown(), "back")
+    T.eq(searchEnd(), f.pickLockButton)
+
+    -- Another picture and name; the click and the right-click stay the bag's.
+    local art = me.SetIcon("bags", "sort", { icon = "Interface/AddOns/Neon/sort.tga", tip = "Neon sort", desc = "Neon's line" })
+    T.eq(f.sort.icon:GetTexture(), "Interface/AddOns/Neon/sort.tga")
+    local Tips = DaylightUI.Tips
+    local saved, got = { Title = Tips.Title, Text = Tips.Text }, {}
+    Tips.Title = function(t) got.title = t end
+    Tips.Text = function(t) got.text = t end
+    f.sort:GetScript("OnEnter")(f.sort)
+    T.eq(got.title, "Neon sort")
+    T.eq(got.text, "Neon's line")
+    f.sort:GetScript("OnLeave")(f.sort)
+    Tips.Title, Tips.Text = saved.Title, saved.Text
+    local sorted = world.sorted
+    f.sort:GetScript("OnClick")(f.sort, "LeftButton")
+    T.eq(world.sorted, sorted + 1, "still sorts")
+    API.Off(art)
+    T.truthy(tostring(f.sort.icon:GetTexture()):find("ui%-sort%.png"))
+    _G.IsPlayerSpell = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: the bank and the alts viewer have rows of their own", function()
+    local ns, bank = bankLogin()
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    local API = DaylightUI.API
+    local function keys(row)
+        local out = {}
+        for i, e in ipairs(API.Icons(row)) do out[i] = e.key end
+        return table.concat(out, " ")
+    end
+    T.eq(keys("bank"), "view slots deposit sort")
+    local me = API.For("Neon")
+    local f = ns.Bank.window
+    local h = me.HideIcon("bank", "slots")
+    T.falsy(f.slotsButton:IsShown())
+    T.truthy(ns.window == nil or ns.window.slotsButton == nil or ns.window.slotsButton:IsShown(), "the bag's own is untouched")
+    API.Off(h)
+    T.truthy(f.slotsButton:IsShown())
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    ns.Viewer.Open()
+    stub.RunTimers()
+    T.eq(keys("viewer"), "view chars")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
