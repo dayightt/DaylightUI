@@ -1354,17 +1354,30 @@ function Motion.Roll(fs, text, up, who)
     holder:ClearAllPoints()
     holder:SetPoint("TOPLEFT", fs, "TOPLEFT", -padL, 0)
     holder:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", padR, 0)
-    -- Each piece: its character, x from where it was to where it goes, y the
+    -- Each piece: its characters, x from where it was to where it goes, y the
     -- same, and whether it fades out (an old digit) or cools from light (a new one).
+    -- A run of characters that stay ("Making ", "/10") is one piece, so it keeps
+    -- the font's spacing between its letters: drawn one by one, a pair the font
+    -- tucks together ("Ma") stood apart until the roll landed.
     local dir = up and 1 or -1
     local jobs, n = {}, 0
+    local runs = {}   -- the still runs, by the new index of their last character
+    table.sort(list, function(p, q) return (p.new or math.huge) < (q.new or math.huge) end)
     for _, pr in ipairs(list) do
         local nx = pr.new and padL + newAt + widthOf(r, b, pr.new - 1)
         local ox = pr.old and padL + oldAt + widthOf(r, a, pr.old - 1)
-        if pr.same then
+        local run = pr.same and runs[pr.new - 1]
+        if run and run.lastOld == pr.old - 1 and run.hex == bc[pr.new] then
+            run.text = run.text .. b[pr.new]
+            run.lastOld = pr.old
+            run.p:SetText(run.text)
+            runs[pr.new - 1], runs[pr.new] = nil, run
+        elseif pr.same then
             n = n + 1
-            jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = nx, y0 = 0, y1 = 0, hex = bc[pr.new] }
+            jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = nx, y0 = 0, y1 = 0, hex = bc[pr.new],
+                text = b[pr.new], lastOld = pr.old }
             jobs[n].p:SetText(b[pr.new])
+            runs[pr.new] = jobs[n]
         else
             if pr.old then
                 n = n + 1
