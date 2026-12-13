@@ -304,6 +304,10 @@ end
 -- portrait on either end.
 UF.PORTRAIT_SHAPES = { round = "Round", square = "Square", angled = "Angled" }
 UF.PORTRAIT_SHAPE_ORDER = { "round", "square", "angled" }
+-- The level's badge: the classic one is the status art it always had (status-level.png); the
+-- others are drawn in the portrait's shapes (UF.PaintLevelRing).
+UF.LEVEL_SHAPES = { classic = "Classic", round = "Round", square = "Square", angled = "Angled" }
+UF.LEVEL_SHAPE_ORDER = { "classic", "round", "square", "angled" }
 UF.SQUARE = 0.886
 UF.SQUARE_LEAN = 0.21
 function UF.ShapeArt(shape, outerRight)
@@ -2320,6 +2324,14 @@ function UF.Layout(f, cfg, text, keepSize)
     f.restSpot = ns.Spots.Valid(cfg.restPos) and cfg.restPos or nil
     f.restNudge = { x = tonumber(cfg.restX) or 0, y = tonumber(cfg.restY) or 0, piece = cfg.restSpotOld ~= true }
     f.iconScale = { leader = (cfg.leaderSize or 1), rest = (cfg.restSize or 1), pvp = (cfg.pvpSize or 1) }
+    -- The level's look: the classic badge (the status art, as ever) or one drawn in a shape with a
+    -- ring and a size; Level circle off is just the number. A size of 0 is the usual one for the
+    -- frame. The digits' size and color are f.levelPx and f.levelColorMode (above).
+    f.levelLook = { number = f.levelCircle == false, shape = UF.LEVEL_SHAPES[cfg.levelShape] and cfg.levelShape or "classic",
+                    ringWidth = UF.RING_WIDTHS[cfg.levelRingWidth] and cfg.levelRingWidth or "thin",
+                    ringMode = (UF.RING_COLORS[cfg.levelRing] or cfg.levelRing == "custom") and cfg.levelRing or "light",
+                    ringCustom = cfg.levelRingCustom,
+                    wPx = tonumber(cfg.levelWidthPx) or 0, hPx = tonumber(cfg.levelHeightPx) or 0 }
     if f.tab then
         f.tabHeight = tonumber(cfg.tabHeight) or UF.TAB_HEIGHT
         f.nameOnBar = cfg.nameOnBar == true
@@ -4640,6 +4652,75 @@ function UF.UpdateThreat(f)
     if plainPct then keepThreat(f, level, shown) end
 end
 
+-- The level digits' size: the one set in pixels, else the usual size for this
+-- frame (radius R, times share: the set-in portrait's tag takes a smaller one),
+-- whatever the badge's width and height.
+function UF.LevelTextSize(f, R, share)
+    local auto = math.max(8, math.floor(R * (share or 0.38) + 0.5))
+    f.levelAutoText = auto
+    if (f.levelPx or 0) > 0 then return f.levelPx end
+    return auto
+end
+
+-- What the level measures when left on its own, for the sliders to show (width, height, digits):
+-- what the live frame draws, else from its settings.
+function UF.LevelAuto(id)
+    local f = ns.frames[id] or (id == "party" and ns.Party and ns.Party.buttons and ns.Party.buttons[1]) or nil
+    local a = f and f.levelAuto
+    if a then return a[1], a[2], a[3] end
+    local H = tonumber(DUI:Get("UnitFrames", id .. ".height")) or 30
+    local R = H * UF.PORTRAIT_SIZE / 2
+    local w = math.floor(R * UF.STATUS.level.size + 0.5)
+    return w, w, math.max(8, math.floor(R * 0.38 + 0.5))
+end
+
+-- The badge is the portrait's own ring art in miniature (same shapes, ring
+-- colors and thicknesses) over a dark disc. Its ring takes the one picked; with
+-- Light, an elite's or rare's gold or silver while it has a crest.
+function UF.PaintLevelRing(f)
+    local st, look = f.status, f.levelLook
+    if not st or not st.levelBadge or not look or not f.levelDrawn then return end
+    local badge = st.levelBadge
+    local w, h = st.icons.level:GetSize()
+    local art = UF.ShapeArt(look.shape, f.spec.slant == "left")
+    local file, lit, ratio = UF.RingFiles(look.ringWidth, false, art)
+    -- The square's half-side is SQUARE of the ring's radius; the badge's size
+    -- is its outer edge either way.
+    local reach = art and UF.SQUARE or 1
+    local rw, rh = w / (2 * reach), h / (2 * reach)
+    badge.ring:ClearAllPoints()
+    badge.ring:SetPoint("CENTER", st.icons.level, "CENTER", 0, 0)
+    badge.ring:SetSize(2 * rw / UF.RING_OUTER, 2 * rh / UF.RING_OUTER)
+    local fw, fh = 2 * rw * ratio, 2 * rh * ratio
+    if art then fw, fh = fw * UF.SQUARE, fh * UF.SQUARE end
+    badge.fill:SetTexture(art and (DUI.MEDIA .. "portrait-" .. art .. "-hole.png") or (DUI.MEDIA .. "crest-disc.png"))
+    badge.fill:ClearAllPoints()
+    badge.fill:SetPoint("CENTER", st.icons.level, "CENTER", 0, 0)
+    badge.fill:SetSize(fw + 2, fh + 2)
+    badge.fill:SetVertexColor(0.08, 0.08, 0.09, 1)
+    local mode = look.ringMode
+    local lo, hi, sr, sg, sb
+    if mode ~= "custom" then mode, lo, hi, sr, sg, sb = ringColors(f, mode) end
+    if type(sr) ~= "nil" then
+        badge.ring:SetTexture(lit)
+        badge.ring:SetVertexColor(sr, sg, sb, 1)
+    elseif lo then
+        badge.ring:SetTexture(file)
+        badge.ring:SetVertexColor(1, 1, 1, 1)
+        badge.ring:SetGradient("VERTICAL", lo, hi)
+    else
+        local c = UF.RING_COLOR
+        if mode == "custom" and type(look.ringCustom) == "table" then
+            local o = look.ringCustom
+            c = { o[1] or o.r or 1, o[2] or o.g or 1, o[3] or o.b or 1 }
+        elseif f.levelRingBase then
+            c = f.levelRingBase
+        end
+        badge.ring:SetTexture(file)
+        badge.ring:SetVertexColor(c[1], c[2], c[3], 1)
+    end
+end
+
 function UF.CreateStatus(f)
     local st = CreateFrame("Frame", nil, f)
     st:SetAllPoints(f)
@@ -4668,11 +4749,24 @@ function UF.CreateStatus(f)
     st.skull:SetTexture(DUI.MEDIA .. "status-skull.png")
     st.skull:SetPoint("CENTER", st.icons.level, "CENTER", 0, 0)
     st.skull:Hide()
-    local fonts = UF.MediaOf(f.spec).fonts
-    st.levelText = Style.Text(st, 10, "CENTER", fonts.level or fonts.name)
-    -- The font's digits carry extra space on their right and sit high in the
-    -- line, so the box is nudged to center the glyphs themselves.
-    st.levelText:SetPoint("CENTER", st.icons.level, "CENTER", UF.LEVEL_NUDGE[1], UF.LEVEL_NUDGE[2])
+    -- The badge: a dark disc under the portrait's ring art (UF.PaintLevelRing).
+    -- Two textures of the status frame itself (a child frame would cover the
+    -- digits), kept together here.
+    local badge = {}
+    badge.fill = st:CreateTexture(nil, "ARTWORK", nil, 0)
+    badge.ring = st:CreateTexture(nil, "ARTWORK", nil, 1)
+    function badge:SetShown(on)
+        self.on = on == true
+        self.fill:SetShown(self.on)
+        self.ring:SetShown(self.on)
+    end
+    function badge:IsShown() return self.on == true end
+    function badge:Hide() self:SetShown(false) end
+    badge:SetShown(false)
+    st.levelBadge = badge
+    st.levelText = Style.Text(st, 10, "CENTER", (UF.MediaOf(f.spec).fonts.level or UF.MediaOf(f.spec).fonts.name))
+    -- Centered by UF.FitLevelBox once it has a size.
+    st.levelText:SetPoint("CENTER", st.icons.level, "CENTER", 0, 0)
     st.levelText:Hide()
     -- Role icons only where spec.role asks for them (party frames). Uses the
     -- badge sheet (UF.ROLE_ICON_TEXTURE), not one of the recolored status
@@ -4687,13 +4781,35 @@ function UF.CreateStatus(f)
     f.status = st
 end
 
--- Every paint of the level circle goes through here. A texture has one alpha
--- in game, shared by SetAlpha and its vertex color, so Level circle off rides
--- in the color's alpha or the next paint (an elite's gold) brings it back.
+-- Puts the digits on the badge's middle. The game draws text on whole screen
+-- pixels, so with a box and digits of the same parity the middle falls half a
+-- pixel to one side. The box is made a pixel wider when their widths differ by
+-- an even number of pixels, and the digits take half a pixel for the space the
+-- font leaves on their right.
+function UF.FitLevelBox(f)
+    local st, look = f.status, f.levelLook
+    if not st or not look or not f.levelDrawn then return end
+    local box, text = st.icons.level, st.levelText
+    local es = st:GetEffectiveScale()
+    if type(es) ~= "number" or es <= 0 or not text.GetStringWidth then return end
+    local tw = text:GetStringWidth()
+    if type(tw) ~= "number" or isSecret(tw) or tw <= 0 then return end
+    local bw = math.floor((f.levelBaseW or box:GetWidth()) * es + 0.5)
+    local aw = math.floor(tw * es + 0.5)
+    if (bw - aw) % 2 == 0 then bw = bw + 1 end
+    box:SetWidth(bw / es)
+    text:ClearAllPoints()
+    text:SetPoint("CENTER", box, "CENTER", 0.5 / es, 0)
+end
+
+-- Every paint of the level's own art goes through here. A texture has one alpha
+-- in game, shared by SetAlpha and its vertex color, so hiding it rides in the
+-- color's alpha or the next paint (an elite's gold) brings it back.
 function UF.PaintLevelBadge(f, c)
     local st = f.status
     st.levelBadgeColor = c
-    DUI.Palette.Paint(st.icons.level, "SetVertexColor", c, f.levelCircle == false and 0 or 1)
+    -- A drawn badge (a shape other than Classic) takes the art's place (UF.PaintLevelRing).
+    DUI.Palette.Paint(st.icons.level, "SetVertexColor", c, (f.levelCircle == false or f.levelDrawn) and 0 or 1)
 end
 
 -- Whether a cast bar or swing timer hangs from this frame's bottom edge.
@@ -4773,10 +4889,10 @@ function UF.LayoutStatus(f, cfg)
                 UF.PaintLevelBadge(f, UF.WHITE)
                 f.levelTagged = true
             end
-            textPx = math.max(8, math.floor(R * 0.25 + 0.5))
+            textPx = UF.LevelTextSize(f, R, 0.25)
         else
             icons.level:SetPoint("CENTER", p, "CENTER", 0, -R * 0.9)
-            textPx = math.max(8, math.floor(R * 0.38 + 0.5))
+            textPx = UF.LevelTextSize(f, R)
         end
         if icons.role then
             local z = f.rolePicked or R * UF.ROLE_SIZE
@@ -4807,7 +4923,7 @@ function UF.LayoutStatus(f, cfg)
         icons.rest:SetPoint(inner, f, outer, gap, 0)
         icons.pvp:SetPoint("BOTTOM" .. inner, f, "BOTTOM" .. outer, gap, 0)
         icons.level:SetPoint("CENTER", f, "BOTTOM" .. outer, 0, 0)
-        textPx = math.max(8, math.floor(R * 0.38 + 0.5))
+        textPx = UF.LevelTextSize(f, R)
         if icons.role then
             local r = f.rolePicked or z
             icons.role:SetSize(r, r)
@@ -4830,7 +4946,7 @@ function UF.LayoutStatus(f, cfg)
         -- The PvP flag beside the name tab, level with it, on its outer side.
         icons.pvp:SetPoint(inner, f.tab, outer, (outerRight and 1 or -1) * 3, 0)
         icons.level:SetPoint("CENTER", f, "BOTTOM" .. outer, 0, 0)
-        textPx = math.max(8, math.floor(R * 0.38 + 0.5))
+        textPx = UF.LevelTextSize(f, R)
         if icons.role then
             local z = f.rolePicked or s * 0.9
             icons.role:SetSize(z, z)
@@ -4859,12 +4975,19 @@ function UF.LayoutStatus(f, cfg)
     icons.combat:SetSize(rw, rh)
     icons.combat:ClearAllPoints()
     icons.combat:SetPoint("CENTER", icons.rest, "CENTER", 0, 0)
-    local nudge = f.levelTagged and UF.LEVEL_NUDGE_TAG or onRing and UF.LEVEL_NUDGE or UF.LEVEL_NUDGE_BARE
-    st.levelText:ClearAllPoints()
-    st.levelText:SetPoint("CENTER", icons.level, "CENTER", nudge[1], nudge[2])
-    -- Level circle off: the circle (or the set-in portrait's tag) goes see-through
-    -- and stays as the anchor; the digits get a dark edge and the room it left.
+    -- Its width and height in pixels, or the usual ones (which the sliders show).
+    local look = f.levelLook or {}
+    local lw, lh = icons.level:GetSize()
     local bare = f.levelCircle == false
+    local autoText = f.levelAutoText or textPx
+    f.levelAuto = { lw, lh, bare and math.floor(autoText * UF.LEVEL_BARE_TEXT + 0.5) or autoText }
+    local bw = look.wPx and look.wPx > 0 and look.wPx or lw
+    icons.level:SetSize(bw, look.hPx and look.hPx > 0 and look.hPx or lh)
+    f.levelBaseW = bw   -- what UF.FitLevelBox starts from, so it never builds on its own pixel
+    -- A drawn badge: any shape but Classic, with a circle, not as the set-in portrait's tag.
+    f.levelDrawn = not bare and not f.levelTagged and look.shape ~= "classic"
+    -- Level circle off: just the digits, with a dark edge and the room the circle
+    -- left. The art stays as the anchor.
     UF.PaintLevelBadge(f, st.levelBadgeColor or UF.LEVEL_RING)
     if st.levelBare ~= bare then
         st.levelBare = bare
@@ -4877,6 +5000,17 @@ function UF.LayoutStatus(f, cfg)
         textPx = math.floor(textPx * UF.LEVEL_BARE_TEXT + 0.5)
     end
     Style.SetTextSize(st.levelText, textPx)
+    st.levelText:ClearAllPoints()
+    if f.levelDrawn then
+        st.levelText:SetPoint("CENTER", icons.level, "CENTER", 0, 0)
+        UF.FitLevelBox(f)
+        UF.PaintLevelRing(f)
+    else
+        -- The classic badge: the digits nudged to the art's middle, as they always were.
+        local nudge = f.levelTagged and UF.LEVEL_NUDGE_TAG or onRing and UF.LEVEL_NUDGE or UF.LEVEL_NUDGE_BARE
+        st.levelText:SetPoint("CENTER", icons.level, "CENTER", nudge[1], nudge[2])
+        st.levelBadge:Hide()
+    end
     local b = icons.level:GetHeight() * (bare and UF.LEVEL_BARE_SKULL or UF.SKULL_SIZE)
     st.skull:SetSize(b, b)
 end
@@ -4958,6 +5092,7 @@ function UF.UpdateStatus(f, sample, animate)
         for _, t in pairs(st.icons) do t:Hide() end
         st.skull:Hide()
         st.levelText:Hide()
+        st.levelBadge:Hide()
         st.pvpOn = false
         UF.UpdatePvPTimer(f)
         return
@@ -5001,7 +5136,14 @@ function UF.UpdateStatus(f, sample, animate)
     -- An empty group slot has no unit yet, so no level.
     if sample then level = sample.level elseif u then level = UnitLevel(u) end
     local show = f.showLevel and type(level) ~= "nil"
-    st.icons.level:SetShown(show)
+    local look = f.levelLook or {}
+    -- The art is only drawn as the set-in portrait's tag (UF.PaintLevelBadge); the
+    -- badge draws the rest. It stays shown with the level: it anchors the digits and
+    -- the skull, and the page's preview can pick it to jump to the Level tab.
+    st.icons.level:SetShown(show == true)
+    local badge = show and f.levelDrawn == true
+    st.levelBadge:SetShown(badge)
+    if badge then UF.PaintLevelRing(f) end
     local skull = show and not isSecret(level) and level < 1
     st.skull:SetShown(skull)
     st.levelText:SetShown(show and not skull)
@@ -5015,9 +5157,15 @@ function UF.UpdateStatus(f, sample, animate)
         if animate and type(st.shownLevel) == "number" and level > st.shownLevel then
             DUI.Motion.Bump(st.levelText, UF.LEVEL_UP_BUMP, DUI.Motion.SLOW)
             DUI.Motion.Bump(st.icons.level, UF.LEVEL_UP_BUMP, DUI.Motion.SLOW)
+            DUI.Motion.Bump(st.levelBadge.fill, UF.LEVEL_UP_BUMP, DUI.Motion.SLOW)
+            DUI.Motion.Bump(st.levelBadge.ring, UF.LEVEL_UP_BUMP, DUI.Motion.SLOW)
         end
         st.shownLevel = level
         st.levelText:SetText(level)
+        if badge then
+            UF.FitLevelBox(f)
+            UF.PaintLevelRing(f)   -- the box may have grown a pixel
+        end
     end
     UF.PaintLevel(f, u, sample, level)
 end
@@ -6045,6 +6193,8 @@ function UF.ApplyCrest(f, c)
             local m = f.crestShown and UF.ELITE_RING_COLORS[kind] or UF.LEVEL_RING
             f.levelRing = m
             if not f.levelTagged then UF.PaintLevelBadge(f, m) end
+            f.levelRingBase = f.crestShown and UF.ELITE_RING_COLORS[kind] or nil
+            UF.PaintLevelRing(f)
         end
         -- The tab's lit top edge. A name row has no shell to edge.
         f.tabEdge:SetShown(f.crestShown and not f.nameRow)
