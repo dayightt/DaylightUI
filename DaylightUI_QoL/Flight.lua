@@ -36,7 +36,9 @@ local Flight = {
     START_WAIT = 10,    -- seconds after picking a flight point to wait for take-off
     MIN_LEARN = 5,      -- a shorter "flight" is a hiccup, not a route: not learned
     TRUST = 0.25,       -- a learned time this far (a share) from the game's path length is wrong
+    AGREE = 2,          -- whole flights that must agree before a time far over the map's route is used
     RESUME_MAX = 3600,  -- a saved flight older than this is stale (after a /reload)
+    RESUME_WAIT = 10,   -- seconds after entering the world to wait for the taxi flag with a saved flight
     SOON = 10,          -- seconds left under which the time turns amber
     LEAVE_INSET = 5,    -- the land-early button's room from the box's top right corner
     GLOW = DUI.MEDIA .. "char-glow.png",
@@ -74,8 +76,10 @@ DUI.Media.RegisterSlot(Flight.FONT, "QoL", "flightFont", "font")
 
 local mod, wired, holder
 local nodes, here = {}, nil   -- the open taxi map's points: slot -> { name, id }; where you are
-local pending                  -- { key, back, name, from, guess, stops, at }: picked, not in the air yet
-local flight                   -- { key, name, from, start, total?, stops, early? }: in the air
+local pending                  -- { key, back, name, from, guess, sure, stops, at }: picked, not in the air yet
+local flight                   -- { key, name, from, start, total?, guess, sure, stops, early? }: in the air
+local resume                   -- { by, login }: a saved flight waiting for the taxi flag after entering the world
+local seenAt                   -- the last time() written into the saved flight
 local vis = 0                  -- 0 hidden .. 1 fully in
 local welcome                  -- the landing splash
 local welcomeRun = 0           -- each splash's id: a newer one stops the older one's timers
@@ -97,6 +101,15 @@ function Flight.Routes()
     local root = DUI.DB.Root()
     if type(root.flightTimes) ~= "table" then root.flightTimes = {} end
     return root.flightTimes
+end
+
+-- Whole flights that ran far over the map's own route, per account:
+-- "<from>><to>" -> { t = seconds of the newest, n = how many in a row agreed }.
+-- Kept apart so one odd flight never replaces a good time.
+function Flight.Doubts()
+    local root = DUI.DB.Root()
+    if type(root.flightDoubts) ~= "table" then root.flightDoubts = {} end
+    return root.flightDoubts
 end
 
 -- The flight in the air, kept per character so a /reload mid-flight resumes it.
@@ -150,11 +163,56 @@ function Flight.Hops(slot)
     return hops
 end
 
--- The guessed time over those legs, and where each stop falls along the way
--- (0..1). Without the legs, the straight path between the two points.
+-- The quickest way from one point to another over the game's paths, in
+-- seconds, or nil when no paths join them. The game flies over the points you
+-- know, so a real flight can take longer, never much less.
+local quickest = {}
+local function shortest(a, b)
+    local P = ns.FlightPaths
+    if not (P and a and b) then return nil end
+    if quickest.paths ~= P then quickest = { paths = P } end
+    local key = a .. ">" .. b
+    if quickest[key] ~= nil then return quickest[key] or nil end
+    local near = {}
+    for k, s in pairs(P) do
+        local x, y = k:match("^(%d+)>(%d+)$")
+        x, y = tonumber(x), tonumber(y)
+        if x and y then
+            near[x] = near[x] or {}
+            near[y] = near[y] or {}
+            near[x][y] = math.min(near[x][y] or s, s)
+            near[y][x] = math.min(near[y][x] or s, s)
+        end
+    end
+    local dist, done = { [a] = 0 }, {}
+    while true do
+        local u, best
+        for n, d in pairs(dist) do
+            if not done[n] and (not best or d < best) then u, best = n, d end
+        end
+        if not u or u == b then break end
+        done[u] = true
+        for n, s in pairs(near[u] or {}) do
+            if not dist[n] or best + s < dist[n] then dist[n] = best + s end
+        end
+    end
+    quickest[key] = dist[b] or false
+    return dist[b]
+end
+
+-- The guessed time over those legs, where each stop falls along the way
+-- (0..1), and whether it's sure. Legs from the map are the very route the
+-- game flies, so a whole flight lands close to their time. Without them, the
+-- quickest way over the game's paths, with no stops: only a floor, since the
+-- game flies over the points you know and can take the long way round.
 function Flight.Guess(from, to, hops)
     if not hops then
-        if from and to and from.id and to.id then hops = { { from.id, to.id } } else return nil end
+        if not (from and to and from.id and to.id) then return nil end
+        local direct = leg(from.id, to.id)
+        if direct then return direct, {}, false end
+        local s = shortest(from.id, to.id)
+        if s and s > 0 then return s, {}, false end
+        return nil
     end
     local total, at = 0, {}
     for i, h in ipairs(hops) do
@@ -165,7 +223,7 @@ function Flight.Guess(from, to, hops)
     end
     if total <= 0 then return nil end
     for i = 1, #at do at[i] = at[i] / total end
-    return total, at
+    return total, at, true
 end
 
 -- Each stop's name along the way, in order (the last hop's end is the
@@ -711,12 +769,43 @@ end
 
 local function stopDriver() if driver then driver:Hide() end end
 
+local function near(a, b) return math.abs(a - b) <= b * Flight.TRUST end
+
 -- Whether a flown time fits the game's own path length for the route. A
--- whole flight lands within a few seconds of it, so one far off was cut
--- short (or ran on) some way the timer didn't see.
-local function fits(t, guess)
+-- flight far shorter was cut short some way the timer didn't see. Against
+-- the map's own legs (sure), a far longer one doesn't fit either: the time
+-- was learned when the game flew another way, before a new point gave it a
+-- shorter one. Without the legs the guess is only a floor.
+local function fits(t, guess, sure)
     if not guess then return true end
-    return math.abs(t - guess) <= guess * Flight.TRUST
+    if sure then return near(t, guess) end
+    return t >= guess * (1 - Flight.TRUST)
+end
+
+-- A doubt measured over the same route as now (the same guess), or nil: a
+-- new point that changes the route makes it worthless.
+local function doubtFor(key, guess)
+    local d = key and Flight.Doubts()[key]
+    if type(d) == "table" and type(d.t) == "number" and type(d.n) == "number"
+        and type(guess) == "number" and d.g == math.floor(guess + 0.5) then
+        return d
+    end
+end
+
+-- A whole flight's time: kept when it fits the path. One far over the map's
+-- route waits in the doubts until AGREE flights in a row over that route say
+-- the same (the path table is off for it); a far shorter one never counts.
+local function learn(f, took)
+    local key, doubts = f.key, Flight.Doubts()
+    took = math.floor(took + 0.5)
+    if fits(took, f.guess, f.sure) then
+        Flight.Routes()[key] = took
+        doubts[key] = nil
+    elseif f.sure and took > f.guess then
+        local d = doubtFor(key, f.guess)
+        local n = (d and near(took, d.t)) and d.n + 1 or 1
+        doubts[key] = { t = took, n = n, g = math.floor(f.guess + 0.5) }
+    end
 end
 
 local function land()
@@ -725,35 +814,50 @@ local function land()
     saved(false)
     stopDriver()
     local took = GetTime() - f.start
-    if f.key and not f.early and took >= Flight.MIN_LEARN and fits(took, f.guess) then
-        Flight.Routes()[f.key] = math.floor(took + 0.5)
-    end
+    if f.key and not f.early and took >= Flight.MIN_LEARN then learn(f, took) end
     Flight.Update()
     if not f.early then Flight.Welcome(f.name) end
 end
 
--- Your own last flight of the route first; then the game's paths; then the
+-- Flights over this same route that agreed against the path table first
+-- (always newer than the route's kept time: a fitting flight clears them);
+-- then your own last flight of the route; then the game's paths; then the
 -- way back's flight, close enough to count down from. A learned time far
--- from the path length (saved before it was checked on landing) gives way
--- to the path length.
-local function knownTime(key, back, guess)
+-- from the path length (saved before it was checked, or over a way the game
+-- no longer flies) gives way to the path length.
+local function knownTime(key, back, guess, sure)
     local routes = Flight.Routes()
+    local d = sure and doubtFor(key, guess)
+    if d and d.n >= Flight.AGREE then return d.t end
     local own = key and routes[key]
-    if type(own) == "number" and fits(own, guess) then return own end
+    if type(own) == "number" and fits(own, guess, sure) then return own end
     return guess or (back and routes[back]) or nil
 end
 
 local function remember()
     saved({ key = flight.key, back = flight.back, name = flight.name, from = flight.from,
-            guess = flight.guess, stops = flight.stops, early = flight.early or nil,
-            names = flight.names, landAt = flight.landAt, wall = time() - (GetTime() - flight.start) })
+            guess = flight.guess, sure = flight.sure or nil, stops = flight.stops, early = flight.early or nil,
+            names = flight.names, landAt = flight.landAt, wall = time() - (GetTime() - flight.start),
+            seen = time() })
+    seenAt = time()
+end
+
+-- The last moment the flight was seen in the air, kept once a second: after a
+-- logout the flight carries on from there.
+local function markSeen()
+    local now = time()
+    if now == seenAt then return end
+    seenAt = now
+    local s = saved()
+    if type(s) == "table" then s.seen = now end
 end
 
 local function takeOff(p, start)
-    flight = { key = p.key, back = p.back, name = p.name, from = p.from, guess = p.guess,
+    local sure = p.sure == true and type(p.guess) == "number" or nil
+    flight = { key = p.key, back = p.back, name = p.name, from = p.from, guess = p.guess, sure = sure,
                stops = p.stops, names = p.names, landAt = p.landAt,
                start = start or GetTime(), early = p.early }
-    flight.total = knownTime(p.key, p.back, p.guess)
+    flight.total = knownTime(p.key, p.back, p.guess, sure)
     pending = nil
     remember()
     Flight.Update()
@@ -762,6 +866,7 @@ end
 function Flight.Tick()
     if flight then
         if not onTaxi() then land() return end
+        markSeen()
         -- Still in the air past the time counted down from: the game's path
         -- length takes over while it's longer, rather than "Almost there".
         local took = GetTime() - flight.start
@@ -776,6 +881,13 @@ function Flight.Tick()
     elseif pending then
         if onTaxi() then takeOff(pending)
         elseif GetTime() - pending.at > Flight.START_WAIT then pending = nil stopDriver() end
+    elseif resume then
+        if onTaxi() then Flight.Resume(resume.login)
+        elseif GetTime() > resume.by then
+            resume = nil
+            saved(false)
+            stopDriver()
+        end
     else
         stopDriver()
     end
@@ -842,10 +954,12 @@ function Flight.OnTake(slot)
         to = { name = TaxiNodeName(slot) }
     end
     if not (to and type(to.name) == "string" and to.name ~= "") then return end
+    -- A new pick wins over a saved flight still waiting to be resumed.
+    resume = nil
     local hops = Flight.Hops(slot)
-    local guess, stops = Flight.Guess(here, to, hops)
+    local guess, stops, sure = Flight.Guess(here, to, hops)
     pending = { key = Flight.Key(here, to), back = Flight.Key(to, here), name = to.name,
-                from = here and here.name or nil, guess = guess, stops = stops,
+                from = here and here.name or nil, guess = guess, sure = sure, stops = stops,
                 names = stopNames(hops), at = GetTime() }
     startDriver()
 end
@@ -864,7 +978,7 @@ end
 -- after either, and a stun or a closed talk with no flight is dropped after
 -- START_WAIT like an unused pick. A pick on the map is never overwritten.
 function Flight.OnTalked()
-    if not enabled() or flight or pending then return end
+    if not enabled() or flight or pending or resume then return end
     local r = Flight.TalkedRoute()
     if not r then return end
     local from, to = { id = r.from, name = r.fromName }, { id = r.to, name = r.name }
@@ -875,18 +989,42 @@ function Flight.OnTalked()
     if onTaxi() then takeOff(pending) end
 end
 
--- After a /reload (or a login) mid-flight: carry on from the saved take-off.
--- After a login the time logged out counted as flying, so that flight isn't learned.
+-- After a /reload or a login mid-flight: carry on from the saved take-off.
+-- A /reload counts from the take-off by the clock. After a login the flight
+-- carries on from where it was last seen, so the time logged out doesn't
+-- count, and that flight isn't learned. The taxi flag can come a moment after
+-- entering the world, so the saved flight waits RESUME_WAIT for it before
+-- it's dropped.
 function Flight.Resume(login)
     if flight or not enabled() then return end
+    login = login or (resume and resume.login) or nil
     local s = saved()
-    if type(s) ~= "table" then return end
-    local ago = type(s.wall) == "number" and time() - s.wall or nil
-    if not onTaxi() or not ago or ago < 0 or ago > Flight.RESUME_MAX then
+    if type(s) ~= "table" then resume = nil return end
+    local wall, now = s.wall, time()
+    local seen = type(s.seen) == "number" and s.seen or nil
+    local ago
+    if type(wall) == "number" then
+        -- A flight saved by an older release has no `seen`: counted by the clock.
+        if login and seen and seen >= wall and seen <= now then ago = seen - wall
+        else ago = now - wall end
+    end
+    -- Long unseen is stale, unless a login can count from where it was seen.
+    local stale = ago and now - (seen or wall) > Flight.RESUME_MAX and not (login and seen)
+    if not ago or ago < 0 or stale then
+        resume = nil
         saved(false)
         return
     end
-    takeOff({ key = s.key, back = s.back, name = s.name, from = s.from, guess = s.guess,
+    if not onTaxi() then
+        if not resume then resume = { by = GetTime() + Flight.RESUME_WAIT } end
+        resume.login = login
+        startDriver()
+        return
+    end
+    resume = nil
+    -- A flight saved by an older release has no `sure`: its guess counts as a floor.
+    takeOff({ key = s.key, back = s.back, name = s.name, from = s.from,
+              guess = type(s.guess) == "number" and s.guess or nil, sure = s.sure == true,
               stops = type(s.stops) == "table" and s.stops or nil,
               names = type(s.names) == "table" and s.names or nil,
               landAt = type(s.landAt) == "number" and s.landAt or nil,
@@ -953,11 +1091,12 @@ function Flight.Enable(m)
         DUI.RegisterEvent("TAXIMAP_OPENED", function() if enabled() then Flight.ReadMap() end end)
         DUI.RegisterEvent("GOSSIP_CLOSED", Flight.OnTalked)
         DUI.RegisterEvent("PLAYER_CONTROL_LOST", Flight.OnTalked)
+        -- Entering the world says whether it's a login: a flight already
+        -- resumed (switched on just before) is read back again as one.
         DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
-            -- Enable resumed it already, not knowing yet whether this is a login.
-            if isLogin == true and flight and not flight.early then
-                flight.early = true
-                remember()
+            if isLogin == true and flight then
+                flight = nil
+                stopDriver()
             end
             Flight.Resume(isLogin == true)
         end)
@@ -971,13 +1110,14 @@ function Flight.Enable(m)
         DUI.On("SettingChanged", function(scope) if scope == "general" then restyle() end end)
     end
     if enabled() then build() end
-    Flight.Resume()
+    -- No resume here: PLAYER_ENTERING_WORLD comes next and says whether
+    -- this is a login or a /reload.
 end
 
 function Flight.Refresh(m)
     mod = m
     if not enabled() then
-        pending = nil
+        pending, resume = nil, nil
         if flight then flight = nil stopDriver() end
         Flight.StopWelcome()
     else

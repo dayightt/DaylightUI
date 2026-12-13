@@ -664,7 +664,7 @@ local function makeTools(page)
         onChange = function() Roster.Render(false) end })
     page.add = W().IconButton(page, "ui-plus.png", function()
         return L["Invite to guild"], Roster.InviteOff()
-    end, function() if not Roster.InviteOff() then ns.Menus.Invite() end end, W().INPUT_H)
+    end, nil, W().INPUT_H)
     page.chips = { list = {}, byId = {} }
     for _, id in ipairs(Roster.FILTERS) do
         local b = W().Chip(page, Roster.FILTER_WORD[id])
@@ -692,6 +692,8 @@ function Roster.Tools(side)
     local inviter = rights.invite or rights.officer or rights.leader
     page.add:SetShown(inviter and true or false)
     page.add.SetOff(Roster.InviteOff() ~= nil)
+    -- Invite opens the game's own name box (Menus.InviteHand).
+    if Roster.InviteOff() == nil then ns.Menus.InviteHand(page.add) else ns.Window.Handing(page.add, nil) end
     page.add:ClearAllPoints()
     page.add:SetPoint("TOPRIGHT", page, "TOPRIGHT", right, -Roster.TOP)
     page.search:ClearAllPoints()
@@ -765,10 +767,16 @@ function Roster.Footer()
     if not page then return end
     local rights = ns.Data.Rights()
     local list = {}
+    local invite
     local why = Roster.InviteOff()
     if rights.invite or rights.officer or rights.leader then
-        list[#list + 1] = { text = L["Invite to guild"], tone = "main", off = why ~= nil, onClick = ns.Menus.Invite,
-            tip = function() if why then DUI.Tips.Text(why, Style.INK.BAD) end end }
+        -- Off in a fight: the game's window, whose box invites, can't be shown then.
+        list[#list + 1] = { text = L["Invite to guild"], tone = "main", off = why ~= nil or InCombatLockdown(),
+            tip = function()
+                if why then DUI.Tips.Text(why, Style.INK.BAD)
+                elseif InCombatLockdown() then DUI.Tips.Text(L["Not in a fight."], Style.INK.BAD) end
+            end }
+        invite = #list
     end
     local control
     if rights.leader or rights.officer then
@@ -785,6 +793,8 @@ function Roster.Footer()
     for i, b in ipairs(page.footer.buttons) do
         if i == control then
             ns.Window.Handing(b, ns.Clubs.LendOn(ns.Data.ClubId()))
+        elseif i == invite and not why then
+            ns.Menus.InviteHand(b)
         else
             ns.Window.Handing(b, nil)
         end

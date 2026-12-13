@@ -137,12 +137,12 @@ function Power.Paint(p, token)
         if not ns.Plate.Owned("powerBack") then ns.Plate.SetBackColor(bar, Style.PowerColor(token)) end
     elseif c.powerColor == "custom" and type(c.powerCustom) == "table" then
         local k = c.powerCustom
-        Style.SetBarColor(bar, Style.Soften(k[1], k[2], k[3]))
-        DUI.Gradients.PaintFrom(bar, { k[1], k[2], k[3] })
+        ns.Plate.SetBarColor(bar, Style.Soften(k[1], k[2], k[3]))
+        DUI.Gradients.PaintFrom(bar, { k[1], k[2], k[3] }, ns.Plate.SetBarColor)
     elseif c.powerColor == "customGradient" then
-        DUI.Gradients.PaintStops(bar, c.powerGradient or ns.cfg.powerGradient)
+        DUI.Gradients.PaintStops(bar, c.powerGradient or ns.cfg.powerGradient, ns.Plate.SetBarColor)
     else
-        DUI.Gradients.Paint(bar, DUI.Gradients.PowerKey(token))
+        DUI.Gradients.Paint(bar, DUI.Gradients.PowerKey(token), ns.Plate.SetBarColor)
     end
     ns.Plate.Painted(p)
 end

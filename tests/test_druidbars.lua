@@ -243,6 +243,60 @@ T.test("druid bars: shifting in a fight draws everything from secret power with 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Without the mana row a caster has two rows and a cat one: each shift laid
+-- every unit frame out again, raid included.
+T.test("druid bars: a shift that changes the number of rows never lays every unit frame out again", function()
+    local DUI, ns = druid({ before = function() furor(5) end })
+    DUI:Set("UnitFrames", "druid.showMana", false)
+    stub.RunTimers()
+    local real, calls = ns.Refresh, 0
+    ns.Refresh = function(...) calls = calls + 1; return real(...) end
+    local h = ns.playerCastbar
+    local before = ns.DruidBars.Room()
+    shift("ENERGY")
+    T.truthy(ns.DruidBars.Room() < before, "one row less")
+    T.eq(calls, 0, "no full layout")
+    T.eq(h.room, ns.DruidBars.Room(), "the cast bar still clears the rows")
+    local lift = h.column and h.column.lift
+    real(ns.module or DUI.modules and DUI.modules.UnitFrames or DaylightUI:GetModule("UnitFrames"))
+    stub.RunTimers()
+    T.eq(h.column and h.column.lift, lift, "right where a full layout puts it")
+    shift("MANA")
+    T.eq(h.room, ns.DruidBars.Room())
+    T.eq(calls, 0)
+    ns.Refresh = real
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Every rage or mana tick after leaving Cat Form in a fight set a hundred bars and
+-- wrote a hundred texts again, all to the same thing.
+T.test("druid bars: the secret energy's steps are only set when they change", function()
+    local _, ns = druid({ powerType = 3, powerToken = "ENERGY", power = 50, before = function() furor(3) end })
+    stub.RunTimers()
+    stub.EnterCombat()
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "ENERGY")
+    shift("RAGE")
+    local r = row(ns, "energy")
+    T.truthy(r.secret:IsShown())
+    local n = 0
+    for _, s in ipairs(r.steps) do
+        local set = s.th.SetValue
+        s.th.SetValue = function(...) n = n + 1; return set(...) end
+        if s.text then
+            local w = s.text.SetFormattedText
+            s.text.SetFormattedText = function(...) n = n + 1; return w(...) end
+        end
+    end
+    for _ = 1, 5 do stub.FireEvent("UNIT_POWER_FREQUENT", "player", "RAGE") end
+    T.eq(n, 0, "a bear's stored energy stands still")
+    shift("ENERGY")
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "ENERGY")
+    n = 0
+    shift("RAGE")
+    T.truthy(n > 0, "left Cat Form again: the new energy is drawn")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("druid bars: the energy clock and the stored energy survive a reload", function()
     local DUI = druid({ powerType = 3, powerToken = "ENERGY", power = 40, before = function() furor(3) end })
     stub.RunTimers()

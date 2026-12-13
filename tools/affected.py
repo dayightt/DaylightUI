@@ -29,6 +29,9 @@ MODULE_FLAGS = {
     "DaylightUI_Tooltip": "tooltip", "DaylightUI_QoL": "qol", "DaylightUI_Chat": "chat",
     "DaylightUI_InfoPanel": "infopanel", "DaylightUI_Quests": "quests", "DaylightUI_AuctionHouse": "auctionhouse", "DaylightUI_Procs": "procs",
 }
+# The language files and the load-on-demand addon that loads them for a picked
+# language: test_locale is their test (no stub.Load flag loads them).
+LANGUAGE_DIRS = ("Locales", "DaylightUI_Languages")
 # Core windows: a folder -> the word its tests and world file are named by.
 CORE_WINDOWS = {"Book": "book", "Character": "char", "Npc": "npc", "Inspect": "inspect", "Craft": "craft",
                 "Lfg": "lfg", "Mail": "mail", "Social": "social", "Guild": "guild", "Legacy": "legacy"}
@@ -170,6 +173,8 @@ def pick(files, tests, text_changed):
         if f.endswith(".toc"):
             add("test_hygiene", f)
             add("test_guards", f)
+            if top in LANGUAGE_DIRS or f == "DaylightUI.toc":
+                add("test_locale", f, True)
             continue
         if not f.endswith(".lua"):
             wide.append(f)
@@ -178,7 +183,7 @@ def pick(files, tests, text_changed):
             add(t, "every shipped Lua change", True)
         if MOVES.search(f):
             add("test_release_moves", f + " (could move a returning player's setup)", True)
-        if top == "Locales":
+        if top in LANGUAGE_DIRS:
             add("test_locale", f, True)
             continue
         if name == "PatchNotes.lua":

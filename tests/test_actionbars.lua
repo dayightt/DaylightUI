@@ -1500,10 +1500,83 @@ T.test("action bars: Settings for and Copy look from on the options page", funct
     copy.func()
     T.isnil(DUI:Get("ActionBars", "barLooks.left.border"), "copied from All bars: none of its own")
     T.eq(border.get(), 5)
-    pick.set("cdm")
-    T.truthy(find("Show keybinds").hidden(function() end), "keybind rows aren't the Cooldown Manager's")
-    T.falsy(border.hidden(function() end), "its border is")
+    local values = pick.choices()
+    T.isnil(values.cdm, "the Cooldown Manager's look is on its own page")
     pick.set("all")
+end)
+
+T.test("action bars: the Cooldown Manager's icon look is on the Cooldown Manager page", function()
+    local DUI = login()
+    local page
+    for _, pg in DUI.Options.Pages() do
+        if pg.id == "cdm.layout" then page = pg end
+    end
+    local rows = {}
+    for _, g in ipairs(page.groups) do
+        for _, it in ipairs(g.items) do
+            if it.label then rows[it.label] = it end
+        end
+    end
+    T.isnil(rows["Icon look"], "no button sending you to the Action Bars page")
+    for _, label in ipairs({ "Button shape", "Border style", "Border thickness", "Corners", "Button shadow",
+        "Border glow", "Glow color", "Border color", "Custom border color", "Icon zoom", "Copy look from",
+        "Keybind color", "Short keybinds", "Stack count size", "Stack count color", "Show cooldown numbers",
+        "Cooldown number size", "Cooldown number color", "Cooldown shade color", "Cooldown shade opacity",
+        "Cooldown edge" }) do
+        T.truthy(rows[label], label)
+    end
+    for _, label in ipairs({ "Settings for", "Show keybinds", "Macro name size", "Show spell costs", "Pressed color" }) do
+        T.isnil(rows[label], label .. " isn't the Cooldown Manager's")
+    end
+    -- The rows write the Cooldown Manager's own look, never every bar's.
+    DUI:Set("ActionBars", "look.border", 3)
+    local border = rows["Border thickness"]
+    T.eq(border.get(), 3, "follows every bar's until it has its own")
+    border.set(5)
+    T.eq(DUI:Get("ActionBars", "barLooks.cdm.border"), 5, "its own")
+    T.eq(DUI:Get("ActionBars", "look.border"), 3, "every bar's untouched")
+    T.eq(border.default(), 3, "resets to every bar's")
+    rows["Border glow"].set("neon")
+    T.eq(DUI:Get("ActionBars", "barLooks.cdm.glowPart"), "neon", "Border glow: the Cooldown Manager's own")
+    T.isnil(DUI:Get("ActionBars", "look.glowPart") ~= "general" and true or nil, "every bar's glow untouched")
+    -- Its keybind rows follow its own keybind switch.
+    DUI:Set("ActionBars", "cdmKeybinds", false)
+    T.truthy(rows["Keybind color"].disabled(function(k) return DUI:Get("ActionBars", k) end), "keys off: color waits")
+    -- Copy a bar's look onto it.
+    DUI:Set("ActionBars", "barLooks.bar2.zoom", 0.3)
+    rows["Copy look from"].set("bar2")
+    rows["Copy the look"].func()
+    T.eq(DUI:Get("ActionBars", "barLooks.cdm.zoom"), 0.3, "bar 2's look copied")
+    T.isnil(DUI:Get("ActionBars", "barLooks.cdm.border"), "replaced, not merged")
+    local get = function(k) return DUI:Get("ActionBars", k) end
+    T.falsy(border.disabled(get), "open with the Cooldown Manager on")
+    DUI:Set("ActionBars", "cooldowns", false)
+    T.truthy(border.disabled(get), "waits while the Cooldown Manager is off")
+end)
+
+T.test("action bars: a thick border's band follows the button's own border color", function()
+    local DUI = login()
+    local S, Skin = DUI.Style, stub.actionbars.Skin
+    local b = _G.DaylightUIBar1Button2
+    local function band(s) local r, g, bl = s.band.TOP:GetVertexColor(); return { r, g, bl } end
+    DUI:Set("ActionBars", "look.border", 4)
+    local s = Skin.GetParts(b).back
+    T.truthy(S.IsHeavy(s), "4px draws the band")
+    DUI:Set("ActionBars", "look.borderColor", "custom")
+    DUI:Set("ActionBars", "look.borderCustom", { 0, 0, 0 })
+    T.rgb(band(s), { 0, 0, 0 }, "black all the way through, not General's warm band")
+    DUI:Set("ActionBars", "look.borderCustom", { 0, 1, 0 })
+    T.rgb(band(s), { 0, S.BAND_K, 0 }, "a darker shade of the picked color, as General's")
+    DUI:Set("ActionBars", "look.borderColor", "accent")
+    local r, g, bl = S.Accent()
+    T.rgb(band(s), { r * S.BAND_K, g * S.BAND_K, bl * S.BAND_K }, "the accent's band")
+    DUI:Set("ActionBars", "look.borderColor", "shell")
+    T.rgb(band(s), S.BAND, "back to the shell's own band")
+    -- The Cooldown Manager's shells read the same look.
+    DUI:Set("ActionBars", "barLooks.cdm", { border = 4, borderColor = "custom", borderCustom = { 0, 0, 0 } })
+    local cs = DaylightUI.Style.Shell(CreateFrame("Frame", nil, UIParent), {})
+    Skin.PaintCdmShell(cs)
+    T.rgb(band(cs), { 0, 0, 0 }, "a Cooldown Manager shell's band too")
 end)
 
 T.test("action bars: zoom, border color, cooldown shade and edge, text colors", function()
@@ -3116,6 +3189,80 @@ T.test("new ranks: a learned rank takes the place of the one before it, in rank 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("new ranks: in the Gamepad profile the controller bars' slots get them too; other profiles keep only the usual bars", function()
+    local DUI = login()
+    _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
+    stub.spells[331] = { name = "Healing Wave", rank = "Rank 1" }
+    stub.spells[332] = { name = "Healing Wave", rank = "Rank 2" }
+    stub.spells[547] = { name = "Healing Wave", rank = "Rank 3" }
+    stub.spells[913] = { name = "Healing Wave", rank = "Rank 4" }
+    local function learn(id) stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", id, 1, false); stub.RunTimers() end
+    -- Mouse and keyboard profile: the controller bars' slots are left as they were.
+    DUI.DB.General().padFeatures = false
+    stub.slots[1] = { texture = "tex331", spellID = 331 }
+    stub.slots[211] = { texture = "tex331", spellID = 331 }   -- the controller bar: page 1, LT, face down
+    learn(332)
+    T.eq(stub.slots[1].spellID, 332, "the usual bar gets it")
+    T.eq(stub.slots[211].spellID, 331, "another profile: the controller bar untouched")
+    -- The Gamepad profile: every page of the controller bars.
+    DUI.DB.General().padFeatures = true
+    stub.slots[211] = { texture = "tex332", spellID = 332 }
+    stub.slots[200 + 2 * 28 + 5] = { texture = "tex332", spellID = 332 }   -- page 3
+    learn(547)
+    T.eq(stub.slots[211].spellID, 547, "the controller bar gets it")
+    T.eq(stub.slots[200 + 2 * 28 + 5].spellID, 547, "on page 3 too")
+    T.eq(stub.slots[1].spellID, 547)
+    T.isnil(stub.slots[200 + 3 * 28], "nothing past the controller bars' slots")
+    -- The one switch off: neither bar.
+    DUI:Set("ActionBars", "rankUp", false)
+    learn(913)
+    T.eq(stub.slots[211].spellID, 547, "off: the controller bar left alone")
+    T.eq(stub.slots[1].spellID, 547, "and the usual bar")
+    T.isnil(GetCursorInfo())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    DUI.DB.General().padFeatures = false
+    _G.C_GamepadUI = nil
+end)
+
+T.test("new ranks: in the Gamepad profile the controller bars get their spells back after a talent set switch", function()
+    local DUI = login()
+    local RU = stub.actionbars.RankUp
+    _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
+    local function clock(s) stub.now = (stub.now or 0) + s end
+    local function switch(to, slot211)
+        stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, to == 1 and 2 or 1)
+        stub.slots[211] = slot211
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 0)
+        clock(RU.SWAP_QUIET + 1)
+        stub.RunTimers()
+    end
+    stub.spells[11566] = { name = "Heroic Strike", rank = "Rank 6" }
+    stub.spells[11567] = { name = "Heroic Strike", rank = "Rank 7" }
+    local function round()
+        stub.knownSpells[11566], stub.knownSpells[11567] = true, nil
+        -- Set 1: Heroic Strike on the controller bar (LT, face down).
+        switch(1, { texture = "t", spellID = 11566 })
+        -- Set 2, rank 7 trained there: rank 6 leaves the spellbook.
+        switch(2, { texture = "t", spellID = 11566 })
+        stub.knownSpells[11566], stub.knownSpells[11567] = nil, true
+        stub.slots[211] = { texture = "t", spellID = 11567 }
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 211)
+        clock(10)
+        stub.RunTimers()
+        -- Back to set 1: the game drops the rank you no longer know.
+        switch(1, nil)
+        return stub.slots[211] and stub.slots[211].spellID
+    end
+    DUI.DB.General().padFeatures = true
+    T.eq(round(), 11567, "Gamepad profile: back, at the rank you know")
+    DUI.DB.General().padFeatures = false
+    DUI.DB.Character().barSpells = nil
+    T.isnil(round(), "another profile: the controller bar left as the game leaves it")
+    T.isnil(GetCursorInfo())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.C_GamepadUI = nil
+end)
+
 T.test("new ranks: a talent set swap places nothing, and a swap that can't land never empties a slot", function()
     login()
     stub.spells[78] = { name = "Heroic Strike", rank = "Rank 1" }
@@ -3194,10 +3341,89 @@ T.test("new ranks: spells trained in the other talent set come back on this set'
     stub.slots[5] = nil
     stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 5)
     stub.cursor = nil
-    clock(10)
-    switch(2, { [4] = { texture = "t", spellID = 11567 } })
+    clock(10); stub.RunTimers()
+    switch(2,{ [4] = { texture = "t", spellID = 11567 } })
     switch(1, { [4] = { texture = "t", spellID = 11567 } })
     T.isnil(stub.slots[5], "taken off on purpose: stays empty")
+    T.isnil(GetCursorInfo(), "nothing left on the cursor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Putting a spell back is only for the rank the game took off (a newer one was
+-- trained in the other set). A button that went empty while its spell is still
+-- in your spellbook is the set's own choice: a priest's unused buttons kept
+-- getting the other set's spells after going back to Primary, even on 2.6.2.
+T.test("new ranks: a switch never fills an empty button with a spell you still know", function()
+    login()
+    local RU = stub.actionbars.RankUp
+    local function clock(s) stub.now = (stub.now or 0) + s end
+    local function switch(to, bars)
+        stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, to == 1 and 2 or 1)
+        for slot = 1, 12 do stub.slots[slot] = bars[slot] end
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 0)
+        clock(RU.SWAP_QUIET + 1)
+        stub.RunTimers()
+    end
+    stub.spells[596] = { name = "Prayer of Healing", rank = "Rank 1" }
+    stub.spells[2944] = { name = "Devouring Plague", rank = "Rank 1" }
+    stub.knownSpells[596], stub.knownSpells[2944] = true, true
+    switch(1, { [4] = { texture = "t", spellID = 596 } })
+    clock(10); stub.RunTimers()
+    -- The button empties without the spell on the cursor (the game did it, or
+    -- something the memory couldn't see): the name stays remembered.
+    stub.slots[4] = nil
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
+    clock(10); stub.RunTimers()
+    switch(2, { [4] = { texture = "t", spellID = 2944 } })
+    clock(10); stub.RunTimers()
+    switch(1, {})
+    clock(10); stub.RunTimers()
+    T.isnil(stub.slots[4], "Prayer of Healing is still known: the empty button stays empty")
+    T.isnil(GetCursorInfo(), "nothing left on the cursor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game can hand over the new set's bars before it says the set changed. Those
+-- slot changes belong to the new set, never to the one being left, or switching
+-- back fills that set's empty buttons with the other set's spells (seen in game:
+-- a priest's unused buttons got spells after going back to Primary).
+T.test("new ranks: bars that arrive before the switch event never leak into the other set", function()
+    login()
+    local RU = stub.actionbars.RankUp
+    local function clock(s) stub.now = (stub.now or 0) + s end
+    stub.spells[596] = { name = "Prayer of Healing", rank = "Rank 1" }
+    stub.spells[2944] = { name = "Devouring Plague", rank = "Rank 1" }
+    stub.spells[33076] = { name = "Prayer of Mending", rank = "Rank 1" }
+    stub.knownSpells[596], stub.knownSpells[2944], stub.knownSpells[33076] = true, true, true
+    -- Bars first, the switch event after: the order the game may use.
+    local function switch(to, bars)
+        for slot = 1, 12 do
+            stub.slots[slot] = bars[slot]
+            stub.FireEvent("ACTIONBAR_SLOT_CHANGED", slot)
+        end
+        stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, to == 1 and 2 or 1)
+        clock(RU.SWAP_QUIET + 1)
+        stub.RunTimers()
+    end
+    -- Primary: Prayer of Mending in 3, slot 4 unused, a macro in 5.
+    local primary = { [3] = { texture = "t", spellID = 33076 }, [5] = { texture = "t", macro = 7 } }
+    local secondary = { [3] = { texture = "t", spellID = 33076 }, [4] = { texture = "t", spellID = 596 },
+        [5] = { texture = "t", spellID = 2944 } }
+    switch(1, primary)
+    clock(10); stub.RunTimers()
+    switch(2, secondary)
+    clock(10); stub.RunTimers()
+    switch(1, primary)
+    clock(10); stub.RunTimers()
+    T.isnil(stub.slots[4], "Primary's unused button stays empty")
+    T.eq(stub.slots[5] and stub.slots[5].macro, 7, "Primary's macro stays")
+    switch(2, secondary)
+    clock(10); stub.RunTimers()
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 596, "Secondary keeps Prayer of Healing")
+    T.eq(stub.slots[5] and stub.slots[5].spellID, 2944, "Secondary keeps Devouring Plague")
+    switch(1, primary)
+    clock(10); stub.RunTimers()
+    T.isnil(stub.slots[4], "still empty after another round")
     T.isnil(GetCursorInfo(), "nothing left on the cursor")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -3293,4 +3519,32 @@ T.test("action bars: spell costs show on the buttons, red while you're short", f
     stub.RunTimers()
     T.falsy(fs:IsShown(), "off: hidden")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("fade groups: three action bars, mouse on bar 2, bars 1 and 3 come back", function()
+    local DUI = login()
+    local Fade = DUI.Fade
+    local bars = { DaylightUIBar1, DaylightUIBar2, DaylightUIBar3 }
+    for _, f in ipairs(bars) do f.IsMouseOver = function() return false end end
+    local members = {}
+    for _, key in ipairs({ "main", "bar2", "left" }) do   -- Action Bar 1, 2, 3
+        DUI:Set("ActionBars", "bars." .. key .. ".fade.mode", "never")
+        members["ActionBars:bars." .. key .. ".fade"] = true
+    end
+    DUI:Set("general", "fadeGroups", { { id = 1, name = "Bars", members = members,
+        fade = { mode = "always", alpha = 0, delay = 1, mouseover = true, opacity = 1 } } })
+    stub.now = (stub.now or 0) + 2
+    Fade.Step()
+    for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    for i, f in ipairs(bars) do T.eq(f:GetAlpha(), 0, "bar " .. i .. " faded with its group") end
+    DaylightUIBar2.IsMouseOver = function() return true end
+    Fade.Step()
+    for _ = 1, 60 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    T.eq(DaylightUIBar1:GetAlpha(), 1, "bar 1 back with bar 2 under the mouse")
+    T.eq(DaylightUIBar3:GetAlpha(), 1, "bar 3 back too")
+    DaylightUIBar2.IsMouseOver = function() return false end
+    stub.now = stub.now + 2
+    Fade.Step()
+    for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    for i, f in ipairs(bars) do T.eq(f:GetAlpha(), 0, "bar " .. i .. " fades again with the rest") end
 end)

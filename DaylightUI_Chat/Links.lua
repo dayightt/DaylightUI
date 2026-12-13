@@ -126,20 +126,16 @@ function Links.LinkQuestie(link, text, button)
     return DUI.InsertLink(native)
 end
 
--- True for a community invite click, which must never go to SetItemRef from here.
--- The game creates its ticket listener on that click, and if the click came from
--- this box the listener stays untrusted for the whole session:
--- GetLastTicketResponse is refused, and so is every invite after it, even from
--- the game's own windows. RedeemTicket is refused for addons too, so the game's
--- window has to handle it.
+-- A community invite clicked on the box itself, where its twin missed. The game
+-- makes its one invite listener on the first invite click, and made from this
+-- box's click it stays untrusted all session: the game then refuses every invite's
+-- answer, even from its own chat. So the box never passes one on (it's in
+-- Box.GAME_ONLY: the twins are laid again for the next click, which is the
+-- game's). Shift-click still pastes it, as the game's click would. True if pasted.
 function Links.ClubTicket(link, text, button)
-    if type(link) ~= "string" or secret(link) then return false end
-    if not string.find(link, "^clubTicket:") then return false end
-    if button == "LeftButton" and IsModifiedClick and IsModifiedClick("CHATLINK") then
-        if type(text) == "string" and not secret(text) and DUI.InsertLink(text) then return true end
-    end
-    DUI.Print(L["Community invites only open from the game's own chat: set Chat style to Classic, then click it."])
-    return true
+    if type(link) ~= "string" or secret(link) or not string.find(link, "^clubTicket:") then return false end
+    if button ~= "LeftButton" or not (IsModifiedClick and IsModifiedClick("CHATLINK")) then return false end
+    return type(text) == "string" and not secret(text) and DUI.InsertLink(text) or false
 end
 
 -- ---------------------------------------------------------------------
@@ -165,7 +161,7 @@ end
 -- the game's last chat box tainted, so replying to a whisper in a battleground
 -- errored. The links the box handles itself are left as plain words in the
 -- twin: the frame takes no mouse, so a click there falls through to the box.
-Links.OWN = { clubTicket = true, questie = true, addon = true }
+Links.OWN = { questie = true, addon = true }
 
 -- Shift-click on a name asks the game's /who; its answer belongs on the tab you
 -- asked from, so the box is told (it can't see the game's own click).

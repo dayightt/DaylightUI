@@ -22,6 +22,10 @@ ns.DEFAULTS = {
     targetScale = true, -- size your target's plate and the others separately (below)
     target = { width = 1, height = 1, scale = 1.15, nameSize = 0 }, -- nameSize: target name (0 = Name size); the rest scale target Width and bar height, plus extra zoom
     others = { width = 1, height = 1, scale = 1 }, -- every other plate while you have a target (off by default: resizing every plate on a target switch cost frames in crowds)
+    -- The plates' own borders and shadows, or General's (Style.LookOf). sized: its
+    -- thickness was started from what the plates showed (Body.StartOwn).
+    frameStyle = DaylightUI.Style.LookDefaults({ sized = false }),
+    plateGlow = DaylightUI.DB.GlowDefaults(), -- the plates' own Border glow: follows General > Appearance, off, or its own style
     hoverLight = 0.15, -- hover highlight strength (0 = none; Plate.HOVER)
     targetStyle = "outline", -- target plate highlight: outline, glow or none
     targetAccent = true, -- outline or glow in the accent color; off uses the colors below
@@ -38,6 +42,9 @@ ns.DEFAULTS = {
     rangeFade = false, -- fade enemy plates your class's attacks can't reach (Range.SPELLS)
     rangeAlpha = 0.5, -- ...to this opacity
     backAlpha = 0.8, -- opacity of the empty part of health and power bars (Style.BAR_BACK_ALPHA = default); lower also thins the plate's dark backing (Plate.Clear)
+    backMode = "dim", -- the empty part's color: "dim" (the bar's own color at backBrightness) or "custom" (backColor)
+    backBrightness = 0.4, -- how much of the bar's color the empty part keeps (Style.BAR_BACK_DIM = the usual)
+    backColor = { 0.14, 0.14, 0.14 },
     width = 170,
     height = 16,
     reverseFill = false, -- health fills from the right instead of the left
@@ -146,6 +153,11 @@ ns.DEFAULTS = {
     castIcon = false, -- spell icon left of the cast bar
     castIconPos = "outleft", -- ...or "outright"
     castX = 0, castY = 0, -- cast bar offset from its spot under the health bar
+    -- The cast bar's spell name and time, each on its own: pos left|center|right,
+    -- x/y nudge it, size 0 follows the bar's height. The time shows what's left
+    -- ("left") or left out of the whole cast ("total").
+    castSpell = { show = true, size = 0, pos = "left", x = 0, y = 0, color = { INK.VALUE[1], INK.VALUE[2], INK.VALUE[3] } },
+    castTime = { show = true, format = "left", size = 0, pos = "right", x = 0, y = 0, color = { INK.VALUE[1], INK.VALUE[2], INK.VALUE[3] } },
     castTarget = false, -- who an enemy's cast is aimed at, in their class color, on its cast bar
     castKickMark = false, -- a thin mark on enemy casts where your interrupt comes off cooldown (DUI.Interrupt)
     kickStyle = "blade", -- interrupted cast animation, one of Motion.KICKS

@@ -122,8 +122,8 @@ function Copy.Show(cf)
     if not box then buildBox() end
     -- Same font, size and outline as the chat (Box.Font).
     if type(box.edit.SetFont) == "function" then
-        box.edit:SetFont(Style.FontFile(ns.MEDIA.font), ns.Chat.TextSize(),
-            (cfg and cfg.outline) and "OUTLINE" or "")
+        Style.SetFace(box.edit, Style.FontFile(ns.MEDIA.font), ns.Chat.TextSize(),
+            (cfg and cfg.outline) and "OUTLINE" or "", 0.9)
         box.edit:SetShadowOffset(1, -1)
         box.edit:SetShadowColor(0, 0, 0, 0.9)
     end

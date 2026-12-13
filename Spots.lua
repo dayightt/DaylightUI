@@ -64,7 +64,11 @@ function Spots.Valid(spot) return Spots.LABELS[spot] ~= nil end
 -- Returns { point, relPoint, x, y, flowAnchor, hDir, vDir, line }. The row is
 -- placed with SetPoint(point, frame, relPoint, x, y), flows from flowAnchor
 -- along hDir then vDir, and may be at most `line` px wide.
--- opts: { x, y (the nudge), line (the wanted row width) }.
+-- opts: { x, y (the nudge), line (the wanted row width), piece }.
+-- piece = one piece, not a row (a level badge, a crest): at an inside spot its
+-- middle sits on that spot's dot, so Top is above Middle is above Bottom
+-- whatever its size. A row hangs from the edge by its own edge, and a piece as
+-- tall as the frame placed that way ended up in the wrong row.
 function Spots.Layout(spot, grow, box, opts)
     opts = opts or {}
     local w, padX, padY = n(box.w), n(box.padX), n(box.padY)
@@ -80,6 +84,11 @@ function Spots.Layout(spot, grow, box, opts)
         if col == "C" then icon = 0 end
         L.x = (col == "L" and padX + cutL + icon) or (col == "R" and -(padX + cutR + icon)) or 0
         L.y = (row == "T" and -(padY + n(box.topInset))) or (row == "B" and padY + n(box.bottomInset)) or 0
+        if opts.piece then
+            L.point = "CENTER"
+            L.x = (col == "L" and padX + cutL) or (col == "R" and -(padX + cutR)) or 0
+            L.y = (row == "T" and -padY) or (row == "B" and padY) or 0
+        end
         L.vDir = row == "B" and "Up" or "Down"
         L.hDir = grow == "left" and "Left" or "Right"
         local room = w - 2 * padX - cutL - cutR - icon

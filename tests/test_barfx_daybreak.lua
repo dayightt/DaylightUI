@@ -523,10 +523,12 @@ T.test("Daybreak's settings: speed, strength and colors", function()
     DUI.BarFx.Kick(bar, 1)
     cfg.colors, cfg.colorA, cfg.colorB = "custom", { 0.1, 0.1, 0.1 }, { 1, 0, 0 }
     DUI.BarFx.Apply(bar)
+    -- A picked pair reads as itself: the sun in the second color with a little
+    -- warm light, the reaction in the first.
     local r, g, b = idle:GetVertexColor()
-    T.near(r, 1); T.near(g, 171 / 255); T.near(b, 159 / 255)
-    local rr = react:GetVertexColor()
-    T.near(rr, 1, nil, "the reaction takes the new tint")
+    T.truthy(r > 0.9 and g < 0.2 and b < 0.2, "the sun is red, not pale pink: " .. r .. "," .. g .. "," .. b)
+    local rr, rg, rb = react:GetVertexColor()
+    T.truthy(rr < 0.3 and rg < 0.3 and rb < 0.3, "the reaction takes the first color: " .. rr .. "," .. rg .. "," .. rb)
     T.truthy(shot:IsPlaying(), "and keeps playing")
     -- Class and accent modes paint without error.
     for _, mode in ipairs({ "class", "accent" }) do

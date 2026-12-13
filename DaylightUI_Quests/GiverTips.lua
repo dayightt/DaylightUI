@@ -195,9 +195,8 @@ function GT.Add(tip, list)
         local name = hex(c) .. (q.name or "?") .. "|r"
         tip:AddDoubleLine(icon .. name, right, c[1], c[2], c[3], rc[1], rc[2], rc[3])
     end
-    -- Refit to the new lines, but only if it's already showing (showing it from here
-    -- would run its show handlers tainted). Same as Tooltip.lua.
-    if tip.Show and tip:IsShown() then tip:Show() end
+    -- No Show here: this runs as one of the tooltip's post-calls, and the game
+    -- shows the tooltip after all of them (see Saved.OnTip in Bags).
 end
 
 -- The game's quest lines on mobs and items

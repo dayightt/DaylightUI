@@ -182,8 +182,16 @@ end
 local backs = setmetatable({}, { __mode = "k" }) -- game's edit box -> the shell behind it
 local typedTo = setmetatable({}, { __mode = "k" })
 
-function Feel.InputBack(eb, back) backs[eb] = back end
+function Feel.InputBack(eb, back)
+    backs[eb] = back
+    back:SetShown(not ns.Box.StoodIn())
+end
 function Feel.InputBacks() return backs end
+function Feel.InputBackOf(eb) return backs[eb] end
+-- A plugin standing in for the chat draws its own typing box look.
+function Feel.ShowInputBacks(on)
+    for _, back in pairs(backs) do back:SetShown(on) end
+end
 -- Forget the channel each box was last colored for, so the next look at it repaints.
 function Feel.ResetInputColors() for eb in pairs(typedTo) do typedTo[eb] = nil end end
 
@@ -209,9 +217,11 @@ function Feel.InputColor(eb, typing)
     local kind, color = Feel.ChannelColor(eb)
     local key = kind and (kind .. (kind == "CHANNEL" and tostring(eb:GetAttribute("channelTarget")) or ""))
     if key == typedTo[eb] then return end
+    local was = typedTo[eb]
     typedTo[eb] = key
     if not ns.Chat.ApiOwned("inputs") then Feel.EaseBorder(Style.GetShell(back), color, M().FAST) end
     ns.Chat.ApiPainted()
+    if was ~= nil or key ~= nil then DUI.Fire("ChatChannelChanged") end
 end
 
 -- ---------------------------------------------------------------------
@@ -221,7 +231,8 @@ end
 -- One light around the panel border, then it fades. Parented to the holder so a
 -- floating chat still shows where the whisper landed.
 function Feel.Whisper()
-    if not (trace and M().On()) then return end
+    -- The light runs round Daylight UI's panel, which a stand-in has put away.
+    if not (trace and M().On()) or ns.Box.StoodIn() then return end
     light:SetAlpha(1)
     trace.Snap(0)
     M().Tween(trace, 0, 1, M().SLOW, function(p) trace.Draw(p, true) end, function()

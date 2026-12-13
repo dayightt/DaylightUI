@@ -53,9 +53,9 @@ local function openCooldowns()
     if type(settings) == "table" and type(settings.ShowUIPanel) == "function" then settings:ShowUIPanel(false) end
 end
 
-local function closeMenu()
-    if type(HideUIPanel) == "function" then HideUIPanel(GameMenuFrame) else GameMenuFrame:Hide() end
-end
+-- Never through HideUIPanel: from addon code it leaves the game's panel manager
+-- tainted (Win.HideGame).
+local function closeMenu() DUI.Win.HideGame(GameMenuFrame) end
 
 -- Grayed out with the game's own reason when the client says the Cooldown Manager
 -- isn't available yet, as its Edit Mode does.

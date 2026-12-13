@@ -185,6 +185,7 @@ function Kinds.Listen()
     if type(add) ~= "function" then return end
     listening = true
     for _, e in ipairs(Kinds.QUIET_EVENTS) do add(e, Kinds.Filter) end
+    add("CHAT_MSG_TRADESKILLS", function(...) return ns.Box.LogCraft(...) end)
 end
 
 -- The game's chat type id -> type, from ChatTypeInfo (re-read for unknown ids).

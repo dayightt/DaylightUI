@@ -277,15 +277,24 @@ local function showSecretEnergy(r, p, max)
     r.sgain:SetWidth(math.max(1, gw))
     r.value:SetText("")
     local shown = r.value:IsShown()
+    -- This runs on every power tick and there are a hundred steps: only what changed
+    -- is set. The stored Energy can't be compared, but it only changes with a shift.
+    local wrote = tostring(max) .. tostring(cfg.textFormat)
     for v = 0, math.max(p.cap + 1, #r.steps - 1) do
         local s = step(r, v)
         local least = Model.LeastBase(p, v) or NEVER
-        s.th:SetMinMaxValues(least - 1, least)
-        s.th:SetValue(p.base)
+        if s.least ~= least or s.shifts ~= state.shifts then
+            s.least, s.shifts = least, state.shifts
+            s.th:SetMinMaxValues(least - 1, least)
+            s.th:SetValue(p.base)
+        end
         if v <= p.cap and shown then
             window(r, v)
             s.window:Show()
-            plainText(s.text, v, max)
+            if s.wrote ~= wrote then
+                s.wrote = wrote
+                plainText(s.text, v, max)
+            end
         elseif s.window then
             s.window:Hide()
         end
@@ -492,6 +501,7 @@ function Bars.OnForm()
     local kind = Bars.Kind()
     if not kind or kind == state.kind then return false end
     Model.Transition(state.energy, state.kind, kind, GetTime(), state.lastEnergy)
+    state.shifts = (state.shifts or 0) + 1
     state.kind = kind
     sampleEnergy()
     return true
@@ -625,6 +635,11 @@ function Bars.Update(instant)
             if own then
                 r.shellOpts.cornerPx, r.shellOpts.shadowPx = own.cornerPx, own.shadowPx
             end
+            -- Its own opacity and colors while the border is its own, and its
+            -- Border glow menu either way.
+            r.shellOpts.borderAlpha = own and tonumber(own.borderAlpha) or nil
+            r.shellOpts.colorsFrom = own
+            r.shellOpts.glowFrom = type(cfg) == "table" and type(cfg.shell) == "table" and cfg.shell or nil
             Style.Shell(r, r.shellOpts)
             local slot = n - 1
             if cfg.growUp == true and not hung then slot = count - n end

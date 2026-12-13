@@ -26,13 +26,13 @@
 -- })
 -- DaylightUI:RegisterModule("MyPluginBars", { plugin = "MyPlugin", label = "Bars", options = ..., OnEnable = ... })
 
-local _, DUI = ...
+local ADDON_NAME, DUI = ...
 local L = DUI.L
 
 local Plugins = {}
 DUI.Plugins = Plugins
 
-DUI.API = { major = 1, minor = 22 }
+DUI.API = { major = 1, minor = 28 }
 
 Plugins.ORDER = 2000 -- plugin sections go after all built-in ones (News is 1000), under their heading
 Plugins.list, Plugins.order = {}, {}
@@ -94,6 +94,82 @@ function Plugins.SplitTitle(title)
     return title, false
 end
 
+-- Only real plugins run. An addon that requires Daylight UI is a plugin, and its
+-- name in the AddOns list must carry the tag; the DaylightUI_ folder names belong
+-- to Daylight UI alone, so nothing else can pass for part of it. A refused addon
+-- still loads (the client loads it before Daylight UI can say no), but what it
+-- asks of Daylight UI does nothing, with one line in chat. Addons that only use
+-- Daylight UI when it's there aren't plugins and aren't held to the name.
+
+-- The folders Daylight UI ships (the core and its modules, as .pkgmeta packs
+-- them) and the developer's own.
+Plugins.OWN = { DaylightUI = true, DaylightUI_Dev = true,
+    DaylightUI_UnitFrames = true, DaylightUI_ActionBars = true, DaylightUI_InfoPanel = true,
+    DaylightUI_Buffs = true, DaylightUI_Tooltip = true, DaylightUI_QoL = true, DaylightUI_Nameplates = true,
+    DaylightUI_Skins = true, DaylightUI_Chat = true, DaylightUI_Bags = true, DaylightUI_Quests = true,
+    DaylightUI_AuctionHouse = true, DaylightUI_Procs = true, DaylightUI_Languages = true }
+
+function Plugins.Own(folder) return Plugins.OWN[folder] == true end
+
+-- The addon folder a call into Daylight UI came from: the first one on the
+-- stack that isn't Daylight UI's own (a plugin's function run by Daylight UI's
+-- code is still the plugin). Nil when the stack can't be read.
+function Plugins.Caller()
+    if type(debugstack) ~= "function" then return nil end
+    local stack = debugstack(2, 40, 0)
+    if type(stack) ~= "string" or DUI.IsSecret(stack) then return nil end
+    for folder in string.gmatch(stack, "[Aa][Dd][Dd][Oo][Nn][Ss][/\\]([^/\\\"%]]+)[/\\]") do
+        if not Plugins.Own(folder) then return folder end
+    end
+    return nil
+end
+
+-- Whether an addon lists Daylight UI among the addons it can't run without. The
+-- client's docs give one string back, older clients one per addon: both are read.
+local function requiresUs(folder)
+    local get = C_AddOns and C_AddOns.GetAddOnDependencies
+    if type(get) ~= "function" then return false end
+    local got = { DUI.SafeReturn(get, folder) }
+    if not got[1] then return false end
+    for i = 2, table.maxn(got) do
+        local v = got[i]
+        if type(v) == "string" then
+            for name in string.gmatch(v, "[^,%s]+") do
+                if name == ADDON_NAME then return true end
+            end
+        end
+    end
+    return false
+end
+
+local judged = {} -- folder -> false (runs) or the line said in chat
+
+-- Why the addon at folder is refused, or nil when it runs.
+function Plugins.WhyRefused(folder)
+    if not folder or Plugins.Own(folder) then return nil end
+    local why = judged[folder]
+    if why == nil then
+        local title = meta(folder, "Title")
+        local bare, tagged = Plugins.SplitTitle(title or folder)
+        why = false
+        if string.lower(string.sub(folder, 1, #ADDON_NAME + 1)) == string.lower(ADDON_NAME) .. "_" then
+            why = string.format(L["%s is in a folder named like Daylight UI's own (%s), so Daylight UI doesn't run it."],
+                bare, folder)
+        elseif not tagged and requiresUs(folder) then
+            why = string.format(L["%s isn't named as a Daylight UI plugin, so Daylight UI doesn't run it. Its name in the AddOns list should read \"%s %s\"."],
+                bare, bare, Plugins.TAG)
+        end
+        judged[folder] = why
+        if why then DUI.Print(why) end
+    end
+    return why or nil
+end
+
+-- Why the addon calling right now is refused, or nil.
+function Plugins.Refused()
+    return Plugins.WhyRefused(Plugins.Caller())
+end
+
 local function color(v)
     if type(v) == "table" and type(v[1]) == "number" and type(v[2]) == "number" and type(v[3]) == "number" then
         return { v[1], v[2], v[3] }
@@ -128,11 +204,17 @@ function Plugins.Register(name, spec, extra)
         website = str(spec.website) or meta(addon, "X-Website"),
         desc = str(spec.desc) or meta(addon, "Notes"),
         needs = Plugins.ParseNeeds(spec.needs),
+        -- 1.23: the names it went by before, so the spots saved under them carry over.
+        formerly = type(spec.formerly) == "string" and { spec.formerly }
+            or type(spec.formerly) == "table" and spec.formerly or nil,
         section = "plugin:" .. name,
         modules = {},
     }
+    local refused = Plugins.Refused()
     local ok, why = Plugins.Fits(p.needs, p.title)
-    if not ok then
+    if refused then
+        p.off, p.why = true, refused
+    elseif not ok then
         p.off, p.why = true, why
         DUI.Print(why)
     else
@@ -145,8 +227,37 @@ function Plugins.Register(name, spec, extra)
     end
     Plugins.list[name] = p
     Plugins.order[#Plugins.order + 1] = name
+    if DUI.loggedIn then Plugins.MoveFormerSpots(p) end
     DUI.Fire("PluginsChanged", name)
     return p
+end
+
+-- A renamed plugin (formerly = its old name or names): every mover spot saved
+-- under an old name ("plugin.<old>.<key>") is copied to the new name, once,
+-- where the new name has none yet. The old ones stay, so going back to an
+-- older version of the plugin still finds them. Runs at login before any
+-- module starts, and for a plugin registering later as it registers.
+function Plugins.MoveFormerSpots(only)
+    local spots = DUI.DB.Positions()
+    if type(spots) ~= "table" then return end
+    for _, p in ipairs(only and { only } or Plugins.All()) do
+        for _, old in ipairs(p.formerly or {}) do
+            if type(old) == "string" and old ~= p.name then
+                local from = "plugin." .. old .. "."
+                local moved = {}
+                for k, v in pairs(spots) do
+                    if type(k) == "string" and string.sub(k, 1, #from) == from then
+                        local key = "plugin." .. p.name .. "." .. string.sub(k, #from + 1)
+                        if spots[key] == nil then moved[key] = v end
+                    end
+                end
+                for k, v in pairs(moved) do
+                    spots[k] = type(v) == "table" and { unpack(v) } or v
+                    if type(v) == "table" then for f, x in pairs(v) do spots[k][f] = x end end
+                end
+            end
+        end
+    end
 end
 DUI.RegisterPlugin = Plugins.Register
 
@@ -241,6 +352,8 @@ function Plugins.ChangesLine(name)
     more(c.aurafilters, "Adds %d aura filter.", "Adds %d aura filters.")
     more(c.framestyles, "Adds %d frame style.", "Adds %d frame styles.")
     more(c.glowstyles, "Adds %d glow style.", "Adds %d glow styles.")
+    more(c.classicons, "Adds %d set of class icons.", "Adds %d sets of class icons.")
+    more(c.npcportraits, "Adds %d set of NPC portraits.", "Adds %d sets of NPC portraits.")
     more(c.chat, "Changes chat lines.", "Changes chat lines.")
     more(c.filters, "Filters the vendor's items.", "Filters the vendor's items.")
     local dt, dp = c.datatexts or 0, c.datapanels or 0
@@ -364,3 +477,101 @@ local function rebuild()
 end
 DUI.On("PluginsChanged", rebuild)
 DUI.On("PacksChanged", rebuild)
+
+-- /dui plugintime: how long each plugin takes, measured for a while. Two
+-- numbers per plugin: the client's own addon profiler (everything its code
+-- runs, sampled once a second) and the calls Daylight UI makes into it
+-- (its settings reacting, its event handlers, Paint, rows on Daylight UI's
+-- pages), which show which part is slow. Nothing is timed between runs.
+local PT = { DEFAULT = 30, MAX = 300 }
+DUI.PluginTime = PT
+
+local function profiler()
+    local P, E = C_AddOnProfiler, Enum and Enum.AddOnProfilerMetric
+    if type(P) ~= "table" or type(E) ~= "table" or type(P.GetAddOnMetric) ~= "function" or not E.RecentAverageTime then
+        return nil
+    end
+    if type(P.IsEnabled) == "function" and not P.IsEnabled() then return nil end
+    return P, E
+end
+
+-- The plugin a call's label names: its name, or its title.
+local function pluginOf(label)
+    if Plugins.list[label] then return label end
+    for name, p in pairs(Plugins.list) do
+        if p.title == label then return name end
+    end
+    return nil
+end
+
+local function finish(run)
+    DUI.callClock = nil
+    PT.running, PT.last = nil, run
+    local rows = {}
+    for name, t in pairs(run.plugins) do
+        local avg = t.samples > 0 and t.frameSum / t.samples or nil
+        rows[#rows + 1] = { name = name, t = t, avg = avg, weight = (avg or 0) * 1000 + t.ms }
+    end
+    table.sort(rows, function(a, b)
+        if a.weight ~= b.weight then return a.weight > b.weight end
+        return a.name < b.name
+    end)
+    if #rows == 0 then
+        DUI.Print(L["No plugins are loaded."])
+        return
+    end
+    DUI.Print(string.format(L["Plugin times over %d seconds:"], run.seconds))
+    for _, r in ipairs(rows) do
+        local p = Plugins.list[r.name]
+        local title = p and p.title or r.name
+        local calls = string.format(L["%d calls from Daylight UI, %.1f ms in all, slowest %.1f ms"],
+            r.t.calls, r.t.ms, r.t.worst)
+        if r.avg then
+            DUI.Print(string.format(L["%s: %.2f ms a frame (peak %.2f); %s"], title, r.avg, r.t.peak, calls))
+        else
+            DUI.Print(string.format("%s: %s", title, calls))
+        end
+    end
+end
+
+-- Starts a run of seconds (PT.DEFAULT when not given). False while one runs.
+function PT.Start(seconds)
+    if PT.running then return false end
+    seconds = math.max(1, math.min(PT.MAX, math.floor(tonumber(seconds) or PT.DEFAULT)))
+    local run = { seconds = seconds, plugins = {} }
+    for name in pairs(Plugins.list) do
+        run.plugins[name] = { calls = 0, ms = 0, worst = 0, samples = 0, frameSum = 0, peak = 0 }
+    end
+    PT.running = run
+    DUI.callClock = function(label, ms)
+        local name = pluginOf(label)
+        local t = name and run.plugins[name]
+        if not t then return end
+        t.calls, t.ms = t.calls + 1, t.ms + ms
+        if ms > t.worst then t.worst = ms end
+    end
+    local P, E = profiler()
+    local left = seconds
+    local function tick()
+        if PT.running ~= run then return end
+        if P then
+            for name, t in pairs(run.plugins) do
+                local p = Plugins.list[name]
+                local ok, v = DUI.SafeReturn(P.GetAddOnMetric, p and p.addon or name, E.RecentAverageTime)
+                if ok and type(v) == "number" then
+                    t.samples, t.frameSum = t.samples + 1, t.frameSum + v
+                    if v > t.peak then t.peak = v end
+                end
+            end
+        end
+        left = left - 1
+        if left <= 0 then finish(run) else C_Timer.After(1, tick) end
+    end
+    C_Timer.After(1, tick)
+    DUI.Print(string.format(L["Timing every plugin for %d seconds. Play as usual."], seconds))
+    return true
+end
+
+DUI.RegisterCommand("plugintime", function(rest)
+    if not PT.Start(rest) then DUI.Print(L["Already timing the plugins."]) end
+end, function() return L["/dui plugintime [seconds] - how long each plugin takes, measured while you play"] end)

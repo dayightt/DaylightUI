@@ -819,10 +819,22 @@ end)
 T.test("buffs: options pages validate and the categories editor edits", function()
     local BL = login()
     for _, m in ipairs(stub.chat) do T.falsy(string.find(m, "Options (", 1, true), m) end
-    DaylightUI.OptionsPanel.Show("Buffs.categories")
-    local pf = DaylightUI.OptionsPanel.PageFrame()
-    local row = pf.cards[1].rows[1]
-    T.eq(row.count, #BL.Categories.Order(), "a line per category")
+    local originalSetFace, faceCalls = DaylightUI.Style.SetFace, {}
+    DaylightUI.Style.SetFace = function(fs, ...)
+        faceCalls[fs] = (faceCalls[fs] or 0) + 1
+        return originalSetFace(fs, ...)
+    end
+    local row
+    local ok, err = pcall(function()
+        DaylightUI.OptionsPanel.Show("Buffs.categories")
+        local pf = DaylightUI.OptionsPanel.PageFrame()
+        row = pf.cards[1].rows[1]
+        T.eq(row.count, #BL.Categories.Order(), "a line per category")
+        local hideTextFaceCalls = faceCalls[row.lines[1].hide.text] or 0
+        T.truthy(hideTextFaceCalls >= 2, "buff option pills restyle through Style.SetFace")
+    end)
+    DaylightUI.Style.SetFace = originalSetFace
+    if not ok then error(err, 0) end
     local line = row.lines[5]
     local id = line.id
     line.hide:GetScript("OnClick")(line.hide)

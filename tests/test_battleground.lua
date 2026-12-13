@@ -27,7 +27,15 @@ local function login(before)
         stub.SetUnits({ player = { name = "Daylight", class = "WARRIOR", isPlayer = true, health = 100, maxHealth = 100 } })
         _G.C_ChatInfo = _G.C_ChatInfo or {}
         C_ChatInfo.InChatMessagingLockdown = function() return stub.chatLocked == true end
-        C_ChatInfo.SendChatMessage = function(text, kind) sent[#sent + 1] = { text = text, kind = kind } end
+        -- HasRestrictions: in chat lockdown (a whole battleground) addon code is
+        -- refused with ADDON_ACTION_BLOCKED "UNKNOWN()", seen in game; a secure
+        -- macro click (the player's own /i) still sends.
+        C_ChatInfo.SendChatMessage = function(text, kind)
+            if stub.chatLocked and (stub.inSecure or 0) == 0 then
+                error("ADDON_ACTION_BLOCKED: SendChatMessage in chat lockdown", 2)
+            end
+            sent[#sent + 1] = { text = text, kind = kind }
+        end
         stub.chatLocked = nil
         if before then before() end
     end })
@@ -132,7 +140,7 @@ local function run(secs)
     end
 end
 
-T.test("AB: an assaulted base gets a chip draining over 61 s in the taker's color", function()
+T.test("AB: an assaulted base gets a chip filling over 61 s in the taker's color", function()
     local _, Bg = login()
     enterAB({ lumber = "h" })
     fight()
@@ -146,9 +154,9 @@ T.test("AB: an assaulted base gets a chip draining over 61 s in the taker's colo
     T.eq(#chips, 1)
     T.eq(stub.Text(chips[1].short), "LM")
     T.eq(chips[1].drain.key, "BG_ALLIANCE", "the taker's color")
-    T.near(chips[1].drain:GetValue(), 1, 0.01, "full at the start")
+    T.near(chips[1].drain:GetValue(), 0, 0.01, "empty at the start")
     run(20)
-    T.near(chips[1].drain:GetValue(), 41 / 61, 0.01, "it drains")
+    T.near(chips[1].drain:GetValue(), 20 / 61, 0.01, "it fills up as the capture runs")
     T.eq(Bg.Line(b), "Lumber Mill: Alliance takes it in 0:41")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -312,6 +320,41 @@ T.test("hover a side's towers or graveyards to see which ones they are", functio
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Every tooltip line written while `fn` runs, as "left right" strings.
+local function linesDuring(fn)
+    _G.GameTooltip = _G.GameTooltip or CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    local lines = {}
+    local add, double = GameTooltip.AddLine, GameTooltip.AddDoubleLine
+    local function plain(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+    GameTooltip.AddLine = function(self, text, ...) lines[#lines + 1] = plain(text) return add(self, text, ...) end
+    GameTooltip.AddDoubleLine = function(self, l, r, ...)
+        lines[#lines + 1] = plain(l) .. " " .. plain(r)
+        return double(self, l, r, ...)
+    end
+    fn()
+    GameTooltip.AddLine, GameTooltip.AddDoubleLine = add, double
+    return table.concat(lines, " | ")
+end
+
+T.test("a hovered tooltip counts down while the mouse stays on it", function()
+    local _, Bg = login()
+    enterAV()
+    fight()
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc })
+    local chip = find(Bg, "Icewing Bunker").chip
+    T.truthy(hoverLines(chip):find("Horde takes it in 5:01"))
+    local later = linesDuring(function() run(3) end)
+    T.truthy(later:find("Horde takes it in 4:58"), "the chip's tooltip ticks: " .. later)
+    chip:GetScript("OnLeave")(chip)
+    T.eq(linesDuring(function() run(2) end), "", "nothing redrawn once the mouse leaves")
+    local spot = spotOf("Alliance", "towers")
+    T.truthy(hoverLines(spot):find("Icewing Bunker Under attack 4:56"))
+    later = linesDuring(function() run(3) end)
+    T.truthy(later:find("Icewing Bunker Under attack 4:53"), "the side's tooltip ticks too: " .. later)
+    spot:GetScript("OnLeave")(spot)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("Arathi: hover a side's half to see its bases", function()
     login()
     enterAB({ stables = "a", lumber = "a", smith = "h" })
@@ -386,16 +429,101 @@ T.test("nothing runs outside a battleground, and the driver stops with nothing c
     T.isnil(holder():GetScript("OnUpdate"), "and none after")
 end)
 
-T.test("a base whose timer ran out without news stays at 0:00 until the map says", function()
+T.test("a base whose timer just ran out waits at 0:00 for the map, then counts again if it never falls", function()
     local _, Bg = login()
     enterAB()
     stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.ac })
-    run(70)
+    run(61 + Bg.LATE - 2)
+    stub.RunTickers()
     local chips = shownChips()
     T.eq(#chips, 1)
-    T.eq(chips[1].drain:GetValue(), 0)
-    T.eq(Bg.Line(find(Bg, "Farm")), "Farm: Alliance takes it in 0:00")
+    T.eq(chips[1].drain:GetValue(), 1, "full once its time is up")
+    T.eq(Bg.Line(find(Bg, "Farm")), "Farm: Alliance takes it in 0:00", "a moment's wait for the map")
     T.isnil(holder():GetScript("OnUpdate"), "nothing left to count")
+    run(3)
+    stub.RunTickers()
+    T.eq(Bg.Line(find(Bg, "Farm")), "Farm: Alliance takes it in 1:01", "still being taken: the count starts over")
+    T.truthy(holder():GetScript("OnUpdate"), "and runs again")
+    T.near(shownChips()[1].drain:GetValue(), 0, 0.01, "its line empty again")
+end)
+
+-- Ticket: a bunker assaulted, defended and assaulted again sat at "takes it
+-- in 0:00". When the defence and the new assault fall between two reads of
+-- the map, the icon looks unchanged and the old count ran out early.
+T.test("AV: a bunker defended and assaulted again unseen doesn't sit at 0:00", function()
+    local _, Bg = login()
+    enterAV()
+    fight()
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc })
+    run(120)
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.a }, true)    -- defended, no read
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc }, true)   -- assaulted again, no read
+    run(181 + Bg.LATE + 1)
+    stub.RunTickers()
+    local b = find(Bg, "Icewing Bunker")
+    T.eq(b.taker, "Horde")
+    T.near(b.endsAt - GetTime(), 301, 0.01, "counts again from the full time")
+    T.truthy(holder():GetScript("OnUpdate"), "the chip counts again")
+    T.eq(#shownChips(), 1)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Game seconds left over from the first assault would end the second count
+-- early; it starts over once the base plainly didn't fall.
+T.test("AV: leftover game seconds on a second assault don't leave it at 0:00", function()
+    local _, Bg = login()
+    enterAV()
+    stub.SetPoi(AV_MAP, 205, { textureIndex = TEX.grave.ac })
+    run(200)
+    stub.SetPoi(AV_MAP, 205, { textureIndex = TEX.grave.h })
+    T.eq(#shownChips(), 0, "defended: the chip leaves")
+    stub.SetPoi(AV_MAP, 205, { textureIndex = TEX.grave.ac, secondsLeft = 30 })
+    T.near(find(Bg, "Iceblood Graveyard").endsAt - GetTime(), 30, 0.01)
+    stub.SetPoi(AV_MAP, 205, { secondsLeft = 0 }, true)
+    run(30 + Bg.LATE + 1)
+    stub.RunTickers()
+    T.near(find(Bg, "Iceblood Graveyard").endsAt - GetTime(), 301, 0.01, "counts again")
+end)
+
+-- Every turn of a base changing hands, both sides: assaulted, defended (gone),
+-- assaulted again (a fresh count), taken (gone).
+T.test("AV and AB: assault, defence, assault again and capture each start or clear the count", function()
+    local _, Bg = login()
+    enterAV()
+    local cases = {
+        { 202, "Icewing Bunker", TEX.tower, "a", "hc", "Horde" },
+        { 203, "Iceblood Tower", TEX.tower, "h", "ac", "Alliance" },
+        { 204, "Stormpike Graveyard", TEX.grave, "a", "hc", "Horde" },
+        { 205, "Iceblood Graveyard", TEX.grave, "h", "ac", "Alliance" },
+    }
+    for _, k in ipairs(cases) do
+        local id, name, tex, held, taking, taker = k[1], k[2], k[3], k[4], k[5], k[6]
+        stub.SetPoi(AV_MAP, id, { textureIndex = tex[taking] })
+        run(100)
+        stub.SetPoi(AV_MAP, id, { textureIndex = tex[held] })
+        T.isnil(find(Bg, name).taker, name .. ": defended, no count")
+        run(5)
+        stub.SetPoi(AV_MAP, id, { textureIndex = tex[taking] })
+        T.eq(find(Bg, name).taker, taker)
+        T.near(find(Bg, name).endsAt - GetTime(), 301, 0.01, name .. ": a fresh count")
+        run(301)
+        local won = taker == "Horde" and tex.h or tex.a
+        stub.SetPoi(AV_MAP, id, { textureIndex = tex == TEX.tower and 6 or won })
+        T.isnil(find(Bg, name).taker, name .. ": taken, no count")
+    end
+    T.eq(#shownChips(), 0)
+    leave()
+    enterAB({ farm = "h" })
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.ac })
+    run(30)
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.h })
+    T.eq(#shownChips(), 0, "AB: defended")
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.ac })
+    T.near(find(Bg, "Farm").endsAt - GetTime(), 61, 0.01, "AB: a fresh count")
+    run(61)
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.a })
+    T.eq(#shownChips(), 0, "AB: taken")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- Seen in game in Alterac Valley: bases sat at 0:00 after they had fallen,
@@ -468,29 +596,41 @@ T.test("no win line in AV; a tie or an unreadable score shows none", function()
     T.falsy(holder().win:IsShown())
 end)
 
+-- In a battleground chat lockdown holds the whole time, and addon code can't
+-- send then. The click goes through a secure /i macro button laid over the
+-- chip while Shift is held, as the player's own macro would.
+local function sayButton() return _G.DaylightUIBgSay end
+local function shiftOver(chip)
+    stub.shift = true
+    chip:GetScript("OnEnter")(chip)
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+end
+
 T.test("Shift-click on a base tells the team in instance chat", function()
-    local _, Bg = login()
+    local _, Bg = login(function() stub.secure = true end)
     enterAB({ lumber = "h" })
-    fight()
+    stub.chatLocked = true
     stub.SetPoi(AB_MAP, 102, { textureIndex = TEX.lumber.ac })
     run(19)
     local chip = shownChips()[1]
-    local click = chip:GetScript("OnMouseUp")
-    T.truthy(click, "a chip takes clicks")
-    click(chip, "LeftButton")
-    T.eq(#sent, 0, "a plain click says nothing")
-    stub.shift = true
-    click(chip, "LeftButton")
+    chip:GetScript("OnEnter")(chip)
+    T.falsy(sayButton() and sayButton():IsShown(), "no Shift, the chip keeps its own mouse")
+    shiftOver(chip)
+    local b = sayButton()
+    T.truthy(b and b:IsShown(), "Shift over a chip lays the button on it")
+    stub.SecureClick(b, "LeftButton", false)
     T.eq(#sent, 1)
     T.eq(sent[1].kind, "INSTANCE_CHAT")
     T.eq(sent[1].text, "Lumber Mill: Alliance takes it in 0:42")
-    click(chip, "LeftButton")
+    stub.SecureClick(b, "LeftButton", false)
     T.eq(#sent, 1, "not twice within a few seconds")
     run(6)
-    click(chip, "LeftButton")
+    stub.SecureClick(b, "LeftButton", false)
     T.eq(sent[2].text, "Lumber Mill: Alliance takes it in 0:36", "again once the gap has passed")
-    T.eq(Bg.Line(find(Bg, "Blacksmith")), "Blacksmith: nobody holds it")
     stub.shift = false
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 0)
+    T.falsy(b:IsShown(), "letting go of Shift takes it away")
+    T.eq(Bg.Line(find(Bg, "Blacksmith")), "Blacksmith: nobody holds it")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -514,7 +654,8 @@ T.test("a chip's tooltip names the base and its time, with no Shift-click note",
     T.truthy(all:find("Farm"))
 end)
 
-T.test("Shift-click under chat lockdown sends nothing", function()
+-- The player's error: the chip's own click sent from addon code and was blocked.
+T.test("Shift-click on the chip itself never sends from addon code", function()
     login()
     enterAB()
     stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
@@ -525,6 +666,69 @@ T.test("Shift-click under chat lockdown sends nothing", function()
     stub.shift = false
     T.eq(#sent, 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A fight's lockdown keeps the secure button off (moving it would lock the
+-- strip in place), so Shift-click then says how to share it.
+T.test("in a fight Shift-click puts nothing protected over the chip and says why", function()
+    local DUI = login(function() stub.secure = true end)
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    stub.chatLocked = true
+    local chip = shownChips()[1]
+    shiftOver(chip)
+    T.truthy(sayButton():IsShown())
+    fight()
+    T.falsy(sayButton():IsShown(), "off the chip before the lockdown")
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    chip:GetScript("OnEnter")(chip)
+    T.falsy(sayButton():IsShown(), "not laid on in a fight")
+    local said = {}
+    local showError = DUI.ShowError
+    DUI.ShowError = function(text) said[#said + 1] = text end
+    chip:GetScript("OnMouseUp")(chip, "LeftButton")
+    DUI.ShowError = showError
+    T.eq(#sent, 0)
+    T.eq(#said, 1, "the player learns why nothing went out")
+    stub.shift = false
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("Shift-click with the chat box open puts the line in it", function()
+    login(function() stub.secure = true end)
+    local chat = stub.GameChat()
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    stub.chatLocked = true
+    chat.Open()
+    local chip = shownChips()[1]
+    shiftOver(chip)
+    stub.SecureClick(sayButton(), "LeftButton", false)
+    local text = chat.box:GetText()
+    T.eq(#sent, 0, "the player sends it with Enter")
+    T.truthy(text:find("^Farm: Horde takes it in %d:%d%d$"), text)
+    -- In a fight the chip's own click still fills an open box.
+    chat.box:SetText("")
+    fight()
+    chip:GetScript("OnMouseUp")(chip, "LeftButton")
+    T.truthy(chat.box:GetText():find("^Farm: Horde takes it in"), chat.box:GetText())
+    stub.shift = false
+    chat.done()
+    T.eq(#sent, 0)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("only a left Shift-click tells the team", function()
+    login(function() stub.secure = true end)
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    local chip = shownChips()[1]
+    shiftOver(chip)
+    T.eq(sayButton():GetAttribute("type"), "macro")
+    T.eq(table.concat(sayButton().__clicks or {}, ","), "LeftButtonUp", "left clicks only")
+    chip:GetScript("OnMouseUp")(chip, "RightButton")
+    stub.shift = false
+    T.eq(#sent, 0)
 end)
 
 T.test("switched off: nothing in a battleground", function()
@@ -538,10 +742,24 @@ T.test("switched off: nothing in a battleground", function()
     T.truthy(holder():IsShown(), "on again shows it at once")
 end)
 
-T.test("existing profile: off, asked once on first AV/AB entry; no keeps it off; never asked twice", function()
+-- A profile from before the timers shipped: the last release's saved data with
+-- the step that turns them off for existing profiles not done yet (the
+-- snapshot was taken on the release that brought them, so it has it done).
+local function fromBefore()
     local Check = require("release_check")
     local data = require("release_data")
-    local DUI = Check.Load(data.saved)
+    local saved = data.saved
+    local was = {}
+    for name, p in pairs(saved.profileData or {}) do
+        if type(p) == "table" then was[name] = p.bgTimersOff1; p.bgTimersOff1 = nil end
+    end
+    local DUI = Check.Load(saved) -- loads a copy
+    for name, v in pairs(was) do saved.profileData[name].bgTimersOff1 = v end
+    return DUI
+end
+
+T.test("existing profile: off, asked once on first AV/AB entry; no keeps it off; never asked twice", function()
+    local DUI = fromBefore()
     T.eq(DUI:Get("QoL", "bgTimers"), false, "a profile from before starts with it off")
     T.eq(DUI:Get("QoL", "bgTimersAsk"), true)
     T.eq(stub.AskText(), "", "not asked in the open world")
@@ -560,9 +778,7 @@ T.test("existing profile: off, asked once on first AV/AB entry; no keeps it off;
 end)
 
 T.test("existing profile: yes turns it on and shows the strip at once", function()
-    local Check = require("release_check")
-    local data = require("release_data")
-    local DUI = Check.Load(data.saved)
+    local DUI = fromBefore()
     enterAB()
     stub.RunTimers()
     DUI.Widgets.Answer(true)
@@ -571,9 +787,7 @@ T.test("existing profile: yes turns it on and shows the strip at once", function
 end)
 
 T.test("existing profile: not asked in a fight, asked once it ends", function()
-    local Check = require("release_check")
-    local data = require("release_data")
-    local DUI = Check.Load(data.saved)
+    local DUI = fromBefore()
     stub.EnterCombat()
     enterAB()
     stub.RunTimers()
@@ -709,6 +923,32 @@ T.test("start: the game's countdown hides behind a bar, then big numbers, then a
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("start: the last number's burst stays on screen, the game's logo stays hidden", function()
+    login()
+    enterAV()
+    local t = gameTimer()
+    -- At zero the game frees its countdown and plays its faction logo for 1.2 s.
+    local goPlaying = false
+    t.GoTextureAnim = { IsPlaying = function() return goPlaying end }
+    startIn(12)
+    runCount(12.02)
+    goPlaying, t.isFree = true, true
+    T.truthy(countFrame().ring:IsShown(), "the 1 bursts")
+    runCount(0.15)
+    T.truthy(countFrame().host:GetAlpha() > 0.8, "the 1 is still clearly there 0.15 s into its burst")
+    runCount(0.4)
+    T.truthy(countFrame():IsShown(), "the burst is still playing at 0.55 s")
+    runCount(0.5)
+    T.falsy(countFrame():IsShown(), "the burst is over")
+    T.eq(t:GetAlpha(), 0, "the game's logo is never shown halfway through its own animation")
+    stub.RunTimersOnce()
+    T.eq(t:GetAlpha(), 0, "still hidden while the logo plays")
+    goPlaying = false
+    stub.RunTimersOnce()
+    T.eq(t:GetAlpha(), 1, "the game's frame is given back once its animation ends")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("start: a zone change after the countdown starts keeps it veiled", function()
     login()
     enterAV()
@@ -820,4 +1060,46 @@ T.test("options: Size scales the halves and chips with the unlock handle's own",
     local base = DUI.Movers.Scale(Bg.MOVER)
     DUI:Set("QoL", "bgScale", 1.5)
     T.near(holder():GetScale(), base * 1.5, 0.001)
+end)
+
+T.test("options: the halves and chips wear their own borders once off the global style", function()
+    local DUI = login()
+    enterAV()
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc })
+    stub.RunTimers()
+    local chip, half = shownChips()[1], holder().sides.Alliance
+    T.truthy(chip and chip.shell and half.shell, "both have a shell")
+    local RED = { 0.9, 0.1, 0.1 }
+    local function border(s) local r, g, b = s.border.LEFT:GetVertexColor(); return { r, g, b } end
+    local before = border(chip.shell)
+    DUI:Set("QoL", "bgFrame.global", false)
+    stub.RunTimers()
+    T.rgb(border(chip.shell), before, "switching off changes nothing by itself")
+    DUI:Set("QoL", "bgFrame.borderColor", "custom")
+    DUI:Set("QoL", "bgFrame.borderCustom", RED)
+    DUI:Set("QoL", "bgFrame.borderPx", 4)
+    stub.RunTimers()
+    T.rgb(border(chip.shell), RED, "the chip's own color")
+    T.rgb(border(half.shell), RED, "the half's own color")
+    T.eq(chip.shell.opts.look[2], "bgFrame")
+    DUI:Set("QoL", "bgFrame.global", true)
+    stub.RunTimers()
+    T.rgb(border(chip.shell), before, "back on General's")
+end)
+
+T.test("options: the start bar wears the same borders as the halves and chips", function()
+    local DUI = login()
+    gameTimer()
+    enterAV()
+    startIn(60)
+    stub.RunTimers()
+    local bar = holder().start
+    T.truthy(bar and bar.shell, "the start bar has a shell")
+    local RED = { 0.9, 0.1, 0.1 }
+    DUI:Set("QoL", "bgFrame.global", false)
+    DUI:Set("QoL", "bgFrame.borderColor", "custom")
+    DUI:Set("QoL", "bgFrame.borderCustom", RED)
+    stub.RunTimers()
+    local r, g, b = bar.shell.border.LEFT:GetVertexColor()
+    T.rgb({ r, g, b }, RED, "the start bar's own color")
 end)

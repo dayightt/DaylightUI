@@ -469,12 +469,15 @@ function Import.TakeOwn(t, g, as)
     local name = as or (type(t.name) == "string" and t.name ~= "" and t.name) or L["Imported"]
     local id = Data.NewProfile(name, nil, shareable(t.set))
     Data.Assign(g, id)
+    -- Written as one batch: the bars redraw once for the whole look, not once a key.
     if type(t.look) == "table" then
-        for _, key in ipairs(Import.LOOK_KEYS) do
-            local v = t.look[key]
-            local want = key == "cdmKeybinds" and "boolean" or "table"
-            if v == nil or type(v) == want then DUI:Set("ActionBars", key, copy(v)) end
-        end
+        DUI.Batch(function()
+            for _, key in ipairs(Import.LOOK_KEYS) do
+                local v = t.look[key]
+                local want = key == "cdmKeybinds" and "boolean" or "table"
+                if v == nil or type(v) == want then DUI:Set("ActionBars", key, copy(v)) end
+            end
+        end)
     end
     return id
 end

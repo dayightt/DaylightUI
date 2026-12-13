@@ -237,14 +237,36 @@ function K.Walk(DUI, keys)
     for _, item in ipairs(W and W.NEWS or {}) do    
         add(item.title, "welcome news"); add(item.text, "welcome news")
     end
+    -- The banner's cards since 2.4.2 and the slides that only show something:
+    -- both draw their words through L, so their text is translated too.
+    for _, item in ipairs(W and W.NEWS25 or {}) do
+        add(item.text, "welcome news"); add(item.hint, "welcome news")
+    end
+    for _, style in ipairs(W and W.BAR_STYLES or {}) do add(style.text, "welcome bars") end
+    for id, show in pairs(W and W.SHOWS or {}) do
+        local at = "welcome show " .. id
+        add(show.title, at); add(show.rail, at); add(show.desc, at); add(show.laterSay, at)
+    end
     local Looks = DUI.InstallerLooks
     for id, spec in pairs(Looks and Looks.KINDS or {}) do
         local at = "guide looks " .. id
         add(spec.title, at); add(spec.desc, at); add(spec.rail, at)
     end
-    for _, look in ipairs(Looks and Looks.CROWD_LOOKS or {}) do
-        add(look.name, "guide looks crowd"); add(look.line, "guide looks crowd")
-    end  
+    -- Each pair preview's own two names and lines. The crowd's entries are the
+    -- sample players' names, which stay English, so only its looks count.
+    for _, list in ipairs({ "CROWD_LOOKS", "COST_LOOKS", "ORBS_LOOKS", "REMINDER_LOOKS", "GLOW_LOOKS" }) do
+        for _, look in ipairs(Looks and Looks[list] or {}) do
+            local at = "guide looks " .. list
+            add(look.name, at); add(look.line, at)
+        end
+    end
+    -- The portrait preview lives in UnitFrames' own Sample.lua, drawn by
+    -- Looks.Picker the same way, so its names and lines count too (tooltip
+    -- previews are already walked via richSample above).
+    local uf = DUI:GetModule("UnitFrames")
+    for _, look in ipairs(uf and uf.ns and uf.ns.Sample and uf.ns.Sample.LOOKS or {}) do
+        add(look.name, "guide looks portrait"); add(look.line, "guide looks portrait")
+    end
     return keys
 end
 

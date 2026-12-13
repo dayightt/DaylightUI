@@ -74,7 +74,7 @@ local function buildSimple(parent)
     add(Style.SIZE.body, string.format(ARMOR_TEMPLATE or L["%s Armor"], item.armor))
     for _, s in ipairs(item.stats) do add(Style.SIZE.body, statText(s[1], s[2])) end
     add(Style.SIZE.body, string.format(L["Equip: %s"], "+" .. item.equip[1] .. " " .. L[item.equip[2]]), "GOOD")
-    add(Style.SIZE.body, L["Vendor"] .. ": " .. DUI.Widgets.Money(item.money))
+    add(Style.SIZE.body, L["Vendor"], "TEXT", DUI.Widgets.Money(item.money))
     function f.Layout()
         local c = qualityColor()
         DUI.Palette.Paint(f.title, "SetTextColor", c, 1)

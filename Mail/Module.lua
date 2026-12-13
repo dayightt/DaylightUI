@@ -22,6 +22,26 @@ function ns.MogulOwns()
     return ok and owns == true
 end
 
+-- Mailbox addons that add their buttons and panels to the game's own MailFrame
+-- (Postal and its forks, Postalmax). With one loaded, the game's mailbox opens as
+-- itself so they have it, and Daylight UI's window steps aside. Folder names, any case.
+ns.MAKE_WAY = { postal = true, postalmax = true }
+
+-- The loaded addon Daylight UI's mailbox makes way for, or nil. Walks the addon
+-- list, so it is read at login and as a mailbox opens, never every frame.
+function ns.OtherMailbox()
+    local A = C_AddOns
+    if not (A and type(A.GetNumAddOns) == "function" and type(A.GetAddOnInfo) == "function"
+        and type(A.IsAddOnLoaded) == "function") then return nil end
+    local n = A.GetNumAddOns()
+    if type(n) ~= "number" then return nil end
+    for i = 1, n do
+        local name = A.GetAddOnInfo(i)
+        if type(name) == "string" and ns.MAKE_WAY[name:lower()] and A.IsAddOnLoaded(name) == true then return name end
+    end
+    return nil
+end
+
 DUI:RegisterModule("Mailbox", {
     label = "Mailbox",
     order = 130,
@@ -35,7 +55,8 @@ DUI:RegisterModule("Mailbox", {
         ns.Ledger.Start()
         ns.Send.SaveOwnName()   -- so this character's alts can pick it as a recipient
         DUI.mailMogul = ns.MogulOwns()
-        DUI.mailOwnWindow = mod.db.enabled == true and not DUI.mailMogul
+        DUI.mailAside = ns.OtherMailbox()
+        DUI.mailOwnWindow = mod.db.enabled == true and not DUI.mailMogul and not DUI.mailAside
         ns.Window.InitSwap()
         if DUI.mailOwnWindow then ns.Window.Build(mod) end
     end,

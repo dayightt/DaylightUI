@@ -121,7 +121,7 @@ function Win.Swap(spec)
 
     -- The header's swap icon, left of the X (or of an icon already there).
     function s.Icon(f)
-        local b = Win.HeaderIcon(f, Win.SWAP_ICON, L["Use the game's own window"], function() s.Use(false) end)
+        local b = Win.HeaderIcon(f, Win.SWAP_ICON, L["Use the game's own window"], function() s.Use(false) end, "swap")
         f.swap = b
         return b
     end
