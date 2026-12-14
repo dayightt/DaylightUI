@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Unit frames", "Portrait look: No background, with no ring or dark circle behind the art, plus an optional glow and shadow" },
+        { "Unit frames", "Portrait icons: a DaylightUI no background style for class and NPC icons, the same art without its circle" },
     }, fixed = {
         { "Tooltip", "Rich tooltip tags like armor type, class and race show their words again instead of empty boxes" },
         { "Tooltip", "The Tooltips options page no longer breaks its preview and section buttons with some other addons on" },

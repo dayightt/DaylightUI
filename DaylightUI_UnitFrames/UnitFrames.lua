@@ -605,12 +605,12 @@ UF.CLASS_ICONS = {
 -- The pack's folder names, newest first. It used to be ElvUI_JiberishIcons.
 UF.ICON_PACKS = { "JiberishIcons", "ElvUI_JiberishIcons" }
 UF.ICON_STYLES = {
-    daylight = "DaylightUI", game = "Classic", fabled = "Fabled", fabledcore = "Fabled Core", fableddimension = "Fabled Dimension",
+    daylight = "DaylightUI", daylightbare = "DaylightUI no background", game = "Classic", fabled = "Fabled", fabledcore = "Fabled Core", fableddimension = "Fabled Dimension",
     fabledmyth = "Fabled Myth", fabledpixels = "Fabled Pixels", fabledpixelsv2 = "Fabled Pixels v2",
     fabledrealm = "Fabled Realm", fabledrealmv2 = "Fabled Realm v2", intothevoid = "Into the Void",
     fabledclass = "Fabled Class", fabledregalia = "Fabled Regalia",
 }
-UF.ICON_STYLE_ORDER = { "daylight", "game", "fabled", "fabledclass", "fabledcore", "fableddimension", "fabledmyth",
+UF.ICON_STYLE_ORDER = { "daylight", "game", "daylightbare", "fabled", "fabledclass", "fabledcore", "fableddimension", "fabledmyth",
     "fabledpixels", "fabledpixelsv2", "fabledrealm", "fabledrealmv2", "fabledregalia", "intothevoid" }
 -- Sheets only the new folder has (the old one has no spec sheet either). The
 -- old folder is never asked for them, since a missing file draws nothing.
@@ -662,7 +662,7 @@ local function oldPackLacks(key)
 end
 
 -- Styles that need no pack: Daylight UI's own and the game's.
-UF.ICON_BUILT_IN = { daylight = true, game = true }
+UF.ICON_BUILT_IN = { daylight = true, daylightbare = true, game = true }
 
 -- Plugins' class icon sets (DaylightUI.API's AddClassIcons), and one by its key.
 local function pluginIconSets()
@@ -772,6 +772,8 @@ function UF.ClassIcon(token, style, picks)
         return "Interface\\AddOns\\" .. pack .. "\\Media\\Class\\" .. style .. ".tga", x, x + 0.125, y, y + 0.125
     end
     local own = UF.CLASS_ICONS[token]
+    -- The same art cut out of its circle, in a folder of its own.
+    if own and style == "daylightbare" then own = "class\\bare\\" .. own:sub(7) end
     if own then return DUI.MEDIA .. own, 0, 1, 0, 1 end
 end
 
@@ -870,10 +872,12 @@ UF.NPC_CELLS, UF.NPC_UNKNOWN = 16, 10
 UF.NPC_ICONS = {
     daylight = { friendly = DUI.MEDIA .. "npc\\friendly.png", foes = DUI.MEDIA .. "npc\\sheet.png",
                  foesMirror = DUI.MEDIA .. "npc\\sheet-flip.png", size = 256 },
+    daylightbare = { friendly = DUI.MEDIA .. "npc\\bare\\friendly.png", foes = DUI.MEDIA .. "npc\\bare\\sheet.png",
+                     foesMirror = DUI.MEDIA .. "npc\\bare\\sheet-flip.png", size = 256 },
 }
 -- Menu words, translated by the options window like every menu's.
-UF.NPC_LOOKS = { daylight = "Daylight UI icons" }
-UF.NPC_LOOK_ORDER = { "daylight" }
+UF.NPC_LOOKS = { daylight = "Daylight UI icons", daylightbare = "DaylightUI no background" }
+UF.NPC_LOOK_ORDER = { "daylight", "daylightbare" }
 
 local function pluginNpcSets()
     local R = DUI.APIReport

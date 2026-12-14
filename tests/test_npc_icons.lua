@@ -152,7 +152,7 @@ T.test("npc portraits: a plugin's icons join the pick, and a pick whose plugin i
     T.eq(me.AddNpcPortraits("girls", { label = "Girls", friendly = dir .. "friend.png",
         foes = dir .. "foes.png", foesMirror = dir .. "foes-flip.png", size = 256 }), true)
     local values, order = ns.UF.NpcLookChoices()
-    T.deq(order, { "daylight", "Girls:girls" })
+    T.deq(order, { "daylight", "daylightbare", "Girls:girls" })
     T.eq(values["Girls:girls"], "Girls")
     set(DUI, "portraits.npcLook", "Girls:girls")
     local f, icon = show(ns, "target", wolf())

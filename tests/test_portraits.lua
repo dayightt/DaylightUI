@@ -3380,3 +3380,37 @@ T.test("no background: a 2D face keeps its crop, a 3D model has no bezel", funct
     T.falsy(p.rim:IsShown())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("DaylightUI no background: its own class icon style, with no circle behind the art", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local UF = ns.UF
+    local _, order = UF.IconStyleChoices()
+    local found
+    for _, k in ipairs(order) do if k == "daylightbare" then found = true end end
+    T.truthy(found, "in the menu with no icon pack installed")
+    T.eq(UF.ClassIconName("daylightbare"), "DaylightUI no background")
+    T.eq((UF.ClassIcon("ROGUE", "daylightbare")), DUI.MEDIA .. "class\\bare\\rogue.tga")
+    T.eq((UF.ClassIcon("ROGUE", "daylight")), DUI.MEDIA .. "class\\rogue.tga", "the old set is untouched")
+    T.eq((UF.ClassIcon("ROGUE", "daylight", { ROGUE = "daylightbare" })), DUI.MEDIA .. "class\\bare\\rogue.tga", "a per-class pick")
+    DUI:Set("UnitFrames", "player.portrait", "class")
+    DUI:Set("UnitFrames", "portraits.icons", "daylightbare")
+    local f = ns.frames.player
+    ns.UF.UpdateAll(f, true)
+    T.eq(f.portrait.icon.__texture, DUI.MEDIA .. "class\\bare\\rogue.tga", "the frame draws it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("DaylightUI no background: its own NPC icon set, mirrored sheet too", function()
+    local DUI, ns = login()
+    local UF = ns.UF
+    local values, order = UF.NpcLookChoices()
+    T.eq(values.daylightbare, "DaylightUI no background")
+    T.eq(order[2], "daylightbare")
+    local set = UF.NpcIconSet("daylightbare")
+    T.eq(set.friendly, DUI.MEDIA .. "npc\\bare\\friendly.png")
+    T.eq(set.foes, DUI.MEDIA .. "npc\\bare\\sheet.png")
+    T.eq(set.foesMirror, DUI.MEDIA .. "npc\\bare\\sheet-flip.png")
+    T.eq(UF.NpcIconSet("daylight").foes, DUI.MEDIA .. "npc\\sheet.png", "the old set is untouched")
+end)
