@@ -332,13 +332,20 @@ end
 Kinds.WORLD_MOVES = 30
 local moves, pending = 0, nil
 
+-- The channel color Daylight UI is setting, so its own change isn't taken for
+-- the player's (UPDATE_CHAT_COLOR fires during ChangeChatColor).
+local setting
+
 local function swapColors(a, b)
     local Chat = ns.Chat
     if not Chat then return end
     local ca, cb = Chat.ColorOf("CHANNEL" .. a), Chat.ColorOf("CHANNEL" .. b)
     if ca[1] == cb[1] and ca[2] == cb[2] and ca[3] == cb[3] then return end
+    setting = "CHANNEL" .. a
     Chat.SetColor("CHANNEL" .. a, cb)
+    setting = "CHANNEL" .. b
     Chat.SetColor("CHANNEL" .. b, ca)
+    setting = nil
 end
 
 function Kinds.WorldFirst()
@@ -396,7 +403,7 @@ end)
 -- picked in the Channels window is kept by kind, per character too; the others
 -- are remembered for the session.
 local shown = {}
-local watching, setting = false, nil
+local watching = false
 
 function Kinds.SavedColors()
     local saved = DaylightUI.DB.Character().channelColors
@@ -444,7 +451,6 @@ function Kinds.ApplyColors()
             shown[ch.kind] = { info[t].r, info[t].g, info[t].b }
         end
     end
-    if settled then watching = true end
 end
 
 -- Channels change in bursts (login, zones): apply once each settles.
@@ -459,13 +465,14 @@ local function applySoon()
 end
 DaylightUI.RegisterEvent("CHANNEL_UI_UPDATE", applySoon)
 DaylightUI.RegisterEvent("CHAT_MSG_CHANNEL_NOTICE", applySoon)
+-- The game loads its saved colors by number before the session's first
+-- PLAYER_ENTERING_WORLD: only a change after that is the player's (the game's
+-- chat settings, another addon), and stays with the channel on that number.
 DaylightUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
+    watching = true
     if isLogin then C_Timer.After(Kinds.WORLD_SETTLE + 1, applySoon) end
     applySoon()
 end)
--- The game loads its saved colors by number while a session starts: only a
--- change after that is the player's (the game's chat settings, another addon),
--- and stays with the channel on that number.
 DaylightUI.RegisterEvent("PLAYER_LEAVING_WORLD", function()
     watching = false
     wipe(shown)

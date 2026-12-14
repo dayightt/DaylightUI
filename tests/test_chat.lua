@@ -7339,6 +7339,38 @@ T.test("chat: a channel color set outside the Channels window stays", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("chat: a channel color another addon sets right after login stays", function()
+    local order = { "MyGuildSync", "General - Elwynn Forest", "Trade - City" }
+    local h = stub.ChatChannels(order, { General = 1, Trade = 2 })
+    local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    h.Login({ "General - Elwynn Forest", "Trade - City" })
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    Filter.SetColor("trade", { 1, 0, 0 })
+    -- Next login an addon's channel joins first, then the reorder moves General and
+    -- Trade to the front. Right after, another addon colors Trade blue.
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    h.Login(order)
+    stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+    -- The reorder can run before the colors are put back: its own color moves
+    -- aren't the player's.
+    Kinds.WorldFirst()
+    T.near(Kinds.SavedColors().trade[2], 0, 0.01, "the reorder's color moves don't replace Trade's pick")
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.eq(h.slots[2], "Trade - City", "Trade moved to 2")
+    T.near(h.info.CHANNEL2.r, 1, 0.01, "Trade's picked red followed it")
+    ChangeChatColor("CHANNEL2", 0, 0, 1)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.near(h.info.CHANNEL2.b, 1, 0.01, "Trade stays blue after the login settles")
+    T.near(Kinds.SavedColors().trade[3], 1, 0.01, "and blue is kept for Trade")
+    DaylightUI.DB.Character().channelColors = nil
+    h.Restore()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("chat: every options page is valid", function()
     login()
     local n = 0
