@@ -7401,6 +7401,33 @@ T.test("chat: picked channel colors stay when the game's settings load late", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("chat: channels rejoining on each other's numbers after a reload keep their colors", function()
+    local order = { "General - Elwynn Forest", "Trade - City", "World", "LookingForGroup" }
+    local h = stub.ChatChannels(order, { General = 1, Trade = 2, LookingForGroup = 26 })
+    local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    h.Login()
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    Filter.SetColor("ch:world", { 1, 0, 0 })
+    Filter.SetColor("lfg", { 0, 0, 1 })
+    -- A reload: World and LookingForGroup rejoin on each other's numbers once the
+    -- session is watching for the player's own color changes.
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    h.Login()
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+    stub.RunTimers()
+    h.Rejoin({ "General - Elwynn Forest", "Trade - City", "LookingForGroup", "World" })
+    stub.RunTimers()
+    T.near(Kinds.SavedColors()["ch:world"][1], 1, 0.01, "World's pick is still red")
+    T.near(Kinds.SavedColors().lfg[3], 1, 0.01, "LFG's pick is still blue")
+    T.near(h.info.CHANNEL4.r, 1, 0.01, "World, now on 4, is red")
+    T.near(h.info.CHANNEL3.b, 1, 0.01, "LFG, now on 3, is blue")
+    DaylightUI.DB.Character().channelColors = nil
+    h.Restore()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("chat: every options page is valid", function()
     login()
     local n = 0

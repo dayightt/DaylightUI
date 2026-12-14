@@ -403,6 +403,9 @@ end)
 -- picked in the Channels window is kept by kind, per character too; the others
 -- are remembered for the session.
 local shown = {}
+-- The channel on each number when the colors were last put back. A change on a
+-- number that now has another channel is the game moving colors, not the player.
+local seen = {}
 local watching, entered, loaded, watchBy = false, false, false, 0
 -- The game loads its saved colors by number with its synced settings
 -- (SETTINGS_LOADED), which can come after PLAYER_ENTERING_WORLD: only a change
@@ -446,7 +449,9 @@ function Kinds.ApplyColors()
     local saved = Kinds.SavedColors()
     local info = type(ChatTypeInfo) == "table" and ChatTypeInfo or {}
     local settled = GetTime() > settleUntil
+    wipe(seen)
     for _, ch in ipairs(Kinds.Joined()) do
+        seen[ch.id] = ch.kind
         local t = "CHANNEL" .. ch.id
         local c = saved[ch.kind] or shown[ch.kind]
         if type(c) == "table" and type(c[1]) == "number" then
@@ -487,6 +492,7 @@ DaylightUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
 end)
 DaylightUI.RegisterEvent("PLAYER_LEAVING_WORLD", function()
     watching, entered, loaded = false, false, false
+    wipe(seen)
     wipe(shown)
 end)
 DaylightUI.RegisterEvent("UPDATE_CHAT_COLOR", function(_, chatType, r, g, b)
@@ -495,6 +501,7 @@ DaylightUI.RegisterEvent("UPDATE_CHAT_COLOR", function(_, chatType, r, g, b)
     if not id or type(r) ~= "number" or secret(r) or secret(g) or secret(b) then return end
     for _, ch in ipairs(Kinds.Joined()) do
         if ch.id == id then
+            if seen[id] ~= ch.kind then return end
             if Kinds.SavedColors()[ch.kind] then keep(ch.kind, { r, g, b }) else shown[ch.kind] = { r, g, b } end
             return
         end

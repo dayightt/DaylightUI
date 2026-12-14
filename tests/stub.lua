@@ -317,6 +317,21 @@ function stub.ChatChannels(names, zones)
             h.LoadSettings()
         end
     end
+    -- Channels rejoin in this order, each on a number that keeps its saved
+    -- color: the game sends that color (UPDATE_CHAT_COLOR) as each joins, then
+    -- CHANNEL_UI_UPDATE. Assumed from a reload that swapped two channels' colors.
+    function h.Rejoin(order)
+        h.slots = {}
+        for i, n in ipairs(order) do
+            h.slots[i] = n
+            local t, c = "CHANNEL" .. i, h.saved["CHANNEL" .. i]
+            if c then
+                load(t, c)
+                stub.FireEvent("UPDATE_CHAT_COLOR", t, c[1], c[2], c[3])
+            end
+        end
+        stub.FireEvent("CHANNEL_UI_UPDATE")
+    end
     function h.Restore()
         _G.GetChannelList, _G.C_ChatInfo, _G.ChangeChatColor, _G.ChatTypeInfo = was[1], was[2], was[3], was[4]
         if stub.marks[info] then stub.marks[info] = nil end
