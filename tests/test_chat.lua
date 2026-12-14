@@ -7371,6 +7371,36 @@ T.test("chat: a channel color another addon sets right after login stays", funct
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("chat: picked channel colors stay when the game's settings load late", function()
+    local h = stub.ChatChannels({ "General - Elwynn Forest", "Trade - City", "MyGuildSync" },
+        { General = 1, Trade = 2 })
+    local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    h.Login()
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    Filter.SetColor("trade", { 1, 0, 0 })
+    Filter.SetColor("ch:myguildsync", { 0, 1, 0 })
+    -- Next session the addon's channel joins on 2, and the game's settings (its
+    -- colors by number) only arrive after the loading screen.
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    DaylightUI:Set("Chat", "worldChannelsFirst", false)
+    h.Login({ "General - Elwynn Forest", "MyGuildSync", "Trade - City" }, true)
+    stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    h.LoadSettings()
+    stub.RunTimers()
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.near(Kinds.SavedColors().trade[1], 1, 0.01, "Trade's pick is still red")
+    T.near(h.info.CHANNEL3.r, 1, 0.01, "Trade, now on 3, is red")
+    T.near(h.info.CHANNEL2.g, 1, 0.01, "the addon channel, now on 2, is green")
+    DaylightUI:Set("Chat", "worldChannelsFirst", true)
+    DaylightUI.DB.Character().channelColors = nil
+    h.Restore()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("chat: every options page is valid", function()
     login()
     local n = 0

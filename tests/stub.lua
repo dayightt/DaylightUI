@@ -228,6 +228,8 @@ end
 -- - SwapChatChannelsByChannelIndex moves the channels and their saved colors but
 --   not ChatTypeInfo: the game's Channels settings swap that themselves
 --   (ChatConfigChannelSettings_SwapChannelsByIndex).
+-- - The saved colors load with the game's synced settings (SETTINGS_LOADED),
+--   which can come after PLAYER_ENTERING_WORLD.
 -- - A ChatTypeInfo entry written from addon code is tainted (issecurevariable).
 --   Only CHANNELn entries are watched, so pairs(ChatTypeInfo) doesn't list them.
 -- names: channel names by number; zones: { [base name] = zoneChannelID }.
@@ -287,15 +289,32 @@ function stub.ChatChannels(names, zones)
     }, { __index = was[2] })
     -- A new session: the last one leaves, channels join in this order and the
     -- saved colors load.
-    function h.Login(order)
+    -- The game's synced settings arrive: the saved colors load, then
+    -- SETTINGS_LOADED. This can come after PLAYER_ENTERING_WORLD.
+    -- They're the colors as the last session left them, even if one was set
+    -- since this session began.
+    function h.LoadSettings()
+        local from = h.pending or h.saved
+        h.pending = nil
+        for t, c in pairs(from) do
+            h.saved[t] = c
+            load(t, c)
+            stub.FireEvent("UPDATE_CHAT_COLOR", t, c[1], c[2], c[3])
+        end
+        stub.FireEvent("SETTINGS_LOADED")
+    end
+    -- late: the settings load after PLAYER_ENTERING_WORLD (h.LoadSettings).
+    function h.Login(order, late)
         stub.FireEvent("PLAYER_LEAVING_WORLD")
         if order then
             h.slots = {}
             for i, n in ipairs(order) do h.slots[i] = n end
         end
-        for t, c in pairs(h.saved) do
-            load(t, c)
-            stub.FireEvent("UPDATE_CHAT_COLOR", t, c[1], c[2], c[3])
+        if late then
+            h.pending = {}
+            for t, c in pairs(h.saved) do h.pending[t] = c end
+        else
+            h.LoadSettings()
         end
     end
     function h.Restore()

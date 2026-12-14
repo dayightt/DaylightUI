@@ -403,7 +403,15 @@ end)
 -- picked in the Channels window is kept by kind, per character too; the others
 -- are remembered for the session.
 local shown = {}
-local watching = false
+local watching, entered, loaded, watchBy = false, false, false, 0
+-- The game loads its saved colors by number with its synced settings
+-- (SETTINGS_LOADED), which can come after PLAYER_ENTERING_WORLD: only a change
+-- after both is the player's (the game's chat settings, another addon), and
+-- stays with the channel on that number. If the settings never say so, watch
+-- once the session is 30 s old.
+local function watch()
+    if entered and (loaded or GetTime() >= watchBy) then watching = true end
+end
 
 function Kinds.SavedColors()
     local saved = DaylightUI.DB.Character().channelColors
@@ -451,6 +459,7 @@ function Kinds.ApplyColors()
             shown[ch.kind] = { info[t].r, info[t].g, info[t].b }
         end
     end
+    watch()
 end
 
 -- Channels change in bursts (login, zones): apply once each settles.
@@ -465,16 +474,19 @@ local function applySoon()
 end
 DaylightUI.RegisterEvent("CHANNEL_UI_UPDATE", applySoon)
 DaylightUI.RegisterEvent("CHAT_MSG_CHANNEL_NOTICE", applySoon)
--- The game loads its saved colors by number before the session's first
--- PLAYER_ENTERING_WORLD: only a change after that is the player's (the game's
--- chat settings, another addon), and stays with the channel on that number.
+DaylightUI.RegisterEvent("SETTINGS_LOADED", function()
+    loaded = true
+    watch()
+    applySoon()
+end)
 DaylightUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
-    watching = true
-    if isLogin then C_Timer.After(Kinds.WORLD_SETTLE + 1, applySoon) end
+    entered, watchBy = true, GetTime() + Kinds.WORLD_SETTLE
+    watch()
+    C_Timer.After(Kinds.WORLD_SETTLE + 1, applySoon)
     applySoon()
 end)
 DaylightUI.RegisterEvent("PLAYER_LEAVING_WORLD", function()
-    watching = false
+    watching, entered, loaded = false, false, false
     wipe(shown)
 end)
 DaylightUI.RegisterEvent("UPDATE_CHAT_COLOR", function(_, chatType, r, g, b)
