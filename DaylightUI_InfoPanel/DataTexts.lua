@@ -299,11 +299,29 @@ local function rates(count)
     return count.gained / span * 3600, recent / math.min(span, DT.RECENT) * 3600, count.gained, spent
 end
 
--- A level up counts what was left of the old level plus what is already in
--- the new one. The game doesn't update the level, the XP and the max at the
--- same moment, so each can read old for a while:
--- - The XP goes round while the level still reads old: the level is counted
---   as up then, so the level catching up later adds nothing.
+-- Whole levels a turn-in skips over. The game only tells the size of the
+-- level the player is on, so a skipped one is taken as an even step between
+-- the level before it and the level after it. Counted once the new level's
+-- size reads (bigger than the old one's).
+local function owe(s, levels, fromMax)
+    if levels <= 0 then return end
+    if s.owed then s.owed = s.owed + levels
+    else s.owed, s.fromMax = levels, fromMax end
+end
+
+local function payOwed(s, max)
+    if not s.owed or max <= s.fromMax then return end
+    local step, sum = (max - s.fromMax) / (s.owed + 1), 0
+    for i = 1, s.owed do sum = sum + math.floor(s.fromMax + step * i + 0.5) end
+    addGain(s, sum)
+    s.owed, s.fromMax = nil, nil
+end
+
+-- A level up counts what was left of the old level, each whole level in
+-- between, and what is already in the new one. The game doesn't update the
+-- level, the XP and the max at the same moment, so each can read old a while:
+-- - The XP goes round while the level still reads old: one level is counted
+--   then. When the level catches up it adds nothing, or the levels skipped.
 -- - The level reads new while the XP still reads the old level's: only what
 --   was left is counted, and the new level counts from 0 once the XP moves.
 -- - The level reads new and the XP is higher than before: one turn-in worth
@@ -321,27 +339,40 @@ function DT.XPSeen()
         c.xpSession = { start = GetTime(), gained = 0, cur = cur, max = max, level = level }
         return
     end
-    local up = level and s.level and level > s.level
+    local up = (level and s.level) and level - s.level or 0
+    if s.behind and up >= 0 then -- the level caught up with the XP
+        owe(s, up, s.behind)
+        s.behind, s.level, up = nil, level, 0
+    end
+    if up < 0 then up = 0 end
     if s.oldXP then
-        if cur == s.oldXP and not up then return end -- still the old level's XP
+        if cur == s.oldXP and up == 0 then return end -- still the old level's XP
         s.oldXP = nil
     end
     if cur < s.cur then
         addGain(s, math.max(0, s.max - s.cur) + cur)
+        if up > 0 then
+            owe(s, up - 1, s.max)
+            s.level = level
+        elseif s.level then
+            s.behind, s.level = s.max, s.level + 1
+        end
         s.max = max
-        s.level = up and level or (s.level and s.level + 1)
-    elseif up and cur == s.cur then
+    elseif up > 0 and cur == s.cur then
         addGain(s, math.max(0, s.max - s.cur))
+        owe(s, up - 1, s.max)
         s.oldXP, s.max, s.level = cur, max, level
         cur = 0
-    elseif up then
+    elseif up > 0 then
         addGain(s, math.max(0, s.max - s.cur) + cur)
+        owe(s, up - 1, s.max)
         s.max, s.level = max, level
     else
         if cur > s.cur then s.max = max end
         addGain(s, cur - s.cur)
     end
     s.cur = cur
+    payOwed(s, max)
 end
 
 -- The watched faction: its data, id and standing, or nil.

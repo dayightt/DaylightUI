@@ -1724,6 +1724,43 @@ T.test("data texts: experience per hour counts only what was left of a level, re
     T.eq(session(), "2,250", "and level 12 counts from its start")
 end)
 
+-- One turn-in worth two levels: level 1 at 300 of 400 to level 3 at 100 of
+-- 1,400. The game never tells level 2's size, so it is taken halfway between
+-- the two it told (900). Read in either order, it counts 100 + 900 + 100.
+T.test("data texts: experience per hour counts each whole level a turn-in skips, read in either order", function()
+    for _, xpFirst in ipairs({ true, false }) do
+        local p = { cur = 300, max = 400, level = 1 }
+        local DUI = login(nil, xpPlayer(p))
+        DUI:Set("InfoPanel", "data.slot4", "xprate")
+        stub.RunTimers()
+        measureLikeTheGame()
+        local function seen() stub.FireEvent("PLAYER_XP_UPDATE", "player") end
+        local function session()
+            hover(4)
+            return tipText():match("This session | ([%d,]+)")
+        end
+        local order = xpFirst and "XP first: " or "level first: "
+        stub.Advance(600)
+        if xpFirst then
+            p.cur = 100
+            seen()
+            T.eq(session(), "200", order .. "the rest of level 1 and 100 in")
+            p.level, p.max = 3, 1400
+            seen()
+        else
+            p.level = 3
+            seen()
+            T.eq(session(), "100", order .. "the rest of level 1; level 2's size isn't known yet")
+            p.cur, p.max = 100, 1400
+            seen()
+        end
+        T.eq(session(), "1,100", order .. "100 + level 2 (900) + 100: " .. tipText())
+        p.cur = 400
+        seen()
+        T.eq(session(), "1,400", order .. "then level 3 counts on as usual")
+    end
+end)
+
 T.test("data texts: experience per hour keeps counting through a reload; a new login starts over", function()
     local p = { cur = 300, max = 1200, level = 10 }
     local DUI = login(nil, xpPlayer(p))
