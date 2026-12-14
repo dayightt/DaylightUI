@@ -37,6 +37,8 @@ local PROMISED = {
     "AddMeterWindow", "RemoveMeterWindow", "RenameMeterWindow", "MoveMeterWindow", "AuraLists",
     -- 1.28
     "IconRows", "Icons",
+    -- 1.29
+    "FrameState", "FrameReach",
 }
 local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "RegisterCommand", "RegisterSkin", "AddOptionsGroup", "AttachCraftPane",
     "Paint", "Hook", "Wrap", "Unhook", "AddText", "AddDefaults", "AddDataText", "UpdateDataText", "AddDataPanel",
@@ -67,7 +69,8 @@ local INTERNAL = { "Made", "Unit", "Back", "Gone", "Occupant", "Styled", "Wants"
     "Painted", "Owned", "Repainter", "Painting", "KindOf", "PaintedFrame", "OwnedOn", "SetInfo", "Info", "DataTexts", "DataPanels", "TooltipLines", "BagGroups", "BuffCategories", "BuffReminders",
     "FormatChat", "ChatFormatting", "ChatLinkClicked", "DropOverride", "DropShopFilter", "DropTooltipLines",
     "DropFormatter", "StartPainter", "Count", "QuestMenu", "QuestMenuClick", "QuestSlots", "QuestSlotDraw",
-    "Changes", "Changers", "Texts", "ApplyDefaults", "FrameStyles" }
+    "Changes", "Changers", "Texts", "ApplyDefaults", "FrameStyles",
+    "Threat", "ThreatNow", "State", "Reach" }
 local EVENTS = { "FrameMade", "FrameUnitChanged", "FrameRemoved", "FrameStyled",
                  "StyleChanged", "SettingChanged", "TestModeChanged", "UnlockChanged", "Login" }
 

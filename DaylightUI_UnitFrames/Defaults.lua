@@ -370,6 +370,9 @@ for _, k in ipairs(ns.LOOK_FRAMES) do
     if d.powerHeight then
         d.colorPower, d.colorPowerCustom = "global", { 0.3, 0.5, 0.95 }
         d.colorPowerGradient = DaylightUI.Style.DefaultStops()
+        -- The line between the health and a power bar inside the frame, in
+        -- pixels (0 to 20). No row sets it: another addon's look can.
+        d.separatorPx = DaylightUI.Style.SEPARATOR_PX
     end
     -- The empty part of each bar: "global" follows the Colors page, "dim" a
     -- darker copy of the bar's color, "custom" one color. Opacity 0 to 1.

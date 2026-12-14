@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Plugins", "Plugins can give party and raid frames a whole new look while every Daylight UI feature keeps working" },
+    } },
     { version = "2.8.6", date = "2026-12-14", summary = "Portraits without a background, plus fixes for cast bars, tooltips, proc flares and the hunter Track reminder.", new = {
         { "Unit frames", "Portraits without a background: a No background portrait look, and Daylight UI class and NPC icons without their circle" },
     }, fixed = {

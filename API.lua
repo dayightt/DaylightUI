@@ -60,7 +60,8 @@ function DUI.WithSource(src, fn, ...)
     return sourceDone(DUI.SafeReturn(fn, ...))
 end
 
-local FRAME_EVENTS = { FrameMade = true, FrameUnitChanged = true, FrameRemoved = true, FrameStyled = true }
+local FRAME_EVENTS = { FrameMade = true, FrameUnitChanged = true, FrameRemoved = true, FrameStyled = true,
+    FrameThreat = true }
 local PASSED_ON = { "StyleChanged", "SettingChanged", "TestModeChanged", "UnlockChanged", "Login",
     -- 1.7
     "AfkScreenShown", "AfkScreenHidden",
@@ -132,6 +133,7 @@ function API.On(event, fn, owner)
     local e = { fn = fn, owner = str(owner), event = event }
     list[#list + 1] = e
     counts[event] = (counts[event] or 0) + 1
+    if event == "FrameThreat" and Report.ThreatNow then Report.ThreatNow(e) end
     if event == "FrameMade" then
         -- Replays every frame made before this listener was added (buttons are built
         -- at file load) with its current unit, to this listener only, real frames
@@ -321,6 +323,66 @@ function Report.Styled(kind, frame, isPreview)
     if isPreview then unit = (previews[kind] and previews[kind][frame]) or nil
     else unit = live[kind] and live[kind][frame] end
     fire("FrameStyled", kind, frame, unit, isPreview and true or false)
+end
+
+-- Threat and state on unit frames, party members and raid tiles (1.29), for a
+-- plugin that draws the frame's edge or body itself. In a block: this file is
+-- at Lua's limit of 200 locals.
+do
+    local function unitOf(kind, frame)
+        local l, p = live[kind], previews[kind]
+        return (l and l[frame]) or (p and p[frame]) or nil
+    end
+    -- frame -> the threat it shows now ("aggro", "warn"), kept whether or not
+    -- anyone listens so a listener added mid-fight hears it.
+    local shows = setmetatable({}, { __mode = "k" })
+    -- FrameThreat(kind, frame, unit, level): once per change. level is what
+    -- Daylight UI draws, after the frame's own Show threat switch, never the
+    -- secret "is tanking" answer a boss gives.
+    function Report.Threat(frame, level)
+        if type(level) ~= "string" then level = nil end
+        if shows[frame] == level then return end
+        shows[frame] = level
+        if (counts.FrameThreat or 0) == 0 then return end
+        local kind = Report.KindOf(frame)
+        if kind then fire("FrameThreat", kind, frame, unitOf(kind, frame), level) end
+    end
+    function Report.ThreatNow(e)
+        local todo = {}
+        for frame, level in pairs(shows) do todo[#todo + 1] = { frame, level } end
+        for _, t in ipairs(todo) do
+            if e.dead then break end
+            local kind = Report.KindOf(t[1])
+            if kind then DUI.SafeCallAs(e.owner or L["an addon"], e.fn, kind, t[1], unitOf(kind, t[1]), t[2]) end
+        end
+    end
+
+    -- API.FrameState(frame): "dead", "ghost", "offline" or nil, as the frame drew it.
+    local stateOf = {}
+    function Report.State(kind, fn) stateOf[kind] = fn end
+    function API.FrameState(frame)
+        if type(frame) ~= "table" then return nil end
+        local kind = Report.KindOf(frame)
+        local get = kind and stateOf[kind]
+        if not get then return nil end
+        local state = get(frame)
+        return type(state) == "string" and state or nil
+    end
+
+    -- API.FrameReach(frame): how far the frame's pieces can reach past it.
+    local reachOf = {}
+    function Report.Reach(kind, fn) reachOf[kind] = fn end
+    function API.FrameReach(frame)
+        if type(frame) ~= "table" then return nil end
+        local kind = Report.KindOf(frame)
+        local get = kind and reachOf[kind]
+        if not get then return nil end
+        -- SafeCall says only whether it worked, so the numbers come out by hand.
+        local up, down, left, right
+        DUI.SafeCall(function() up, down, left, right = get(frame) end)
+        if type(up) ~= "number" then return nil end
+        return up, down, left, right
+    end
 end
 
 -- A window's event (OWN_EVENTS only; just a table read when nobody listens).
@@ -2074,6 +2136,10 @@ end
 -- sizes = { player = { height, powerHeight, tabHeight }, party = { ..., spacing } }
 -- (missing ones are Daylight's). The plugin paints its own look on top through
 -- the parts (style, row, line) and Paint. Called again, it updates the style.
+-- 1.29: rowAlways = true keeps the row whatever the text settings, rowNumber =
+-- false leaves the health number on the bar, lineEnds = "square" gives the line
+-- straight ends, frames = { "party" } offers and stores the style for those
+-- frames only (never as the style for every frame).
 local frameStyles = {}
 local STYLE_FRAMES = { player = true, target = true, focus = true, party = true, arena = true }
 local STYLE_SIZES = { height = { 6, 120 }, powerHeight = { 1, 40 }, tabHeight = { 6, 40 }, spacing = { 0, 200 } }
@@ -2083,9 +2149,17 @@ function View.AddFrameStyle(v, key, spec)
         chat(L["%s: a frame style needs a key and a label."], v.name)
         return false
     end
+    local frames
+    if type(spec.frames) == "table" then
+        frames = {}
+        for _, frame in ipairs(spec.frames) do
+            if STYLE_FRAMES[frame] then frames[frame] = true
+            else chat(L["%s: a frame style can be for player, target, focus, party or arena, not %s."], v.name, tostring(frame)) end
+        end
+    end
     local sizes = {}
     for frame, t in pairs(type(spec.sizes) == "table" and spec.sizes or {}) do
-        if STYLE_FRAMES[frame] and type(t) == "table" then
+        if STYLE_FRAMES[frame] and (not frames or frames[frame]) and type(t) == "table" then
             local own = {}
             for k, range in pairs(STYLE_SIZES) do
                 local n = t[k]
@@ -2105,6 +2179,8 @@ function View.AddFrameStyle(v, key, spec)
     end
     entry.label, entry.desc = spec.label, str(spec.desc) and spec.desc or nil
     entry.row, entry.line, entry.ring, entry.sizes = spec.row == true, spec.line == true, ring, sizes
+    entry.rowAlways, entry.rowNumber = spec.rowAlways == true or nil, spec.rowNumber ~= false
+    entry.lineEnds, entry.frames = spec.lineEnds == "square" and "square" or nil, frames
     DUI.Fire("FrameStylesChanged")
     return true
 end

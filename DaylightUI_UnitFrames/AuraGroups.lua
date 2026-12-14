@@ -382,8 +382,13 @@ local function placeOne(c, def, g, on, frame, box, border)
     c:SetSize(math.max(1, L.line), s[2])
     if real then DUI.SafeCall(c.UpdateAllAuras, c) end
     placed[c] = { L = L, on = on, max = max, per = per, s = s, gap = gap, timers = g.timers == true,
-                  shortTimers = g.shortTimers == true, swipe = g.swipe == true, counts = g.counts ~= false, def = def }
+                  shortTimers = g.shortTimers == true, swipe = g.swipe == true, counts = g.counts ~= false, def = def,
+                  spot = spot, x = tonumber(g.x) or 0, y = tonumber(g.y) or 0, timeSize = timeSize }
 end
+
+-- What a container was last placed with: its spot, nudges, icon size (s), gap,
+-- icons per row (per), the most it shows (max) and the filter on (nil: none).
+function AuraGroups.Placed(c) return placed[c] end
 
 -- The parent is protected (a group button), so out of combat only. Extra group
 -- containers are created here too.
