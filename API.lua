@@ -3978,7 +3978,11 @@ local function rebuild(rec)
             -- unchanged, never blamed on the wrap around it.
             local function once(...)
                 ran = true
+                -- Counted so a call the wrap only passes along isn't taken for the plugin's own.
+                local P = DUI.Plugins
+                P.passing = P.passing + 1
                 local r = pk(pcall(inner, ...))
+                P.passing = P.passing - 1
                 if not r[1] then
                     failed, err = true, r[2]
                     error(r[2], 0)

@@ -124,6 +124,55 @@ function Plugins.Caller()
     return nil
 end
 
+-- How many of Daylight UI's functions are running inside a plugin's wrap right
+-- now. The hooks count it, so Plugins.Starter can tell a wrap passing a call
+-- along from a plugin making the call.
+Plugins.passing = 0
+
+-- The addon folder that started the call being made, or nil when Daylight UI
+-- or the player did. A plugin's wrap around one of Daylight UI's functions is
+-- on the stack whenever that function runs, whoever called it, so a wrap that
+-- only passes the call along isn't the one that started it. Read innermost
+-- first: plugin frames reached straight from the hooks, one run for each
+-- wrapped function still running, are wraps. Any other plugin frame started it.
+function Plugins.Starter()
+    if type(debugstack) ~= "function" then return nil end
+    local stack = debugstack(2, 60, 0)
+    if type(stack) ~= "string" or DUI.IsSecret(stack) then return nil end
+    local passes = Plugins.passing
+    local fromHooks, passing = false, false
+    for line in string.gmatch(stack, "[^\n]+") do
+        local folder, file = string.match(line, "[Aa][Dd][Dd][Oo][Nn][Ss][/\\]([^/\\\"%]]+)[/\\]([^\"%]:]+)")
+        if folder then
+            if Plugins.Own(folder) then
+                fromHooks = folder == ADDON_NAME and file == "API.lua"
+                passing = false
+            elseif not passing then
+                if not (fromHooks and passes > 0) then return folder end
+                passes = passes - 1
+                passing = true
+            end
+        end
+    end
+    return nil
+end
+
+local told = {} -- folder -> true once its line was said
+
+-- A saved profile is the player's: a plugin can add one, never replace or
+-- delete one. Nil when Daylight UI or the player is making the change, else why
+-- not, with one line in chat for each plugin.
+function Plugins.KeepsProfiles()
+    local folder = Plugins.Starter()
+    if not folder then return nil end
+    if not told[folder] then
+        told[folder] = true
+        local bare = Plugins.SplitTitle(meta(folder, "Title") or folder)
+        DUI.Print(string.format(L["%s tried to change or remove a saved profile. A plugin can add a profile, never replace or delete one, so nothing was changed."], bare))
+    end
+    return L["a plugin can add a profile, never replace or delete one"]
+end
+
 -- Whether an addon lists Daylight UI among the addons it can't run without. The
 -- client's docs give one string back, older clients one per addon: both are read.
 local function requiresUs(folder)
