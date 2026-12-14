@@ -107,6 +107,31 @@ T.test("procs aura: the flare's loop is added as the button's shown animation", 
     T.eq(stub.lockErrors, 0)
 end)
 
+T.test("procs aura: a game-shown flare never leaves its sheets standing still and squashed", function()
+    -- The client stops a frame's animations while it's hidden (a loading
+    -- screen, the UI hidden) and Daylight UI never hears when, so the flicker
+    -- and ember sheets stayed shown with nothing playing them: every frame of
+    -- the sheet at once, a field of specks stuck on screen.
+    local ns = load()
+    local slot = ns.Game.slots.redoubt[1]
+    T.truthy(ns.Flares.Moving(slot), "Redoubt's flare moves by default")
+    stub.AuraVisible(slot.button, true)
+    for _, part in ipairs(slot.parts) do
+        for _, pair in ipairs({ { part.liveTex, part.live, "flicker" }, { part.emberTex, part.embers, "embers" } }) do
+            local tex, g, name = pair[1], pair[2], pair[3]
+            g:Stop()
+            local lit = tex:IsShown() and tex:GetParent():GetAlpha() > 0
+            T.falsy(lit, "the " .. name .. " sheet stays dark while it isn't playing")
+            local lifts = false
+            for _, a in ipairs({ g:GetAnimations() }) do
+                if a:GetObjectType() == "Alpha" and a:GetToAlpha() > 0 then lifts = true end
+            end
+            T.truthy(lifts, "its group lights it while it plays")
+        end
+    end
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
 T.test("procs aura: a stacking proc gets one bar per stack count from Show from up", function()
     local ns = load()
     T.deq(enabledSlots(ns, "vengeance"), {}, "Only in combat: off between fights")
