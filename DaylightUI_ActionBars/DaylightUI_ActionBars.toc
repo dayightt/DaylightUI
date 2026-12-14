@@ -28,6 +28,9 @@ RankUp.lua
 Keys.lua
 Small.lua
 PadSkin.lua
+PadBars.lua
+PadHud.lua
+PadWheel.lua
 TotemSets.lua
 Bars.lua
 Cooldowns.lua

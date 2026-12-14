@@ -3,6 +3,10 @@ local Fake = require("fake_padbars")
 
 local ABW = require("abworld")
 
+-- These are about the game's own controller bars: Daylight UI's own are off
+-- (tests/test_padbars.lua has those).
+local function world() ABW.newWorld({ ab = { padBars = { enabled = false } } }) end
+
 local function controller(on)
     _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
     _G.InputUtil = { IsGamepadUIEnabled = function() return on end }
@@ -11,7 +15,7 @@ end
 local function setup(on)
     local main
     local DUI = stub.Load({ actionbars = true, before = function()
-        ABW.world()
+        world()
         main = Fake.Install()
         controller(on)
     end })
@@ -119,7 +123,7 @@ T.test("padskin: buttons keep no keybind text of ours: the game's button picture
 end)
 
 T.test("padskin: switched on in a fight it waits for the fight's end", function()
-    local DUI = stub.Load({ actionbars = true, before = ABW.world })
+    local DUI = stub.Load({ actionbars = true, before = world })
     local main = Fake.Install()
     controller(true)
     stub.EnterCombat()
@@ -172,7 +176,7 @@ end)
 -- The same report: a plugin's hook on the skin's Apply errored on one controller
 -- button, and every button after it was left in the game's art.
 T.test("padskin: a plugin's error in Apply on one button leaves the rest dressed", function()
-    local DUI = stub.Load({ actionbars = true, before = ABW.world })
+    local DUI = stub.Load({ actionbars = true, before = world })
     local main = Fake.Install()
     controller(true)
     local bad = main.PageUnit.actionBars.rightBar.actionButtons[6]

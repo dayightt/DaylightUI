@@ -517,6 +517,36 @@ for _, g in ipairs({
           desc = "The LB+LT and RB+RT under the round class buttons beside the bottom bar: paladin, druid and warrior spells, hunter and warlock pets. When off, they're hidden for a cleaner look; the buttons work the same.",
           hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
     } },
+    { label = "Daylight UI controller bars", tab = "Controller", desc = "Daylight UI's own drawing of the controller bars. The game's buttons still take every press.", items = (function()
+        local function noPad() return not DaylightUI.Pad.On() end
+        local function off(get) return noPad() or get("padBars.enabled") == false end
+        return {
+            { type = "toggle", key = "padBars.enabled", label = "Daylight UI controller bars", since = "2.9.0",
+              desc = "Daylight UI draws the four sets of controller buttons itself, so the set you hold can open up and the others step back. When off, the game's own controller bars show in the Daylight UI look.",
+              search = "controller gamepad crossbar trigger", hidden = noPad },
+            { type = "slider", key = "padBars.heldSize", label = "Size while held", min = 100, max = 200, step = 5, since = "2.9.0",
+              desc = "How big the buttons of the set you hold grow, as a percent of a button's normal size.", hidden = off },
+            { type = "slider", key = "padBars.restSize", label = "Size of the others", min = 50, max = 100, step = 5, since = "2.9.0",
+              desc = "How big the buttons of the sets you aren't holding are, as a percent of a button's normal size.", hidden = off },
+            { type = "slider", key = "padBars.restAlpha", label = "Opacity of the others", min = 0, max = 100, step = 5, since = "2.9.0",
+              desc = "How visible the sets you aren't holding stay, as a percent: 100 is fully visible.", hidden = off },
+            { type = "toggle", key = "padBars.flash", label = "Flash when held", since = "2.9.0",
+              desc = "The buttons of a set light up for a moment as you hold its trigger.", hidden = off },
+            { type = "toggle", key = "padBars.ripple", label = "Ripple when held", since = "2.9.0",
+              desc = "A soft ring of light spreads from a set as you hold its trigger.", hidden = off },
+            { type = "dropdown", key = "padBars.glyphs", label = "Button pictures", since = "2.9.0",
+              values = { held = "On the held set", all = "On every set", none = "Off" }, order = { "held", "all", "none" },
+              desc = "The small picture of the controller button on each slot.", hidden = off },
+            { type = "slider", key = "padBars.glyphSize", label = "Button picture size", min = 8, max = 24, step = 1, unit = "px", since = "2.9.0",
+              desc = "How big the controller button pictures are.",
+              hidden = function(get) return off(get) or get("padBars.glyphs") == "none" end },
+        }
+    end)() },
+    { label = "Daylight UI controller HUD", tab = "Controller", desc = "Daylight UI's look on the rest of the controller's screen. The game still takes every press.", items = {
+        { type = "toggle", key = "padHud.enabled", label = "Daylight UI controller HUD", since = "2.9.0",
+          desc = "Daylight UI draws the controller's menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. When off, they keep the game's look.",
+          search = "controller gamepad radial wheel legend reticle", hidden = function() return not DaylightUI.Pad.On() end },
+    } },
     { label = "Controller bars fade", desc = "When the game's controller bars fade and how far, with its controller mode on.",
       items = (function()
           -- Off for a mouse player, so General's Fade page leaves it out too.

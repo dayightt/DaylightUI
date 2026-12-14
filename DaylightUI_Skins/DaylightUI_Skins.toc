@@ -29,6 +29,7 @@ Rolls\Data.lua
 Rolls\Card.lua
 Rolls\Sample.lua
 Rolls\Stack.lua
+Rolls\PadList.lua
 Packs\Game\Spellbook.lua
 Packs\Game\Character.lua
 Packs\Game\Npc.lua

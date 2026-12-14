@@ -195,7 +195,7 @@ local RECIPES = {
         box:SetPoint("BOTTOMRIGHT", DaylightUIFrame_player, "BOTTOMRIGHT", 60, -30)
         return box
     end },
-    portraits = { about ="player and target in a fight, Socket: [round|square|angled|classic|free][,border px][,light]", open = function(DUI, arg)
+    portraits = { about ="player and target in a fight, Socket: [round|square|angled|classic|free|bare|bareglow][,border px][,light]", open = function(DUI, arg)
         local how, px, ring, nolevel, grad = string.match(arg or "", "^(%a*),?(%d*),?(%a*),?(%a*),?(%a*)$")
         if grad == "grad" then
             DUI:Set("general", "accent", "gradient")
@@ -210,6 +210,8 @@ local RECIPES = {
         for _, id in ipairs({ "player", "target" }) do
             if how == "square" or how == "angled" then DUI:Set("UnitFrames", id .. ".portraitShape", how) end
             if how == "classic" then DUI:Set("UnitFrames", id .. ".portraitLook", "classic") end
+            if how == "bare" or how == "bareglow" then DUI:Set("UnitFrames", id .. ".portraitLook", "bare") end
+            if how == "bareglow" then DUI:Set("UnitFrames", id .. ".portraitGlow", true) end
             if how == "free" then DUI:Set("UnitFrames", id .. ".portraitAt", "free") end
         end
         stub.units.target = { name = "Defias Thug", health = 640, maxHealth = 1000, reaction = 2, level = 20,
@@ -314,9 +316,14 @@ local RECIPES = {
         stub.FireEvent("PLAYER_TARGET_CHANGED")
         stub.EnterCombat()
     end },
-    npcicons = { about = "NPC icons: a beast target and a friendly focus [square: square portraits]", open = function(DUI, arg)
+    npcicons = { about = "NPC icons: a beast target and a friendly focus [square: square portraits] [nobg: the DaylightUI no background set] [nobgbare: that set on the No background look]", open = function(DUI, arg)
         for _, id in ipairs({ "player", "target", "focus" }) do
             if arg == "square" then DUI:Set("UnitFrames", id .. ".portraitShape", "square") end
+            if arg == "nobgbare" then DUI:Set("UnitFrames", id .. ".portraitLook", "bare") end
+        end
+        if arg and arg:find("nobg") then
+            DUI:Set("UnitFrames", "portraits.icons", "daylightbare")
+            DUI:Set("UnitFrames", "portraits.npcLook", "daylightbare")
         end
         stub.units.target = { name = "Timber Wolf", health = 640, maxHealth = 1000, reaction = 2, level = 12,
                               isPlayer = false, creatureType = "Beast", creatureTypeID = 1 }
@@ -551,6 +558,55 @@ local RECIPES = {
         stub.RunTimers()
         if mode == "held" then GamepadActionBarStyleUtil.ApplyExpandedActionBarStyle(main.PageUnit.actionBars.leftBar) end
         return main
+    end },
+    padbars = { about = "Daylight UI's own controller bars, the Cross layout [held: LT held, its set bloomed]", open = function(DUI, mode)
+        _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+        _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+        local Fake = require("fake_padbars")
+        local main = Fake.Install()
+        for _, bar in pairs(main.PageUnit.actionBars) do
+            for i, b in ipairs(bar.actionButtons) do
+                if b.action and b.action > 0 and i % 3 ~= 0 then stub.slots[b.action] = { texture = 135808 + b.action } end
+            end
+        end
+        DUI.DB.General().padFeatures = true
+        DUI.Fire("PadChanged")
+        stub.RunTimers()
+        if mode == "held" then
+            Fake.Hold(main, true)
+            local PB = stub.actionbars.PadBars
+            stub.RunOnUpdate(PB.poller, PB.POLL)
+            local d = DUI.Motion.Driver()
+            for _ = 1, 600 do if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 1 / 60) end end
+        end
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetSize(640, 420)
+        box:SetPoint("CENTER", stub.actionbars.PadBars.holder, "CENTER")
+        return box
+    end },
+    padwheel = { about = "the controller's menu wheel as a ring of buttons [point: one pointed at]", open = function(DUI, mode)
+        _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+        _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+        require("fake_padbars").Install()
+        local WF = require("fake_padwheel")
+        WF.Reset()
+        local w = WF.Wheel()
+        DUI:Set("ActionBars", "padHud.enabled", true)
+        DUI.Fire("PadChanged")
+        stub.RunTimers()
+        local PW = stub.actionbars.PadWheel
+        WF.Open()
+        stub.RunOnUpdate(PW.holder, PW.POLL)
+        if mode == "point" then
+            WF.Point(3)
+            stub.RunOnUpdate(PW.holder, PW.POLL)
+        end
+        local d = DUI.Motion.Driver()
+        for _ = 1, 600 do if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 1 / 60) end end
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetSize(520, 520)
+        box:SetPoint("CENTER", PW.holder, "CENTER")
+        return box
     end },
     panel = { about = "the info panel: meter and threat meter out [left: moved to the top-left, so they come out of its right side]", open = function(DUI, side)
         DUI:Set("InfoPanel", "meter.enabled", true)
