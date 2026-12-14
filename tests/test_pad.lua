@@ -1123,7 +1123,7 @@ T.test("pad: a secure entry puts the stop's own action on its key, armed again a
     clearAll()
 end)
 
-T.test("pad: Select steps through Daylight UI's pieces on the screen, in the Gamepad profile only", function()
+T.test("pad: Select steps through Daylight UI's pieces on the screen, in any profile", function()
     local DUI = stub.Load()
     local m = fresh(strict(true)) or GamepadMode.FrameControlsManager
     local Pad = DUI.Pad
@@ -1137,7 +1137,7 @@ T.test("pad: Select steps through Daylight UI's pieces on the screen, in the Gam
         f:Show()
         return f
     end
-    DUI.DB.General().padFeatures = true
+    T.falsy(DUI.DB.General().padFeatures, "no profile flag: the game's controller mode is enough")
     local one, two = piece("PadHudOne"), piece("PadHudTwo")
     Pad.HudChanged()
     T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.HUD_NEXT, "Select: the first piece")
@@ -1159,16 +1159,10 @@ T.test("pad: Select steps through Daylight UI's pieces on the screen, in the Gam
     Pad.HudChanged()
     T.eq(#m.shown, 0, "and lets go once it has nothing left")
     two.has, one.has = true, true
-    DUI.DB.General().padFeatures = false
-    Pad.HudChanged()
-    T.isnil(stub.overrides[key], "another profile: Select stays the game's")
     stub.EnterCombat()
-    DUI.DB.General().padFeatures = true
     Pad.HudChanged()
     T.isnil(stub.overrides[key], "never set in a fight")
     stub.LeaveCombat()
-    DUI.DB.General().padFeatures = false
-    Pad.HudChanged()
     clearAll()
 end)
 

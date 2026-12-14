@@ -1936,7 +1936,7 @@ function Fade.HubGroups()
     local Options = DUI.Options
     for _, section in ipairs(Options.Sections()) do
         local card = { areas = {} }
-        for _, page in ipairs(section.pages) do
+        for _, page in ipairs(Options.FadePages(section.id)) do
             for _, group in ipairs(page.scope ~= "general" and page.groups or {}) do
                 for _, item in ipairs(group.items) do
                     local a = item.fadeArea

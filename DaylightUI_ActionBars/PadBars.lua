@@ -20,10 +20,23 @@ PadBars.BARS = { top = "topBar", left = "leftBar", right = "rightBar", bottom = 
 PadBars.ANCHORS = { top = "TopCenteredAnchor", left = "LeftCenteredAnchor", right = "RightCenteredAnchor",
                     bottom = "BottomCenteredAnchor" }
 PadBars.DIM = 0.3           -- a button the game has switched off (nothing to assist, no pet)
-PadBars.SIZE, PadBars.GAP = 32, 5
--- Each set's middle from the group's middle, and where the group starts.
-PadBars.SPOTS = { top = { 0, 141 }, left = { -205, 0 }, right = { 205, 0 }, bottom = { 0, -141 } }
-PadBars.HOME = { "BOTTOM", 0, 250 }
+-- The game's own layout, number for number: the group's size, each set's middle
+-- from the group's middle, and each button from its set's middle, small (REST)
+-- and grown (HELD). Buttons run left, up, right, down: the D-pad, then the face.
+PadBars.BOX = { 656, 202 }
+PadBars.SPOTS = { top = { 0, 58 }, left = { -195, 0 }, right = { 195, 0 }, bottom = { 0, -58 } }
+PadBars.REST = { square = 32, round = 30,
+                 { -92, 0 }, { -58, 17 }, { -24, 0 }, { -58, -17 }, { 25, 0 }, { 55, 18 }, { 85, 0 }, { 55, -18 } }
+PadBars.HELD = { square = 40, round = 38,
+                 { -119, 0 }, { -75, 23 }, { -31, 0 }, { -75, -23 }, { 32, 0 }, { 70, 23 }, { 108, 0 }, { 70, -23 } }
+PadBars.HOME = 70           -- the group's bottom edge from the screen's, with no game bars to go by
+-- Each set is placed on its own in unlock mode. Its handle is the size of the
+-- game's small set.
+PadBars.SET_BOX = { 208, 68 }
+PadBars.MOVERS = { top = "actionbars.padTop", left = "actionbars.padLeft", right = "actionbars.padRight",
+                   bottom = "actionbars.padBottom" }
+PadBars.LABELS = { top = "Controller bar", left = "Controller bar (left trigger)", right = "Controller bar (right trigger)",
+                   bottom = "Controller bar (both triggers)" }
 PadBars.ROUND_FROM = 5      -- buttons from this index on are a set's face buttons
 PadBars.POLL = 0.03         -- seconds between two looks at the controller
 PadBars.SPECIALS = 0.2      -- seconds between two looks at the game's own pictures
@@ -31,17 +44,26 @@ PadBars.STEP = 0            -- every button of a set springs open together
 PadBars.BACK = 2.6          -- how far a button springs past its size before it settles
 PadBars.RIPPLE = { from = 10, to = 180, alpha = 0.12 }
 PadBars.FLASH = { grow = 1.35, alpha = 0.3 }
-PadBars.GLYPH = { x = 3, y = -4 }
+-- The button picture's middle from the button's corner, given for the bottom
+-- right one; the other corners mirror it.
+PadBars.GLYPH = { x = -1, y = 2 }
+PadBars.CORNERS = { TOPRIGHT = true, TOPLEFT = true, BOTTOMRIGHT = true, BOTTOMLEFT = true }
+-- Room between two neighbors in the Row shape, at rest and held, before the
+-- size and spacing settings.
+PadBars.ROW_GAP = { rest = 5, held = 6 }
+-- Each set's own settings, under padBars.sets.<set>.
+PadBars.SET_KEYS = { "visible", "heldSize", "restSize", "restAlpha", "spacing", "shape", "empty", "glyphs", "glyphSize",
+                     "glyphCorner", "hint", "hintSize", "marks", "markSize" }
 -- Which triggers bring a set up, shown under it.
 PadBars.TRIGGERS = { left = { "LT" }, right = { "RT" }, bottom = { "LT", "RT" } }
-PadBars.HINT = { size = 16, y = -62 }
+PadBars.HINT = { size = 14, y = 42 }        -- over its set, where the game's own sits
 -- Daylight UI's own targeting markers, either side of the top set: the game's
 -- picture for what each shoulder button targets, and the button's own picture.
 PadBars.MARKS = {
-    { key = "left", icon = "LeftShoulderIcon", pad = { "GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER" }, x = -190 },
-    { key = "right", icon = "RightShoulderIcon", pad = { "GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER" }, x = 190 },
+    { key = "left", icon = "LeftShoulderIcon", pad = { "GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER" }, x = -122 },
+    { key = "right", icon = "RightShoulderIcon", pad = { "GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER" }, x = 122 },
 }
-PadBars.MARK = { size = 28, rest = 0.7, glyph = 14 }
+PadBars.MARK = { size = 28, rest = 0.7, glyph = 12, y = 56 }
 PadBars.GLOW = DUI.MEDIA .. "glow.png"
 PadBars.BLANK = "Interface\\Buttons\\WHITE8X8"    -- the look repaints or hides each of these
 
@@ -49,9 +71,40 @@ local holder, poller
 local sets, copies, hints, marks = {}, {}, {}, {}
 local held = "top"
 local hushed, watched, wanted, showing = {}, {}, {}, {}
+local placed = false
+-- Each set's own alpha (how much of it shows), where it starts this move and where it goes.
+local seen, seenFrom, seenTo = {}, {}, {}
 local setting = false
 
 local function get(key) return DUI:Get("ActionBars", "padBars." .. key) end
+-- A set's own setting, its default when a profile has none saved.
+local function opt(set, key)
+    local v = get("sets." .. set .. "." .. key)
+    if v == nil then
+        local d = ns.DEFAULTS.padBars.sets[set]
+        v = d and d[key]
+    end
+    return v
+end
+PadBars.Opt = opt
+
+-- How much of a set shows: Hidden never, Held only while its triggers are down.
+local function shownGoal(set)
+    local v = opt(set, "visible")
+    if v == "hidden" then return 0 end
+    if v == "held" then return set == held and 1 or 0 end
+    return 1
+end
+
+-- Copies every one of a set's own settings onto another, as one change.
+function PadBars.CopySet(from, to)
+    if from == to then return end
+    DUI.Batch(function()
+        for _, key in ipairs(PadBars.SET_KEYS) do
+            DUI:Set("ActionBars", "padBars.sets." .. to .. "." .. key, opt(from, key))
+        end
+    end)
+end
 
 -- In any profile, like the look on the game's own controller bars: a player
 -- with a profile of their own for the controller gets the switch too.
@@ -85,28 +138,48 @@ function PadBars.BarOf(set)
     return unit and barOf(unit, set) or nil
 end
 
--- Where button i sits in a set of this size and gap, from the set's middle: the
--- D-pad's four on the left, the face buttons on the right.
-function PadBars.Spot(i, size, gap)
-    local st = size + gap
-    local round = i >= PadBars.ROUND_FROM
-    local mid = (round and 1.55 or -1.55) * st
-    local at = round and i - 4 or i
-    local up = round and 0.62 * st or (st / 2 + 0.05 * size)
-    if at == 1 then return mid - st, 0 end
-    if at == 2 then return mid, up end
-    if at == 3 then return mid + st, 0 end
-    return mid, -up
+local function sizeOf(L, i, k) return (i >= PadBars.ROUND_FROM and L.round or L.square) * k end
+
+-- The Row shape: all eight in one line through the set's middle, 1 to 8 left
+-- to right, each at its own size.
+local function rowX(L, i, k, spacing, on)
+    local gap = (on and PadBars.ROW_GAP.held or PadBars.ROW_GAP.rest) * k * spacing
+    local total = gap * (Pad.BAR_SIZE - 1)
+    for j = 1, Pad.BAR_SIZE do total = total + sizeOf(L, j, k) end
+    local x = -total / 2
+    for j = 1, i - 1 do x = x + sizeOf(L, j, k) + gap end
+    return x + sizeOf(L, i, k) / 2
 end
 
--- What a button of this set looks like at rest: bigger and lit while its set is
--- the held one, smaller and dimmed while another is.
+-- What a button of this set looks like at rest: the game's grown layout while
+-- its set is the held one, its small one, dimmed, while another is.
 function PadBars.Goal(set, i)
     local on = set == held
-    local k = (on and (get("heldSize") or 125) or (get("restSize") or 90)) / 100
-    local size = PadBars.SIZE * k
-    local x, y = PadBars.Spot(i, size, PadBars.GAP * k)
-    return x, y, size, on and 1 or (get("restAlpha") or 45) / 100
+    local L = on and PadBars.HELD or PadBars.REST
+    local k = on and opt(set, "heldSize") / 125 or opt(set, "restSize") / 100
+    local spacing = opt(set, "spacing") / 100
+    local x, y
+    if opt(set, "shape") == "row" then
+        x, y = rowX(L, i, k, spacing, on), 0
+    else
+        x, y = L[i][1] * k * spacing, L[i][2] * k * spacing
+    end
+    local alpha = on and 1 or opt(set, "restAlpha") / 100
+    -- An empty slot set not to show fades out with the rest of the move.
+    local f = copies[set] and copies[set][i]
+    if f and f.empty and opt(set, "empty") == false then alpha = 0 end
+    return x, y, sizeOf(L, i, k), alpha
+end
+
+-- The game draws some of its own pictures wider than the button (Back, Inspect),
+-- since their art has room around it. The copy keeps the same share.
+local function growPic(f)
+    local out = (f.grow or 0) * f.icon:GetWidth() / 2
+    if f.grown == out then return end
+    f.grown = out
+    f.specialIcon:ClearAllPoints()
+    f.specialIcon:SetPoint("TOPLEFT", f.icon, "TOPLEFT", -out, out)
+    f.specialIcon:SetPoint("BOTTOMRIGHT", f.icon, "BOTTOMRIGHT", out, -out)
 end
 
 local function put(f, x, y, size, alpha)
@@ -116,6 +189,7 @@ local function put(f, x, y, size, alpha)
     f:ClearAllPoints()
     f:SetPoint("CENTER", f:GetParent(), "CENTER", x, y)
     f:SetAlpha(alpha * (f.dim or 1))
+    growPic(f)
 end
 
 -- The game's picture of the button that presses index i, or nil when it has none
@@ -126,13 +200,25 @@ local function glyphOf(i)
     if type(text) == "string" and string.find(text, "^|A:") then return text end
 end
 
+-- The picture's middle near one of the button's corners.
+local function placeGlyph(f, corner)
+    if not PadBars.CORNERS[corner] then corner = "BOTTOMRIGHT" end
+    if f.corner == corner then return end
+    f.corner = corner
+    local right, bottom = string.find(corner, "RIGHT") ~= nil, string.find(corner, "BOTTOM") ~= nil
+    f.glyph:ClearAllPoints()
+    f.glyph:SetPoint("CENTER", f, corner, PadBars.GLYPH.x * (right and 1 or -1), PadBars.GLYPH.y * (bottom and 1 or -1))
+end
+
 local function paintGlyph(f)
-    local mode = get("glyphs") or "held"
-    local show = mode == "all" or (mode == "held" and f.padSet == held)
+    local set = f.padSet
+    local mode = opt(set, "glyphs")
+    local show = mode == "all" or (mode == "held" and set == held)
     local text = show and glyphOf(f.padIndex) or nil
     f.glyph:SetShown(text ~= nil)
     if not text then return end
-    Style.SetTextSize(f.glyph, get("glyphSize") or 14)
+    placeGlyph(f, opt(set, "glyphCorner"))
+    Style.SetTextSize(f.glyph, opt(set, "glyphSize"))
     f.glyph:SetText(text)
 end
 
@@ -143,7 +229,7 @@ local function makeCopy(parent, set, i)
     f:EnableMouse(false)
     f.padSet, f.padIndex = set, i
     f.at, f.from = {}, {}
-    f:SetSize(PadBars.SIZE, PadBars.SIZE)
+    f:SetSize(PadBars.REST.square, PadBars.REST.square)
     -- The parts the bars' painters draw on, named as the game's template names them.
     f.icon = f:CreateTexture(nil, "ARTWORK")
     f.icon:SetAllPoints(f)
@@ -175,7 +261,7 @@ local function makeCopy(parent, set, i)
     f:SetHighlightTexture(PadBars.BLANK)
     f:SetCheckedTexture(PadBars.BLANK)
     f.glyph = Style.Text(f, 14, "CENTER")
-    f.glyph:SetPoint("CENTER", f, "BOTTOMRIGHT", PadBars.GLYPH.x - 4, PadBars.GLYPH.y + 6)
+    placeGlyph(f, "BOTTOMRIGHT")
     -- The light a button gives off as its set comes up.
     f.flash = f:CreateTexture(nil, "OVERLAY")
     f.flash:SetTexture(PadBars.GLOW)
@@ -186,20 +272,50 @@ local function makeCopy(parent, set, i)
     ns.Skin.SetPad(f, i >= PadBars.ROUND_FROM)
     DUI.SafeCall(ns.Skin.Apply, f)
     ns.Buttons.Add(f)
+    -- The painters skip a button that can't be seen and mark it stale; a set
+    -- that was hidden catches up as it shows again.
+    f:SetScript("OnShow", function(self)
+        if self.paintStale then
+            self.paintStale = nil
+            ns.Buttons.Queue(self)
+        end
+    end)
     return f
 end
+
+-- Where a set starts: where the game's own set is, or low in the middle of the
+-- screen when the game's bars can't be measured.
+local function home(set)
+    local spot = PadBars.SPOTS[set]
+    local main = _G.GamepadMainActionBarFrame
+    local cx, cy, k
+    if type(main) == "table" and main.GetCenter then
+        cx, cy = main:GetCenter()
+        k = main:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    end
+    if type(cx) == "number" and type(cy) == "number" and not DUI.IsSecret(cx) and type(k) == "number" and k > 0 then
+        return { "CENTER", nil, "CENTER", cx * k - UIParent:GetWidth() / 2 + spot[1],
+                 cy * k - UIParent:GetHeight() / 2 + spot[2] }
+    end
+    return { "BOTTOM", nil, "BOTTOM", spot[1], PadBars.HOME + PadBars.BOX[2] / 2 + spot[2] - PadBars.SET_BOX[2] / 2 }
+end
+PadBars.Home = home
 
 local function build()
     if holder then return end
     holder = CreateFrame("Frame", "DaylightUIPadBars", UIParent)
     PadBars.holder = holder
-    holder:SetSize(2, 2)
-    holder:SetPoint(PadBars.HOME[1], UIParent, PadBars.HOME[1], PadBars.HOME[2], PadBars.HOME[3])
+    holder:SetAllPoints(UIParent)
+    holder:EnableMouse(false)
     for _, set in ipairs(PadBars.SETS) do
         local s = CreateFrame("Frame", nil, holder)
-        s:SetSize(2, 2)
-        s:SetPoint("CENTER", holder, "CENTER", PadBars.SPOTS[set][1], PadBars.SPOTS[set][2])
+        s:SetSize(PadBars.SET_BOX[1], PadBars.SET_BOX[2])
+        s:EnableMouse(false)
         sets[set] = s
+        -- Never lifted clear of the game's controller bars: these stand in for them.
+        -- A set set to Hidden has no handle either.
+        DUI.Movers.Register(s, PadBars.MOVERS[set], DUI.L[PadBars.LABELS[set]], function() return home(set) end,
+            { active = function() return PadBars.On() and opt(set, "visible") ~= "hidden" end, padHidden = true })
         copies[set] = {}
         for i = 1, Pad.BAR_SIZE do copies[set][i] = makeCopy(s, set, i) end
     end
@@ -209,9 +325,10 @@ local function build()
         hints[set] = t
     end
     for _, def in ipairs(PadBars.MARKS) do
-        local m = CreateFrame("Frame", nil, holder)
+        -- On the top set, so they show and fade with it.
+        local m = CreateFrame("Frame", nil, sets.top)
         m:SetSize(PadBars.MARK.size, PadBars.MARK.size)
-        m:SetPoint("CENTER", sets.top, "CENTER", def.x, 0)
+        m:SetPoint("CENTER", sets.top, "CENTER", def.x, PadBars.MARK.y)
         m.icon = m:CreateTexture(nil, "ARTWORK")
         m.icon:SetAllPoints(m)
         m.glyph = Style.Text(m, PadBars.MARK.glyph, "CENTER")
@@ -270,11 +387,16 @@ local function paintHints()
         local a = padGlyph(Pad.TriggerKey(sides[1]))
         local b = sides[2] and padGlyph(Pad.TriggerKey(sides[2]))
         local t = hints[set]
+        t:SetShown(opt(set, "hint") ~= false)
+        Style.SetTextSize(t, opt(set, "hintSize"))
         t:SetText(a and (sides[2] and (b and a .. " + " .. b) or a) or "")
-        t:SetAlpha(set == held and 1 or (get("restAlpha") or 45) / 100 + 0.25)
+        t:SetAlpha(set == held and 1 or math.min(1, opt(set, "restAlpha") / 100 + 0.25))
     end
     local unit = unitOf()
+    local markSize = opt("top", "markSize")
     for _, m in pairs(marks) do
+        m:SetShown(opt("top", "marks") ~= false)
+        m:SetSize(markSize, markSize)
         local game = unit and unit[m.def.icon]
         local atlas = type(game) == "table" and game.GetAtlas and game:GetAtlas() or nil
         if type(atlas) == "string" and m.atlas ~= atlas then
@@ -317,6 +439,15 @@ function PadBars.Specials()
         local tex = not (unit or atlas) and from and from:GetTexture() or nil
         if DUI.IsSecret(tex) then tex = nil end
         local key = unit and ("unit:" .. unit) or atlas or tex or false
+        local sw, bw = shown and special:GetWidth() or nil, b:GetWidth()
+        local grow = 0
+        if type(sw) == "number" and type(bw) == "number" and not DUI.IsSecret(sw) and not DUI.IsSecret(bw) and bw > 0 then
+            grow = math.max(0, math.min(0.6, sw / bw - 1))
+        end
+        if f.grow ~= grow then
+            f.grow = grow
+            growPic(f)
+        end
         if tex then pic:SetTexCoord(from:GetTexCoord()) end     -- a raid mark is one cell of a sheet
         if f.specialKey ~= key then
             f.specialKey = key
@@ -343,6 +474,35 @@ function PadBars.Specials()
             over:SetShown(ringAtlas ~= nil)
         end
     end)
+    -- Which copies stand for nothing, for the sets that leave empty slots out.
+    -- A slot that fills or empties fades in or out.
+    local unit, changed = unitOf(), false
+    each(function(f, set, i)
+        local empty = PadBars.Empty(f, set, i, unit)
+        if f.empty ~= empty then
+            f.empty = empty
+            if opt(set, "empty") == false then changed = true end
+        end
+    end)
+    if changed and placed then PadBars.Place(true) end
+end
+
+local function hasAction(slot)
+    local v = HasAction and HasAction(slot)
+    if v == nil and C_ActionBar and C_ActionBar.HasAction then v = C_ActionBar.HasAction(slot) end
+    return v == true
+end
+
+-- A copy with nothing on it: an empty slot, or a button with no slot and no
+-- picture of the game's. The top set's own Interact, Inspect, Back and Jump and
+-- every button of a bar that has taken a set's place always count.
+function PadBars.Empty(f, set, i, unit)
+    if set == "top" and i >= PadBars.ROUND_FROM then return false end
+    unit = unit or unitOf()
+    if unit and showing[set] and showing[set] ~= unit.actionBars[PadBars.BARS[set]] then return false end
+    local slot = f:GetAttribute("action")
+    if slot then return not hasAction(slot) end
+    return not f.specialKey
 end
 
 -- The game's buttons at alpha 0, never hidden or moved: they still take every
@@ -398,8 +558,14 @@ function PadBars.Place(animate, bloom)
         to.x, to.y, to.size, to.alpha = PadBars.Goal(set, i)
         paintGlyph(f)
     end)
+    for _, set in ipairs(PadBars.SETS) do
+        seenTo[set] = shownGoal(set)
+        seenFrom[set] = seen[set] or seenTo[set]
+    end
+    placed = true
     paintHints()
-    local lit = bloom and held ~= "top"
+    -- A set that doesn't show gives off no light either.
+    local lit = bloom and held ~= "top" and seenTo[held] > 0
     local flash, ripple = lit and get("flash") ~= false, lit and get("ripple") ~= false
     local r, R = PadBars.ripple, PadBars.RIPPLE
     if ripple then
@@ -434,6 +600,18 @@ function PadBars.Place(animate, bloom)
                 f.flash:Hide()
             end
         end)
+        -- A set coming up as it is held shows at once, a fight can't wait; any
+        -- other change eases. One at 0 is hidden, so nothing of it draws.
+        local sp = clamp(t / Motion.FAST)
+        for _, set in ipairs(PadBars.SETS) do
+            local goal = seenTo[set]
+            local a = (set == held and goal >= 1 or sp >= 1) and goal or lerp(seenFrom[set], goal, sp)
+            if seen[set] ~= a then
+                seen[set] = a
+                sets[set]:SetAlpha(a)
+                sets[set]:SetShown(a > 0)
+            end
+        end
         if ripple then
             local rp = clamp(t / Motion.SLOW)
             local d = lerp(R.from, R.to, Motion.Out(rp))
@@ -515,6 +693,8 @@ function PadBars.Refresh()
         PadBars.poller = poller
     end
     holder:Show()
+    -- A set never moved follows the game's bars, which Edit Mode can have moved.
+    for _, set in ipairs(PadBars.SETS) do DUI.Movers.Apply(PadBars.MOVERS[set]) end
     PadBars.Hush(true)
     DUI.SafeCall(ns.PadSkin.Apply)      -- the game's markers and hints make way
     held = PadBars.Read()
@@ -527,8 +707,19 @@ local syncSoon = DUI.Soon(function() if PadBars.On() then DUI.SafeCall(PadBars.S
 
 DUI.On("PadChanged", PadBars.Refresh)
 DUI.On("Login", PadBars.Refresh)
+-- A set's own setting moves or fades only what it changes, once however many
+-- changed together (a whole set copied onto another).
+local setsSoon = DUI.Soon(function()
+    if not (holder and PadBars.On()) then return end
+    for _, set in ipairs(PadBars.SETS) do DUI.Movers.Recheck(PadBars.MOVERS[set]) end
+    DUI.SafeCall(PadBars.Place, true)
+end)
 DUI.On("SettingChanged", function(scope, path)
     if scope ~= "ActionBars" or type(path) ~= "string" or not string.find(path, "^padBars%.") then return end
+    if string.find(path, "^padBars%.sets%.") then
+        setsSoon()
+        return
+    end
     PadBars.Refresh()
 end)
 DUI.On("StyleChanged", function() if PadBars.On() then PadBars.Place(false) end end)

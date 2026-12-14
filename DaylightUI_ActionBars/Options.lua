@@ -505,52 +505,146 @@ for _, g in ipairs({
       items = DaylightUI.Fade.Items("bagBarFade.", nil, unless("bagBar", "shown"), "Bag bar") },
     { label = "Micro menu fade", desc = "When the shown micro menu fades and how far.",
       items = DaylightUI.Fade.Items("microMenuFade.", nil, unless("microMenu", "shown"), "Micro menu") },
-    -- A tab of their own, with Controller bars fade below, shown only with the controller.
-    { label = "Controller bars", tab = "Controller", desc = "The game's controller bars, in the Gamepad profile.", items = {
+}) do look[#look + 1] = g end
+
+-- Controller > Action Bars and Controller > HUD: pages of their own, listed
+-- only while the game's controller mode is on.
+local function noPad() return not DaylightUI.Pad.On() end
+local function padOff(get) return get("padBars.enabled") == false end
+
+-- One set's rows on the "Controller bar sets" card, keyed padBars.sets.<set>.<key>.
+local PAD_VISIBLE = { always = "Always", held = "While held", hidden = "Hidden" }
+local PAD_VISIBLE_ORDER = { "always", "held", "hidden" }
+local PAD_SHAPE = { cross = "Cross", row = "One row" }
+local PAD_SHAPE_ORDER = { "cross", "row" }
+local PAD_GLYPHS = { held = "While held", all = "Always", none = "Off" }
+local PAD_GLYPHS_ORDER = { "held", "all", "none" }
+-- The button picture's corner is saved as the game's anchor point name.
+local PAD_CORNERS = { TOPRIGHT = "Top right", TOPLEFT = "Top left", BOTTOMRIGHT = "Bottom right", BOTTOMLEFT = "Bottom left" }
+local PAD_CORNER_ORDER = { "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT" }
+
+local function padSetItems(set)
+    local k = function(s) return "padBars.sets." .. set .. "." .. s end
+    -- A hidden set's options wait until it shows again, as a hidden bar's do.
+    local function gone(get) return get(k("visible")) == "hidden" end
+    -- A set shown only while held has no look at rest.
+    local function noRest(get) return get(k("visible")) ~= "always" end
+    local function unlessOn(key, offValue)
+        return function(get) return gone(get) or get(k(key)) == offValue end
+    end
+    local items = {
+        { type = "dropdown", key = k("visible"), label = "Visible", since = "2.9.0",
+          values = PAD_VISIBLE, order = PAD_VISIBLE_ORDER, search = "controller crossbar trigger show hide",
+          desc = set == "top"
+              and "When this set shows. While held, it shows only while you hold no trigger. Hidden takes it off the screen; its buttons still work from the controller."
+              or "When this set shows. While held, it shows only while you hold its trigger. Hidden takes it off the screen; its buttons still work from the controller." },
+        { type = "slider", key = k("heldSize"), label = "Size while held", min = 100, max = 200, step = 5, since = "2.9.0",
+          search = "controller crossbar trigger scale",
+          desc = "How big this set's buttons grow while you hold it, as a percent of a button's normal size.",
+          disabled = gone },
+        { type = "slider", key = k("restSize"), label = "Size at rest", min = 50, max = 100, step = 5, since = "2.9.0",
+          search = "controller crossbar trigger scale",
+          desc = "How big this set's buttons are while you hold another set, as a percent of a button's normal size. Needs Visible set to Always.",
+          disabled = noRest },
+        { type = "slider", key = k("restAlpha"), label = "Opacity at rest", min = 0, max = 100, step = 5, since = "2.9.0",
+          search = "controller crossbar trigger alpha fade transparency",
+          desc = "How visible this set stays while you hold another set, as a percent: 100 is fully visible. Needs Visible set to Always.",
+          disabled = noRest },
+        { type = "slider", key = k("spacing"), label = "Button spacing", min = 50, max = 200, step = 5, since = "2.9.0",
+          search = "controller crossbar gap padding",
+          desc = "How far apart this set's buttons sit, as a percent of the game's own spacing: 100 is the game's.",
+          disabled = gone },
+        { type = "dropdown", key = k("shape"), label = "Button layout", since = "2.9.0",
+          values = PAD_SHAPE, order = PAD_SHAPE_ORDER, search = "controller crossbar shape cross row",
+          desc = "Cross lays the buttons out like the controller: the D-pad on the left, the face buttons on the right. One row puts all eight side by side.",
+          disabled = gone },
+        { type = "toggle", key = k("empty"), label = "Show empty buttons", since = "2.9.0",
+          search = "controller crossbar empty slots",
+          desc = "Slots with nothing on them show as empty frames. When off, they're left out and the rest keep their places.",
+          disabled = gone },
+        { type = "dropdown", key = k("glyphs"), label = "Button pictures", since = "2.9.0",
+          values = PAD_GLYPHS, order = PAD_GLYPHS_ORDER, search = "controller glyph button icon prompt",
+          desc = "The small picture of the controller button on each slot of this set: only while you hold the set, always, or never.",
+          disabled = gone },
+        { type = "slider", key = k("glyphSize"), label = "Button picture size", min = 8, max = 24, step = 1, unit = "px", since = "2.9.0",
+          search = "controller glyph button icon prompt",
+          desc = "How big the controller button pictures on this set are.",
+          disabled = unlessOn("glyphs", "none") },
+        { type = "dropdown", key = k("glyphCorner"), label = "Button picture position", since = "2.9.0",
+          values = PAD_CORNERS, order = PAD_CORNER_ORDER, search = "controller glyph button icon prompt corner",
+          desc = "Which corner of each slot the controller button picture sits in.",
+          disabled = unlessOn("glyphs", "none") },
+    }
+    if set == "top" then
+        items[#items + 1] = { type = "toggle", key = k("marks"), label = "Targeting markers", since = "2.9.0",
+            search = "controller L1 R1 LB RB shoulder friend enemy",
+            desc = "The L and R above this set, which show which shoulder button targets friends and which targets enemies. When off, they're hidden; the buttons work the same.",
+            disabled = gone }
+        items[#items + 1] = { type = "slider", key = k("markSize"), label = "Targeting marker size", min = 16, max = 48, step = 1, unit = "px", since = "2.9.0",
+            search = "controller L1 R1 LB RB shoulder",
+            desc = "How big the targeting markers above this set are.",
+            disabled = unlessOn("marks", false) }
+    else
+        items[#items + 1] = { type = "toggle", key = k("hint"), label = "Trigger label", since = "2.9.0",
+            search = "controller trigger hint L2 R2 LT RT",
+            desc = "The name of the trigger that brings this set up, like L2 or LT, shown with the set. When off, it's hidden; the trigger works the same.",
+            disabled = gone }
+        items[#items + 1] = { type = "slider", key = k("hintSize"), label = "Trigger label size", min = 8, max = 24, step = 1, unit = "px", since = "2.9.0",
+            search = "controller trigger hint L2 R2 LT RT",
+            desc = "Text size of the trigger's name shown with this set.",
+            disabled = unlessOn("hint", false) }
+    end
+    local mover = ns.PadBars.MOVERS[set]
+    items[#items + 1] = { type = "button", label = "Reset position", text = "Reset", confirm = true, since = "2.9.0",
+        search = "controller crossbar move place",
+        desc = "Puts this set back in its starting place. Move a set in unlock mode.",
+        -- The handle is made with the bars, in controller mode only.
+        disabled = function() return DUI.Movers.Get(mover) == nil end,
+        func = function() DUI.Movers.Reset(mover) end }
+    for _, item in ipairs(items) do item.hidden = padOff end
+    return items
+end
+
+local padSetChoices = {}
+for _, set in ipairs(ns.PadBars.SETS) do
+    padSetChoices[#padSetChoices + 1] = { id = set, label = ns.PadBars.LABELS[set], items = padSetItems(set) }
+end
+
+local padGroups = {
+    { label = "Daylight UI controller bars", desc = "Daylight UI's own drawing of the controller bars. The game's buttons still take every press.", items = {
+        { type = "toggle", key = "padBars.enabled", label = "Daylight UI controller bars", since = "2.9.0",
+          desc = "Daylight UI draws the four sets of controller buttons itself, so the set you hold can open up and the others step back. When off, the game's own controller bars show in the Daylight UI look.",
+          search = "controller gamepad crossbar trigger" },
+        { type = "toggle", key = "padBars.flash", label = "Flash when held", since = "2.9.0",
+          desc = "The buttons of a set light up for a moment as you hold its trigger.", hidden = padOff },
+        { type = "toggle", key = "padBars.ripple", label = "Ripple when held", since = "2.9.0",
+          desc = "A soft ring of light spreads from a set as you hold its trigger.", hidden = padOff },
+    } },
+    -- Each set on its own, picked with Settings for, like the bars on Bar Layout.
+    DaylightUI.Options.PickCard({ label = "Controller bar sets",
+        desc = "Each set's size, layout and when it shows. Pick the set with Settings for.",
+        pickDesc = "Which controller bar set the rows below change.",
+        pickHidden = padOff,
+        choices = padSetChoices,
+        copy = { label = "Copy from", desc = "Another controller bar set whose settings to copy onto the one picked in Settings for.",
+                 button = "Copy the set", buttonDesc = "Replaces the picked set's settings with the one above's. Where it sits stays.",
+                 -- Nothing to copy while Daylight UI's controller bars are off, so the rows go with the rest.
+                 can = function() return DUI:Get("ActionBars", "padBars.enabled") ~= false end,
+                 fn = function(from, to) ns.PadBars.CopySet(from, to) end } }),
+    { label = "Controller bars", desc = "The game's own controller bars.", items = {
         { type = "toggle", key = "padTargetMarks", label = "Targeting markers",
           desc = "The green L and red R above the controller bars, which show which shoulder button targets friends and which targets enemies. When off, they're hidden for a cleaner look; the buttons work the same.",
-          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
+          hidden = function() return not DaylightUI.Pad.On() end },
         { type = "toggle", key = "padTriggerHints", label = "Trigger hints",
           desc = "The LT, RT and LT+RT under the left, right and bottom controller bars, which show the triggers that bring each bar up. When off, they're hidden for a cleaner look; the triggers work the same.",
-          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
+          hidden = function() return not DaylightUI.Pad.On() end },
         { type = "toggle", key = "padClassHints", label = "Class button hints",
           desc = "The LB+LT and RB+RT under the round class buttons beside the bottom bar: paladin, druid and warrior spells, hunter and warlock pets. When off, they're hidden for a cleaner look; the buttons work the same.",
-          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
-    } },
-    { label = "Daylight UI controller bars", tab = "Controller", desc = "Daylight UI's own drawing of the controller bars. The game's buttons still take every press.", items = (function()
-        local function noPad() return not DaylightUI.Pad.On() end
-        local function off(get) return noPad() or get("padBars.enabled") == false end
-        return {
-            { type = "toggle", key = "padBars.enabled", label = "Daylight UI controller bars", since = "2.9.0",
-              desc = "Daylight UI draws the four sets of controller buttons itself, so the set you hold can open up and the others step back. When off, the game's own controller bars show in the Daylight UI look.",
-              search = "controller gamepad crossbar trigger", hidden = noPad },
-            { type = "slider", key = "padBars.heldSize", label = "Size while held", min = 100, max = 200, step = 5, since = "2.9.0",
-              desc = "How big the buttons of the set you hold grow, as a percent of a button's normal size.", hidden = off },
-            { type = "slider", key = "padBars.restSize", label = "Size of the others", min = 50, max = 100, step = 5, since = "2.9.0",
-              desc = "How big the buttons of the sets you aren't holding are, as a percent of a button's normal size.", hidden = off },
-            { type = "slider", key = "padBars.restAlpha", label = "Opacity of the others", min = 0, max = 100, step = 5, since = "2.9.0",
-              desc = "How visible the sets you aren't holding stay, as a percent: 100 is fully visible.", hidden = off },
-            { type = "toggle", key = "padBars.flash", label = "Flash when held", since = "2.9.0",
-              desc = "The buttons of a set light up for a moment as you hold its trigger.", hidden = off },
-            { type = "toggle", key = "padBars.ripple", label = "Ripple when held", since = "2.9.0",
-              desc = "A soft ring of light spreads from a set as you hold its trigger.", hidden = off },
-            { type = "dropdown", key = "padBars.glyphs", label = "Button pictures", since = "2.9.0",
-              values = { held = "On the held set", all = "On every set", none = "Off" }, order = { "held", "all", "none" },
-              desc = "The small picture of the controller button on each slot.", hidden = off },
-            { type = "slider", key = "padBars.glyphSize", label = "Button picture size", min = 8, max = 24, step = 1, unit = "px", since = "2.9.0",
-              desc = "How big the controller button pictures are.",
-              hidden = function(get) return off(get) or get("padBars.glyphs") == "none" end },
-        }
-    end)() },
-    { label = "Daylight UI controller HUD", tab = "Controller", desc = "Daylight UI's look on the rest of the controller's screen. The game still takes every press.", items = {
-        { type = "toggle", key = "padHud.enabled", label = "Daylight UI controller HUD", since = "2.9.0",
-          desc = "Daylight UI draws the controller's menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. When off, they keep the game's look.",
-          search = "controller gamepad radial wheel legend reticle", hidden = function() return not DaylightUI.Pad.On() end },
+          hidden = function() return not DaylightUI.Pad.On() end },
     } },
     { label = "Controller bars fade", desc = "When the game's controller bars fade and how far, with its controller mode on.",
       items = (function()
           -- Off for a mouse player, so General's Fade page leaves it out too.
-          local function noPad() return not DaylightUI.Pad.On() end
           local items = DaylightUI.Fade.Items("padBarsFade.", nil, noPad, "Controller bars")
           for _, item in ipairs(items) do
               item.since = "2.2.4"
@@ -559,7 +653,14 @@ for _, g in ipairs({
           end
           return items
       end)() },
-}) do look[#look + 1] = g end
+}
+local hudGroups = {
+    { label = "Daylight UI controller HUD", desc = "Daylight UI's look on the rest of the controller's screen. The game still takes every press.", items = {
+        { type = "toggle", key = "padHud.enabled", label = "Daylight UI controller HUD", since = "2.9.0",
+          desc = "Daylight UI draws the controller's menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. When off, they keep the game's look.",
+          search = "controller gamepad radial wheel legend reticle" },
+    } },
+}
 -- A bar's single Visible row combines its fade choices (bars.<bar>.fade.mode) and its
 -- hiding ones (bars.<bar>.visible; a hidden bar can't be clicked, unlike a faded
 -- one) in one list. It's keyed on the visible setting so a search jump finds it, and
@@ -933,4 +1034,11 @@ ns.OPTIONS = { pages = {
     { id = "barlayout", label = "Bar Layout",
       desc = layoutDesc,
       groups = layoutGroups },
+    -- Its fade stays one of the Action Bars card's parts on General's Fade page.
+    { id = "controller", section = "Controller", order = 10, label = "Action Bars", hidden = noPad, fadeSection = "ActionBars",
+      desc = "The controller's action bars: Daylight UI's own, the game's button hints and how they fade.",
+      groups = padGroups },
+    { id = "controllerhud", section = "Controller", order = 20, label = "HUD", hidden = noPad,
+      desc = "The menu wheel, spell wheels, button legend and the rest of the controller's screen.",
+      groups = hudGroups },
 } }

@@ -559,7 +559,7 @@ local RECIPES = {
         if mode == "held" then GamepadActionBarStyleUtil.ApplyExpandedActionBarStyle(main.PageUnit.actionBars.leftBar) end
         return main
     end },
-    padbars = { about = "Daylight UI's own controller bars, the Cross layout [held: LT held, its set bloomed]", open = function(DUI, mode)
+    padbars = { about = "Daylight UI's own controller bars, the Cross layout [held: LT held, its set bloomed; row: every set in a Row, empty slots left out]", open = function(DUI, mode)
         _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
         _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
         local Fake = require("fake_padbars")
@@ -570,6 +570,12 @@ local RECIPES = {
             end
         end
         DUI.DB.General().padFeatures = true
+        if mode == "row" then
+            for _, set in ipairs({ "top", "left", "right", "bottom" }) do
+                DUI:Set("ActionBars", "padBars.sets." .. set .. ".shape", "row")
+                DUI:Set("ActionBars", "padBars.sets." .. set .. ".empty", false)
+            end
+        end
         DUI.Fire("PadChanged")
         stub.RunTimers()
         if mode == "held" then

@@ -11,9 +11,9 @@ local isSecret = DUI.IsSecret
 local Engine = ns.Engine
 
 -- The game builds a separate background for each controller legend group. Keep
--- its prompts and visibility handling; only its box changes. In the Gamepad
--- profile (Pad.Features) the dialog border becomes a thin shell. With Daylight
--- UI's controller HUD on (any profile) there is no box at all and the words are
+-- its prompts and visibility handling; only its box changes. In the game's
+-- controller mode (Pad.Features) the dialog border becomes a thin shell. With
+-- Daylight UI's controller HUD on there is no box at all and the words are
 -- outlined so they read over the world. The glyphs, rows, shown state and the
 -- game's half alpha on a disabled row stay the game's.
 local padLegend = { key = "gamepadlegend", pack = "system", addon = "Blizzard_Gamepad" }

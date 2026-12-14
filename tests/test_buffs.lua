@@ -1655,7 +1655,70 @@ T.test("buffs: in controller mode the game's frames wait invisible, without the 
     _G.InputUtil, _G.GamepadMode, _G.EventRegistry = nil, nil, nil
 end)
 
-T.test("buffs: in controller mode in another profile the game's frames stay hidden, as before", function()
+-- View buffs: the game's frame shows right where Daylight UI's bar is, so the
+-- buffs don't jump, and goes back to its own spot after. Edit Mode wraps the
+-- frame's SetPoint and ClearAllPoints (EditModeSystemMixin) to track snapping;
+-- the move goes around them with the frame's own SetPointBase, or Edit Mode
+-- would think the player snapped it to Daylight UI's bar.
+T.test("buffs: view buffs shows the game's frame on Daylight UI's bar, then puts it back", function()
+    local focus
+    local m = { shownFrames = {}, isUIFocused = false }
+    function m:FrameShown() end
+    function m:FrameHidden() end
+    local wrapped = 0
+    login({ before = function()
+        _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+        _G.GamepadMode = { FrameControlsManager = m }
+        _G.EventRegistry = { RegisterCallback = function(_, event, fn)
+            if event == "Gamepad.RefreshFrameFocus" then focus = fn end
+        end }
+        for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -205, -13)
+            frame.SetPointBase, frame.ClearAllPointsBase = frame.SetPoint, frame.ClearAllPoints
+            frame.SetPoint = function(self, ...) wrapped = wrapped + 1; return self:SetPointBase(...) end
+            frame.ClearAllPoints = function(self) wrapped = wrapped + 1; return self:ClearAllPointsBase() end
+            frame.AuraContainer = CreateFrame("Frame", nil, frame)
+            frame.AuraContainer:SetPoint("TOPRIGHT")
+        end
+    end })
+    local BL = stub.buffs
+    wrapped = 0
+    m.isUIFocused, m.focusedFrame = true, BuffFrame
+    focus()
+    local p, rel, rp = BuffFrame:GetPoint(1)
+    T.eq(p, "TOPRIGHT", "its first icon's corner")
+    T.eq(rel, BL.Bar.holder, "on Daylight UI's bar")
+    T.eq(rp, BL.Bar:Corner())
+    T.eq(BuffFrame:GetNumPoints(), 1)
+    p, rel = DebuffFrame:GetPoint(1)
+    T.eq(rel, UIParent, "the debuffs stay put while not browsed")
+
+    m.focusedFrame = DebuffFrame
+    focus()
+    p, rel = BuffFrame:GetPoint(1)
+    T.eq(rel, UIParent, "the buffs go back as the D-pad moves on")
+    p, rel = DebuffFrame:GetPoint(1)
+    T.eq(rel, BL.DebuffBar.holder, "and the debuffs line up with theirs")
+
+    m.isUIFocused, m.focusedFrame = false, nil
+    focus()
+    for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
+        local a, r, b, x, y = frame:GetPoint(1)
+        T.deq({ a, r, b, x, y }, { "TOPRIGHT", UIParent, "TOPRIGHT", -205, -13 }, "back on its own spot")
+    end
+    T.eq(wrapped, 0, "never through Edit Mode's wrapped calls")
+
+    for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
+        frame.SetPoint, frame.ClearAllPoints = nil, nil
+        frame.SetPointBase, frame.ClearAllPointsBase, frame.AuraContainer = nil, nil, nil
+    end
+    _G.InputUtil, _G.GamepadMode, _G.EventRegistry = nil, nil, nil
+end)
+
+-- A player's own profile used with the controller (no padFeatures) still gets
+-- the game's view-buffs shortcut: it's the game's, not a Daylight UI addition.
+T.test("buffs: in controller mode in any profile view buffs still reaches the game's frames", function()
     local focus
     local m = { shownFrames = {}, isUIFocused = false }
     function m:FrameShown() end
@@ -1669,14 +1732,17 @@ T.test("buffs: in controller mode in another profile the game's frames stay hidd
         BuffFrame.auraFrames = { CreateFrame("Button", nil, BuffFrame) }
     end })
     local BL = stub.buffs
-    T.falsy(BuffFrame:IsShown(), "hidden: Daylight UI's bar alone")
-    T.truthy(BuffFrame.auraFrames[1]:IsMouseEnabled(), "its buttons untouched")
-    -- The game's L+R+Y focuses its hidden frame, as without Daylight UI's controller additions.
+    T.truthy(BuffFrame:IsShown(), "shown, so the game's view-buffs shortcut isn't grayed out")
+    T.eq(BuffFrame:GetAlpha(), 0, "but invisible")
+    T.falsy(BuffFrame.auraFrames[1]:IsMouseEnabled(), "and off the mouse while unseen")
     m.isUIFocused, m.focusedFrame = true, BuffFrame
-    if focus then focus() end
-    T.falsy(BuffFrame:IsShown(), "still hidden")
+    focus()
+    T.eq(BuffFrame:GetAlpha(), 1, "the controller in it shows it")
+    T.eq(BL.Bar.frame:GetAlpha(), 0, "Daylight UI's bar steps aside meanwhile")
+    m.isUIFocused, m.focusedFrame = false, nil
+    focus()
     T.eq(BuffFrame:GetAlpha(), 0)
-    T.eq(BL.Bar.frame:GetAlpha(), 1, "Daylight UI's bar stays")
+    T.eq(BL.Bar.frame:GetAlpha(), 1, "and comes back")
     _G.InputUtil, _G.GamepadMode, _G.EventRegistry = nil, nil, nil
 end)
 
