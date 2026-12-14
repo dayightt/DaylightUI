@@ -1253,7 +1253,7 @@ function Installer.Finish()
     -- very one), then it replaces the old one.
     if fresh then
         D.CopyInto(fresh)
-        P.Replace(target, fresh)
+        P.Replace(target, fresh, "setup")
     end
     -- Controller mode keeps the game's controller layout: none is placed.
     local ok, written, err, code = true, false, nil, nil

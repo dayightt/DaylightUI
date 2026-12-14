@@ -942,6 +942,8 @@ function Profiles.Rename(old, new)
     data()[new], data()[old] = p, nil
     reassign(old, new)
     if DB.activeName == old then DB.activeName = new end
+    local R = DUI.APIReport
+    if R and R.Event then R.Event("ProfileRenamed", old, new) end
     return true
 end
 
@@ -955,6 +957,7 @@ function Profiles.Delete(name)
     local DB = DUI.DB
     if name == DB.ActiveName() then return false, L["it's the one in use; switch to another first"] end
     if type(data()[name]) ~= "table" then return false, string.format(L["there's no profile called %s"], tostring(name)) end
+    Profiles.Changing(name, "delete")
     data()[name] = nil
     reassign(name, nil)
     return true
@@ -1372,11 +1375,13 @@ end
 -- very table, and the caller reloads into it). Its module tables are new, so
 -- modules are pointed at them and a change made before that reload (prompt
 -- answered with Later) isn't lost. Refused (false and why) for a plugin.
-function Profiles.Replace(name, new)
+-- why says what is replacing it, for plugins (Profiles.Changing).
+function Profiles.Replace(name, new, why)
     local no = DUI.Plugins.KeepsProfiles()
     if no then return false, no end
     local t = data()[name]
     if type(t) ~= "table" then return end
+    Profiles.Changing(name, why)
     for k in pairs(t) do t[k] = nil end
     for k, v in pairs(new) do t[k] = v end
     if name == DUI.DB.ActiveName() then DUI.DB.Repoint() end
@@ -1402,7 +1407,7 @@ function Profiles.ImportInto(shared, take)
         if new[k] == nil and k ~= "pendingLayout" then new[k] = v end
     end
     new.pendingLayout = old.pendingLayout
-    Profiles.Replace(name, new)
+    Profiles.Replace(name, new, "import")
     local layout = take[Profiles.LAYOUT] and shared.layout
     if type(layout) == "string" then
         DUI.AfterCombat(function()
@@ -1464,7 +1469,7 @@ function Profiles.UpdateFromPack(name)
     new.pendingLayout = t.pendingLayout
     new.fromPack = { id = entry.pack.id, name = entry.name, version = entry.pack.version }
     -- In place, since the active profile is this very table.
-    Profiles.Replace(name, new)
+    Profiles.Replace(name, new, "pack")
     if name == DUI.DB.ActiveName() then Profiles.AskReload() end
     return true
 end
@@ -1481,9 +1486,78 @@ function Profiles.ResetPreset(name)
     local new, why = Profiles.ReadyData(name, DUI.DB.Fill(old))
     if not new then return false, why end
     if old.pendingLayout then new.pendingLayout = old.pendingLayout end
-    Profiles.Replace(name, new)
+    Profiles.Replace(name, new, "reset")
     if name == DUI.DB.ActiveName() then Profiles.AskReload() end
     return true
+end
+
+-- For plugins (API.md, Profiles)
+
+-- Tells plugins a saved profile is about to lose what it holds now (the API
+-- event ProfileChanging), while it can still be exported as it was. why:
+-- "import", "pack" (a pack's update), "reset" (a ready-made one put back),
+-- "setup" (the setup guide's picks), "delete", else "change".
+function Profiles.Changing(name, why)
+    local R = DUI.APIReport
+    if R and R.Event then R.Event("ProfileChanging", name, why or "change") end
+end
+
+local function sameValue(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for k, v in pairs(a) do
+        if not sameValue(v, b[k]) then return false end
+    end
+    for k in pairs(b) do
+        if a[k] == nil then return false end
+    end
+    return true
+end
+
+-- A shared profile's frame positions as they compare: a window spot's center
+-- is worked out from the window's size at each export (spotToShared), so
+-- only the point it hangs from counts.
+local function spotsToCompare(positions)
+    if type(positions) ~= "table" then return {} end
+    local out = {}
+    for k, v in pairs(positions) do out[k] = v end
+    for _, paths in pairs(Profiles.WINDOW_SPOTS) do
+        for _, key in pairs(paths) do
+            local v = out[key]
+            if type(v) == "table" and finite(v.ax) and finite(v.ay) then out[key] = { at = v.at, ax = v.ax, ay = v.ay } end
+        end
+    end
+    return out
+end
+
+-- The parts two shared profiles differ in, in the order Parts lists them,
+-- each { key, label }; none when they hold the same. The screen they were
+-- made on isn't a part, and a part missing on one side is the same as an
+-- empty one. A module this player doesn't have is listed under its own name.
+function Profiles.Changes(a, b)
+    local out = {}
+    if not sameValue(a.general or {}, b.general or {}) then
+        out[#out + 1] = { key = Profiles.GENERAL, label = L["Appearance"] }
+    end
+    local am, bm = type(a.modules) == "table" and a.modules or {}, type(b.modules) == "table" and b.modules or {}
+    local mods, seen = {}, {}
+    local function look(name)
+        if seen[name] then return end
+        seen[name] = true
+        if not sameValue(am[name] or {}, bm[name] or {}) then
+            local mod = DUI:GetModule(name)
+            mods[#mods + 1] = { key = name, label = mod and L[mod.label or mod.name or name] or tostring(name) }
+        end
+    end
+    for name in pairs(am) do look(name) end
+    for name in pairs(bm) do look(name) end
+    table.sort(mods, function(x, y) return x.label < y.label end)
+    for _, m in ipairs(mods) do out[#out + 1] = m end
+    if not sameValue(spotsToCompare(a.positions), spotsToCompare(b.positions)) then
+        out[#out + 1] = { key = Profiles.POSITIONS, label = L["Frame positions"] }
+    end
+    if a.layout ~= b.layout then out[#out + 1] = { key = Profiles.LAYOUT, label = L["Edit Mode layout"] } end
+    return out
 end
 
 -- Bringing action bar positions into a new profile
