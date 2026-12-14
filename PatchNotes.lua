@@ -11,7 +11,12 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Tooltip", "Rich tooltip tags like armor type, class and race show their words again instead of empty boxes" },
+        { "Tooltip", "The Tooltips options page no longer breaks its preview and section buttons with some other addons on" },
+        { "QoL", "Clicking a battleground timer in Alterac Valley puts it in chat again instead of an error" },
+        { "Damage numbers", "Start distance is grayed out while the numbers go straight up, where the game doesn't use it" },
+    } },
     { version = "2.8.5", date = "2026-12-13", summary = "Choose what tooltip item counts include, plus fixes for profiles, loot rolls, the Cooldown Manager and bags.", new = {
         { "Bags", "Choose what tooltip item counts include: bags, bank, account bank, other characters, total" },
     }, fixed = {

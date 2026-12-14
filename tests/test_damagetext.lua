@@ -197,6 +197,26 @@ T.test("damage numbers: a client without the spread settings shows no motion row
     clear()
 end)
 
+T.test("damage numbers: start distance is dimmed while the numbers go straight up", function()
+    -- The game only moves the start of numbers that fly out sideways: at
+    -- spread 0 the slider looked like it did nothing.
+    fakeCVars(DEFAULTS)
+    local DUI = stub.Load()
+    local page = DUI.Options.GetPage("damage")
+    local get = function(k) return DUI:Get("general", k) end
+    local start
+    for _, g in ipairs(page.groups) do
+        for _, item in ipairs(g.items) do
+            if item.key == "damage.height" then start = item end
+        end
+    end
+    T.truthy(start and start.disabled, "the start distance row can dim")
+    T.eq(start.disabled(get), true, "dimmed at spread 0")
+    DUI:Set("general", "damage.spread", 1)
+    T.eq(start.disabled(get), false, "usable once the numbers spread")
+    clear()
+end)
+
 T.test("damage numbers: the show switches are the game's own", function()
     local cvars = fakeCVars(DEFAULTS)
     local DUI = stub.Load()

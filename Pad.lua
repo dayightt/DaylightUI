@@ -1820,8 +1820,13 @@ Pad.Channels = channels
 -- link; the player's own way back into it (the D-pad, a click, Enter) focuses it.
 -- The boxes the game's insert serves before the chat (Mainline
 -- ChatFrameUtilOverrides.lua), each only while it has the keyboard.
+-- In a battleground's chat lockdown the chat box's focus reads back secret:
+-- counted as focused, so the game's own insert handles the link.
 local function focused(box)
-    return type(box) == "table" and type(box.HasFocus) == "function" and box:HasFocus() == true
+    if type(box) ~= "table" or type(box.HasFocus) ~= "function" then return false end
+    local f = box:HasFocus()
+    if DUI.IsSecret(f) then return true end
+    return f == true
 end
 local function gameBoxFocused()
     local P, C = _G.ProfessionsFrame, _G.CommunitiesFrame

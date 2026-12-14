@@ -1401,11 +1401,16 @@ function Widget:GetText()
     return self.__text
 end
 function Widget:HasAnySecretAspect() return self.__secretAspect == true end
--- Back to a fresh widget: the secret aspect, the text and the font go.
+-- Back to a fresh widget: the secret aspect, the text, the font, its anchors
+-- and its alpha go ("Reset all script accessible values to their default
+-- values", SimpleFrameScriptObjectAPIDocumentation). A text placed once and
+-- then reset drew nothing in game until it was anchored again.
 function Widget:SetToDefaults()
     self.__secretAspect, self.__secretAnchoring = nil, nil
     self.__text, self.__plainText = nil, nil
     if rawget(self, "__type") == "FontString" then self.__font = nil end
+    self.__points = {}
+    self.__alpha, self.__vertexAlpha, self.__secretAlpha = 1, nil, nil
 end
 function Widget:GetNumLetters()
     local t = self.__text
@@ -3434,6 +3439,13 @@ function stub.GameChat()
     local listedBy
     local function padUI() return _G.InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() end
     eb.Insert = function(self, text) self:SetText((self:GetText() or "") .. text) end
+    -- In a battleground's chat lockdown the chat box's HasFocus answers a
+    -- secret boolean (seen in a player's error in Alterac Valley).
+    eb.HasFocus = function(self)
+        local f = stub.focus == self
+        if stub.chatLocked or stub.restrictions[Enum.AddOnRestrictionType.Chat] then return stub.Secret(f) end
+        return f
+    end
     eb:SetScript("OnEditFocusGained", function(self)
         _G.ACTIVE_CHAT_EDIT_BOX = self
         stub.SetLastActiveWindow(self)

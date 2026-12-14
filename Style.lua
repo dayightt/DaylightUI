@@ -4510,12 +4510,15 @@ end
 -- A text made with Style.Text that once showed a secret keeps reading as one
 -- after it gets plain text again: its text and width come back secret (seen in
 -- game). Pooled texts reused for plain words call this first. SetToDefaults
--- clears it but takes the font, shadow and justify with it, so those go back on.
--- Returns true when it had to clear something.
+-- clears it but takes the font, shadow, justify and anchors with it: the font,
+-- shadow and justify go back on here, and a true return tells the caller to
+-- place the text again (left unanchored it draws nothing).
 function Style.ClearSecret(fs)
     if type(fs.HasAnySecretAspect) ~= "function" or fs:HasAnySecretAspect() ~= true then return false end
     local justify = fs:GetJustifyH()
+    local shown = fs:IsShown()
     fs:SetToDefaults()
+    fs:SetShown(shown == true)
     fs:SetShadowOffset(Style.TEXT_SHADOW[1], Style.TEXT_SHADOW[2])
     fs:SetDrawLayer("OVERLAY")
     if justify then fs:SetJustifyH(justify) end
