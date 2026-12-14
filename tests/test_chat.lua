@@ -7217,6 +7217,20 @@ T.test("chat: another addon's channels on 1 to 4 move behind the world channels"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A new session: Daylight UI loads again with what it saved (switch() logs in
+-- another character). The channels join in order (else as they are) and the
+-- game's colors load, after PLAYER_ENTERING_WORLD if late (h.LoadSettings()).
+local function relog(h, order, late, switch)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.FireEvent("PLAYER_LOGOUT")
+    local db = _G.DaylightUIDB
+    if switch then switch() end
+    login(function() _G.DaylightUIDB = db end)
+    local n = stub.ChatChannels(order or h.slots, h.zones, h.saved)
+    if not late then n.LoadSettings() end
+    return n, stub.chatModule.Kinds, stub.chatModule.Filter
+end
+
 T.test("chat: a channel's color stays with the channel when its number changes", function()
     local h = stub.ChatChannels({ "General - Elwynn Forest", "Trade - City", "MyGuildSync" },
         { General = 1, Trade = 2 })
@@ -7232,7 +7246,8 @@ T.test("chat: a channel's color stays with the channel when its number changes",
     -- Next session the addon's channel joined first: the colors the game saved
     -- load onto their old numbers.
     stub.Advance(60)
-    h.Login({ "MyGuildSync", "General - Elwynn Forest", "Trade - City" })
+    h, Kinds, Filter = relog(h, { "MyGuildSync", "General - Elwynn Forest", "Trade - City" })
+    info = h.info
     stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
     T.near(info.CHANNEL3.g, 0.9, 0.01, "Trade, now on 3, has its color back")
@@ -7247,7 +7262,8 @@ T.test("chat: a channel's color stays with the channel when its number changes",
     -- and Trade to the front, each color goes with its channel, and ChatTypeInfo
     -- stays the game's own.
     for n = 1, 4 do h.saved["CHANNEL" .. n] = { n / 10, n / 10, n / 10 } end
-    h.Login({ "MyGuildSync", "Other", "General - Elwynn Forest", "Trade - City" })
+    h, Kinds, Filter = relog(h, { "MyGuildSync", "Other", "General - Elwynn Forest", "Trade - City" })
+    info = h.info
     stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
     T.eq(h.slots[1], "General - Elwynn Forest", "General moved to 1")
@@ -7281,15 +7297,19 @@ T.test("chat: each character on one profile keeps its own channel colors", funct
     local order = { "General - Elwynn Forest", "Trade - City" }
     local h = stub.ChatChannels(order, { General = 1, Trade = 2 })
     local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
-    local was = stub.playerName
+    local was, realGUID = stub.playerName, _G.UnitGUID
+    local guids = { [was] = "Player-1-0000FIRST", Second = "Player-1-0000SECOND" }
     -- Each character has its own colors in the game; both share this profile.
     local savedBy = { [was] = h.saved, Second = {} }
     for n = 1, 20 do savedBy.Second["CHANNEL" .. n] = { 0, 1, 0 } end
     local function play(name)
         stub.Advance(Kinds.WORLD_SETTLE + 2)
-        stub.playerName = name
+        savedBy[stub.playerName] = h.saved
         h.saved = savedBy[name]
-        h.Login(order)
+        h, Kinds, Filter = relog(h, order, false, function()
+            stub.playerName = name
+            _G.UnitGUID = function(u) if u == "player" then return guids[name] end return realGUID(u) end
+        end)
         stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
         stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
         stub.Advance(Kinds.WORLD_SETTLE + 2)
@@ -7306,7 +7326,7 @@ T.test("chat: each character on one profile keeps its own channel colors", funct
     T.near(h.info.CHANNEL2.r, 1, 0.01, "the first character's Trade is still red")
     T.falsy(DaylightUI:Get("Chat", "channelColors"), "nothing saved in the shared profile")
     DaylightUI.DB.Character().channelColors = nil
-    stub.playerName = was
+    stub.playerName, _G.UnitGUID = was, realGUID
     h.Restore()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -7316,7 +7336,7 @@ T.test("chat: a channel color set outside the Channels window stays", function()
         { General = 1, Trade = 2 })
     local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
     stub.Advance(Kinds.WORLD_SETTLE + 2)
-    h.Login()
+    h.LoadSettings()
     stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
     Filter.SetColor("trade", { 1, 0, 0 })
@@ -7341,17 +7361,17 @@ end)
 
 T.test("chat: a channel color another addon sets right after login stays", function()
     local order = { "MyGuildSync", "General - Elwynn Forest", "Trade - City" }
-    local h = stub.ChatChannels(order, { General = 1, Trade = 2 })
+    local h = stub.ChatChannels({ "General - Elwynn Forest", "Trade - City" }, { General = 1, Trade = 2 })
     local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
     stub.Advance(Kinds.WORLD_SETTLE + 2)
-    h.Login({ "General - Elwynn Forest", "Trade - City" })
+    h.LoadSettings()
     stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
     Filter.SetColor("trade", { 1, 0, 0 })
     -- Next login an addon's channel joins first, then the reorder moves General and
     -- Trade to the front. Right after, another addon colors Trade blue.
     stub.Advance(Kinds.WORLD_SETTLE + 2)
-    h.Login(order)
+    h, Kinds, Filter = relog(h, order)
     stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
     -- The reorder can run before the colors are put back: its own color moves
     -- aren't the player's.
@@ -7376,7 +7396,7 @@ T.test("chat: picked channel colors stay when the game's settings load late", fu
         { General = 1, Trade = 2 })
     local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
     stub.Advance(Kinds.WORLD_SETTLE + 2)
-    h.Login()
+    h.LoadSettings()
     stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
     Filter.SetColor("trade", { 1, 0, 0 })
@@ -7385,7 +7405,7 @@ T.test("chat: picked channel colors stay when the game's settings load late", fu
     -- colors by number) only arrive after the loading screen.
     stub.Advance(Kinds.WORLD_SETTLE + 2)
     DaylightUI:Set("Chat", "worldChannelsFirst", false)
-    h.Login({ "General - Elwynn Forest", "MyGuildSync", "Trade - City" }, true)
+    h, Kinds, Filter = relog(h, { "General - Elwynn Forest", "MyGuildSync", "Trade - City" }, true)
     stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
     h.LoadSettings()
@@ -7406,7 +7426,7 @@ T.test("chat: channels rejoining on each other's numbers after a reload keep the
     local h = stub.ChatChannels(order, { General = 1, Trade = 2, LookingForGroup = 26 })
     local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
     stub.Advance(Kinds.WORLD_SETTLE + 2)
-    h.Login()
+    h.LoadSettings()
     stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
     stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
     Filter.SetColor("ch:world", { 1, 0, 0 })
@@ -7414,7 +7434,7 @@ T.test("chat: channels rejoining on each other's numbers after a reload keep the
     -- A reload: World and LookingForGroup rejoin on each other's numbers once the
     -- session is watching for the player's own color changes.
     stub.Advance(Kinds.WORLD_SETTLE + 2)
-    h.Login()
+    h, Kinds, Filter = relog(h)
     stub.FireEvent("PLAYER_ENTERING_WORLD", false, true)
     stub.RunTimers()
     h.Rejoin({ "General - Elwynn Forest", "Trade - City", "LookingForGroup", "World" })
@@ -7423,6 +7443,35 @@ T.test("chat: channels rejoining on each other's numbers after a reload keep the
     T.near(Kinds.SavedColors().lfg[3], 1, 0.01, "LFG's pick is still blue")
     T.near(h.info.CHANNEL4.r, 1, 0.01, "World, now on 4, is red")
     T.near(h.info.CHANNEL3.b, 1, 0.01, "LFG, now on 3, is blue")
+    DaylightUI.DB.Character().channelColors = nil
+    h.Restore()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("chat: channel colors come through a loading screen", function()
+    login()
+    local h = stub.ChatChannels({ "General - Elwynn Forest", "Trade - City", "Other", "MyGuildSync" },
+        { General = 1, Trade = 2 })
+    local Kinds, Filter = stub.chatModule.Kinds, stub.chatModule.Filter
+    h.saved.CHANNEL3 = { 0.3, 0.3, 0.3 }
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    h.LoadSettings()
+    stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    stub.Advance(Kinds.WORLD_SETTLE + 2)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    Filter.SetColor("trade", { 1, 0, 0 })
+    -- A loading screen (a dungeon, a boat): Other, never picked, rejoins on 4.
+    stub.FireEvent("PLAYER_LEAVING_WORLD")
+    h.Rejoin({ "General - Elwynn Forest", "Trade - City", "MyGuildSync", "Other" })
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+    stub.RunTimers()
+    T.near(h.info.CHANNEL4.r, 0.3, 0.01, "Other, never picked, keeps its color on 4")
+    -- Right after it, Trade is changed from the game's chat settings: it stays.
+    ChangeChatColor("CHANNEL2", 0, 0, 1)
+    stub.FireEvent("CHANNEL_UI_UPDATE"); stub.RunTimers()
+    T.near(h.info.CHANNEL2.b, 1, 0.01, "Trade, changed right after the loading screen, stays blue")
+    T.near(Kinds.SavedColors().trade[3], 1, 0.01, "and blue is kept for Trade")
     DaylightUI.DB.Character().channelColors = nil
     h.Restore()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))

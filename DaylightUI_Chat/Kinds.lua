@@ -411,7 +411,8 @@ local watching, entered, loaded, watchBy = false, false, false, 0
 -- (SETTINGS_LOADED), which can come after PLAYER_ENTERING_WORLD: only a change
 -- after both is the player's (the game's chat settings, another addon), and
 -- stays with the channel on that number. If the settings never say so, watch
--- once the session is 30 s old.
+-- 30 s after the session's first PLAYER_ENTERING_WORLD. Loading screens change
+-- nothing: a logout or /reload starts over anyway.
 local function watch()
     if entered and (loaded or GetTime() >= watchBy) then watching = true end
 end
@@ -484,16 +485,11 @@ DaylightUI.RegisterEvent("SETTINGS_LOADED", function()
     watch()
     applySoon()
 end)
-DaylightUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
-    entered, watchBy = true, GetTime() + Kinds.WORLD_SETTLE
+DaylightUI.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    if not entered then entered, watchBy = true, GetTime() + Kinds.WORLD_SETTLE end
     watch()
     C_Timer.After(Kinds.WORLD_SETTLE + 1, applySoon)
     applySoon()
-end)
-DaylightUI.RegisterEvent("PLAYER_LEAVING_WORLD", function()
-    watching, entered, loaded = false, false, false
-    wipe(seen)
-    wipe(shown)
 end)
 DaylightUI.RegisterEvent("UPDATE_CHAT_COLOR", function(_, chatType, r, g, b)
     if not watching or chatType == setting or type(chatType) ~= "string" or secret(chatType) then return end
