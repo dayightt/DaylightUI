@@ -2223,9 +2223,9 @@ Options.DamageFontChoices = damageFontChoices
 
 local PRESETS = { game = "Game default", soft = "Soft", punchy = "Punchy", clean = "Clean", custom = "Custom" }
 
-local function motion(key, label, min, max, desc)
+local function motion(key, label, min, max, desc, disabled)
     return { type = "slider", key = "damage." .. key, label = label, min = min, max = max, step = 0.1,
-             desc = desc, hidden = function() return DT.Has(key) ~= true end }
+             desc = desc, disabled = disabled, hidden = function() return DT.Has(key) ~= true end }
 end
 
 local function show(what, label, desc)
@@ -2261,7 +2261,14 @@ Options.RegisterPage({
         } },
         { label = "Motion", desc = "The game's own settings for how the numbers leave the target.", items = {
             motion("spread", "Damage number spread", 0, 5, "How far the numbers fly out to the sides. At 0 they go straight up, the game's own way."),
-            motion("height", "Damage number start distance", 0, 5, "How far from the target the numbers start."),
+            -- The game moves only numbers that fly out sideways: at spread 0 it
+            -- ignores the start distance.
+            motion("height", "Damage number start distance", 0, 5,
+                "How far from the target the numbers start. Needs a spread above 0: numbers going straight up always start at the target.",
+                function()
+                    local spread = DUI:Get("general", "damage.spread")
+                    return type(spread) == "number" and spread <= 0
+                end),
         } },
         { label = "Which numbers", desc = "The game's own switches.", items = {
             show("damage", "Damage you deal", "The numbers over what you hit."),

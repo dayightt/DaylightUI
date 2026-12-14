@@ -10720,4 +10720,19 @@ L["What fills the card behind the name: the 3D model, the face, or the icons pic
 L["What players and NPCs show in portraits set to Icon."] = "玩家和 NPC 在设为“图标”的头像中显示的内容。"
 L["World map window"] = "世界地图窗口"
 
+L["A last line adding up everything the counts above include."] = "最后一行汇总上方各项统计所包含的全部数量。"
+L["An item's tooltip lists how many each of your characters has in their bags and bank, with a total. Turn it off if another addon already shows them. While it's on, the rows under it choose what the counts include."] = "物品的鼠标提示会列出你的每个角色在背包和银行中各有多少个，并给出总数。如果其他插件已经显示这些信息，请关闭此项。开启期间，下方各行用于选择统计包含哪些内容。"
+L["Bags and bank"] = "背包和银行"
+L["Bags only"] = "仅背包"
+L["Bank only"] = "仅银行"
+L["Other characters"] = "其他角色"
+L["This character's bags"] = "此角色的背包"
+L["This character's bank"] = "此角色的银行"
+L["Total line"] = "总计行"
+L["What the account bank held the last time any of your characters opened it."] = "你的任一角色最后一次打开战团银行时其中保存的物品。"
+L["What your bank held the last time you opened it."] = "你最后一次打开银行时其中保存的物品。"
+L["Which of your other characters' items count: their bags, their bank, both, or none."] = "统计哪些其他角色的物品：他们的背包、他们的银行、两者，或都不统计。"
+L["With other counts"] = "含其他统计"
+L["With other counts: your bags show only when some are also in a bank or on another character. Always: the count shows for anything in your bags, so a stack split over many slots gets its total. Never: your bags are left out."] = "含其他统计：仅当某些物品同时存在于银行或其他角色身上时，才显示你的背包。始终：背包中的任何物品都显示数量，因此拆分到多个栏位的一组物品也会显示总数。从不：不包含你的背包。"
+
 end)

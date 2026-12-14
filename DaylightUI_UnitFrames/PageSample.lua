@@ -79,10 +79,10 @@ PageSample.PARTS = {
     { label = "Power bar", at = at("power"), keys = { "%s.showPower", "%s.powerHeight", "%s.powerAt", "%s.powerWidth", "%s.powerSlant", "%s.ribbonGap", "%s.regenSweep", "%s.regenTicks", "%s.backPower", "%s.backPowerAlpha" },
       size = { w = "%s.width", h = "%s.powerHeight", link = { h = "%s.height" } },
       linkIf = function(f) return not f.powerLine end },
-    -- A classic portrait on the frame is nudged off its place; set into the
+    -- A classic or No background portrait on the frame is nudged off its place; set into the
     -- frame (2.0) it stays at the frame's end, and on its own it moves in
     -- unlock mode instead.
-    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitShade", "%s.portraitRing", "%s.portraitRingWidth",
+    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitShade", "%s.portraitGlow", "%s.portraitDrop", "%s.portraitRing", "%s.portraitRingWidth",
                                                        "%s.portraitDragon", "%s.portraitDragonColor", "%s.portraitScale", "%s.portraitX", "%s.portraitY" },
       move = { home = true, x = "%s.portraitX", y = "%s.portraitY" },
       moveIf = function(f) return f.portraitNudge == true end },

@@ -886,6 +886,27 @@ T.test("the Tooltips page has a Design switch and every piece of the sample is a
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("another addon wrapping the card's Finish without its returns leaves the page whole", function()
+    -- A theme addon wrapped Panel.Finish to repaint the cards and dropped the
+    -- width and height: the sample errored on every redraw, stayed dark, and
+    -- the section chips were left in the middle of the page.
+    local P, strip = page()
+    local Panel = stub.tooltip.RichPanel
+    local finish = Panel.Finish
+    local wrapped = 0
+    Panel.Finish = function(p) wrapped = wrapped + 1; finish(p) end
+    local ok, err = pcall(function()
+        strip.Redraw(strip.lastWidth or 600, strip.lastRoom)
+        stub.RunTimers()
+        T.truthy(wrapped > 0, "the sample went through the wrapped Finish")
+        T.truthy(strip:IsShown(), "a live sample on the page")
+        T.truthy(strip:GetHeight() > 40, "the sample keeps its height: " .. tostring(strip:GetHeight()))
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+    Panel.Finish = finish
+    if not ok then error(err, 0) end
+end)
+
 T.test("a list drag shows the insert line at the nearest slot and the piece lands there", function()
     local P, strip = page()
     P.SetDesign(true)

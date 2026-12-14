@@ -3969,6 +3969,24 @@ T.test("a header tag that once showed a secret is measured again when reused", f
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("a header tag reused after a secret still draws its word", function()
+    foreignLogin()
+    local W = DaylightUI.Widgets
+    local Style = DaylightUI.Style
+    -- 2.8.5: clearing the secret also dropped the text's anchor, so every tag
+    -- after a mob's creature type was an empty box (armor type, class, race).
+    local tag = W.Tag(UIParent)
+    tag.Set(stub.Secret("Humanoid"), Style.INK.LABEL)
+    tag.Set("Leather", Style.INK.LABEL)
+    T.eq(tag.text:GetNumPoints(), 1, "the text is placed in the tag again")
+    local point, rel = tag.text:GetPoint(1)
+    T.eq(point, "CENTER")
+    T.eq(rel, tag, "centered on its own tag")
+    T.truthy(tag.text:IsShown(), "the text shows")
+    T.eq(stub.Text(tag.text), "LEATHER")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("other addons: a score popped; Questie's rows as a quest", function()
     foreignLogin()
     local p = withAddon({ "Aelindra" }, function(t)

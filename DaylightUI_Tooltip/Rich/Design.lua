@@ -369,7 +369,10 @@ function Design.New(parent)
             pieces[key] = { has = true, draw = fn }
         end
         if not Layout.Run(p, kind, pieces) then Layout.DropGap(p) end
-        local w, h = Panel.Finish(p)
+        -- The size the card keeps, not Finish's returns: another addon may wrap
+        -- Finish without passing them on.
+        Panel.Finish(p)
+        local w, h = p.wantW, p.wantH
         p:ClearAllPoints()
         p:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
         p.pinned = nil

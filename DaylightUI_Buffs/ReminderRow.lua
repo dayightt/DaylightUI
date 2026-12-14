@@ -407,12 +407,12 @@ local function fillStrip(t, e)
     v.row:ClearAllPoints()
     v.row:SetPoint("TOPLEFT", v.bar:GetStatusBarTexture(), "TOPLEFT", -6 * w, 0)
     v.row:SetSize(math.max(1, 7 * w), math.max(1, h))
-    local l, r, tt, b = t.icon:GetTexCoord()
     for i, tex in ipairs(v.icons) do
         tex:ClearAllPoints()
         tex:SetPoint("TOPLEFT", v.row, "TOPLEFT", (i - 1) * w, 0)
         tex:SetSize(math.max(1, w), math.max(1, h))
-        tex:SetTexCoord(l, r, tt, b)
+        -- The icon's crop as its four corners, which is how the game gives it back.
+        tex:SetTexCoord(t.icon:GetTexCoord())
         tex:SetAlpha(bit.band(e.trackMask or 0, 2 ^ (i - 1)) ~= 0 and 0 or 1)
     end
     v.bar:SetValue(e.secretType)

@@ -576,6 +576,14 @@ So:
 - Say what you reached in for ([Help](#help)): a call several plugins need is likely to become a
   promised one.
 
+**One thing stays closed: a saved profile is the player's.** A plugin can add a profile, never
+replace or delete one. Calls that would (`Profiles.Replace`, `Profiles.Delete`,
+`Profiles.ImportInto`, `Profiles.UpdateFromPack`, `Profiles.ResetPreset`, `EditMode.Replace`)
+return `false` (or `nil`) and a reason when a plugin makes them, with one line in chat naming
+the plugin. To give a player something back (a backup, a shared setup), add it as a new profile
+and let them switch to it. A wrap around one of these still runs when the player imports or
+resets a profile themselves.
+
 To change what one of Daylight UI's functions does, hook it:
 
 ```lua

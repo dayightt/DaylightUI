@@ -1,3 +1,21 @@
+# DaylightUI 2.8.6
+
+Portraits without a background, plus fixes for cast bars, tooltips, proc flares and the hunter Track reminder.
+
+## New
+- Unit frames: Portraits without a background: a No background portrait look, and Daylight UI class and NPC icons without their circle
+
+## Fixed
+- Unit frames: Your cast bar no longer says Interrupted when you move at the very end and the spell still goes off
+- Unit frames: The spell cost shade on an angled power bar shows the spell's full cost instead of a sliver
+- Tooltip: Rich tooltip tags like armor type, class and race show their words again instead of empty boxes
+- Tooltip: The Tooltips options page no longer breaks its preview and section buttons with some other addons on
+- QoL: Clicking a battleground timer in Alterac Valley puts it in chat again instead of an error
+- Proc Alerts: Flares no longer leave small specks stuck on screen after a loading screen or hiding the UI
+- Buffs: Hunters: the Track reminder's icon is no longer squashed when your target's creature type is hidden
+- Damage numbers: Start distance is grayed out while the numbers go straight up, where the game doesn't use it
+- Plugins: A plugin can no longer replace or delete one of your saved profiles
+
 # DaylightUI 2.8.5
 
 Choose what tooltip item counts include, plus fixes for profiles, loot rolls, the Cooldown Manager and bags.

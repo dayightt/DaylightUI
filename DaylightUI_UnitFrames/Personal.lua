@@ -711,12 +711,15 @@ function PR.UpdateAll()
     if PR.frame.combo then ns.Combo.Update(PR.frame.combo, true) end
 end
 
--- The cost shade already carries two masks of its own (its leading and
--- trailing edges) and a texture takes three. Its leading edge is the power
--- fill's, which never passes the right end, so with the left end angled it
--- only needs the display's left cut.
+-- The cost shade and its back-end wedge carry two masks of their own (the
+-- fill's edge, and the wedge's cut) and a texture takes three. Its leading
+-- edge is the power fill's, which never passes the right end, so with the
+-- left end angled they only need the display's left cut.
 local function clipCost(body, left)
-    if body.cost then Style.ClipSpan(body.cost:GetStatusBarTexture(), nil, nil, left and "left" or false) end
+    if not body.cost then return end
+    local only = left and "left" or false
+    Style.ClipSpan(body.cost:GetStatusBarTexture(), nil, nil, only)
+    Style.ClipSpan(body.cost.wedge, nil, nil, only)
 end
 
 -- Lays out a display (the real one or the page's preview) from the settings:

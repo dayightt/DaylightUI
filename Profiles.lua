@@ -950,6 +950,8 @@ end
 -- standard one, else the first one left. Its Edit Mode layout stays (Edit
 -- Mode can delete it).
 function Profiles.Delete(name)
+    local no = DUI.Plugins.KeepsProfiles()
+    if no then return false, no end
     local DB = DUI.DB
     if name == DB.ActiveName() then return false, L["it's the one in use; switch to another first"] end
     if type(data()[name]) ~= "table" then return false, string.format(L["there's no profile called %s"], tostring(name)) end
@@ -1369,8 +1371,10 @@ end
 -- Replaces a saved profile's contents in place (the active profile is this
 -- very table, and the caller reloads into it). Its module tables are new, so
 -- modules are pointed at them and a change made before that reload (prompt
--- answered with Later) isn't lost.
+-- answered with Later) isn't lost. Refused (false and why) for a plugin.
 function Profiles.Replace(name, new)
+    local no = DUI.Plugins.KeepsProfiles()
+    if no then return false, no end
     local t = data()[name]
     if type(t) ~= "table" then return end
     for k in pairs(t) do t[k] = nil end
@@ -1385,6 +1389,8 @@ end
 -- profile's name and, when its frames were fitted to this screen, the shapes
 -- from and to.
 function Profiles.ImportInto(shared, take)
+    local no = DUI.Plugins.KeepsProfiles()
+    if no then return nil, no end
     local name = Profiles.Current()
     local old = DUI.DB.Fill(data()[name])
     local from, to
@@ -1448,6 +1454,8 @@ end
 -- what sharing leaves out stays, and its Edit Mode layout is kept. The active
 -- profile asks to reload. Returns true, or false and a reason.
 function Profiles.UpdateFromPack(name)
+    local no = DUI.Plugins.KeepsProfiles()
+    if no then return false, no end
     local entry = Profiles.PackUpdate(name)
     if not entry then return false, L["there's nothing newer to bring in"] end
     local p = Profiles.PackProfile(entry)
@@ -1466,6 +1474,8 @@ end
 -- out stays, and its Edit Mode layout is kept. The active profile asks to
 -- reload. Returns true, or false and a reason.
 function Profiles.ResetPreset(name)
+    local no = DUI.Plugins.KeepsProfiles()
+    if no then return false, no end
     if not DUI.DB.Saved(name) then return false, string.format(L["there's no profile called %s"], tostring(name)) end
     local old = data()[name]
     local new, why = Profiles.ReadyData(name, DUI.DB.Fill(old))
