@@ -112,8 +112,16 @@ F.CURRENT, F.OTHER = "gamepad-radialgamemenu-cursorbg-neutral", "gamepad-radialg
 
 -- The pages (GamepadRadial.lua mainMenuPages), as entries with a label and
 -- their up/down/disabled atlases. Page 3 has spots with nothing.
+-- The atlas each entry really uses: most are named after the entry, a few are not,
+-- and PvP has one picture for up and down and its own when it can't be toggled.
+local ATLAS = { lfd = "groupfinder", store = "shop", guild = "communities", buffs = "viewbuffs",
+                tracking = "minimapsettings", map = "quests", menu = "gamemenu", time = "stopwatch" }
 local function entry(key, label)
-    local a = "gamepad-radialgamemenu-icon-main-" .. key
+    if key == "pvp" then
+        return { key = key, label = label, enabled = true,
+                 icons = { up = "Crosshair_PVP_128", down = "Crosshair_PVP_128", disabled = "Crosshair_UnablePVP_128" } }
+    end
+    local a = "gamepad-radial-icon-" .. (ATLAS[key] or key)
     return { key = key, label = label, icons = { up = a, down = a .. "-down", disabled = a .. "-disabled" }, enabled = true }
 end
 local function pages()
@@ -301,7 +309,7 @@ local function buildWheel()
         watch(seg)
         text(seg, "TextContainerLabel", WHITE):Hide()
         text(seg, "IconLabel", NORMAL)
-        tex(seg, "SegmentIcon", "gamepad-radialgamemenu-icon-main-bags")
+        tex(seg, "SegmentIcon", "gamepad-radial-icon-bags")
         tex(seg, "NotificationOverlay", "UI-HUD-MicroMenu-Communities-Icon-Notification"):Hide()
         tex(seg, "SegmentDisabled", "gamepad-radial-menu-disabled")
         set(seg, "radial", w)
