@@ -47,7 +47,13 @@ PadWheel.ART = {
     ["Crosshair_PVP_128"] = "pvp", ["Crosshair_UnablePVP_128"] = "pvp",
     [3750314] = "emotes",
 }
+-- Daylight UI's own entry. The game has no way to add one, so it stands on a spot
+-- the game leaves empty: the stick still points there, and nothing of the game's
+-- happens when it lets go.
+PadWheel.OWN = { page = 3, index = 3, art = DUI.MEDIA .. "pad-wheel-daylight.png", label = "Daylight UI" }
+
 function PadWheel.ArtOf(seg)
+    if seg.art then return seg.art end
     local key = seg.atlas
     if type(key) == "string" then
         key = key:gsub("%-down$", ""):gsub("%-disabled$", "")
@@ -94,6 +100,8 @@ function PadWheel.Read()
     local idx = w.currentIndex
     state.index = (shown(w.SegmentHighlight) and type(idx) == "number") and idx or 0
     state.page, state.paging = nil, false
+    -- The stick was pressed in: the game drops what was pointed without picking it.
+    state.cancelled = w.isCancelled == true
     local inds = { w.PageIndicatorLeft, w.PageIndicatorCenter, w.PageIndicatorRight }
     for i, t in ipairs(inds) do
         if shown(t) then
@@ -457,6 +465,33 @@ local function crossFade(b)
     end)
 end
 
+-- Daylight UI's entry as a segment, when its page shows and the game has nothing
+-- on its spot. The options window can't take the controller in a fight, so the
+-- entry is off then, like one the game has switched off.
+local ownSeg = { shown = true, alpha = 1, news = false }
+local ownHeld = false
+local function ownAt(s, i)
+    local own = PadWheel.OWN
+    if i ~= own.index or s.page ~= own.page then return nil end
+    local seg = s.segs[i]
+    if seg and seg.shown then return nil end
+    ownSeg.art, ownSeg.label = own.art, own.label
+    ownSeg.disabled = InCombatLockdown() == true
+    return ownSeg
+end
+
+-- Letting the stick go on Daylight UI's entry opens the options window. The game
+-- closes its wheel itself when a window takes the controller.
+local function ownLook(s, fresh)
+    local seg = ownAt(s, PadWheel.OWN.index)
+    local held = seg ~= nil and not seg.disabled and s.index == PadWheel.OWN.index
+    local was = ownHeld and not fresh
+    ownHeld = held
+    if was and not held and seg and s.index == 0 and not s.cancelled and DUI.OptionsPanel then
+        DUI.OptionsPanel.Show()
+    end
+end
+
 -- One pass: everything the game's wheel shows, onto Daylight UI's ring.
 function PadWheel.Look(fresh)
     local s = PadWheel.Read()
@@ -465,7 +500,7 @@ function PadWheel.Look(fresh)
     lastPage = s.page
     local name = ""
     for i, b in ipairs(buttons) do
-        local seg = s.segs[i]
+        local seg = ownAt(s, i) or s.segs[i]
         local st = b.st
         if seg and seg.shown then
             if not b:IsShown() then b:Show() end
@@ -497,6 +532,7 @@ function PadWheel.Look(fresh)
         Motion.Swap(holder.name, name)
     end
     readPips(s, fresh)
+    ownLook(s, fresh)
 end
 
 local function tick(_, dt)

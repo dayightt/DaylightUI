@@ -358,6 +358,15 @@ function F.Point(i)
     end)
 end
 
+-- The right stick pressed in: CancelSelection. Nothing is picked, and the stick
+-- must come back to the middle before it points again.
+function F.Cancel()
+    game(function()
+        set(W(), "isCancelled", true)
+        endSelection(W())
+    end)
+end
+
 -- LB / RB: the previous or next page (NextPage / PreviousPage).
 function F.Page(dir)
     game(function()

@@ -584,7 +584,7 @@ local RECIPES = {
         box:SetPoint("CENTER", stub.actionbars.PadBars.holder, "CENTER")
         return box
     end },
-    padwheel = { about = "the controller's menu wheel as a ring of buttons [point: one pointed at]", open = function(DUI, mode)
+    padwheel = { about = "the controller's menu wheel as a ring of buttons [point: one pointed at; own: page 3 with Daylight UI's button pointed at]", open = function(DUI, mode)
         _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
         _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
         require("fake_padbars").Install()
@@ -595,9 +595,9 @@ local RECIPES = {
         DUI.Fire("PadChanged")
         stub.RunTimers()
         local PW = stub.actionbars.PadWheel
-        WF.Open()
+        WF.Open(mode == "own" and 3 or nil)
         stub.RunOnUpdate(PW.holder, PW.POLL)
-        if mode == "point" then
+        if mode == "point" or mode == "own" then
             WF.Point(3)
             stub.RunOnUpdate(PW.holder, PW.POLL)
         end

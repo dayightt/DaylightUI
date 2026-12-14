@@ -277,6 +277,102 @@ T.test("padwheel: every menu entry wears Daylight UI's own picture", function()
     done()
 end)
 
+-- Daylight UI's own entry, on an empty spot of the third page.
+local function ownWorld()
+    local DUI, g = setup()
+    g.opened = 0
+    local show = DUI.OptionsPanel.Show
+    DUI.OptionsPanel.Show = function(...) g.opened = g.opened + 1 end
+    g.own = PW().OWN
+    return DUI, g, show
+end
+
+T.test("padwheel: the third page has a Daylight UI button on the empty top spot", function()
+    local DUI, g = ownWorld()
+    local own = g.own
+    T.eq(own.page, 3); T.eq(own.index, 3)
+    open(3)
+    T.falsy(g.w.SegmentList[3]:IsShown(), "the game has nothing there")
+    local b = btn(3)
+    T.truthy(b:IsShown(), "Daylight UI's button stands there")
+    T.eq(b.st.icon:GetTexture(), DUI.MEDIA .. "pad-wheel-daylight.png")
+    T.falsy(b.st.icon:IsDesaturated())
+    T.near(b:GetWidth(), 50); T.eq(b:GetAlpha(), 1)
+    local f = io.open("Media/pad-wheel-daylight.png", "rb")
+    T.truthy(f, "its picture is on disk")
+    if f then f:close() end
+    T.falsy(btn(4):IsShown(), "the other empty spots stay empty")
+    -- Pointed: grown, lit, named, like any entry.
+    WF.Point(3)
+    look(); settle()
+    T.near(b:GetWidth(), 65)
+    T.truthy(b.st.shapeOuter.__gradient ~= nil or same(colorOf(b.st.shapeOuter), accent()), "lit")
+    T.eq(PW().holder.name:GetText(), "Daylight UI")
+    T.near(btn(1):GetAlpha(), 0.55, 1e-6, "the others dim")
+    T.eq(g.opened, 0, "nothing opens while still pointing")
+    -- Letting go opens the options window, once.
+    WF.Point(0)
+    look(); settle()
+    T.eq(g.opened, 1, "letting go opens the options")
+    look(); look()
+    T.eq(g.opened, 1, "only once")
+    noWrites("the game's wheel was only read")
+    -- Only on page 3.
+    WF.Page(-1)
+    look(); settle()
+    T.truthy(btn(3):IsShown())
+    T.eq(btn(3).st.icon:GetTexture(), DUI.MEDIA .. "pad-wheel-character.png", "page 2's own entry is back")
+    WF.Point(3); look(); WF.Point(0); look()
+    T.eq(g.opened, 1, "the game's entry is the game's to open")
+    done()
+end)
+
+T.test("padwheel: the Daylight UI button never opens by accident", function()
+    local _, g = ownWorld()
+    -- Pressing the stick in cancels.
+    open(3)
+    WF.Point(3); look()
+    WF.Cancel(); look()
+    T.eq(g.opened, 0, "cancelled")
+    -- Sliding off to another spot and letting go there.
+    WF.Point(3); look()
+    WF.Point(4); look()
+    WF.Point(0); look()
+    T.eq(g.opened, 0, "let go somewhere else")
+    -- Paging away while pointing up, then letting go on that page's own entry.
+    WF.Point(3); look()
+    WF.Page(-1); look()
+    WF.Point(0); look()
+    T.eq(g.opened, 0, "the page changed under the stick")
+    -- Closing the wheel while pointing, and opening it again.
+    WF.Page(1); look()
+    WF.Point(3); look()
+    WF.Close()
+    open(3)
+    T.eq(g.opened, 0, "closed while pointing")
+    -- The emote page has no spot of Daylight UI's.
+    WF.Emotes(); look(); settle()
+    T.eq(btn(3).st.icon:GetTexture(), DaylightUI.MEDIA .. "pad-wheel-emotes.png")
+    done()
+end)
+
+T.test("padwheel: in a fight the Daylight UI button is off", function()
+    local _, g = ownWorld()
+    stub.EnterCombat()
+    open(3)
+    local b = btn(3)
+    T.truthy(b:IsShown())
+    T.near(b:GetAlpha(), 0.4, 1e-6, "dimmed like a switched-off entry")
+    WF.Point(3); look(); settle()
+    T.near(b:GetWidth(), 50, 1e-6, "never grows")
+    WF.Point(0); look()
+    T.eq(g.opened, 0, "and opens nothing")
+    stub.LeaveCombat()
+    look(); settle()
+    T.eq(b:GetAlpha(), 1, "back after the fight")
+    done()
+end)
+
 T.test("padwheel: its name shows in the middle", function()
     setup()
     open()
@@ -298,7 +394,7 @@ T.test("padwheel: an empty spot on page 3 has no button", function()
     setup()
     open(3)
     for _, i in ipairs({ 1, 2, 5 }) do T.truthy(btn(i):IsShown(), "entry " .. i) end
-    for _, i in ipairs({ 3, 4, 6, 7, 8 }) do T.falsy(btn(i):IsShown(), "empty spot " .. i) end
+    for _, i in ipairs({ 4, 6, 7, 8 }) do T.falsy(btn(i):IsShown(), "empty spot " .. i) end
     -- Paging back fills them again.
     WF.Page(-1)
     look(); settle()
