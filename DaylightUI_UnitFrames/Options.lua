@@ -1763,7 +1763,7 @@ local BASIC_FIELDS = { enabled = true, style = true, width = true, height = true
     showInParty = true, direction = true, growLeft = true, growUp = true, growCenter = true, sortBy = true, groups = true, groupSpacing = true, perLine = true, hideSelf = true,
     strata = true }
 -- The portrait's own rows get a card (and tab) of their own.
-local PORTRAIT_FIELDS = { portrait = true, portraitShape = true, portraitLook = true, portraitShade = true, portraitAt = true, portraitIconsStay = true, portraitRing = true,
+local PORTRAIT_FIELDS = { portrait = true, portraitShape = true, portraitLook = true, portraitShade = true, portraitGlow = true, portraitDrop = true, portraitAt = true, portraitIconsStay = true, portraitRing = true,
     portraitRingWidth = true, portraitRingLine = true, portraitDragon = true, portraitDragonColor = true, portraitScale = true,
     portraitBox = true, portraitX = true, portraitY = true }
 local function splitFrame(prefix, items, power)
@@ -1964,12 +1964,20 @@ local function framePage(id, label, desc, opts)
             hidden = function(get) return onCard(get) or get(k("portraitShape")) ~= "square" end }
         frame[#frame + 1] = { type = "dropdown", key = k("portraitLook"), label = "Portrait look", since = "2.0",
             values = ns.Socket.LOOKS, order = ns.Socket.LOOK_ORDER,
-            desc = "2.0 runs the frame's border on around the portrait, so the two read as one piece. Classic lays the ring over the frame's end, as before. A portrait on its own wears the same border as a ring.",
+            desc = "2.0 runs the frame's border on around the portrait, so the two read as one piece. Classic lays the ring over the frame's end, as before. A portrait on its own wears the same border as a ring."
+                .. " No background drops the ring and the dark circle behind the picture, so icon art floats on its own; the game's 2D face keeps its round edge, and aggro reddens the frame's border.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
+        local function notBare(get) return onCard(get) or get(k("portraitLook")) ~= "bare" end
+        frame[#frame + 1] = { type = "toggle", key = k("portraitDrop"), label = "Shadow under the picture",
+            desc = "A soft shadow in the icon's own shape, so it stays easy to read over bright ground.",
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = notBare }
+        frame[#frame + 1] = { type = "toggle", key = k("portraitGlow"), label = "Glow behind the picture",
+            desc = "A soft glow behind the portrait, in the Ring color you pick below.",
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = notBare }
         frame[#frame + 1] = { type = "toggle", key = k("portraitShade"), label = "Portrait edge shading",
             desc = "A soft dark shading round the edge of the picture in the 2.0 look. When off, the picture keeps its full brightness right up to the ring.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
-                or get(k("portraitLook")) == "classic" end, hidden = onCard }
+                or get(k("portraitLook")) ~= "socket" end, hidden = onCard }
         if opts.portraitFree then
             frame[#frame + 1] = { type = "dropdown", key = k("portraitAt"), label = "Portrait position",
                 values = { frame = "On the frame", free = "On its own (unlock to move)" }, order = { "frame", "free" },
@@ -1984,12 +1992,15 @@ local function framePage(id, label, desc, opts)
         end
         frame[#frame + 1] = { type = "dropdown", key = k("portraitRing"), label = "Ring color",
             values = UF.RING_COLORS, order = UF.RING_COLOR_ORDER,
-            desc = "Class gradient: the unit's class colors (an NPC's are by how friendly it is), and the red aggro ring is shaded to match. Accent color: your accent on every frame. Daylight gradient: the logo's colors on every frame. Light: a gray ring. Dark: the same dark border as the frame.",
-            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
+            desc = "Class gradient: the unit's class colors (an NPC's are by how friendly it is), and the red aggro ring is shaded to match. Accent color: your accent on every frame. Daylight gradient: the logo's colors on every frame. Light: a gray ring. Dark: the same dark border as the frame."
+                .. " With No background it colors the glow behind the picture.",
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
+                or (get(k("portraitLook")) == "bare" and not get(k("portraitGlow"))) end, hidden = onCard }
         frame[#frame + 1] = { type = "dropdown", key = k("portraitRingWidth"), label = "Ring thickness", since = "1.8.1",
             values = UF.RING_WIDTH_NAMES, order = UF.RING_WIDTH_ORDER,
             desc = "How thick the ring is. A thicker ring leaves a smaller picture inside. Hairline is one pixel; None leaves only the picture, and aggro then reddens the frame's border instead. The red aggro ring follows it.",
-            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
+                or get(k("portraitLook")) == "bare" end, hidden = onCard }
         frame[#frame + 1] = { type = "toggle", key = k("portraitRingLine"), label = "Line round the middle", since = "1.8.1",
             desc = "The thin dark line round the middle of the ring. When off, the ring is one smooth band. A portrait set into its frame has a thin ring with no line.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
@@ -2022,21 +2033,22 @@ local function framePage(id, label, desc, opts)
         frame[#frame + 1] = { type = "slider", key = k("portraitScale"), label = "Portrait size", min = 0.6, max = 2.5, step = 0.05, unit = "%",
             desc = "How big the portrait ring is next to the frame's height.",
             disabled = function(get) return shown(get) or tooShort(get) end, hidden = onCard }
-        -- Only the classic portrait on the frame moves: set into the frame it
+        -- Only a classic or No background portrait on the frame moves: set into the frame it
         -- is part of the border, and on its own it moves in unlock mode.
         local function stuck(get)
-            return shown(get) or get(k("portrait")) == "none" or tooShort(get) or get(k("portraitLook")) ~= "classic"
+            local look = get(k("portraitLook"))
+            return shown(get) or get(k("portrait")) == "none" or tooShort(get) or (look ~= "classic" and look ~= "bare")
                 or (opts.portraitFree and get(k("portraitAt")) == "free")
         end
         frame[#frame + 1] = { type = "slider", key = k("portraitX"), label = "Portrait left / right", min = -60, max = 60, step = 1, unit = "px",
-            desc = "Nudges the portrait sideways from its place at the frame's end, and the bars follow it. Classic look only; on its own the portrait moves anywhere in unlock mode.",
+            desc = "Nudges the portrait sideways from its place at the frame's end, and the bars follow it. Classic and No background only; on its own the portrait moves anywhere in unlock mode.",
             disabled = stuck, hidden = onCard }
         frame[#frame + 1] = { type = "slider", key = k("portraitY"), label = "Portrait up / down", min = -60, max = 60, step = 1, unit = "px",
-            desc = "Nudges the portrait up or down from its place at the frame's end. Classic look only; on its own the portrait moves anywhere in unlock mode.",
+            desc = "Nudges the portrait up or down from its place at the frame's end. Classic and No background only; on its own the portrait moves anywhere in unlock mode.",
             disabled = stuck, hidden = onCard }
         -- The ring's own Border glow.
         if type(ns.DEFAULTS[id]) == "table" and type(ns.DEFAULTS[id].glowPortrait) == "table" then
-            local function noRing(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end
+            local function noRing(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) or get(k("portraitLook")) == "bare" end
             for _, it in ipairs(DaylightUI.Options.GlowPartRows(k("glowPortrait."), "portrait", noRing, onCard, true)) do
                 frame[#frame + 1] = it
             end
