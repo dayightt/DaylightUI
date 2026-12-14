@@ -229,8 +229,8 @@ function Panel.For(tip)
         t:SetTexture("Interface\\Buttons\\WHITE8X8")
         t:Hide()
     end
-    p.pool = { text = {}, tex = {}, bar = {}, timer = {}, tag = {}, tile = {}, icon = {}, buff = {} }
-    p.used = { text = 0, tex = 0, bar = 0, timer = 0, tag = 0, tile = 0, icon = 0, buff = 0 }
+    p.pool = { text = {}, tex = {}, bar = {}, timer = {}, tag = {}, secretTag = {}, tile = {}, icon = {}, buff = {} }
+    p.used = { text = 0, tex = 0, bar = 0, timer = 0, tag = 0, secretTag = 0, tile = 0, icon = 0, buff = 0 }
     -- The quality light's sweep: a short bright band along the top light, soft
     -- at both ends, run once as the card shows.
     p.track = CreateFrame("Frame", nil, p)
@@ -327,6 +327,7 @@ local makers = {
     -- takes a running timer off a bar again.
     timer = function(p) return Panel.MakeBar(p) end,
     tag = function(p) return W().Tag(p, font()) end,
+    secretTag = function(p) return W().Tag(p, font()) end,
     tile = function(p) return W().Tile(p, font()) end,
 }
 
@@ -412,6 +413,16 @@ local function unsecret(fs)
     if not Style.ClearSecret(fs) then return end
     fs:Show()
     fs.slot = nil
+end
+
+-- A tag showing t. A secret word (a mob's type in a dungeon) gets a tag from
+-- a pool of its own, so a plain word never goes on a tag that once showed a
+-- secret: an item's slot and type tags came up blank after a dungeon mob's
+-- card, though ClearSecret had reset the tag (#384).
+local function tag(p, t)
+    local r = take(p, isSecret(t[1]) and "secretTag" or "tag")
+    r.Set(t[1], t[2], t[3])
+    return r
 end
 
 local function text(p, s, c, wrap, part)
@@ -568,9 +579,7 @@ function Panel.Header(p, spec)
         item.tags = {}
         for _, list in ipairs({ spec.tags or false, extra or false }) do
             for _, t in ipairs(list or {}) do
-                local tag = take(p, "tag")
-                tag.Set(t[1], t[2], t[3])
-                item.tags[#item.tags + 1] = tag
+                item.tags[#item.tags + 1] = tag(p, t)
             end
         end
     end
@@ -707,9 +716,7 @@ end
 function Panel.Tags(p, tags)
     local item = add(p, { kind = "tags", list = {} })
     for i, t in ipairs(tags) do
-        local tag = take(p, "tag")
-        tag.Set(t[1], t[2], t[3])
-        item.list[i] = tag
+        item.list[i] = tag(p, t)
     end
 end
 

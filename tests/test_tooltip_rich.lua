@@ -2327,6 +2327,38 @@ T.test("rich tooltip: a mob in a restricted dungeon keeps its creature type tag"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Reported from Zul'Farrak (#384): after a mob's card, an item's slot and type
+-- tags came up blank. The game can keep drawing a text that once showed a
+-- secret as one, so a plain word never goes on a tag that showed a secret.
+T.test("rich tooltip: an item's tags after a dungeon mob's never reuse its secret type tag", function()
+    local _, Panel = login("rich")
+    items()
+    stub.units.mouseover = { name = "Sandfury Shadowcaster", isPlayer = false, reaction = 2, level = 45,
+        classification = "normal", health = 100, maxHealth = 100, creatureType = "Humanoid", creatureTypeID = 7 }
+    stub.SetRestriction("Map", true)
+    local tip = hoverRestricted("Sandfury Shadowcaster", "Level 45 Humanoid")
+    local p = Panel.Get(tip)
+    local secretTags = {}
+    for _, t in ipairs(p.items[1].tags or {}) do
+        if issecretvalue(t.text.__text) then secretTags[t] = true end
+    end
+    T.truthy(next(secretTags), "the mob's card has its secret type tag")
+    tip:Hide()
+    fillItem(GameTooltip, "greaves", GREAVES)
+    update()
+    p = Panel.Get(GameTooltip)
+    T.eq(p.kind, "item")
+    local words = {}
+    for i, t in ipairs(p.items[1].tags or {}) do
+        T.falsy(secretTags[t], "item tag " .. i .. " is not the mob's secret one")
+        words[i] = tostring(stub.Text(t.text))
+    end
+    local list = table.concat(words, ",")
+    T.truthy(list:find("LEGS", 1, true) and list:find("PLATE", 1, true), "the slot and type: " .. list)
+    stub.SetRestriction("Map", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rich tooltip: a player in a restricted dungeon gets their whole card out of a fight", function()
     local _, Panel = login("rich")
     stub.units.mouseover = { name = "Saki", class = "MAGE", isPlayer = true, level = 44, health = 50, maxHealth = 100 }
