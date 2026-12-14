@@ -85,7 +85,9 @@ local OWN_EVENTS = { CraftShown = true, CraftHidden = true, CraftProfessionChang
     -- Proc Alerts' (1.16): key, stacks (ProcHidden: key).
     ProcShown = true, ProcRenewed = true, ProcHidden = true,
     -- The XP orbs' (1.17): amount, kind, x, y, known (XPOrbsLanded: amount).
-    XPGained = true, XPOrbsLanded = true }
+    XPGained = true, XPOrbsLanded = true,
+    -- Profiles' (1.30): name, why (ProfileRenamed: old, new).
+    ProfileChanging = true, ProfileRenamed = true }
 
 local lists = {} -- event -> array of listeners { fn, owner, event, dead }
 local counts = {} -- event -> listeners still alive
@@ -3592,6 +3594,102 @@ function View.UsePack(v, name)
     if not got then return false, why end
     return DUI.SafeCallAs(v.name, P.Choose, P.CurrentSlot(), got) == true
 end
+
+-- Profiles (1.30): the saved profiles as the export text the Profiles page
+-- makes, for a plugin that keeps, compares or adds back copies of them.
+-- Events ProfileChanging (name, why) and ProfileRenamed (old, new) come
+-- from Profiles.lua. In a block of its own: this file is at Lua's limit of
+-- 200 locals.
+do
+
+API.PROFILE_NAME_MAX = DUI.Profiles.MAX_NAME
+
+local function profilesReady()
+    local P = DUI.Profiles
+    if type(P) ~= "table" or not DUI.loggedIn then return nil, L["Daylight UI hasn't finished loading"] end
+    return P
+end
+
+-- Every saved profile's name in the Profiles page's order, and the one in
+-- use (which isn't in the list before the setup guide saved it).
+function API.Profiles()
+    local P = profilesReady()
+    if not P then return {}, nil end
+    return P.Names(), DUI.DB.ActiveName()
+end
+
+-- A saved profile (the one in use when not named) as export text, or nil and
+-- a reason. like: an earlier export of it. A profile's Edit Mode layout can't
+-- always be read (another character's own, or before the game hands its
+-- layouts over); the export then carries like's layout instead of none.
+function API.ExportProfile(name, like)
+    local P, why = profilesReady()
+    if not P then return nil, why end
+    if name == nil then name = DUI.DB.ActiveName() end
+    if not (str(name) and DUI.DB.Saved(name)) then
+        return nil, string.format(L["there's no profile called %s"], tostring(name))
+    end
+    local text
+    local ok = DUI.SafeCall(function()
+        local snap = P.Snapshot(name)
+        if snap.layout == nil and str(like) then
+            local old = P.Unpack(like, P.PREFIX)
+            if type(old) == "table" and type(old.layout) == "string" then snap.layout = old.layout end
+        end
+        text, why = P.Encode(snap)
+    end)
+    if ok == false or not text then return nil, why or L["the profile couldn't be exported"] end
+    return text
+end
+
+-- The parts two exports differ in, each { key, label }: "general"
+-- (Appearance), a module's name, "positions" (Frame positions), "layout"
+-- (the Edit Mode layout), in the import box's order. None: they hold the
+-- same. Or nil and a reason when one can't be read.
+function API.ProfileChanges(old, new)
+    local P, why = profilesReady()
+    if not P then return nil, why end
+    local a, b
+    a, why = P.Decode(old)
+    if not a then return nil, why end
+    b, why = P.Decode(new)
+    if not b then return nil, why end
+    return P.Changes(a, b)
+end
+
+-- A profile's export read for a plugin's call, and Profiles; or nil and why
+-- it can't be used now (callers get that reason in the second value).
+local function sharedFor(text)
+    local P, why = profilesReady()
+    if not P then return nil, why end
+    if InCombatLockdown() then return nil, L["not in a fight"] end
+    local shared
+    shared, why = P.Decode(text)
+    if not shared then return nil, why end
+    return shared, P
+end
+
+-- A new profile from an export, beside the others. Returns its name (tidied),
+-- or nil and a reason (the name is taken, too long...). Not in a fight.
+function View.AddProfile(v, name, text)
+    local shared, P = sharedFor(text)
+    if not shared then return nil, P end
+    -- A character that hasn't finished the setup guide runs on a stand-in
+    -- that CheckName lets a new profile take the name of: that would replace
+    -- the settings in use.
+    local DB = DUI.DB
+    if type(name) == "string" and DB.Unsaved() and string.lower(strtrim(name)) == string.lower(DB.ActiveName()) then
+        return nil, string.format(L["there's a profile called %s already"], DB.ActiveName())
+    end
+    local made, why
+    local ok = DUI.SafeCallAs(v.name, function() made, why = P.Create(name, (P.Fit(shared))) end)
+    if ok == false then return nil, L["Daylight UI couldn't make it"] end
+    if not made then return nil, why end
+    API.RefreshOptions()
+    return made
+end
+
+end -- Profiles (1.30)
 
 -- Daylight UI's bar animations (Flow, Tide, Comet...) on a plugin's own
 -- StatusBar (1.23). kind = "health", "power", "cast" or "swing"; style = one

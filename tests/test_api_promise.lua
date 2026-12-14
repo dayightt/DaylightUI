@@ -39,6 +39,8 @@ local PROMISED = {
     "IconRows", "Icons",
     -- 1.29
     "FrameState", "FrameReach",
+    -- 1.30
+    "Profiles", "ExportProfile", "ProfileChanges",
 }
 local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "RegisterCommand", "RegisterSkin", "AddOptionsGroup", "AttachCraftPane",
     "Paint", "Hook", "Wrap", "Unhook", "AddText", "AddDefaults", "AddDataText", "UpdateDataText", "AddDataPanel",
@@ -63,7 +65,9 @@ local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "Regis
     -- 1.25
     "ClickCast", "AuraRow", "SetMoverScale", "ResetMover", "SaveMover",
     -- 1.28
-    "HideIcon", "MoveIcon", "SetIcon", "AddClassIcons" }
+    "HideIcon", "MoveIcon", "SetIcon", "AddClassIcons",
+    -- 1.30
+    "AddProfile" }
 -- Internal only (DUI.APIReport), never on the public table.
 local INTERNAL = { "Made", "Unit", "Back", "Gone", "Occupant", "Styled", "Wants", "Event", "Row", "ListDone", "ListClear",
     "Painted", "Owned", "Repainter", "Painting", "KindOf", "PaintedFrame", "OwnedOn", "SetInfo", "Info", "DataTexts", "DataPanels", "TooltipLines", "BagGroups", "BuffCategories", "BuffReminders",
