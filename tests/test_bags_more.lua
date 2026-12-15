@@ -4700,6 +4700,33 @@ T.test("bags: a quest item no quest in the log needs fades with a check; the one
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("bags: Scourgestones are never marked as done, with no quest for them in the log", function()
+    local ns = login()
+    questLog({}, {})
+    questItems(ns)
+    local plain = C_Item.GetItemInfo
+    local names = { [12840] = "Minion's Scourgestone", [12841] = "Invader's Scourgestone", [12843] = "Corruptor's Scourgestone" }
+    C_Item.GetItemInfo = function(link)
+        local name = names[tonumber(string.match(tostring(link), "item:(%d+)"))]
+        if name then return name, link, 1, 55, 1, "Quest", "Quest", 250, "", 1, 0, 12, 0, 1 end
+        return plain(link)
+    end
+    for i, id in ipairs({ 12840, 12841, 12843 }) do
+        world.items[0][6 + i] = { iconFileID = 106 + i, stackCount = 24, quality = 1, hyperlink = "|Hitem:" .. id .. "|h", itemID = id, isBound = true }
+        world.quest["0:" .. (6 + i)] = { isQuestItem = true, isActive = false }
+    end
+    local f = open(ns)
+    ns.FillAll()
+    for i, id in ipairs({ 12840, 12841, 12843 }) do
+        local stone = buttonOf(f, "|Hitem:" .. id .. "|h")
+        T.falsy(stone.dluiQuestDone, names[id] .. " is kept for its reputation hand-in")
+        T.falsy(faded(stone), names[id] .. " isn't faded")
+        T.falsy(ns.Search.Matches(0, 6 + i, world.items[0][6 + i], ns.Search.Parse("done")), names[id] .. " isn't found by done")
+    end
+    T.eq(buttonOf(f, "|Hitem:704|h").dluiQuestDone, 704, "a real leftover is still marked")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bags: taking the quest that wants a done-looking item brings it back at once", function()
     local ns = login()
     local log = questLog({}, {})
