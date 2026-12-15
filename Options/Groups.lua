@@ -19,27 +19,30 @@ local UNIT_FRAMES = {
 -- Top to bottom. heading starts a run of groups under a small title. A page
 -- that isn't registered in a given game (its module off, the controller mode
 -- off, no plugins) is simply not there.
+-- modules: whose on/off dots the group carries. Each module is in one group
+-- only, so a page borrowed from another module (Loot feed is Quality of Life's)
+-- never shows a dot that would switch off far more than that page.
 Options.GROUPS = {
     { id = "home", label = "Home", pages = { "home" } },
     { id = "look", label = "Look", pages = { "appearance", "gradients", "fade", "layout" } },
-    { id = "unitframes", label = "Unit frames", heading = "On screen", pages = UNIT_FRAMES },
-    { id = "actionbars", label = "Action bars", pages = { "ActionBars.barlayout", "ActionBars.bars", "ActionBars.menus",
+    { id = "unitframes", label = "Unit frames", modules = { "UnitFrames" }, heading = "On screen", pages = UNIT_FRAMES },
+    { id = "actionbars", label = "Action bars", modules = { "ActionBars" }, pages = { "ActionBars.barlayout", "ActionBars.bars", "ActionBars.menus",
         "cdm.layout" } },
-    { id = "nameplates", label = "Nameplates", pages = { "Nameplates.plates", "Nameplates.target", "Nameplates.bars",
+    { id = "nameplates", label = "Nameplates", modules = { "Nameplates" }, pages = { "Nameplates.plates", "Nameplates.target", "Nameplates.bars",
         "Nameplates.threat", "Nameplates.cast", "Nameplates.auras", "Nameplates.friendly" } },
-    { id = "alerts", label = "Buffs and alerts", pages = { "Buffs.buffs", "Buffs.debuffs", "Buffs.categories",
+    { id = "alerts", label = "Buffs and alerts", modules = { "Buffs", "Procs" }, pages = { "Buffs.buffs", "Buffs.debuffs", "Buffs.categories",
         "Procs.alerts", "Procs.general", "combattext", "damage" } },
-    { id = "info", label = "Minimap and info", pages = { "InfoPanel.map", "InfoPanel.panel", "InfoPanel.xp",
+    { id = "info", label = "Minimap and info", modules = { "InfoPanel" }, pages = { "InfoPanel.map", "InfoPanel.panel", "InfoPanel.xp",
         "InfoPanel.meter", "InfoPanel.data", "InfoPanel.databar", "QoL.loot", "QoL.zone", "QoL.flight" } },
-    { id = "quests", label = "Quests", pages = { "Quests.tracker", "Quests.navigation", "Quests.map", "Quests.colors",
+    { id = "quests", label = "Quests", modules = { "Quests" }, pages = { "Quests.tracker", "Quests.navigation", "Quests.map", "Quests.colors",
         "InfoPanel.tracker" } },
-    { id = "chat", label = "Chat", pages = { "Chat.chat" } },
-    { id = "tooltips", label = "Tooltips", pages = { "Tooltip.tooltip" } },
-    { id = "bags", label = "Bags", heading = "Windows", pages = { "Bags.bags", "Bags.bags_bank", "Bags.bags_viewer",
+    { id = "chat", label = "Chat", modules = { "Chat" }, pages = { "Chat.chat" } },
+    { id = "tooltips", label = "Tooltips", modules = { "Tooltip" }, pages = { "Tooltip.tooltip" } },
+    { id = "bags", label = "Bags", modules = { "Bags" }, heading = "Windows", pages = { "Bags.bags", "Bags.bags_bank", "Bags.bags_viewer",
         "Bags.bags_categories" } },
-    { id = "windows", label = "Game windows", pages = { "Character.window", "NPC.window", "windows",
+    { id = "windows", label = "Game windows", modules = { "Skins" }, pages = { "Character.window", "NPC.window", "windows",
         "AuctionHouse.window", "AuctionHouse.trade", "AuctionHouse.prices", "Skins.skins", "Skins.rolls" } },
-    { id = "automations", label = "Automations", pages = { "QoL.qol", "QoL.scenes" } },
+    { id = "automations", label = "Automations", modules = { "QoL" }, pages = { "QoL.qol", "QoL.scenes" } },
     { id = "controller", label = "Controller", pages = { "ActionBars.controller", "ActionBars.controllerhud",
         "controllerlayout", "Tooltip.controller" } },
     { id = "profiles", label = "Profiles", pages = { "profiles" } },

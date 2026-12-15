@@ -139,17 +139,12 @@ function Options.SetModule(name, on, done)
         end })
 end
 
--- Each module a group's pages come from, in the group's order. Read from the
--- page ids, so a module that is off still counts.
-local function modulesOf(g)
-    if g.modules then return g.modules end
-    local list, seen = {}, {}
-    for _, id in ipairs(g.pages) do
-        local name = moduleOf(id)
-        if name and not seen[name] then seen[name] = true; list[#list + 1] = name end
+-- Whether a group also lists pages that its own module doesn't switch.
+local function hasOthers(pages, module)
+    for _, id in ipairs(pages) do
+        if moduleOf(id) ~= module then return true end
     end
-    g.modules = list
-    return list
+    return false
 end
 
 -- Everything the rail lists right now: groups in order (each { key, label,
@@ -169,10 +164,10 @@ local function collect()
         for _, page in ipairs(loose) do
             if Options.GroupOf(page.id) == g then pages[#pages + 1] = page.id end
         end
-        local mods = modulesOf(g)
+        local mods = g.modules or {}
         local one = #mods == 1 and mods[1] or nil
         local e = { key = g.id, label = g.label, heading = g.heading, pages = pages, module = one,
-            mixed = #mods > 1, group = g }
+            several = #mods > 1 and mods or nil, group = g }
         -- A group whose module is switched off keeps its row so it can be found.
         e.shown = #pages > 0 or (one ~= nil and Options.ModuleState(one) == "off")
         for _, id in ipairs(pages) do keyOf[id] = g.id end
@@ -429,8 +424,9 @@ local function pageRow(nav, parent, id)
     return b
 end
 
--- A module's dot on a row: its state only. Switching from here comes later.
-local function setDot(b, name, label)
+-- A module's dot on a row. Its tooltip names the module, not the row: the dot
+-- switches everything the module does.
+local function setDot(b, name)
     if not name then
         if b.dot then b.dot.Set("missing") end
         return false
@@ -441,7 +437,7 @@ local function setDot(b, name, label)
         local d = b.dot
         d.onClick = function(state) b.nav.on.Module(d.module, state ~= "on") end
     end
-    b.dot.name = T(label)
+    b.dot.name = T(DUI.InstallerPages.Module(name).label or name)
     b.dot.module = name
     local state = Options.ModuleState(name)
     b.dot.Set(state)
@@ -886,8 +882,8 @@ function Nav.New(frame, on)
             b.multi = #e.pages > 1
             b.open = here and b.multi and nav.folded ~= e.key
             b.on = here and not b.open
-            local dotted, st = setDot(b, e.module, e.label)
-            b.off = st == "off"
+            local dotted, st = setDot(b, e.module)
+            b.off = st == "off" and not hasOthers(e.pages, e.module)
             local n = groupCount(e)
             b.count:SetText(n and n > 0 and not b.open and tostring(n) or "")
             b.empty = n == 0
@@ -922,10 +918,10 @@ function Nav.New(frame, on)
             b.text:SetText(T(Options.PageLabel(id) or id))
             b.on = id == state.page
             -- A group of several modules: each module's first page carries its dot.
-            local mod = e.mixed and moduleOf(id) or nil
-            local first = mod and not e.dotted[mod]
+            local mod = e.several and moduleOf(id) or nil
+            local first = mod and tContains(e.several, mod) and not e.dotted[mod]
             if first then e.dotted[mod] = true end
-            local dotted, st = setDot(b, first and mod or nil, first and mod and Options.PageLabel(id) or "")
+            local dotted, st = setDot(b, first and mod or nil)
             b.off = st == "off"
             local n = counts and (counts[id] or 0)
             b.count:SetText(n and n > 0 and tostring(n) or "")

@@ -509,12 +509,20 @@ end)
 -- Module dots (showing the state only; switching is its own step)
 -- ---------------------------------------------------------------------
 
-test("a module's dot sits on its group's row, or on each module's first page in a mixed group; Daylight UI's own groups have none", function()
+-- A new character opens the setup guide at login, and while it is open every
+-- reload question waits for it (Installer.HoldReload). These tests are about
+-- the window, so the guide is put away.
+local function noGuide(DUI)
+    local g = DUI.InstallerUI.Frame()
+    if g then g:Hide() end
+end
+
+test("a module's dot sits on its group's row, or on each module's first page in a group of several; Daylight UI's own groups have none", function()
     local DUI, P = load()
     P.Show("InfoPanel.map")
     settle(DUI)
     rail(P)
-    for _, gid in ipairs({ "unitframes", "nameplates", "chat", "tooltips", "bags", "automations" }) do
+    for _, gid in ipairs({ "unitframes", "nameplates", "chat", "tooltips", "bags", "automations", "info", "quests" }) do
         local b = P.GroupButton(gid)
         T.truthy(dotShown(b), gid .. " has a dot")
         T.eq(b.dot.state, "on", gid .. "'s module is on")
@@ -523,10 +531,17 @@ test("a module's dot sits on its group's row, or on each module's first page in 
         T.near(x, -(16 + 3.5), 0.6, gid .. ": the dot's right edge 16 px in")
         T.near(y, 0, 0.6, gid .. ": centered on its row")
     end
-    for _, gid in ipairs({ "home", "look", "info", "alerts", "profiles", "news", "supporters" }) do
+    for _, gid in ipairs({ "home", "look", "alerts", "profiles", "news", "supporters" }) do
         T.falsy(dotShown(P.GroupButton(gid)), gid .. ": no dot on the group row")
     end
-    for _, id in ipairs({ "InfoPanel.map", "QoL.loot" }) do
+    -- Minimap and Loot feed have switches of their own: a dot there would read
+    -- as theirs while it turns off all of Info Panel or Quality of Life.
+    for _, id in ipairs({ "InfoPanel.map", "QoL.loot", "InfoPanel.panel", "InfoPanel.xp", "QoL.zone", "QoL.flight" }) do
+        T.falsy(dotShown(P.PageButton(id)), id .. ": no dot")
+    end
+    P.Show("Buffs.buffs")
+    settle(DUI)
+    for _, id in ipairs({ "Buffs.buffs", "Procs.alerts" }) do
         local b = P.PageButton(id)
         T.truthy(dotShown(b), id .. ": a module's first page carries its dot")
         T.eq(b.dot.state, "on")
@@ -534,13 +549,6 @@ test("a module's dot sits on its group's row, or on each module's first page in 
         T.near(x, -(16 + 3.5), 0.6, id .. ": 16 px in")
         T.near(y, 0, 0.6, id .. ": centered on the 24 px row")
     end
-    for _, id in ipairs({ "InfoPanel.panel", "InfoPanel.xp", "QoL.zone", "QoL.flight" }) do
-        T.falsy(dotShown(P.PageButton(id)), id .. ": no dot")
-    end
-    P.Show("Buffs.buffs")
-    settle(DUI)
-    T.truthy(dotShown(P.PageButton("Buffs.buffs")), "Buffs' first page")
-    T.truthy(dotShown(P.PageButton("Procs.alerts")), "Proc Alerts' first page")
     for _, id in ipairs({ "Buffs.debuffs", "Procs.general", "combattext", "damage" }) do
         T.falsy(dotShown(P.PageButton(id)), id .. ": no dot")
     end
@@ -561,6 +569,58 @@ test("a module switched off for this character in the AddOns list keeps its grou
     T.eq(P.GroupButton("tooltips").dot.state, "on", "a module left on stays on")
 end)
 
+test("every module has one dot in the rail, and its tooltip names the module the click switches", function()
+    controller(true)
+    local DUI, P = load()
+    noGuide(DUI)
+    local W, L = DUI.Widgets, DUI.L
+    local seen = {}
+    local function check(b, where)
+        if not (shown(b) and dotShown(b)) then return end
+        local d = b.dot
+        if seen[d.module] == b then return end
+        T.eq(seen[d.module], nil, d.module .. " has a second dot: " .. where)
+        seen[d.module] = b
+        local name = DUI.Options.Text(DUI.InstallerPages.Module(d.module).label)
+        local lines = tipLines(function() d:GetScript("OnEnter")(d) end)
+        d:GetScript("OnLeave")(d)
+        T.eq(lines[1], string.format(L["%s is on"], name), where)
+        d:Click()
+        T.eq(W.Asking().text, string.format(L["Turn off %s for this character?"], name), where)
+        W.Answer(false)
+    end
+    for _, g in ipairs(DUI.Options.GROUPS) do
+        local first
+        for _, id in ipairs(g.pages) do
+            if DUI.Options.GetPage(id) then first = id; break end
+        end
+        if first then
+            P.Show(first)
+            settle(DUI)
+            check(P.GroupButton(g.id), g.id)
+            for _, id in ipairs(g.pages) do
+                local b = P.PageButton(id)
+                if b then check(b, id) end
+            end
+        end
+    end
+    for _, m in ipairs(DUI.InstallerPages.MODULES) do
+        T.truthy(seen[m.name], m.name .. " has a dot")
+    end
+end)
+
+test("Info Panel switched off keeps its dot, and the other pages of its group stay lit", function()
+    local DUI, P = load({ without = { "infopanel" } })
+    stub.installedAddOns["DaylightUI_InfoPanel"] = true
+    C_AddOns.DisableAddOn("DaylightUI_InfoPanel", UnitGUID("player"))
+    P.Show("home")
+    settle(DUI)
+    local b = P.GroupButton("info")
+    T.truthy(dotShown(b), "its dot is there to turn it back on")
+    T.eq(b.dot.state, "off")
+    T.rgb(b.text.__textColor, DUI.Style.INK.LABEL, "Loot feed and the rest still work, so the group isn't dimmed")
+end)
+
 test("a module that isn't installed shows no dot", function()
     local DUI, P = load({ without = { "chat" } })
     P.Show("home")
@@ -574,14 +634,6 @@ end)
 -- through the AddOns list, then offers the reload. Never in a fight.
 
 local function addonOn(name) return C_AddOns.GetAddOnEnableState(name, UnitGUID("player")) > 0 end
-
--- A new character opens the setup guide at login, and while it is open every
--- reload question waits for it (Installer.HoldReload). These tests are about
--- the window, so the guide is put away.
-local function noGuide(DUI)
-    local g = DUI.InstallerUI.Frame()
-    if g then g:Hide() end
-end
 
 test("the dot asks, then turns the module off for this character and offers the reload", function()
     local DUI, P = load()
