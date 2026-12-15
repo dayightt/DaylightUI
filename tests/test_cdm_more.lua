@@ -2806,6 +2806,28 @@ T.test("cdm editor: open hides the live layout behind previews; Done brings it b
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("cdm editor: a removed icon's neighbors glide over to close the gap, as one group", function()
+    for _, motion in ipairs({ true, false }) do
+        local DUI, _, Ed, D = edWorld()
+        DUI.DB.General().motion = motion
+        local set = Ed.Set()
+        D.AddChain(set, { 11, 12, 13 }, "icon", 0, 0)
+        Ed.Changed(); stub.RunTimers()
+        local function left(id) return (select(4, Ed.PreviewOf(id):GetPoint(1))) end
+        local first, second, third = left(11), left(12), left(13)
+        Ed.Select(12)
+        Ed.Remove(12)
+        T.eq(left(13), motion and third or second, motion and "starts where it was" or "motion off: there at once")
+        stub.RunTimers()
+        if motion then stub.RunOnUpdate(DUI.Motion.Driver(), DUI.Motion.FAST) end
+        T.eq(left(13), second, "on the removed one's spot")
+        T.eq(left(11), first, "the first stays")
+        T.falsy(Ed.PreviewOf(12):IsShown())
+        T.eq(D.Root(set, 13), 11, "one group")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
 T.test("cdm switched off: the game's Cooldown Manager and its /cdm are left alone", function()
     local gameOpened = false
     loadWorld({ actionbars = true, login = false, before = function()
