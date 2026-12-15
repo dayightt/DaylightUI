@@ -751,6 +751,7 @@ local wasDown = setmetatable({}, weak)    -- piece -> its buff's last plain down
 local realCool = setmetatable({}, weak)   -- item -> true when this cooldown is real (not a wand shot's)
 local armed = setmetatable({}, weak)      -- item -> when you cast it while its cooldown was unreadable
 local castAt = setmetatable({}, weak)     -- item -> when you last cast its spell (one with a cooldown)
+local endedAt = setmetatable({}, weak)    -- item -> when its cooldown frame ran out, until the game agrees
 local enteredAt, targetAt, loading = nil, 0, false
 
 -- While a loading screen is up and for SETTLE after it (login and /reload too),
@@ -1031,6 +1032,32 @@ local function slotPhase(item)
 end
 Fx.TOTEM_CHECK = 0.5   -- seconds between looks while a totem stands
 
+-- The game calls a cooldown active as long as it has a start and a length, so one
+-- that just ran out can still read active, and no event says when it stops. Its
+-- frame already ran out, so that old cooldown is over. A cooldown ending later than
+-- that is a new one. In a fight the times are secret: it's over until the game
+-- agrees or names the spell in a cooldown event, or you cast it again.
+Fx.LATE = 1   -- seconds the game may still call it active before it's read again
+local function ranOut(item, info)
+    local at = endedAt[item]
+    if not at then return false end
+    local start, d = clean(info.startTime), clean(info.duration)
+    if type(start) == "number" and type(d) == "number" and (start >= at or start + d > at + Fx.LATE) then
+        endedAt[item] = nil
+        return false
+    end
+    return true
+end
+
+-- The cooldown frame running out was a buff's time ending (the game's icons count
+-- both on one frame), or the global cooldown's after a cast that just started the
+-- real one.
+local function otherEnd(item)
+    if not own[item] and (fromAura(item) or down[item] == false) then return true end
+    local cast = castAt[item]
+    return cast ~= nil and GetTime() - cast < Fx.ARM_MIN
+end
+
 -- On cooldown, not just the global cooldown? nil when the game won't say.
 -- ending = asked as the item's cooldown frame ran out.
 function Fx.OnCooldown(item, ending)
@@ -1061,7 +1088,7 @@ function Fx.OnCooldown(item, ending)
     if not ok or type(info) ~= "table" then return nil end
     local d, gcd, active = info.duration, info.isOnGCD, info.isActive
     if secret(gcd) then gcd = nil end
-    if gcd == true then return false end
+    if gcd == true then endedAt[item] = nil; return false end
     -- A wand shot's lockout isn't flagged as the GCD but acts like one (Ping.Shot).
     if ns.Ping and ns.Ping.IsShotCooldown(info) then return false end
     -- In a fight the start and duration are secret, so the lockout can't be seen.
@@ -1072,7 +1099,11 @@ function Fx.OnCooldown(item, ending)
         if ending and not auraItem(item) then return false end
         return cdState[item] == true or castSinceShot(item)
     end
-    if type(active) == "boolean" and not secret(active) then return active end
+    if type(active) == "boolean" and not secret(active) then
+        if active and ranOut(item, info) then return false end
+        if not active then endedAt[item] = nil end
+        return active
+    end
     if secret(d) or type(d) ~= "number" then return nil end
     return d > 0
 end
@@ -1467,6 +1498,9 @@ function Fx.EndPass(told)
     end
 end
 
+-- A cooldown that ran out while the game still called it active is read once more.
+local function readAgain() Fx.Soon(false) end
+
 -- Runs after each placement pass for every held item (CdmRows). isOwn = Daylight UI's own
 -- icon or bar (CdmOwn, CdmBars), not the game's item.
 function Fx.Apply(item, button, kind, isOwn, onlyBuff)
@@ -1485,8 +1519,10 @@ function Fx.Apply(item, button, kind, isOwn, onlyBuff)
             local was = cdState[item]
             -- Set here without a full read, so the next usable change reads it all.
             readyKept[item] = nil
+            if not otherEnd(item) then endedAt[item] = GetTime() end
             -- On the game's icons the frame also counts a buff's time.
             local still = Fx.OnCooldown(item, true) == true
+            if endedAt[item] then C_Timer.After(Fx.LATE, readAgain) end
             -- Blind under a wand shot, there's no later read to restore it.
             cdState[item] = still and was == true and blindShot(item)
             moment(item, was, false, still)
@@ -1563,7 +1599,7 @@ function Fx.Clear(item)
     readyKept[item] = nil
     short[item] = nil
     buffOnly[item] = nil
-    wasUsable[item], realCool[item], armed[item], castAt[item] = nil, nil, nil, nil
+    wasUsable[item], realCool[item], armed[item], castAt[item], endedAt[item] = nil, nil, nil, nil, nil
     showGlow(item, false)
     ns.CdmWindow.Clear(item)
     opts[item], kinds[item], own[item] = nil, nil, nil
@@ -1593,6 +1629,7 @@ DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", forgetReady)
 function Fx.Armed(sid)
     local real = ns.CdmOwn.HasCooldown(sid)
     for item, b in pairs(opts) do
+        if endedAt[item] and Fx.SpellOf(item) == sid then endedAt[item] = nil end
         if real and not buffOnly[item] and Fx.SpellOf(item) == sid then
             castAt[item] = GetTime()   -- so a wand shot's lockout can't hide this one (Fx.OnCooldown)
             if Fx.Get(b, "readySound") ~= "none" and not auraItem(item) and Fx.OnCooldown(item) == nil then
@@ -1634,6 +1671,17 @@ function Fx.Soon(own)
 end
 local function procSoon() Fx.Soon(false) end
 local function cooldownSoon() Fx.Soon(true) end
+-- An event naming a spell is news about its cooldown, so it's read as the game says.
+local function spellCooldown(_, spellID, baseSpellID)
+    if next(endedAt) ~= nil then
+        spellID, baseSpellID = clean(spellID), clean(baseSpellID)
+        for item in pairs(endedAt) do
+            local sid = Fx.SpellOf(item)
+            if sid ~= nil and (sid == spellID or sid == baseSpellID) then endedAt[item] = nil end
+        end
+    end
+    cooldownSoon()
+end
 local function usableSoon()
     wantUsable = true
     queue()
@@ -1644,7 +1692,7 @@ DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", procSoon)
 DUI.RegisterEvent("SPELL_UPDATE_USABLE", usableSoon)
 DUI.RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED", procSoon)
 
-DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", cooldownSoon)
+DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", spellCooldown)
 DUI.RegisterEvent("SPELL_UPDATE_CHARGES", cooldownSoon)
 -- A totem going down or up: the game's icon times it (Fx.OnCooldown).
 DUI.RegisterEvent("PLAYER_TOTEM_UPDATE", cooldownSoon)

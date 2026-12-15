@@ -992,6 +992,8 @@ function B.Aura(id, parent, under, always, w, hh, block, button)
             local over = h.Timer:GetFrameLevel() + 1
             for _, k in ipairs(h.containers or {}) do DUI.SafeCall(k.c.SetFrameLevel, k.c, over) end
         end
+    elseif ns.CdmAuras then
+        ns.CdmAuras.Refit(h)
     end
     -- The client's bar above Daylight UI's empty one (its frames sit a level under h.under's).
     local level = h.Bar:GetFrameLevel() + 2

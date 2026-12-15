@@ -49,9 +49,36 @@ local function withLearned(ids)
     return ids
 end
 
+-- The Skyborne racials give a short buff, and an hour-long one when cast on a ley line
+-- or a convergence. The game's rows link both, so for that hour the long one covered
+-- the two minute cooldown and the short buff. By the racial's spell id.
+A.LONG_BUFF = {
+    [1259686] = 1270893,   -- Skysight: Charged
+    [1259705] = 1259691,   -- Read Leyline: Attuned
+}
+
+-- The long buff a piece leaves out. One set to show only its buff has no cooldown to
+-- cover, so it keeps both buffs.
+function A.LeftOut(id)
+    if type(id) ~= "number" then return nil end
+    local info = infoOf(id)
+    local long = info and A.LONG_BUFF[plain(info.spellID)]
+    if not long then return nil end
+    local set = ns.CdmData.Current()
+    local p = set and set.pieces and set.pieces[id]
+    if ns.CdmOwn and ns.CdmOwn.Picked(p) == "buff" then return nil end
+    return long
+end
+
 -- { [spellID] = true } for the spell and every rank of it (by name), learned or not,
--- and the auras seen from its casts.
+-- and the auras seen from its casts, but for the one a piece leaves out.
+local allIDs
 function A.SpellIDs(id)
+    local ids, long = allIDs(id), A.LeftOut(id)
+    if long then ids[long] = nil end
+    return ids
+end
+allIDs = function(id)
     local C = ns.CdmCustom
     if C and C.Is(id) then return withLearned(C.Ranks(id)) end
     local ids = {}
@@ -166,10 +193,10 @@ end
 -- The game's own item can't show this aura: it looks on you and your target only,
 -- by the ids its data links (a trap's first rank, never your pet, never a summon,
 -- never a talent's proc), and only for auras you cast, so a group buff or a
--- one-copy debuff from someone else stays dark. CdmRows hands such a spell to
--- Daylight UI's holder whenever its aura is wanted.
+-- one-copy debuff from someone else stays dark. Nor can it leave out a racial's long
+-- buff. CdmRows hands such a spell to Daylight UI's holder whenever its aura is wanted.
 function A.GameBlind(id)
-    if procRow(id) then return true end
+    if procRow(id) or A.LeftOut(id) then return true end
     local own, C = ownKey(id), ns.CdmCustom
     return own ~= nil and (C.Trap(own) or C.OnPet(own) or C.SummonFacts(own) ~= nil
         or C.Shared(own) or C.Unique(own) or A.Short(id))
@@ -304,9 +331,9 @@ end
 
 -- The game's item never sees this aura at all: a trap's debuff, a buff on your pet,
 -- a summoned helper, a talent's proc. (A buff others can cast too it does see, only
--- never theirs.)
+-- never theirs.) An item lit for a racial's long buff says nothing about the short one.
 function A.Unseen(id)
-    if procRow(id) then return true end
+    if procRow(id) or A.LeftOut(id) then return true end
     local own, C = ownKey(id), ns.CdmCustom
     return own ~= nil and (C.Trap(own) or C.OnPet(own) or C.SummonFacts(own) ~= nil) or false
 end
@@ -571,7 +598,7 @@ local function setup(h, id)
         return
     end
     local ids = A.SpellIDs(id)
-    h.ids = ids
+    h.ids, h.leftOut = ids, A.LeftOut(id)
     -- An aura the game never hides can be read by its id, in a fight too.
     h.neverSecret = neverSecret(ids) or nil
     if custom and C.IsPet(id) then
@@ -681,9 +708,10 @@ local WATCH_UNITS = { { unit = "player" }, { unit = "target" } }
 function A.Watch(id)
     local w = watches[id]
     if not w then
-        w = { id = id, ids = A.SpellIDs(id), units = WATCH_UNITS, watch = true }
+        w = { id = id, ids = A.SpellIDs(id), leftOut = A.LeftOut(id), units = WATCH_UNITS, watch = true }
         watches[id] = w
     end
+    A.Refit(w)
     return w
 end
 
@@ -754,6 +782,7 @@ function A.Acquire(id, parent, always, size, text)
     h.underBox:SetShown(always == true)
     h.underOn = always == true
     h.overIcon = false   -- set by A.Over
+    A.Refit(h)
     for _, k in ipairs(h.containers) do DUI.SafeCall(k.c.SetEnabled, k.c, true) end
     h:Show()
     return h
@@ -1697,21 +1726,26 @@ end
 -- Spells changed, so ranks may have too. SPELLS_CHANGED comes often, and new
 -- filters make the client hand every button its aura again, which replays the
 -- slide-in, so they're only sent when the ids really changed.
-function A.Rebuild()
-    each(function(h)
-        if h.watch then
-            h.ids = A.SpellIDs(h.id)
-        elseif not InCombatLockdown() and h.containers and h.id then
-            local ids = A.SpellIDs(h.id)
-            if sameIDs(ids, h.ids) then return end
-            h.ids = ids
-            for _, k in ipairs(h.containers) do
-                local filters = { includeSpellIDs = h.ids }
-                if k.selfDebuff then filters = select(2, A.SelfDebuffGroup(h.id, h.ids)) end
-                DUI.SafeCall(k.c.SetAuraGroupCandidateFilters, k.c, "a", filters)
-            end
+local function reread(h)
+    if h.watch then
+        h.ids, h.leftOut = A.SpellIDs(h.id), A.LeftOut(h.id)
+    elseif not InCombatLockdown() and h.containers and h.id then
+        local ids = A.SpellIDs(h.id)
+        h.leftOut = A.LeftOut(h.id)
+        if sameIDs(ids, h.ids) then return end
+        h.ids = ids
+        for _, k in ipairs(h.containers) do
+            local filters = { includeSpellIDs = h.ids }
+            if k.selfDebuff then filters = select(2, A.SelfDebuffGroup(h.id, h.ids)) end
+            DUI.SafeCall(k.c.SetAuraGroupCandidateFilters, k.c, "a", filters)
         end
-    end)
+    end
+end
+function A.Rebuild() each(reread) end
+
+-- What a piece leaves out follows its What it shows, so a new pick reads its ids again.
+function A.Refit(h)
+    if h.leftOut ~= A.LeftOut(h.id) then reread(h) end
 end
 
 -- The pet came, went or died: pet pieces show it at once.

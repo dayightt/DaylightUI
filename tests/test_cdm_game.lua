@@ -723,6 +723,176 @@ end)
 end
 end
 
+-- The client the way its docs put it: a cooldown is "active" while it has a start
+-- and a length, whatever the clock says, so one that just ran out still reads
+-- active until the client forgets it, and no event marks that moment. In a fight
+-- the times are secret. Returns start(spell, length) and forget(spell).
+local function clientCooldowns()
+    local running = {}
+    C_Spell.GetSpellCooldown = function(id)
+        local c = running[id] or { start = 0, length = 0 }
+        local s, d = c.start, c.length
+        if stub.AurasRestricted() and (stub.inGame or 0) == 0 then s, d = stub.Secret(s), stub.Secret(d) end
+        return { startTime = s, duration = d, isEnabled = true, modRate = 1, isActive = c.start > 0 and c.length > 0 }
+    end
+    return function(id, length)
+        running[id] = { start = GetTime(), length = length }
+        CW.Cooldown(id, length)
+        stub.RunTimers()
+    end, function(id) running[id] = nil; CW.cooldowns[id] = nil end
+end
+local function frameRanOut(cd)
+    local f = cd:GetScript("OnCooldownDone")
+    if f then f(cd) end
+    stub.RunTimers()
+end
+
+for _, shape in ipairs({ "icon", "bar" }) do
+for _, fight in ipairs({ false, true }) do
+T.test("cdm game: When ready Hide holds when the game still calls the ended cooldown active (" .. shape
+    .. ", fight " .. tostring(fight) .. ")", function()
+    local DUI, AB, D, R, Fx = classWorld("SHAMAN", LIGHTNING_MASTERY, { LIGHTNING_MASTERY })
+    local start, forget = clientCooldowns()
+    local id = CW.ID(LIGHTNING_MASTERY, ESSENTIAL)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    set.pieces[id].track, set.pieces[id].onReady = "both", "hide"
+    set.pieces[id].readySound = "dui:done"
+    pass(AB)
+    local sounds = 0
+    local alert = DUI.Sound.Alert
+    DUI.Sound.Alert = function(...) sounds = sounds + 1; return alert(...) end
+    local function item() return shape == "bar" and AB.CdmBars.AuraFrame(id) or CW.Item(id) end
+    local function ranOut() frameRanOut(shape == "bar" and item().Timer or item().Cooldown) end
+    stub.Advance(Fx.SETTLE + 1)
+    T.eq(item():GetAlpha(), 0, "ready: hidden")
+    for turn = 1, 2 do
+        if fight then stub.EnterCombat(); stub.RunTimers() end
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-" .. turn, LIGHTNING_MASTERY)
+        start(LIGHTNING_MASTERY, 180)
+        CW.Aura("player", LIGHTNING_MASTERY, { duration = 15 }); stub.RunTimers()
+        T.eq(item():GetAlpha(), 1, "buff up: shown")
+        stub.Advance(15)
+        if shape == "icon" then ranOut() end
+        T.eq(item():GetAlpha(), 1, "the buff's time ran out on the icon: the cooldown goes on")
+        CW.Unaura("player", LIGHTNING_MASTERY); stub.RunTimers()
+        T.eq(item():GetAlpha(), 1, "buff over, on cooldown: shown")
+        T.eq(sounds, turn - 1, "and no ready sound")
+        stub.Advance(165)
+        ranOut()
+        T.eq(item():GetAlpha(), 0, "the cooldown ran out: hidden")
+        T.eq(sounds, turn, "ready: the sound")
+        pass(AB)
+        T.eq(item():GetAlpha(), 0, "still hidden after another pass")
+        stub.Advance(Fx.LATE + 0.1); stub.RunTimers()
+        T.eq(item():GetAlpha(), 0, "still hidden a second later")
+        if fight then stub.LeaveCombat(); stub.RunTimers(); pass(AB) end
+        T.eq(item():GetAlpha(), 0, "still hidden after the fight")
+        forget(LIGHTNING_MASTERY)
+        pass(AB)
+        T.eq(item():GetAlpha(), 0, "and once the game forgot it")
+    end
+    DUI.Sound.Alert = alert
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+end
+
+-- The other side of it: a cooldown that starts again right after the last one ran
+-- out, with no cast of that spell (a cooldown shared with another spell), is a real
+-- one, in a fight too, where only the event names it.
+for _, fight in ipairs({ false, true }) do
+T.test("cdm game: a new cooldown right after the last one ended counts (fight " .. tostring(fight) .. ")", function()
+    local DUI, AB, D, R, Fx = classWorld("SHAMAN", LIGHTNING_MASTERY, { LIGHTNING_MASTERY })
+    local start = clientCooldowns()
+    local id = CW.ID(LIGHTNING_MASTERY, ESSENTIAL)
+    local set = D.Current()
+    D.AddPiece(set, id, "icon", 0, 0)
+    set.pieces[id].track, set.pieces[id].onReady = "both", "hide"
+    pass(AB)
+    if fight then stub.EnterCombat(); stub.RunTimers() end
+    start(LIGHTNING_MASTERY, 6)
+    T.eq(CW.Item(id):GetAlpha(), 1, "on cooldown: shown")
+    stub.Advance(6)
+    frameRanOut(CW.Item(id).Cooldown)
+    T.eq(CW.Item(id):GetAlpha(), 0, "ran out: hidden")
+    start(LIGHTNING_MASTERY, 6)
+    T.eq(CW.Item(id):GetAlpha(), 1, "on cooldown again: shown")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- The Skyborne racials' rows link two buffs: a short one, and an hour-long one when
+-- cast on a ley line or a convergence. The game's icon takes either, so the long one
+-- covered the cooldown for that whole hour.
+local UTILITY = 1
+local RACIALS = {
+    { name = "Skysight", spell = 1259686, short = 1259688, long = 1270893, lasts = 30 },
+    { name = "Read Leyline", spell = 1259705, short = 1270842, long = 1259691, lasts = 15 },
+}
+-- The spell ids the client looks for, over every container of a holder.
+local function watched(h)
+    local out = {}
+    for _, k in ipairs(h and h.containers or {}) do
+        for sid in pairs(k.c.__groups.a.opts.candidateFilters.includeSpellIDs or {}) do out[sid] = true end
+    end
+    return out
+end
+for _, racial in ipairs(RACIALS) do
+for _, shape in ipairs({ "icon", "bar" }) do
+for _, row in ipairs({ UTILITY, BUFFS }) do
+T.test(string.format("cdm game: %s shows its cooldown, not the hour-long buff (%s, row %d)", racial.name, shape, row), function()
+    local DUI, AB, D, R = classWorld("SHAMAN", racial.spell, { racial.spell })
+    local id = CW.ID(racial.spell, row)
+    T.truthy(id, "the game has a row for it")
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    set.pieces[id].onReady = "hide"
+    pass(AB)
+    local function holder() return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id) end
+    local function piece() return shape == "bar" and holder() or AB.CdmOwn.Frame(id) end
+    T.eq(R.DrawnBy(id), "aura and cooldown " .. shape, "left unset: drawn by Daylight UI")
+    T.falsy(watched(holder())[racial.long], "the hour-long buff isn't looked for")
+    T.truthy(watched(holder())[racial.short], "the short one is")
+    stub.Advance(5)
+    CW.Aura("player", racial.long, { duration = 3600 }); stub.RunTimers()
+    T.eq(piece():GetAlpha(), 0, "ready with the hour-long buff up: still hidden")
+    CW.Cooldown(racial.spell, 120)
+    CW.Aura("player", racial.short, { duration = racial.lasts }); stub.RunTimers()
+    T.eq(piece():GetAlpha(), 1, "cast: shown")
+    CW.Unaura("player", racial.short); stub.RunTimers()
+    T.eq(piece():GetAlpha(), 1, "the short buff gone, on cooldown: shown")
+    stub.EnterCombat(); pass(AB)
+    T.eq(piece():GetAlpha(), 1, "in a fight too")
+    CW.Cooldown(racial.spell, nil); stub.RunTimers()
+    T.eq(piece():GetAlpha(), 0, "ready again: hidden")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A piece set to show only the buff has no cooldown to cover, so it keeps both buffs
+-- as before, and a new pick takes over right away.
+T.test(string.format("cdm game: %s set to Buff only keeps its hour-long buff (%s, row %d)", racial.name, shape, row), function()
+    local DUI, AB, D, R = classWorld("SHAMAN", racial.spell, { racial.spell })
+    local id = CW.ID(racial.spell, row)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    set.pieces[id].track = "buff"
+    CW.Aura("player", racial.long, { duration = 3600 })
+    pass(AB)
+    T.truthy(AB.CdmAuras.SpellIDs(id)[racial.long] and AB.CdmAuras.SpellIDs(id)[racial.short], "both buffs count")
+    T.eq(R.DrawnBy(id), shape == "bar" and "aura bar" or row == BUFFS and "game" or "aura icon", "drawn as before")
+    local function holder() return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id) end
+    set.pieces[id].track = "both"; D.Changed(); pass(AB)
+    T.falsy(watched(holder())[racial.long], "picked Both: the hour-long one is left out")
+    set.pieces[id].track = "buff"; D.Changed(); pass(AB)
+    if R.DrawnBy(id) ~= "game" then T.truthy(watched(holder())[racial.long], "Buff only again: back") end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+end
+end
+
 -- New candidate filters make the client hand each button its aura again (a full
 -- rebuild), which replays the slide-in. SPELLS_CHANGED comes often, so the filters
 -- go out again only when a spell's ids really changed.
