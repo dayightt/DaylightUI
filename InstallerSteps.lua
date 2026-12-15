@@ -119,9 +119,9 @@ local function openingCards()
         state = { role = "DPS/Tank", fight = true } }
     list[#list + 1] = { key = "Healer", title = L["Healer"], line = L["Party and raid tiles front and center for click-healing."],
         state = { role = "Healer", fight = true } }
-    list[#list + 1] = { key = "Immersive Preset", title = L["Immersive"],
-        line = L["Everything fades until you need it. The world comes first."],
-        state = { role = "Immersive Preset", fight = false } }
+    list[#list + 1] = { key = "Daylight Special", title = L["Daylight Special"],
+        line = L["Your portrait between the bars, the fight right above it."],
+        state = { role = "Daylight Special", fight = true } }
     if DUI.EditMode.GamepadMode() then
         list[#list + 1] = { key = "Gamepad", title = L["Gamepad"],
             line = L["Your frames above the controller bars, items compared without Shift."],
@@ -1059,6 +1059,7 @@ Steps.ROLE_LINES = {
     ["DPS/Tank"] = "Your frames by your character, your party down the side.",
     Healer = "Party and raid tiles front and center, made for click-healing.",
     ["Immersive Preset"] = "Everything fades until you need it. The world comes first.",
+    ["Daylight Special"] = "Your portrait between the bars, the fight right above it.",
     Gamepad = "Your frames above the controller bars, items compared without Shift.",
 }
 

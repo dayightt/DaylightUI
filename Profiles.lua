@@ -1127,6 +1127,14 @@ Profiles.PRESET_OVER = {
                keys = { "unitframes.player", "unitframes.target", "unitframes.pet", "unitframes.targettarget" } },
 }
 
+-- Ready-made profiles that are a whole setup of their own instead of changes to
+-- DPS/Tank: where every piece sits, the Edit Mode layout and the screen both
+-- were made on (Special.lua). Their settings are in PRESETS and PRESET_GENERAL.
+Profiles.PRESET_WHOLE = {}
+-- No longer offered to anyone new. A player who has one keeps it as it is, Reset
+-- included, and a pack can still use its drawing.
+Profiles.RETIRED = { ["Immersive Preset"] = true }
+
 local function fitToScreen(key, at)
     local w, h = DUI.Movers.Width(), UIParent:GetHeight()
     local refW, refH = Profiles.PRESET_SCREEN[1], Profiles.PRESET_SCREEN[2]
@@ -1206,7 +1214,8 @@ end
 -- })
 
 Profiles.PACKS, Profiles.PACK_ORDER = {}, {}
-Profiles.PACK_ROLES = { ["DPS/Tank"] = true, Healer = true, ["Immersive Preset"] = true } -- the drawings a pack profile can use
+Profiles.PACK_ROLES = { ["DPS/Tank"] = true, Healer = true, ["Immersive Preset"] = true,
+                        ["Daylight Special"] = true } -- the drawings a pack profile can use
 local packOf = {} -- pack profile name, lowercased -> its entry
 
 -- A mistake by a pack author: raise an error naming the call, pointing at their file.
@@ -1357,6 +1366,11 @@ function Profiles.ReadyData(key, keep)
     end
     local preset = Profiles.PRESETS[key]
     if not preset then return nil, string.format(L["there's no ready-made profile called %s"], tostring(key)) end
+    local whole = Profiles.PRESET_WHOLE[key]
+    if whole then
+        return Profiles.Build(Profiles.Fit({ v = Profiles.VERSION, general = Profiles.PRESET_GENERAL[key], modules = preset,
+            positions = whole.positions, layout = whole.layout, screen = whole.screen }), nil, keep)
+    end
     local t = Profiles.Build({ general = {}, modules = DUI.DB.StandardStart(), positions = {},
                                layout = EditMode.Export(DUI.DB.DEFAULT) }, nil, keep)
     merge(t.modules, preset)
@@ -1533,7 +1547,8 @@ function Profiles.AddPresetOffering(key)
     local isNew = type(data()[key]) ~= "table"
     local from = Profiles.Current()
     local made, why = Profiles.AddPreset(key)
-    if made and isNew and from ~= DUI.DB.DEFAULT and Profiles.HasBarPositions(from) then
+    -- A whole setup of its own has its bars where they belong already.
+    if made and isNew and not Profiles.PRESET_WHOLE[key] and from ~= DUI.DB.DEFAULT and Profiles.HasBarPositions(from) then
         DUI.Widgets.Ask({ key = "profileBars", text = string.format(L["Copy %s's action bar positions into %s too?"], from, made),
             onYes = function() Profiles.CopyActionBarPositions(from, made) end })
     end
@@ -2278,7 +2293,7 @@ local function readyMade(list)
     for _, e in ipairs(list) do
         local name = e[1]
         items[#items + 1] = { type = "button", label = name, text = "Add", desc = e[2],
-            hidden = function() return DUI.DB.Saved(name) end,
+            hidden = function() return Profiles.RETIRED[name] or DUI.DB.Saved(name) end,
             func = function()
                 local made, why = Profiles.AddPresetOffering(name)
                 if said(made, why, L["Couldn't add it: %s."]) then
@@ -2330,6 +2345,7 @@ local profilesPage = DUI.Options.RegisterPage({
                   .. "If the profile you're on has moved action bars, it offers to bring them along." },
             { "Gamepad", "DPS/Tank for the game's controller mode: frames you haven't moved start above the game's controller bars, and items show what you wear beside them without Shift, which a controller doesn't have (Tooltip and Chat, Compare with what you wear). The setup guide in controller mode makes it this character's profile with the controller and without (the controller parts rest with mouse and keyboard). A copy of it (New profile) keeps all of this. "
                   .. "If the profile you're on has moved action bars, it offers to bring them along." },
+            { "Daylight Special", "A whole look of its own: your portrait between the two action bars, you and your target meeting over it, black borders with a soft glow, and your frame and bars fading away between fights. Choose it above to use it." },
             { "Immersive Preset", "DPS/Tank made calm for questing: your action bars and your own frame fade a while after a fight (back under the mouse, in a fight or when you're hurt), the damage meter starts folded (one click on the panel's tab brings it out), the minimap is a little smaller and the XP bar shows its percent. Nothing fades in dungeons, raids, battlegrounds or arenas (Look › Fade, Fade only in the open world). Choose it above to use it. "
                   .. "If the profile you're on has moved action bars, it offers to bring them along." },
         }) },

@@ -827,13 +827,13 @@ local RECIPES = {
         for _ = 1, 6 do if d then stub.RunOnUpdate(d, 1 / 60) end end
         return _G.DaylightUIInstaller
     end },
-    screen = { about = "the setup guide's small screen, 440 wide [healer|immersive|blueprint|calm|float|sides|middle]", guide = true,
+    screen = { about = "the setup guide's small screen, 440 wide [healer|immersive|special|blueprint|calm|float|sides|middle]", guide = true,
         open = function(DUI, arg)
             local f = CreateFrame("Frame", nil, UIParent)
             f:SetSize(480, 288); f:SetPoint("CENTER"); f:SetFrameStrata("DIALOG")
             local bg = f:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(f); bg:SetColorTexture(0.08, 0.08, 0.09, 1)
             local s = DUI.InstallerScreen.New(f, 440); s:SetPoint("CENTER")
-            local roles = { healer = "Healer", immersive = "Immersive Preset", blueprint = "blueprint" }
+            local roles = { healer = "Healer", immersive = "Immersive Preset", special = "Daylight Special", blueprint = "blueprint" }
             local state = { role = roles[arg] or "DPS/Tank", fight = true }
             if arg == "calm" or arg == "float" then state.calm, state.fight = arg, false end
             if arg == "immersive" then state.fight = false end

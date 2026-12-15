@@ -445,6 +445,7 @@ end)
 local GRAY_OK = {
     ["Style.lua|NEUTRAL"] = "bar fill for no class/reaction; text falls back to INK.VALUE",
     ["Style.lua|locked"] = "uninterruptible cast bar fill",
+    ["Special.lua|targetOutline"] = "the outline around your target's nameplate, not text",
     ["Character/Slots.lua|EMPTY_TINT"] = "an empty slot's icon tint, not text",
     ["DaylightUI_Quests/Items.lua|WAITING"] = "a quest item's icon tint while its cooldown can't run, the game's own 0.4, not text",
     ["DaylightUI_ActionBars/CdmEffects.lua|no"] = "an icon that can't be cast: the game's own tint for it, not text",

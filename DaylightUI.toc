@@ -104,6 +104,7 @@ InstallerDuel.lua
 Welcome.lua
 Clashes.lua
 Profiles.lua
+Special.lua
 Alts.lua
 Plugins.lua
 API.lua

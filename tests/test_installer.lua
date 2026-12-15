@@ -664,7 +664,7 @@ T.test("installer: DPS/Tank and Healer start with the micro menu shown in the co
     end
 end)
 
-T.test("installer: Quick setup, Immersive Preset: a new character gets the calm profile, its own layout, fades that step aside in dungeons", function()
+T.test("installer: Immersive isn't offered any more, but a character on it keeps the calm profile, its own layout, fades that step aside in dungeons", function()
     local function xp()
         _G.UnitXP = function() return 300 end
         _G.UnitXPMax = function() return 1200 end
@@ -673,12 +673,10 @@ T.test("installer: Quick setup, Immersive Preset: a new character gets the calm 
     local mods = { module = true, infopanel = true, quests = true, chat = true, before = xp }
     local DUI = login(mods)
     stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
-    local c = card(DUI, "Immersive Preset")
-    T.truthy(c, "an Immersive Preset card")
-    T.noerror(function() c:GetScript("OnEnter")(c); c:GetScript("OnLeave")(c) end, "its hover")
-    choose(DUI, "Immersive Preset"); go(DUI)
-    T.eq(DUI.Installer.flow.page, "q:quest", "the quests loaded: the quest helper's question first")
-    DUI.Installer.Next()
+    T.isnil(card(DUI, "Immersive Preset"), "no card for someone new")
+    for _, name in ipairs(DUI.Installer.RoleChoices()) do T.truthy(name ~= "Immersive Preset", "nor in Make it mine") end
+    closeGuide()
+    DUI.Installer.Install("Immersive Preset")
     local p = DaylightUIDB.profileData["Immersive Preset"]
     T.truthy(p, "the Immersive Preset profile")
     T.eq(DUI.Installer.PresetShare(p, "Immersive Preset"), 1, "every setting of the Immersive Preset setup")
@@ -688,7 +686,7 @@ T.test("installer: Quick setup, Immersive Preset: a new character gets the calm 
     T.truthy(layoutNamed("DaylightUI - Immersive Preset"), "its own layout")
     local std = DaylightUIDB.profileData[DUI.DB.DEFAULT]
     T.truthy(type(std) ~= "table" or std.general.fadeOpenWorldOnly ~= true, "DPS/Tank keeps fading everywhere")
-    -- The reload Finish asks for: on Immersive Preset now.
+    -- The next login: still on Immersive Preset.
     DUI = reload(mods)
     T.eq(DUI.DB.ActiveName(), "Immersive Preset")
     T.eq(DUI:Get("general", "fadeOpenWorldOnly"), true)
@@ -2246,4 +2244,26 @@ T.test("installer: the Gamepad card shows only in controller mode, on the openin
     T.truthy(card(DUI, "Gamepad"), "controller: the Gamepad card")
     T.truthy(has(DUI.Installer.RoleChoices(), "Gamepad"), "and on the role page")
     _G.C_InputInterfaceStyle = was
+end)
+
+T.test("installer: Quick setup, Daylight Special: a new character gets the whole setup and its own layout", function()
+    local mods = every()
+    local DUI = login(mods)
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    local c = card(DUI, "Daylight Special")
+    T.truthy(c, "its card")
+    T.noerror(function() c:GetScript("OnEnter")(c); c:GetScript("OnLeave")(c) end, "its hover")
+    choose(DUI, "Daylight Special"); go(DUI)
+    while DUI.Installer.flow and DUI.Installer.flow.page ~= "finish" and not DaylightUIDB.profileData["Daylight Special"] do
+        DUI.Installer.Next()
+    end
+    T.eq(DUI.Profiles.Chosen("character"), "Daylight Special")
+    T.eq(DUI.Installer.RoleShape("Daylight Special"), "Daylight Special")
+    T.truthy(layoutNamed("DaylightUI - Daylight Special"), "its own layout")
+    DUI = reload(mods)
+    T.eq(DUI.DB.ActiveName(), "Daylight Special")
+    T.eq(DUI:Get("UnitFrames", "player.portraitAt"), "free")
+    T.eq(DUI:Get("UnitFrames", "portraits.icons"), "daylightbare")
+    T.eq(DUI:Get("ActionBars", "bars.main.fade.mode"), "ooc")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
