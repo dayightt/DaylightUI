@@ -82,6 +82,9 @@ Pad.aimed = setmetatable({}, { __mode = "k" }) -- padFirst already ran for this 
 local followed = setmetatable({}, { __mode = "k" }) -- every frame the game is kept informed about
 local manualFollow = setmetatable({}, { __mode = "k" }) -- HUD frames stay visible while not focused
 local fight = false -- handed back, fight not over yet
+-- Whether the unseen raid manager was on the game's list at the last Pad.HudChanged
+-- (nil: not known, a fight started since).
+local raidListed = false
 local forgetting = setmetatable({}, { __mode = "k" }) -- parked game windows waiting for one of Daylight UI's to be listed
 
 local function manager()
@@ -1321,7 +1324,84 @@ local function hudLeader()
         run = function() Pad.HudNext() end })
 end
 
+-- The game's raid manager, which Daylight UI keeps out of sight (Blizzard.lua). In a group
+-- the game's own Select binding opens it, and listed unseen it would take Select away from
+-- Daylight UI's pieces, so that press goes where Daylight UI's Select would have sent it.
+-- The manager comes off the list only once that window is on it (emptying the list makes
+-- the game call SetPreferredGamepadInteractTarget, refused from addon code), and never in a fight.
+local function raidManager()
+    local crfm = _G.CompactRaidFrameManager
+    if type(crfm) == "table" and crfm.IsVisible and not crfm:IsVisible() then return crfm end
+end
+
+local function listed(m, frame)
+    for _, f in ipairs(type(m.shownFrames) == "table" and m.shownFrames or {}) do
+        if f == frame then return true end
+    end
+    return false
+end
+
+-- The unseen manager when it's the only window on the game's list.
+local function aloneRaidManager(m)
+    local crfm, list = raidManager(), m and m.shownFrames
+    if not crfm or type(list) ~= "table" or #list == 0 then return nil end
+    for _, f in ipairs(list) do if f ~= crfm then return nil end end
+    return crfm
+end
+
+-- Off the list only while another shown window is on it.
+local function dropRaidManager(m, crfm)
+    if not listed(m, crfm) then return false end
+    for _, f in ipairs(m.shownFrames) do
+        if f ~= crfm and type(f) == "table" and f.IsShown and f:IsShown() then
+            m:FrameHidden(crfm)
+            return true
+        end
+    end
+    return false
+end
+
+-- Daylight UI's Select for a press the manager took: the leader card when its tab
+-- shows, else the next piece. The manager comes off the list a frame later
+-- (Pad.HudChanged), once that window is on it.
+local function raidSelect()
+    local tab, card = _G.DaylightUILeaderTab, _G.DaylightUILeaderCard
+    if tab and tab:IsShown() and not (card and card:IsShown()) then
+        tab:Click()
+    else
+        Pad.HudNext()
+    end
+    Pad.HudChanged()
+end
+
+local function raidManagerOpened()
+    if not Pad.Features() or not raidManager() then return end
+    C_Timer.After(0, function()
+        local m, crfm = manager(), raidManager()
+        if not m or not crfm or InCombatLockdown() or fight or not listed(m, crfm) then return end
+        raidSelect()
+    end)
+end
+
 function Pad.HudChanged()
+    -- One left on the list some other way (opened in a fight) goes once the game is done.
+    local gm, crfm = manager(), raidManager()
+    local nowListed = (gm and crfm and listed(gm, crfm)) and true or false
+    if InCombatLockdown() or fight then
+        raidListed = nil
+    else
+        -- Newly listed out of a fight: a Select press the game's own binding took.
+        if nowListed and raidListed == false then raidManagerOpened() end
+        raidListed = nowListed
+    end
+    if nowListed and Pad.Features() and not InCombatLockdown() and not fight then
+        C_Timer.After(0, function()
+            local m2, crfm2 = manager(), raidManager()
+            if m2 and crfm2 and not InCombatLockdown() and not fight then
+                if dropRaidManager(m2, crfm2) then Pad.HudChanged() end
+            end
+        end)
+    end
     if not hudBind or InCombatLockdown() then return end
     hudLeader()
     local card = leaderCard()
@@ -1334,8 +1414,12 @@ function Pad.HudChanged()
         end
     end
     local leader = _G.DaylightUILeaderTab
-    local want = m ~= nil and hudOn() and type(m.shownFrames) == "table" and #m.shownFrames == 0
-        and not (leader and leader:IsShown()) and hudAfter(0) ~= nil
+    local leaderUp = leader and leader:IsShown()
+    local want = m ~= nil and hudOn() and type(m.shownFrames) == "table" and (
+        (#m.shownFrames == 0 and not leaderUp and hudAfter(0) ~= nil)
+        -- The unseen raid manager alone on the list (left there by a fight): the
+        -- leader tab's own Select is off then, so this one takes the press for both.
+        or (aloneRaidManager(m) ~= nil and (leaderUp or hudAfter(0) ~= nil)))
     if want == hudBound then return end
     hudBound = want
     if want then
@@ -1353,7 +1437,9 @@ function Pad.HudAdd(frame, available, order)
         hudBind = CreateFrame("Frame")
         local b = CreateFrame("Button", Pad.HUD_NEXT, UIParent)
         b:Hide()
-        b:SetScript("OnClick", function() Pad.HudNext() end)
+        b:SetScript("OnClick", function()
+            if aloneRaidManager(manager()) then raidSelect() else Pad.HudNext() end
+        end)
         if EventRegistry and EventRegistry.RegisterCallback then
             DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", Pad.HudChanged, hud)
         end
@@ -1574,6 +1660,7 @@ local relist = {} -- the game's own windows handed back for the fight, still sho
 local function handBack()
     if fight then return end
     fight = true
+    raidListed = nil
     if Pad.prompt then Pad.EndBind() end
     unbind()
     Pad.HideHints()
