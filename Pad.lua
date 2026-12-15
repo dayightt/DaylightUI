@@ -1674,6 +1674,13 @@ end)
 -- control is the game's own instead: it lands on the game's player link laid
 -- over the control (Pad.WhisperOver), and the game opens its chat box itself.
 
+-- Whether the game's chat lockdown is on. Nothing an addon sends goes out then,
+-- nor does a line the player sends with anything an addon wrote in it.
+function Pad.Lockdown()
+    local C = C_ChatInfo
+    return type(C) == "table" and type(C.InChatMessagingLockdown) == "function" and C.InChatMessagingLockdown() == true
+end
+
 -- Chat lockdown holds for a whole battleground, dungeon or raid, and the game
 -- refuses whispers sent by addon code meanwhile. Its own chat box still sends
 -- them, so Daylight UI's whisper boxes say how, at most once every LOCK_GAP
@@ -1681,10 +1688,7 @@ end)
 Pad.LOCK_GAP = 30
 local toldLockedAt
 function Pad.ChatLocked()
-    local C = C_ChatInfo
-    if not (C and type(C.InChatMessagingLockdown) == "function" and C.InChatMessagingLockdown() == true) then
-        return false
-    end
+    if not Pad.Lockdown() then return false end
     local now = GetTime()
     if not toldLockedAt or now - toldLockedAt >= Pad.LOCK_GAP then
         toldLockedAt = now
@@ -1831,28 +1835,43 @@ end
 Pad.Channels = channels
 
 -- A link into the open chat box (or whatever the game's insert puts it in: the
--- macro text, the search it fills). Returns true when something took it.
+-- macro text, the search it fills). Returns true when the click is dealt with:
+-- something took the link, or the chat box is open in a chat lockdown and the
+-- player was told why it stays out. Callers go on to the game's own click or
+-- another action on false, and the game's click would write in the box too.
+-- In a chat lockdown the game refuses the player's whole line once an addon has
+-- written in it, whichever way it got there, so nothing is put in the box then.
 -- The game's insert also gives the box the keyboard back (SetFocus). With the
 -- controller UI on, going to another window takes it away, and getting it back
 -- puts the chat on the controller's window list from inside this call: under
 -- Daylight UI's taint, so sending or cancelling then had the game refuse
 -- SetPreferredGamepadInteractTarget. A box that lost the keyboard just gets the
 -- link; the player's own way back into it (the D-pad, a click, Enter) focuses it.
--- The boxes the game's insert serves before the chat (Mainline
--- ChatFrameUtilOverrides.lua), each only while it has the keyboard.
--- In a battleground's chat lockdown the chat box's focus reads back secret:
--- counted as focused, so the game's own insert handles the link.
+-- A chat box that held a secret whisper name answers a secret focus, which can't
+-- be compared: counted as not focused, so it just gets the link.
 local function focused(box)
     if type(box) ~= "table" or type(box.HasFocus) ~= "function" then return false end
     local f = box:HasFocus()
-    if DUI.IsSecret(f) then return true end
-    return f == true
+    return not DUI.IsSecret(f) and f == true
 end
-local function gameBoxFocused()
-    local P, C = _G.ProfessionsFrame, _G.CommunitiesFrame
+
+-- The boxes the game's insert serves before the chat (Mainline
+-- ChatFrameUtilOverrides.lua), each only while it has the keyboard. The
+-- profession search takes items alone; any other link goes on to the chat.
+local function editorFocused(link)
+    if focused(_G.MacroFrameText) then return true end
+    local P = _G.ProfessionsFrame
     local search = type(P) == "table" and type(P.CraftingPage) == "table" and type(P.CraftingPage.RecipeList) == "table"
         and P.CraftingPage.RecipeList.SearchBox
-    return focused(_G.MacroFrameText) or focused(search) or (type(C) == "table" and focused(C.ChatEditBox))
+    return focused(search) and string.find(link, "item:", 1, true) ~= nil
+end
+local function guildBoxFocused()
+    local C = _G.CommunitiesFrame
+    return type(C) == "table" and focused(C.ChatEditBox)
+end
+
+local function sayHeld()
+    DUI.ShowError(L["Chat is locked here, so Daylight UI can't put this in the chat box."])
 end
 
 -- Daylight UI's own boxes that take a Shift-clicked link while you type in them
@@ -1896,9 +1915,17 @@ function DUI.InsertLink(link)
     end
     local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
     local box = U and type(U.GetActiveWindow) == "function" and U.GetActiveWindow()
-    if type(box) == "table" and type(box.Insert) == "function" and not focused(box) and not gameBoxFocused() then
-        box:Insert(link)
-        return true
+    local open = type(box) == "table" and type(box.Insert) == "function"
+    if not editorFocused(link) then
+        local guild = guildBoxFocused()
+        if (open or guild) and Pad.Lockdown() then
+            sayHeld()
+            return true
+        end
+        if open and not guild and not focused(box) then
+            box:Insert(link)
+            return true
+        end
     end
     local insert = (U and U.InsertLink) or ChatEdit_InsertLink
     if type(insert) ~= "function" then return false end
@@ -1906,13 +1933,15 @@ function DUI.InsertLink(link)
 end
 
 -- Puts a link in the open chat box; with none open, a channel is picked from a
--- menu beside owner (at the mouse without one).
+-- menu beside owner (at the mouse without one). In a chat lockdown no channel
+-- takes it either, so the player is told instead of picking one for nothing.
 function Pad.Share(link, owner)
     if type(link) ~= "string" or link == "" then return end
     if DUI.InsertLink(link) then return end
+    if Pad.Lockdown() then return sayHeld() end
     local keys, values = channels()
     DUI.Widgets.OpenMenu(owner or UIParent, keys, values, nil, function(chatType)
-        if locked() then return end
+        if Pad.Lockdown() then return sayHeld() end
         C_ChatInfo.SendChatMessage(link, chatType)
     end, nil, { atCursor = owner == nil })
 end
