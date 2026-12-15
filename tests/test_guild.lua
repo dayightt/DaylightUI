@@ -1828,10 +1828,41 @@ T.test("info: a web address in the guild information is a link; a click shows it
     infoTab(ns)
     for _, b in ipairs(ns.Info.page.stack.pieces) do
         local t = b.text and b.text.GetText and b.text:GetText()
-        if type(t) == "string" and t:find("Raid Thursday", 1, true) then
-            T.falsy(b.GetHyperlinksEnabled and b:GetHyperlinksEnabled(), "the MOTD's text has no links")
+        if type(t) == "string" and t:find("joined the guild", 1, true) then
+            T.falsy(b.GetHyperlinksEnabled and b:GetHyperlinksEnabled(), "a log line has no links")
         end
     end
+    clean()
+end)
+
+T.test("info: a web address in the message of the day is a link, on the Info page and in the strip over the other pages", function()
+    local ns = load(infoSpec({ motd = "Raid at eight | sign up at discord.gg/lanterns." }))
+    GW.Motd("Raid at eight | sign up at discord.gg/lanterns.")
+    open(ns)
+    local strip = ns.Window.frame.motd
+    T.truthy(strip:IsShown(), "the strip over the roster")
+    local shown = strip.text:GetText()
+    local link, word = shown:match("|H(.-)|h(.-)|h")
+    T.eq(word, "[discord.gg/lanterns]", shown)
+    T.truthy(shown:find("eight || sign", 1, true), shown)
+    T.truthy(strip:GetHyperlinksEnabled(), "the strip's links take clicks")
+    local was = strip.open
+    strip:GetScript("OnHyperlinkClick")(strip, link, word, "LeftButton")
+    tick(2)
+    local ask = _G.DaylightUIAsk
+    T.truthy(ask and ask:IsShown(), "the copy box")
+    T.eq(ask.input:GetText(), "discord.gg/lanterns")
+    T.eq(strip.open, was, "a click on the link doesn't fold or unfold the strip")
+    ask:Hide()
+    tab(ns, "info")
+    local piece
+    for _, b in ipairs(ns.Info.page.stack.pieces) do
+        local t = b.text and b.text.GetText and b.text:GetText()
+        if type(t) == "string" and t:find("Raid at eight", 1, true) then piece = b end
+    end
+    T.truthy(piece, "the MOTD on the Info page")
+    T.truthy(piece.text:GetText():find("|H" .. link .. "|h", 1, true), piece.text:GetText())
+    T.truthy(piece:GetHyperlinksEnabled())
     clean()
 end)
 

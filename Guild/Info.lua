@@ -32,7 +32,7 @@ local state = {}
 -- Texts written by players draw as plain letters: a stray | can't start a code.
 local function plainText(s) return (s:gsub("|", "||")) end
 
--- Web addresses in the guild information are links: a click shows the address
+-- Web addresses in the guild information and the message of the day are links: a click shows the address
 -- selected to copy, since the game can't open a browser.
 Info.LINK = "addon:DaylightUI:guildurl:"
 
@@ -60,9 +60,10 @@ function Info.OnLink(link)
         yes = CLOSE or L["Close"], no = false, input = { initial = link:sub(#Info.LINK + 1), locked = true } })
 end
 
-local function linkTip(link)
+function Info.LinkTip(link)
     return link:sub(#Info.LINK + 1), L["Click to copy this address."]
 end
+local linkTip = Info.LinkTip
 
 -- From a click or key handler only: the two restricted reads. In a fight the
 -- game blocks them even from a click, so the last read stays until the next one.
@@ -195,7 +196,8 @@ function Info.Render(keep)
         { action = rights.motd and { text = EDIT or L["Edit"] } or nil })
     edit(sec, rights.motd)
     if motd and motd ~= "" then
-        s:Text(plainText(motd), { color = Style.INK.TEXT, size = Style.SIZE.body })
+        s:Text(Info.Linked(motd), { color = Style.INK.TEXT, size = Style.SIZE.body,
+            onLink = Info.OnLink, linkTip = linkTip })
     elseif state.read or motd then
         s:Text(L["No message of the day."], { color = Style.INK.LABEL, size = Style.SIZE.body })
     end
