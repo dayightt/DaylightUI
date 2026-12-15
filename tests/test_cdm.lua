@@ -874,7 +874,8 @@ T.test("cdm rows: the layout is a fade area, so the campfire's hush reaches it; 
     R.Refresh(); stub.RunTimers()
     local viewer = _G.EssentialCooldownViewer
     _G.Enum = _G.Enum or {}
-    Enum.EditModeCooldownViewerSetting = Enum.EditModeCooldownViewerSetting or { Opacity = 5 }
+    local settingWas = Enum.EditModeCooldownViewerSetting
+    Enum.EditModeCooldownViewerSetting = settingWas or { Opacity = 5 }
     function viewer:GetSettingValue(k) return k == Enum.EditModeCooldownViewerSetting.Opacity and 50 or nil end
     local F = DUI.Fade
     local list = R.FadeFrames()
@@ -891,6 +892,7 @@ T.test("cdm rows: the layout is a fade area, so the campfire's hush reaches it; 
     T.eq(layoutFrame(1):GetAlpha(), 1)
     T.near(viewer:GetAlpha(), 0.5, 1e-6)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    Enum.EditModeCooldownViewerSetting = settingWas   -- test_cdm_game needs the whole list
 end)
 
 T.test("cdm rows: unplaced items stay hidden while the layout is on", function()
