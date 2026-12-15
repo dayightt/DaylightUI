@@ -268,6 +268,18 @@ T.test("buffs reminder weapons: imbue and temp read apart: a rogue with a stone 
     T.deq(keys(only(BL.Reminder.Collect(), "weapon")), { "weapon_oh_imbue", "weapon_oh_temp" })
 end)
 
+T.test("buffs reminder weapons: other languages label hands with the hand words, never the on/off word", function()
+    local BL = login(party("ROGUE"), { bags = true, locale = function(L)
+        L["Off"] = "关"; L["Main"] = "主"; L["Main Hand"] = "主手"; L["Off Hand"] = "副手"
+    end })
+    stub.equipped[16] = { id = 1001, class = 2, subClass = 15 }
+    stub.equipped[17] = { id = 1002, class = 2, subClass = 15 }
+    on("imbue", true)
+    stub.bagItems[6949] = 5
+    local list = only(BL.Reminder.Collect(), "weapon")
+    T.eq(list[1].short, "主手"); T.eq(list[2].short, "副手")
+end)
+
 T.test("buffs reminder weapons: per-hand picks: Off, a named poison, Auto", function()
     local BL = weapons("ROGUE")
     on("imbue", true)
