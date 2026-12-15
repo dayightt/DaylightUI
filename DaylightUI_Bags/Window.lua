@@ -367,8 +367,8 @@ function Window.Create(spec)
         end)
         f.dropShards:HookScript("OnHide", function() Window.EndShards(f) end)
         f.dropShards:Hide()
-        ns.Move.Build(f)
     end
+    ns.Move.Build(f)
     if spec.footer then spec.footer(f) end
     Window.Grip(f)
 
