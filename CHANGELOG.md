@@ -1,3 +1,42 @@
+# DaylightUI 3.0
+
+A whole new options window, the controller update, and Daylight Special, a new ready-made setup.
+
+## New
+- Options: A whole new options window: settings grouped by what's on your screen, with far more in view at once
+- Options: A new Home page: type what you want to change and it lists the matching settings as you type
+- Options: Switch whole parts of Daylight UI on and off from the list on the left, and any action bar from one list
+- Controller: Daylight UI's own controller bars: your buttons in a cross that blooms when you hold a trigger (Controller › Action Bars)
+- Controller: The menu wheel, spell and pet wheels and the rest of the controller HUD in Daylight UI's look (Controller › HUD)
+- Profiles: Daylight Special, a new ready-made setup, takes Immersive's place; if you use Immersive, you keep it
+- Auction House: Enchanters can see what an item is worth disenchanted on its tooltip (Game windows › Prices)
+- Guild: Web addresses in the guild information and message of the day are links: click one to copy it
+- Info panel: A data text for your experience per hour (thanks Jensry)
+- Plugins: Plugins can give party and raid frames a whole new look
+
+## Changed
+- Controller: Controller extras turn on with the game's gamepad mode in every profile, not only the Gamepad one
+
+## Fixed
+- Controller: Buttons that did nothing on a controller now work in the guild, character, profession, mail, Legacy, inspect and group finder windows
+- Controller: Group invites that ask for your role can be answered: Select goes to the box, X accepts, B declines
+- Controller: View buffs works in every profile, and your buffs no longer jump when you use it
+- Controller: In a group, Select no longer gets stuck on the game's hidden raid window (thanks Lethe)
+- Chat: Shift-clicking a link in dungeons and battlegrounds no longer stops your message from sending, and quests link there again
+- Chat: A channel keeps its color when its number changes (thanks riot.)
+- Cooldown Manager: Removing an icon or bar no longer splits its group in two
+- Cooldown Manager: Icons and bars set to hide when ready hide as soon as the cooldown ends
+- Cooldown Manager: Skysight and Read Leyline show their cooldown instead of their hour-long buff
+- Cast bars: Cast bars and swing timers attached to a frame stay as wide as the frame when you resize it
+- Unit frames: The time and count on buff and debuff icons are no longer dimmed by the clock sweep, on nameplates too
+- World map: Ctrl-click places a waypoint on top of dungeon, flight and boat pins again
+- Tooltip: Item tooltips no longer show empty boxes after you've been in a dungeon
+- Bags: Scourgestones are no longer marked as items no quest needs
+- QoL: Shift-clicking a battleground timer tells your team again, even while you're typing
+- Loot rolls: Sample loot rolls show in the preview again
+- Little touches: Round controller buttons glow with bar backgrounds on, copying a bar copies its size too, and weapon buff reminders name the right hand in every language
+- Little touches: Closing a window with its X no longer keeps the mouse free with action camera addons, and class icons without a background stay that way when an icon addon is gone
+
 # DaylightUI 2.8.6
 
 Portraits without a background, plus fixes for cast bars, tooltips, proc flares and the hunter Track reminder.
