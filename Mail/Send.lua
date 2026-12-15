@@ -545,6 +545,7 @@ function Send.Build(page)
     -- Tell the game the Send tab is showing (right-clicking bag items then attaches them).
     page:SetScript("OnShow", function() call(SetSendMailShowing, true) end)
     page:SetScript("OnHide", function() call(SetSendMailShowing, false) end)
+    DUI.On("PadChanged", function() if page:IsVisible() then Send.Render(page) end end)
     DUI.RegisterEvent("MAIL_SEND_INFO_UPDATE", function() if page:IsVisible() then Send.Render(page) end end)
     DUI.RegisterEvent("MAIL_SEND_SUCCESS", sent)
     DUI.RegisterEvent("MAIL_FAILED", refused)

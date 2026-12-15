@@ -148,9 +148,10 @@ DUI.On("PadChanged", function()
 end)
 
 -- Keeps an X the D-pad can stop on. The kit's X is skipped because B closes a
--- window, but one that deletes a list entry has no other button.
+-- window, but one that deletes a list entry has no other button. Undone in any
+-- mode, as the skip is: the controller can be turned on later.
 function Pad.KeepStop(b)
-    if not Pad.On() or type(SmartNavigation_ClearIgnoreStatus) ~= "function" then return end
+    if type(SmartNavigation_ClearIgnoreStatus) ~= "function" then return end
     DUI.AfterCombat(function() SmartNavigation_ClearIgnoreStatus(b) end, b)
 end
 

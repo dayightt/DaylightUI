@@ -993,3 +993,22 @@ T.test("filters on a controller: the D-pad can reach a saved set's delete X", fu
     T.truthy(x and x:IsShown(), "the X is on the row")
     T.falsy(x.smartNavigationIgnored, "and not skipped like a window's X, which B already presses")
 end)
+
+-- The kit marks every X to be skipped, whatever the mode, so this one has to be
+-- kept even when it's made before the controller is turned on.
+T.test("filters on a controller: a delete X made with the mouse is a stop too", function()
+    local ns = load()
+    require("padhand").On()
+    _G.InputUtil = { IsGamepadUIEnabled = function() return false end }
+    openPanel(ns)
+    ns.Filters.SaveSet("First")
+    ns.Panel.Paint()
+    ns.Panel.SetsMenu(ns.Panel.ctl.saved)
+    stub.RunTimers()
+    local row = DaylightUI.Widgets.MenuRow(1)
+    row:GetScript("OnEnter")(row)
+    local x
+    for _, c in ipairs({ row:GetChildren() }) do if c.setName == "First" then x = c end end
+    T.truthy(x, "the X is on the row")
+    T.falsy(x.smartNavigationIgnored)
+end)

@@ -1807,3 +1807,21 @@ T.test("send on a controller: Y takes the item the D-pad is on back off the lett
     frame(2)
     T.eq(#ns.Send.Items(), 0, "back in the bags")
 end)
+
+T.test("send: the controller turned on with an item attached, its line stops naming a right-click", function()
+    local ns = load({ letters = {} })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    MW.Cursor({ name = "Linen Cloth", itemID = 2589, count = 3 })
+    emptySlot(page).spec.onClick()
+    frame(2)
+    local function sub()
+        for _, b in ipairs(page.pieces) do if b.spec and b.spec.name == "Linen Cloth" then return b.spec.sub end end
+    end
+    T.truthy(sub(), "with a mouse it says how")
+    require("padhand").On()
+    stub.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION")
+    frame(2)
+    T.isnil(sub())
+end)

@@ -857,6 +857,15 @@ end
 -- Events that reach a merchant's page but change nothing on it.
 Npc.SHOP_QUIET = { QUEST_ITEM_UPDATE = true, TRAINER_UPDATE = true, TRAINER_SERVICE_INFO_NAME_UPDATE = true }
 
+-- The controller turned on or off with the window open: the footer's keys and the
+-- D-pad's marks on the shelf are made on a fill.
+DUI.On("PadChanged", function()
+    if not (S.mode and Win.IsOpen(cur())) then return end
+    if S.mode == "merchant" then ns.Shop.Refresh()
+    elseif S.mode == "trainer" then ns.Train.Refresh()
+    else Npc.RefillSoon() end
+end)
+
 function Npc.RefillSoon()
     if S.mode and Win.IsOpen(cur()) and not Npc.talkSoon then
         Npc.talkSoon = true
