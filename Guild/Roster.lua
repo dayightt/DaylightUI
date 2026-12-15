@@ -859,6 +859,9 @@ function Roster.Build(page)
             end
             Roster.Pick(d.r)
         end,
+        padMore = function(d)
+            if d.kind == "member" then return function(b) ns.Menus.Member(d.r, b) end end
+        end,
         onEnter = function(b, d) if d.kind == "member" then Roster.Tip(b, d.r) end end,
         onLeave = function(b) if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end end,
     })

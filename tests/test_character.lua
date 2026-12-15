@@ -4365,3 +4365,25 @@ T.test("character page: a burst of buff changes redraws only the stats, once", f
     T.eq(stats, 1, "one stats redraw a frame")
     T.eq(slots, 0, "the gear is left alone")
 end)
+
+
+T.test("character on a controller: A on a title in the menu puts it on", function()
+    local _, ns = charPage({ titles = TITLES })
+    local pad = require("padhand").On()
+    openChar(ns)
+    stub.RunTimers()
+    ns.Menus.Titles(ns.window.nameButton)
+    stub.RunTimers()
+    local W, row = DaylightUI.Widgets, nil
+    for i = 1, 20 do
+        local r = W.MenuRow(i)
+        if r and r.key == "3" then row = r end
+    end
+    T.truthy(row, "Sergeant is listed")
+    pad.At(row)
+    T.truthy(stub.overrides.PAD1, "A is taken: addon code can't change a title")
+    local s = _G[stub.overrides.PAD1.click]
+    T.eq(s:GetAttribute("macrotext"), ns.Menus.Macro("3"), "the game's own title command")
+    pad.A()
+    T.isnil(W.menuOwner, "and the menu closes")
+end)

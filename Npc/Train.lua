@@ -471,7 +471,7 @@ function Train.PaintFooter(page, list)
     list = list or Train.Services()
     local total = 0
     for _, s in ipairs(Train.Affordable(list)) do total = total + s.cost end
-    local esc = ns.Setting("keys") ~= false and L["Esc"] or nil
+    local esc = ns.Setting("keys") ~= false and not DUI.Pad.On() and L["Esc"] or nil
     local s = Train.Picked(list)
     local text = L["Train"]
     if s and S.confirm and S.confirm.key == Train.Key(s) then text = L["Click again to train"]

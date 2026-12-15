@@ -2430,3 +2430,49 @@ T.test("craft: in controller mode, any profile, Select reaches the tracked recip
     _G.GamepadMode, _G.InputUtil = nil, nil
     DaylightUI.questsOwnTracker = nil
 end)
+
+T.test("craft on a controller: A on Stop stops the crafting", function()
+    local ns = load()
+    local pad = require("padhand").On()
+    open(ns)
+    footer(ns).buttons[1]:Click()
+    pad.At(ns.Make.row.stop)
+    T.truthy(stub.overrides.PAD1, "A is taken on Stop")
+    T.eq(_G[stub.overrides.PAD1.click]:GetAttribute("macrotext"), "/stopcasting")
+    pad.At(ns.Make.box)
+    T.isnil(stub.overrides.PAD1, "and the game's again elsewhere")
+end)
+
+-- Herbalism's Gardening opens only by casting its spell, never by OpenTradeSkill.
+T.test("craft on a controller: A on a tab, LB and RB cast the profession's spell, so Herbalism opens too", function()
+    local function start()
+        local profs = PW.Sample()
+        profs[2].craftingUI, profs[2].castOnly = nil, true
+        profs[2].recipes = { { id = 301, name = "Incense Candle", cat = 20, difficulty = 1, mats = { { 2672, 1 } }, out = 2679, quality = 1 } }
+        local ns = load({ profs = profs })
+        local pad = require("padhand").On()
+        local f = open(ns)
+        T.eq(f.tabs[2].text:GetText(), "Herbalism")
+        return pad, f
+    end
+    local pad, f = start()
+    pad.At(f.tabs[2])
+    T.truthy(stub.overrides.PAD1, "A is taken on another profession's tab")
+    pad.A()
+    frame(20)
+    T.eq(f.title:GetText(), "Herbalism", "A opens it")
+    T.eq(f.tab, 182)
+    pad.At(f.tabs[2])
+    T.isnil(stub.overrides.PAD1, "the open profession's tab casts nothing")
+
+    pad, f = start()
+    pad.Press("PADRSHOULDER")
+    frame(20)
+    T.eq(f.title:GetText(), "Herbalism", "RB steps onto it")
+    pad.Press("PADRSHOULDER")
+    frame(20)
+    T.truthy(f.title:GetText() ~= "Herbalism", "and off it again: " .. tostring(f.title:GetText()))
+    pad.Press("PADLSHOULDER")
+    frame(20)
+    T.eq(f.title:GetText(), "Herbalism", "LB goes back")
+end)

@@ -323,6 +323,9 @@ function Mail.Build(mod)
           when = function() return f.current == "inbox" and picked() == nil end },
         { key = "X", label = SEND_LABEL or L["Send"], run = function() ns.Send.Send() end,
           when = function() return f.current == "send" end },
+        { key = "Y", label = REMOVE or L["Remove"],
+          when = function(b) return f.current == "send" and b ~= nil and b.spec ~= nil and b.spec.takeBack ~= nil end,
+          run = function(b) b.spec.takeBack() end },
         { key = "Y", label = CONTEXT_ACTION_LABEL_OPTIONS or L["Options"], run = function(b) ns.Inbox.Options(b or f) end,
           when = function() return picked() ~= nil end },
     }

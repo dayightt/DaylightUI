@@ -977,3 +977,19 @@ T.test("lfg: show all levels follows the game's own switch until the player flip
     T.eq(DaylightUI.DB.Active().modules.GroupFinder.allLevels, false, "kept in the profile")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("filters on a controller: the D-pad can reach a saved set's delete X", function()
+    local ns = load()
+    require("padhand").On()
+    openPanel(ns)
+    ns.Filters.SaveSet("First")
+    ns.Panel.Paint()
+    ns.Panel.SetsMenu(ns.Panel.ctl.saved)
+    stub.RunTimers()
+    local row = DaylightUI.Widgets.MenuRow(1)
+    row:GetScript("OnEnter")(row)
+    local x
+    for _, c in ipairs({ row:GetChildren() }) do if c.setName == "First" then x = c end end
+    T.truthy(x and x:IsShown(), "the X is on the row")
+    T.falsy(x.smartNavigationIgnored, "and not skipped like a window's X, which B already presses")
+end)

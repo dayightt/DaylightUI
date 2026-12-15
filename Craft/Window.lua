@@ -302,9 +302,21 @@ function Craft.TabCaster(f, b, spellID)
             end })
         f:HookScript("OnHide", function() Craft.tabCaster.Hide() end)
     end
+    local spell = Craft.TabSpell(b, spellID)
+    Craft.tabCaster.Over(b, spell and { type1 = "spell", spell = spell } or nil)
+end
+
+-- The spell a tab casts, or nil for the open profession's tab.
+function Craft.TabSpell(b, spellID)
     local open = ns.Data.Profession()
-    local attrs = (type(spellID) == "number" and not (open and open.id == b.id)) and { type1 = "spell", spell = spellID } or nil
-    Craft.tabCaster.Over(b, attrs)
+    if type(spellID) ~= "number" or (open and open.id == b.id) then return nil end
+    return spellID
+end
+
+-- The same cast for a controller: A on a tab, LB and RB.
+function Craft.PadTab(b)
+    local spell = b and Craft.TabSpell(b, b.spellID)
+    return spell and { type = "spell", spell = spell } or nil
 end
 
 -- A tab opens that profession in the game; its window stays up and this one with it.
@@ -914,6 +926,10 @@ end
 -- menu button the slot filter, left one the search box.
 function Craft.PadKeys(f)
     ns.Make.PadKeys(f)
+    f.padTabCast = Craft.PadTab
+    table.insert(f.padKeys, { key = "A", once = true, secure = function(b)
+        for _, t in ipairs(f.tabs or {}) do if t == b then return Craft.PadTab(b) end end
+    end })
     local List = ns.List
     local function recipeOf(at) return at and at.lineSpec and at.lineSpec.recipe end
     table.insert(f.padKeys, { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],

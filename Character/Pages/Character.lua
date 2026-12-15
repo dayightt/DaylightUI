@@ -185,21 +185,6 @@ function CharacterPage.PadSlot(h)
     end
 end
 
--- A plain frame is no stop for the D-pad until the game's own setter marks
--- it, which waits for the controller code to load and for a fight to end.
-local padWaiting = setmetatable({}, { __mode = "k" })
-function CharacterPage.PadStop(r)
-    if type(SmartNavigation_MarkFrameFocusable) ~= "function" then
-        padWaiting[r] = true
-        return
-    end
-    padWaiting[r] = nil
-    DUI.AfterCombat(function() SmartNavigation_MarkFrameFocusable(r) end, r)
-end
-DUI.On("PadChanged", function()
-    for r in pairs(padWaiting) do CharacterPage.PadStop(r) end
-end)
-
 local function statRow(content, pool, i)
     if pool[i] then return pool[i] end
     local r = CreateFrame("Frame", nil, content)
@@ -220,7 +205,7 @@ local function statRow(content, pool, i)
     r:SetScript("OnLeave", hideTip)
     r.OnSmartNavSelect = CharacterPage.StatTip
     r.OnSmartNavDeselect = hideTip
-    CharacterPage.PadStop(r)
+    DUI.Pad.MakeStop(r)
     pool[i] = r
     return r
 end

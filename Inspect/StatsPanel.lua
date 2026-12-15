@@ -45,6 +45,7 @@ local function makeStat(parent)
     b:SetScript("OnLeave", function(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
+    DUI.Pad.MakeStop(b)
     return b
 end
 

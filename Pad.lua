@@ -131,6 +131,29 @@ local function stop()
 end
 Pad.Stop = stop
 
+-- Makes a frame that only shows a tooltip a stop for the D-pad. The game's mark
+-- only exists in its controller mode, so a frame made before that was turned on
+-- is marked when it is.
+local unmarked = setmetatable({}, { __mode = "k" })
+function Pad.MakeStop(f)
+    if type(SmartNavigation_MarkFrameFocusable) ~= "function" then
+        unmarked[f] = true
+        return
+    end
+    unmarked[f] = nil
+    DUI.AfterCombat(function() SmartNavigation_MarkFrameFocusable(f) end, f)
+end
+DUI.On("PadChanged", function()
+    for f in pairs(unmarked) do Pad.MakeStop(f) end
+end)
+
+-- Keeps an X the D-pad can stop on. The kit's X is skipped because B closes a
+-- window, but one that deletes a list entry has no other button.
+function Pad.KeepStop(b)
+    if not Pad.On() or type(SmartNavigation_ClearIgnoreStatus) ~= "function" then return end
+    DUI.AfterCombat(function() SmartNavigation_ClearIgnoreStatus(b) end, b)
+end
+
 -- The visible tabs and which one is picked. frame.padTabs() can supply its
 -- own (list, at): the options window's page tabs, else its pages.
 local function tabsOf(f)
@@ -150,12 +173,17 @@ local function tabsOf(f)
     return out, at
 end
 
+-- The tab LB (-1) or RB (1) goes to, or nil.
+local function tabBeside(f, dir)
+    local list, at = tabsOf(f)
+    if #list < 2 then return nil end
+    return list[((at or 1) - 1 + dir) % #list + 1]
+end
+
 function Pad.StepTab(dir)
     local f = Pad.focused or Pad.taken
-    if not f then return end
-    local list, at = tabsOf(f)
-    if #list < 2 then return end
-    list[((at or 1) - 1 + dir) % #list + 1]:Click()
+    local b = f and tabBeside(f, dir)
+    if b then b:Click() end
 end
 
 -- The focused window's entry for a key, if it can act on the stop right now.
@@ -275,17 +303,22 @@ local function buildKeys()
         b:RegisterForClicks("AnyDown")
         b:SetScript("OnClick", function() Pad.StepTab(dir) end)
     end
+    local twins = { "LB", "RB" }   -- for tabs only the game may open (frame.padTabCast)
     for name in pairs(Pad.KEYS) do
+        twins[#twins + 1] = name
         local b = CreateFrame("Button", Pad.KEY_BUTTON .. name, UIParent)
         b:RegisterForClicks("AnyDown", "AnyUp")
         b:SetScript("OnClick", function(_, _, down) Pad.Press(name, down ~= false) end)
-        -- A secure twin per key: a binding's click is a hardware press, so the
-        -- secure action it carries runs untainted.
+    end
+    -- A secure twin per key: a binding's click is a hardware press, so the
+    -- secure action it carries runs untainted.
+    for _, name in ipairs(twins) do
         local s = CreateFrame("Button", Pad.SECURE_BUTTON .. name, UIParent, "SecureActionButtonTemplate")
         s:RegisterForClicks("AnyUp")
         s:SetAttribute("useOnKeyDown", false)
         s:HookScript("OnClick", function(self)
             local e, at = self.padEntry, self.padStop
+            if e and e.once then Pad.Spent(self) end
             if e and e.after then DUI.SafeCall(e.after, at) end
             C_Timer.After(0, function() if Pad.focused then Pad.ShowHints(Pad.focused) end end)
         end)
@@ -368,9 +401,25 @@ end
 local boundAt -- the stop the secure entries were bound for
 local boundSig -- which follow entries acted then, so a page change rebinds too
 
--- The keys whose follow entries act on this stop now, as one string.
+-- An entry with once = true acts one time, then rests until something it was
+-- bound for changes, or this long: a profession's spell cast a second time
+-- closes the window the first one opened.
+Pad.ONCE = 0.5
+function Pad.Spent(s)
+    for k in pairs(s.padAttrs or {}) do s:SetAttribute(k, nil) end
+    s.padAttrs = {}
+    C_Timer.After(Pad.ONCE, function() boundSig = nil end)
+end
+
+-- The keys whose follow entries act on this stop now, as one string, and the
+-- tabs when LB and RB carry a tab's own action.
 local function followSig(f, at)
     local out, seen = {}, {}
+    if f.padTabCast then
+        local list, n = tabsOf(f)
+        out[1] = tostring(n)
+        for _, b in ipairs(list) do out[#out + 1] = tostring(b.id) end
+    end
     for _, e in ipairs(entriesOf(f)) do
         if e.follow and not seen[e.key] and (not e.when or e.when(at)) then
             seen[e.key] = true
@@ -380,13 +429,22 @@ local function followSig(f, at)
     return table.concat(out, ",")
 end
 
+-- LB or RB. frame.padTabCast(tab) gives a tab's secure action when a plain
+-- click can't open it (a profession that only its spell opens), else nil.
+local TAB_ENTRY = { once = true }
+local function bindTab(f, name, k, plain, dir)
+    local b = tabBeside(f, dir)
+    if not b then return end
+    local attrs = f.padTabCast and f.padTabCast(b)
+    if attrs then arm(name, attrs, TAB_ENTRY, b) end
+    SetOverrideBindingClick(keys, true, k, attrs and Pad.SECURE_BUTTON .. name or plain)
+end
+
 local function bind(f)
     buildKeys()
     ClearOverrideBindings(keys)
-    if #tabsOf(f) > 1 then
-        SetOverrideBindingClick(keys, true, key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), Pad.PREV_TAB)
-        SetOverrideBindingClick(keys, true, key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER"), Pad.NEXT_TAB)
-    end
+    bindTab(f, "LB", key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), Pad.PREV_TAB, -1)
+    bindTab(f, "RB", key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER"), Pad.NEXT_TAB, 1)
     local done = {}
     local at = stop()
     boundAt, boundSig = at, followSig(f, at)
