@@ -1345,12 +1345,10 @@ function Tracker.PadHandoff()
     end)
 end
 
--- Set up only in a profile made for the controller (Pad.Profile; changing
--- profile needs a reload): every other profile gets no D-pad on the tracker
--- and no callback of ours.
+-- Set up in every profile; it all rests until the game's controller mode is on.
 local padSet = false
 function Tracker.SetupPad()
-    if padSet or not (holder and DUI.Pad and DUI.Pad.Profile()) then return end
+    if padSet or not (holder and DUI.Pad) then return end
     padSet = true
     -- No returnToPlayerControl (or any other flag the game reads) on holder:
     -- the game's FrameHidden reads it in secure code, an addon-set value taints

@@ -126,12 +126,14 @@ function PadSkin.Apply()
             if type(tex) == "table" and tex.SetTexture then tex:SetTexture(nil) end
         end
     end
-    local alpha = DUI:Get("ActionBars", "padTargetMarks") == false and 0 or 1
+    -- Daylight UI's own controller bars draw their own markers and trigger hints.
+    local own = ns.PadBars.On()
+    local alpha = (own or DUI:Get("ActionBars", "padTargetMarks") == false) and 0 or 1
     for _, key in ipairs(PadSkin.MARKS) do
         local tex = unit[key]
         if type(tex) == "table" and tex.SetAlpha then tex:SetAlpha(alpha) end
     end
-    alpha = DUI:Get("ActionBars", "padTriggerHints") == false and 0 or 1
+    alpha = (own or DUI:Get("ActionBars", "padTriggerHints") == false) and 0 or 1
     for _, key in ipairs(PadSkin.HINTS) do
         local hint = unit[key]
         if type(hint) == "table" and hint.SetAlpha then hint:SetAlpha(alpha) end

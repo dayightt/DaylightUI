@@ -3189,7 +3189,13 @@ T.test("new ranks: a learned rank takes the place of the one before it, in rank 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("new ranks: in the Gamepad profile the controller bars' slots get them too; other profiles keep only the usual bars", function()
+-- The game's controller mode on or off (Pad.On): no profile flag decides it.
+local function rankPad(on)
+    _G.GamepadMode = on and { FrameControlsManager = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end } } or nil
+    _G.InputUtil = on and { IsGamepadUIEnabled = function() return true end } or nil
+end
+
+T.test("new ranks: in controller mode the controller bars' slots get them too; with mouse and keyboard only the usual bars", function()
     local DUI = login()
     _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
     stub.spells[331] = { name = "Healing Wave", rank = "Rank 1" }
@@ -3197,15 +3203,15 @@ T.test("new ranks: in the Gamepad profile the controller bars' slots get them to
     stub.spells[547] = { name = "Healing Wave", rank = "Rank 3" }
     stub.spells[913] = { name = "Healing Wave", rank = "Rank 4" }
     local function learn(id) stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", id, 1, false); stub.RunTimers() end
-    -- Mouse and keyboard profile: the controller bars' slots are left as they were.
-    DUI.DB.General().padFeatures = false
+    -- Mouse and keyboard: the controller bars' slots are left as they were.
+    rankPad(false)
     stub.slots[1] = { texture = "tex331", spellID = 331 }
     stub.slots[211] = { texture = "tex331", spellID = 331 }   -- the controller bar: page 1, LT, face down
     learn(332)
     T.eq(stub.slots[1].spellID, 332, "the usual bar gets it")
-    T.eq(stub.slots[211].spellID, 331, "another profile: the controller bar untouched")
-    -- The Gamepad profile: every page of the controller bars.
-    DUI.DB.General().padFeatures = true
+    T.eq(stub.slots[211].spellID, 331, "mouse and keyboard: the controller bar untouched")
+    -- Controller mode, in any profile: every page of the controller bars.
+    rankPad(true)
     stub.slots[211] = { texture = "tex332", spellID = 332 }
     stub.slots[200 + 2 * 28 + 5] = { texture = "tex332", spellID = 332 }   -- page 3
     learn(547)
@@ -3220,11 +3226,11 @@ T.test("new ranks: in the Gamepad profile the controller bars' slots get them to
     T.eq(stub.slots[1].spellID, 547, "and the usual bar")
     T.isnil(GetCursorInfo())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-    DUI.DB.General().padFeatures = false
+    rankPad(false)
     _G.C_GamepadUI = nil
 end)
 
-T.test("new ranks: in the Gamepad profile the controller bars get their spells back after a talent set switch", function()
+T.test("new ranks: in controller mode the controller bars get their spells back after a talent set switch", function()
     local DUI = login()
     local RU = stub.actionbars.RankUp
     _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
@@ -3253,11 +3259,11 @@ T.test("new ranks: in the Gamepad profile the controller bars get their spells b
         switch(1, nil)
         return stub.slots[211] and stub.slots[211].spellID
     end
-    DUI.DB.General().padFeatures = true
-    T.eq(round(), 11567, "Gamepad profile: back, at the rank you know")
-    DUI.DB.General().padFeatures = false
+    rankPad(true)
+    T.eq(round(), 11567, "controller mode: back, at the rank you know")
+    rankPad(false)
     DUI.DB.Character().barSpells = nil
-    T.isnil(round(), "another profile: the controller bar left as the game leaves it")
+    T.isnil(round(), "mouse and keyboard: the controller bar left as the game leaves it")
     T.isnil(GetCursorInfo())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     _G.C_GamepadUI = nil

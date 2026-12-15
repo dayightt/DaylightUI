@@ -37,13 +37,13 @@ Tip.ANCHOR_NAME = "DaylightUITooltipAnchor"
 -- roughly where the game puts the tooltip.
 Tip.ANCHOR_SIZE = { 200, 80 }
 Tip.ANCHOR_DEFAULT = { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -100, 100 }
--- In the Gamepad profile (Pad.Profile), with padCorner on, the tooltip starts in
+-- In the game's controller mode, with padCorner on, the tooltip starts in
 -- the bottom-right corner: with the controller there's no pointer to keep clear of, and 100 in it
 -- covered the bottom of the quest tracker. A spot moved by hand still wins.
 Tip.ANCHOR_DEFAULT_PAD = { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -20, 20 }
 
 function Tip.AnchorDefault()
-    if DUI.Pad and DUI.Pad.Profile() and DUI:Get("Tooltip", "padCorner") == true then return Tip.ANCHOR_DEFAULT_PAD end
+    if DUI.Pad and DUI.Pad.On() and DUI:Get("Tooltip", "padCorner") == true then return Tip.ANCHOR_DEFAULT_PAD end
     return Tip.ANCHOR_DEFAULT
 end
 
@@ -2742,6 +2742,10 @@ function Tip.StyleAuraTooltip()
 end
 
 local cornerWas = false
+-- The controller turned on or off: the corner spot comes and goes with it.
+DUI.On("PadChanged", function()
+    if cfg and cfg.padCorner == true and DUI.Movers.Get(Tip.MOVER_KEY) then DUI.Movers.Apply(Tip.MOVER_KEY) end
+end)
 function Tip.Refresh(mod)
     cfg = mod.db
     local corner = cfg.padCorner == true

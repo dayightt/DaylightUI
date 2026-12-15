@@ -293,7 +293,7 @@ function Options.RegisterModule(mod)
         Options.RegisterPage({
             id = mod.name .. "." .. tostring(p.id), section = p.section or section, label = p.label, desc = p.desc,
             order = p.order or (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
-            preview = p.preview, sample = sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked, within = p.within,
+            preview = p.preview, sample = sample, hidden = p.hidden, fadeSection = p.fadeSection, mapKey = p.mapKey, locked = p.locked, within = p.within,
             onShow = p.onShow, hideLocked = p.hideLocked, resetAll = p.resetAll,
         })
     end
@@ -554,6 +554,17 @@ local function allPages()
     local out = {}
     for _, s in ipairs(list) do
         for _, p in ipairs(s.pages) do out[#out + 1] = p end
+    end
+    return out
+end
+
+-- A page can file its fade rows under another section's card on General's Fade
+-- page (page.fadeSection), listed there even while the page itself is hidden.
+function Options.FadePages(sectionId)
+    local out = {}
+    for _, p in ipairs(allPages()) do
+        local own = p.section == sectionId
+        if p.fadeSection == sectionId or (own and not p.fadeSection and pageShown(p)) then out[#out + 1] = p end
     end
     return out
 end
@@ -1466,6 +1477,10 @@ Options.RegisterSection("core", "General", 0)
 -- The Extras section lives here rather than in QoL because skins and the
 -- character, NPC and spellbook windows use it even with QoL disabled.
 Options.RegisterSection("QoL", "Extras", 150)
+-- Every controller setting, from the core and the modules alike. Each of its
+-- pages is hidden while the game's controller mode is off, so a mouse player
+-- never sees the section.
+Options.RegisterSection("Controller", "Controller", 112)
 
 -- Home page banner (1024 x 512, cropped to its middle band), assembled from
 -- layers (tools/make_logo.py --layers) so it can animate a sunrise: horizon
@@ -2223,9 +2238,9 @@ Options.DamageFontChoices = damageFontChoices
 
 local PRESETS = { game = "Game default", soft = "Soft", punchy = "Punchy", clean = "Clean", custom = "Custom" }
 
-local function motion(key, label, min, max, desc)
+local function motion(key, label, min, max, desc, disabled)
     return { type = "slider", key = "damage." .. key, label = label, min = min, max = max, step = 0.1,
-             desc = desc, hidden = function() return DT.Has(key) ~= true end }
+             desc = desc, disabled = disabled, hidden = function() return DT.Has(key) ~= true end }
 end
 
 local function show(what, label, desc)
@@ -2261,7 +2276,14 @@ Options.RegisterPage({
         } },
         { label = "Motion", desc = "The game's own settings for how the numbers leave the target.", items = {
             motion("spread", "Damage number spread", 0, 5, "How far the numbers fly out to the sides. At 0 they go straight up, the game's own way."),
-            motion("height", "Damage number start distance", 0, 5, "How far from the target the numbers start."),
+            -- The game moves only numbers that fly out sideways: at spread 0 it
+            -- ignores the start distance.
+            motion("height", "Damage number start distance", 0, 5,
+                "How far from the target the numbers start. Needs a spread above 0: numbers going straight up always start at the target.",
+                function()
+                    local spread = DUI:Get("general", "damage.spread")
+                    return type(spread) == "number" and spread <= 0
+                end),
         } },
         { label = "Which numbers", desc = "The game's own switches.", items = {
             show("damage", "Damage you deal", "The numbers over what you hit."),
@@ -2328,15 +2350,25 @@ Options.RegisterPage({
               desc = "While moving frames, edges and centers line up with other frames. Hold Shift to drop anywhere." },
             RESET_POSITIONS,
         } },
-        { label = "Controller", items = {
-            { type = "toggle", key = "padLootHigh", label = "Loot window in the upper middle", since = "2.8.3",
-              desc = "Opens the loot window in the upper middle of the screen, clear of the controller bars, or where you moved its handle in unlock mode. When off, the game opens it at the hidden mouse pointer.",
-              hidden = function() return not DUI.Pad.Features() end },
-        } },
         { label = "Beta", items = {
             { type = "toggle", key = "hidePTRButton", invert = true, label = "Show the issue reporter",
               hidden = function() return not (DUI.PTRButton and DUI.PTRButton.Available()) end,
               desc = "Blizzard's bug-report button and the quest feedback box that test clients show. When off, they're hidden. Only on beta and PTR." },
+        } },
+    },
+})
+
+-- Controller > Layout. Only in the game's controller mode, where the loot
+-- window moves.
+Options.RegisterPage({
+    id = "controllerlayout", section = "Controller", label = "Layout", order = 30,
+    scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
+    desc = "Where the loot window opens while you play with a controller.",
+    hidden = function() return not DUI.Pad.Features() end,
+    groups = {
+        { label = "Loot window", items = {
+            { type = "toggle", key = "padLootHigh", label = "Loot window in the upper middle", since = "2.8.3",
+              desc = "Opens the loot window in the upper middle of the screen, clear of the controller bars, or where you moved its handle in unlock mode. When off, the game opens it at the hidden mouse pointer." },
         } },
     },
 })

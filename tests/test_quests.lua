@@ -24,7 +24,7 @@ end)
 -- and every change ends with RefreshFocus, which reports it on EventRegistry.
 -- failing: FrameShown errors after its last report, as it did in game on
 -- some presses (anything hooked after the call never ran).
-local function padManager(features)
+local function padManager()
     local m = { shownFrames = {}, isUIFocused = false }
     function m:GetActiveFrame() return self.focusedFrame end
     function m:RefreshFocus() EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus") end
@@ -66,8 +66,7 @@ local function padManager(features)
     end
     _G.GamepadMode = { FrameControlsManager = m }
     _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
-    DaylightUI.DB.General().padFeatures = features ~= false
-    -- The profile as set at login: the tracker sets itself up for it.
+    -- As at login: the tracker sets itself up in every profile.
     if stub.quests and stub.quests.Tracker then stub.quests.Tracker.SetupPad() end
     return m
 end
@@ -128,16 +127,17 @@ T.test("quests: L+R+Up leaves another focused window alone", function()
     _G.GamepadMode, _G.InputUtil = nil, nil
 end)
 
-T.test("quests: in a profile without Controller features L+R+Up is the game's", function()
-    local _, ns = load()
+-- No profile flag: the game's controller mode alone is enough.
+T.test("quests: in a profile without the old controller flag L+R+Up reaches Daylight UI's tracker", function()
+    local DUI, ns = load()
     stub.RunTimers()
-    local m = padManager(false)
+    T.falsy(DUI.DB.General().padFeatures, "a profile without the flag")
+    local m = padManager()
     m:FrameShown(ObjectiveTrackerFrame)
     stub.RunTimers()
-    T.falsy(m:GetActiveFrame() == ns.Tracker.holder, "Daylight UI's tracker isn't focused")
-    T.eq(#m.shownFrames, 0)
-    T.isnil(ns.Tracker.holder.FocusGamepad, "the tracker isn't set up for the D-pad")
-    T.isnil(ns.Tracker.holder.padFirst)
+    T.eq(m:GetActiveFrame(), ns.Tracker.holder, "Daylight UI's tracker is focused")
+    ns.Tracker.holder.SmartNavigationCloseHandler()
+    stub.RunTimers()
     _G.GamepadMode, _G.InputUtil = nil, nil
 end)
 
@@ -2398,6 +2398,46 @@ T.test("quests clicks: a link into a chat box the controller left never takes th
     T.deq(chat.blocked, {})
     chat.done()
     _G.InputUtil, _G.GetQuestLink = nil, nil
+end)
+
+-- Ticket #1362, in a dungeon: a quest Shift-clicked into party chat, then Enter, and
+-- the game refused the whole line ("the game blocked UNKNOWN() (DaylightUI_Quests)");
+-- typed again it went out. In a chat lockdown the game won't send a line whose text
+-- an addon wrote into its box. So the link stays out and Daylight UI says why, and
+-- the Shift-click doesn't fall through to stop tracking the quest.
+T.test("quests clicks: in a chat lockdown a quest link never goes into the game's chat box", function()
+    local Tr, ns = tracker({ quests = { STEW } })
+    local q = Tr.shown[3].quest
+    _G.GetQuestLink = function(id) return "|Hquest:" .. id .. "|h[Q" .. id .. "]|h" end
+    local wasInfo = _G.C_ChatInfo
+    _G.C_ChatInfo = setmetatable({}, { __index = wasInfo or {} })
+    local locked = true
+    C_ChatInfo.InChatMessagingLockdown = function() return locked end
+    local chat = stub.GameChat()
+    chat.Open()
+    chat.Type("test ")
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    click(Tr, "quest:1")
+    _G.IsModifiedClick = function() return false end
+    T.eq(chat.box:GetText(), "test ", "nothing written into the game's box")
+    T.deq(QW.Calls("untrack"), {}, "a link click, not a stop-tracking click")
+    T.eq(#QW.Calls("error"), 1, "says why there's no link")
+    ns.Clicks.Do("link", q)
+    T.eq(chat.box:GetText(), "test ", "the menu's Link in chat holds it back too")
+    T.eq(#QW.Calls("error"), 2, "one line, not also 'open a chat box'")
+    chat.Enter()
+    T.deq(chat.blocked, {}, "the player's line went out")
+    T.deq(chat.sent, { "test " })
+    -- Out of the lockdown it links as before.
+    locked = false
+    chat.Open()
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    click(Tr, "quest:1")
+    _G.IsModifiedClick = function() return false end
+    T.eq(chat.box:GetText(), "|Hquest:1|h[Q1]|h")
+    chat.done()
+    _G.C_ChatInfo = wasInfo
+    _G.GetQuestLink = nil
 end)
 
 T.test("quests clicks: Quest details opens our own card, never the game's popup", function()

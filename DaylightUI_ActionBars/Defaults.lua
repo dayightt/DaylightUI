@@ -57,6 +57,28 @@ ns.DEFAULTS = {
     padTargetMarks = true,  -- the green L and red R markers above the controller bars (PadSkin.lua)
     padTriggerHints = true, -- the LT, RT and LT+RT hints under the controller bars (PadSkin.lua)
     padClassHints = true,   -- the LB+LT and RB+RT hints under the class buttons (PadSkin.lua)
+    -- Daylight UI's own controller bars (PadBars.lua), and each set's own look
+    -- (PadBars.SET_KEYS). visible = always | held | hidden; heldSize and restSize
+    -- are % of a button, restAlpha % of full, spacing % of the game's gaps;
+    -- shape = cross | row; glyphs = held | all | none. hint is unused on top,
+    -- marks and markSize on all but top.
+    padBars = { enabled = true, flash = true, ripple = true, sets = {
+        top = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
+                empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
+                marks = true, markSize = 28 },
+        left = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
+                 empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
+                 marks = true, markSize = 28 },
+        right = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
+                  empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
+                  marks = true, markSize = 28 },
+        bottom = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
+                   empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
+                   marks = true, markSize = 28 },
+    } },
+    -- Daylight UI's look on the rest of the controller HUD (PadHud.lua, PadWheel.lua):
+    -- the menu wheel, spell wheels, legend, swing ring, page marks and loot rolls.
+    padHud = { enabled = true },
     -- The totem timers above the player frame (Totems.lua): shown, and how they fade.
     totemTimers = true,
     totemTimersFade = DaylightUI.Fade.Defaults(),
@@ -194,7 +216,8 @@ end
 -- profile before the bars first read it (Bars.lua), and from the core on a new
 -- profile copied from another (DB.RunUpgrades). Each step runs once per profile
 -- (barsUpgrade holds the last one done) and works on full or sparse tables alike.
--- A step gets the profile's action bar settings and its positions.
+-- A step gets the profile's action bar settings, its positions, and how many
+-- steps were done before this run.
 ns.BARS_UPGRADE = {
     -- 1: the totem bar's size and spacing join the other bars' settings.
     function(ab)
@@ -207,6 +230,22 @@ ns.BARS_UPGRADE = {
     end,
     -- 2: the old totem bar settings are removed (step 1 carried them over).
     function(ab) ab.totemBar = nil end,
+    -- 3: Daylight UI's own controller bars start on for a new profile only. One
+    -- from before keeps the game's bars until its player switches them on.
+    function(ab, _, from)
+        if from == 0 then return end
+        if type(ab.padBars) ~= "table" then ab.padBars = {} end
+        ab.padBars.enabled = false
+    end,
+    -- 4: the controller HUD's look starts on for a new profile only. One from
+    -- before keeps the game's, and padOffer asks its player once (PadHud.lua)
+    -- whether to switch on the controller bars and HUD.
+    function(ab, _, from)
+        if from == 0 then return end
+        if type(ab.padHud) ~= "table" then ab.padHud = {} end
+        ab.padHud.enabled = false
+        ab.padOffer = true
+    end,
 }
 
 -- p = a profile's data { modules = {...}, ... }.
@@ -219,8 +258,9 @@ function ns.UpgradeBars(p)
         ab = {}
         p.modules.ActionBars = ab
     end
-    for i = (tonumber(ab.barsUpgrade) or 0) + 1, #ns.BARS_UPGRADE do
-        ns.BARS_UPGRADE[i](ab, p.positions)
+    local from = tonumber(ab.barsUpgrade) or 0     -- 0 = a brand new profile
+    for i = from + 1, #ns.BARS_UPGRADE do
+        ns.BARS_UPGRADE[i](ab, p.positions, from)
         ab.barsUpgrade = i
     end
 end

@@ -11,25 +11,82 @@ local isSecret = DUI.IsSecret
 local Engine = ns.Engine
 
 -- The game builds a separate background for each controller legend group. Keep
--- its prompts and visibility handling; only replace the dialog border artwork.
+-- its prompts and visibility handling; only its box changes. In the game's
+-- controller mode (Pad.Features) the dialog border becomes a thin shell. With
+-- Daylight UI's controller HUD on there is no box at all and the words are
+-- outlined so they read over the world. The glyphs, rows, shown state and the
+-- game's half alpha on a disabled row stay the game's.
 local padLegend = { key = "gamepadlegend", pack = "system", addon = "Blizzard_Gamepad" }
--- Only in the Gamepad profile (Pad.Features).
+local legendBox = setmetatable({}, { __mode = "k" })  -- background frame -> "hud" | "thin"
+local legendText = setmetatable({}, { __mode = "k" }) -- prompt text -> true while dressed
+
+local function promptText(entry)
+    local box = entry.ControlDescText
+    local fs = type(box) == "table" and box.FontString
+    if type(fs) == "table" and fs.SetFont then return fs end
+end
+
+local function bareText(fs, header)
+    local Style = DUI.Style
+    Style.HoldFont(fs, false)
+    Style.DressText(fs, Style.SIZE.small, { outline = "OUTLINE" })
+    Style.InkText(fs, header and "VALUE" or "TEXT")
+    legendText[fs] = true
+end
+
+-- Back to the font the game gave it (SetPromptFont("GameFontNormal")).
+local function gameText(fs)
+    if not legendText[fs] then return end
+    legendText[fs] = nil
+    DUI.Style.HoldFont(fs, true)
+    local font = _G.GameFontNormal
+    if type(font) ~= "table" then return end
+    fs:SetFontObject(font)
+    if font.GetTextColor then fs:SetTextColor(font:GetTextColor()) end
+end
+
+local function legendFrame(Kit, frame, look)
+    local Style = DUI.Style
+    if look == nil then
+        if not legendBox[frame] then return end
+        legendBox[frame] = nil
+        frame.Background:SetAlpha(1)
+        if type(frame.HeaderTrim) == "table" then frame.HeaderTrim:SetAlpha(1) end
+        Style.HideShell(Style.GetShell(frame), true)
+        return
+    end
+    legendBox[frame] = look
+    Kit.Hide(frame.Background)
+    Kit.Hide(frame.HeaderTrim)
+    if look == "thin" then
+        Style.HideShell(Style.Shell(frame, { borderPx = 1, flat = true, noBevel = true, quiet = true }), false)
+    else
+        Style.HideShell(Style.GetShell(frame), true)
+    end
+end
+
 function padLegend.apply(Kit)
-    if not DUI.Pad.Features() then return false end
     local legend = _G.GamepadPersistentInputLegend
     if type(legend) ~= "table" or type(legend.groups) ~= "table" then return false end
+    local hud = DUI.Pad.HudOn ~= nil and DUI.Pad.HudOn() == true
+    local look = hud and "hud" or (DUI.Pad.Features() and "thin") or nil
+    local headers = type(legend.headers) == "table" and legend.headers or {}
     local found = false
-    for _, group in pairs(legend.groups) do
+    for name, group in pairs(legend.groups) do
+        -- A group with a header has it as its first row (CreateEntry row 0).
+        local first = headers[name] == true
         for _, frame in ipairs(group) do
             if type(frame.Background) == "table" then
-                Kit.Hide(frame.Background)
-                Kit.Hide(frame.HeaderTrim)
-                DUI.Style.Shell(frame, { borderPx = 1, flat = true, noBevel = true, quiet = true })
+                legendFrame(Kit, frame, look)
                 found = true
+            else
+                local fs = promptText(frame)
+                if fs and look == "hud" then bareText(fs, first) elseif fs then gameText(fs) end
+                first = false
             end
         end
     end
-    return found
+    return found and look ~= nil
 end
 Engine.Register(padLegend)
 -- Groups are built after variables load, possibly after the addon itself loads.
@@ -38,6 +95,11 @@ local function tryPadLegend()
 end
 DUI.On("PadChanged", tryPadLegend)
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", tryPadLegend)
+-- The HUD switch swaps the look both ways, mid-session too.
+DUI.On("PadHudChanged", function()
+    if padLegend.broken or not Engine.Wanted(padLegend) then return end
+    DUI.AfterCombat(function() DUI.SafeCall(padLegend.apply, ns.Kit) end, "skins:gamepadlegend:hud")
+end)
 
 
 -- Game menu: its dialog border (a separate frame) and header art go;

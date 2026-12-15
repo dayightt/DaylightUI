@@ -407,12 +407,12 @@ local function fillStrip(t, e)
     v.row:ClearAllPoints()
     v.row:SetPoint("TOPLEFT", v.bar:GetStatusBarTexture(), "TOPLEFT", -6 * w, 0)
     v.row:SetSize(math.max(1, 7 * w), math.max(1, h))
-    local l, r, tt, b = t.icon:GetTexCoord()
     for i, tex in ipairs(v.icons) do
         tex:ClearAllPoints()
         tex:SetPoint("TOPLEFT", v.row, "TOPLEFT", (i - 1) * w, 0)
         tex:SetSize(math.max(1, w), math.max(1, h))
-        tex:SetTexCoord(l, r, tt, b)
+        -- The icon's crop as its four corners, which is how the game gives it back.
+        tex:SetTexCoord(t.icon:GetTexCoord())
         tex:SetAlpha(bit.band(e.trackMask or 0, 2 ^ (i - 1)) ~= 0 and 0 or 1)
     end
     v.bar:SetValue(e.secretType)
@@ -886,7 +886,7 @@ function Row.PlaceButtons()
 end
 
 -- ---------------------------------------------------------------------
--- Controller (in the Gamepad profile, Pad.Features)
+-- Controller (the game's controller mode, Pad.Features)
 -- ---------------------------------------------------------------------
 
 -- The row isn't a window, so the game's Select (left menu button, "focus the
@@ -896,9 +896,7 @@ end
 -- steps through them, A clicks the cast button over the one picked when it has
 -- one (the same as a left click), X hides it (the same as a middle click), B
 -- goes back.
--- Set up only in the Gamepad profile (Pad.Profile; changing profile needs a
--- reload): every other profile gets none of this, not even the HudChanged
--- call each time the row places its buttons.
+-- Set up in every profile; it all rests until the game's controller mode is on.
 
 -- The cast button over an icon, if it's shown.
 function Row.ButtonOf(tile)
@@ -922,13 +920,13 @@ end
 -- The icons changed: Pad lets go of a row with none left, and a focused row's
 -- stops are found again.
 function Row.PadBind()
-    if not Row.padSet or InCombatLockdown() then return end
+    if not Row.padSet or InCombatLockdown() or not DUI.Pad.On() then return end
     DUI.Pad.HudChanged()
     if DUI.Pad.focused == Row.holder then DUI.Pad.Rescan(Row.holder) end
 end
 
 function Row.SetupPad()
-    if Row.padSet or not (DUI.Pad and DUI.Pad.Profile()) then return end
+    if Row.padSet or not DUI.Pad then return end
     Row.padSet = true
     local holder = Row.Build()
     holder.padFirst = function() return padTiles()[1] end

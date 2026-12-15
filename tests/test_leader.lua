@@ -799,8 +799,7 @@ T.test("leader card: world markers look like the beacons on the ground, target m
 end)
 
 -- Controller mode: the game's focus manager, with no window on the D-pad.
-local function controller(on, features)
-    DaylightUI.DB.General().padFeatures = features ~= false
+local function controller(on)
     local m = { shownFrames = {}, isUIFocused = false }
     function m:FrameShown(f) self.shownFrames[#self.shownFrames + 1] = f end
     function m:FrameHidden(f)
@@ -814,7 +813,7 @@ end
 T.test("leader card: the controller's left menu button opens it, while no window has the D-pad", function()
     local DUI, ns = login("leader", { party = true })
     local m = controller(true)
-    ns.Leader.SetupPad()   -- the Gamepad profile, as set at login
+    ns.Leader.SetupPad()   -- as at login
     local key = DUI.Pad.KeyOf("MENU_LEFT")
     ns.Leader.PadBind()
     T.eq(stub.overrides[key] and stub.overrides[key].click, "DaylightUILeaderTab")
@@ -855,14 +854,20 @@ T.test("leader card: leaving controller mode lets go of the button once", functi
     T.eq((ns.Leader.PadBound()), false)
 end)
 
-T.test("leader card: in a profile without Controller features the button stays the game's, and the card isn't on the D-pad", function()
+-- No profile flag: set up in every profile, and with mouse and keyboard the
+-- button stays the game's.
+T.test("leader card: with mouse and keyboard the button stays the game's", function()
     local DUI, ns = login("leader", { party = true })
-    controller(true, false)
+    T.falsy(DUI.DB.General().padFeatures, "a profile without the flag")
+    _G.GamepadMode, _G.InputUtil = nil, nil
     ns.Leader.SetupPad()
     local key = DUI.Pad.KeyOf("MENU_LEFT")
     ns.Leader.PadBind()
     T.eq(stub.overrides[key], nil, "the game's raid manager keeps it")
     T.eq((ns.Leader.PadBound()), false)
-    T.isnil(_G.DaylightUILeaderCard and _G.DaylightUILeaderCard.FocusGamepad, "not followed")
+    controller(true)
+    ns.Leader.PadBind()
+    T.eq(stub.overrides[key] and stub.overrides[key].click, "DaylightUILeaderTab", "the controller turned on: the card's")
     _G.GamepadMode, _G.InputUtil = nil, nil
+    ns.Leader.PadBind()
 end)

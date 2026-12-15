@@ -193,7 +193,10 @@ function UF.ClipToStart(f)
         Style.ClipSpan(f.dotVeil.bar:GetStatusBarTexture(), nil, nil, start)
         Style.ClipSpan(f.dotVeil.wedge, nil, nil, start)
     end
-    if f.cost then Style.ClipSpan(f.cost:GetStatusBarTexture(), nil, nil, start) end
+    if f.cost then
+        Style.ClipSpan(f.cost:GetStatusBarTexture(), nil, nil, start)
+        Style.ClipSpan(f.cost.wedge, nil, nil, start)
+    end
 end
 
 -- Whether the fill's moving edge (from UF.UnderOf's ends) leans under.
@@ -517,6 +520,8 @@ function UF.StyleOf(cfg)
     if own == "global" then
         local db = ns.module and ns.module.db
         own = db and db.look and db.look.style
+        -- A plugin's style made for some frames is never the one for every frame.
+        if ns.STYLES[own] and ns.STYLES[own].frames then return "daylight" end
     end
     return ns.STYLES[own] and own or "daylight"
 end
@@ -539,6 +544,16 @@ function UF.ShowsPower(cfg)
     return cfg.showPower ~= false
 end
 
+-- Whether a style's name row is kept with these settings: while the name sits
+-- on it or the health number does. A plugin's style can keep it always
+-- (rowAlways) or leave the number on the bar (rowNumber false).
+function UF.RowOn(style, cfg)
+    if style.row ~= true then return false end
+    if style.rowAlways then return true end
+    return (cfg.showName ~= false and cfg.nameOnBar ~= true)
+        or (cfg.showPercent == true and style.rowNumber ~= false)
+end
+
 -- How far a frame with these settings reaches above its top and below its
 -- bottom: its style's name row (f.hitTop) and power line (f.foot, with the
 -- border UF.ApplyShell gives it), in the frame's units. 0, 0 for a style with
@@ -547,7 +562,7 @@ end
 function UF.StyleReach(cfg, frame)
     local style = UF.StyleDef(cfg)
     local up, down = 0, 0
-    if style.row and ((cfg.showName ~= false and cfg.nameOnBar ~= true) or cfg.showPercent == true) then
+    if UF.RowOn(style, cfg) then
         up = tonumber(cfg.tabHeight) or UF.TAB_HEIGHT
     end
     if style.line and UF.ShowsPower(cfg) then
@@ -602,12 +617,12 @@ UF.CLASS_ICONS = {
 -- The pack's folder names, newest first. It used to be ElvUI_JiberishIcons.
 UF.ICON_PACKS = { "JiberishIcons", "ElvUI_JiberishIcons" }
 UF.ICON_STYLES = {
-    daylight = "DaylightUI", game = "Classic", fabled = "Fabled", fabledcore = "Fabled Core", fableddimension = "Fabled Dimension",
+    daylight = "DaylightUI", daylightbare = "DaylightUI no background", game = "Classic", fabled = "Fabled", fabledcore = "Fabled Core", fableddimension = "Fabled Dimension",
     fabledmyth = "Fabled Myth", fabledpixels = "Fabled Pixels", fabledpixelsv2 = "Fabled Pixels v2",
     fabledrealm = "Fabled Realm", fabledrealmv2 = "Fabled Realm v2", intothevoid = "Into the Void",
     fabledclass = "Fabled Class", fabledregalia = "Fabled Regalia",
 }
-UF.ICON_STYLE_ORDER = { "daylight", "game", "fabled", "fabledclass", "fabledcore", "fableddimension", "fabledmyth",
+UF.ICON_STYLE_ORDER = { "daylight", "game", "daylightbare", "fabled", "fabledclass", "fabledcore", "fableddimension", "fabledmyth",
     "fabledpixels", "fabledpixelsv2", "fabledrealm", "fabledrealmv2", "fabledregalia", "intothevoid" }
 -- Sheets only the new folder has (the old one has no spec sheet either). The
 -- old folder is never asked for them, since a missing file draws nothing.
@@ -659,7 +674,7 @@ local function oldPackLacks(key)
 end
 
 -- Styles that need no pack: Daylight UI's own and the game's.
-UF.ICON_BUILT_IN = { daylight = true, game = true }
+UF.ICON_BUILT_IN = { daylight = true, daylightbare = true, game = true }
 
 -- Plugins' class icon sets (DaylightUI.API's AddClassIcons), and one by its key.
 local function pluginIconSets()
@@ -769,6 +784,8 @@ function UF.ClassIcon(token, style, picks)
         return "Interface\\AddOns\\" .. pack .. "\\Media\\Class\\" .. style .. ".tga", x, x + 0.125, y, y + 0.125
     end
     local own = UF.CLASS_ICONS[token]
+    -- The same art cut out of its circle, in a folder of its own.
+    if own and style == "daylightbare" then own = "class\\bare\\" .. own:sub(7) end
     if own then return DUI.MEDIA .. own, 0, 1, 0, 1 end
 end
 
@@ -867,10 +884,12 @@ UF.NPC_CELLS, UF.NPC_UNKNOWN = 16, 10
 UF.NPC_ICONS = {
     daylight = { friendly = DUI.MEDIA .. "npc\\friendly.png", foes = DUI.MEDIA .. "npc\\sheet.png",
                  foesMirror = DUI.MEDIA .. "npc\\sheet-flip.png", size = 256 },
+    daylightbare = { friendly = DUI.MEDIA .. "npc\\bare\\friendly.png", foes = DUI.MEDIA .. "npc\\bare\\sheet.png",
+                     foesMirror = DUI.MEDIA .. "npc\\bare\\sheet-flip.png", size = 256 },
 }
 -- Menu words, translated by the options window like every menu's.
-UF.NPC_LOOKS = { daylight = "Daylight UI icons" }
-UF.NPC_LOOK_ORDER = { "daylight" }
+UF.NPC_LOOKS = { daylight = "Daylight UI icons", daylightbare = "DaylightUI no background" }
+UF.NPC_LOOK_ORDER = { "daylight", "daylightbare" }
 
 local function pluginNpcSets()
     local R = DUI.APIReport
@@ -1944,11 +1963,20 @@ end
 -- the border, the power bar inside, the line between and UF.MIN_HEALTH of
 -- health (like the breath bar, the border goes around, not into it).
 UF.MIN_HEALTH = 6
+-- The line between the health and an inside power bar: the frame's own
+-- separatorPx, else the usual. Returns it in the frame's units.
+UF.SEP_MAX = 20
+function UF.SepPx(f, cfg)
+    local n = type(cfg) == "table" and tonumber(cfg.separatorPx) or nil
+    n = n and math.max(0, math.min(UF.SEP_MAX, n)) or Style.SEPARATOR_PX
+    f.sepPx = n
+    return Pixel.Px(f, n)
+end
 function UF.OuterHeight(f, cfg, T)
     local h = 2 * Pixel.Snap(f, cfg.height / 2)
     local inner = Pixel.Snap(f, UF.MIN_HEALTH)
     if f.power and UF.ShowsPower(cfg) and (ns.PowerBar.Pick(f, cfg) or "inside") == "inside" then
-        inner = inner + Pixel.Snap(f, cfg.powerHeight) + Pixel.Px(f, Style.SEPARATOR_PX)
+        inner = inner + Pixel.Snap(f, cfg.powerHeight) + UF.SepPx(f, cfg)
     end
     return math.max(h, inner + 2 * T)
 end
@@ -1975,8 +2003,9 @@ function UF.Layout(f, cfg, text, keepSize)
     f.ringShare = style.ring
     f.backdropOn = style.backdrop == true and type(f.backdrop) == "table"
     f.foot = 0
-    local rowOn = f.nameRow and type(f.tab) == "table"
-        and ((cfg.showName ~= false and cfg.nameOnBar ~= true) or cfg.showPercent == true)
+    local rowOn = type(f.tab) == "table" and UF.RowOn(style, cfg)
+    f.rowNumber = f.nameRow and style.rowNumber ~= false
+    f.lineSquare = style.lineEnds == "square"
     f.hitTop = rowOn and (tonumber(cfg.tabHeight) or UF.TAB_HEIGHT) or 0
     -- Work out the angled end first, since corner icons keep clear of it.
     -- Each end is set on its own (UF.FrameEnds). side is the inner end when
@@ -2030,7 +2059,7 @@ function UF.Layout(f, cfg, text, keepSize)
     local inside = showPower and where == "inside"
     -- A tile sized by its header can't grow, so a tall power bar stops where
     -- it would leave less than UF.MIN_HEALTH of health.
-    local sep = Pixel.Px(f, Style.SEPARATOR_PX)
+    local sep = UF.SepPx(f, cfg)
     local powerH = 0
     if inside then
         local room = f:GetHeight() - 2 * T - sep - Pixel.Snap(f, UF.MIN_HEALTH)
@@ -2074,7 +2103,9 @@ function UF.Layout(f, cfg, text, keepSize)
         f.separator:ClearAllPoints()
         f.separator:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", insetL, T + powerH)
         f.separator:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -insetR, T + powerH)
-        f.separator:SetHeight(sep)
+        -- At 0 it stays as the health's anchor, too thin to see and not drawn.
+        f.separator:SetHeight(math.max(sep, 0.001))
+        f.separator:SetAlpha(sep > 0 and 1 or 0)
         f.health:SetPoint("BOTTOMRIGHT", f.separator, "TOPRIGHT", insetR - hR, 0)
     else
         f.health:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -hR, T)
@@ -2216,7 +2247,7 @@ function UF.Layout(f, cfg, text, keepSize)
         -- Each fill's moving edge takes the shape of the end it runs toward: the
         -- inner end, or the outer one when reversed.
         local H = f:GetHeight()
-        local ph = (showPower and where == "inside") and (f.power:GetHeight() + Pixel.Px(f, Style.SEPARATOR_PX)) or 0
+        local ph = (showPower and where == "inside") and (f.power:GetHeight() + sep) or 0
         local toward = f.growLeft and "left" or "right"
         local angled = (toward == f.spec.slant) and innerOn or (toward ~= f.spec.slant and outerOn)
         f.healthCut = angled and fullCut * (H - 2 * T - ph) / H or 0
@@ -2268,8 +2299,9 @@ function UF.Layout(f, cfg, text, keepSize)
     local nx, ny = cfg.healthTextX, cfg.healthTextY
     -- With a name row: on the row above the bar (bigger with the large
     -- number), sliding in with the row.
-    f.percentText:SetParent((f.nameRow and f.tab) or f.overlay)
-    if f.nameRow and f.tab then
+    local onRow = f.rowNumber and f.tab
+    f.percentText:SetParent(onRow or f.overlay)
+    if onRow then
         Style.SetTextSize(f.percentText, f.bigNumber and text.big or text.percent)
         UF.PlaceText(f.percentText, "BOTTOM" .. h, f.tab, "BOTTOM" .. h, dir * UF.ROW_NUMBER_INSET,
             UF.ROW_TEXT_LIFT, nx, ny)
@@ -2713,7 +2745,7 @@ function UF.RingShape(f, cfg)
     local shapeArt = UF.ShapeArt(cfg.portraitShape, outerRight)
     -- A classic portrait on the frame can be nudged off its place (Design
     -- mode). Set into the frame it can't: the border runs on round it.
-    ring.nudge = not free and not socket and cfg.portraitLook == "classic"
+    ring.nudge = not free and not socket and (cfg.portraitLook == "classic" or cfg.portraitLook == "bare")
     if ring.nudge then
         local nx, ny = Pixel.Snap(f, tonumber(cfg.portraitX) or 0), Pixel.Snap(f, tonumber(cfg.portraitY) or 0)
         off = off + (outerRight and nx or -nx)
@@ -2988,6 +3020,7 @@ function UF.LayoutPortrait(f, cfg)
     p.halo:SetDrawLayer("BACKGROUND", socket and 1 or -7)
     local geo = socket and { R = R, half = half, wide = D, off = off, outerRight = outerRight, shapeArt = shapeArt,
         opening = shapeArt and inner * UF.SQUARE or inner, free = f.portraitFree } or nil
+    UF.BarePortrait(f, p, cfg, R)
     p:Show()
     if f.portraitFree then
         -- On its own: the frame keeps its whole length and its own hit rect.
@@ -3016,6 +3049,76 @@ function UF.LayoutPortrait(f, cfg)
     end
     ns.Socket.Layout(f, geo)
     UF.SetHitRect(f, outerRight and 0 or -reach, outerRight and -reach or 0)
+end
+
+-- The No background look: the picture floats on its own, as big as the ring
+-- was, with no ring, dark backing or round crop. Icon art is see-through
+-- round its subject, so it gets a shadow in its own shape and, if chosen, a
+-- soft glow behind it in the ring's color. The game's 2D face has its
+-- background baked in, so it keeps its crop (UF.UpdatePortrait). Aggro goes
+-- to the frame's border, as with no ring.
+UF.BARE_DROP_ALPHA = 0.6
+UF.BARE_GLOW_SIZE = 2.2    -- across, in the ring's radius
+UF.BARE_GLOW_ALPHA = 0.55
+
+function UF.BarePortrait(f, p, cfg, R)
+    local bare = cfg.portraitLook == "bare"
+    p.bare = bare or nil
+    if not bare then
+        p.dropOn, p.glowOn = nil, nil
+        if p.drop then p.drop:Hide() end
+        if p.backGlow then p.backGlow:Hide() end
+        p.disc:Show()
+        return
+    end
+    p.ring:Hide()
+    p.threatBand:Hide()
+    p.pulse:Hide()
+    if p.flat then p.flat:Hide(); p.flatRed:Hide(); p.flatIn:Hide() end
+    p.noRing = true
+    p.disc:Hide()
+    p.shadow:Hide()
+    p.classSize = 2 * R
+    p.model:ClearAllPoints()
+    p.model:SetPoint("CENTER", p, "CENTER", 0, 0)
+    p.model:SetSize(2 * R, 2 * R)
+    -- Hidden class icons (battlegrounds) take their crop from these: a plain
+    -- square bigger than the icon cuts nothing.
+    p.maskFile, p.maskW, p.maskH = UF.SOLID_FILE, 2 * R + 2, 2 * R + 2
+    if not p.drop then
+        p.drop = p:CreateTexture(nil, "BACKGROUND", nil, -6)
+        p.drop:SetVertexColor(0, 0, 0, UF.BARE_DROP_ALPHA)
+        p.drop:Hide()
+        p.backGlow = p:CreateTexture(nil, "BACKGROUND", nil, -8)
+        p.backGlow:SetTexture(DUI.MEDIA .. "crest-glow.png")
+        p.backGlow:SetPoint("CENTER", p, "CENTER", 0, 0)
+        p.backGlow:Hide()
+    end
+    local at = f.portraitFree and f.portraitHolder or f
+    p.drop:ClearAllPoints()
+    p.drop:SetPoint("CENTER", p, "CENTER", Pixel.Px(at, 1), -Pixel.Px(at, 2))
+    p.drop:SetSize(p.classSize, p.classSize)
+    p.backGlow:SetSize(UF.BARE_GLOW_SIZE * R, UF.BARE_GLOW_SIZE * R)
+    p.dropOn = cfg.portraitDrop ~= false
+    p.glowOn = cfg.portraitGlow == true
+    p.backGlow:SetShown(p.glowOn)
+end
+
+-- Under No background, the icon goes uncropped with its shadow; anything
+-- else (a face, a model, every other look) keeps the crop and no shadow.
+function UF.BareIcon(p, icon)
+    local float = p.bare and icon or false
+    local masked = p.icon:GetNumMaskTextures() > 0
+    if float and masked then p.icon:RemoveMaskTexture(p.mask)
+    elseif not float and not masked then p.icon:AddMaskTexture(p.mask) end
+    if not p.drop then return end
+    if float and p.dropOn then
+        p.drop:SetTexture(p.icon:GetTexture())
+        p.drop:SetTexCoord(p.icon:GetTexCoord())
+        p.drop:Show()
+    else
+        p.drop:Hide()
+    end
 end
 
 -- How big the classic ring's soft shadow is next to the one it was drawn
@@ -3190,6 +3293,19 @@ function UF.PaintRing(f)
         p.ring:SetTexture(file)
         DUI.Palette.Paint(p.ring, "SetVertexColor", c, 1)
     end
+    if p.glowOn and p.backGlow then
+        -- No background's glow wears the ring's color, which it replaces.
+        local g = p.backGlow
+        g:SetAlpha(UF.BARE_GLOW_ALPHA)
+        if type(sr) ~= "nil" then
+            g:SetVertexColor(sr, sg, sb, 1)
+        elseif lo then
+            g:SetVertexColor(1, 1, 1, 1)
+            g:SetGradient("VERTICAL", lo, hi)
+        else
+            DUI.Palette.Paint(g, "SetVertexColor", UF.RING_COLOR, 1)
+        end
+    end
     local red = mode == "light" and file or lit
     if p.fillFile ~= red then
         p.fillFile = red
@@ -3252,7 +3368,7 @@ function UF.LayoutBackdrop(f, cfg, side, cut)
     b:SetPoint("TOPLEFT", f, "TOPLEFT", T, -T)
     b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -T, -T)
     b:SetPoint("BOTTOM", f.health, "TOP", 0, 0)
-    local ph = (f.separator and f.separator:IsShown()) and (f.power:GetHeight() + Pixel.Px(f, Style.SEPARATOR_PX)) or 0
+    local ph = (f.separator and f.separator:IsShown()) and (f.power:GetHeight() + Pixel.Px(f, f.sepPx or Style.SEPARATOR_PX)) or 0
     local bh = math.max(1, f:GetHeight() - 2 * T - f.health:GetHeight() - ph)
     local bw = math.max(1, f:GetWidth() - 2 * T)
     local outerRight = f.spec.slant == "left"
@@ -3409,6 +3525,7 @@ function UF.UpdatePortrait(f)
         p.rim:Hide()
         p.icon:SetSize(p.classSize, p.classSize)
         p.icon:Show()
+        UF.BareIcon(p, true)
         return
     elseif npc then
         mode = npc
@@ -3433,6 +3550,7 @@ function UF.UpdatePortrait(f)
             p.icon:SetTexCoord(l, r, t, b)
             p.icon:SetSize(p.classSize, p.classSize)
             p.icon:Show()
+            UF.BareIcon(p, true)
             return
         end
         local hiddenID
@@ -3441,6 +3559,7 @@ function UF.UpdatePortrait(f)
             p.model:Hide()
             p.rim:Hide()
             p.icon:Hide()
+            UF.BareIcon(p, false)
             UF.ShowHiddenIcons(f, hiddenID)
             return
         end
@@ -3450,7 +3569,10 @@ function UF.UpdatePortrait(f)
         p.model:Show()
         if UF.SetModel(p.model, u) then
             p.icon:Hide()
-            p.rim:SetShown(not p.shapeArt)   -- a square's straight band already covers the model's edges
+            UF.BareIcon(p, false)
+            -- A square's straight band already covers the model's edges, and
+            -- with no background the model has nothing round it.
+            p.rim:SetShown(not p.shapeArt and not p.bare)
             DUI.SafeCall(p.model.SetPortraitZoom, p.model, 1)
             DUI.SafeCall(p.model.SetCamDistanceScale, p.model, UF.MODEL_CLOSER)
             -- At the frame's right end the model turns toward its bar.
@@ -3465,6 +3587,7 @@ function UF.UpdatePortrait(f)
     UF.FaceCoords(p, f.spec.slant == "left")
     p.icon:SetSize(p.faceW, p.faceH)
     p.icon:Show()
+    UF.BareIcon(p, false)
 end
 
 -- The face cropped like an icon, then to the opening's shape so a wide or
@@ -4409,6 +4532,8 @@ function UF.ApplyThreat(f, level, flag)
     local red = UF.THREAT_COLORS.aggro
     UF.LightGlows(f, level and UF.THREAT_COLORS[level] or nil)
     if not f.showThreat then level, flag = nil, nil end
+    -- Plugins that draw the frame's edge themselves hear what is shown now.
+    if DUI.APIReport then DUI.APIReport.Threat(f, level) end
     local c = level and UF.THREAT_COLORS[level]
     if p then
         -- Plain red fills around the ring on the target, focus and you. A swap,
@@ -5745,16 +5870,48 @@ function UF.LayoutCost(f, cfg)
     f.cost:SetPoint("BOTTOM" .. lead, fill, "BOTTOM" .. lead, 0, 0)
     f.cost:SetWidth(f.power:GetWidth())
     f.cost:SetReverseFill(f.growLeft ~= true)
-    -- Both ends of the band copy the fill's own moving edge (laid out just
-    -- before this), so they lean the same way, under included.
+    -- The band's lead end copies the fill's own moving edge (laid out just
+    -- before this), under included.
     local dir, c, under = Style.GetFillAngle(f.power)
     Style.AngleFill(f.cost, dir, c, under)
-    Style.AngleTrail(f.cost, dir, c, under)
+    UF.LayoutCostWedge(f, lead, dir, c, under)
     local color = cfg.costColor or { 0, 0, 0 }
-    f.cost:SetStatusBarColor(color[1], color[2], color[3], cfg.costAlpha or 0.45)
+    local a = cfg.costAlpha or 0.45
+    f.cost:SetStatusBarColor(color[1], color[2], color[3], a)
+    f.cost.wedge:SetVertexColor(color[1], color[2], color[3], a)
     f.costPreview = cfg.costPreview ~= false
     if not f.costPreview then f.cost:Hide() end
     ns.PowerBar.PlaceRegen(f)
+end
+
+-- The cost shade's back end, leaning with its lead end. A band with two
+-- parallel angled ends spans its width plus the cut, so the back end is a
+-- wedge a cut wide behind the band, as the DoT veil's (Dots.LayoutVeil). Cut
+-- off the band itself, the shade lost a whole cut of its width.
+function UF.LayoutCostWedge(f, lead, side, cut, under)
+    local back = lead == "LEFT" and "RIGHT" or "LEFT"
+    local tex, w = f.cost:GetStatusBarTexture(), f.cost.wedge
+    local edge = Style.GetFillMask(f.cost)
+    if not (edge and edge.added) then edge = nil end
+    if w.edge ~= edge then
+        if w.edge then w:RemoveMaskTexture(w.edge) end
+        -- With a cost smaller than the cut, the wedge reaches past the fill's
+        -- leaning edge: the edge cuts it back.
+        if edge then w:AddMaskTexture(edge) end
+        w.edge = edge
+    end
+    w:ClearAllPoints()
+    if not edge then w:Hide(); return end
+    w:SetTexture(tex:GetTexture())
+    w:SetPoint("TOP" .. lead, tex, "TOP" .. back, 0, 0)
+    w:SetPoint("BOTTOM" .. lead, tex, "BOTTOM" .. back, 0, 0)
+    w:SetWidth(cut)
+    w.mask:SetTexture(Style.SlantImage(true, side, under, cut, f.power), "CLAMP", "CLAMP")
+    w.mask:ClearAllPoints()
+    w.mask:SetPoint("TOP" .. back, w, "TOP" .. back, 0, 0)
+    w.mask:SetPoint("BOTTOM" .. back, w, "BOTTOM" .. back, 0, 0)
+    w.mask:SetWidth(4 * cut)
+    w:Show()
 end
 
 local MANA = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
@@ -5888,6 +6045,13 @@ function UF.CostBar(owner, bar, clip)
     cost:SetValue(0)
     cost:Hide()
     if clip then Style.Clip(clip, cost:GetStatusBarTexture(), "inner") end
+    -- The band's angled back end: a wedge laid behind it (UF.LayoutCost).
+    local w = cost:CreateTexture(nil, "ARTWORK")
+    w.mask = cost:CreateMaskTexture()
+    w:AddMaskTexture(w.mask)
+    w:Hide()
+    if clip then Style.Clip(clip, w, "inner") end
+    cost.wedge = w
     return holder, cost
 end
 
@@ -6842,11 +7006,14 @@ if DUI.APIReport then
             healthBack = f.health and Style.BarBack(f.health),
             power = f.power, powerFill = f.power and f.power:GetStatusBarTexture(),
             powerBack = f.power and Style.BarBack(f.power),
-            name = f.nameText, level = f.status and f.status.levelText,
+            name = f.nameText, percent = f.percentText, level = f.status and f.status.levelText,
             texts = f.extraTexts, portrait = p, classIcon = p and p.icon,
             ring = p and p.ring, dragon = p and p.elite, model = p and p.model,
             crest = f.crest, badges = f.status and f.status.icons,
             border = shell and shell.border, band = shell and shell.band,
+            -- The whole shells, for a plugin that draws the edge itself (claims
+            -- "shell" and "lineShell" hide them).
+            shell = shell, lineShell = f.line and Style.GetShell(f.line) or nil,
             -- Its frame style's key and pieces, so a plugin's style paints only
             -- the frames wearing it.
             style = f.style or "daylight",
@@ -6855,6 +7022,7 @@ if DUI.APIReport then
         }
     end
     local function repaintFrame(f)
+        UF.SyncClaims(f)
         -- Remove a plugin's fill texture from the bars it released.
         if f.health and not UF.Owned(f, "healthFill") then Style.ResetBarFill(f.health) end
         if f.power and not UF.Owned(f, "powerFill") then Style.ResetBarFill(f.power) end
@@ -6866,5 +7034,21 @@ if DUI.APIReport then
     for _, kind in ipairs({ "unit", "party", "raid", "partypet" }) do
         DUI.APIReport.Parts(kind, parts)
         DUI.APIReport.Repainter(kind, repaintFrame)
+        DUI.APIReport.State(kind, function(f) return f.state end)
+        -- A member or tile: everything its settings can put around it. A unit
+        -- frame: its name tab or row, its power line and its portrait ring.
+        DUI.APIReport.Reach(kind, function(f)
+            local g = f.group
+            if g and g.Config then
+                local cfg, text = g:Config()
+                if type(cfg) == "table" then return ns.Group.Reach(f, cfg, text) end
+            end
+            local tab = f.tab
+            local up = f.hitTop or 0
+            if up == 0 and tab and tab:IsShown() and not f.nameRow then up = (f.tabHeight or 0) + math.max(0, f.tabY or 0) end
+            local ring = f.ringReach or 0
+            local outerLeft = not (f.spec and f.spec.slant == "left")
+            return up, f.foot or 0, outerLeft and ring or 0, outerLeft and 0 or ring
+        end)
     end
 end

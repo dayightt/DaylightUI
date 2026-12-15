@@ -174,9 +174,6 @@ ns.OPTIONS = { pages = {
               values = { game = "Default position", cursor = "At the cursor" }, order = { "game", "cursor" },
               desc = "Default position: where the game puts it, or where you dragged it in unlock mode. "
                   .. "Tooltips for bags, bars and other frames that place their own still sit beside what you hover." },
-            { type = "toggle", key = "padCorner", label = "Tooltip in the screen corner", since = "2.8.3",
-              desc = "Starts the tooltip right in the bottom-right corner, lower than the quest tracker. A spot you dragged it to in unlock mode still wins. When off, it starts a little further in.",
-              hidden = function(get) return not DaylightUI.Pad.Features() or get("anchor") == "cursor" end },
             { type = "slider", key = "cursorX", label = "Tooltip left / right of the cursor", min = -100, max = 100, step = 1, unit = "px",
               desc = "How far right of the cursor the tooltip's corner sits (below zero: to the left).",
               hidden = function(get) return get("anchor") ~= "cursor" end },
@@ -291,6 +288,19 @@ ns.OPTIONS = { pages = {
               desc = "Players' and creatures' tooltips show while you're fighting. When off, they stay hidden in a fight; hold Shift to see one." },
             { type = "toggle", key = "hideBobber", since = "2.2.4", label = "Hide the fishing bobber's tooltip",
               desc = "While your line is in the water, pointing at the bobber shows no tooltip, so nothing covers it. Clicking the bobber still reels in." },
+        } },
+    } },
+    -- Controller > Tooltip: only in a profile made for the controller, and only
+    -- while tooltips start at their default position.
+    { id = "controller", section = "Controller", order = 40, label = "Tooltip",
+      desc = "Where tooltips start while you play with a controller.",
+      hidden = function(get)
+          return DaylightUI.PrettyAside.Draws() or not DaylightUI.Pad.Features() or get("anchor") == "cursor"
+      end,
+      groups = {
+        { label = "Placement", items = {
+            { type = "toggle", key = "padCorner", label = "Tooltip in the screen corner", since = "2.8.3",
+              desc = "Starts the tooltip right in the bottom-right corner, lower than the quest tracker. A spot you dragged it to in unlock mode still wins. When off, it starts a little further in." },
         } },
     } },
 } }

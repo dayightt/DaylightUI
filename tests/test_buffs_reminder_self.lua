@@ -544,3 +544,33 @@ T.test("buffs reminder self: groups: rename, remove a member, remove the group",
     S.RemoveGroup(1)
     T.deq(DaylightUI:Get("Buffs", "settings.reminder.self.groups"), {})
 end)
+
+T.test("buffs reminder self: secret creature type: the strip's icons keep the icon's crop", function()
+    local BL = hunterWorld({ 1494, 19883 })
+    stub.units.target.creatureTypeID = stub.Secret(7)
+    stub.EnterCombat()
+    local e = entry(BL.Reminder.Collect(), "huntertracking")
+    -- The game answers GetTexCoord with all four corners, eight numbers,
+    -- whichever way the crop was set.
+    local W = stub.Widget
+    local get = W.GetTexCoord
+    W.GetTexCoord = function(self)
+        local c = { get(self) }
+        if #c == 4 then return c[1], c[3], c[1], c[4], c[2], c[3], c[2], c[4] end
+        return unpack(c)
+    end
+    local ok, err = pcall(BL.ReminderRow.Set, { e })
+    W.GetTexCoord = get
+    T.truthy(ok, tostring(err))
+    local t = BL.ReminderRow.active[1]
+    local function corners(tex)
+        local c = { get(tex) }
+        if #c == 4 then c = { c[1], c[3], c[1], c[4], c[2], c[3], c[2], c[4] } end
+        return table.concat(c, ",")
+    end
+    local want = corners(t.icon)
+    for i, tex in ipairs(t.strip.icons) do
+        T.eq(corners(tex), want, "tracking " .. i .. " cropped like the icon")
+    end
+    stub.LeaveCombat()
+end)
