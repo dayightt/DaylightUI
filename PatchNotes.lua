@@ -18,6 +18,7 @@ DUI.PatchNotes = {
         { "Plugins", "Plugins can give party and raid frames a whole new look while every Daylight UI feature keeps working" },
         { "Controller", "Daylight UI's own controller bars: your buttons in a cross that blooms when you hold a trigger (Controller › Action Bars)" },
         { "Controller", "A Daylight UI look for the rest of the controller HUD: the menu wheel as a ring of buttons, spell and pet wheels, the button legend, the swing ring, bar page marks and the loot roll list (Controller › HUD)" },
+        { "Info panel", "A new data text shows your experience per hour" },
     }, changed = {
         { "Options", "A new options window: settings are grouped by what's on your screen, many more fit in view at once, and Home has a search that lists matching settings as you type" },
         { "Options", "Switch Daylight UI's modules on and off for your character from the list on the left of the options" },
@@ -43,6 +44,8 @@ DUI.PatchNotes = {
         { "QoL", "Shift-clicking a battleground timer tells your team again, even while you're typing in chat" },
         { "Chat", "Shift-clicking a quest, item or recipe in a dungeon or battleground no longer stops your chat message from sending" },
         { "Loot rolls", "Sample loot rolls show in the preview again, so you can see and place them" },
+        { "Controller", "In a group, Select no longer gets stuck on the game's hidden raid window and goes to Daylight UI's pieces" },
+        { "Chat", "A channel keeps its color when its number changes, instead of another channel taking it" },
     } },
     { version = "2.8.6", date = "2026-12-14", summary = "Portraits without a background, plus fixes for cast bars, tooltips, proc flares and the hunter Track reminder.", new = {
         { "Unit frames", "Portraits without a background: a No background portrait look, and Daylight UI class and NPC icons without their circle" },
