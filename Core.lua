@@ -601,6 +601,49 @@ function DUI.Soon(fn)
     end
 end
 
+-- Hold to repeat, for the controller's left and right and the frame editor's
+-- nudges. DUI.Repeat runs step() at once, then again after wait seconds, then
+-- once every `every` seconds. It stops as soon as held() returns false.
+-- Starting a new hold ends the one before. It returns the hold, and
+-- DUI.StopRepeat(hold) ends that hold if it's still the one running. The
+-- frame that drives it is shown only while something is held.
+local repeating, repeatDriver
+
+local function repeatTick(self, dt)
+    local r = repeating
+    if not r or not r.held() then
+        repeating = nil
+        self:Hide()
+        return
+    end
+    r.left = r.left - dt
+    if r.left > 0 then return end
+    r.left = r.every
+    r.step()
+end
+
+function DUI.Repeat(step, held, wait, every)
+    if not repeatDriver then
+        repeatDriver = CreateFrame("Frame", nil, UIParent)
+        repeatDriver:Hide()
+        repeatDriver:SetScript("OnUpdate", repeatTick)
+    end
+    local r = { step = step, held = held, left = wait, every = every }
+    repeating = r
+    step()
+    if repeating == r then repeatDriver:Show() end
+    return r
+end
+
+function DUI.StopRepeat(r)
+    if r == nil or repeating ~= r then return end
+    repeating = nil
+    if repeatDriver then repeatDriver:Hide() end
+end
+
+-- The frame that drives the hold, for the tests.
+function DUI.RepeatDriver() return repeatDriver end
+
 -- Internal callbacks between core files and modules.
 
 local callbacks = {}

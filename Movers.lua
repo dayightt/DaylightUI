@@ -1476,45 +1476,36 @@ local function nudgeOnce(dx, dy, keyboard)
     Movers.RefreshEditor()
 end
 
--- Holding an arrow key or a nudge button keeps nudging: one step at once, then
--- after a short wait one each beat until it's let go. The driver runs only
--- while something is held, and checks the key or button is still down, since a
--- release over a typing box or off the button never reaches the editor.
+-- Holding an arrow key or a nudge button keeps nudging, faster than the
+-- controller's repeat (see DUI.Repeat). The hold ends when the key or mouse
+-- button comes up, even if the editor never hears it (let go over a typing
+-- box), when the editor moves to another frame or closes, and when a fight
+-- starts. A held button stops nudging while the cursor is off it, and starts
+-- again when the cursor comes back.
 Movers.HOLD_WAIT = 0.35 -- seconds held before it starts repeating
 Movers.HOLD_BEAT = 0.04 -- seconds between repeats after that
-local hold, holdDriver -- hold: { dx, dy, key (the held key, nil for a button), mover, wait }
+-- The running hold, and the key it's for (no key for a nudge button).
+local hold, holdKey
 
 local function stopHold()
-    hold = nil
-    if holdDriver then holdDriver:Hide() end
+    DUI.StopRepeat(hold)
+    hold, holdKey = nil, nil
 end
 
-local function stillHeld()
-    if hold.key then
-        return type(IsKeyDown) ~= "function" or IsKeyDown(hold.key) == true
+-- One step at once, then the repeat. button: the nudge button held, else key is.
+local function startHold(dx, dy, key, button)
+    local mover = editor.key
+    local function held()
+        if editor.key ~= mover or not editor:IsShown() or InCombatLockdown() then return false end
+        if key then return type(IsKeyDown) ~= "function" or IsKeyDown(key) == true end
+        return type(IsMouseButtonDown) ~= "function" or IsMouseButtonDown("LeftButton") == true
     end
-    return type(IsMouseButtonDown) ~= "function" or IsMouseButtonDown("LeftButton") == true
-end
-
-local function holdTick(_, dt)
-    if not hold or editor.key ~= hold.mover or InCombatLockdown() or not stillHeld() then
-        stopHold()
-        return
+    local function step()
+        if button and not button:IsMouseOver() then return end
+        nudgeOnce(dx, dy, key ~= nil)
     end
-    hold.wait = hold.wait - dt
-    if hold.wait > 0 then return end
-    hold.wait = Movers.HOLD_BEAT
-    nudgeOnce(hold.dx, hold.dy, hold.key ~= nil)
-end
-
-local function startHold(dx, dy, key)
-    if not holdDriver then
-        holdDriver = CreateFrame("Frame", nil, editor)
-        holdDriver:Hide()
-        holdDriver:SetScript("OnUpdate", holdTick)
-    end
-    hold = { dx = dx, dy = dy, key = key, mover = editor.key, wait = Movers.HOLD_WAIT }
-    holdDriver:Show()
+    hold = DUI.Repeat(step, held, Movers.HOLD_WAIT, Movers.HOLD_BEAT)
+    holdKey = key
 end
 
 local function nudgeButton(parent, dx, dy, text)
@@ -1526,11 +1517,10 @@ local function nudgeButton(parent, dx, dy, text)
     b:HookScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" or not editor.key then return end
         b.pressed = true
-        nudgeOnce(dx, dy)
-        startHold(dx, dy)
+        startHold(dx, dy, nil, b)
     end)
     b:HookScript("OnMouseUp", function()
-        if hold and not hold.key then stopHold() end
+        if hold and not holdKey then stopHold() end
         -- Let go off the button: no click follows to clear it.
         if not b:IsMouseOver() then b.pressed = nil end
     end)
@@ -1738,12 +1728,11 @@ local function buildEditor()
         local arrow = editor.key and Movers.ARROWS[key]
         self:SetPropagateKeyboardInput(not arrow)
         if arrow then
-            nudgeOnce(arrow[1], arrow[2], true)
             startHold(arrow[1], arrow[2], key)
         end
     end)
     editor:SetScript("OnKeyUp", function(_, key)
-        if hold and hold.key == key then stopHold() end
+        if hold and holdKey == key then stopHold() end
     end)
     editor:HookScript("OnHide", stopHold)
     editor:Hide()
@@ -1784,6 +1773,7 @@ function Movers.RefreshEditor()
 end
 
 function Movers.CloseEditor()
+    stopHold()
     if editor then DUI.Motion.Vanish(editor) end
 end
 
