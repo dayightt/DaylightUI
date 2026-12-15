@@ -10735,4 +10735,25 @@ L["Which of your other characters' items count: their bags, their bank, both, or
 L["With other counts"] = "含其他统计"
 L["With other counts: your bags show only when some are also in a bank or on another character. Always: the count shows for anything in your bags, so a stack split over many slots gets its total. Never: your bags are left out."] = "含其他统计：仅当某些物品同时存在于银行或其他角色身上时，才显示你的背包。始终：背包中的任何物品都显示数量，因此拆分到多个栏位的一组物品也会显示总数。从不：不包含你的背包。"
 
+L["%s tried to change or remove a saved profile. A plugin can add a profile, never replace or delete one, so nothing was changed."] = "%s 试图更改或删除已保存的配置文件。插件只能新增配置文件，不能替换或删除，因此未做任何更改。"
+L["%s: a frame style can be for player, target, focus, party or arena, not %s."] = "%s：框体样式可适用于玩家、目标、焦点、小队或竞技场，不能用于 %s。"
+L["2.0 runs the frame's border on around the portrait, so the two read as one piece. Classic lays the ring over the frame's end, as before. A portrait on its own wears the same border as a ring. No background drops the ring and the dark circle behind the picture, so icon art floats on its own; the game's 2D face keeps its round edge, and aggro reddens the frame's border."] = "2.0 会让框体的边框继续延伸环绕头像，使两者融为一体。经典模式仍像以前一样将头像环叠加在框体末端。单独显示的头像使用与头像环相同的边框。“无背景”会去掉头像环和头像背后的深色圆底，让图标素材独立显示；游戏自带的2D面孔仍保留圆形边缘，仇恨时框体边框会变红。"
+L["A soft glow behind the portrait, in the Ring color you pick below."] = "头像背后的柔和光晕，颜色取自下方选择的“环颜色”。"
+L["A soft shadow in the icon's own shape, so it stays easy to read over bright ground."] = "按图标自身形状添加柔和阴影，使其在明亮地面上依然清晰易读。"
+L["Class gradient: the unit's class colors (an NPC's are by how friendly it is), and the red aggro ring is shaded to match. Accent color: your accent on every frame. Daylight gradient: the logo's colors on every frame. Light: a gray ring. Dark: the same dark border as the frame. With No background it colors the glow behind the picture."] = "职业渐变：使用单位的职业颜色（NPC按友好程度），红色仇恨环也随之配色。强调色：所有框体都用你的强调色。Daylight渐变：所有框体都用徽标的颜色。浅色：灰色环。暗色：与框体相同的深色边框。选择“无背景”时，它决定头像背后的发光颜色。"
+L["Glow behind the picture"] = "头像背后的光晕"
+L["How far from the target the numbers start. Needs a spread above 0: numbers going straight up always start at the target."] = "数字起始位置与目标的距离。需要扩散值大于 0：垂直上升的数字始终从目标处开始。"
+L["Keep the game's"] = "保留游戏自带样式"
+L["No background"] = "无背景"
+L["Nudges the portrait sideways from its place at the frame's end, and the bars follow it. Classic and No background only; on its own the portrait moves anywhere in unlock mode."] = "让头像从框体末端的原位横向微调，计量条随之移动。仅限经典和“无背景”模式；单独使用时，头像可在解锁模式中移动到任意位置。"
+L["Nudges the portrait up or down from its place at the frame's end. Classic and No background only; on its own the portrait moves anywhere in unlock mode."] = "让头像从框体末端的原位上下微调。仅限经典和“无背景”模式；单独使用时，头像可在解锁模式中移动到任意位置。"
+L["Shadow under the picture"] = "头像下方的阴影"
+L["Use them"] = "使用"
+L["a plugin can add a profile, never replace or delete one"] = "插件只能新增配置文件，不能替换或删除"
+
+L["Click to copy this address."] = "点击以复制此地址。"
+L["Daylight UI has new controller bars and a new controller HUD: the menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. Use them? You can change this any time under Controller > Action Bars."] = "Daylight UI 推出了新的手柄动作条和新的手柄 HUD：菜单轮盘、法术轮盘、按键图例、平砍环、页面标记和拾取掷骰都以全新外观呈现。要使用它们吗？你可以随时在“手柄 > 动作条”中更改。"
+L["Press Ctrl+C to copy the link, then paste it in your browser."] = "按Ctrl+C复制链接，然后粘贴到浏览器中。"
+L["Your controller's bars, HUD and more."] = "你的手柄动作条、HUD 等更多内容。"
+
 end)
