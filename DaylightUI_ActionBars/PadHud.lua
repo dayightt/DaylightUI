@@ -43,6 +43,8 @@ local asked = false
 
 local function offer()
     if asked or Pad.On() ~= true or DUI:Get("ActionBars", "padOffer") ~= true then return end
+    -- What's new asks the same thing: one question, not two.
+    if DUI.Welcome.AsksPad() then return end
     asked = true
     DUI.Widgets.Ask({
         key = PadHud.OFFER_KEY,

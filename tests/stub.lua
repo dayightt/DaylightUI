@@ -5586,6 +5586,8 @@ function stub.Load(opts)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_Quests")
         stub.quests = QT
     end
+    -- What's new opens for everyone at login: only a test about it asks for it.
+    if DUI.Welcome and not opts.welcome then DUI.Welcome.VERSION = 0 end
     if opts.login ~= false then
         stub.FireEvent("PLAYER_LOGIN")
         -- No PLAYER_ENTERING_WORLD here, so end the fade engine's login phase and
