@@ -28,6 +28,7 @@ DUI.PatchNotes = {
         { "Quests", "Shift-clicking a quest or quest item links it in chat in dungeons, battlegrounds and boss fights too, and your message still sends" },
         { "Controller", "Buttons that did nothing on a controller now work: guild invites, notes, Guild Control and communities, removing a guild member, picking a title, Stop while crafting, and the Herbalism and Fishing tabs" },
         { "Controller", "Y opens a guild member's menu and takes an item back off a letter, and the D-pad reaches every Legacy reward, the inspect window's stats and the X that deletes a saved group finder filter" },
+        { "Controller", "Round controller buttons get the border glow like the square ones when bar backgrounds are on" },
         { "Controller", "View buffs works with Daylight UI's buff bar in every profile, and the buffs show right where the bar is instead of jumping" },
         { "Bags", "Scourgestones no longer fade with a check as if no quest needed them: you hand them in for reputation" },
         { "Unit frames", "With the class icons without a background, a class whose own icon came from an addon you no longer have shows without one too" },
