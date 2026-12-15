@@ -203,6 +203,35 @@ local function makeLine(card)
     return line
 end
 
+-- On a controller Up and Down go from version to version (the options window
+-- scrolls each into view). An open version is taller than the view and has
+-- nothing to stop on, so without this Down left the page for the list on the
+-- left and opened another page.
+function Notes.PadAim(card)
+    local row = card:GetParent()
+    local D, jump = SMART_NAV_INPUT_DIRECTION, SmartNavigation_AddJumpNavigationOverride
+    local clear = SmartNavigation_ClearJumpNavigationOverridesInDirection
+    if InCombatLockdown() or type(D) ~= "table" or type(jump) ~= "function" or type(clear) ~= "function"
+        or not row.cards then return end
+    -- Cards share a column when they start at the same left edge.
+    local col = card:GetLeft()
+    if type(col) ~= "number" then return end
+    local up, down, after, mine
+    for _, c in ipairs(row.cards) do
+        if c == card then mine = true
+        elseif c:IsShown() then
+            local left = c:GetLeft()
+            local same = type(left) == "number" and math.abs(left - col) < 1
+            if not mine and same then up = c end
+            if mine and same and not down then down = c end
+            if mine and not after then after = c end
+        end
+    end
+    down = down or after
+    if up then jump(card.head, D.UP, up.head) else clear(card.head, D.UP) end
+    if down then jump(card.head, D.DOWN, down.head) else clear(card.head, D.DOWN) end
+end
+
 local function makeCard(row)
     local W, C, INK = DUI.Widgets, DUI.Widgets.COLORS, DUI.Style.INK
     local card = CreateFrame("Frame", nil, row)
@@ -231,7 +260,11 @@ local function makeCard(row)
     card.head:SetScript("OnEnter", function() lit(true) end)
     card.head:SetScript("OnLeave", function() lit(card.head.padOn == true) end)
     -- On a controller the D-pad lights the title as a hover does, A opens it.
-    card.head.OnSmartNavSelect = function() card.head.padOn = true; lit(true) end
+    card.head.OnSmartNavSelect = function()
+        card.head.padOn = true
+        lit(true)
+        Notes.PadAim(card)
+    end
     card.head.OnSmartNavDeselect = function() card.head.padOn = nil; lit(card.head:IsMouseOver()) end
     card.head.OnSmartNavClick = function() Notes.Toggle(card.version) end
     card.title = W.Font(card.head, DUI.Style.FONT, SIZE.head, INK.TITLE)

@@ -881,6 +881,25 @@ function Panel.Refresh()
     pf.SetFilter(filter)
     if filter or was then pf.Layout("") end
     layoutContent()
+    Panel.PadKeep()
+end
+
+-- A setting that hides rows (a card's own switch off, a choice that has no
+-- more settings under it) can hide the very row the D-pad is on. It moves to
+-- the card's title line, else the page's first stop, rather than staying on
+-- a row fading away.
+function Panel.PadKeep()
+    if not (frame and frame:IsShown()) or InCombatLockdown() or not DUI.Pad.On() then return end
+    local sn = _G.SmartNavigation
+    local cur = type(sn) == "table" and sn.GetCurrentButton and sn:GetCurrentButton()
+    if type(cur) ~= "table" or not (cur.leaving or not cur:IsVisible()) then return end
+    local up = cur:GetParent()
+    while up and up ~= frame do
+        local head = up.head
+        if type(head) == "table" and head.padRow and head:IsVisible() then return DUI.Pad.Settle(head) end
+        up = up:GetParent()
+    end
+    if up == frame then DUI.Pad.Settle(Panel.FirstStop()) end
 end
 
 -- Gamepad support, modeled on the game's Settings window. Each row is a stop
@@ -1010,8 +1029,35 @@ function Panel.PadAimList(b)
     aim(b, SMART_NAV_INPUT_DIRECTION.RIGHT, Panel.FirstStop())
 end
 
+-- The game picks a named target (Right from the rail, Left and Right across
+-- columns, a version's Up and Down) even when it is scrolled out of view, and
+-- only its own nearest-stop moves scroll. So the page follows whatever the
+-- D-pad lands on.
+Panel.PAD_REVEAL = 12   -- room kept above or below a stop brought into view
+
+function Panel.PadReveal(b)
+    local child = scroll:GetScrollChild()
+    if not (child and b and b.GetTop) then return end
+    local up = b
+    while up and up ~= child do up = up:GetParent() end
+    if not up then return end
+    local top, at, bottom = child:GetTop(), b:GetTop(), b:GetBottom()
+    local sTop, sBottom = scroll:GetTop(), scroll:GetBottom()
+    for _, v in ipairs({ top, at, bottom, sTop, sBottom }) do
+        if type(v) ~= "number" then return end
+    end
+    local y, h, view, cur = top - at, at - bottom, sTop - sBottom, scroll:GetVerticalScroll()
+    local to = cur
+    if y < cur then to = y - Panel.PAD_REVEAL
+    elseif y + h > cur + view then to = y + h + Panel.PAD_REVEAL - view end
+    local range = scrollRange(scroll)
+    to = math.max(0, math.min(to, range))
+    if to ~= cur then scroll:SetVerticalScroll(to) end
+end
+
 function Panel.PadKeys()
     frame.padScroll = scroll
+    frame.SmartNavigationOnSelect = function(_, b) Panel.PadReveal(b) end
     -- On open the D-pad starts on the current page in the rail, like the game's
     -- Settings window (SmartNavPanelInfoAdded).
     frame.padFirst = function() return Panel.RailRow(current) end
@@ -1033,7 +1079,38 @@ function Panel.PadKeys()
             return at.control.text:GetText()
         end
     end
+    -- What was typed on Home's line, when Home shows.
+    local function homeLine()
+        local home = DUI.OptionsHome and DUI.OptionsHome.Current()
+        if not (home and home:IsVisible() and home.line) then return nil end
+        local text = home.line:GetText()
+        if type(text) == "string" and text ~= "" then return home.line end
+    end
+    -- A module's dot on a row of the rail: the D-pad's Right goes into the page,
+    -- so X switches the module from the row instead.
+    local function dotOf(at)
+        local d = at and at.dot
+        if d and d:IsShown() and (d.state == "on" or d.state == "off") then return d end
+    end
     frame.padKeys = {
+        -- B clears a search before it closes the window, as Escape does.
+        { key = "B", follow = true, label = L["Clear"],
+          when = function() return homeLine() ~= nil or query ~= "" end,
+          run = function()
+              local line = homeLine()
+              if line then
+                  line:SetText("")
+                  line:ClearFocus()
+              else
+                  nav.searchBox:SetText("")
+                  Panel.Search("")
+              end
+          end },
+        { key = "X", label = function(at)
+              return dotOf(at) and dotOf(at).state == "on" and L["Turn off"] or L["Turn on"]
+          end,
+          run = function(at) dotOf(at):Click() end,
+          when = function(at) return dotOf(at) ~= nil end },
         { key = "X", label = L["Light end"], run = function(at) at.padX() end,
           when = function(at) return at ~= nil and at.padX ~= nil and not at.disabled end },
         { key = "Y", label = RESET or L["Reset"], run = function(at)
@@ -1177,6 +1254,8 @@ function Panel.Search(text)
     if q == query then return end
     local was = query
     query = q
+    -- B's meaning follows the search (clear it, or close the window).
+    if DUI.Pad.On() then DUI.Pad.Refresh(frame) end
     W.CloseMenu()
     local pf = frame and pageFrames[current]
     if not pf then return end

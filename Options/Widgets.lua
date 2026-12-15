@@ -1581,9 +1581,10 @@ end
 -- Removes a frame from the gamepad cursor's stops: the X (B already closes)
 -- and scroll bars (the game treats anything with OnMouseDown as a stop and
 -- parked the cursor on the bar). Goes through the game's own call because a
--- hand-written field would taint. Controller UI only, out of combat.
+-- hand-written field would taint. Marked out of combat even while the
+-- controller UI is off, so turning it on later finds the mark in place.
 function W.PadSkip(f)
-    if not (DUI.Pad and DUI.Pad.On()) or type(SmartNavigation_MarkFrameIgnored) ~= "function" then return end
+    if type(SmartNavigation_MarkFrameIgnored) ~= "function" then return end
     DUI.AfterCombat(function() SmartNavigation_MarkFrameIgnored(f) end, f)
 end
 
@@ -1615,7 +1616,7 @@ end
 -- than up to a heading. The game's Settings lists do the same with a custom
 -- cursor anchor.
 function W.PadSpot(f)
-    if not (DUI.Pad and DUI.Pad.On()) or type(SmartNavigation_SetCustomCursorAnchorPointForFrame) ~= "function" then return end
+    if type(SmartNavigation_SetCustomCursorAnchorPointForFrame) ~= "function" then return end
     local spot = f:CreateTexture(nil, "BACKGROUND")
     spot:SetSize(2, 2)
     spot:SetPoint("LEFT", f, "LEFT", 2, 0)
@@ -3392,8 +3393,11 @@ function W.Scroll(sf, opts)
     end
 
     -- The gamepad D-pad scrolls the list itself, bypassing the bar (SmartNavigation HandleScroll).
-    if DUI.Pad and DUI.Pad.On() and not opts.read then
-        sf:HookScript("OnVerticalScroll", function() if not goal then bar.Wake() end end)
+    -- Hooked whatever the mode, as the controller UI can be turned on later.
+    if not opts.read then
+        sf:HookScript("OnVerticalScroll", function()
+            if not goal and DUI.Pad and DUI.Pad.On() then bar.Wake() end
+        end)
     end
 
     if opts.wheel ~= false then
@@ -5594,8 +5598,10 @@ function W.PickList(spec)
         end
         b.switch:SetScript("OnClick", flip)
         b.cell:SetScript("OnClick", function() b.switch:Click() end)
-        stop(row, b.cell, { type = "toggle", get = function() return c.on() == true end }, function() b.switch:Click() end)
+        -- The switch is the cell's control before the cell is marked, so the
+        -- marks skip it: the cell is the one stop.
         b.cell.control = b.switch
+        stop(row, b.cell, { type = "toggle", get = function() return c.on() == true end }, function() b.switch:Click() end)
         stop(row, b.name, { type = "custom" }, function() b.name:Click() end)
     end
     for _, c in ipairs(spec.choices) do
@@ -7140,6 +7146,14 @@ local function iconTile(f)
     end
     b:SetScript("OnEnter", function() ease(1) end)
     b:SetScript("OnLeave", function() ease(0) end)
+    -- Only the rows in view have tiles, so the D-pad finds nothing past them:
+    -- a tile picked on the edge row scrolls the grid a row and keeps the D-pad
+    -- on the same icon, one row in from the edge.
+    function b.OnSmartNavSelect()
+        ease(1)
+        if f.padShift then f.padShift(b) end
+    end
+    function b.OnSmartNavDeselect() ease(0) end
     b:SetScript("OnClick", function(self)
         if DUI.Sound then DUI.Sound.Play("click") end
         local spec, icon = f.spec, self.iconValue
@@ -7175,7 +7189,7 @@ local function iconDraw(f)
             end
             local i = (row + r) * I.cols + c + 1
             local icon = i <= count and iconAt(f, i) or nil
-            b.iconValue = icon
+            b.iconValue, b.padR, b.padC = icon, r, c
             b:SetShown(icon ~= nil)
             if icon then
                 b:ClearAllPoints()
@@ -7225,6 +7239,23 @@ local function iconBuild()
     f.bar = W.Scroll(f.grid, { step = I.wheel,
         read = function() return iconRange(f) end,
         write = function(v) f.at = v; iconDraw(f) end })
+    function f.padShift(b)
+        local pitch = iconPitch()
+        local _, max = iconRange(f)
+        local row = math.floor(f.at / pitch)
+        local r = b.padR or 0
+        local to = row
+        if r < 1 and f.at > 0 then to = row + r - 1
+        elseif r > I.rows - 2 then to = row + r - (I.rows - 2) end
+        local at = math.max(0, math.min(to * pitch, max))
+        if at == f.at then return end
+        local icon = row + r   -- the picked icon's row in the whole list
+        f.at = at
+        iconDraw(f)
+        f.bar.Update()
+        local now = f.tiles[(icon - math.floor(f.at / pitch)) * I.cols + (b.padC or 0) + 1]
+        if now and now ~= b and now:IsShown() then DUI.Pad.Aim(now) end
+    end
     Win.Drag(f, {})
     Win.Keys(f, function(key)
         if key == "ESCAPE" then W.CloseIcons(); return true end

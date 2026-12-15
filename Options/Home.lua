@@ -459,6 +459,10 @@ local function build(parent)
     lf.keyHint = W.Font(lf, W.BODY, Home.CAPS, INK.OFF, "RIGHT")
     lf.keyHint:SetPoint("RIGHT", lf, "RIGHT", -LN.side, 0)
     lf.keyHint:SetText(L["Ctrl F"])
+    -- Only for a keyboard: on a controller A on the line does the same.
+    local function keyHint() lf.keyHint:SetShown(not (DUI.Pad and DUI.Pad.On())) end
+    keyHint()
+    DUI.On("PadChanged", keyHint)
     home.line = W.Input(lf, { height = LN.h, size = LN.text, hint = L["Type what you want to change"],
         onChange = function(text) home.Typed(text) end })
     local e = home.line
@@ -482,6 +486,11 @@ local function build(parent)
     home.lineHit:SetScript("OnLeave", function() e.Ease() end)
     e:HookScript("OnEditFocusGained", function() home.lineHit:Hide() end)
     e:HookScript("OnEditFocusLost", function() home.lineHit:Show() end)
+    -- On a controller the holder is the line's one stop: the box under it
+    -- would be a second stop in the same spot, and A on it may not focus it.
+    W.PadSkip(e)
+    function home.lineHit.OnSmartNavSelect() e.padOn = true; e.Ease() end
+    function home.lineHit.OnSmartNavDeselect() e.padOn = nil; e.Ease() end
 
     -- Six words to type with a click.
     home.chipRow = CreateFrame("Frame", nil, home.horizon)
@@ -655,6 +664,9 @@ local function wire(home)
         if q ~= "" then home.Hurry() end
         home.query = q
         list.Fill(q)
+        -- B clears the line while it holds words (the options window's keys).
+        local P = panel()
+        if P and DUI.Pad and DUI.Pad.On() then DUI.Pad.Refresh(P.Frame()) end
     end
 
     -- Row i (1..n, then "See all"), lit; the first is picked on every new letter.
