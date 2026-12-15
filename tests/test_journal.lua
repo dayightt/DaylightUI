@@ -1198,7 +1198,10 @@ T.test("journal on a controller: the game's see-through pieces under it are skip
     T.truthy(any > 0)
     T.falsy(marked[f], "never the journal itself")
     J.Veil(false)
-    T.eq(next(marked), nil, "switched off: the game's pieces are stops again")
+    -- The journal's own X and scroll bars stay marked: they are never stops.
+    for _, c in ipairs({ qm:GetChildren() }) do
+        if c ~= f then T.isnil(marked[c], "switched off: the game's pieces are stops again") end
+    end
     _G.SmartNavigation_MarkFrameIgnored, _G.SmartNavigation_ClearIgnoreStatus = nil, nil
 end)
 
