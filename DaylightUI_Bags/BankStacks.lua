@@ -17,6 +17,7 @@ ns.BankStacks = BankStacks
 BankStacks.ICON = "ui-plus.png"
 BankStacks.DELAY = 0.15       -- seconds between moves, as the bag's own stacking
 BankStacks.MAX_MOVES = 200    -- cap per click
+BankStacks.LAND_WAIT = 3      -- seconds a move may take to land before going on
 
 local running = false
 
@@ -124,11 +125,21 @@ step = function(bankType, moves, skip)
         C_Container.PickupContainerItem(m.to.bag, m.to.slot)
         -- Whatever didn't fit goes back where it came from.
         if cursorBusy() and type(ClearCursor) == "function" then ClearCursor() end
-        C_Timer.After(BankStacks.DELAY, function()
-            local now = infoAt(m.from.bag, m.from.slot)
-            if now and now.hyperlink == link and now.stackCount == count then skip[m.itemID] = true end
+        -- Until the server answers, both slots read as before, locked: only an
+        -- unlocked slot that still holds the same stack was refused.
+        local waited = 0
+        local function landed()
+            local now, there = infoAt(m.from.bag, m.from.slot), infoAt(m.to.bag, m.to.slot)
+            local locked = (now and now.isLocked) or (there and there.isLocked)
+            if locked and waited < BankStacks.LAND_WAIT and not stopped(bankType) then
+                waited = waited + BankStacks.DELAY
+                C_Timer.After(BankStacks.DELAY, landed)
+                return
+            end
+            if not locked and now and now.hyperlink == link and now.stackCount == count then skip[m.itemID] = true end
             beat(bankType, moves + 1, skip)
-        end)
+        end
+        C_Timer.After(BankStacks.DELAY, landed)
         return
     end
     C_Timer.After(BankStacks.DELAY, function() beat(bankType, moves + 1, skip) end)

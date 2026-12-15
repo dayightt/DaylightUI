@@ -5377,6 +5377,47 @@ T.test("bank: Add to existing stacks moves what the bank holds, stacks first, an
     T.falsy(CursorHasItem(), "nothing left on the cursor")
 end)
 
+-- The real server: a move lands a few beats later, and until then both slots
+-- read as before, locked.
+local function slowServer()
+    local pickup = C_Container.PickupContainerItem
+    local from
+    C_Container.PickupContainerItem = function(bag, slot)
+        if not from then
+            from = { bag = bag, slot = slot }
+            world.items[bag][slot].isLocked = true
+            return
+        end
+        local a, b = from, { bag = bag, slot = slot }
+        from = nil
+        if world.items[b.bag][b.slot] then world.items[b.bag][b.slot].isLocked = true end
+        local wait = 3
+        local function land()
+            wait = wait - 1
+            if wait > 0 then C_Timer.After(0.1, land); return end
+            world.items[a.bag][a.slot].isLocked = nil
+            if world.items[b.bag][b.slot] then world.items[b.bag][b.slot].isLocked = nil end
+            pickup(a.bag, a.slot)
+            pickup(b.bag, b.slot)
+        end
+        C_Timer.After(0.1, land)
+    end
+end
+
+T.test("bank: Add to existing stacks moves everything in one click when the server is slow", function()
+    local ns = stacksLogin()
+    world.items[1][9] = ore(MYTHRIL, 20)              -- a third Mythril stack
+    slowServer()
+    addToStacks(ns)
+    settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.isnil(world.items[1][6], "every Mythril stack went in")
+    T.isnil(world.items[1][9])
+    T.isnil(world.items[1][8], "and the Mageweave")
+    T.eq(world.items[1][5].itemID, IRON, "Iron Ore stays")
+    T.falsy(CursorHasItem(), "nothing left on the cursor")
+end)
+
 T.test("bank: Add to existing stacks moves one item a beat apart", function()
     local ns = stacksLogin()
     addToStacks(ns)
