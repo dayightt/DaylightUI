@@ -299,6 +299,8 @@ local function bound(key)
             if t == "AnyUp" or t:find("Up$") then ups = true end
         end
         local button = o.button or "LeftButton"
+        -- A secure button runs its action as well as its scripts.
+        if b:GetAttribute("type") then fn = stub.SecureClick end
         if fn and downs then fn(b, button, true) end
         if fn and ups then fn(b, button, false) end
     end)
@@ -412,6 +414,7 @@ function F.Install(on)
         if C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat) then return end
         for i, f in ipairs(self.shown) do if f == frame then table.remove(self.shown, i); break end end
         if self.focused == frame then self:Focus(self.shown[#self.shown]) end
+        if #self.shown == 0 then self.isUIFocused = false end
     end
     manager.HandlePopupShown = manager.FrameShown
     manager.HandlePopupHide = manager.FrameHidden

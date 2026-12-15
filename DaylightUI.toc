@@ -44,6 +44,7 @@ DamageText.lua
 Motion.lua
 Sound.lua
 Pad.lua
+PadInvite.lua
 Media.lua
 Health.lua
 Weapons.lua

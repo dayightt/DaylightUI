@@ -1241,6 +1241,16 @@ function Pad.Follow(frame, close, manual)
     if frame:IsShown() then sync(frame) end
 end
 
+-- Puts a HUD piece on the list next to the window that has the D-pad, without
+-- taking it (frame.padSecond), so LT and RT reach it. Only while a window has
+-- the D-pad: listed while the player is running, it would take it.
+function Pad.ListBeside(frame)
+    local m = manager()
+    if not m or m.isUIFocused ~= true or not followed[frame] or told[frame] then return end
+    if fight or InCombatLockdown() or not frame:IsShown() then return end
+    sync(frame)
+end
+
 function Pad.FocusManual(frame)
     local m = manager()
     if not followed[frame] or not frame:IsShown() or fight or InCombatLockdown() or not m then return false end
@@ -1288,7 +1298,7 @@ end
 -- fight (bindings can't change then). With mouse and keyboard: Select stays
 -- the game's.
 Pad.HUD_NEXT = "DaylightUIPadHudNext"
-Pad.HUD_ORDER = { reminders = 10, infopanel = 50, meter = 51, recipes = 60 }
+Pad.HUD_ORDER = { invite = 1, reminders = 10, infopanel = 50, meter = 51, recipes = 60 }
 local hud = {}         -- { frame, available } in Select's order
 local hudBind, hudBound = nil, false
 
