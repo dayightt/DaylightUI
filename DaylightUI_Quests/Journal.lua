@@ -1482,6 +1482,14 @@ function Journal.ClearOfClose(qm)
     return (plainNumber(s) and s > 0) and (qt - low) / s or 0
 end
 
+-- The map's corner grip (Skins) sits in the holder while it covers that corner,
+-- so it hears of every change.
+local function showHolder(on)
+    if holder:IsShown() == on then return end
+    holder:SetShown(on)
+    DUI.Fire("QuestJournalCovers", on)
+end
+
 function Journal.Follow()
     local qm = Journal.Panel()
     if not (holder and qm and f) then return end
@@ -1493,7 +1501,7 @@ function Journal.Follow()
     end
     if f:GetParent() == qm or not (f:IsShown() and qm:IsVisible()) then
         stepAside(false)
-        if holder:IsShown() then holder:Hide() end
+        showHolder(false)
         return
     end
     local now = GetTime()
@@ -1512,7 +1520,7 @@ function Journal.Follow()
     local away = covered or Journal.OtherTab(qm)
     stepAside(away)
     if away then
-        if holder:IsShown() then holder:Hide() end
+        showHolder(false)
         return
     end
     local strata = qm:GetFrameStrata()
@@ -1526,7 +1534,7 @@ function Journal.Follow()
         local alpha = uiAlpha > 0 and math.min(1, mapAlpha / uiAlpha) or 0
         if math.abs(holder:GetAlpha() - alpha) > 0.001 then holder:SetAlpha(alpha) end
     end
-    if not holder:IsShown() then holder:Show() end
+    showHolder(true)
 end
 
 function Journal.Build()

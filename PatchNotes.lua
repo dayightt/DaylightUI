@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", fixed = {
         { "Options", "The dot beside Loot feed and Minimap said they were on when they were off, and switched off far more than that one thing" },
+        { "World map", "You can drag the map's bottom right corner to resize it again while the quest list is open" },
     } },
     { version = "3.0", date = "2026-12-15", summary = "Two big reworks lead 3.0. The options window is rebuilt: everything is grouped by what's on your screen, and you can just type what you want to change. And playing with a controller now feels like Daylight UI: action bars that bloom when you hold a trigger, a whole new menu wheel, and guild, mail, professions and more that work without the mouse. Plus Daylight Special, a new ready-made setup.", new = {
         { "Options", "A whole new options window: find any setting in seconds, with far more in view at once" },

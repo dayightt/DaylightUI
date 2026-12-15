@@ -92,3 +92,75 @@ T.test("map open: pins and unexplored areas still draw on every open", function(
     T.eq(reveal, 2, "unexplored areas drawn on each open")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- A report: the map's bottom right corner could not be dragged, and its grip did
+-- not light under the mouse. The map is drawn as one picture, and the quest
+-- journal lies outside it, so the journal covered the grip whatever its level.
+T.test("map open: the corner grip lies over the quest journal, and in the map without it", function()
+    stub.Load({ skins = true, quests = true, before = function()
+        QW.world({ quests = { QW.quest(1, "Princess Must Die!", { zone = "Elwynn Forest", level = 10 }) },
+            zone = "Elwynn Forest", map = true })()
+        _G.UpdateUIPanelPositions = function() end
+    end })
+    stub.RunTimers()
+    local J, M = stub.quests.Journal, stub.skins.MapMove
+    local map, grip, journal = WorldMapFrame, M.grip, J.frame
+    map:SetSize(1000, 500)
+    map.__center = { 600, 500 }
+    QW.ShowLog(true)
+    stub.RunTimers()
+    T.eq(journal:IsVisible(), true)
+    T.eq(grip:IsVisible(), true)
+    T.truthy(stub.DrawnOver(grip, journal), "the grip over the journal")
+    T.truthy(stub.DrawnOver(grip, journal.quest.footer.frame), "and over its footer")
+    T.eq(select(2, grip:GetPoint(1)), map, "still in the map's corner")
+
+    -- A drag still sizes the map.
+    stub.cursorPos = { 1100, 250 }
+    grip:GetScript("OnMouseDown")(grip, "LeftButton")
+    stub.cursorPos = { 1000, 250 }
+    M.SizeStep()
+    T.near(map:GetScale(), 0.9, 0.011)
+    grip:GetScript("OnMouseUp")(grip, "LeftButton")
+    stub.RunOnUpdate(J.holder, 0.02)
+    T.near(grip:GetEffectiveScale(), map:GetEffectiveScale(), 0.001, "as big as the map makes it")
+    map:SetAlpha(0.5)
+    stub.RunOnUpdate(J.holder, 0.02)
+    T.near(grip:GetEffectiveAlpha(), 0.5, 0.001, "fades with the map as you move")
+    map:SetAlpha(1)
+
+    -- The quest list folded away: the grip stays, now in the map itself.
+    QuestMapFrame:Hide(); UpdateUIPanelPositions(map)
+    T.eq(journal:IsVisible(), false)
+    T.eq(grip:IsVisible(), true, "no journal: the grip is still there")
+    T.eq(grip:GetFrameStrata(), "HIGH")
+    T.eq(grip:GetFrameLevel(), M.GRIP_LEVEL)
+
+    -- Opened again in a fight.
+    stub.combat = true
+    QuestMapFrame:Show(); UpdateUIPanelPositions(map)
+    T.truthy(stub.DrawnOver(grip, journal), "over it in a fight too")
+    stub.combat = false
+
+    -- Maximized it's the game's: no grip. Back to small it returns.
+    map.isMaximized = true
+    M.Apply()
+    T.eq(grip:IsVisible(), false)
+    map.isMaximized = false
+    M.Apply()
+    T.eq(grip:IsVisible(), true)
+    T.truthy(stub.DrawnOver(grip, journal))
+
+    QW.ShowLog(false)
+    T.eq(grip:IsVisible(), false, "gone with the map")
+
+    -- The journal switched off with the map open.
+    QW.ShowLog(true)
+    stub.RunTimers()
+    DaylightUI:Set("Quests", "journal", false)
+    stub.RunTimers()
+    T.eq(J.holder:IsShown(), false)
+    T.eq(grip:IsVisible(), true, "the game's own quest list: the grip is in the map")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.UpdateUIPanelPositions = nil
+end)

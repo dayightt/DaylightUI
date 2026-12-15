@@ -939,6 +939,28 @@ function Widget:GetFrameStrata()
     return nil
 end
 function Widget:GetFrameLevel() return self.__level end
+-- Whether a draws over b (and takes the mouse first) where they overlap. A frame
+-- made with frameBuffer="true" (the world map, Blizzard_WorldMap.xml) is drawn as
+-- one picture at its own strata and level: the strata and level of a piece inside
+-- only count against its other pieces, never against a frame outside.
+local STRATA = { WORLD = 0, BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5,
+    FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+function stub.DrawnOver(a, b)
+    local function buffers(f)
+        local out = {}
+        while f do
+            if rawget(f, "__frameBuffer") then table.insert(out, 1, f) end
+            f = rawget(f, "__parent")
+        end
+        return out
+    end
+    local inA, inB, i = buffers(a), buffers(b), 1
+    while inA[i] and inA[i] == inB[i] do i = i + 1 end
+    a, b = inA[i] or a, inB[i] or b
+    local sa, sb = STRATA[a:GetFrameStrata() or "MEDIUM"], STRATA[b:GetFrameStrata() or "MEDIUM"]
+    if sa ~= sb then return sa > sb end
+    return (a:GetFrameLevel() or 0) > (b:GetFrameLevel() or 0)
+end
 -- Raise puts a frame on top of every other frame in its strata, as in the client
 -- (whose frame levels stop at 10000).
 function Widget:Raise()
