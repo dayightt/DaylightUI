@@ -1306,7 +1306,7 @@ applyLook = function(btn)
             parts.hover = true
             if parts.L.hoverBorder then Skin.PaintBorder(btn, parts) end
             local mode = parts.L.tooltips
-            if mode == "never" or (mode == "nocombat" and InCombatLockdown()) then
+            if mode == "never" or (mode == "nocombat" and InCombatLockdown()) or ns.PadBars.Unseen(btn) then
                 GameTooltip:SetAlpha(0)
                 parts.mutedTip = true
             end
