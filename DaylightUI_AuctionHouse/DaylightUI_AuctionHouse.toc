@@ -24,6 +24,7 @@ Browse.lua
 Buy.lua
 Post.lua
 Scan.lua
+Disenchant.lua
 Tooltip.lua
 Options.lua
 ScanBand.lua
