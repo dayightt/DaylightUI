@@ -540,3 +540,27 @@ test("options bars: the Paging intro doesn't repeat its title; Copy from's row i
     T.eq(copy.rows[1].item.label, "Another bar")
     T.eq(copy.rows[1].control.text:GetText(), "Pick a bar")
 end)
+
+-- The wheel in unlock mode gives a bar a size of its own, which no row on this
+-- page shows: a copy that left it out drew the two bars at different sizes.
+test("options bars: Copy the bar takes the size set in unlock mode along, and the spot stays", function()
+    local DUI = login()
+    local M = DUI.Movers
+    open()
+    clickName("right")
+    M.SetPieceScale("actionbars.right", 0.9)
+    local copy = cardNamed("Copy from")
+    DUI.DB.Positions()["actionbars.right"] = { point = "CENTER", relPoint = "CENTER", x = 40, y = -210 }
+    copy.rows[1].item.set("left")
+    copy.rows[2].item.func()
+    stub.RunTimers()
+    T.eq(M.PieceScale("actionbars.right"), 1, "Bar 4 is drawn as big as Bar 3")
+    T.eq(M.PieceScale("actionbars.left"), 1, "the copied bar keeps its own")
+    T.deq(DUI.DB.Positions()["actionbars.right"], { point = "CENTER", relPoint = "CENTER", x = 40, y = -210 }, "it stays where it was")
+
+    M.SetPieceScale("actionbars.left", 1.2)
+    copy.rows[1].item.set("left")
+    copy.rows[2].item.func()
+    T.near(M.PieceScale("actionbars.right"), 1.2, 0.001, "a bigger one is copied too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

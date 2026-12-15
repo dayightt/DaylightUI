@@ -829,6 +829,13 @@ end
 -- Every bar in a list, its switch beside its name; the picked bar's settings
 -- in cards beside it. An action bar can copy another's shape and fade.
 local SHAPE_FIELDS = { "icons", "rows", "size", "height", "pad", "vertical", "corner", "visible" }
+-- The size given to a bar with the mouse wheel in unlock mode.
+local function copyScale(from, to)
+    local keys = {}
+    for _, def in ipairs(ns.Bars.DEFS) do keys[def.key] = ns.Bars.MoverKey(def) end
+    local Movers = DaylightUI.Movers
+    Movers.SetPieceScale(keys[to], Movers.PieceScale(keys[from]))
+end
 local function isAction(key)
     for _, def in ipairs(ns.Bars.DEFS) do
         if def.key == key then return def.kind == "action" end
@@ -904,6 +911,7 @@ local layoutGroups = DaylightUI.Widgets.PickList({ label = "Your bars", page = "
                  end
                  for _, f in ipairs(SHAPE_FIELDS) do copy(f) end
                  for _, f in ipairs(DaylightUI.Fade.FIELDS) do copy("fade." .. f) end
+                 copyScale(from, to)
              end } })
 local layoutDesc = "Switch bars on and off, and set each one's size and shape."
 
