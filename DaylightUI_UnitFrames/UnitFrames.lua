@@ -520,6 +520,8 @@ function UF.StyleOf(cfg)
     if own == "global" then
         local db = ns.module and ns.module.db
         own = db and db.look and db.look.style
+        -- A plugin's style made for some frames is never the one for every frame.
+        if ns.STYLES[own] and ns.STYLES[own].frames then return "daylight" end
     end
     return ns.STYLES[own] and own or "daylight"
 end
@@ -542,6 +544,16 @@ function UF.ShowsPower(cfg)
     return cfg.showPower ~= false
 end
 
+-- Whether a style's name row is kept with these settings: while the name sits
+-- on it or the health number does. A plugin's style can keep it always
+-- (rowAlways) or leave the number on the bar (rowNumber false).
+function UF.RowOn(style, cfg)
+    if style.row ~= true then return false end
+    if style.rowAlways then return true end
+    return (cfg.showName ~= false and cfg.nameOnBar ~= true)
+        or (cfg.showPercent == true and style.rowNumber ~= false)
+end
+
 -- How far a frame with these settings reaches above its top and below its
 -- bottom: its style's name row (f.hitTop) and power line (f.foot, with the
 -- border UF.ApplyShell gives it), in the frame's units. 0, 0 for a style with
@@ -550,7 +562,7 @@ end
 function UF.StyleReach(cfg, frame)
     local style = UF.StyleDef(cfg)
     local up, down = 0, 0
-    if style.row and ((cfg.showName ~= false and cfg.nameOnBar ~= true) or cfg.showPercent == true) then
+    if UF.RowOn(style, cfg) then
         up = tonumber(cfg.tabHeight) or UF.TAB_HEIGHT
     end
     if style.line and UF.ShowsPower(cfg) then
@@ -1951,11 +1963,20 @@ end
 -- the border, the power bar inside, the line between and UF.MIN_HEALTH of
 -- health (like the breath bar, the border goes around, not into it).
 UF.MIN_HEALTH = 6
+-- The line between the health and an inside power bar: the frame's own
+-- separatorPx, else the usual. Returns it in the frame's units.
+UF.SEP_MAX = 20
+function UF.SepPx(f, cfg)
+    local n = type(cfg) == "table" and tonumber(cfg.separatorPx) or nil
+    n = n and math.max(0, math.min(UF.SEP_MAX, n)) or Style.SEPARATOR_PX
+    f.sepPx = n
+    return Pixel.Px(f, n)
+end
 function UF.OuterHeight(f, cfg, T)
     local h = 2 * Pixel.Snap(f, cfg.height / 2)
     local inner = Pixel.Snap(f, UF.MIN_HEALTH)
     if f.power and UF.ShowsPower(cfg) and (ns.PowerBar.Pick(f, cfg) or "inside") == "inside" then
-        inner = inner + Pixel.Snap(f, cfg.powerHeight) + Pixel.Px(f, Style.SEPARATOR_PX)
+        inner = inner + Pixel.Snap(f, cfg.powerHeight) + UF.SepPx(f, cfg)
     end
     return math.max(h, inner + 2 * T)
 end
@@ -1982,8 +2003,9 @@ function UF.Layout(f, cfg, text, keepSize)
     f.ringShare = style.ring
     f.backdropOn = style.backdrop == true and type(f.backdrop) == "table"
     f.foot = 0
-    local rowOn = f.nameRow and type(f.tab) == "table"
-        and ((cfg.showName ~= false and cfg.nameOnBar ~= true) or cfg.showPercent == true)
+    local rowOn = type(f.tab) == "table" and UF.RowOn(style, cfg)
+    f.rowNumber = f.nameRow and style.rowNumber ~= false
+    f.lineSquare = style.lineEnds == "square"
     f.hitTop = rowOn and (tonumber(cfg.tabHeight) or UF.TAB_HEIGHT) or 0
     -- Work out the angled end first, since corner icons keep clear of it.
     -- Each end is set on its own (UF.FrameEnds). side is the inner end when
@@ -2037,7 +2059,7 @@ function UF.Layout(f, cfg, text, keepSize)
     local inside = showPower and where == "inside"
     -- A tile sized by its header can't grow, so a tall power bar stops where
     -- it would leave less than UF.MIN_HEALTH of health.
-    local sep = Pixel.Px(f, Style.SEPARATOR_PX)
+    local sep = UF.SepPx(f, cfg)
     local powerH = 0
     if inside then
         local room = f:GetHeight() - 2 * T - sep - Pixel.Snap(f, UF.MIN_HEALTH)
@@ -2081,7 +2103,9 @@ function UF.Layout(f, cfg, text, keepSize)
         f.separator:ClearAllPoints()
         f.separator:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", insetL, T + powerH)
         f.separator:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -insetR, T + powerH)
-        f.separator:SetHeight(sep)
+        -- At 0 it stays as the health's anchor, too thin to see and not drawn.
+        f.separator:SetHeight(math.max(sep, 0.001))
+        f.separator:SetAlpha(sep > 0 and 1 or 0)
         f.health:SetPoint("BOTTOMRIGHT", f.separator, "TOPRIGHT", insetR - hR, 0)
     else
         f.health:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -hR, T)
@@ -2223,7 +2247,7 @@ function UF.Layout(f, cfg, text, keepSize)
         -- Each fill's moving edge takes the shape of the end it runs toward: the
         -- inner end, or the outer one when reversed.
         local H = f:GetHeight()
-        local ph = (showPower and where == "inside") and (f.power:GetHeight() + Pixel.Px(f, Style.SEPARATOR_PX)) or 0
+        local ph = (showPower and where == "inside") and (f.power:GetHeight() + sep) or 0
         local toward = f.growLeft and "left" or "right"
         local angled = (toward == f.spec.slant) and innerOn or (toward ~= f.spec.slant and outerOn)
         f.healthCut = angled and fullCut * (H - 2 * T - ph) / H or 0
@@ -2275,8 +2299,9 @@ function UF.Layout(f, cfg, text, keepSize)
     local nx, ny = cfg.healthTextX, cfg.healthTextY
     -- With a name row: on the row above the bar (bigger with the large
     -- number), sliding in with the row.
-    f.percentText:SetParent((f.nameRow and f.tab) or f.overlay)
-    if f.nameRow and f.tab then
+    local onRow = f.rowNumber and f.tab
+    f.percentText:SetParent(onRow or f.overlay)
+    if onRow then
         Style.SetTextSize(f.percentText, f.bigNumber and text.big or text.percent)
         UF.PlaceText(f.percentText, "BOTTOM" .. h, f.tab, "BOTTOM" .. h, dir * UF.ROW_NUMBER_INSET,
             UF.ROW_TEXT_LIFT, nx, ny)
@@ -3343,7 +3368,7 @@ function UF.LayoutBackdrop(f, cfg, side, cut)
     b:SetPoint("TOPLEFT", f, "TOPLEFT", T, -T)
     b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -T, -T)
     b:SetPoint("BOTTOM", f.health, "TOP", 0, 0)
-    local ph = (f.separator and f.separator:IsShown()) and (f.power:GetHeight() + Pixel.Px(f, Style.SEPARATOR_PX)) or 0
+    local ph = (f.separator and f.separator:IsShown()) and (f.power:GetHeight() + Pixel.Px(f, f.sepPx or Style.SEPARATOR_PX)) or 0
     local bh = math.max(1, f:GetHeight() - 2 * T - f.health:GetHeight() - ph)
     local bw = math.max(1, f:GetWidth() - 2 * T)
     local outerRight = f.spec.slant == "left"
@@ -4507,6 +4532,8 @@ function UF.ApplyThreat(f, level, flag)
     local red = UF.THREAT_COLORS.aggro
     UF.LightGlows(f, level and UF.THREAT_COLORS[level] or nil)
     if not f.showThreat then level, flag = nil, nil end
+    -- Plugins that draw the frame's edge themselves hear what is shown now.
+    if DUI.APIReport then DUI.APIReport.Threat(f, level) end
     local c = level and UF.THREAT_COLORS[level]
     if p then
         -- Plain red fills around the ring on the target, focus and you. A swap,
@@ -6979,11 +7006,14 @@ if DUI.APIReport then
             healthBack = f.health and Style.BarBack(f.health),
             power = f.power, powerFill = f.power and f.power:GetStatusBarTexture(),
             powerBack = f.power and Style.BarBack(f.power),
-            name = f.nameText, level = f.status and f.status.levelText,
+            name = f.nameText, percent = f.percentText, level = f.status and f.status.levelText,
             texts = f.extraTexts, portrait = p, classIcon = p and p.icon,
             ring = p and p.ring, dragon = p and p.elite, model = p and p.model,
             crest = f.crest, badges = f.status and f.status.icons,
             border = shell and shell.border, band = shell and shell.band,
+            -- The whole shells, for a plugin that draws the edge itself (claims
+            -- "shell" and "lineShell" hide them).
+            shell = shell, lineShell = f.line and Style.GetShell(f.line) or nil,
             -- Its frame style's key and pieces, so a plugin's style paints only
             -- the frames wearing it.
             style = f.style or "daylight",
@@ -6992,6 +7022,7 @@ if DUI.APIReport then
         }
     end
     local function repaintFrame(f)
+        UF.SyncClaims(f)
         -- Remove a plugin's fill texture from the bars it released.
         if f.health and not UF.Owned(f, "healthFill") then Style.ResetBarFill(f.health) end
         if f.power and not UF.Owned(f, "powerFill") then Style.ResetBarFill(f.power) end
@@ -7003,5 +7034,21 @@ if DUI.APIReport then
     for _, kind in ipairs({ "unit", "party", "raid", "partypet" }) do
         DUI.APIReport.Parts(kind, parts)
         DUI.APIReport.Repainter(kind, repaintFrame)
+        DUI.APIReport.State(kind, function(f) return f.state end)
+        -- A member or tile: everything its settings can put around it. A unit
+        -- frame: its name tab or row, its power line and its portrait ring.
+        DUI.APIReport.Reach(kind, function(f)
+            local g = f.group
+            if g and g.Config then
+                local cfg, text = g:Config()
+                if type(cfg) == "table" then return ns.Group.Reach(f, cfg, text) end
+            end
+            local tab = f.tab
+            local up = f.hitTop or 0
+            if up == 0 and tab and tab:IsShown() and not f.nameRow then up = (f.tabHeight or 0) + math.max(0, f.tabY or 0) end
+            local ring = f.ringReach or 0
+            local outerLeft = not (f.spec and f.spec.slant == "left")
+            return up, f.foot or 0, outerLeft and ring or 0, outerLeft and 0 or ring
+        end)
     end
 end

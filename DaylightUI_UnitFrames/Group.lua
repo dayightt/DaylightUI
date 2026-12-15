@@ -319,6 +319,8 @@ function Group:Dress(b)
     end
     UF.UpdateAll(b, true)
     DUI.APIReport.Made(self.key, b, type(b.unitToken) == "string" and b.unitToken or nil, false)
+    -- Known to the API now, so a plugin's claim on its shell holds from the start.
+    ns.UF.SyncClaims(b)
 end
 
 -- One button's settings: fades, the frame and its parts. Its size is the
@@ -359,6 +361,57 @@ function Group:LayoutAuras(b, cfg)
         DUI.SafeCall(ns.AuraGroups.Place, b.auraSet, b, cfg.auras, box, cfg.iconBorder)
         DUI.SafeCall(ns.Indicators.Place, b.auraSet, b, cfg.indicators, box)
     end
+end
+
+-- How far everything a member's or tile's settings can put around it reaches
+-- past it: up, down, left, right, in its own units. Counted from the settings
+-- (every icon a group may show, a pet, target or cast bar that is switched
+-- on), never from what shows now, so a layout made from it holds through a
+-- fight. Reads only.
+Group.REACH_NAME = 12   -- letters a name beside the frame is counted as, with no length limit set
+function Group.Reach(b, cfg, text)
+    local box = ns.AuraGroups.Box(b, cfg)
+    local gap = ns.Spots.GAP
+    local up, down = math.max(b.hitTop or 0, box.above), box.below
+    local left, right = box.outL, box.outR
+    local function side(spot, w, h, x, y)
+        if spot == "above" or spot:find("^outtop") then up = math.max(up, h + gap + box.above + y) end
+        if spot == "below" or spot:find("^outbottom") then down = math.max(down, h + gap + box.below - y) end
+        if spot:find("^out.*left$") then left = math.max(left, w + gap + box.outL - x) end
+        if spot:find("^out.*right$") then right = math.max(right, w + gap + box.outR + x) end
+    end
+    -- Each aura group with every row its count can fill.
+    for _, c in ns.AuraGroups.Containers(b.auraSet) do
+        local rec = ns.AuraGroups.Placed(c)
+        if rec and rec.on and rec.max > 0 then
+            local rows = math.ceil(rec.max / math.max(1, rec.per))
+            local h = rows * rec.s[2] + (rows - 1) * rec.gap
+            if rec.timers and (rec.spot == "below" or rec.spot:find("^outbottom")) then h = h + rec.timeSize * 0.6 end
+            side(rec.spot, rec.L.line, h, rec.x, rec.y)
+        end
+    end
+    -- Role, marker, crown and dispel icons at an outside spot.
+    for _, k in ipairs(ns.AuraGroups.CORNER_ICONS) do
+        local s, size = cfg[k[2]], (tonumber(cfg[k[3]]) or 0) + gap
+        if cfg[k[1]] ~= false and type(s) == "string" then side(s, size - gap, size - gap, 0, 0) end
+    end
+    local function more(u, d, l, r)
+        up, down, left, right = math.max(up, u), math.max(down, d), math.max(left, l), math.max(right, r)
+    end
+    if b.spec and b.spec.pets then
+        more(ns.PartyPets.Reach(b, true))
+        more(ns.PartyTargets.Reach(b, true))
+        more(ns.PartyCasts.Reach(b))
+    end
+    -- A name beside the frame: as wide as its length limit, or a usual name.
+    local pos = cfg.namePos
+    if type(pos) == "string" and pos:find("^out") and cfg.showName ~= false then
+        local n = tonumber(cfg.nameLimitLen) or 0
+        if n <= 0 then n = Group.REACH_NAME end
+        local w = n * (type(text) == "table" and tonumber(text.name) or 12) * 0.55 + 4
+        if pos:find("left$") then left = math.max(left, w) else right = math.max(right, w) end
+    end
+    return up, down, left, right
 end
 
 -- Sets up one secure header: its buttons' template, the fixed attributes, the

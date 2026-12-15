@@ -1287,6 +1287,13 @@ end)
 DUI.On("OptionsChanged", function()
     if Panel.IsShown() then nav.Layout(navState()) end
 end)
+-- The controller mode lists and unlists the Controller section's pages. A page
+-- that just unlisted can't stay in view, so the window goes back Home.
+DUI.On("PadChanged", function()
+    if not Panel.IsShown() then return end
+    if Options.GetPage(current) then return refreshIfShown() end
+    Panel.Show()
+end)
 
 -- ---------------------------------------------------------------------
 -- Entry points: /dui, the addon compartment and the game's AddOns settings.

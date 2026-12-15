@@ -10705,7 +10705,7 @@ L["The LB+LT and RB+RT under the round class buttons beside the bottom bar: pala
 L["The LT, RT and LT+RT under the left, right and bottom controller bars, which show the triggers that bring each bar up. When off, they're hidden for a cleaner look; the triggers work the same."] = "左、右和底部手柄动作条下方的 LT、RT 和 LT+RT，用于标示唤出各动作条的扳机键。关闭后它们会隐藏，界面更简洁；扳机键功能不变。"
 L["The frames' shape, and the bars' and names' colors on every unit frame."] = "框体的形状，以及所有单位框体上计量条和名字的颜色。"
 L["The game menu, addon list, macros, clock, loot, socketing, upgrading, the scrapper, the auction house, the professions book, the game's character, spellbook, profession and inspect windows, the world map's frame, the breath bar, the box that splits a stack."] = "游戏菜单、插件列表、宏、时钟、拾取、镶嵌、升级、拆解机、拍卖行、专业书、游戏自带的角色、法术书、专业和观察窗口、世界地图边框、呼吸条、拆分堆叠窗口。"
-L["The game's controller bars, in the Gamepad profile."] = "游戏自带的手柄动作条，位于“手柄”配置中。"
+L["The game's own controller bars."] = "游戏自带的手柄动作条。"
 L["The game's menus and notices in Daylight UI style."] = "采用 Daylight UI 风格的游戏菜单和通知。"
 L["The game's windows Daylight UI didn't rebuild. Rebuilt windows have their own switches under Extras."] = "Daylight UI 未重建的游戏窗口。已重建的窗口在“额外”中有各自开关。"
 L["The game's windows in Daylight UI style."] = "采用 Daylight UI 风格的游戏窗口。"

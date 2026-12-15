@@ -11,7 +11,16 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Guild", "Web addresses in the guild information and the message of the day are links: click one to copy it" },
+        { "Plugins", "Plugins can give party and raid frames a whole new look while every Daylight UI feature keeps working" },
+        { "Controller", "Daylight UI's own controller bars: your buttons in a cross that blooms when you hold a trigger (Controller > Action Bars)" },
+        { "Controller", "A Daylight UI look for the rest of the controller HUD: the menu wheel as a ring of buttons, spell and pet wheels, the button legend, the swing ring, bar page marks and the loot roll list (Controller > HUD)" },
+    }, changed = {
+        { "Controller", "Daylight UI's controller extras turn on with the game's gamepad mode in any profile, and off with it, not only in the Gamepad profile" },
+    }, fixed = {
+        { "Controller", "View buffs works with Daylight UI's buff bar in every profile, and the buffs show right where the bar is instead of jumping" },
+    } },
     { version = "2.8.6", date = "2026-12-14", summary = "Portraits without a background, plus fixes for cast bars, tooltips, proc flares and the hunter Track reminder.", new = {
         { "Unit frames", "Portraits without a background: a No background portrait look, and Daylight UI class and NPC icons without their circle" },
     }, fixed = {

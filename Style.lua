@@ -1365,6 +1365,17 @@ end
 
 function Style.GetShell(frame) return shellOf[frame] end
 
+-- Hides a whole shell (border, band, shadow, background, caps and glow) while
+-- another addon draws the frame's edge itself. The frame keeps its border size,
+-- so everything laid out inside the border stays where it was.
+function Style.HideShell(s, hidden)
+    if not s then return end
+    hidden = hidden == true
+    if (s.hiddenWhole == true) == hidden then return end
+    s.hiddenWhole = hidden or nil
+    s:SetShown(not hidden)
+end
+
 -- Puts a shell back under its frame, and its corner caps back over it, after
 -- the frame's level changed: the client doesn't keep a child below its parent
 -- once the parent's level moves, and the background then drew over the
@@ -4497,7 +4508,20 @@ function Style.ButtonFace(fs)
     return made
 end
 
+-- In a block of its own: this file is at Lua's limit of 200 locals.
+do
+-- A text whose font another addon sets itself: Daylight UI stops writing its
+-- font, size, outline and shadow until it is released, then puts its own back.
+local heldFonts = setmetatable({}, { __mode = "k" })
+function Style.HoldFont(fs, held)
+    held = held == true
+    if (heldFonts[fs] == true) == held then return end
+    heldFonts[fs] = held or nil
+    if not held and textSize[fs] then Style.ApplyFont(fs) end
+end
+
 function Style.ApplyFont(fs)
+    if heldFonts[fs] then return end
     local g = general()
     local file = fontOf[fs] or Style.FontFile(fontSlot[fs])
     local size, flags = (textSize[fs] or 12) * g.fontScale, flagsOf[fs] or Style.Outline()
@@ -4505,6 +4529,7 @@ function Style.ApplyFont(fs)
     Style.SetFace(fs, file, size, flags, shadow)
     fs:SetShadowColor(0, 0, 0, shadow)
     gaveFile[fs], gaveSize[fs], gaveFlags[fs], gaveShadow[fs] = file, size, flags, shadow
+end
 end
 
 -- A text made with Style.Text that once showed a secret keeps reading as one

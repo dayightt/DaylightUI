@@ -290,6 +290,11 @@ local function makeMotd(f)
         Window.MotdSeen()
         Window.Motd(true)
     end)
+    -- A web address in it is a link: a click on one copies it and leaves the fold alone.
+    m:SetHyperlinksEnabled(true)
+    m:SetScript("OnHyperlinkClick", function(_, link) DUI.SafeCall(ns.Info.OnLink, link) end)
+    m:SetScript("OnHyperlinkEnter", function(self, link) DUI.Widgets.Tooltip(self, ns.Info.LinkTip(link)) end)
+    m:SetScript("OnHyperlinkLeave", function() DUI.Widgets.HideTooltip() end)
     m:Hide()
     return m
 end
@@ -314,7 +319,7 @@ function Window.Motd(animate)
         placeHost(f, 0)
         return
     end
-    m.text:SetText((text:gsub("|", "||")))
+    m.text:SetText(ns.Info.Linked(text))
     m.text:SetWordWrap(m.open == true)
     Style.InkText(m.text, "TEXT")
     Style.InkText(m.key, "pop")
@@ -332,7 +337,7 @@ function Window.Motd(animate)
     m.edit:SetShown(rights.motd == true)
     if rights.motd then
         ns.Window.Handing(m.edit, ns.Clubs.LendOn(ns.Data.ClubId()),
-            function(row) DUI.Widgets.Tooltip(row, L["Opens the game's own guild window, to edit it there."]) end,
+            function(row) DUI.Widgets.Tooltip(row, EDIT or L["Edit"], L["Opens the game's own guild window, to edit it there."]) end,
             function() DUI.Widgets.HideTooltip() end)
     else
         ns.Window.Handing(m.edit, nil)

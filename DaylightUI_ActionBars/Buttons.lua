@@ -12,6 +12,9 @@ ns.Buttons = Buttons
 
 local own = setmetatable({}, { __mode = "k" })   -- button -> its bar's def
 local list = {}                                   -- every button made, in order
+-- Everything the painters keep current: those buttons, plus pictures of a slot
+-- that take no clicks (Buttons.Add).
+local painted = {}
 
 function Buttons.Slot(page, i) return (page - 1) * 12 + i end
 
@@ -28,7 +31,7 @@ function Buttons.SlotsChanged() bySlot = nil end
 function Buttons.On(slot)
     if not bySlot then
         bySlot = {}
-        for _, btn in ipairs(list) do
+        for _, btn in ipairs(painted) do
             local a = Buttons.SlotOf(btn)
             if a then
                 local t = bySlot[a]
@@ -43,6 +46,18 @@ end
 function Buttons.IsOwn(btn) return type(own[btn]) == "table" end
 function Buttons.DefOf(btn) return own[btn] end
 function Buttons.All() return list end
+
+-- A picture of a slot that is painted like a button but isn't one (the controller
+-- bars' copies). It needs the parts the painters draw on and its slot in the
+-- "action" attribute; a change of that slot is told with Buttons.Moved.
+function Buttons.Add(frame)
+    painted[#painted + 1] = frame
+    Buttons.SlotsChanged()
+end
+function Buttons.Moved(frame)
+    Buttons.SlotsChanged()
+    Buttons.Queue(frame)
+end
 
 -- The template adds every button to the game's event list and never removes it, so
 -- the game's handlers would run on these buttons under the addon's taint. Set the entry to nil in
@@ -124,6 +139,7 @@ function Buttons.Make(def, holder)
         btn.commandName = def.command .. i      -- read by Quick Keybind
         own[btn] = def
         list[#list + 1] = btn
+        painted[#painted + 1] = btn
         btn:HookScript("OnShow", function(self)
             if self.paintStale then
                 self.paintStale = nil
@@ -482,7 +498,7 @@ function Buttons.Paint(btn, names)
 end
 
 function Buttons.PaintAll(names)
-    for _, btn in ipairs(list) do Buttons.Paint(btn, names) end
+    for _, btn in ipairs(painted) do Buttons.Paint(btn, names) end
 end
 
 -- The range watch. With a target, shown buttons that hold an action check range
@@ -495,7 +511,7 @@ local function rangeTick(_, dt)
     rangeIn = rangeIn - (dt or 0)
     if rangeIn > 0 then return end
     rangeIn = Buttons.RANGE_EVERY
-    for _, btn in ipairs(list) do
+    for _, btn in ipairs(painted) do
         if btn:IsVisible() then
             local slot = Buttons.SlotOf(btn)
             -- Ask first and paint only a change: most ticks change nothing, and a
@@ -533,7 +549,7 @@ local function flush()
         -- full when it shows (its OnShow in Buttons.Make).
         queuedAll = false
         for btn in pairs(queued) do queued[btn] = nil end
-        for _, btn in ipairs(list) do
+        for _, btn in ipairs(painted) do
             if btn:IsVisible() then Buttons.Paint(btn) else btn.paintStale = true end
         end
         return
@@ -593,7 +609,7 @@ local function flushWanted()
     paintBatch = paintBatch + 1
     local Ping = ns.Ping
     if Ping then Ping.BeginPaint(paintBatch) end
-    for _, btn in ipairs(list) do
+    for _, btn in ipairs(painted) do
         if not btn:IsVisible() then
             btn.paintStale = true
         elseif not unchanged(btn, names) then

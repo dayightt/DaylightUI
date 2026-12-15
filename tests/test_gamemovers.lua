@@ -536,9 +536,9 @@ T.test("breath bar: a reset puts the game's own spot back; on a layout of the pl
 end)
 
 -- Controller mode: the game rolls in its own window, put on the left by the
--- game, where the party frames stand.
-local function padRolls(on, features)
-    DaylightUI.DB.General().padFeatures = features ~= false
+-- game, where the party frames stand. No profile flag: the game's controller
+-- mode alone turns it all on, in every profile.
+local function padRolls(on)
     _G.GamepadMode = on and { FrameControlsManager = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end } } or nil
     _G.InputUtil = on and { IsGamepadUIEnabled = function() return true end } or nil
 end
@@ -639,11 +639,7 @@ T.test("loot window: in controller mode it can open in the upper middle, not at 
     T.eq(p, "CENTER"); T.eq(x, -300); T.eq(y, 120, "on the handle")
     f:Hide()
     DUI.DB.Positions()["game.LootFrame"] = nil
-    -- Another profile, or mouse and keyboard: the game's spot.
-    padRolls(true, false)
-    open()
-    T.eq((f:GetPoint(1)), "TOPLEFT", "left at the pointer outside the Gamepad profile")
-    f:Hide()
+    -- Mouse and keyboard: the game's spot.
     padRolls(false)
     open()
     T.eq((f:GetPoint(1)), "TOPLEFT", "and with mouse and keyboard")
@@ -670,20 +666,6 @@ T.test("loot rolls: with mouse and keyboard the game's controller roll window is
     T.isnil(DUI.Movers.Get("game.GamepadGroupLootRollFrame"), "no handle of its own: the Loot Rolls one moves it")
 end)
 
-T.test("loot rolls: in a profile without Controller features the controller roll window stays where the game puts it", function()
-    stub.Load({ before = function()
-        local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)
-        w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 38, -347)
-        w:Hide()
-    end })
-    stub.RunTimers()
-    padRolls(true, false)
-    local w = _G.GamepadGroupLootRollFrame
-    w:Show()
-    T.eq((w:GetPoint(1)), "TOPLEFT")
-    padRolls(false)
-end)
-
 -- Ticket 1358: in a dungeon the game's window, left on the left of the screen,
 -- sat under Daylight UI's party frames (same strata, made later), so no roll showed.
 T.test("loot rolls: in controller mode the game's roll window draws above the party frames and stays on screen, in every profile", function()
@@ -696,15 +678,8 @@ T.test("loot rolls: in controller mode the game's roll window draws above the pa
     end })
     stub.RunTimers()
     local w = _G.GamepadGroupLootRollFrame
-    padRolls(true, false)
-    w:Show()
-    T.eq((w:GetPoint(1)), "TOPLEFT", "outside the Gamepad profile it keeps the game's spot")
-    T.eq(select(4, w:GetPoint(1)), 38)
-    T.eq(w:GetFrameStrata(), "DIALOG", "but draws above Daylight UI's party frames")
-    T.truthy(w:IsClampedToScreen(), "and never leaves the screen")
-    w:Hide()
-    -- The Gamepad profile with the slot moved up to the top: its bottom on the
-    -- slot, it would grow past the screen's top edge.
+    -- The slot moved up to the top: its bottom on the slot, it would grow past
+    -- the screen's top edge.
     padRolls(true)
     DUI.DB.Positions()["game.GroupLootContainer"] = { 0, UIParent:GetHeight() / 2 - 60 }
     w:Show()

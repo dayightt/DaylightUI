@@ -213,6 +213,8 @@ function PB.LayoutLine(f, cfg, text, side, cut, show)
     h.slantRef = ref
     -- It continues each of the frame's angled ends (a flipped one as a chevron).
     local ends, lineCut = ns.UF.HangEnds(f, total, ref, fH)
+    -- A plugin's style can ask for straight ends under an angled frame.
+    if f.lineSquare then ends, lineCut = nil, 0 end
     Style.Slant(h, ends, lineCut, ref)
     -- How far in the inner end is at the line, for its texts.
     if not ns.UF.HasEnd(ends, side) then side = nil end

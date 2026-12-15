@@ -1016,8 +1016,7 @@ Profiles.PRESETS = {
     ["DPS/Tank"] = {
         UnitFrames = {},
     },
-    -- DPS/Tank's layout made for the game's controller mode: Daylight UI's
-    -- controller additions on (General padFeatures, Pad.Features), and an item's tooltip shows
+    -- DPS/Tank's layout made for the game's controller mode: an item's tooltip shows
     -- what you wear beside it without Shift, which a controller doesn't have,
     -- on the world's tooltips and on chat links alike.
     Gamepad = {

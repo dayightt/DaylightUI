@@ -1634,9 +1634,11 @@ end
 -- The frames' style (Defaults.lua, UF.StyleOf). A pick writes through
 -- ns.SetStyle, so each frame takes that style's own heights before anything
 -- redraws. own: a frame's pick, which can follow the Look page's.
-local function styleDesc()
+local function styleDesc(frame)
     local parts = {}
-    for _, key in ipairs(ns.STYLE_ORDER) do parts[#parts + 1] = ns.STYLES[key].desc end
+    for _, key in ipairs(ns.STYLE_ORDER) do
+        if ns.StyleFits(key, frame) then parts[#parts + 1] = ns.STYLES[key].desc end
+    end
     return table.concat(parts, " ")
 end
 -- The current settings, for a row that asks outside its page's get.
@@ -1654,11 +1656,15 @@ local function fillStyleRow(row)
         values.global = "Default"
         order[1] = "global"
     end
+    -- A plugin's style made for some frames is listed on those frames only.
+    local frame = row.ownPick and string.match(row.key, "^(%w+)%.style$") or nil
     for _, s in ipairs(ns.STYLE_ORDER) do
-        values[s] = ns.STYLES[s].label
-        order[#order + 1] = s
+        if ns.StyleFits(s, frame) then
+            values[s] = ns.STYLES[s].label
+            order[#order + 1] = s
+        end
     end
-    row.desc = styleDesc() .. (row.ownPick
+    row.desc = styleDesc(frame) .. (row.ownPick
         and " Default uses the style set for every frame on Unit Frames > Look. Each style keeps its own heights."
         or " Each frame can pick its own on its page.")
 end

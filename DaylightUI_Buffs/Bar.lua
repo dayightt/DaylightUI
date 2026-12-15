@@ -1434,9 +1434,10 @@ local pendingHide = false
 -- hidden. Daylight UI's bar can't take the D-pad (the client keeps its
 -- buttons' places secret), so in gamepad mode the stock frames stay shown at
 -- alpha 0 and appear, in place of the bars, only while the controller is in them.
--- The game's controller mode in the Gamepad profile (Pad.Features); otherwise the buffs work as with the mouse.
+-- Any profile with the game's controller mode on: view buffs is the game's own
+-- shortcut, so it has to work whatever profile the player uses.
 local function padUI()
-    return DUI.Pad ~= nil and DUI.Pad.Features() == true
+    return DUI.Pad ~= nil and DUI.Pad.On() == true
 end
 local padBrowsing = {}  -- [stock frame] = true while the controller is in it
 local padHolding = false
@@ -1472,9 +1473,47 @@ local function hidesStock(frame)
     return BL.DB.settings.hideBlizzardFrames or stoodIn(frame == DebuffFrame)
 end
 
+-- While browsed, the game's frame sits on Daylight UI's bar, its first icon
+-- where the bar's first icon is, so the buffs don't jump; then back on its own
+-- spot. Edit Mode wraps the frame's SetPoint and ClearAllPoints to track
+-- snapping, so the move uses the frame's own SetPointBase and
+-- ClearAllPointsBase: through the wrapped ones Edit Mode would take it as
+-- snapped to the bar. Anchored to the bar's holder, a plain frame: the bar's
+-- container has secret geometry, which would make the game's frame
+-- unmeasurable for its D-pad.
+local padPlaced = {}  -- [stock frame] = its own points while it sits on the bar
+local function padPlace(frame, on)
+    local set = frame.SetPointBase or frame.SetPoint
+    local clear = frame.ClearAllPointsBase or frame.ClearAllPoints
+    if not on then
+        local points = padPlaced[frame]
+        if not points then return end
+        padPlaced[frame] = nil
+        clear(frame)
+        for _, p in ipairs(points) do set(frame, unpack(p, 1, 5)) end
+        return
+    end
+    local bar = frame == DebuffFrame and BL.DebuffBar or BL.Bar
+    if not (bar and bar.holder and bar.frame) then return end
+    if not padPlaced[frame] then
+        local points = {}
+        for i = 1, frame:GetNumPoints() do points[i] = { frame:GetPoint(i) } end
+        padPlaced[frame] = points
+    end
+    local corner = bar:Corner()
+    -- The game's icons start at the corner its container hangs from.
+    local inner = type(frame.AuraContainer) == "table" and frame.AuraContainer:GetPoint(1) or nil
+    local point = type(inner) == "string" and inner or corner
+    local along, down = bar:ContainerOffset()
+    local k = bar.frame:GetEffectiveScale() / frame:GetEffectiveScale()
+    clear(frame)
+    set(frame, point, bar.holder, corner, along * k * (corner == "TOPRIGHT" and -1 or 1), -down * k)
+end
+
 local function padBrowse(frame, on)
     padBrowsing[frame] = on or nil
     if editModeActive or not hidesStock(frame) then return end
+    padPlace(frame, padBrowsing[frame] == true)
     frame:SetAlpha(padAlpha(frame))
     padMouse(frame, padBrowsing[frame] == true)
     local any = next(padBrowsing) ~= nil
@@ -1510,6 +1549,8 @@ end
 local function setStockFramesHidden(active)
     for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
         local hidden = active and hidesStock(frame)
+        -- Edit Mode, or the controller turned off mid-browse: its own spot again.
+        if not (hidden and padUI()) then padPlace(frame, false) end
         if hidden and padUI() then
             guarding = true
             frame:SetAlpha(padAlpha(frame))

@@ -14,6 +14,11 @@ return {
         ["DaylightUI_ActionBars/PadSkin.lua|GamepadActionBarStyleUtil|ApplyExtraButtonStyles"] = "the game restyles a controller button here on every press: our look back on, and the press",
         ["DaylightUI_ActionBars/PadSkin.lua|GamepadActionBarStyleUtil|ApplyExpandedActionBarStyle"] = "a controller bar grows when its trigger is held: our look back on",
         ["DaylightUI_ActionBars/PadSkin.lua|GamepadActionBarStyleUtil|ApplyCollapsedActionBarStyle"] = "a controller bar shrinks again: our look back on",
+        -- Daylight UI's controller bars keep the game's buttons see-through. The game
+        -- sets a button's alpha again on every swap of sets and a bar's after
+        -- targeting, with no event. Controller Forever hooks the same method on the
+        -- same frames on this client; the hook only sets alpha 0 again.
+        ["DaylightUI_ActionBars/PadBars.lua|frame|SetAlpha"] = "the game shows its controller buttons again by itself: back to see-through",
 
         -- The rich tooltip, put on only once that look is in use (Rich.Hook). The
         -- client's Show and its own fade put a muted tooltip back at full opacity

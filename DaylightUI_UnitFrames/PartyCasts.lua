@@ -96,6 +96,31 @@ function PC.Layout(b)
     if at == "free" then place(c.own, b, cfg) end
 end
 
+-- How far a member's cast bar of its own reaches past b per the settings,
+-- casting or not: up, down, left, right. Nothing for the bar inside the
+-- power bar.
+function PC.Reach(b)
+    local d = db()
+    local cfg = d and d.partyCastbar
+    if not (cfg and cfg.enabled == true) then return 0, 0, 0, 0 end
+    local at = CB.At("party", cfg)
+    if at == "power" then return 0, 0, 0, 0 end
+    local own = b.casts and b.casts.own
+    local w = own and own:GetWidth() or tonumber(cfg.width) or 0
+    local h = own and own:GetHeight() or tonumber(cfg.height) or 0
+    local gap, x, y = PC.GAP, tonumber(cfg.x) or 0, tonumber(cfg.y) or 0
+    -- Sliding out from under the frame it ends up hanging below it.
+    if at ~= "free" then return 0, h + gap + (b.foot or 0), 0, 0 end
+    if cfg.spot == "left" then return 0, 0, w + gap + (b.ringReach or 0) - x, 0 end
+    if cfg.spot == "below" then return 0, h + gap + (b.foot or 0) - y, 0, 0 end
+    if cfg.spot == "above" then
+        local tab = b.tab and b.tab:IsShown() and (b.tabHeight or 0) or 0
+        return h + gap + tab + y, 0, 0, 0
+    end
+    local over = math.max(0, (h - b:GetHeight()) / 2)
+    return over + y, over - y, 0, w + gap + x
+end
+
 -- The bar a cast shows on right now.
 function PC.Shown(b)
     local d, c = db(), b.casts

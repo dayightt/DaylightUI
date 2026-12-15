@@ -132,7 +132,7 @@ end
 -- party frames stand, at their strata, so the two drew through each other. It
 -- stands on the Loot Rolls slot instead (the spot the roll cards use with mouse
 -- and keyboard, moved with the same handle), its bottom on the slot's, and
--- above the unit frames. The move only in the Gamepad profile (Pad.Features),
+-- above the unit frames. The move only in the game's controller mode (Pad.Features),
 -- and only when it shows: outside controller mode the
 -- game keeps it hidden. The game makes it with its other loot frames, before
 -- any addon loads (GroupLootFrame.xml in Blizzard_UIPanels_Game, which isn't
@@ -165,7 +165,7 @@ end
 
 -- In every profile the window draws above the unit frames and stays on the
 -- screen: left where the game puts it, Daylight UI's party frames covered it in
--- a group, so a dungeon's rolls never showed. Only the Gamepad profile moves it.
+-- a group, so a dungeon's rolls never showed. Only the game's controller mode moves it.
 function GM.PlacePadRolls()
     local f = _G[GM.PAD_ROLLS]
     if type(f) ~= "table" or not f.SetPoint or not (DUI.Pad and DUI.Pad.On()) then return end
@@ -191,7 +191,7 @@ end
 -- In controller mode the game opens the loot window where the hidden mouse
 -- pointer is (LootFrame.lua Open: at least 350 up from the bottom, its items
 -- hanging down from there), not on its Edit Mode spot, so it usually opened over
--- the controller bars. In the Gamepad profile (Pad.Features), with General's
+-- the controller bars. In the game's controller mode (Pad.Features), with General's
 -- padLootHigh on, it opens in the upper middle of the screen instead, its top PAD_LOOT_TOP of the screen's height down
 -- from the top, or centered where the Loot Window handle was moved. The game
 -- places it again each time it opens, and with mouse and keyboard it goes back
