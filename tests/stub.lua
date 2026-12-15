@@ -3445,12 +3445,27 @@ function stub.GameChat()
     chat.box = eb
     local listedBy
     local function padUI() return _G.InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() end
-    eb.Insert = function(self, text) self:SetText((self:GetText() or "") .. text) end
-    -- In a battleground's chat lockdown the chat box's HasFocus answers a
-    -- secret boolean (seen in a player's error in Alterac Valley).
+    local function chatLocked()
+        local C = _G.C_ChatInfo
+        return stub.chatLocked == true or stub.restrictions[Enum.AddOnRestrictionType.Chat] == true
+            or (type(C) == "table" and type(C.InChatMessagingLockdown) == "function" and C.InChatMessagingLockdown() == true)
+    end
+    -- A line an addon wrote in keeps that addon's taint until the box is cleared:
+    -- in a chat lockdown the game's own SendChatMessage (HasRestrictions) is then
+    -- refused on Enter, "UNKNOWN()" blamed on the addon (players' errors, in a
+    -- battleground and in a dungeon). chat.Type is the player's typing, chat.sent
+    -- the lines that went out.
+    local setText, wroteBy = eb.SetText, nil
+    eb.SetText = function(self, text) wroteBy = addonOnStack(); return setText(self, text) end
+    eb.Insert = function(self, text)
+        wroteBy = wroteBy or addonOnStack()
+        setText(self, (self:GetText() or "") .. text)
+    end
+    -- In a chat lockdown the chat box's HasFocus answers a secret boolean (seen in
+    -- a player's error in Alterac Valley).
     eb.HasFocus = function(self)
         local f = stub.focus == self
-        if stub.chatLocked or stub.restrictions[Enum.AddOnRestrictionType.Chat] then return stub.Secret(f) end
+        if chatLocked() then return stub.Secret(f) end
         return f
     end
     eb:SetScript("OnEditFocusGained", function(self)
@@ -3482,7 +3497,18 @@ function stub.GameChat()
     }
     function chat.Open() eb:Show(); eb:SetFocus() end
     function chat.Away() eb:ClearFocus() end
-    function chat.Enter() eb:ClearFocus(); eb:SetText(""); eb:Hide(); _G.ACTIVE_CHAT_EDIT_BOX = nil end
+    chat.sent = {}
+    function chat.Type(text) setText(eb, (eb:GetText() or "") .. text) end
+    function chat.Enter()
+        local text = eb:GetText() or ""
+        if wroteBy and text ~= "" and chatLocked() then
+            chat.blocked[#chat.blocked + 1] = wroteBy
+            stub.FireEvent("ADDON_ACTION_BLOCKED", wroteBy, "UNKNOWN()")
+        elseif text ~= "" then
+            chat.sent[#chat.sent + 1] = text
+        end
+        eb:ClearFocus(); eb:SetText(""); eb:Hide(); _G.ACTIVE_CHAT_EDIT_BOX = nil
+    end
     function chat.done() _G.ChatFrameUtil, _G.ACTIVE_CHAT_EDIT_BOX = was, nil end
     return chat
 end
