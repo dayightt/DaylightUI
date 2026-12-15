@@ -2440,6 +2440,86 @@ T.test("quests clicks: in a chat lockdown a quest link never goes into the game'
     _G.GetQuestLink = nil
 end)
 
+-- In a chat lockdown (a dungeon, a battleground, a boss fight) the game's own quest
+-- log still links: only a line an addon wrote in is refused. So while the link keys
+-- are held over a quest, the click has to land on the game's own link.
+T.test("quests clicks: in a chat lockdown the game's own click links the quest you point at", function()
+    local Tr, ns = tracker({ quests = { STEW, QW.quest(2, "B") } })
+    _G.GetQuestLink = function(id) return "|Hquest:" .. id .. "|h[Q" .. id .. "]|h" end
+    local was = { C_ChatInfo, GetModifiedClick, GetMouseFoci, SetItemRef, IsShiftKeyDown }
+    _G.C_ChatInfo = setmetatable({}, { __index = was[1] or {} })
+    local locked = true
+    C_ChatInfo.InChatMessagingLockdown = function() return locked end
+    _G.GetModifiedClick = function(k) return k == "CHATLINK" and "SHIFT-BUTTON1" or "NONE" end
+    local at
+    _G.GetMouseFoci = function() return { at } end
+    for _, key in ipairs({ "quest:1", "quest:2" }) do
+        local f = Tr.frames[key]
+        f.IsMouseOver = function() return at == f end
+    end
+    local chat = stub.GameChat()
+    _G.ACTIVE_CHAT_EDIT_BOX = nil
+    -- The game's SetItemRef with the link keys held; who wrote the text in is kept.
+    local wrote = {}
+    _G.SetItemRef = function(_, text)
+        wrote[#wrote + 1] = (stub.gameClick or 0) > 0 and "game" or "addon"
+        ChatFrameUtil.InsertLink(text)
+    end
+    _G.IsShiftKeyDown = function() return stub.shift == true end
+    local function shift(down)
+        stub.shift = down
+        stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", down and 1 or 0)
+    end
+    local function step() if ns.Rows.linker:GetScript("OnUpdate") then stub.RunOnUpdate(ns.Rows.linker, 0.02) end end
+    local function over() local o = ns.Rows.linkOver; return o and o:IsShown() and o or nil end
+    local function press()
+        local text = over().text:GetText()
+        over():GetScript("OnHyperlinkClick")(over(), text:match("|H(.-)|h"), text, "LeftButton")
+    end
+    stub.EnterCombat()
+    at = Tr.frames["quest:1"]
+    shift(true); step()
+    T.isnil(over(), "no chat box open: Shift-click keeps its own action")
+    shift(false)
+    chat.Open()
+    shift(true)
+    T.truthy(over(), "there the moment Shift goes down")
+    press()
+    T.eq(chat.box:GetText(), "|Hquest:1|h[Q1]|h")
+    -- Shift still held, on to the next quest.
+    at = Tr.frames["quest:2"]; step()
+    press()
+    T.eq(chat.box:GetText(), "|Hquest:1|h[Q1]|h|Hquest:2|h[Q2]|h")
+    T.deq(wrote, { "game", "game" }, "never written by an addon")
+    -- The quest log's rows and the tracker's item buttons too, nothing else.
+    local row = CreateFrame("Button", nil, UIParent)
+    row.quest = { id = 7 }
+    at = row; step()
+    T.eq(over().text:GetText(), "|Hquest:7|h[Q7]|h")
+    local item = CreateFrame("Button", "DaylightUIQuestItem7", UIParent)
+    item.questID, item.link = 7, "|Hitem:5862|h[Salve]|h"
+    at = item; step()
+    T.eq(over().text:GetText(), "|Hitem:5862|h[Salve]|h")
+    at = CreateFrame("Button", "SomeoneElses", UIParent)
+    at.questID, at.link = 7, "|Hitem:5862|h[Salve]|h"; step()
+    T.isnil(over(), "another addon's button is left alone")
+    at = nil; step()
+    T.isnil(over(), "off the quests: gone")
+    at = Tr.frames["quest:1"]; step()
+    shift(false)
+    T.isnil(over(), "Shift up: plain clicks are the row's again")
+    T.isnil(ns.Rows.linker:GetScript("OnUpdate"), "nothing runs with Shift up")
+    locked = false
+    shift(true)
+    T.isnil(over(), "no lockdown: the row links by itself")
+    shift(false)
+    stub.LeaveCombat()
+    chat.done()
+    _G.C_ChatInfo, _G.GetModifiedClick, _G.GetMouseFoci, _G.SetItemRef, _G.IsShiftKeyDown = unpack(was, 1, 5)
+    _G.GetQuestLink = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("quests clicks: Quest details opens our own card, never the game's popup", function()
     local Tr, ns = tracker({ quests = { QW.quest(1, "Westfall Stew", { text = "Salma needs stew.", xp = 450, choices = 2,
         objs = { { text = "Okra: 2/3", have = 2, need = 3 } },
