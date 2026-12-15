@@ -1472,7 +1472,7 @@ end)
 -- Controller
 -- ---------------------------------------------------------------------
 
-test("the D-pad walks the rail in order: groups, the open group's pages under it, then the pinned rows", function()
+test("the D-pad walks the rail in order: groups, the open group's pages under it, then the pinned rows; only A opens", function()
     local DUI, P = load({ pad = true })
     local Tx = DUI.Options.Text
     P.Show("InfoPanel.map")
@@ -1495,23 +1495,44 @@ test("the D-pad walks the rail in order: groups, the open group's pages under it
         T.truthy(r.b:IsMouseEnabled(), r.key .. " takes the cursor")
         T.eq(type(r.b.OnSmartNavSelect), "function", r.key .. " answers the D-pad")
     end
+    -- Landing on a row lights it and opens nothing, a press at a time or
+    -- held (the game repeats the select), down the whole rail and back up.
+    local function state() return P.Current() .. "|" .. tostring(P.GroupButton("info").open) end
+    local was = state()
+    local walk = {}
+    for _, r in ipairs(rows) do walk[#walk + 1] = r.b end
+    for i = #rows, 1, -1 do walk[#walk + 1] = rows[i].b end
+    for _, b in ipairs(walk) do
+        b.OnSmartNavSelect(b)
+        T.eq(state(), was, "landing on " .. tostring(b.key) .. " opens nothing")
+        T.truthy(b.hover and b.washTo == 1, tostring(b.key) .. " is lit under the D-pad")
+        b.OnSmartNavDeselect(b)
+        T.falsy(b.hover, tostring(b.key) .. " goes dark as the D-pad leaves")
+    end
+    settle(DUI)
+    T.eq(state(), was, "nothing opened after the moves settle either")
+    -- A opens: a group of several unfolds, a page row shows its page.
     local chat = P.GroupButton("chat")
-    chat.OnSmartNavSelect(chat)
+    chat.OnSmartNavClick(chat)
     settle(DUI)
-    T.eq(P.Current(), "Chat.chat", "landing on a group opens it")
+    T.eq(P.Current(), "Chat.chat", "A on a one-page group opens it")
     local info = P.GroupButton("info")
-    info.OnSmartNavSelect(info)
+    info.OnSmartNavClick(info)
     settle(DUI)
-    T.truthy(info.open, "and unfolds its pages")
+    T.truthy(info.open, "A on a group of several unfolds its pages")
     local plain
     for _, id in ipairs(listed(DUI, "info")) do
         if id ~= P.Current() and not hasTabs(DUI.Options.GetPage(id)) then plain = id; break end
     end
     T.truthy(plain, "a page without tabs")
     local pb = P.PageButton(plain)
+    local showing = P.Current()
     pb.OnSmartNavSelect(pb)
     settle(DUI)
-    T.eq(P.Current(), plain, "landing on a page row shows it")
+    T.eq(P.Current(), showing, "landing on a page row shows nothing new")
+    pb.OnSmartNavClick(pb)
+    settle(DUI)
+    T.eq(P.Current(), plain, "A on a page row shows it")
     local list, at = f.padTabs()
     T.eq(#list, #listed(DUI, "info"), "LB and RB step through the open group's pages")
     T.eq(list[at], pb, "from the one on show")

@@ -355,7 +355,11 @@ local function row(nav, parent, key, height, textX)
     b.count:SetPoint("RIGHT", b, "RIGHT", -Nav.SIDE, 0)
     b:SetScript("OnEnter", function(self) self.hover = true; paintRow(self); nameTip(self, true) end)
     b:SetScript("OnLeave", function(self) self.hover = false; paintRow(self); nameTip(self, false) end)
-    b.OnSmartNavDeselect = function() nameTip(b, false) end
+    b.OnSmartNavDeselect = function()
+        b.hover = b:IsMouseOver() == true
+        paintRow(b)
+        nameTip(b, false)
+    end
     b:SetScript("OnHide", function(self)
         nameTip(self, false)
         self.hover = false
@@ -366,25 +370,35 @@ local function row(nav, parent, key, height, textX)
     return b
 end
 
+-- The D-pad on a row lights it as the mouse does and keeps it in view; it
+-- opens nothing, so moving up and down the list stays quick and calm. A opens.
+-- Right goes into the page that shows.
+local function padLight(nav, b)
+    b.hover = true
+    paintRow(b)
+    nav.ScrollTo(b)
+    DUI.OptionsPanel.PadAimList(b)
+    nameTip(b, true)
+end
+
 -- A group's row. A click opens the group on the page last shown in it.
 local function groupRow(nav, parent, e)
     local b = row(nav, parent, e.key, Nav.GROUP_H, Nav.SIDE)
     b:SetScript("OnClick", function() DUI.Sound.Play("click"); nav.on.Group(b.key) end)
-    -- The D-pad landing on a group opens it, as the game's Settings list
-    -- shows a category; A then enters a one-page group's page.
-    b.OnSmartNavSelect = function()
-        if not (b.on or b.open) then
+    b.OnSmartNavSelect = function() padLight(nav, b) end
+    -- A on a one-page group shows and enters its page; on a group of several
+    -- it folds or unfolds, as a click does.
+    b.OnSmartNavClick = function()
+        if b.multi then
+            DUI.Sound.Play("click")
+            nav.on.Group(b.key)
+            return
+        end
+        if not b.on then
             DUI.Sound.Play("click")
             nav.on.Group(b.key)
         end
-        nav.ScrollTo(b)
-        DUI.OptionsPanel.PadAimList(b)
-        nameTip(b, true)
-    end
-    -- A on a one-page group enters its page; on a group of several it folds
-    -- or unfolds, as a click does.
-    b.OnSmartNavClick = function()
-        if b.on and not b.multi then DUI.OptionsPanel.PadEnter() else nav.on.Group(b.key) end
+        DUI.OptionsPanel.PadEnter()
     end
     if e.plugin then
         b.diamond = b:CreateTexture(nil, "ARTWORK")
@@ -403,19 +417,13 @@ local function pageRow(nav, parent, id)
     local b = row(nav, parent, id, Nav.PAGE_H, Nav.PAGE_IN)
     b.pageId, b.page = id, Options.GetPage(id)
     b:SetScript("OnClick", function() DUI.Sound.Play("click"); nav.on.Page(id) end)
-    -- Gamepad behaves like the game's Settings list (Blizzard_CategoryList.lua):
-    -- the D-pad landing on a page shows it, A enters it.
-    b.OnSmartNavSelect = function()
+    b.OnSmartNavSelect = function() padLight(nav, b) end
+    -- A shows the page and goes into it.
+    b.OnSmartNavClick = function()
         if DUI.OptionsPanel.Current() ~= id then
             DUI.Sound.Play("click")
             nav.on.Page(id)
         end
-        nav.ScrollTo(b)
-        DUI.OptionsPanel.PadAimList(b)
-        nameTip(b, true)
-    end
-    b.OnSmartNavClick = function()
-        if DUI.OptionsPanel.Current() ~= id then nav.on.Page(id) end
         DUI.OptionsPanel.PadEnter()
     end
     return b

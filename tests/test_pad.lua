@@ -888,7 +888,7 @@ T.test("pad: a tap does an entry's run, holding it Pad.HOLD s its hold instead, 
     clearAll()
 end)
 
-T.test("pad options: the D-pad starts on the page in the list; landing on another shows it; A goes into its first row", function()
+T.test("pad options: the D-pad starts on the page in the list; landing on another shows nothing; A shows it and goes into its first row", function()
     local DUI, pf = optionsOnPad()
     local P = DUI.OptionsPanel
     local f = P.Frame()
@@ -902,16 +902,18 @@ T.test("pad options: the D-pad starts on the page in the list; landing on anothe
     local other
     for _, id in ipairs(ids) do
         local b = P.Nav().pageButtons[id]
-        b.OnSmartNavSelect()
+        P.Show(id)
         if P.FirstStop() then other = b; break end
     end
+    P.Show("appearance")
     other.OnSmartNavSelect()
-    T.eq(P.Current(), other.page.id, "shown as the D-pad lands on it")
+    T.eq(P.Current(), "appearance", "landing on it shows nothing")
     local aimed
     _G.SmartNavigation = { RefreshButtonGroups = function() end,
         SetTargetButtonForFrame = function(_, _, b) aimed = b end, GetCurrentButton = function() return other end }
     other.OnSmartNavClick()
     stub.RunTimers()
+    T.eq(P.Current(), other.page.id, "A shows it")
     T.truthy(aimed ~= nil, "the D-pad handed to the page")
     T.eq(aimed, P.FirstStop())
     clearAll(); clearMarks()
