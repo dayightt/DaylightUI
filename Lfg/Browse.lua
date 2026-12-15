@@ -34,6 +34,9 @@ Browse.TIMEOUT = 15      -- s before a search with no answer counts as failed (L
 Browse.EVENTS = { "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED", "LFG_LIST_SEARCH_RESULT_UPDATED",
     "LFG_LIST_AVAILABILITY_UPDATE", "GROUP_ROSTER_UPDATE", "LFG_LIST_ACTIVE_ENTRY_UPDATE", "ADDON_RESTRICTION_STATE_CHANGED" }
 
+-- The card's Activity word: the game's own where it has it.
+function Browse.ActWord() return _G.LFG_LIST_ACTIVITY or L["Activity"] end
+
 local function W() return DUI.Widgets end
 local function Data() return ns.Data end
 local function Card() return DUI.Social.Detail end
@@ -545,11 +548,11 @@ function Browse.Spec(r)
     end
     if r.delisted then add(nil, L["No longer listed"], ink.WARN) end
     if r.newcomers then add(nil, L["New players welcome"], ink.GOOD) end
-    add(L["Activity"], r.text, nil, 3)
+    add(Browse.ActWord(), r.text, nil, 3)
     add(LEVEL or L["Level"], r.leader.level)
     add(L["Zone"], r.leader.zone)
-    add(L["Playstyle"], r.style, r.styleInk)
-    add(L["Note"], r.note)
+    add(GROUP_FINDER_FILTER_PLAYSTYLE or L["Playstyle"], r.style, r.styleInk)
+    add(LABEL_NOTE or L["Note"], r.note)
     -- Who is in, one to a line (a role badge, the name, the level), the open spots after them
     -- as rings of the role; a player listed alone shows the roles they can be.
     local people = {}

@@ -521,7 +521,7 @@ local function install()
             if not stub.HardwareOnly("C_LFGList.Search") then return end
             record("Search", cat, acts, lang)
             S().searched = { cat = cat, acts = acts }
-            C_Timer.After(0, function() stub.FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED") end)
+            if not S().silentSearch then C_Timer.After(0, function() stub.FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED") end) end
         end,
         -- The game's languages, as its own menu reads them (LFGList.lua,
         -- LFGListSearchPanel_SetupLanguageFilter): a list of locale codes, and a set of
@@ -567,15 +567,20 @@ local function install()
     }
     local who = keep(_G, "C_FriendList")
     _G.C_FriendList = setmetatable({
-        SendWho = function(text, origin)
+        SendWho = function(text, origin, filters)
             if issecretvalue(text) then error("SendWho: secret argument", 2) end
             if not stub.HardwareOnly("C_FriendList.SendWho") then return end
-            record("SendWho", text, origin)
+            record("SendWho", text, origin, filters)
+            if S().silentWho then return end
             local q = { text = text, origin = origin }
             if S().whoHold then table.insert(S().whoQueue, q); return end
             C_Timer.After(0, function() whoAnswer(q) end)
         end,
         GetNumWhoResults = function() return #S().whoResults, #S().whoResults end,
+        -- The game's own race filter list (what its who page's race menu shows).
+        GetWhoRaceFilters = function()
+            return { { name = "Orc", ID = 2 }, { name = "Night Elf", ID = 4 }, { name = "Human", ID = 1 } }
+        end,
         GetWhoInfo = function(i) return S().whoResults[i] end,
         SetWhoToUi = function(on) record("SetWhoToUi", on); S().whoToUi = on end,
         -- Sorts the client's one list and answers with WHO_LIST_UPDATE (seen in game,
@@ -601,6 +606,29 @@ local function install()
     local social = keep(_G, "C_SocialUI")
     _G.C_SocialUI = setmetatable({ IsSystemEnabled = function() return false end }, { __index = social or nil })
     Enum.SocialWhoOrigin = Enum.SocialWhoOrigin or { Unknown = 0, Social = 1, Chat = 2, Item = 3 }
+    -- The game's world map (zones for Who's zone filter) and its classes.
+    Enum.UIMapType = Enum.UIMapType or { Cosmic = 0, World = 1, Continent = 2, Zone = 3 }
+    _G.C_Map = _G.C_Map or {}
+    local maps = {
+        [947] = { { mapID = 1414, name = "Kalimdor", mapType = 2 }, { mapID = 1415, name = "Eastern Kingdoms", mapType = 2 },
+                  { mapID = 1500, name = "Zephras", mapType = 3 } },
+        [1414] = { { mapID = 1411, name = "Durotar", mapType = 3 }, { mapID = 1454, name = "Orgrimmar", mapType = 3 } },
+        [1415] = { { mapID = 1429, name = "Elwynn Forest", mapType = 3 } },
+    }
+    C_Map.GetMapChildrenInfo = function(id, kind)
+        local out = {}
+        for _, m in ipairs(maps[id] or {}) do if kind == nil or m.mapType == kind then out[#out + 1] = m end end
+        return out
+    end
+    _G.C_CreatureInfo = _G.C_CreatureInfo or {}
+    local classes = { [1] = { "Warrior", "WARRIOR" }, [8] = { "Mage", "MAGE" }, [9] = { "Warlock", "WARLOCK" } }
+    C_CreatureInfo.GetClassInfo = function(id)
+        local c = classes[id]
+        return c and { className = c[1], classFile = c[2], classID = id } or nil
+    end
+    -- The classes the game's own who filter lists; 3 is one the client has no info for.
+    _G.C_SpecializationInfo = _G.C_SpecializationInfo or {}
+    C_SpecializationInfo.GetAllClassIDs = function() return { 1, 3, 8, 9 } end
     -- The game's report window. A chat line's player location (PlayerLocation.lua
     -- CreateFromChatLineID) or a character's (CreateFromGUID); ReportType numbers from
     -- ReportSystemConstantsDocumentation. When the client stops counting a chat line as
