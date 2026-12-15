@@ -1799,6 +1799,42 @@ T.test("info: MOTD and guild information show; Edit only with the right", functi
     clean()
 end)
 
+T.test("info: a web address in the guild information is a link; a click shows it selected to copy", function()
+    local ns = load(infoSpec({ info = "Join https://discord.gg/rFgwBWNRSR, or discord.gg/lanterns | loot 1.5/2 and/or www.lanterns.org." }))
+    infoTab(ns)
+    local piece
+    for _, b in ipairs(ns.Info.page.stack.pieces) do
+        local t = b.text and b.text.GetText and b.text:GetText()
+        if type(t) == "string" and t:find("lanterns", 1, true) then piece = b end
+    end
+    T.truthy(piece, "the guild information's text")
+    local shown = piece.text:GetText()
+    local links = {}
+    for link, word in shown:gmatch("|H(.-)|h(.-)|h") do links[#links + 1] = { link, word } end
+    T.eq(#links, 3, shown)
+    T.eq(links[1][2], "[https://discord.gg/rFgwBWNRSR]", "the comma stays outside the link")
+    T.eq(links[2][2], "[discord.gg/lanterns]", "an address written without https")
+    T.eq(links[3][2], "[www.lanterns.org]")
+    T.truthy(shown:find("|| loot 1.5/2 and/or", 1, true), "the rest stays plain words: " .. shown)
+    T.truthy(piece:GetHyperlinksEnabled(), "its links take clicks")
+    piece:GetScript("OnHyperlinkClick")(piece, links[1][1], links[1][2], "LeftButton")
+    tick(2)
+    local ask = _G.DaylightUIAsk
+    T.truthy(ask and ask:IsShown(), "the copy box")
+    T.eq(ask.input:GetText(), "https://discord.gg/rFgwBWNRSR")
+    ask:Hide()
+    -- The same pooled text piece drawn again without links takes no clicks.
+    ns = load(infoSpec())
+    infoTab(ns)
+    for _, b in ipairs(ns.Info.page.stack.pieces) do
+        local t = b.text and b.text.GetText and b.text:GetText()
+        if type(t) == "string" and t:find("Raid Thursday", 1, true) then
+            T.falsy(b.GetHyperlinksEnabled and b:GetHyperlinksEnabled(), "the MOTD's text has no links")
+        end
+    end
+    clean()
+end)
+
 T.test("info: Edit hands over to the game's window; Daylight UI never writes the MOTD or the information", function()
     local ns = load(infoSpec({ communities = true }))
     infoTab(ns)

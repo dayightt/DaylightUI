@@ -12,6 +12,7 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Guild", "Web addresses in the guild information are links: click one to copy it" },
         { "Plugins", "Plugins can give party and raid frames a whole new look while every Daylight UI feature keeps working" },
         { "Controller", "Daylight UI's own controller bars: your buttons in a cross that blooms when you hold a trigger (Controller > Action Bars)" },
         { "Controller", "A Daylight UI look for the rest of the controller HUD: the menu wheel as a ring of buttons, spell and pet wheels, the button legend, the swing ring, bar page marks and the loot roll list (Controller > HUD)" },
