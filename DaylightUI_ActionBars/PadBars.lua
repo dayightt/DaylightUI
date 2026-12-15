@@ -242,8 +242,10 @@ local function showTip(f)
     local single = type(b) == "table" and b.isFlyoutAction and b.spellID or nil
     if type(single) == "number" and not DUI.IsSecret(single) then
         tip:SetSpellByID(single)
-    elseif tip:SetAction(slot) then
-        f.UpdateTooltip = showTip
+    else
+        -- Whether it found anything to show, which may be hidden from addons.
+        local found = tip:SetAction(slot)
+        if DUI.IsSecret(found) or found then f.UpdateTooltip = showTip end
     end
 end
 
