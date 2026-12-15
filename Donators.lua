@@ -146,7 +146,6 @@ Donators.MONTHLY = {
     "FrostByghte",
     "DJAWA MAXIM",
     "Steffen",
-    "Hugo",
     "Pradeesh",
     "Korvaethryn",
     "Goodums",

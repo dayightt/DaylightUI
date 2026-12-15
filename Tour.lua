@@ -209,15 +209,14 @@ local function avoidOf(step, box)
     return box
 end
 
--- Controller, in the Gamepad profile (Pad.Features): the question and the
--- tour take the D-pad like a window (A answers or steps, B is Not now or
--- Skip). Followed from the first time they show with it on: the profile
--- can't change without a reload, and with the controller off Pad does
+-- Controller, in the game's controller mode: the question and the tour take
+-- the D-pad like a window (A answers or steps, B is Not now or Skip).
+-- Followed from the first time they show; with the controller off Pad does
 -- nothing. A stop may open the options, which take the D-pad as they open,
 -- so each step gives it back to the card. Other profiles: unchanged.
 local function padFollow(frame, close)
     local pad = DUI.Pad
-    if frame.padFollowed or not (pad and pad.Features()) then return end
+    if frame.padFollowed or not pad then return end
     frame.padFollowed = true
     pad.Follow(frame, close)
 end

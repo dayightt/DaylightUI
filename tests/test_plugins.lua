@@ -406,3 +406,122 @@ T.test("plugins: Daylight UI's own folders are exactly the ones it ships", funct
     T.falsy(DUI.Plugins.Own("DaylightUI_FakeIcons"))
     T.falsy(DUI.Plugins.Own("daylightui_unitframes2"))
 end)
+
+-- A saved profile is the player's. A plugin can add one, but a call that
+-- replaces or deletes one is refused when a plugin started it. A plugin's
+-- wrap around one of Daylight UI's functions only passes the call along, so
+-- the player's own import still goes through with a wrap in place.
+
+local function frame(folder, file)
+    return '[string "@Interface/AddOns/' .. folder .. '/' .. file .. '"]:12: in function <x>'
+end
+local function stackOf(...) return table.concat({ ... }, "\n") end
+local function withStack(stack, fn)
+    local old = _G.debugstack
+    _G.debugstack = function() return stack end
+    local r = { pcall(fn) }
+    _G.debugstack = old
+    assert(r[1], r[2])
+    return unpack(r, 2)
+end
+local PAGE = stackOf(frame("DaylightUI", "Profiles.lua"), frame("DaylightUI", "Profiles.lua"),
+    frame("DaylightUI", "Options/Widgets.lua"))
+local function saved(DUI, name) return DUI.DB.Root().profileData[name] end
+
+T.test("plugins: a plugin can't replace a saved profile, the player still can", function()
+    local DUI = withPlugin(function(DUI) stub.addonMeta.Backups = { Title = "Backups (DaylightUI Plugin)" } end)
+    local P = DUI.Profiles
+    T.eq(P.Create("Kept"), "Kept")
+    -- The plugin's button (one of Daylight UI's) runs the plugin's function, which calls in.
+    local byPlugin = stackOf(frame("DaylightUI", "Profiles.lua"), frame("Backups", "Core.lua"),
+        frame("DaylightUI", "Options/Widgets.lua"))
+    local ok, why = withStack(byPlugin, function() return P.Replace("Kept", { marker = "plugin" }) end)
+    T.eq(ok, false, "refused")
+    T.truthy(type(why) == "string" and why ~= "", "with a reason")
+    T.isnil(saved(DUI, "Kept").marker, "the profile is as it was")
+    T.eq(chatCount("Backups"), 1, "one line in chat names the plugin")
+    withStack(byPlugin, function() return P.Replace("Kept", { marker = "plugin" }) end)
+    T.eq(chatCount("Backups"), 1, "said once")
+    withStack(PAGE, function() return P.Replace("Kept", { marker = "player" }) end)
+    T.eq(saved(DUI, "Kept").marker, "player", "the player's own import replaces it")
+    -- The stack as the client writes it.
+    local real = "[Interface/AddOns/DaylightUI/Profiles.lua]:1380: in function 'Replace'\n"
+        .. "[Interface/AddOns/Backups/Core.lua]:40: in function <Interface/AddOns/Backups/Core.lua:38>\n"
+        .. "[Interface/AddOns/DaylightUI/Options/Widgets.lua]:900: in function <Interface/AddOns/DaylightUI/Options/Widgets.lua:890>"
+    T.eq(withStack(real, function() return DUI.Plugins.Starter() end), "Backups")
+    T.isnil(withStack(PAGE, function() return DUI.Plugins.Starter() end))
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
+T.test("plugins: a plugin can't delete a saved profile or bring one in over the profile in use", function()
+    local DUI = withPlugin(function(DUI) stub.addonMeta.Backups = { Title = "Backups (DaylightUI Plugin)" } end)
+    local P = DUI.Profiles
+    T.eq(P.Create("Spare"), "Spare")
+    local byPlugin = stackOf(frame("DaylightUI", "Profiles.lua"), frame("Backups", "Core.lua"))
+    local ok = withStack(byPlugin, function() return P.Delete("Spare") end)
+    T.eq(ok, false, "delete refused")
+    T.truthy(saved(DUI, "Spare"), "still there")
+
+    local active = P.Current()
+    local before = saved(DUI, active)
+    local shared = P.Snapshot(active)
+    shared.general = shared.general or {}
+    shared.general.accent = "custom"
+    local take = {}
+    for _, part in ipairs(P.Parts(shared)) do take[part.key or part] = true end
+    stub.Dismiss()
+    local made = withStack(byPlugin, function() return P.ImportInto(shared, take) end)
+    T.isnil(made, "import refused")
+    T.eq(saved(DUI, active), before, "same table")
+    T.falsy(DUI:Get("general", "accent") == "custom", "its settings are as they were")
+    T.isnil(stub.Asked(), "no reload question")
+
+    T.truthy(withStack(PAGE, function() return P.Delete("Spare") end), "the player can delete it")
+    T.isnil(saved(DUI, "Spare"))
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
+T.test("plugins: a wrap that passes the call along doesn't stop the player's own import", function()
+    local DUI = withPlugin(function(DUI)
+        stub.addonMeta.Backups = { Title = "Backups (DaylightUI Plugin)" }
+        DUI.RegisterPlugin("Backups")
+    end)
+    local P = DUI.Profiles
+    T.eq(P.Create("Kept"), "Kept")
+    T.eq(P.Create("Other"), "Other")
+    local seen, inside = 0, nil
+    DUI.API.For("Backups").Wrap(P, "Replace", function(orig, name, new)
+        seen = seen + 1
+        if inside then inside() end
+        return orig(name, new)
+    end)
+    -- The stack inside Daylight UI's function while the wrap is around it.
+    local wrapped = stackOf(frame("DaylightUI", "Profiles.lua"), frame("DaylightUI", "API.lua"),
+        frame("Backups", "Core.lua"), frame("DaylightUI", "API.lua"), frame("DaylightUI", "API.lua"),
+        frame("DaylightUI", "Profiles.lua"), frame("DaylightUI", "Options/Widgets.lua"))
+    withStack(wrapped, function() return P.Replace("Kept", { marker = "player" }) end)
+    T.eq(seen, 1, "the wrap ran")
+    T.eq(saved(DUI, "Kept").marker, "player", "and the player's import went through")
+    T.eq(chatCount("Backups"), 0, "nothing said")
+
+    -- The same plugin calling in by itself, with its wrap also on the stack, is still refused.
+    local direct = stackOf(frame("DaylightUI", "Profiles.lua"), frame("DaylightUI", "API.lua"),
+        frame("Backups", "Core.lua"), frame("DaylightUI", "API.lua"), frame("DaylightUI", "API.lua"),
+        frame("Backups", "Core.lua"), frame("DaylightUI", "Options/Widgets.lua"))
+    withStack(direct, function() return P.Replace("Kept", { marker = "plugin" }) end)
+    T.eq(saved(DUI, "Kept").marker, "player", "its own call is refused")
+
+    -- A wrap that deletes another profile itself, before passing the call along, is refused too.
+    local fromWrap = stackOf(frame("DaylightUI", "Profiles.lua"), frame("Backups", "Core.lua"),
+        frame("DaylightUI", "API.lua"), frame("DaylightUI", "API.lua"), frame("DaylightUI", "Profiles.lua"))
+    inside = function()
+        local old = _G.debugstack
+        _G.debugstack = function() return fromWrap end
+        P.Delete("Other")
+        _G.debugstack = old
+    end
+    withStack(wrapped, function() return P.Replace("Kept", { marker = "again" }) end)
+    T.truthy(saved(DUI, "Other"), "the wrap's own delete is refused")
+    T.eq(saved(DUI, "Kept").marker, "again", "the call it wraps still goes through")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)

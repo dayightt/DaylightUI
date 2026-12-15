@@ -190,8 +190,10 @@ end
 -- at the piece's full size inside a clipping frame (liveFrame) that the strike
 -- widens and the drain shortens, since a played sheet can't be cut by its
 -- coordinates. A sheet that isn't playing draws its whole sheet squashed, so
--- every one-shot sheet sits in a frame whose own alpha is 0 and whose group
--- lifts it only while the FlipBook plays.
+-- every sheet, the looping ones too, sits in a frame whose own alpha is 0 and
+-- whose group lifts it only while the FlipBook plays: the client stops a
+-- hidden frame's animations without saying so, and a game-shown flare's
+-- sheets stayed on screen as a field of specks.
 function Flares.NewPart(f)
     local pf = CreateFrame("Frame", nil, f)
     local part = { frame = pf, tex = layer(pf, 0), core = layer(pf, 1), times = {}, speed = 1, liveRate = 1 }
@@ -200,15 +202,20 @@ function Flares.NewPart(f)
         t:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT")
     end
     part.liveFrame = clip(pf)
-    part.liveTex = layer(part.liveFrame, 0)
+    part.liveLit = CreateFrame("Frame", nil, part.liveFrame)
+    part.liveLit:SetAllPoints(part.liveFrame)
+    part.liveLit:SetAlpha(0)
+    part.liveTex = layer(part.liveLit, 0)
     part.burnTex = layer(part.liveFrame, 0)
     part.burnTex:Hide()
     part.gleamFrame = CreateFrame("Frame", nil, part.liveFrame)
     part.gleamFrame:SetAllPoints(part.liveFrame)
+    part.gleamFrame:SetFrameLevel(part.liveLit:GetFrameLevel() + 1)
     part.gleamFrame:SetAlpha(0)
     part.gleamTex = layer(part.gleamFrame, 2)
     part.emberFrame = CreateFrame("Frame", nil, pf)
     part.emberFrame:SetAllPoints(pf)
+    part.emberFrame:SetAlpha(0)
     part.emberTex = layer(part.emberFrame, 3)
     part.emberTex:SetAllPoints(part.emberFrame)
     part.emberTex:Hide()
@@ -224,13 +231,16 @@ function Flares.NewPart(f)
     -- Impact's ghost of the painting.
     part.echoFrame, part.echoTex = copy(pf, 2)
 
-    local g = part.liveFrame:CreateAnimationGroup()
+    local g = part.liveLit:CreateAnimationGroup()
     g:SetLooping("REPEAT")
+    local lit = fade(nil, g, 1, 1, Flares.LIVE.loop)
+    remember(part, lit, Flares.LIVE.loop, 0, "live")
     flipbook(part, g, part.liveTex, Flares.LIVE, Flares.LIVE.loop, nil, "live")
     part.live = g
 
     g = part.emberFrame:CreateAnimationGroup()
     g:SetLooping("REPEAT")
+    fade(part, g, 1, 1, Flares.EMBERS.loop)
     flipbook(part, g, part.emberTex, Flares.EMBERS, Flares.EMBERS.loop)
     part.embers = g
 

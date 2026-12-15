@@ -2400,7 +2400,7 @@ T.test("craft: a profession's tab casts its new spell after training a rank", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("craft: in the Gamepad profile, Select reaches the tracked recipes; Y gives a recipe's menu", function()
+T.test("craft: in controller mode, any profile, Select reaches the tracked recipes; Y gives a recipe's menu", function()
     local ns = load({ tracked = { 101 } })
     DaylightUI.questsOwnTracker = true
     ns.Track.Fill()
@@ -2416,12 +2416,8 @@ T.test("craft: in the Gamepad profile, Select reaches the tracked recipes; Y giv
     _G.GamepadMode = { FrameControlsManager = m }
     _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
     local key = Pad.KeyOf("MENU_LEFT")
-    DaylightUI.DB.General().padFeatures = false
-    Pad.HudChanged()
-    T.isnil(stub.overrides[key], "another profile: Select stays the game's")
-    T.isnil(h.padFirst, "another profile: nothing set up")
-    DaylightUI.DB.General().padFeatures = true
-    ns.Track.SetupPad()   -- the Gamepad profile, as set at login
+    T.falsy(DaylightUI.DB.General().padFeatures, "a profile without the flag")
+    ns.Track.SetupPad()   -- as at login
     h:SetAlpha(0.4)       -- still easing in
     Pad.HudChanged()
     T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.HUD_NEXT, "reachable while it eases in")
@@ -2431,7 +2427,6 @@ T.test("craft: in the Gamepad profile, Select reaches the tracked recipes; Y giv
     local y = h.padKeys[1]
     T.eq(y.key, "Y")
     T.truthy(y.when(h.heads[1]))
-    DaylightUI.DB.General().padFeatures = false
     _G.GamepadMode, _G.InputUtil = nil, nil
     DaylightUI.questsOwnTracker = nil
 end)

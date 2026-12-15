@@ -431,6 +431,9 @@ end
 -- laid over it, so it matches the profile's settings. Returns true, or false
 -- and a reason.
 function EditMode.Replace(text, profile)
+    -- A profile's layout is part of the profile, which a plugin never replaces.
+    local no = DUI.Plugins and DUI.Plugins.KeepsProfiles()
+    if no then return false, no end
     local why = notReady()
     if why then return false, why end
     local layout = EditMode.FromText(text)

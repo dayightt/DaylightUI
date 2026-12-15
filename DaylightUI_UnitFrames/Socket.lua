@@ -17,8 +17,8 @@ local L = DUI.L
 local Socket = {}
 ns.Socket = Socket
 
-Socket.LOOKS = { socket = "2.0", classic = "Classic" }
-Socket.LOOK_ORDER = { "socket", "classic" }
+Socket.LOOKS = { socket = "2.0", classic = "Classic", bare = "No background" }
+Socket.LOOK_ORDER = { "socket", "classic", "bare" }
 -- The socket's own ring (tools/make_socket_art.py): a thin flat line round the
 -- picture, black on either side. In the portrait's radius R: the picture is
 -- PICTURE of it, then a HAIR of black, then the line (its inside is the
@@ -86,7 +86,8 @@ end
 -- also notes whether the picture's edges are shaded for Socket.Layout.
 function Socket.Wanted(f, cfg, mode)
     f.portraitShade = cfg.portraitShade ~= false
-    return cfg.portraitLook ~= "classic" and mode ~= "none" and shellFor(f) ~= nil
+    local look = cfg.portraitLook
+    return look ~= "classic" and look ~= "bare" and mode ~= "none" and shellFor(f) ~= nil
 end
 
 -- Where pixels are measured: the holder of a portrait on its own carries its

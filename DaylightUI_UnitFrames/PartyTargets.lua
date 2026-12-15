@@ -251,11 +251,20 @@ end
 
 -- How far a sample's target reaches past its member: up, down, left, right.
 -- The Party page's preview makes room for it.
-function PT.Reach(b)
+function PT.Reach(b, configured)
     local p = b.ptarget
-    if not (p and p:IsShown()) then return 0, 0, 0, 0 end
     local cfg = config()
-    local w, h = p:GetWidth(), p:GetHeight()
+    local w, h
+    if configured then
+        -- From the settings, whether or not one is out now.
+        local on
+        on, w, h = PT.Room()
+        if not on then return 0, 0, 0, 0 end
+        w, h = tonumber(w) or 0, tonumber(h) or 0
+    else
+        if not (p and p:IsShown()) then return 0, 0, 0, 0 end
+        w, h = p:GetWidth(), p:GetHeight()
+    end
     local spot = PT.SPOTS[cfg.spot] and cfg.spot or "right"
     local x, y, gap = tonumber(cfg.x) or 0, tonumber(cfg.y) or 0, PT.GAP + petRoom(spot)
     local bh = b:GetHeight()

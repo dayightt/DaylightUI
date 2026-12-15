@@ -718,6 +718,30 @@ T.test("Shift-click with the chat box open puts the line in it", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("in chat lockdown the line still goes in the open chat box", function()
+    -- Alterac Valley: the chat box's focus read back secret and comparing it
+    -- errored, so no timer line went in.
+    login(function() stub.secure = true end)
+    local chat = stub.GameChat()
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    stub.chatLocked = true
+    chat.Open()
+    local U = _G.ChatFrameUtil
+    local gameInsert, used = U.InsertLink, 0
+    U.InsertLink = function(text) used = used + 1; return gameInsert(text) end
+    local chip = shownChips()[1]
+    fight()
+    stub.shift = true
+    chip:GetScript("OnMouseUp")(chip, "LeftButton")
+    T.truthy(chat.box:GetText():find("^Farm: Horde takes it in"), chat.box:GetText())
+    T.eq(used, 1, "focus can't be read: the game's own insert takes the line")
+    stub.shift = false
+    chat.done()
+    T.eq(#sent, 0)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("only a left Shift-click tells the team", function()
     login(function() stub.secure = true end)
     enterAB()

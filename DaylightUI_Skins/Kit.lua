@@ -1396,7 +1396,9 @@ end
 -- A button whose picture is the point (loot roll dice, coin, pass): keeps the
 -- picture in color, pressed art too, inset pad px inside a control box with the
 -- hover trace. The game's hover glow is removed since the trace replaces it.
-function Kit.ArtButton(btn, pad)
+-- With a host it is dressed quietly, like Kit.Button with one: no script on the
+-- button that the game would run inside its own show, hide or enable.
+function Kit.ArtButton(btn, pad, host)
     if not isTable(btn) or not btn.CreateTexture or not once("artbutton", btn) then return end
     if btn.GetHighlightTexture then Kit.Hide(btn:GetHighlightTexture()) end
     local P = DUI.Pixel.Px(btn, pad or 3)
@@ -1408,7 +1410,7 @@ function Kit.ArtButton(btn, pad)
             t:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -P, P)
         end
     end
-    look(btn)
+    look(btn, nil, host)
 end
 
 -- ---------------------------------------------------------------------

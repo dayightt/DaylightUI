@@ -479,18 +479,34 @@ function Stack:Ease(before, from)
 end
 
 -- Wrapped text. opts: size, color, gap, spacing (line spacing, default 3).
+-- opts.onLink(link, text, button): the text holds |H links and a click on one
+--   calls this; opts.linkTip(link) -> title, sentence for its hover tooltip.
 local function makeText(parent)
     local b = CreateFrame("Frame", nil, parent)
     b.text = Style.Text(b, Parts.TEXT, "LEFT")
     b.text:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
     b.text:SetWordWrap(true)
     b.text:SetSpacing(3)
+    b:SetScript("OnHyperlinkClick", function(self, link, text, button)
+        local fn = self.opts and self.opts.onLink
+        if not fn then return end
+        sound("click")
+        DUI.SafeCall(fn, link, text, button)
+    end)
+    b:SetScript("OnHyperlinkEnter", function(self, link)
+        local tip = self.opts and self.opts.linkTip
+        if tip then DUI.Widgets.Tooltip(self, tip(link)) end
+    end)
+    b:SetScript("OnHyperlinkLeave", function() DUI.Widgets.HideTooltip() end)
     return b
 end
 
 function Stack:Text(text, opts)
     opts = opts or {}
     local b = take(self, "text", makeText)
+    -- The piece is reused for other texts, so links are switched each time.
+    b.opts = opts
+    b:SetHyperlinksEnabled(opts.onLink ~= nil)
     Style.SetTextSize(b.text, opts.size or Parts.TEXT)
     b.text:SetSpacing(opts.spacing or 3)
     local c = opts.color or Parts.SAY

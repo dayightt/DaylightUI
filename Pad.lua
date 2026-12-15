@@ -92,19 +92,10 @@ end
 
 function Pad.On() return manager() ~= nil end
 
--- Daylight UI's additions for the game's controller mode: only with that mode on
--- and in a profile made for it (the Gamepad profile, or a copy of it: General
--- padFeatures). Every other profile keeps the controller mode as the game
--- gives it.
+-- Daylight UI's additions for the game's controller mode: on in every profile
+-- while the game's controller mode is on, off the moment it's turned off.
 function Pad.Features()
-    return Pad.On() and Pad.Profile()
-end
-
--- Whether the profile in use is made for the controller, whichever mode the
--- game is in now. A profile can't change without a reload, so a piece that
--- sets itself up for the controller once can return early when this is off.
-function Pad.Profile()
-    return DUI.DB.General().padFeatures == true
+    return Pad.On()
 end
 
 -- The window's own buttons, LB, RB
@@ -737,6 +728,35 @@ end
 -- Held right now, read from the key as the game does, so a missed release
 -- can't leave a trigger counted as held.
 local function held(side) return IsKeyDown(modKey(side)) == true end
+-- Whether a controller button is down, read off the controller's own state as
+-- of the last Pad.ReadState (one read serves every button asked about), or off
+-- the key where the client has no such state.
+local padIndex, padState = {}, nil
+function Pad.ReadState()
+    local G = C_GamePad
+    padState = type(G) == "table" and G.GetDeviceMappedState and G.GetDeviceMappedState() or nil
+end
+function Pad.Down(name)
+    local G = C_GamePad
+    if type(name) ~= "string" then return false end
+    if type(G) ~= "table" or not (G.GetDeviceMappedState and G.ButtonBindingToIndex) then return IsKeyDown(name) == true end
+    local buttons = type(padState) == "table" and padState.buttons
+    if type(buttons) ~= "table" then return IsKeyDown(name) == true end
+    local i = padIndex[name]
+    if not i then
+        i = G.ButtonBindingToIndex(name)
+        if type(i) ~= "number" or i < 0 then return IsKeyDown(name) == true end
+        i = i + 1
+        padIndex[name] = i
+    end
+    return buttons[i] == true
+end
+Pad.TriggerKey = modKey     -- "LT" or "RT" -> the key bound as that bar modifier
+-- side: "LT" or "RT".
+function Pad.TriggerHeld(side)
+    Pad.ReadState()
+    return Pad.Down(modKey(side))
+end
 
 local function bindHints()
     return {
@@ -1192,7 +1212,7 @@ function Pad.FocusManual(frame)
 end
 
 -- Daylight UI's pieces on the screen that aren't windows (the missing-buffs row,
--- the info panel, the tracked recipes), in the Gamepad profile (Pad.Features).
+-- the info panel, the tracked recipes), in the game's controller mode (Pad.Features).
 -- The game's Select ("focus the interface") finds nothing to focus while no
 -- window is open; then it gives the first piece that has something to click
 -- the D-pad, and on a piece Select goes to the next one, after the last back
@@ -1203,8 +1223,8 @@ end
 -- keep Select while their tab shows (Leader.lua), and their card then joins
 -- the round: on the card Select goes on to the first piece, and after the
 -- last piece back to the game, where Select opens the card again. Not in a
--- fight (bindings can't change then). Every other profile: Select stays the
--- game's.
+-- fight (bindings can't change then). With mouse and keyboard: Select stays
+-- the game's.
 Pad.HUD_NEXT = "DaylightUIPadHudNext"
 Pad.HUD_ORDER = { reminders = 10, infopanel = 50, meter = 51, recipes = 60 }
 local hud = {}         -- { frame, available } in Select's order
@@ -1820,8 +1840,13 @@ Pad.Channels = channels
 -- link; the player's own way back into it (the D-pad, a click, Enter) focuses it.
 -- The boxes the game's insert serves before the chat (Mainline
 -- ChatFrameUtilOverrides.lua), each only while it has the keyboard.
+-- In a battleground's chat lockdown the chat box's focus reads back secret:
+-- counted as focused, so the game's own insert handles the link.
 local function focused(box)
-    return type(box) == "table" and type(box.HasFocus) == "function" and box:HasFocus() == true
+    if type(box) ~= "table" or type(box.HasFocus) ~= "function" then return false end
+    local f = box:HasFocus()
+    if DUI.IsSecret(f) then return true end
+    return f == true
 end
 local function gameBoxFocused()
     local P, C = _G.ProfessionsFrame, _G.CommunitiesFrame

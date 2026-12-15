@@ -236,6 +236,7 @@ function Bars.RegisterFades(db)
             local main = _G.GamepadMainActionBarFrame
             if not (type(main) == "table" and DUI.Pad.On()) then return NONE end
             pad[1] = main
+            pad[2] = ns.PadBars.On() and ns.PadBars.holder or nil
             return pad
         end,
         wake = function() return GetCursorInfo() ~= nil end }

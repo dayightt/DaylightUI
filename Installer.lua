@@ -62,7 +62,7 @@ function Installer.PadState() return DUI.DB.Character().padInstall end
 function Installer.MarkPad(state) DUI.DB.Character().padInstall = state end
 
 -- Whether a profile is made for the game's controller mode: the Gamepad one
--- or a copy of it (General padFeatures, Pad.Features).
+-- or a copy of it (General padFeatures).
 function Installer.ForController(name)
     local p = type(name) == "string" and DUI.DB.Root().profileData[name]
     return type(p) == "table" and type(p.general) == "table" and p.general.padFeatures == true
