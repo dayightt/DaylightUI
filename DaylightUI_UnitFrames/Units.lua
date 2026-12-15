@@ -110,6 +110,16 @@ function ns.SwapSizes(db)
     return moved
 end
 
+-- Whether a style is offered on a frame (player, target, focus, party). Every
+-- style is, except a plugin's made for some frames only (its frames). frame
+-- nil asks about the style for every frame, which such a style never is.
+function ns.StyleFits(key, frame)
+    local style = ns.STYLES[key]
+    if not style then return false end
+    if not style.frames then return true end
+    return frame ~= nil and style.frames[frame] == true
+end
+
 -- Plugins' frame styles (DaylightUI.API's AddFrameStyle), taken into
 -- ns.STYLES after the shipped ones. Each frame's heights in that style become
 -- defaults (Daylight's where the plugin gave none) and are filled into the
@@ -126,19 +136,23 @@ function ns.TakePluginStyles()
         end
         style.label, style.desc = s.label, s.desc or s.label
         style.row, style.line, style.ring = s.row, s.line, s.ring
+        style.rowAlways, style.rowNumber, style.lineEnds, style.frames = s.rowAlways, s.rowNumber, s.lineEnds, s.frames
         local db = ns.module and ns.module.db
         for _, k in ipairs(ns.STYLE_FRAMES) do
-            local d = ns.DEFAULTS[k]
-            local own = s.sizes[k] or {}
-            local t = {}
-            for _, key in ipairs(ns.SIZE_KEYS) do
-                if own[key] ~= nil then t[key] = own[key] else t[key] = d.sizes.daylight[key] end
-            end
-            d.sizes[s.key] = t
-            local cfg = type(db) == "table" and db[k]
-            if type(cfg) == "table" and type(cfg.sizes) == "table" then
-                local saved = type(cfg.sizes[s.key]) == "table" and cfg.sizes[s.key] or {}
-                cfg.sizes[s.key] = DUI.DB.MergeDefaults(saved, t)
+            -- A style made for some frames keeps no heights for the others.
+            if ns.StyleFits(s.key, k) then
+                local d = ns.DEFAULTS[k]
+                local own = s.sizes[k] or {}
+                local t = {}
+                for _, key in ipairs(ns.SIZE_KEYS) do
+                    if own[key] ~= nil then t[key] = own[key] else t[key] = d.sizes.daylight[key] end
+                end
+                d.sizes[s.key] = t
+                local cfg = type(db) == "table" and db[k]
+                if type(cfg) == "table" and type(cfg.sizes) == "table" then
+                    local saved = type(cfg.sizes[s.key]) == "table" and cfg.sizes[s.key] or {}
+                    cfg.sizes[s.key] = DUI.DB.MergeDefaults(saved, t)
+                end
             end
         end
     end

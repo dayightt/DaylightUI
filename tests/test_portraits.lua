@@ -3295,3 +3295,122 @@ T.test("classic ring on a thick border: the corner caps it covers don't draw ove
     T.eq(y, -1, "a shadow falls a pixel down")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- No background: the picture floats on its own, no ring, backing or crop.
+local function bare(DUI, extra)
+    DUI:Set("UnitFrames", "player.portraitLook", "bare")
+    for key, v in pairs(extra or {}) do DUI:Set("UnitFrames", "player." .. key, v) end
+    stub.RunTimers()
+end
+
+T.test("no background: icon floats, no ring, backing or crop", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local f, p = ns.frames.player, ns.frames.player.portrait
+    bare(DUI)
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p:IsShown())
+    T.falsy(f.socketOn, "not set into the frame's border")
+    T.falsy(p.ring:IsShown(), "no ring")
+    T.falsy(p.disc:IsShown(), "no dark backing")
+    T.falsy(p.shadow:IsShown(), "no ring shadow")
+    T.eq(p.icon:GetNumMaskTextures(), 0, "not cropped")
+    T.truthy(p.noRing, "aggro goes to the frame's border")
+    T.near(p.icon:GetWidth(), p:GetWidth(), 0.01, "as big as the ring was")
+    T.truthy(p.drop and p.drop:IsShown(), "a drop shadow by default")
+    T.eq(p.drop.__texture, p.icon.__texture)
+    T.falsy(p.backGlow and p.backGlow:IsShown(), "no glow by default")
+    -- Back to 2.0 brings everything back.
+    DUI:Set("UnitFrames", "player.portraitLook", "socket")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(f.socketOn)
+    T.truthy(p.disc:IsShown())
+    T.eq(p.icon:GetNumMaskTextures(), 1, "cropped again")
+    T.falsy(p.drop:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("no background: Portrait size and nudges still size and move it", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local f, p = ns.frames.player, ns.frames.player.portrait
+    bare(DUI)
+    ns.UF.UpdateAll(f, true)
+    local w = p.icon:GetWidth()
+    local _, _, _, x0, y0 = p:GetPoint(1)
+    bare(DUI, { portraitScale = 1.5, portraitX = -10, portraitY = 6 })
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.icon:GetWidth() > w * 1.4, "bigger with the slider")
+    local _, _, _, x1, y1 = p:GetPoint(1)
+    T.truthy(x1 ~= x0 and y1 > y0, "nudged")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("no background: the glow switch shows a glow in the ring color, the shadow switch hides the shadow", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local f, p = ns.frames.player, ns.frames.player.portrait
+    bare(DUI, { portraitGlow = true, portraitDrop = false, portraitRing = "light" })
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.backGlow and p.backGlow:IsShown(), "glow on")
+    T.falsy(p.drop and p.drop:IsShown(), "shadow off")
+    local r, g, b = p.backGlow:GetVertexColor()
+    local rr, rg, rb = p.ring:GetVertexColor()
+    T.near(r, rr, 0.01); T.near(g, rg, 0.01); T.near(b, rb, 0.01)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("no background: a 2D face keeps its crop, a 3D model has no bezel", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local f, p = ns.frames.player, ns.frames.player.portrait
+    bare(DUI, { portrait = "2d" })
+    ns.UF.UpdateAll(f, true)
+    T.eq(p.icon:GetNumMaskTextures(), 1, "the game's face has its background baked in")
+    T.falsy(p.disc:IsShown())
+    T.falsy(p.drop and p.drop:IsShown(), "no icon-shaped shadow on a square face")
+    bare(DUI, { portrait = "3d" })
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.model:IsShown())
+    T.falsy(p.rim:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("DaylightUI no background: its own class icon style, with no circle behind the art", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local UF = ns.UF
+    local _, order = UF.IconStyleChoices()
+    local found
+    for _, k in ipairs(order) do if k == "daylightbare" then found = true end end
+    T.truthy(found, "in the menu with no icon pack installed")
+    T.eq(UF.ClassIconName("daylightbare"), "DaylightUI no background")
+    T.eq((UF.ClassIcon("ROGUE", "daylightbare")), DUI.MEDIA .. "class\\bare\\rogue.tga")
+    T.eq((UF.ClassIcon("ROGUE", "daylight")), DUI.MEDIA .. "class\\rogue.tga", "the old set is untouched")
+    T.eq((UF.ClassIcon("ROGUE", "daylight", { ROGUE = "daylightbare" })), DUI.MEDIA .. "class\\bare\\rogue.tga", "a per-class pick")
+    DUI:Set("UnitFrames", "player.portrait", "class")
+    DUI:Set("UnitFrames", "portraits.icons", "daylightbare")
+    local f = ns.frames.player
+    ns.UF.UpdateAll(f, true)
+    T.eq(f.portrait.icon.__texture, DUI.MEDIA .. "class\\bare\\rogue.tga", "the frame draws it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("DaylightUI no background: its own NPC icon set, mirrored sheet too", function()
+    local DUI, ns = login()
+    local UF = ns.UF
+    local values, order = UF.NpcLookChoices()
+    T.eq(values.daylightbare, "DaylightUI no background")
+    T.eq(order[2], "daylightbare")
+    local set = UF.NpcIconSet("daylightbare")
+    T.eq(set.friendly, DUI.MEDIA .. "npc\\bare\\friendly.png")
+    T.eq(set.foes, DUI.MEDIA .. "npc\\bare\\sheet.png")
+    T.eq(set.foesMirror, DUI.MEDIA .. "npc\\bare\\sheet-flip.png")
+    T.eq(UF.NpcIconSet("daylight").foes, DUI.MEDIA .. "npc\\sheet.png", "the old set is untouched")
+end)

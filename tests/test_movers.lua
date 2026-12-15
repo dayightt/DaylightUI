@@ -1049,8 +1049,7 @@ T.test("Keys lists every registered key in registration order, as a copy the cal
 end)
 
 -- Controller mode: the game's controller bars across the bottom middle.
-local function padOn(on, room)
-    DaylightUI.DB.General().padFeatures = room ~= false
+local function padOn(on)
     local m = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end }
     _G.GamepadMode = on and { FrameControlsManager = m } or nil
     _G.InputUtil = on and { IsGamepadUIEnabled = function() return true end } or nil
@@ -1155,18 +1154,20 @@ T.test("controller mode: the pet frame and the player cast bar go up with the pl
     _G.GamepadMainActionBarFrame:Hide()
 end)
 
-T.test("controller mode: in another profile (no Gamepad profile), nothing moves", function()
+-- No profile flag: the game's controller mode alone lifts the pieces, and
+-- turning it off puts them back.
+T.test("controller mode: turning the controller on and off lifts the pieces and puts them back, in any profile", function()
     local DUI = stub.Load()
     local low = sized(DUI, "low", { "BOTTOM", nil, "BOTTOM", 0, 100 }, 200, 40)
-    padOn(true, false)
+    T.falsy(DUI.DB.General().padFeatures, "a profile without the flag")
+    padOn(true)
     DUI.Fire("PadChanged")
     stub.RunTimers()
-    T.eq(y(low), 100, "the other profiles stay as they are")
-    DUI.DB.General().padFeatures = true
-    DUI.Fire("SettingChanged", "general", "padFeatures")
-    stub.RunTimers()
-    T.eq(y(low), 210, "switched on: above the bars")
+    T.eq(y(low), 210, "above the bars")
     padOn(false)
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    T.eq(y(low), 100, "controller off: back")
     _G.GamepadMainActionBarFrame:Hide()
 end)
 

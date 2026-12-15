@@ -6,9 +6,9 @@
 -- cursor. Controlled by the `rankUp` setting (on by default).
 -- The game's controller bars keep their actions in slots of their own, past
 -- the ones above (from C_GamepadUI.GetFirstGamepadActionStorageSlotIndex, 3
--- pages of 28: Pad.SlotOf). In the Gamepad profile (Pad.Profile) those get
+-- pages of 28: Pad.SlotOf). While the game's controller mode is on those get
 -- new ranks too, and come back after a talent set switch, under the same
--- switch: every other profile's bars are handled exactly as before.
+-- switch.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -37,10 +37,10 @@ function RU.RankOf(id)
     return tonumber(string.match(t, "(%d+)%D*$"))
 end
 
--- The controller bars' slots, in the Gamepad profile: the first one and the last.
+-- The controller bars' slots, in the game's controller mode: the first one and the last.
 function RU.PadRange()
     local Pad = DUI.Pad
-    if not (Pad and Pad.Profile and Pad.Profile()) then return nil end
+    if not (Pad and Pad.On and Pad.On()) then return nil end
     local first = call(C_GamepadUI and C_GamepadUI.GetFirstGamepadActionStorageSlotIndex)
     if type(first) ~= "number" or first < 1 then return nil end
     return first, first + (Pad.BAR_PAGES or 3) * (Pad.BAR_PAGE_SLOTS or 28) - 1
@@ -232,7 +232,7 @@ function RU.Restore()
     local n = 0
     local first, last = RU.PadRange()
     for slot, was in pairs(t or {}) do
-        -- The controller bars' slots only in the Gamepad profile.
+        -- The controller bars' slots only in the game's controller mode.
         local ours = type(slot) == "number" and (slot <= RU.SLOTS or (first and slot >= first and slot <= last))
         if ours and GetActionInfo(slot) == nil then
             local id = RU.Replacement(was)

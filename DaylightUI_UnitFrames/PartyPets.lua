@@ -247,11 +247,20 @@ end
 
 -- How far a sample's pet reaches past its owner: up, down, left, right.
 -- The Party page's preview makes room for it.
-function PP.Reach(b)
+function PP.Reach(b, configured)
     local p = b.pet
-    if not (p and p:IsShown()) then return 0, 0, 0, 0 end
     local cfg = config()
-    local w, h = p:GetWidth(), p:GetHeight()
+    local w, h
+    if configured then
+        -- From the settings, whether or not one is out now.
+        local on
+        on, w, h = PP.Room()
+        if not on then return 0, 0, 0, 0 end
+        w, h = tonumber(w) or 0, tonumber(h) or 0
+    else
+        if not (p and p:IsShown()) then return 0, 0, 0, 0 end
+        w, h = p:GetWidth(), p:GetHeight()
+    end
     local x, y, gap = tonumber(cfg.x) or 0, tonumber(cfg.y) or 0, PP.GAP
     local bh = b:GetHeight()
     local spot = cfg.spot

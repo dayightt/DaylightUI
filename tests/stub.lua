@@ -163,6 +163,12 @@ local function method(k, m)
     if refuses and refuses[k] then return guardSecrets(k, m) end
     return m
 end
+-- Methods only a Button (or CheckButton) has. On a plain Frame the game has no
+-- such method, so calling one is "attempt to call method (a nil value)".
+local BUTTON_ONLY = {}
+for _, k in ipairs({ "GetHighlightTexture", "GetNormalTexture", "GetPushedTexture", "GetCheckedTexture",
+                     "SetHighlightTexture", "SetNormalTexture", "SetPushedTexture", "SetCheckedTexture",
+                     "LockHighlight", "UnlockHighlight" }) do BUTTON_ONLY[k] = true end
 local WidgetMT = {
     __index = function(t, k)
         local cap = CAPITAL[k]
@@ -172,6 +178,7 @@ local WidgetMT = {
         local m = Widget[k]
         if m ~= nil then return method(k, m) end
         if cap then
+            if BUTTON_ONLY[k] and rawget(t, "__type") == "Frame" then return nil end
             local real = stub.realMethods
             if real == nil or real[k] then return method(k, NOOP) end
             stub.unknownMethods[k] = true
@@ -1401,11 +1408,16 @@ function Widget:GetText()
     return self.__text
 end
 function Widget:HasAnySecretAspect() return self.__secretAspect == true end
--- Back to a fresh widget: the secret aspect, the text and the font go.
+-- Back to a fresh widget: the secret aspect, the text, the font, its anchors
+-- and its alpha go ("Reset all script accessible values to their default
+-- values", SimpleFrameScriptObjectAPIDocumentation). A text placed once and
+-- then reset drew nothing in game until it was anchored again.
 function Widget:SetToDefaults()
     self.__secretAspect, self.__secretAnchoring = nil, nil
     self.__text, self.__plainText = nil, nil
     if rawget(self, "__type") == "FontString" then self.__font = nil end
+    self.__points = {}
+    self.__alpha, self.__vertexAlpha, self.__secretAlpha = 1, nil, nil
 end
 function Widget:GetNumLetters()
     local t = self.__text
@@ -3434,6 +3446,13 @@ function stub.GameChat()
     local listedBy
     local function padUI() return _G.InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() end
     eb.Insert = function(self, text) self:SetText((self:GetText() or "") .. text) end
+    -- In a battleground's chat lockdown the chat box's HasFocus answers a
+    -- secret boolean (seen in a player's error in Alterac Valley).
+    eb.HasFocus = function(self)
+        local f = stub.focus == self
+        if stub.chatLocked or stub.restrictions[Enum.AddOnRestrictionType.Chat] then return stub.Secret(f) end
+        return f
+    end
     eb:SetScript("OnEditFocusGained", function(self)
         _G.ACTIVE_CHAT_EDIT_BOX = self
         stub.SetLastActiveWindow(self)
@@ -5342,7 +5361,7 @@ stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Men
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
-stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "Bars.lua",
+stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
 stub.MODULE_FILES = { "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
@@ -5423,7 +5442,7 @@ end
 -- Another addon's tests load their own files the same way (DaylightMogul).
 stub.LoadFiles = loadFiles
 
-stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Rolls/Chat.lua", "Rolls/Data.lua", "Rolls/Card.lua", "Rolls/Sample.lua", "Rolls/Stack.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/Hekili.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "Packs/Addons/Spoken.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
+stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Rolls/Chat.lua", "Rolls/Data.lua", "Rolls/Card.lua", "Rolls/Sample.lua", "Rolls/Stack.lua", "Rolls/PadList.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/Hekili.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "Packs/Addons/Spoken.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
 
 -- Loads the core (and optionally the unit frames module) into fresh namespaces
 -- the way the client does, then fires the load events.

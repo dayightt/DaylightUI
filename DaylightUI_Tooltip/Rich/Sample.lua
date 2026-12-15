@@ -119,7 +119,10 @@ local function buildRich(parent)
         Panel.Rule(p)
         Panel.Row(p, L["Vendor"], DUI.Widgets.Money(item.money), Style.INK.VALUE, Style.INK.LABEL,
             Style.SIZE.small, Style.SIZE.body)
-        local w, h = Panel.Finish(p)
+        -- The size the card keeps, not Finish's returns: another addon may wrap
+        -- Finish without passing them on.
+        Panel.Finish(p)
+        local w, h = p.wantW, p.wantH
         local k = p:GetScale()
         holder:SetSize(w * k, h * k)
     end

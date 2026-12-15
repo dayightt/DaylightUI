@@ -11,7 +11,29 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Guild", "Web addresses in the guild information and the message of the day are links: click one to copy it" },
+        { "Plugins", "Plugins can give party and raid frames a whole new look while every Daylight UI feature keeps working" },
+        { "Controller", "Daylight UI's own controller bars: your buttons in a cross that blooms when you hold a trigger (Controller > Action Bars)" },
+        { "Controller", "A Daylight UI look for the rest of the controller HUD: the menu wheel as a ring of buttons, spell and pet wheels, the button legend, the swing ring, bar page marks and the loot roll list (Controller > HUD)" },
+    }, changed = {
+        { "Controller", "Daylight UI's controller extras turn on with the game's gamepad mode in any profile, and off with it, not only in the Gamepad profile" },
+    }, fixed = {
+        { "Controller", "View buffs works with Daylight UI's buff bar in every profile, and the buffs show right where the bar is instead of jumping" },
+    } },
+    { version = "2.8.6", date = "2026-12-14", summary = "Portraits without a background, plus fixes for cast bars, tooltips, proc flares and the hunter Track reminder.", new = {
+        { "Unit frames", "Portraits without a background: a No background portrait look, and Daylight UI class and NPC icons without their circle" },
+    }, fixed = {
+        { "Unit frames", "Your cast bar no longer says Interrupted when you move at the very end and the spell still goes off" },
+        { "Unit frames", "The spell cost shade on an angled power bar shows the spell's full cost instead of a sliver" },
+        { "Tooltip", "Rich tooltip tags like armor type, class and race show their words again instead of empty boxes" },
+        { "Tooltip", "The Tooltips options page no longer breaks its preview and section buttons with some other addons on" },
+        { "QoL", "Clicking a battleground timer in Alterac Valley puts it in chat again instead of an error" },
+        { "Proc Alerts", "Flares no longer leave small specks stuck on screen after a loading screen or hiding the UI" },
+        { "Buffs", "Hunters: the Track reminder's icon is no longer squashed when your target's creature type is hidden" },
+        { "Damage numbers", "Start distance is grayed out while the numbers go straight up, where the game doesn't use it" },
+        { "Plugins", "A plugin can no longer replace or delete one of your saved profiles" },
+    } },
     { version = "2.8.5", date = "2026-12-13", summary = "Choose what tooltip item counts include, plus fixes for profiles, loot rolls, the Cooldown Manager and bags.", new = {
         { "Bags", "Choose what tooltip item counts include: bags, bank, account bank, other characters, total" },
     }, fixed = {

@@ -397,8 +397,8 @@ function Movers.Apply(key)
 end
 
 -- Controller mode: the game's controller bars (GamepadMainActionBarFrame)
--- take the bottom middle of the screen. In the Gamepad profile
--- (Pad.Features), every piece never moved by hand that would sit on them
+-- take the bottom middle of the screen. While they show (Pad.Features),
+-- every piece never moved by hand that would sit on them
 -- starts higher, all by the same amount so what was stacked
 -- stays stacked, and so does anything those then land on. Pieces wider than
 -- the bars run along the screen's edge and stay, and so do pieces that hide
@@ -485,9 +485,6 @@ function Movers.RefreshPadLift()
 end
 
 DUI.On("PadChanged", function() C_Timer.After(0, Movers.RefreshPadLift) end)
-DUI.On("SettingChanged", function(scope, path)
-    if scope == "general" and path == "padFeatures" then Movers.RefreshPadLift() end
-end)
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(0, Movers.RefreshPadLift) end)
 DUI.RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, Movers.RefreshPadLift) end)
 

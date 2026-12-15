@@ -139,7 +139,7 @@ T.test("icon gallery: without Jiberish, other packs still mix and its sets aren'
     local _, ns, G = login()
     oldStyle(ns, "chibi", "Chibi", "ChibiPortraits")
     G.Open("all")
-    T.eq(#shown(G.cards), 3, "Daylight UI, Classic, Chibi")
+    T.eq(#shown(G.cards), 4, "Daylight UI, Classic, Daylight UI no background, Chibi")
     G.Show("MAGE")
     click(cell(G, "chibi"))
     T.eq(get("portraits.classIcons.MAGE"), "chibi")

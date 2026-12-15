@@ -122,9 +122,21 @@ function UF.Owned(f, part)
     return type(R) == "table" and R.OwnedOn(f, part) == true
 end
 
+-- What a plugin took over from the frame as a whole. Its shell (or its power
+-- line's): the plugin draws that edge, so Daylight UI's is hidden. The name's
+-- or health text's font: Daylight UI stops setting it. Asked again at every
+-- paint: a tile made in a fight is painted long before it can be laid out.
+function UF.SyncClaims(f)
+    Style.HideShell(Style.GetShell(f), UF.Owned(f, "shell"))
+    if f.line then Style.HideShell(Style.GetShell(f.line), UF.Owned(f, "lineShell")) end
+    if f.nameText then Style.HoldFont(f.nameText, UF.Owned(f, "nameFont")) end
+    if f.percentText then Style.HoldFont(f.percentText, UF.Owned(f, "percentFont")) end
+end
+
 -- f was just painted (identity, sample, layout), so plugins that paint unit
 -- frames apply their look. Never called from a health or power tick.
 function UF.Painted(f)
+    UF.SyncClaims(f)
     local R = DUI.APIReport
     if type(R) == "table" then R.PaintedFrame(f, type(f.unitToken) == "string" and f.unitToken or nil) end
 end
@@ -521,6 +533,8 @@ end
 -- The health text color: white (matching the large number), the unit's class
 -- color, or a chosen one.
 function UF.PaintPercent(f, r, g, b)
+    -- A plugin's health text keeps its color. Daylight UI still writes the text.
+    if UF.Owned(f, "percent") then return end
     local mode = f.percentColorMode
     local hr, hg, hb
     if mode == "class" then hr, hg, hb = UF.HiddenClassColor(f) end

@@ -145,13 +145,16 @@ function PB.Layout(f, cfg, text)
     local ends, under = Style.EndsOf(leftOn, cfg.powerSlantUnderLeft, rightOn, cfg.powerSlantUnder)
     local cut = ends and Pixel.Snap(h, H * UF.AngleOf(cfg.powerOwnAngle, cfg.powerLean)) or 0
     local side = innerOn and inner or nil
-    -- The cost shade cuts both its own ends at the angle (UF.LayoutCost), so with both
-    -- of the bar's ends angled it keeps only the clip at the end the fill starts
-    -- from, where a big cost runs past the bar. A texture takes three masks, and
-    -- this saves the fourth. Set before the slant lays out, since that adds the clips.
+    -- The cost shade and its back-end wedge wear the angle at both their ends
+    -- (UF.LayoutCost), so with both of the bar's ends angled they keep only the
+    -- clip at the end the fill starts from, where a big cost runs past the bar.
+    -- A texture takes three masks, and this saves the fourth. Set before the
+    -- slant lays out, since that adds the clips.
     local cost = h.set.cost
     if cost then
-        Style.ClipSpan(cost:GetStatusBarTexture(), nil, nil, ends == "both" and (f.growLeft == true and "right" or "left") or false)
+        local only = ends == "both" and (f.growLeft == true and "right" or "left") or false
+        Style.ClipSpan(cost:GetStatusBarTexture(), nil, nil, only)
+        Style.ClipSpan(cost.wedge, nil, nil, only)
     end
     Style.Slant(h, ends, cut, nil, under)
     -- Read by a cast bar hung under it (CB.Layout, playerCastbar.from "power")
@@ -210,6 +213,8 @@ function PB.LayoutLine(f, cfg, text, side, cut, show)
     h.slantRef = ref
     -- It continues each of the frame's angled ends (a flipped one as a chevron).
     local ends, lineCut = ns.UF.HangEnds(f, total, ref, fH)
+    -- A plugin's style can ask for straight ends under an angled frame.
+    if f.lineSquare then ends, lineCut = nil, 0 end
     Style.Slant(h, ends, lineCut, ref)
     -- How far in the inner end is at the line, for its texts.
     if not ns.UF.HasEnd(ends, side) then side = nil end
