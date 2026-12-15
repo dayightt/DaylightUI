@@ -158,11 +158,13 @@ local function initSquare(btn, what)
         pcall(btn.SetDurationCooldown, btn, cd)
         b.cd = cd
     end
-    b.time = text(btn, "CENTER")
+    -- Only debuffs can show the sweep, so only they need the frame above it.
+    local top = b.cd and what == "debuffs" and Style.OverSweep(btn, b.cd) or btn
+    b.time = text(top, "CENTER")
     local c = Auras.TIME_COLOR
     DUI.Palette.Paint(b.time, "SetTextColor", c, 1)
     Style.SetAuraTime(btn, b.time)
-    b.count = text(btn, "RIGHT")
+    b.count = text(top, "RIGHT")
     btn:SetApplicationCount(b.count)
     buttons[btn] = b
     return b
@@ -430,10 +432,11 @@ local function newSample(row, what)
         b.clock:EnableMouse(false)
         b.clock:SetAllPoints(b.icon)
     end
-    b.time = text(btn, "CENTER")
+    local top = b.clock and Style.OverSweep(btn, b.clock) or btn
+    b.time = text(top, "CENTER")
     local c = Auras.TIME_COLOR
     DUI.Palette.Paint(b.time, "SetTextColor", c, 1)
-    b.count = text(btn, "RIGHT")
+    b.count = text(top, "RIGHT")
     buttons[btn] = b
     return btn
 end

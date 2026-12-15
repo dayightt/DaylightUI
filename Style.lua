@@ -705,6 +705,16 @@ function Style.SetAuraTime(btn, fs, textColor, formatter)
     btn:SetDurationText(fs)
 end
 
+-- The frame an icon's time and count belong on when the icon has a cooldown: a
+-- child frame draws over its parent's own texts, so the sweep would shade them.
+-- Not on the cooldown itself, which hides with its sweep.
+function Style.OverSweep(btn, cd)
+    local top = CreateFrame("Frame", nil, btn)
+    top:SetAllPoints(btn)
+    top:SetFrameLevel(cd:GetFrameLevel() + 2)
+    return top
+end
+
 -- A soft light behind an aura button, shown by the client only on a buff you
 -- can purge or steal, in its dispel type's color. Nothing is read, so it stays
 -- correct in combat. colors maps dispel type -> { r, g, b }. harmful puts it
@@ -4532,6 +4542,11 @@ function Style.ApplyFont(fs)
 end
 end
 
+-- A text kept for secrets only: Style.ClearSecret leaves it alone.
+do
+local secretOnly = setmetatable({}, { __mode = "k" })
+function Style.KeepSecret(fs) secretOnly[fs] = true end
+
 -- A text made with Style.Text that once showed a secret keeps reading as one
 -- after it gets plain text again: its text and width come back secret (seen in
 -- game). Pooled texts reused for plain words call this first. SetToDefaults
@@ -4539,6 +4554,7 @@ end
 -- shadow and justify go back on here, and a true return tells the caller to
 -- place the text again (left unanchored it draws nothing).
 function Style.ClearSecret(fs)
+    if secretOnly[fs] then return false end
     if type(fs.HasAnySecretAspect) ~= "function" or fs:HasAnySecretAspect() ~= true then return false end
     local justify = fs:GetJustifyH()
     local shown = fs:IsShown()
@@ -4549,6 +4565,7 @@ function Style.ClearSecret(fs)
     if justify then fs:SetJustifyH(justify) end
     Style.ApplyFont(fs)
     return true
+end
 end
 
 -- A General change repaints every text in every closed window once per slider

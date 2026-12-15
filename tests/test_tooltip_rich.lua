@@ -3951,6 +3951,53 @@ T.test("a card text that once showed a secret draws plain text and coins again w
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game's reset puts every value of a text back to its default, more than
+-- can be put back by hand: tags reset after a mob's secret creature type stayed
+-- empty boxes. So a secret word gets a tag of its own, and neither kind is reset.
+T.test("rich tooltip: a tag that shows a secret never shows a plain word, and no tag is reset", function()
+    local _, Panel = login("rich")
+    items()
+    local mob = { name = "Sandfury Shadowcaster", isPlayer = false, reaction = 2, level = 45,
+        classification = "elite", health = 100, maxHealth = 100, creatureType = "Humanoid", creatureTypeID = 7 }
+    stub.units.mouseover = mob
+    stub.SetRestriction("Map", true)
+    local resets, secretTexts = 0, {}
+    local function watch(p)
+        for _, t in ipairs(p.items[1].tags or {}) do
+            if not t.watched then
+                t.watched = true
+                local real = t.text.SetToDefaults
+                t.text.SetToDefaults = function(self) resets = resets + 1; return real(self) end
+            end
+            if issecretvalue(t.text.__text) then secretTexts[t.text] = true end
+        end
+    end
+    for _ = 1, 3 do
+        local tip = hoverRestricted("Sandfury Shadowcaster", "Level 45 Elite Humanoid")
+        local p = Panel.Get(tip)
+        watch(p)
+        T.truthy(next(secretTexts), "the mob's type is a secret word")
+        tip:Hide()
+        fillItem(GameTooltip, "greaves", GREAVES)
+        update()
+        p = Panel.Get(GameTooltip)
+        T.eq(p.kind, "item")
+        watch(p)
+        local words = {}
+        for i, t in ipairs(p.items[1].tags or {}) do
+            T.falsy(secretTexts[t.text], "item tag " .. i .. " never showed a secret")
+            T.truthy(t:IsShown() and t.text:IsShown() and t.text:GetNumPoints() > 0, "item tag " .. i .. " draws")
+            words[i] = tostring(stub.Text(t.text))
+        end
+        local list = table.concat(words, ",")
+        T.truthy(list:find("LEGS", 1, true) and list:find("PLATE", 1, true), "the slot and type: " .. list)
+        GameTooltip:Hide()
+    end
+    T.eq(resets, 0, "no tag's text was reset")
+    stub.SetRestriction("Map", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("a header tag that once showed a secret is measured again when reused", function()
     foreignLogin()
     local W = DaylightUI.Widgets
