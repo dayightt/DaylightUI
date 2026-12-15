@@ -479,7 +479,7 @@ function Bars.SettingChanged(mod, path) Bars.SettingsChanged(mod, { path or fals
 -- Several settings changed together (DUI.Batch): one layout and one refresh
 -- for all of them.
 function Bars.SettingsChanged(mod, paths)
-    local relayout, fx, micro = false, false, false
+    local relayout, fx, micro, look = false, false, false, #paths == 0
     for _, path in ipairs(paths) do
         if type(path) ~= "string" then path = nil end
         -- A bar's Show picked by hand: HideEmptyOld must leave it alone.
@@ -488,11 +488,13 @@ function Bars.SettingsChanged(mod, paths)
         if path and string.match(path, "^bars%.") then relayout = true end
         if not path or string.find(path, "^cdmBarFx") then fx = true end
         if not path or string.find(path, "^micro") then micro = true end
+        -- The controller bars take their own settings (PadBars.lua).
+        if not path or not string.find(path, "^padBars%.") then look = true end
     end
     if relayout then Bars.Relayout() end
     if fx then DUI.BarFx.Refresh() end
     if mod.db.skinMenus and micro then ns.Menus.PaintMicro() end
-    Bars.Refresh(mod)
+    if look then Bars.Refresh(mod) end
 end
 
 -- Extra Abilities (the big extra button) moves off the bars to Daylight UI's spot, but only

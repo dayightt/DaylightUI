@@ -722,6 +722,19 @@ DUI.On("SettingChanged", function(scope, path)
     end
     PadBars.Refresh()
 end)
+-- The button look changed (its border, glow, text, colors): the copies are dressed
+-- again like every other bar's buttons, then get their own pictures back.
+local restyleSoon = DUI.Soon(function()
+    if not holder then return end
+    for _, set in ipairs(PadBars.SETS) do
+        for _, f in ipairs(copies[set] or {}) do DUI.SafeCall(ns.Skin.Apply, f) end
+    end
+    if PadBars.On() then
+        DUI.SafeCall(PadBars.Sync, true)
+        DUI.SafeCall(PadBars.Place, false)
+    end
+end)
+DUI.On("ActionButtonLookChanged", restyleSoon)
 DUI.On("StyleChanged", function() if PadBars.On() then PadBars.Place(false) end end)
 -- A portrait on a targeting bar is drawn again when its unit changes.
 local portraitsSoon = DUI.Soon(function() if PadBars.On() then DUI.SafeCall(PadBars.Sync, true) end end)

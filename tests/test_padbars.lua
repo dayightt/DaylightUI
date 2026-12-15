@@ -920,3 +920,43 @@ T.test("padbars: with motion off every set setting snaps", function()
     T.near(y, 0, 0.01)
     done()
 end)
+
+-- Bar backgrounds are the mouse bars' setting. With them on, a bar's background
+-- wears the border glow in place of its buttons, but controller bars have none.
+T.test("padbars: round buttons glow like the square ones, with bar backgrounds on too", function()
+    for _, back in ipairs({ false, true }) do
+        local DUI = setup({ ab = { look = { back = back } } })
+        DUI:Set("general", "glow", "soft")
+        stub.RunTimers()
+        local skin = stub.actionbars.Skin
+        for _, set in ipairs({ "top", "left", "right", "bottom" }) do
+            for i = 1, 8 do
+                local what = set .. " " .. i .. ", bar backgrounds " .. tostring(back)
+                local parts = skin.GetParts(copy(set, i))
+                if i < PB().ROUND_FROM then
+                    T.truthy(DUI.ShellGlow.Of(parts.back), what .. ": the square's glow")
+                else
+                    T.eq(parts.shape, "circle", what)
+                    T.truthy(parts.glowSpec, what .. ": the round one's glow")
+                    T.truthy(parts.shapeShadow:IsShown(), what)
+                end
+            end
+        end
+        done()
+    end
+end)
+
+T.test("padbars: a controller bar setting leaves the other bars' buttons alone", function()
+    local DUI = setup()
+    local skin, n = stub.actionbars.Skin, 0
+    local real = skin.Apply
+    skin.Apply = function(...) n = n + 1; return real(...) end
+    setOpt(DUI, "left", "restSize", 60)
+    stub.RunTimers()
+    T.eq(n, 0, "nothing dressed again for a set's size")
+    DUI:Set("ActionBars", "look.border", 2)
+    stub.RunTimers()
+    T.truthy(n >= 32, "the button look reaches the controller bars: " .. n)
+    skin.Apply = real
+    done()
+end)

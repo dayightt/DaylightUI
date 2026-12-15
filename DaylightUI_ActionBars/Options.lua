@@ -577,11 +577,11 @@ local function padSetItems(set)
           disabled = unlessOn("glyphs", "none") },
     }
     if set == "top" then
-        items[#items + 1] = { type = "toggle", key = k("marks"), label = "Targeting markers", since = "2.9.0",
+        items[#items + 1] = { type = "toggle", key = k("marks"), label = "Shoulder button markers", since = "2.9.0",
             search = "controller L1 R1 LB RB shoulder friend enemy",
             desc = "The L and R above this set, which show which shoulder button targets friends and which targets enemies. When off, they're hidden; the buttons work the same.",
             disabled = gone }
-        items[#items + 1] = { type = "slider", key = k("markSize"), label = "Targeting marker size", min = 16, max = 48, step = 1, unit = "px", since = "2.9.0",
+        items[#items + 1] = { type = "slider", key = k("markSize"), label = "Shoulder button marker size", min = 16, max = 48, step = 1, unit = "px", since = "2.9.0",
             search = "controller L1 R1 LB RB shoulder",
             desc = "How big the targeting markers above this set are.",
             disabled = unlessOn("marks", false) }
