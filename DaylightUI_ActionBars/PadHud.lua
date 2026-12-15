@@ -46,7 +46,8 @@ local function offer()
     asked = true
     DUI.Widgets.Ask({
         key = PadHud.OFFER_KEY,
-        text = L["Daylight UI has new controller bars and a new controller HUD: the menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. Use them? You can change this any time under Controller > Action Bars."],
+        text = string.format(L["Daylight UI has new controller bars and a new controller HUD: the menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. Use them? You can change this any time in /dui › %s."],
+            DUI.Options.Where("ActionBars.controller") or L["Controller"]),
         yes = L["Use them"],
         no = L["Keep the game's"],
         onYes = function()

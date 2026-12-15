@@ -1,11 +1,14 @@
--- Search results page. Matching settings are grouped into a card per source
--- page and card, headed "Section › Page · Card". Each result is the setting's
--- real row, so changes apply right away. Clicking a heading jumps to that page.
--- Rows are built on first use and reused.
+-- Search results page. Matching settings are grouped into a card per page,
+-- headed "Group › Page", with each card's name over its first row. The best
+-- matches come first (Options.Rank) and a page shows a few rows until its
+-- heading is clicked; a second click opens the page there. Each result is the
+-- setting's real row, so changes apply right away. Rows are built on first use
+-- and reused.
 
 local _, DUI = ...
 local W, Options, Theme = DUI.Widgets, DUI.Options, DUI.OptionsTheme
-local SIZE = DUI.Style.SIZE
+local Style = DUI.Style
+local SIZE, INK = Style.SIZE, Style.INK
 local C = W.COLORS
 local L = DUI.L
 local T = Options.Text
@@ -14,37 +17,33 @@ local Results = {}
 DUI.OptionsResults = Results
 
 Results.MAX = 60          -- rows shown at most; past that, keep typing
+Results.PER_PAGE = 5      -- rows a page shows until its heading is clicked
 Results.HEADING = 34      -- card heading height, down to its first row
+Results.CARD_H = 22       -- a card's name over its first row
 
-local function sectionLabel(page, sections)
-    for _, s in ipairs(sections or Options.Sections()) do
-        if s.id == page.section then return s.label end
+-- "Unit frames › Player", or just the page when it has the group's name.
+function Results.Where(page)
+    return Options.Path({ page = page })
+end
+
+-- Pages in the order their best match comes, the page on show first.
+local function pageOrder(ranked, here)
+    local order, byPage = {}, {}
+    for _, hit in ipairs(ranked) do
+        local id = hit.page.id
+        if not byPage[id] then
+            byPage[id] = { page = hit.page, hits = {} }
+            order[#order + 1] = byPage[id]
+        end
+        local list = byPage[id].hits
+        list[#list + 1] = hit
     end
-    return ""
-end
-
--- "Unit Frames › Raid", or just the page when it has the section's name.
--- sections is Options.Sections(), read once by the caller for the whole fill.
-function Results.Where(page, sections)
-    local section = sectionLabel(page, sections)
-    if section == "" or section == page.label then return T(page.label) end
-    return T(section) .. " › " .. T(page.label)
-end
-
--- Hits near the current page come first: that page, then the rest of its
--- section, then everything else, each in window order.
-function Results.Near(hits, here)
-    if not here then return hits end
-    local out = {}
-    local function take(match)
-        for _, hit in ipairs(hits) do
-            if match(hit.page) then out[#out + 1] = hit end
+    if here and byPage[here.id] then
+        for i, p in ipairs(order) do
+            if p.page.id == here.id then table.remove(order, i); table.insert(order, 1, p); break end
         end
     end
-    take(function(p) return p.id == here.id end)
-    take(function(p) return p.id ~= here.id and p.section == here.section end)
-    take(function(p) return p.section ~= here.section end)
-    return out
+    return order
 end
 
 local function newBlock(res, onOpen)
@@ -55,6 +54,7 @@ local function newBlock(res, onOpen)
     b.edge = W.Round(b, "BORDER", 0, true)
     b.edge:SetAllPoints(b)
     W.Tint(b.edge, C.cardEdge)
+    b.cards = {}
     local h = CreateFrame("Button", nil, b)
     h:SetPoint("TOPLEFT", b, "TOPLEFT", W.PAD, -10)
     h:SetPoint("TOPRIGHT", b, "TOPRIGHT", -W.PAD, -10)
@@ -63,10 +63,20 @@ local function newBlock(res, onOpen)
     h.text:SetPoint("LEFT", h, "LEFT", 0, 0)
     h.card = W.Font(h, W.BODY, SIZE.small, C.dim)
     h.card:SetPoint("LEFT", h.text, "RIGHT", 8, 0)
-    h:SetScript("OnClick", function(self) onOpen(self.pageId, self.keys) end)
+    -- How many more rows the page has than it shows.
+    h.more = W.Font(h, W.BODY, SIZE.small, C.dim, "RIGHT")
+    h.more:SetPoint("RIGHT", h, "RIGHT", 0, 0)
+    h:SetScript("OnClick", function(self)
+        if self.hidden and self.hidden > 0 then return res.Open(self.pageId) end
+        onOpen(self.pageId, self.keys)
+    end)
     h:SetScript("OnEnter", function(self)
         W.TextColor(self.card, C.text)
-        W.Tooltip(self, self.text:GetText(), L["Open this page at these settings."])
+        if self.hidden and self.hidden > 0 then
+            W.Tooltip(self, self.text:GetText(), string.format(L["Show all %d settings from this page."], self.all))
+        else
+            W.Tooltip(self, self.text:GetText(), L["Open this page at these settings."])
+        end
     end)
     h:SetScript("OnLeave", function(self)
         W.TextColor(self.card, C.dim)
@@ -76,13 +86,25 @@ local function newBlock(res, onOpen)
     return b
 end
 
--- onOpen(pageId, keys) runs when a heading is clicked.
--- res.Fill(query, width, here, hits?) lays out the results (here's section
+-- A card's name in a block, made once and reused.
+local function cardLabel(b, i)
+    local fs = b.cards[i]
+    if not fs then
+        fs = W.Font(b, W.BODY, SIZE.small, INK.LABEL)
+        fs:SetWordWrap(false)
+        b.cards[i] = fs
+    end
+    return fs
+end
+
+-- onOpen(pageId, keys) runs when a heading opens its page.
+-- res.Fill(query, width, here, hits?) lays out the results (here's page
 -- first) and returns the total match count, shown or not. Pass hits if
 -- Options.Search(query) was already called. res.Refresh() re-reads values.
+-- res.Open(pageId) shows all of a page's rows; res.onChange() runs after.
 function Results.New(parent, onOpen)
     local res = CreateFrame("Frame", nil, parent)
-    res.blocks, res.rows, res.shown = {}, {}, {}
+    res.blocks, res.rows, res.shown, res.open = {}, {}, {}, {}
     res.more = W.Font(res, W.BODY, SIZE.small, C.dim)
     res.more:SetWordWrap(true)
 
@@ -105,25 +127,29 @@ function Results.New(parent, onOpen)
     end
 
     function res.Fill(query, width, here, found)
+        if query ~= res.query then res.open = {} end
+        res.query, res.width, res.here = query, width, here
         for _, row in pairs(res.rows) do row:Hide() end
         for _, b in ipairs(res.blocks) do b:Hide() end
         res.shown = {}
-        local hits = Results.Near(found or Options.Search(query), here)
-        local sections = Options.Sections()
-        -- A card per run of results from the same page and card.
+        local hits = found or Options.Search(query)
+        -- Window order, to lay each page's rows out card by card.
+        local place = {}
+        for i, hit in ipairs(hits) do place[hit] = i end
+        local pages = pageOrder(Options.Rank(hits, query), here)
+        local left = Results.MAX
         local groups = {}
-        for i = 1, math.min(#hits, Results.MAX) do
-            local hit = hits[i]
-            local last = groups[#groups]
-            if not last or last.page ~= hit.page or last.group ~= hit.group then
-                last = { page = hit.page, group = hit.group, hits = {} }
-                groups[#groups + 1] = last
-            end
-            last.hits[#last.hits + 1] = hit
+        for _, p in ipairs(pages) do
+            if left <= 0 then break end
+            local cap = res.open[p.page.id] and left or math.min(Results.PER_PAGE, left)
+            local take = {}
+            for i = 1, math.min(cap, #p.hits) do take[i] = p.hits[i] end
+            table.sort(take, function(a, b) return place[a] < place[b] end)
+            left = left - #take
+            groups[#groups + 1] = { page = p.page, hits = take, all = #p.hits }
         end
-        -- Fewer blocks than columns: stretch them so no column sits empty.
-        local n = math.max(1, math.min(W.Columns(width), #groups))
-        local colW = math.floor((width - (n - 1) * W.CARD_GAP) / n)
+        -- The page's own columns, so a result reads at the width its card has there.
+        local colW, n = W.ColumnWidth(width)
         local heights = {}
         for c = 1, n do heights[c] = 0 end
         for i, g in ipairs(groups) do
@@ -136,12 +162,42 @@ function Results.New(parent, onOpen)
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", res, "TOPLEFT", (col - 1) * (colW + W.CARD_GAP), -heights[col])
             local h = b.heading
-            h.text:SetText(Results.Where(g.page, sections))
+            h.text:SetText(Results.Where(g.page))
             W.TextColor(h.text, Theme.Section(g.page.section).color)
-            h.card:SetText(g.group.bare and "" or ("· " .. T(g.group.label or "")))
-            h.pageId, h.keys = g.page.id, {}
+            h.card:SetText("")
+            h.pageId, h.keys, h.all = g.page.id, {}, g.all
+            h.hidden = g.all - #g.hits
+            if h.hidden > 0 then
+                h.more:SetText(string.format(L["%d more"], h.hidden))
+                Style.InkText(h.more, "pop")
+                h.more:Show()
+            else
+                h.more:Hide()
+            end
             local y = Results.HEADING
+            local lastCard, cards = nil, 0
+            for _, fs in ipairs(b.cards) do fs:Hide() end
             for k, hit in ipairs(g.hits) do
+                -- A pick list's rows are headed by their thing too ("Action Bar 5 · Shape").
+                local pick = hit.item.pickLabel
+                local cardKey = pick and (tostring(hit.group) .. pick) or hit.group
+                if cardKey ~= lastCard then
+                    lastCard = cardKey
+                    local name = not hit.group.bare and hit.group.label or nil
+                    if type(pick) == "string" and type(name) == "string" and name ~= "" then
+                        name = T(pick) .. " · " .. T(name)
+                    end
+                    if type(name) == "string" and name ~= "" then
+                        cards = cards + 1
+                        local fs = cardLabel(b, cards)
+                        fs:ClearAllPoints()
+                        fs:SetPoint("TOPLEFT", b, "TOPLEFT", W.PAD, -(y + 4))
+                        fs:SetPoint("RIGHT", b, "RIGHT", -W.PAD, 0)
+                        fs:SetText(T(name))
+                        fs:Show()
+                        y = y + Results.CARD_H
+                    end
+                end
                 local row = rowFor(hit, b)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -y)
@@ -163,8 +219,11 @@ function Results.New(parent, onOpen)
         res.more:ClearAllPoints()
         res.more:SetPoint("TOPLEFT", res, "TOPLEFT", W.PAD, -bottom)
         res.more:SetWidth(width - 2 * W.PAD)
-        if #hits > Results.MAX then
-            res.more:SetText(string.format(L["And %d more: keep typing to narrow it down."], #hits - Results.MAX))
+        -- Pages past the limit aren't listed at all; their rows are counted here.
+        local away = #hits
+        for _, g in ipairs(groups) do away = away - g.all end
+        if away > 0 then
+            res.more:SetText(string.format(L["And %d more: keep typing to narrow it down."], away))
             res.more:Show()
             bottom = bottom + 24
         else
@@ -172,6 +231,13 @@ function Results.New(parent, onOpen)
         end
         res:SetSize(width, math.max(1, bottom))
         return #hits
+    end
+
+    -- Every row of one page, as many as the list holds.
+    function res.Open(pageId)
+        res.open[pageId] = true
+        res.Fill(res.query, res.width, res.here)
+        if res.onChange then res.onChange() end
     end
 
     function res.Refresh()

@@ -14,12 +14,11 @@ local function open(id)
     return DUI, DUI.OptionsPanel.PageFrame()
 end
 
+-- A tab's cards are made the first time it shows, so open the row's tab first.
 local function rowFor(pf, key)
-    for _, card in ipairs(pf.cards) do
-        for _, row in ipairs(card.rows) do
-            if row.item.key == key then return row, card end
-        end
-    end
+    local card, row = pf.Find(key)
+    if card and card.tab then DaylightUI.OptionsPanel.SetTab(card.tab) end
+    return row, card
 end
 
 T.test("options motion: a row a switch turns off dims in view, FAST", function()
@@ -66,40 +65,38 @@ T.test("options motion: a typed slider value slides the knob there, the box roll
     T.eq(box:GetText(), "80%")
 end)
 
-T.test("options motion: a chip's accent fill floods in as it's picked", function()
+T.test("options motion: a tab's accent fill floods in as it's picked", function()
     local DUI = stub.Load({ module = true })
-    DUI.OptionsPanel.Show("UnitFrames.colors")
-    local chips = DUI.OptionsPanel.Chips()
-    T.truthy(chips:IsVisible())
-    local b = chips.buttons[3]
+    local P = DUI.OptionsPanel
+    P.Show("UnitFrames.target")
+    local tabs = P.Tabs()
+    T.truthy(tabs:IsVisible())
+    local first, b = tabs.buttons[1], tabs.buttons[2]
+    T.eq(first.lit, 1, "the first tab picked")
     b:Click()
-    T.truthy(b.on)
-    T.truthy(b.fill < 1, "filling")
+    T.truthy(b.picked)
+    T.truthy(b.lit < 1, "filling")
     settle(1)
-    T.eq(b.fill, 1)
-    T.eq(chips.buttons[1].fill, 0, "All let go")
-    -- The fill rides in its tint, never SetAlpha: in game SetAlpha replaces
-    -- a texture's tint alpha, and an off chip stayed filled.
-    local function a(t) return select(4, t:GetVertexColor()) end
-    T.eq(a(b.bg), 0.9, "picked: filled")
-    T.eq(a(chips.buttons[1].bg), 0, "let go: empty")
+    T.eq(b.lit, 1)
+    T.eq(first.lit, 0, "the first let go")
     T.eq(b.bg.__alpha, nil, "no SetAlpha on the fill")
 end)
 
-T.test("options motion: the picked page's wash stays a 5% wash, faded in its tint", function()
+T.test("options motion: the picked page's wash stays a 4% wash, faded in its tint", function()
     local DUI = stub.Load({ module = true })
-    DUI.OptionsPanel.Show("general.appearance")
+    local P = DUI.OptionsPanel
+    P.Show("appearance")
     settle(1)
-    local picked
-    local function walk(f)
-        if type(f) ~= "table" or picked then return end
-        if f.page and f.bg and f.bar and f.on then picked = f; return end
-        for _, c in ipairs({ f:GetChildren() }) do walk(c) end
-    end
-    walk(UIParent)
-    T.truthy(picked, "a picked page row")
-    T.eq(select(4, picked.bg:GetVertexColor()), DUI.OptionsNav.WASH, "a wash, not solid white")
-    T.eq(picked.bg.__alpha, nil, "no SetAlpha on the wash")
+    local picked = P.PageButton("appearance")
+    T.truthy(picked and picked.on, "a picked page row")
+    T.near(select(4, picked.wash:GetVertexColor()), DUI.OptionsNav.WASH, 0.001, "a wash, not solid white")
+    T.eq(picked.wash.__alpha, nil, "no SetAlpha on the wash")
+    -- Another page: the old row's wash eases out the same way.
+    local other = P.PageButton("gradients")
+    other:GetScript("OnClick")(other)
+    settle(1)
+    T.near(select(4, picked.wash:GetVertexColor()), 0, 0.001, "let go: no wash")
+    T.eq(picked.wash.__alpha, nil)
 end)
 
 T.test("options motion: unlock handles fade in together and out on Lock; a fight locks them at once", function()
@@ -126,29 +123,20 @@ T.test("options motion: unlock handles fade in together and out on Lock; a fight
     stub.combat = false
 end)
 
-T.test("options motion: Home's banner plays a sunrise: lines, then the sun from behind the horizon, then the words", function()
-    local DUI, pf = open("home")
-    local row = pf.cards[1].rows[1]
-    local sr = row.sunrise
-    T.truthy(sr and sr.pieces, "the banner in pieces")
-    local O = DUI.Options
-    T.eq(sr.pieces.title:GetAlpha(), 0, "never the finished banner first")
-    row:Hide(); row:Show()   -- comes into view: the sunrise starts over
-    T.eq(sr.pieces.title:GetAlpha(), 0, "from its first frame at once")
-    stub.RunTimers()         -- it runs from the next frame
+T.test("options motion: Home opens with the sun rising from behind the horizon", function()
+    local DUI = open("home")
+    local home = DUI.OptionsHome.Current()
     local function sunTop()
-        local _, _, _, _, y = sr.pieces.sun:GetPoint(1)
+        local _, _, _, _, y = home.sun:GetPoint(1)
         return y
     end
     local low = sunTop()
-    T.eq(sr.pieces.title:GetAlpha(), 0, "the title waits")
-    settle(O.SUNRISE.title)
+    T.eq(home.t, 0, "never the finished scene first")
+    stub.RunTimers()         -- it runs from the next frame
+    settle(0.3)
     T.truthy(sunTop() > low, "the sun has risen")
-    T.truthy(sr.pieces.line1:GetAlpha() > 0.9, "the lines are in")
     settle(3)
-    T.eq(sr.pieces.title:GetAlpha(), 1)
-    T.eq(sr.pieces.tagline:GetAlpha(), 1)
-    T.truthy(math.abs(sr.pieces.glow:GetAlpha() - O.SUNRISE_GLOW[2]) < 0.01, "the glow rests")
+    T.eq(home.t, DUI.Options.HOME_OPEN, "settled")
 end)
 
 T.test("options motion: the window icon flare switch dims with Motion effects off and carries a NEW tag", function()
@@ -157,7 +145,7 @@ T.test("options motion: the window icon flare switch dims with Motion effects of
     T.truthy(row, "on the Appearance page")
     if card.tab then DUI.OptionsPanel.SetTab(card.tab) end
     T.eq(row.item.since, "1.8.3", "tagged NEW")
-    T.truthy(row.item.desc:find("Needs Motion effects (General > Appearance).", 1, true), "says what it needs")
+    T.truthy(row.item.desc:find("Needs Motion effects (Look › Appearance).", 1, true), "says what it needs")
     T.falsy(row.item.desc:find("spellbook", 1, true), "names no single window: it plays on all of them")
     T.falsy(row.disabled, "on while Motion effects are")
     DUI.DB.General().motion = false
@@ -344,4 +332,199 @@ T.test("options motion: a NEW badge's pulse stops cleanly when motion goes off",
     T.eq(tex:GetAlpha(), 1, "rests at full")
     T.truthy(pulse:IsPlaying(), "still marked as playing, for when motion comes back")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A page change: the header's words lift through the old ones, the plaque's
+-- width glides to its new word, and the new page's cards rise in one after
+-- another from the next frame, at most three apart.
+-- Loaded without the setup guide, which opens on its own a moment after login
+-- and would still be playing its own opening when the window settles.
+local function quiet()
+    local DUI = stub.Load({ module = true })
+    DUI.Installer.Needed = function() return false end
+    return DUI
+end
+
+local function risePage(DUI, id, n)
+    local groups = {}
+    for i = 1, n or 5 do
+        groups[i] = { label = "Card " .. i, items = { { type = "toggle", label = "Setting " .. i,
+            get = function() return true end, set = function() end } } }
+    end
+    DUI.Options.RegisterPage({ id = id, section = "core", label = id, desc = "About " .. id,
+        scope = "general", defaults = {}, groups = groups })
+end
+
+local function both(DUI, t)
+    for _ = 1, math.floor(t / 0.01 + 0.5) do
+        local d = DUI.Win.Feel.Driver()
+        if d then stub.RunOnUpdate(d, 0.01) end
+        local m = DUI.Motion.Driver()
+        if m then stub.RunOnUpdate(m, 0.01) end
+    end
+end
+
+local function idle(DUI)
+    local f, m = DUI.Win.Feel.Driver(), DUI.Motion.Driver()
+    return not (f and f:GetScript("OnUpdate")) and not (m and m:GetScript("OnUpdate"))
+end
+
+T.test("options motion: a page change lifts the new page's cards in, three apart at most, from the next frame", function()
+    local DUI = quiet()
+    risePage(DUI, "Rise.one")
+    risePage(DUI, "Rise.two", 6)
+    local P = DUI.OptionsPanel
+    P.Show("Rise.one")
+    both(DUI, 2)
+    P.Show("Rise.two")
+    local pf = P.PageFrame()
+    local m = pf.__duiMotion
+    T.falsy(m and m.slideIn and m.slideIn:IsPlaying(), "no animation group on the page")
+    local cards = pf.cards
+    T.eq(#cards, 6)
+    for i, c in ipairs(cards) do T.eq(c:GetAlpha(), 0, "card " .. i .. " waits for the next frame") end
+    stub.RunTimers()
+    both(DUI, 0.01)
+    T.truthy(cards[1]:GetAlpha() > 0, "the first starts at once")
+    T.eq(cards[2]:GetAlpha(), 0, "the second a step later")
+    T.truthy(DUI.Win.Feel.Offset(cards[1]) < 0, "rising from a little low")
+    both(DUI, DUI.Win.Feel.STEP * 2)
+    T.truthy(cards[3]:GetAlpha() > 0, "the third")
+    T.near(cards[6]:GetAlpha(), cards[3]:GetAlpha(), 0.001, "the rest come with the third")
+    both(DUI, 1)
+    for i, c in ipairs(cards) do
+        T.eq(c:GetAlpha(), 1, "card " .. i .. " in")
+        T.eq(DUI.Win.Feel.Offset(c), 0, "card " .. i .. " at rest")
+        local _, _, _, x, y = c:GetPoint(1)
+        T.near(x, c.offsetX, 0.001)
+        T.near(y, -c.offsetY, 0.001)
+    end
+    T.truthy(idle(DUI), "nothing left running")
+end)
+
+T.test("options motion: a page change swaps the header words and glides the plaque to its new width", function()
+    local DUI = quiet()
+    local P = DUI.OptionsPanel
+    P.Show("appearance")
+    both(DUI, 2)
+    local h = P.Header()
+    local w0 = h.plaque:GetWidth()
+    local oldWord = h.plaque.text:GetText()
+    P.Show("UnitFrames.player")
+    local newWord = h.plaque.text:GetText()
+    T.truthy(newWord ~= oldWord, "another group's word")
+    local ghost = h.plaque.text.__duiGhost
+    T.truthy(ghost and ghost:IsShown() and ghost:GetText() == oldWord, "the old word lifts out")
+    T.truthy(h.desc.__duiGhost and h.desc.__duiGhost:IsShown(), "the old description lifts out")
+    T.near(h.plaque:GetWidth(), w0, 0.5, "the plaque starts at its old width")
+    both(DUI, DUI.Motion.NORMAL / 2)
+    local mid = h.plaque:GetWidth()
+    local w1 = math.ceil(h.plaque.text:GetStringWidth()) + 2 * P.PLAQUE_PAD
+    T.truthy(math.abs(mid - w0) > 0.5 and math.abs(mid - w1) > 0.5, "partway")
+    both(DUI, 1)
+    T.eq(h.plaque:GetWidth(), w1, "lands on the new word's width")
+    T.eq(h.plaque.text:GetAlpha(), 1)
+    T.truthy(idle(DUI), "nothing left running")
+end)
+
+T.test("options motion: a tab change brings its cards in from the tab's side", function()
+    local DUI = quiet()
+    local P = DUI.OptionsPanel
+    P.Show("UnitFrames.target")
+    both(DUI, 2)
+    local pf = P.PageFrame()
+    P.SetTab(pf.tabs[2])
+    local m = pf.__duiMotion
+    T.falsy(m and m.slideIn and m.slideIn:IsPlaying(), "no animation group on the page")
+    local first
+    for _, c in ipairs(pf.cards) do if c:IsShown() then first = c; break end end
+    T.eq(first:GetAlpha(), 0, "waits for the next frame")
+    stub.RunTimers()
+    both(DUI, 0.03)
+    local _, _, _, x = first:GetPoint(1)
+    T.truthy(x > first.offsetX, "comes from the right: a later tab")
+    T.truthy(first:GetAlpha() > 0)
+    both(DUI, 1)
+    _, _, _, x = first:GetPoint(1)
+    T.near(x, first.offsetX, 0.001, "lands")
+    T.eq(first:GetAlpha(), 1)
+    T.truthy(idle(DUI), "nothing left running")
+end)
+
+T.test("options motion: a rail row's words ease to their new color on hover", function()
+    local DUI = quiet()
+    local P = DUI.OptionsPanel
+    P.Show("appearance")
+    both(DUI, 2)
+    local b = P.GroupButton("unitframes") or P.GroupButton("UnitFrames")
+    T.truthy(b, "a group row")
+    local r0 = b.text:GetTextColor()
+    local to = DUI.Style.INK.TITLE
+    T.truthy(math.abs(r0 - to[1]) > 0.01, "not lit yet")
+    b:GetScript("OnEnter")(b)
+    both(DUI, 0.03)
+    local r = b.text:GetTextColor()
+    T.truthy(math.abs(r - r0) > 0.001 and math.abs(r - to[1]) > 0.001, "partway")
+    both(DUI, 1)
+    T.near((b.text:GetTextColor()), to[1], 0.001, "lands")
+    T.truthy(idle(DUI))
+end)
+
+T.test("options motion: with motion off a page change, a tab, a row's color and the plaque land in one frame", function()
+    local DUI = quiet()
+    risePage(DUI, "Rise.one")
+    risePage(DUI, "Rise.two")
+    DUI.DB.General().motion = false
+    local P = DUI.OptionsPanel
+    P.Show("Rise.one")
+    P.Show("UnitFrames.target")
+    stub.RunTimers()
+    local h = P.Header()
+    T.eq(h.plaque:GetWidth(), math.ceil(h.plaque.text:GetStringWidth()) + 2 * P.PLAQUE_PAD)
+    local pf = P.PageFrame()
+    P.SetTab(pf.tabs[2])
+    stub.RunTimers()
+    for _, c in ipairs(pf.cards) do
+        if c:IsShown() then
+            T.eq(c:GetAlpha(), 1)
+            local _, _, _, x = c:GetPoint(1)
+            T.near(x, c.offsetX, 0.001)
+        end
+    end
+    local b = P.GroupButton("unitframes") or P.GroupButton("UnitFrames")
+    b:GetScript("OnEnter")(b)
+    T.near((b.text:GetTextColor()), DUI.Style.INK.TITLE[1], 0.001)
+    T.truthy(idle(DUI), "nothing runs")
+end)
+
+T.test("options motion: nothing of the window runs per frame once it settles, after leaving Home mid-opening", function()
+    local DUI = quiet()
+    local P = DUI.OptionsPanel
+    P.Show("home")
+    stub.RunTimers()
+    both(DUI, 0.1)
+    local home = DUI.OptionsHome.Current()
+    T.truthy(home.Opening(), "Home still opening")
+    P.Show("appearance")
+    T.falsy(home.Opening(), "left: its clock stops at once")
+    stub.RunTimers()
+    both(DUI, 2)
+    T.truthy(idle(DUI), "settled: no driver left")
+    P.Show("home")
+    stub.RunTimers()
+    both(DUI, 3)
+    T.truthy(idle(DUI), "Home settled too")
+end)
+
+T.test("options motion: a page after Home fades its header words in, with no old words lifting out", function()
+    local DUI = quiet()
+    local P = DUI.OptionsPanel
+    P.Show("home")
+    P.Show("appearance")
+    local h = P.Header()
+    for _, fs in ipairs({ h.plaque.text, h.title, h.desc }) do
+        T.falsy(fs.__duiGhost and fs.__duiGhost:IsShown(), "Home's words were never on show")
+        local m = fs.__duiMotion
+        T.truthy(m and m.fade and m.fade:IsPlaying(), "fading in")
+    end
 end)

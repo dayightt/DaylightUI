@@ -284,12 +284,12 @@ ns.OPTIONS = { pages = {
     { id = "bags", label = "Bags",
       desc = "All your bags in one window, profession bag and keyring included. It opens the same way the game's bags do.",
       groups = {
-        { label = "Bag", items = {
+        { switch = "enabled", label = "Bag", items = {
             { type = "toggle", key = "enabled", label = "Replace the game's bags", reload = true,
               desc = "When off, the game's own bag windows are used." },
             { type = "toggle", key = "moneyRoll", label = "Count gold changes",
               disabled = function(get) return off(get) or motionOff() end,
-              desc = "The gold at the bottom of the bag counts up or down to its new amount. Needs Motion effects (General > Appearance)." },
+              desc = "The gold at the bottom of the bag counts up or down to its new amount. Needs Motion effects (Look › Appearance)." },
             { type = "slider", key = "shardsKeep", label = "Keep at most this many Soul Shards", min = 0, max = 40, step = 1, disabled = off, hidden = notWarlock,
               desc = "Carry more and the bag shows a Delete extra shards button above your money. It deletes nothing until you click it twice. At 0 it never shows." },
             { type = "slider", key = "shardsKeepRaid", label = "Keep at most this many Soul Shards in a raid", min = 0, max = 40, step = 1, disabled = off, hidden = notWarlock,

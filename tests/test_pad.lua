@@ -945,8 +945,12 @@ end)
 T.test("pad options: another tab moves the D-pad off a row that just hid, onto the new tab's first", function()
     local DUI = optionsOnPad()
     local P = DUI.OptionsPanel
+    -- Any listed page: the rail makes page rows only for the group it unfolds.
     local pf, tabbed
-    for id in pairs(P.Nav().pageButtons) do
+    local ids = {}
+    for id in DUI.Options.Pages() do ids[#ids + 1] = id end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
         P.Show(id)
         pf = P.PageFrame()
         if pf.tabs and #pf.tabs >= 2 then tabbed = id; break end
@@ -979,7 +983,9 @@ T.test("pad options: a change that keeps the D-pad's row on screen leaves the D-
     local aimed
     _G.SmartNavigation = { RefreshButtonGroups = function() end,
         SetTargetButtonForFrame = function(_, _, b) aimed = b end, GetCurrentButton = function() return row end }
-    P.Focus(card)   -- that card on its own
+    -- The page redraws in place with the row still on it.
+    P.Refresh()
+    P.PadChanged()
     stub.RunTimers()
     T.truthy(row:IsVisible(), "the row still shows")
     T.eq(aimed, nil, "a row still shown keeps the D-pad")
@@ -1495,15 +1501,15 @@ T.test("pad options: right and left go across to the setting beside a row; left 
     for i = 5, #rows do rows[i].GetLeft = function() return nil end end
     local a, b, c, d = rows[1], rows[2], rows[3], rows[4]
     a.OnSmartNavSelect()
-    T.eq(jumps[a].right, c, "right goes across to the nearest by height")
-    T.eq(jumps[a].left, P.PageButton("appearance"), "left goes back to the page in the list")
+    T.eq(jumps[a] and jumps[a].right, c, "right goes across to the nearest by height")
+    T.eq(jumps[a] and jumps[a].left, P.PageButton("appearance"), "left goes back to the page in the list")
     a.OnSmartNavDeselect()
     b.OnSmartNavSelect()
-    T.eq(jumps[b].right, d)
+    T.eq(jumps[b] and jumps[b].right, d)
     b.OnSmartNavDeselect()
     d.OnSmartNavSelect()
-    T.eq(jumps[d].left, b, "and back")
-    T.eq(jumps[d].right, nil, "nothing past the last column")
+    T.eq(jumps[d] and jumps[d].left, b, "and back")
+    T.eq(jumps[d] and jumps[d].right, nil, "nothing past the last column")
     d.OnSmartNavDeselect()
     local pb = P.PageButton("appearance")
     pb.OnSmartNavSelect()

@@ -222,7 +222,7 @@ function Bars.RegisterFades(db)
     end
     for _, key in ipairs({ "bagBar", "microMenu" }) do
         local list = {}
-        DUI.Fade.Register{ key = "ActionBars." .. key, scope = "ActionBars", path = key .. "Fade", page = "ActionBars.bars",
+        DUI.Fade.Register{ key = "ActionBars." .. key, scope = "ActionBars", path = key .. "Fade", page = "ActionBars.menus",
             frames = function()
                 list[1] = ns.Hide.FadeFrame(db, key)
                 return list
@@ -231,7 +231,7 @@ function Bars.RegisterFades(db)
     -- The game's crossbar with its controller UI on. Only its alpha is set, which
     -- the client allows on its protected bars in a fight too.
     local pad = {}
-    DUI.Fade.Register{ key = "ActionBars.padBars", scope = "ActionBars", path = "padBarsFade", page = "ActionBars.bars",
+    DUI.Fade.Register{ key = "ActionBars.padBars", scope = "ActionBars", path = "padBarsFade", page = "ActionBars.controller",
         frames = function()
             local main = _G.GamepadMainActionBarFrame
             if not (type(main) == "table" and DUI.Pad.On()) then return NONE end
@@ -243,7 +243,7 @@ function Bars.RegisterFades(db)
     -- The Cooldown Manager layout.
     if ns.CdmRows then
         DUI.Fade.Register{ key = ns.CdmRows.FADE, scope = "ActionBars", path = "cdmFade",
-            page = "ActionBars.cdm.layout", frames = ns.CdmRows.FadeFrames, paint = ns.CdmRows.PaintFade }
+            page = "cdm.layout", frames = ns.CdmRows.FadeFrames, paint = ns.CdmRows.PaintFade }
     end
     -- The game's Request Stop / leave vehicle button. It has no fade of its own
     -- (it's there when you need it), but "Fade everything on a flight path"

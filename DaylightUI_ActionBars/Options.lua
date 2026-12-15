@@ -28,7 +28,7 @@ local ACCENT_ORDER = { "accent", "custom" }
 
 -- The look rows apply to one target: every bar (db.look), one bar, or the Cooldown
 -- Manager (db.barLooks[key], only what differs from the all-bars look). On the
--- Action Bars page "Settings for" picks it; the Cooldown Manager page has its own
+-- Button look page "Settings for" picks it; the Cooldown Manager page has its own
 -- copy of the rows marked cdm, fixed on "cdm".
 local DUI = DaylightUI
 local lookFor = "all"
@@ -88,7 +88,7 @@ local function perLook(group, fixed)
         local cdm = item.cdm
         item.cdm = nil
         local field = type(item.key) == "string" and string.match(item.key, "^look%.(.+)$")
-        -- Shared rows (the button font) stay on the Action Bars page only.
+        -- Shared rows (the button font) stay on the Button look page only.
         if not fixed or (cdm and field) then
             items[#items + 1] = item
             if field then
@@ -212,7 +212,7 @@ local function nudge(field, label, cdm, show)
              disabled = show and function(get) return get(show) ~= true end or nil }
 end
 
--- The look cards, made fresh for each page they're on: the Action Bars page (fixed nil,
+-- The look cards, made fresh for each page they're on: the Button look page (fixed nil,
 -- the Settings for pick) and the Cooldown Manager page (fixed "cdm").
 local function lookCards(fixed)
     local glow = DUI.Options.GlowPartRows("look.", "buttons")
@@ -236,7 +236,7 @@ local function lookCards(fixed)
         { type = "dropdown", key = "look.corners", label = "Corners", cdm = true,
           hidden = function(get) return get("look.shape") ~= "square" end,
           values = { round = "Rounded", square = "Square" }, order = { "round", "square" },
-          desc = "Rounded follows the corner size on General > Appearance." },
+          desc = "Rounded follows the corner size on Look › Appearance." },
         { type = "toggle", key = "look.shadow", label = "Button shadow", cdm = true,
           desc = "A soft shadow round each button." },
         glow[1], glow[2], glow[3], glow[4], glow[5], glow[6],
@@ -398,7 +398,7 @@ local function lookCards(fixed)
           desc = "The cooldown edge's color when Cooldown edge is One color.",
           hidden = custom("look.edge") },
     } })
-    -- The Action Bars page picks its bar first; the Cooldown Manager page can copy a bar's look.
+    -- The Button look page picks its bar first; the Cooldown Manager page can copy a bar's look.
     local first = list[1].items
     if fixed then
         local from, copy = copyRows(fixed)
@@ -411,7 +411,7 @@ local function lookCards(fixed)
         local out = {}
         for _, g in ipairs(list) do if g ~= keys then out[#out + 1] = g end end
         list = out
-        byLabel.Look.label, byLabel.Look.desc = "Icon look", "The Cooldown Manager's icons. Anything you leave alone follows All bars on the Action Bars page."
+        byLabel.Look.label, byLabel.Look.desc = "Icon look", "The Cooldown Manager's icons. Anything you leave alone follows All bars on Action bars › Button look."
         text.label = "Icon text"
         byLabel["Range and cooldown"].label = "Cooldown shade"
     else
@@ -431,7 +431,7 @@ local look = {
         { type = "toggle", key = "hideEmpty", invert = true, label = "Show empty buttons",
           desc = "Slots with nothing on them show as empty frames. When off, they disappear and show again while you drag a spell or item. Not the pet bar: the game hides its empty slots itself." },
         { type = "toggle", key = "readyPing", label = "Ping when ready", disabled = motionOff,
-          desc = "A spell's icon pops and lights up once when it comes off a real cooldown (never for the global cooldown). Needs Motion effects (General > Appearance)." },
+          desc = "A spell's icon pops and lights up once when it comes off a real cooldown (never for the global cooldown). Needs Motion effects (Look › Appearance)." },
         { type = "toggle", key = "rankUp", label = "New ranks on your bars",
           desc = "When you learn a new rank of a spell, it takes the place of the rank before it on your bars. A lower rank you keep on purpose, like rank 1 to save mana, stays. Not macros." },
         { type = "button", label = "Reset bar positions", text = "Reset", confirm = true,
@@ -442,8 +442,9 @@ local look = {
     } },
 }
 for _, g in ipairs(lookCards()) do look[#look + 1] = g end
-for _, g in ipairs({
-    { label = "Bag bar and micro menu", tab = "Bag bar and menu", desc = "Their keybinds work even when hidden. Move them in unlock mode.", items = {
+-- The bag bar and micro menu's own page.
+local menus = {
+    { label = "Bag bar and micro menu", desc = "Their keybinds work even when hidden. Move them in unlock mode.", items = {
         { type = "dropdown", key = "bagBar", label = "Bag bar", values = SHOW, order = SHOW_ORDER,
           desc = "Shows or hides the row of bag buttons. Your bag keys still open your bags when it's hidden." },
         menuSize("bagBar", "Bag bar size"),
@@ -495,7 +496,7 @@ for _, g in ipairs({
           desc = "The space around each button's background. Higher leaves more room between them.",
           disabled = function(get) return microLook(get) or get("microBackgrounds") == false end },
         { type = "toggle", key = "microHoverGrow", label = "Grow micro menu icons on hover",
-          desc = "The icon under your mouse swells a little and settles back when you move away. Needs Motion effects (General > Appearance).",
+          desc = "The icon under your mouse swells a little and settles back when you move away. Needs Motion effects (Look › Appearance).",
           disabled = function(get) return microLook(get) or motionOff() end },
         { type = "dropdown", key = "microOpenMark", label = "Micro menu open marker", values = OPEN_MARK, order = OPEN_MARK_ORDER,
           desc = "How a button shows that its window is open: a lit border, a line under the icon in its own color, or both.",
@@ -505,7 +506,7 @@ for _, g in ipairs({
       items = DaylightUI.Fade.Items("bagBarFade.", nil, unless("bagBar", "shown"), "Bag bar") },
     { label = "Micro menu fade", desc = "When the shown micro menu fades and how far.",
       items = DaylightUI.Fade.Items("microMenuFade.", nil, unless("microMenu", "shown"), "Micro menu") },
-}) do look[#look + 1] = g end
+}
 
 -- Controller > Action Bars and Controller > HUD: pages of their own, listed
 -- only while the game's controller mode is on.
@@ -611,7 +612,7 @@ for _, set in ipairs(ns.PadBars.SETS) do
 end
 
 local padGroups = {
-    { label = "Daylight UI controller bars", desc = "Daylight UI's own drawing of the controller bars. The game's buttons still take every press.", items = {
+    { switch = "padBars.enabled", label = "Daylight UI controller bars", desc = "Daylight UI's own drawing of the controller bars. The game's buttons still take every press.", items = {
         { type = "toggle", key = "padBars.enabled", label = "Daylight UI controller bars", since = "2.9.0",
           desc = "Daylight UI draws the four sets of controller buttons itself, so the set you hold can open up and the others step back. When off, the game's own controller bars show in the Daylight UI look.",
           search = "controller gamepad crossbar trigger" },
@@ -620,7 +621,7 @@ local padGroups = {
         { type = "toggle", key = "padBars.ripple", label = "Ripple when held", since = "2.9.0",
           desc = "A soft ring of light spreads from a set as you hold its trigger.", hidden = padOff },
     } },
-    -- Each set on its own, picked with Settings for, like the bars on Bar Layout.
+    -- Each set on its own, picked with Settings for.
     DaylightUI.Options.PickCard({ label = "Controller bar sets",
         desc = "Each set's size, layout and when it shows. Pick the set with Settings for.",
         pickDesc = "Which controller bar set the rows below change.",
@@ -728,8 +729,8 @@ end
 pagingItems = function(def, k, hidden)
     local Paging = ns.Paging
     local intro = def.paged
-        and "Paging: this bar can show another page of buttons while you hold a key, or when your target is friendly or an enemy. Your stances and forms change it too, unless you switch that off below. Pick a spare page to fill it with spells of its own."
-        or "Paging: this bar can show another page of buttons while you're in a stance or form, while you hold a key, or when your target is friendly or an enemy. Pick a spare page to fill it with spells of its own."
+        and "This bar can show another page of buttons while you hold a key, or when your target is friendly or an enemy. Your stances and forms change it too, unless you switch that off below. Pick a spare page to fill it with spells of its own."
+        or "This bar can show another page of buttons while you're in a stance or form, while you hold a key, or when your target is friendly or an enemy. Pick a spare page to fill it with spells of its own."
     local items = { { type = "text", label = intro, hidden = hidden } }
     if def.paged then
         items[#items + 1] = { type = "toggle", key = k("autoPage"), label = "Change with forms and stances", search = "Paging",
@@ -764,8 +765,9 @@ end
 local CORNERS = { topleft = "Top left", topright = "Top right", bottomleft = "Bottom left", bottomright = "Bottom right" }
 local CORNER_ORDER = { "topleft", "topright", "bottomleft", "bottomright" }
 
--- One group per bar, from Bars.DEFS and each kind's Caps: its shape and how it fades.
-local function barGroup(def)
+-- One bar's cards, from Bars.DEFS and each kind's Caps: its shape, when it
+-- shows and how it fades, and its paging. Returns them and its Visible row.
+local function barCards(def)
     local caps = ns.Bars.KINDS[def.kind].Caps
     local R = ns.Shape.RANGES
     local k = function(s) return "bars." .. def.key .. "." .. s end
@@ -807,18 +809,25 @@ local function barGroup(def)
                               set = function(v) DUI:Set("ActionBars", k("corner"), v) end,
                               default = function() return ns.Bars.Corner(def, ns.DEFAULTS.bars[def.key]) end }
     end
+    local when, vis = {}, nil
     for _, item in ipairs(DaylightUI.Fade.Items("bars." .. def.key .. ".fade.", nil, hidden, def.label)) do
         -- The fade's Visible row is replaced by the bar's own, which can also hide it (visibleRow).
-        if item.key == k("fade.mode") then items[#items + 1] = visibleRow(def, k) else items[#items + 1] = item end
+        if item.key == k("fade.mode") then
+            vis = visibleRow(def, k)
+            when[#when + 1] = vis
+        else
+            when[#when + 1] = item
+        end
     end
+    local cards = { { label = "Shape", items = items }, { label = "When it shows", items = when } }
     if def.kind == "action" and def.page then
-        for _, item in ipairs(pagingItems(def, k, hidden)) do items[#items + 1] = item end
+        cards[#cards + 1] = { label = "Paging", items = pagingItems(def, k, hidden) }
     end
-    return { label = def.label, items = items }
+    return cards, vis
 end
 
--- Every bar in one card. "Settings for" picks which bar the rows apply to, and an
--- action bar can copy another's shape and fade.
+-- Every bar in a list, its switch beside its name; the picked bar's settings
+-- in cards beside it. An action bar can copy another's shape and fade.
 local SHAPE_FIELDS = { "icons", "rows", "size", "height", "pad", "vertical", "corner", "visible" }
 local function isAction(key)
     for _, def in ipairs(ns.Bars.DEFS) do
@@ -826,26 +835,6 @@ local function isAction(key)
     end
     return false
 end
-local barChoices = {}
-for _, def in ipairs(ns.Bars.DEFS) do
-    barChoices[#barChoices + 1] = { id = def.key, label = def.label, items = barGroup(def).items }
-end
-local layoutGroups = { DaylightUI.Options.PickCard({ label = "Bars",
-    desc = "Each bar's size, shape and when it shows. Pick the bar with Settings for.",
-    pickDesc = "Which bar the rows below set.",
-    choices = barChoices,
-    copy = { label = "Copy from", desc = "Another action bar whose shape and fade to copy onto the one picked in Settings for.",
-             button = "Copy the bar", buttonDesc = "Replaces the picked bar's size, shape and fade with the one above's. Where it sits stays.",
-             can = isAction,
-             fn = function(from, to)
-                 local function copy(field)
-                     local v = DUI:Get("ActionBars", "bars." .. from .. "." .. field)
-                     -- An unset corner follows the bar's own way, so it's copied unset too.
-                     if v ~= nil or field == "corner" then DUI:Set("ActionBars", "bars." .. to .. "." .. field, v) end
-                 end
-                 for _, f in ipairs(SHAPE_FIELDS) do copy(f) end
-                 for _, f in ipairs(DaylightUI.Fade.FIELDS) do copy("fade." .. f) end
-             end } }) }
 -- The totem timers aren't a bar, but they sit with the totem bar.
 local timersOff = function(get) return get("totemTimers") ~= true end
 local timerItems = {
@@ -871,9 +860,52 @@ local timerItems = {
       disabled = function(get) return timersOff(get) or get("totemTimersShowTime") ~= true end },
 }
 for _, item in ipairs(DaylightUI.Fade.Items("totemTimersFade.", nil, timersOff)) do timerItems[#timerItems + 1] = item end
-layoutGroups[#layoutGroups + 1] = { label = "Totem timers",
-    desc = "The countdown icons for your totems, above the player frame. Move them in unlock mode.", items = timerItems }
-local layoutDesc = "Each bar's shape and when it shows. Changes apply at once. Move bars in unlock mode."
+-- What each bar showed before its switch went off this session, so switching
+-- it on again brings that back (Hidden in combat stays Hidden in combat).
+local shownAs = {}
+local barChoices = {}
+for _, def in ipairs(ns.Bars.DEFS) do
+    local cards, vis = barCards(def)
+    if def.key == "totem" then
+        -- Right under the bar's own cards: it belongs with them.
+        cards[#cards + 1] = { label = "Totem timers", items = timerItems, stack = true,
+            desc = "The countdown icons for your totems, above the player frame. Move them in unlock mode." }
+    end
+    local key = "bars." .. def.key .. ".visible"
+    local function on()
+        local v = DUI:Get("ActionBars", key)
+        if v ~= "hidden" and v ~= nil then shownAs[def.key] = v end
+        return v ~= "hidden"
+    end
+    barChoices[#barChoices + 1] = { id = def.key, label = def.label, cards = cards, on = on,
+        -- Only the bar's own Visible setting: a bar that fades keeps fading.
+        setOn = function(want)
+            if want == on() then return end
+            DUI:Set("ActionBars", key, want and (shownAs[def.key] or "always") or "hidden")
+        end,
+        note = function() return vis.values[vis.get()] end }
+end
+local layoutGroups = DaylightUI.Widgets.PickList({ label = "Your bars", page = "ActionBars.barlayout",
+    desc = "Pick a bar to set it up. The switch shows or hides it.",
+    rowDesc = "Click the name to set this bar up. The switch shows or hides it.",
+    pickHint = "Click to set this bar up.",
+    onHint = "Click to show this bar.",
+    offHint = "Click to hide this bar.",
+    choices = barChoices,
+    copy = { label = "Copy from", row = "Another bar", none = "Pick a bar",
+             desc = "Another action bar whose shape and fade to copy onto the picked one.",
+             button = "Copy the bar", buttonDesc = "Replaces the picked bar's size, shape and fade with the one above's. Where it sits stays.",
+             can = isAction,
+             fn = function(from, to)
+                 local function copy(field)
+                     local v = DUI:Get("ActionBars", "bars." .. from .. "." .. field)
+                     -- An unset corner follows the bar's own way, so it's copied unset too.
+                     if v ~= nil or field == "corner" then DUI:Set("ActionBars", "bars." .. to .. "." .. field, v) end
+                 end
+                 for _, f in ipairs(SHAPE_FIELDS) do copy(f) end
+                 for _, f in ipairs(DaylightUI.Fade.FIELDS) do copy("fade." .. f) end
+             end } })
+local layoutDesc = "Switch bars on and off, and set each one's size and shape."
 
 -- The Cooldown Manager gets its own section next to Action Bars: one page with its
 -- per-character toggles (the layout itself is built on screen).
@@ -911,7 +943,7 @@ local cdmPages = {
     { id = "cdm.layout", label = "Cooldown layout",
       desc = "Your own cooldown layout: every spell the Cooldown Manager tracks as an icon or a bar, placed where you like and snapped together. Layouts are profiles: as many per class as you like, one for each talent set.",
       groups = {
-          { label = "Cooldown Manager", items = {
+          { switch = "cooldowns", label = "Cooldown Manager", items = {
               { type = "toggle", key = "cooldowns", label = "Use Daylight UI's Cooldown Manager", reload = true,
                 desc = "Daylight UI style layout and look for the game's Cooldown Manager. When off, it's left exactly as the game draws it and /cdm opens the game's own settings." },
               { type = "button", label = "Edit layout", text = "Edit on screen",
@@ -1029,9 +1061,12 @@ DUI.RegisterEvent("EXPAND_BAG_BAR_CHANGED", function(_, on)
 end)
 
 ns.OPTIONS = { pages = {
-    { id = "bars", label = "Action Bars", desc = "Button look, bag bar and micro menu. Each bar's size and shape is on the Bar Layout page.",
+    -- The rail lists them Bars, Button look, Bag bar and menu (Options/Groups.lua).
+    { id = "bars", label = "Button look", desc = "How the buttons look, on every bar or on one bar of your choice.",
       groups = look, onShow = lookShown },
-    { id = "barlayout", label = "Bar Layout",
+    { id = "menus", label = "Bag bar and menu", desc = "The bag buttons and the row of small buttons that open your windows.",
+      groups = menus },
+    { id = "barlayout", label = "Bars",
       desc = layoutDesc,
       groups = layoutGroups },
     -- Its fade stays one of the Action Bars card's parts on General's Fade page.

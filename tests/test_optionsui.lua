@@ -295,21 +295,21 @@ T.test("a row with its own set is redrawn by the reset arrow, the pad's Y and Re
     end
 end)
 
-T.test("rows are 28 px and grow for a label that wraps", function()
+T.test("rows are 30 px and grow for a label that wraps", function()
     local DUI = stub.Load({ module = true })
     DUI.OptionsPanel.Show("UnitFrames.player")
     local row = rowFor(DUI.OptionsPanel.PageFrame(), "player.width")
-    T.eq(row:GetHeight(), 28)
+    T.eq(row:GetHeight(), 30)
     row.label.GetStringHeight = function() return 30 end    -- two lines
     row.Measure()
     T.eq(row:GetHeight(), 42)
 end)
 
-T.test("a card's title is INK.LABEL (docs/controls.md), with an outline and the lit top line", function()
+T.test("a card's title is INK.TITLE, with an outline and the lit top line", function()
     local DUI = stub.Load({ module = true })
     DUI.OptionsPanel.Show("UnitFrames.player")
     local card = DUI.OptionsPanel.PageFrame().cards[1]
-    T.rgb(card.title.__textColor, DUI.Style.INK.LABEL, "card heading")
+    T.rgb(card.title.__textColor, DUI.Style.INK.TITLE, "card heading")
     T.rgb(card.edge.__vertex, DUI.Widgets.COLORS.cardEdge, "outline")
     T.rgb(card.lit.__color, DUI.Widgets.COLORS.cardLit, "lit top line")
 end)
@@ -340,79 +340,59 @@ end)
 -- The rail, the page list, the header and the window's size
 -- ---------------------------------------------------------------------
 
-T.test("the rail: a button per section, its icon in its color; the one on show marked", function()
-    local DUI = stub.Load({ module = true })
-    local P, Theme = DUI.OptionsPanel, DUI.OptionsTheme
-    P.Show("UnitFrames.player")
-    local uf, core = P.NavButton("UnitFrames"), P.NavButton("core")
-    T.truthy(uf:IsShown() and core:IsShown())
-    T.eq(uf.icon.__texture, Theme.IconFile("frames"))
-    T.rgb(uf.icon.__vertex, Theme.SECTIONS.UnitFrames.color, "tinted its color")
-    T.eq(uf.text:GetText(), "Frames", "the short name under it")
-    T.truthy(uf.on and uf.bar:IsShown() and uf.wash:IsShown(), "on show: bar and wash")
-    T.falsy(core.on or core.wash:IsShown(), "the others not")
-    T.eq(core.icon.__alpha, DUI.OptionsNav.ICON_ALPHA.off, "the others' icons dimmed")
-    local _, _, _, _, y1 = core:GetPoint(1)
-    local _, _, _, _, y2 = uf:GetPoint(1)
-    T.truthy(y2 < y1, "in section order, top to bottom")
-    core:GetScript("OnEnter")(core)
-    T.eq(core.icon.__alpha, 1, "hovered: full")
-    core:GetScript("OnLeave")(core)
-end)
-
-T.test("the page list: every page of the section, the one on show marked; sections open where they were left", function()
+-- The rail's rows, the header's plaque and title: tests/test_options_rail.lua.
+T.test("a group opens again on the page it was left on this session", function()
     local DUI = stub.Load({ module = true })
     local P = DUI.OptionsPanel
     P.Show("UnitFrames.player")
-    local last
-    for _, page in ipairs(DUI.Options.Sections()[2].pages) do
-        local b = P.PageButton(page.id)
-        T.truthy(b and b:IsShown(), page.id .. " listed")
-        local _, _, _, _, y = b:GetPoint(1)
-        if last then T.truthy(y < last, page.id .. " under the one before") end
-        last = y
-    end
-    T.truthy(P.PageButton("UnitFrames.player").on, "the page on show marked")
-    T.truthy(P.PageButton("UnitFrames.player").bar:IsShown())
-    T.falsy(P.PageButton("home"), "another section's pages aren't listed")
-    T.eq(P.Nav().listTitle:GetText(), "Unit Frames", "the section's name over its pages")
     local target = P.PageButton("UnitFrames.target")
     target:GetScript("OnClick")(target)
     T.eq(P.Current(), "UnitFrames.target")
-    P.NavButton("core"):GetScript("OnClick")(P.NavButton("core"))
-    T.eq(P.Current(), "home", "a section opens on its first page")
-    T.falsy(P.PageButton("UnitFrames.player"):IsShown(), "the other section's pages put away")
-    P.NavButton("UnitFrames"):GetScript("OnClick")(P.NavButton("UnitFrames"))
+    P.GroupButton("home"):GetScript("OnClick")(P.GroupButton("home"))
+    T.eq(P.Current(), "home")
+    -- The other group's pages fold away with the rail's motion.
+    stub.RunTimers()
+    for _ = 1, 20 do stub.RunOnUpdate(DUI.Motion.Driver(), 0.05) end
+    T.falsy(P.PageButton("UnitFrames.player"):IsShown(), "the other group's pages put away")
+    P.GroupButton("unitframes"):GetScript("OnClick")(P.GroupButton("unitframes"))
     T.eq(P.Current(), "UnitFrames.target", "and comes back to the page it was left on")
 end)
 
-T.test("searching counts matches on the rail and the page list; sections and pages without any dim", function()
+T.test("searching counts matches on the rail's groups and pages; ones without any dim", function()
     local DUI = stub.Load({ module = true })
-    local P = DUI.OptionsPanel
+    local P, INK = DUI.OptionsPanel, DUI.Style.INK
+    P.Show("home")
+    P.Search("height")
+    T.truthy(tonumber(P.GroupButton("unitframes").count:GetText()) > 0, "counted on a closed group")
+    P.Search("")
     P.Show("UnitFrames.player")
     P.Search("height")
-    T.truthy(tonumber(P.NavButton("UnitFrames").count:GetText()) > 0, "counted on the rail")
-    T.truthy(tonumber(P.PageButton(P.Current()).count:GetText()) > 0, "and on the page")
+    T.truthy(tonumber(P.PageButton(P.Current()).count:GetText()) > 0, "an open group's pages carry the counts")
+    T.eq(P.GroupButton("unitframes").count:GetText(), "", "not its own row too")
     P.Search("debuffs from others")
-    T.truthy(P.NavButton("core").empty, "General has none")
-    T.eq(P.NavButton("core").icon.__alpha, DUI.OptionsNav.ICON_ALPHA.empty)
+    local none = P.GroupButton("supporters")
+    T.truthy(none.empty, "Supporters has none")
+    stub.RunOnUpdate(DUI.Motion.Driver(), 1)   -- a row's words ease to their color
+    T.rgb(none.text.__textColor, INK.OFF, "dimmed")
     T.truthy(P.PageButton("UnitFrames.player").empty, "nor has the Player page")
     P.Search("")
-    T.eq(P.NavButton("UnitFrames").count:GetText(), "", "no counts once cleared")
-    T.falsy(P.NavButton("core").empty)
+    T.eq(P.GroupButton("unitframes").count:GetText(), "", "no counts once cleared")
+    T.falsy(none.empty)
+    stub.RunOnUpdate(DUI.Motion.Driver(), 1)
+    T.rgb(none.text.__textColor, INK.LABEL)
 end)
 
-T.test("the header: the page's title, its section in its color, its description", function()
+T.test("the header: the group's plaque, the page's title, its description", function()
     local DUI = stub.Load({ module = true })
-    local P = DUI.OptionsPanel
+    local P, Spaced = DUI.OptionsPanel, DUI.InstallerChrome.Spaced
     P.Show("UnitFrames.raid")
     local h = P.Header()
     T.eq(h.title:GetText(), "Raid 10")
-    T.eq(h.section:GetText(), "Unit Frames")
-    T.rgb(h.section.__textColor, DUI.OptionsTheme.SECTIONS.UnitFrames.color)
+    T.eq(stub.Text(h.plaque.text), Spaced("Unit frames"))
     T.eq(h.desc:GetText(), DUI.Options.GetPage("UnitFrames.raid").desc)
+    T.isnil(h.section, "no section name beside the title")
     P.Show("patchnotes")
-    T.eq(h.section:GetText(), "", "no section name when it's the page's own")
+    T.eq(stub.Text(h.plaque.text), Spaced("What's new"))
 end)
 
 T.test("the window opens at 1000 x 680, resizes within limits, and keeps its size for the account", function()
@@ -451,7 +431,7 @@ T.test("Ctrl + the wheel scales the options window, over its lists too", functio
     _G.IsControlKeyDown = function() return true end
     f:GetScript("OnMouseWheel")(f, 1)
     T.near(f:GetScale(), 1.05, 1e-6, "a step up")
-    local sf = P.PageFrame():GetParent()
+    local sf = P.Scroll()
     sf:GetScript("OnMouseWheel")(sf, -1)
     sf:GetScript("OnMouseWheel")(sf, -1)
     T.near(f:GetScale(), 0.95, 1e-6, "the page's scroll hands it up")
@@ -465,35 +445,53 @@ T.test("Ctrl + the wheel scales the options window, over its lists too", functio
 end)
 
 -- ---------------------------------------------------------------------
--- Cards in columns, chips and focus
+-- Cards in columns (the whole layout: test_options_page)
 -- ---------------------------------------------------------------------
 
-T.test("a page gets as many 330 px columns as fit, one to three", function()
+-- A column is at least W.COLUMN_MIN wide; as many as fit share the width
+-- equally, with W.CARD_GAP between them, and one alone is at most 620.
+local function columnWidth(W, width)
+    local n = W.Columns(width)
+    return math.min(620, (width - (n - 1) * W.CARD_GAP) / n), n
+end
+
+T.test("a page gets as many columns of at least 380 px as fit, no limit on how many", function()
     local W = stub.Load().Widgets
-    T.eq(W.Columns(500), 1)
-    T.eq(W.Columns(728), 2)
-    T.eq(W.Columns(1200), 3)
-    T.eq(W.Columns(2400), 3, "never more than three")
+    T.eq(W.COLUMN_MIN, 380, "W.COLUMN_MIN")
+    T.eq(W.CARD_GAP, 8, "W.CARD_GAP")
+    T.eq(W.Columns(300), 1, "never none")
+    T.eq(W.Columns(700), 1)
+    T.eq(W.Columns(767), 1, "two of 380 and a gap need 768")
+    T.eq(W.Columns(768), 2)
+    T.eq(W.Columns(796), 2, "the default window's page")
+    T.eq(W.Columns(1156), 3)
+    T.eq(W.Columns(1600), 4)
+    T.eq(W.Columns(2400), 6, "no maximum")
 end)
 
 T.test("cards go into the shortest column, in page order", function()
     local DUI = stub.Load({ module = true })
-    local P = DUI.OptionsPanel
+    local P, W = DUI.OptionsPanel, DUI.Widgets
     P.Show("UnitFrames.target")
     local pf = P.PageFrame()
-    T.eq(DUI.Widgets.Columns(pf:GetWidth()), 2)
+    local colW, n = columnWidth(W, pf:GetWidth())
+    T.eq(n, 2, "two columns at the default size")
     local bottoms = { 0, 0 }
     for _, card in ipairs(pf.cards) do
         if card:IsShown() then
             T.falsy(card.wide, card.group.label)
-            local other = card.column == 1 and 2 or 1
-            T.eq(card.offsetY, bottoms[card.column], card.group.label .. " right under its column's last card")
-            T.truthy(bottoms[card.column] <= bottoms[other], card.group.label .. " in the shorter column")
-            T.eq(card.offsetX, card.column == 1 and 0 or card:GetWidth() + DUI.Widgets.CARD_GAP)
-            bottoms[card.column] = card.offsetY + card:GetHeight() + DUI.Widgets.CARD_GAP
+            local col = (card.offsetX or 0) < 1 and 1 or 2
+            local other = col == 1 and 2 or 1
+            T.near(card:GetWidth(), colW, 1, card.group.label .. " a column wide")
+            T.near(card.offsetX or 0, col == 1 and 0 or colW + W.CARD_GAP, 1, card.group.label .. " at its column's left")
+            T.near(card.offsetY, bottoms[col], 0.5, card.group.label .. " right under its column's last card")
+            T.truthy(bottoms[col] <= bottoms[other], card.group.label .. " in the shorter column, the left one on a tie")
+            if bottoms[col] == bottoms[other] then T.eq(col, 1, card.group.label .. " a tie goes left") end
+            bottoms[col] = card.offsetY + (card.goalH or card:GetHeight()) + W.CARD_GAP
         end
     end
-    T.near(pf:GetHeight(), math.max(bottoms[1], bottoms[2]), 1e-6, "the page as tall as its taller column")
+    T.truthy(bottoms[2] > 0, "the second column is in use")
+    T.truthy(pf:GetHeight() >= math.max(bottoms[1], bottoms[2]) - W.CARD_GAP - 0.5, "the page as tall as its taller column")
 end)
 
 T.test("a card with a module's own content or a color pair spans every column", function()
@@ -501,12 +499,16 @@ T.test("a card with a module's own content or a color pair spans every column", 
     local P = DUI.OptionsPanel
     P.Show("gradients")
     local pf = P.PageFrame()
+    local colW, n = columnWidth(DUI.Widgets, pf:GetWidth())
+    T.truthy(n > 1, "the page has columns")
     local wide = 0
     for _, card in ipairs(pf.cards) do
         if card:IsShown() and card.wide then
             wide = wide + 1
             T.eq(card:GetWidth(), pf:GetWidth(), card.group.label .. " full width")
             T.eq(card.offsetX, 0)
+        elseif card:IsShown() then
+            T.near(card:GetWidth(), colW, 1, card.group.label .. " a column wide")
         end
     end
     T.truthy(wide > 0, "the color pairs' cards are wide")
@@ -525,24 +527,12 @@ T.test("a color pair hidden right now leaves its card narrow; showing it widens 
     end
     T.truthy(look, "Threat colors card")
     T.falsy(look.wide, "pairs hidden: a narrow card")
-    T.truthy(look:GetWidth() < pf:GetWidth(), "it sits in a column")
+    T.near(look:GetWidth(), (columnWidth(DUI.Widgets, pf:GetWidth())), 1, "it sits in a column")
+    T.truthy(look:GetWidth() < pf:GetWidth(), "narrower than the page")
     DUI:Set("Nameplates", "threatFill", "pair")
     pf.Layout()
     T.truthy(look.wide, "pairs shown: a wide card")
     T.eq(look:GetWidth(), pf:GetWidth())
-end)
-
-T.test("a narrow card alone before a wide one takes the whole width, no empty column", function()
-    local DUI = stub.Load({ module = true })
-    local P = DUI.OptionsPanel
-    P.Show("gradients")
-    local pf = P.PageFrame()
-    T.truthy(DUI.Widgets.Columns(pf:GetWidth()) > 1, "the page has columns")
-    local first = pf.cards[1]
-    T.falsy(first.wide, "Gradient settings is a narrow card")
-    T.truthy(first:IsShown())
-    T.eq(first:GetWidth(), pf:GetWidth(), "it fills the row")
-    T.eq(first.offsetX, 0)
 end)
 
 T.test("a narrow page is one column; a wide window three", function()
@@ -556,53 +546,48 @@ T.test("a narrow page is one column; a wide window three", function()
     for _, card in ipairs(pf.cards) do
         if card:IsShown() then
             T.eq(card:GetWidth(), 500)
+            T.eq(card.offsetX or 0, 0, "one column")
             T.eq(card.offsetY, y, "stacked")
             y = y + card:GetHeight() + DUI.Widgets.CARD_GAP
         end
     end
+    -- One column on a page wider than 620 stays 620, at the left.
+    pf:SetWidth(700)
+    pf.Layout("")
+    for _, card in ipairs(pf.cards) do
+        if card:IsShown() and not card.wide then
+            T.eq(card:GetWidth(), 620, card.group.label .. " capped alone")
+            T.eq(card.offsetX or 0, 0)
+        end
+    end
     P.Resize(1365, 700)
     T.eq(DUI.Widgets.Columns(pf:GetWidth()), 3, "content " .. pf:GetWidth())
-    local cols = {}
+    local lefts, n = {}, 0
     for _, card in ipairs(pf.cards) do
-        if card:IsShown() and card.column then cols[card.column] = true end
+        if card:IsShown() and not card.wide then
+            local x = math.floor((card.offsetX or 0) + 0.5)
+            if not lefts[x] then lefts[x] = true; n = n + 1 end
+        end
     end
-    T.truthy(cols[3], "a third column in use")
+    T.eq(n, 3, "a third column in use")
 end)
 
-T.test("chips: All and one per titled card; picking one shows it alone, again shows all", function()
+-- One list per page: no chips to pick a card, so every card with rows shows.
+T.test("a page shows every card with rows to show; no chips pick one", function()
     local DUI = stub.Load({ module = true })
     local P = DUI.OptionsPanel
     P.Show("UnitFrames.colors")
-    local pf, chips = P.PageFrame(), P.Chips()
-    T.truthy(chips:IsShown())
-    -- A chip per card with rows to show.
-    local shown = 0
-    for _, card in ipairs(pf.cards) do if (card.count or 0) > 0 then shown = shown + 1 end end
-    T.eq(chips.count, shown, "a chip per card")
-    T.eq(chips.buttons[1].text:GetText(), "All")
-    T.truthy(chips.buttons[1].on, "All lit at first")
-    local second = chips.buttons[3]
-    T.eq(second.card, pf.cards[2])
-    second:Click()
-    T.eq(pf.focus, pf.cards[2])
-    T.truthy(second.on and not chips.buttons[1].on, "its chip lit")
-    T.truthy(second.bg.__gradient or second.bg.__vertex, "filled in the accent")
-    for i, card in ipairs(pf.cards) do T.eq(card:IsShown(), i == 2, card.group.label) end
-    T.eq(pf.cards[2]:GetWidth(), pf:GetWidth(), "alone at full width")
-    T.eq(pf.cards[2].offsetY, 0)
-    second:Click()
-    T.isnil(pf.focus, "again: all")
-    T.truthy(pf.cards[1]:IsShown())
-    chips.buttons[3]:Click()
-    chips.buttons[1]:Click()
-    T.isnil(pf.focus, "All: all")
-    chips.buttons[3]:Click()
+    T.isnil(P.Chips, "no chips")
+    local pf = P.PageFrame()
+    for _, card in ipairs(pf.cards) do
+        T.eq(card:IsShown(), (card.count or 0) > 0, card.group.label)
+    end
     P.Show("UnitFrames.player")
     P.Show("UnitFrames.colors")
-    T.isnil(pf.focus, "a page opens on All")
+    T.isnil(pf.focus, "a page opens with all its cards")
 end)
 
-T.test("no chip for a card with nothing to show right now", function()
+T.test("a card with nothing to show right now is left out", function()
     local DUI = stub.Load()
     local O = DUI.Options
     O.RegisterSection("Test", "Test", 500)
@@ -613,11 +598,9 @@ T.test("no chip for a card with nothing to show right now", function()
             { label = "Hidden", items = { { type = "toggle", key = "c", label = "C", hidden = function() return true end } } },
         } })
     DUI.OptionsPanel.Show("test.page")
-    local chips = DUI.OptionsPanel.Chips()
-    T.eq(chips.count, 2, "One and Two")
-    for _, b in ipairs(chips.buttons) do
-        if b:IsShown() then T.truthy(b.text:GetText() ~= "Hidden") end
-    end
+    local pf = DUI.OptionsPanel.PageFrame()
+    T.truthy(pf.cards[1]:IsShown() and pf.cards[2]:IsShown(), "One and Two")
+    T.falsy(pf.cards[3]:IsShown(), "not Hidden")
 end)
 
 -- Tabs: a long page's cards split into tabs, Basics first.
@@ -640,14 +623,13 @@ T.test("tabs: a page with tabs shows them instead of chips, its first tab's card
     P.Show("test.tabs")
     local pf, tabs = P.PageFrame(), P.Tabs()
     T.truthy(tabs:IsShown(), "the tab row")
-    T.falsy(P.Chips():IsShown(), "no chips with tabs")
     T.eq(#pf.tabs, 3)
     T.eq(tabs.buttons[1].text:GetText(), "Basics")
     T.truthy(tabs.buttons[1].picked, "Basics picked first")
     T.eq(pf.tab, "Basics")
     T.eq(pf.cards[2].tab, "Basics", "a card without a tab sits on the one before it")
     T.truthy(pf.cards[1]:IsShown() and pf.cards[2]:IsShown())
-    T.falsy(pf.cards[3]:IsShown() or pf.cards[4]:IsShown(), "other tabs' cards hidden")
+    T.eq(#pf.cards, 2, "other tabs' cards not made yet")
     tabs.buttons[2]:Click()
     T.eq(pf.tab, "Text")
     T.truthy(tabs.buttons[2].picked and not tabs.buttons[1].picked)
@@ -865,19 +847,15 @@ T.test("picker card: picking a Copy from source wakes the Copy button", function
     T.falsy(button.disabled, "on once one is")
 end)
 
-T.test("no chips for a page with fewer than two titled cards, or while searching", function()
+T.test("no tabs while searching; they come back after", function()
     local DUI = stub.Load({ module = true })
     local P = DUI.OptionsPanel
-    P.Show("patchnotes")
-    T.falsy(P.Chips():IsShown(), "patch notes: one bare card")
     P.Show("UnitFrames.target")
-    T.falsy(P.Chips():IsShown(), "a page with tabs")
-    P.Show("UnitFrames.colors")
-    T.truthy(P.Chips():IsShown())
+    T.truthy(P.Tabs():IsShown(), "a page with tabs")
     P.Search("width")
-    T.falsy(P.Chips():IsShown(), "searching")
+    T.falsy(P.Tabs():IsShown(), "searching")
     P.Search("")
-    T.truthy(P.Chips():IsShown())
+    T.truthy(P.Tabs():IsShown())
 end)
 
 T.test("a click on a frame's part opens its tab and lights its rows", function()
@@ -897,7 +875,7 @@ T.test("a click on a frame's part opens its tab and lights its rows", function()
     T.eq(pf.tab, "Basics", "the first setting's tab")
 end)
 
-T.test("a click on a part of a page without tabs shows its card alone when its settings sit in one card", function()
+T.test("a click on a part of a page without tabs lights its rows with every card still shown", function()
     local DUI = stub.Load()
     local O = DUI.Options
     O.RegisterSection("Test", "Test", 500)
@@ -911,10 +889,11 @@ T.test("a click on a part of a page without tabs shows its card alone when its s
     P.Show("test.focus")
     local pf = P.PageFrame()
     local lit = P.JumpTo({ "a", "b" })
-    T.eq(pf.focus, pf.cards[1], "that card alone")
+    T.isnil(pf.focus, "no card alone: nothing would bring the others back")
+    T.truthy(pf.cards[1]:IsShown() and pf.cards[2]:IsShown(), "every card")
     T.eq(#lit, 2, "both rows lit")
-    P.JumpTo({ "a", "c" })
-    T.isnil(pf.focus, "two cards: all of them")
+    lit = P.JumpTo({ "c" })
+    T.eq(#lit, 1, "a row of the other card lit")
 end)
 
 -- ---------------------------------------------------------------------
@@ -943,7 +922,7 @@ local function resultBlock(P, pageId)
     end
 end
 
-T.test("two letters or more: every matching setting, live, in a card per page and card", function()
+T.test("two letters or more: every matching setting, live, in a card per page", function()
     local DUI = stub.Load({ module = true })
     local P = DUI.OptionsPanel
     P.Show("UnitFrames.player")
@@ -954,16 +933,64 @@ T.test("two letters or more: every matching setting, live, in a card per page an
     T.truthy(res:IsShown(), "the results")
     T.falsy(P.PageFrame():IsShown(), "in the page's place")
     T.falsy(P.Strip():IsShown(), "no sample")
-    T.falsy(P.Chips():IsShown(), "no chips")
     T.eq(P.Header().title:GetText(), "Search")
     local hits = DUI.Options.Search("width")
     T.eq(P.Header().desc:GetText(), #hits .. " settings match.")
-    T.eq(#res.shown, #hits, "a row for each")
+    -- A few rows a page until its heading is clicked.
+    local perPage = {}
+    for _, h in ipairs(hits) do perPage[h.page.id] = (perPage[h.page.id] or 0) + 1 end
+    local want = 0
+    for _, n in pairs(perPage) do want = want + math.min(n, DUI.OptionsResults.PER_PAGE) end
+    T.eq(#res.shown, want, "up to 5 rows for each page")
     local b = resultBlock(P, "UnitFrames.player")
-    T.eq(b.heading.text:GetText(), "Unit Frames › Player")
+    T.eq(b.heading.text:GetText(), "Unit frames › Player")
     T.rgb(b.heading.text.__textColor, DUI.OptionsTheme.SECTIONS.UnitFrames.color)
     T.truthy(res.Row("player.width"), "the player's width among them")
     T.truthy(res.Row("raid.width"), "and the raid's")
+end)
+
+-- The results flow by the page's own column rule: columns of at least 380,
+-- one alone at most 620, and a lone block stays a column wide.
+T.test("search results use the page's columns, a lone block a column wide", function()
+    local DUI = stub.Load({ module = true })
+    local P, W, O = DUI.OptionsPanel, DUI.Widgets, DUI.Options
+    -- A setting no other page has, for a search with one block.
+    O.RegisterSection("Test", "Test", 500)
+    O.RegisterPage({ id = "test.lone", section = "Test", label = "Test", scope = "Test",
+        defaults = { a = true }, groups = {
+            { label = "One", items = { { type = "toggle", key = "a", label = "Zephyrquill" } } },
+        } })
+    P.Show("UnitFrames.player")
+    local function check(where)
+        local res = P.Results()
+        local width = res:GetWidth()
+        local n = W.Columns(width)
+        local colW = math.min(620, (width - (n - 1) * W.CARD_GAP) / n)
+        local count = 0
+        for _, b in ipairs(res.blocks) do
+            if b:IsShown() then
+                count = count + 1
+                T.near(b:GetWidth(), colW, 1, where .. ": a block is one of " .. n .. " columns' width")
+                local _, _, _, x = b:GetPoint(1)
+                local col = math.floor(x / (colW + W.CARD_GAP) + 0.5)
+                T.near(x, col * (colW + W.CARD_GAP), 1, where .. ": at a column's left")
+                T.truthy(col < n, where .. ": inside the columns")
+            end
+        end
+        return count, n
+    end
+    P.Search("width")
+    local many, n = check("width")
+    T.truthy(many > n, "more blocks than columns")
+    P.Search("")
+    P.Show("UnitFrames.player")
+    P.Search("zephyrquill")
+    local one = check("one block")
+    T.eq(one, 1, "one block")
+    P.Resize(1365, 700)
+    P.Search("width")
+    local _, wide = check("1365 wide")
+    T.eq(wide, 3, "three columns at 1365")
 end)
 
 T.test("options: a custom row's search words find it", function()
@@ -1090,12 +1117,21 @@ T.test("at most 60 results; a line says how many more", function()
     local hits = DUI.Options.Search("show")
     T.truthy(#hits > DUI.OptionsResults.MAX, #hits .. " matches")
     P.Search("show")
-    T.eq(#P.Results().shown, DUI.OptionsResults.MAX)
-    T.truthy(P.Results().more:IsShown())
-    T.eq(P.Results().more:GetText(), "And " .. (#hits - 60) .. " more: keep typing to narrow it down.")
+    local res = P.Results()
+    T.truthy(#res.shown <= DUI.OptionsResults.MAX, #res.shown .. " rows")
+    T.truthy(res.more:IsShown())
+    -- The line counts the rows of pages left off the list.
+    local listed = {}
+    for _, b in ipairs(res.blocks) do
+        if b:IsShown() then listed[b.heading.pageId] = true end
+    end
+    local away = 0
+    for _, h in ipairs(hits) do if not listed[h.page.id] then away = away + 1 end end
+    T.truthy(away > 0)
+    T.eq(res.more:GetText(), "And " .. away .. " more: keep typing to narrow it down.")
 end)
 
-T.test("results from the section you're on come first, your page first of all", function()
+T.test("results from the page you're on come first", function()
     local DUI = stub.Load(ALL)
     local P = DUI.OptionsPanel
     local hits = DUI.Options.Search("fade")
@@ -1107,10 +1143,10 @@ T.test("results from the section you're on come first, your page first of all", 
     T.eq(shown[1].page.id, here.id, "your page first")
     local left = false
     for _, row in ipairs(shown) do
-        if row.page.section ~= here.section then left = true
-        else T.falsy(left, "no result of this section after another's") end
+        if row.page.id ~= here.id then left = true
+        else T.falsy(left, "no result of this page after another's") end
     end
-    T.truthy(left, "the other sections still follow")
+    T.truthy(left, "the other pages still follow")
 end)
 
 T.test("nothing matching says so", function()
@@ -1268,48 +1304,44 @@ T.test("the window fades out on close; Escape goes through the motion kit; a tog
     T.falsy(f:IsShown(), "gone once the fade ends")
 end)
 
--- Switching pages: the new one slides in from the side of the list it's on.
-T.test("a page switched to slides in from where it sits in the list", function()
+-- Switching pages: the new page's cards lift in (test_options_motion has the
+-- timing); opening the window and the same page again leave them be.
+T.test("a page switched to lifts its cards in; opening the window or the same page again doesn't", function()
     local DUI = stub.Load({ module = true })
     local P = DUI.OptionsPanel
-    -- Two pages of one section, in list order.
-    local pages
-    for _, s in ipairs(DUI.Options.Sections()) do
-        if #s.pages >= 2 then pages = s.pages; break end
-    end
-    local a, b = pages[1].id, pages[2].id
-    local function slide(id)
-        local m = P.PageFrame(id).__duiMotion
-        return m and m.slideIn
+    local a, b = "appearance", "gradients"
+    local function first(id)
+        for _, c in ipairs(P.PageFrame(id).cards) do if c:IsShown() then return c end end
     end
     P.Show(a)
-    T.falsy(slide(a) and slide(a):IsPlaying(), "opening the window: its own fade, no slide")
+    T.eq(first(a):GetAlpha(), 1, "opening the window: its own fade, the cards at rest")
     P.Show(b)
-    T.truthy(slide(b):IsPlaying(), "slides in")
-    T.eq(slide(b).dy, -P.SLIDE, "further down the list: up from below")
-    P.Show(a)
-    T.eq(slide(a).dy, P.SLIDE, "further up: down from above")
-    slide(a):Stop()
-    P.Show(a)
-    T.falsy(slide(a):IsPlaying(), "the same page again: no slide")
+    T.eq(first(b):GetAlpha(), 0, "the new page's cards wait to lift in")
+    local m = P.PageFrame(b).__duiMotion
+    T.falsy(m and m.slideIn and m.slideIn:IsPlaying(), "no animation group on the page")
+    stub.RunTimers()
+    stub.RunOnUpdate(DUI.Win.Feel.Driver(), 1)
+    T.eq(first(b):GetAlpha(), 1, "in")
+    P.Show(b)
+    T.eq(first(b):GetAlpha(), 1, "the same page again: nothing")
 end)
 
 -- With the page: its header text and its sample fade in (the old ones go at
 -- once); the search results slide in when a search starts, not per letter.
-T.test("a page switch fades the header and sample in; the first search slides the results in", function()
+T.test("a page switch swaps the header words and fades the sample in; the first search slides the results in", function()
     local DUI = stub.Load({ module = true })
     local P = DUI.OptionsPanel
     local function fading(r) local m = r.__duiMotion; return m and m.fade and m.fade:IsPlaying() == true end
     local function stop(r) if r.__duiMotion and r.__duiMotion.fade then r.__duiMotion.fade:Stop() end end
-    P.Show("home")
+    local function swapping(fs) return fs.__duiGhost ~= nil and fs.__duiGhost:IsShown() end
+    P.Show("appearance")   -- Home has no header to swap from
     local h = P.Header()
-    local texts = { h.title, h.section, h.desc }
-    for _, fs in ipairs(texts) do T.falsy(fading(fs), "opening the window: its own fade") end
+    local texts = { h.plaque.text, h.title, h.desc }
+    for _, fs in ipairs(texts) do T.falsy(swapping(fs), "opening the window: its own fade") end
     P.Show("UnitFrames.player")
     for _, fs in ipairs(texts) do
-        T.truthy(fading(fs), "the header text fades in with the page")
+        T.truthy(swapping(fs), "the old words lift out as the page's lift in")
         T.eq(fs:GetAlpha(), 1, "and rests at full")
-        stop(fs)
     end
     local strip = P.Strip()
     T.truthy(strip:IsShown(), "the frame page has a sample")
@@ -1557,7 +1589,7 @@ T.test("a long note wraps at its card's width, so the row below never sits on it
     for _, c in ipairs(DUI.OptionsPanel.PageFrame().cards) do
         for _, row in ipairs(c.rows) do
             local label = DUI.Options.Label(row.item)
-            if row.item.type == "text" and label:find("^Paging") then note, card = row, c end
+            if row.item.type == "text" and label:find("^This bar can show another page") then note, card = row, c end
         end
     end
     T.truthy(note, "the Paging note")

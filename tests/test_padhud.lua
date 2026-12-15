@@ -141,7 +141,7 @@ T.test("padhud: the offer: a controller player in a marked profile is asked once
     local spec = offer()
     T.truthy(spec, "asked")
     T.truthy(string.find(spec.text, "controller HUD", 1, true))
-    T.truthy(string.find(spec.text, "Controller > Action Bars", 1, true), "says where to change it")
+    T.truthy(string.find(spec.text, "/dui › Controller › Action Bars", 1, true), "says where to change it")
     T.eq(spec.yes, "Use them"); T.eq(spec.no, "Keep the game's")
     -- Still up after another loading screen and a controller switch: one question, not a second.
     enterWorld()

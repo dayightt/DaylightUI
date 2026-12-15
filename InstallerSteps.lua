@@ -739,6 +739,9 @@ end
 -- A row's help is as tall as its lines (at least two), measured on a hidden
 -- text the way Parts.Stack:Text does.
 Steps.NOTE_H = 30
+-- The guide's option rows keep their own height: the options window's rows
+-- are sized for its denser pages.
+Steps.ROW_H = 28
 local function noteHeight(page, text)
     local m = page.measure
     if not m then
@@ -773,7 +776,7 @@ local function rows(page, group, refreshers)
             local id = r[1] .. "." .. r[2]
             local row = W.Row(page, p, group, it)
             row.line:Hide()
-            page.Add(row, W.ROW_HEIGHT, 0)
+            page.Add(row, Steps.ROW_H, 0)
             row.Refresh()
             refreshers[#refreshers + 1] = row.Refresh
             page.rows[id] = row

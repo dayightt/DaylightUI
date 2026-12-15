@@ -364,20 +364,28 @@ local function open(id)
     return DUI, DUI.OptionsPanel.PageFrame()
 end
 
+-- The row of a setting, its tab opened first as a player would (a tab's
+-- cards are made and read when it shows).
 local function rowFor(pf, key)
-    for _, card in ipairs(pf.cards) do
-        for _, row in ipairs(card.rows) do
-            if row.item.key == key then return row end
-        end
-    end
+    local card, row = pf.Find(key)
+    if card and card.tab and pf.tab ~= card.tab then DaylightUI.OptionsPanel.SetTab(card.tab) end
+    return row
 end
 
-T.test("every page opens", function()
+T.test("every page opens, every tab of it too", function()
     local DUI = stub.Load({ module = true })
+    local P = DUI.OptionsPanel
     for id in DUI.Options.Pages() do
-        DUI.OptionsPanel.Show(id)
-        T.eq(DUI.OptionsPanel.Current(), id)
-        T.truthy(DUI.OptionsPanel.PageFrame():IsShown(), id)
+        P.Show(id)
+        T.eq(P.Current(), id)
+        local pf = P.PageFrame()
+        T.truthy(pf:IsShown(), id)
+        for _, tab in ipairs(pf.tabs or {}) do
+            P.SetTab(tab)
+            T.truthy(pf.Built(tab), id .. ": " .. tab .. " made")
+            -- A tab with nothing to show now (Raid 20's Bars) hands over to the first that has.
+            if pf.TabHas(tab) then T.eq(pf.tab, tab, id .. ": " .. tab) end
+        end
     end
     T.eq(#stub.errors, 0)
 end)
@@ -530,6 +538,10 @@ T.test("dropdowns pick from their list", function()
     T.eq(DUI:Get("UnitFrames", "targetAuras.debuffFilter"), "mine")
     T.eq(row.control.text:GetText(), "Only mine")
     T.truthy(others.disabled, "others only count when showing others")
+    -- On its tab in view, the row dims with a fade.
+    stub.RunTimers()
+    local d = DUI.Motion.Driver()
+    if d then stub.RunOnUpdate(d, 1) end
     T.eq(others:GetAlpha(), 0.35)
 end)
 

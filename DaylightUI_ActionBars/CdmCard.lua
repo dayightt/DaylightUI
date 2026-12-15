@@ -528,7 +528,7 @@ local function panelRows()
     end
     -- Unset, the thickness is General's, read off the panel on screen.
     local thick = chain("panelBorderPx", { type = "slider", label = "Border thickness", min = 1, max = 12, step = 1, unit = "px",
-        desc = "How thick the border around the panel is. It starts at the thickness on General > Appearance." })
+        desc = "How thick the border around the panel is. It starts at the thickness on Look › Appearance." })
     local readThick = thick.get
     thick.get = function()
         local set, id = picked()
@@ -543,7 +543,7 @@ local function panelRows()
     local glow = chain("panelGlow", { type = "dropdown", label = "Border glow",
         values = { general = "Same as General", off = "Off", soft = "Soft", neon = "Neon" },
         order = { "general", "off", "soft", "neon" },
-        desc = "Same as General follows General > Appearance > Border glow, and Off keeps it plain. Soft or Neon gives the panel a glow of its own, with its own color, size and strength in the rows below." })
+        desc = "Same as General follows Look › Appearance · Border glow, and Off keeps it plain. Soft or Neon gives the panel a glow of its own, with its own color, size and strength in the rows below." })
     local pickGlow = glow.set
     glow.set = function(v)
         local set, id = picked()
@@ -567,7 +567,7 @@ local function panelRows()
         { show = panelBordered, item = thick },
         { show = panelOn, item = chain("panelCorners", { type = "dropdown", label = "Corners",
             values = { round = "Rounded", square = "Square" }, order = { "round", "square" },
-            desc = "Rounded follows the corner size on General > Appearance." }) },
+            desc = "Rounded follows the corner size on Look › Appearance." }) },
         { show = panelBordered, item = chain("panelShadow", { type = "toggle", label = "Shadow",
             desc = "A soft shadow round the panel." }) },
         { show = panelBordered, item = chain("panelBorderColor", { type = "dropdown", label = "Border color",
@@ -770,7 +770,7 @@ Card.ROWS = {
                 table.insert(order, 1, "group")
                 return values, order
             end,
-            desc = "How this bar moves. All bars follows Cooldown Manager > Bar animation. Needs Motion effects (General > Appearance)." }) },
+            desc = "How this bar moves. All bars follows Action bars › Cooldown layout · Bar animation. Needs Motion effects (Look › Appearance)." }) },
         { show = fxOn, item = fx("fxSpeed", { type = "slider", label = "Speed", min = 0.25, max = 3, step = 0.05, unit = "x",
             desc = "How fast this bar's animation moves. 1x is its usual pace." }) },
         { show = fxOn, item = fx("fxStrength", { type = "slider", label = "Strength", min = 0.1, max = 1, step = 0.05, unit = "%",

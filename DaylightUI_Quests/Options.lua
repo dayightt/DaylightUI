@@ -181,7 +181,7 @@ ns.OPTIONS = { pages = {
               disabled = off("nav.arrow") },
             { type = "dropdown", key = "nav.arrowColorMode", label = "Arrow color", values = BAR_MODES,
               order = { "accent", "class", "custom" }, disabled = off("nav.arrow"),
-              desc = "Accent color follows the accent on General > Appearance, gradient and all." },
+              desc = "Accent color follows the accent on Look › Appearance, gradient and all." },
             { type = "color", key = "nav.arrowColor", label = "Custom arrow color",
               desc = "The arrow's color while Arrow color is set to One color.",
               hidden = function(get) return get("nav.arrowColorMode") ~= "custom" end, disabled = off("nav.arrow") },
@@ -289,7 +289,7 @@ ns.OPTIONS = { pages = {
         { label = "Progress bars", items = DaylightUI.Options.Join({
             { type = "dropdown", key = "colors.barMode", label = "Progress bar color", values = PROGRESS_MODES,
               order = { "accent", "class", "custom", "customGradient" },
-              desc = "Accent color follows the accent on General > Appearance, including the Daylight gradient. Custom gradient runs through colors you pick." },
+              desc = "Accent color follows the accent on Look › Appearance, including the Daylight gradient. Custom gradient runs through colors you pick." },
             { type = "color", key = "colors.bar", label = "Custom progress bar color",
               desc = "The progress bars' color while Progress bar color is set to One color.",
               hidden = function(get) return get("colors.barMode") ~= "custom" end },

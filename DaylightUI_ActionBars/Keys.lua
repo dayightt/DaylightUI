@@ -576,7 +576,7 @@ function Keys.ShowStrip(on)
     DUI.Motion.Appear(strip)
 end
 
--- The Action Bars page's Bind keys button opens the game's Quick Keybind mode the
+-- The Button look page's Bind keys button opens the game's Quick Keybind mode the
 -- same way its Settings button does, with Daylight UI's options window out of the way. Its
 -- Okay lands on the game's Settings, like the game's own: closing that panel from
 -- Daylight UI's code would run its commits under the addon's taint. Opened from Daylight UI's code, its OnShow

@@ -1,6 +1,6 @@
 local stub = require("stub")   -- T (test helpers) is a global set by tests/run.lua
 
--- Patch notes: the data, the "seen" state, the page and the sidebar glow.
+-- Patch notes: the data, the "seen" state, the page and the rail's NEW tag.
 
 T.test("the notes are well formed", function()
     local DUI = stub.Load()
@@ -95,8 +95,10 @@ T.test("the page draws one card per version in the Appearance font", function()
         T.eq(row.cards[1].title:GetText(), "DaylightUI 2.0")
         T.eq(row.cards[1].date:GetText(), "2026-10-01")
         T.eq((row.cards[1].title:GetFont()), "Fonts\\picked.ttf")
-        T.eq((row.cards[1].pieces[2].text:GetFont()), "Fonts\\picked.ttf")
-        T.truthy(string.find(row.cards[1].pieces[2].text:GetText(), "Buffs", 1, true))
+        T.eq((row.cards[1].lines[1].text:GetFont()), "Fonts\\picked.ttf")
+        T.eq((row.cards[1].lines[1].area:GetFont()), "Fonts\\picked.ttf")
+        T.eq(row.cards[1].lines[1].area:GetText(), "Buffs")
+        T.eq(row.cards[1].lines[1].text:GetText(), "A thing")
         T.eq(row.cards[2].title:GetText(), "DaylightUI 1.0")
     end)
     DUI.Style.SetFace = originalSetFace
@@ -124,30 +126,31 @@ T.test("/dui notes opens the page and marks it read", function()
     T.falsy(DUI.Notes.IsNew())
 end)
 
-T.test("the Patch Notes button glows until the page is opened", function()
+T.test("What's new says NEW, breathing, until its page is opened", function()
     local DUI = stub.Load()
     DUI.DB.Root().notesSeen = "0.0.1"
     local Panel = DUI.OptionsPanel
     Panel.Show("home")
-    local b = Panel.NavButton("patchnotes")
+    local b = Panel.GroupButton("news")
     T.truthy(b.tag:IsShown(), "NEW tag shown")
     T.eq(b.tag:GetText(), "NEW")
-    T.truthy(b.bar:IsShown(), "pill shown while not selected")
     T.truthy(b.pulse:IsPlaying(), "pulsing")
     -- Stepped by the motion kit, never an alpha animation group.
     for _ = 1, 10 do stub.RunOnUpdate(DUI.Motion.Driver(), 1 / 30) end
-    T.truthy(b.bar:GetAlpha() < 1, "the bar breathes")
-    Panel.ShowSection("patchnotes")
+    T.truthy(b.tag:GetAlpha() < 1, "the tag breathes")
+    b:GetScript("OnClick")(b)
+    T.eq(Panel.Current(), "patchnotes")
     T.falsy(b.tag:IsShown(), "tag gone once read")
     T.falsy(b.pulse:IsPlaying(), "pulse stopped")
     Panel.Show("home")
-    T.falsy(b.bar:IsShown(), "no pill afterwards")
+    T.falsy(b.tag:IsShown(), "and stays gone")
 end)
 
-T.test("sections without a badge get no glow", function()
+T.test("groups without a badge get no NEW tag", function()
     local DUI = stub.Load()
     DUI.OptionsPanel.Show("home")
-    T.isnil(DUI.OptionsPanel.NavButton("core").tag)
+    T.isnil(DUI.OptionsPanel.GroupButton("home").tag)
+    T.isnil(DUI.OptionsPanel.GroupButton("look").tag)
 end)
 
 T.test("the changelog is rendered from the notes", function()

@@ -1363,5 +1363,5 @@ function Npc.Build(mod)
 end
 
 DUI.RegisterCommand("npc", function()
-    if Npc.frame then Npc.Sample() else DUI.Print(L["The NPC window is switched off (/dui > Talk)."]) end
+    if Npc.frame then Npc.Sample() else DUI.Print(string.format(L["The NPC window is switched off: turn it on in /dui › %s."], DUI.Options.Where("NPC.window") or L["NPC window"])) end
 end, function() return L["/dui npc - try the NPC window with a sample talk"] end)

@@ -219,18 +219,36 @@ T.test("palette: every options page, every module on, repaints every color", fun
     local DUI = stub.Load({ module = true, actionbars = true, auctionhouse = true, bags = true, buffs = true, chat = true,
         infopanel = true, nameplates = true, procs = true, qol = true, quests = true, skins = true, tooltip = true })
     settle()
-    -- Every page built first, with Daylight UI's own colors.
-    for id in DUI.Options.Pages() do DUI.OptionsPanel.Show(id); settle() end
+    local P = DUI.OptionsPanel
+    -- Each page and, on a page with tabs, each tab in turn: a tab's cards are
+    -- only made the first time it shows.
+    local function everyTab(fn)
+        for id in DUI.Options.Pages() do
+            P.Show(id)
+            settle()
+            local pf = P.PageFrame()
+            if pf and pf.tabs then
+                for _, tab in ipairs(pf.tabs) do
+                    P.SetTab(tab)
+                    settle()
+                    fn(id .. " (" .. tab .. ")")
+                end
+            else
+                fn(id)
+            end
+        end
+    end
+    -- Every page and tab built first, with Daylight UI's own colors.
+    local tabs = 0
+    everyTab(function() tabs = tabs + 1 end)
     DUI:Set("general", "palette", everyRole(DUI))
     settle()
     local left, pages = {}, 0
-    for id in DUI.Options.Pages() do
+    everyTab(function(where)
         pages = pages + 1
-        DUI.OptionsPanel.Show(id)
-        settle()
-        for _, line in ipairs(stale(DUI, _G.DaylightUIOptions)) do left[#left + 1] = id .. ": " .. line end
-    end
-    T.truthy(pages > 20, "the pages were walked")
+        for _, line in ipairs(stale(DUI, _G.DaylightUIOptions)) do left[#left + 1] = where .. ": " .. line end
+    end)
+    T.truthy(pages > 40, "every page and tab was walked")
     T.eq(#left, 0, table.concat(left, "\n", 1, math.min(#left, 60)))
     -- Not checking stub.errors: with every module at once the fake game lacks a
     -- few of the bags' and XP bar's game calls (their own tests load their worlds).

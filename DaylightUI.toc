@@ -81,12 +81,14 @@ CombatText/Lines.lua
 CombatText/Feed.lua
 CombatText/Page.lua
 Options\Registry.lua
+Options\Groups.lua
 Options\Theme.lua
 Options\Widgets.lua
 Options\SampleStrip.lua
 Options\Nav.lua
 Options\Results.lua
 Options\Panel.lua
+Options\Home.lua
 GameMenu.lua
 Installer.lua
 InstallerDraft.lua

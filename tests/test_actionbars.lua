@@ -1415,7 +1415,7 @@ T.test("action bars: every options page is valid", function()
             n = n + 1
         end
     end
-    T.eq(n, 2)
+    T.eq(n, 3)
 end)
 
 T.test("action bars: default places follow the shapes", function()

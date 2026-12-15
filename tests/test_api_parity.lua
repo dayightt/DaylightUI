@@ -230,6 +230,11 @@ T.test("api pages: a custom row in a group on Daylight UI's page is guarded too"
     DUI.OptionsPanel.Show("UnitFrames.raid")
     stub.RunTimers()
     T.eq(DUI.OptionsPanel.Current(), "UnitFrames.raid")
+    -- Added last, the group sits on the page's last tab, made when that tab opens.
+    local pf = DUI.OptionsPanel.PageFrame()
+    DUI.OptionsPanel.SetTab(pf.tabs[#pf.tabs])
+    stub.RunTimers()
+    T.eq(DUI.OptionsPanel.Current(), "UnitFrames.raid", "still on the page")
     T.truthy(#stub.errors >= 1)
     for _, e in ipairs(stub.errors) do T.truthy(tostring(e):find("plugin", 1, true), tostring(e)) end
 end)

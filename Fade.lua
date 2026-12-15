@@ -1826,7 +1826,8 @@ function Fade.Items(prefix, extra, disabled, name, opts)
     local note = { type = "text", groupNote = true, fadeArea = area,
         label = function()
             local g = groupNow()
-            return string.format(DUI.L["Fades with the %s group. Set its fade on General > Fade."], g and tostring(g.name) or "")
+            return string.format(DUI.L["Fades with the %s group. Set its fade on %s."], g and tostring(g.name) or "",
+                DUI.Options.Where("fade") or DUI.L["Fade"])
         end,
         hidden = function() return groupNow() == nil end }
     area.note = note
@@ -1919,7 +1920,7 @@ local function sharedRow(src, area)
     item.hidden = function()
         local a = area()
         local own = src.field and a.base[src.field] or src
-        -- A row in a picker card (a bar on Bar Layout) uses its own rule, not the pick's.
+        -- A row in a picker card (a bar on Action bars › Bars) uses its own rule, not the pick's.
         local hide = own.inPick and own.baseHidden or (not own.inPick and own.hidden) or nil
         return hide ~= nil and hide(a.get) == true
     end

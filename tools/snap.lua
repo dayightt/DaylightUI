@@ -1079,6 +1079,113 @@ local RECIPES = {
         if tab ~= "" then DUI.OptionsPanel.SetTab(tab) end
         return _G.DaylightUIOptions
     end },
+    ["options-rail"] = { about = "the options rail: Chat installed but off (its dot off), Unit frames unfolded on Raid 10, the list long enough for More below [scrolled: to the end, Chat's dot and More above]",
+        without = { "chat" }, before = function() stub.installedAddOns.DaylightUI_Chat = true end,
+        open = function(DUI, how)
+        local P = DUI.OptionsPanel
+        P.Show("UnitFrames.raid")
+        if how == "scrolled" then P.Nav().railScroll.bar.To(9999, false) end
+        stub.RunTimers()
+        local d = DUI.Motion.Driver()
+        for _ = 1, 30 do if d then stub.RunOnUpdate(d, 0.05) end end
+        return _G.DaylightUIOptions
+    end },
+    ["options-search"] = { about = "search results for \"border\": a card per page under Group › Page, card names over their rows, 5 rows a page with a count of the rest [open: Action bars' page shows all]",
+        open = function(DUI, how)
+        local P = DUI.OptionsPanel
+        P.ShowResults("border")
+        if how == "open" then P.Results().Open("ActionBars.bars") end
+        stub.RunTimers()
+        local d = DUI.Motion.Driver()
+        for _ = 1, 30 do if d then stub.RunOnUpdate(d, 0.05) end end
+        return _G.DaylightUIOptions
+    end },
+    ["options-home"] = { about = "the options window's Home, settled [list: \"party\" typed, the list open] [small: 860 x 560 at scale 0.7]",
+        open = function(DUI, how)
+        local P = DUI.OptionsPanel
+        if how == "small" then P.SetScale(0.7); P.Resize(860, 560) end
+        P.Show("home")
+        stub.RunTimers()
+        local d = DUI.Motion.Driver()
+        for _ = 1, 40 do if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.05) end end
+        if how == "list" then
+            local home = DUI.OptionsHome.Current()
+            home.Focus()
+            home.line:SetText("party")
+            for _ = 1, 10 do if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.05) end end
+        end
+        return _G.DaylightUIOptions
+    end },
+    -- Settles only 0.55 s after opening: the opening caught mid-way.
+    ["options-home-mid"] = { about = "the options window's Home 0.55 s into its opening", settle = 0.55,
+        open = function(DUI)
+        DUI.OptionsPanel.Show("home")
+        return _G.DaylightUIOptions
+    end },
+    ["options-page"] = { about = "a plain page, its cards in columns: Chat, tab Messages, Chat bubbles switched off (closed to its title line) [panel: tab Panel]",
+        open = function(DUI, how)
+        local P = DUI.OptionsPanel
+        DUI:Set("Chat", "bubbles", false)
+        P.Show("Chat.chat")
+        P.SetTab(how == "panel" and "Panel" or "Messages")
+        stub.RunTimers()
+        for _ = 1, 40 do
+            for _, d in ipairs({ DUI.Motion.Driver() or false, DUI.Win.Feel.Driver() or false }) do
+                if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.05) end
+            end
+        end
+        return _G.DaylightUIOptions
+    end },
+    ["options-bars"] = { about = "Action bars > Bars: every bar listed with its switch, Action Bar 2 picked, its name strip over Shape, When it shows, Paging; Action Bar 5's row hovered [wide: 1700 x 900; small: 860 x 560 at scale 0.7]",
+        open = function(DUI, how)
+        local P = DUI.OptionsPanel
+        if how == "wide" then P.Resize(1700, 900) elseif how == "small" then P.SetScale(0.7); P.Resize(860, 560) end
+        DUI:Set("ActionBars", "bars.bar5.visible", "hidden")
+        DUI:Set("ActionBars", "bars.bar6.visible", "hidden")
+        DUI:Set("ActionBars", "bars.bar7.visible", "hidden")
+        DUI:Set("ActionBars", "bars.bar8.visible", "hidden")
+        P.Show("ActionBars.barlayout")
+        local function settle()
+            stub.RunTimers()
+            for _ = 1, 40 do
+                for _, d in ipairs({ DUI.Motion.Driver() or false, DUI.Win.Feel.Driver() or false }) do
+                    if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.05) end
+                end
+                stub.RunTimers()
+            end
+        end
+        settle()
+        local list = P.PageFrame().cards[1]
+        for _, row in ipairs(list.rows) do
+            if row.item.choice == "bar2" then row.bar.name:Click() end
+        end
+        settle()
+        for _, row in ipairs(list.rows) do
+            if row.item.choice == "bar5" then row.bar.name.Enter() end
+        end
+        settle()
+        return _G.DaylightUIOptions
+    end },
+    ["options-supporters"] = { about = "the Supporters page: podium, Monthly supporters, Top 10, Also supporting, Ko-fi [wide: 1700 x 900; small: 860 x 560]",
+        open = function(DUI, how)
+        local P = DUI.OptionsPanel
+        if how == "wide" then P.Resize(1700, 900) elseif how == "small" then P.Resize(860, 560) end
+        P.Show("donators")
+        stub.RunTimers()
+        local d = DUI.Motion.Driver()
+        for _ = 1, 40 do if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.05) end end
+        return _G.DaylightUIOptions
+    end },
+    ["options-news"] = { about = "the What's new page: the newest version open with its tagged lines, older ones folded [wide: 1700 x 900; small: 860 x 560]",
+        open = function(DUI, how)
+        local P = DUI.OptionsPanel
+        if how == "wide" then P.Resize(1700, 900) elseif how == "small" then P.Resize(860, 560) end
+        P.Show("patchnotes")
+        stub.RunTimers()
+        local d = DUI.Motion.Driver()
+        for _ = 1, 40 do if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.05) end end
+        return _G.DaylightUIOptions
+    end },
     fadegroups = { about = "General > Fade with two fade groups, Bars picked [empty: no groups]", open = function(DUI, how)
         local F = DUI.Fade
         if how ~= "empty" then
@@ -2003,6 +2110,7 @@ end
 local world = recipe.world and require(recipe.world)
 local opts = {}
 for k, v in pairs(ALL) do opts[k] = v end
+for _, k in ipairs(recipe.without or {}) do opts[k] = nil end
 opts.character = recipe.character
 -- A character set up already (the setup guide stays shut), unless the recipe wants it.
 opts.before = function()

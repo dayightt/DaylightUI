@@ -12,7 +12,7 @@ DUI.ADDON_NAME = ADDON_NAME
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
 DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
     "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
-    "OptionsNav", "OptionsResults", "OptionsPanel", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
+    "OptionsNav", "OptionsResults", "OptionsPanel", "OptionsHome", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
     "InstallerUI", "InstallerChrome", "InstallerSteps", "InstallerPlugins", "InstallerLooks", "InstallerDuel", "Welcome", "Clashes", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
 DUI.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "dev"
 DUI.MEDIA = "Interface\\AddOns\\DaylightUI\\Media\\"
@@ -1130,7 +1130,7 @@ DUI.RegisterEvent("ADDON_LOADED", function(_, name)
     if name == ADDON_NAME then
         DUI.DB.Init()
         if DUI.Palette then DUI.Palette.Apply() end
-        -- The language picked on Home, before any module file reads its text.
+        -- The language picked on Appearance, before any module file reads its text.
         DUI.UseLanguage(DUI.DB.Root().language)
         -- Before any module builds its text.
         DUI.Style.PickFont()

@@ -744,7 +744,7 @@ local build, endLeadHighlight
 function Ed.Open(g)
     -- Switched off (setting `cooldowns`): leave the game's Cooldown Manager alone.
     if not ns.Cooldowns.enabled then
-        DUI.Print(L["DaylightUI's Cooldown Manager is off: switch it on under Cooldown Manager > Layout in /dui."])
+        DUI.Print(string.format(L["Daylight UI's Cooldown Manager is off: switch it on in /dui › %s."], DUI.Options.Where("cdm.layout") or L["Cooldown layout"]))
         return false
     end
     if InCombatLockdown() then

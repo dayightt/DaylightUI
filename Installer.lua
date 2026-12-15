@@ -192,6 +192,13 @@ end
 -- { r, g, b }). The last name is left off when the client doesn't provide
 -- one (or hides it).
 function Installer.GreetingText(color)
+    local words, name = Installer.GreetingParts(color)
+    return string.format(words, name)
+end
+
+-- The greeting's words for this hour ("Good evening, %s") and the name in its
+-- color, apart, for a page that lays the two out itself.
+function Installer.GreetingParts(color)
     local name = UnitName("player") or ""
     if type(UnitFullName) == "function" then
         local first, last = UnitFullName("player")
@@ -208,7 +215,7 @@ function Installer.GreetingText(color)
             math.floor(b * 255 + 0.5), name)
     end
     local hour = date and tonumber(date("%H"))
-    return string.format(Installer.Greeting(hour), name)
+    return Installer.Greeting(hour), name
 end
 
 -- The talent sets a choice is made for: both with dual spec, otherwise the

@@ -26,6 +26,7 @@ ns.DEFAULTS = {
     tooltipUsual = false,     -- the usual price repeats the auction line on most items
     tooltipAge = true,
     tooltipStack = true,
+    tooltipDisenchant = true, -- enchanters: what gear is worth disenchanted
     keepDays = 60,            -- an item not seen for this many days is forgotten at login
 }
 
@@ -106,7 +107,7 @@ ns.OPTIONS = { pages = {
       desc = "Auction prices on item tooltips, and how long they're remembered.",
       hidden = mogul,
       groups = {
-        { label = "Tooltip", items = {
+        { switch = "tooltip", label = "Tooltip", items = {
             { type = "toggle", key = "tooltip", label = "Auction prices on item tooltips",
               desc = "Every item tooltip shows what the cheapest one cost the last time you saw it at the Auction House. Items you've never seen there show nothing." },
             { type = "toggle", key = "tooltipUsual", label = "Usual price on item tooltips", disabled = tipOff,
@@ -115,6 +116,8 @@ ns.OPTIONS = { pages = {
               desc = "Adds when the price was seen, like \"Seen 2 h ago\", so you know how fresh it is." },
             { type = "toggle", key = "tooltipStack", label = "Price the whole stack", disabled = tipOff,
               desc = "A stack in your bags is priced whole, as the vendor price; hold Shift for one item." },
+            { type = "toggle", key = "tooltipDisenchant", label = "Disenchant value on item tooltips", disabled = tipOff,
+              desc = "If your character knows Disenchant, weapons and armor show what their dust, essences and shards sell for on average." },
         } },
         { label = "Price memory", items = {
             { type = "slider", key = "keepDays", label = "Days to keep an unseen price", min = 7, max = 120, step = 1,

@@ -146,7 +146,7 @@ function Viewer.Toggle()
     if not f then return end
     if DUI.Motion.Shown(f) then Viewer.Close()
     elseif Viewer.On() then Viewer.Open()
-    else DUI.Print(L["Bank and alts is off. Turn it on in Bags > Bank and alts."]) end
+    else DUI.Print(string.format(L["Bank and alts is off. Turn it on in /dui › %s."], DUI.Options.Where("Bags.bags_viewer") or L["Bank and alts"])) end
 end
 
 -- Toggles the current character's bank in one click (right-click the bag's
@@ -156,7 +156,7 @@ function Viewer.ToggleBank()
     if not f then return end
     if DUI.Motion.Shown(f) and Viewer.who == own() and Viewer.part == "bank" then Viewer.Close()
     elseif Viewer.On() then Viewer.Open(own(), "bank")
-    else DUI.Print(L["Bank and alts is off. Turn it on in Bags > Bank and alts."]) end
+    else DUI.Print(string.format(L["Bank and alts is off. Turn it on in /dui › %s."], DUI.Options.Where("Bags.bags_viewer") or L["Bank and alts"])) end
 end
 -- The key binding runs the same toggle as a right-click on the bag's title bar.
 DUI.BagsToggleBank = function() Viewer.ToggleBank() end
@@ -167,7 +167,7 @@ function Viewer.OpenBank()
     local bank = ns.Bank
     if bank and bank.open and bank.window then bank.Open()
     elseif Viewer.On() then Viewer.Open(own(), "bank")
-    else DUI.Print(L["Bank and alts is off. Turn it on in Bags > Bank and alts."]) end
+    else DUI.Print(string.format(L["Bank and alts is off. Turn it on in /dui › %s."], DUI.Options.Where("Bags.bags_viewer") or L["Bank and alts"])) end
 end
 
 -- The portrait menu's Alts: the character already shown, else the first other one

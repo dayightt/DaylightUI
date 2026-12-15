@@ -55,7 +55,7 @@ T.test("the map pins' own dungeon names show in the client's language", function
     end
 end)
 
--- The language picked on Home, saved account-wide, is put on as the saved
+-- The language picked on Appearance, saved account-wide, is put on as the saved
 -- settings load: before any module file runs, so their text reads it too.
 T.test("a picked language shows on Daylight UI's text, the client keeps its own", function()
     local de = K.LoadLanguage(K.LanguageFiles().deDE, "deDE")
@@ -170,7 +170,7 @@ T.test("with the language addon switched off, a pick keeps the client's language
     T.eq(DUI.L["Width"], "Width", "English, the client's")
 end)
 
-T.test("the language row on Home saves account-wide and asks for a reload", function()
+T.test("the language row on Appearance saves account-wide and asks for a reload", function()
     local DUI = stub.Load{ module = true }
     local O = DUI.Options
     local page, row
@@ -182,7 +182,7 @@ T.test("the language row on Home saves account-wide and asks for a reload", func
         end
     end
     T.truthy(row, "a Language row")
-    T.eq(page.id, "home")
+    T.eq(page.id, "appearance")
     T.eq(O.Get(page, row), "auto", "Automatic until picked")
     local values = row.choices()
     T.eq(values.deDE, "Deutsch", "each language in its own words")
@@ -254,6 +254,19 @@ T.test("language files: keys exist, translations keep the holes and codes", func
     T.eq(table.concat(bad, "\n"), "")
 end)
 
+-- Opens a page and, on a page with tabs, each tab in turn (a tab's cards are
+-- only made the first time it shows), calling fn(where) at each.
+local function everyTab(DUI, id, fn)
+    local P = DUI.OptionsPanel
+    P.Show(id)
+    local pf = P.PageFrame()
+    if not (pf and pf.tabs) then return fn and fn("page " .. id) end
+    for _, tab in ipairs(pf.tabs) do
+        P.SetTab(tab)
+        if fn then fn("page " .. id .. " (" .. tab .. ")") end
+    end
+end
+
 -- Each language's real lines drawn on every options page, the setup guide
 -- and test mode without errors. A translation is only ever text, but this
 -- is where one used as more than text would show up.
@@ -264,7 +277,7 @@ T.test("every language draws the options, the setup guide and test mode", functi
             tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true,
             locale = function(L) for k, v in pairs(lines) do L[k] = v end end }
         T.eq(DUI.L["Width"], lines["Width"] or "Width", locale .. " is in")
-        for id in DUI.Options.Pages() do DUI.OptionsPanel.Show(id) end
+        for id in DUI.Options.Pages() do everyTab(DUI, id) end
         DUI.OptionsPanel.Search("sha")
         local I = DUI.Installer
         I.Show()
@@ -361,9 +374,18 @@ local ALLOW = {
 
 local function leftover(text)
     local s = text
+    -- Innermost pair first. Found by whole characters, not a byte class: «
+    -- and » share their first byte with · and other marks a text may hold.
     repeat
         local before = s
-        s = s:gsub("«[^«»]*»", "")
+        local open, from = nil, 1
+        while true do
+            local at = s:find("«", from, true)
+            if not at then break end
+            open, from = at, at + 1
+        end
+        local close = open and s:find("»", open, true)
+        if close then s = s:sub(1, open - 1) .. s:sub(close + #"»") end
     until s == before
     s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
     if not s:find("%a%a") or ALLOW[s] then return nil end
@@ -401,8 +423,7 @@ T.test("pseudo sweep: every options page outside NOT_YET draws only translated t
     local bad = {}
     for id, page in DUI.Options.Pages() do
         if not K.NOT_YET[page.scope] then
-            DUI.OptionsPanel.Show(id)
-            walk(DUI.OptionsPanel.Frame(), "page " .. id, bad)
+            everyTab(DUI, id, function(where) walk(DUI.OptionsPanel.Frame(), where, bad) end)
         end
     end
     DUI.OptionsPanel.Search("sha")
@@ -427,8 +448,7 @@ T.test("a picked language reaches text the core reads while loading", function()
     local bad = {}
     for id, page in DUI.Options.Pages() do
         if not K.NOT_YET[page.scope] then
-            DUI.OptionsPanel.Show(id)
-            walk(DUI.OptionsPanel.Frame(), "page " .. id, bad)
+            everyTab(DUI, id, function(where) walk(DUI.OptionsPanel.Frame(), where, bad) end)
         end
     end
     DUI.OptionsPanel.Search("sha")

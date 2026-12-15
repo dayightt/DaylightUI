@@ -64,10 +64,10 @@ Welcome.SINCE = { procAlerts = 3, barFx = 4, news25 = 5, borderGlow = 6, instant
 Welcome.NEWS25 = {
     { kind = "xpOrbs",
       text = "When you gain XP, a ring of orbs bursts out and streams into your experience bar, filling it as they land.",
-      hint = "Size, speed and color: Info Panel > Experience bar." },
+      hint = "Size, speed and color: Minimap and info › Experience bar." },
     { kind = "buffReminder",
       text = "In a group, a row of icons above you shows the buffs you're missing: raid buffs (click yours to cast it), your class's own buff, oils and poisons.",
-      hint = "Food, scrolls and camp too: Buffs > Missing buffs." },
+      hint = "Food, scrolls and camp too: Buffs and alerts › Buffs · Missing buffs." },
 }
 Welcome.CARD25_H = 252
 Welcome.CARD25_PAD = 14
@@ -115,7 +115,7 @@ Welcome.SHOWS = {
         -- On every unit frame's page, on its Bars tab; the link opens the
         -- player frame's.
         later = barFxPage, laterKey = "player.barFx.health.style",
-        laterSay = "Find them in /dui > Unit Frames > any frame > Bars tab",
+        laterSay = "Find them in /dui › Unit frames, on any frame's Bars tab",
     },
 }
 

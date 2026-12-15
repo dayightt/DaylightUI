@@ -1326,6 +1326,11 @@ Movers.OPTIONS = {
     ["unitframes.swingRanged"] = { "UnitFrames.swing", "swing.bars.ranged.detach" },
     ["actionbars.totembar"] = { "ActionBars.barlayout", "bars.totem.visible" },
     ["actionbars.totemtimers"] = { "ActionBars.barlayout", "totemTimers" },
+    ["actionbars.bagBar"] = { "ActionBars.menus", "bagBar" }, ["actionbars.microMenu"] = { "ActionBars.menus", "microMenu" },
+    ["actionbars.padTop"] = { "ActionBars.controller", "padBars.sets.top.visible" },
+    ["actionbars.padLeft"] = { "ActionBars.controller", "padBars.sets.left.visible" },
+    ["actionbars.padRight"] = { "ActionBars.controller", "padBars.sets.right.visible" },
+    ["actionbars.padBottom"] = { "ActionBars.controller", "padBars.sets.bottom.visible" },
 }
 
 -- The options page (and a setting on it to jump to) for a mover, or nil.

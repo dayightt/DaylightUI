@@ -1,5 +1,6 @@
 -- The Home page at the options window's narrowest: the support buttons stay
--- clear of the title, and the shared profiles card grows to hold its text.
+-- on Home's own slab, clear of everything, and the profiles slab's words wrap
+-- inside it.
 local stub = require("stub")
 
 local function home()
@@ -8,11 +9,11 @@ local function home()
     return DUI, DUI.OptionsPanel
 end
 
-local function profilesRow(pf)
-    for _, card in ipairs(pf.cards) do
-        for _, row in ipairs(card.rows) do
-            if row.browse then return row end
-        end
+local function settle()
+    for _ = 1, 40 do
+        stub.RunTimers()
+        local d = DaylightUI.Motion.Driver()
+        if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.05) end
     end
 end
 
@@ -25,55 +26,45 @@ local function measure(fs)
     return math.min(w, box and box > 0 and box or w), lines * 14
 end
 
-T.test("home header: the support buttons have a row of their own under the description, at any width", function()
+T.test("home: the support buttons sit on Home's third slab at any width, never in the header", function()
     local DUI, P = home()
-    local h = P.Header()
     T.eq(P.MIN[1], 860, "the window's least width stays")
-    T.truthy(h.vip:IsShown() and h.tip:IsShown() and h.donators:IsShown(), "all three, none hidden")
-    local _, to, rel, x, y = h.vip:GetPoint(1)
-    T.eq(to, h); T.eq(rel, "TOPLEFT"); T.eq(x, 0, "from the left edge")
-    T.truthy(-y >= P.SUPPORT_H + 4, "below the title row and Reset page")
-    T.eq(select(2, h.tip:GetPoint(1)), h.vip); T.eq(select(2, h.donators:GetPoint(1)), h.tip)
-    local home = h:GetHeight()
-    T.truthy(P.HeaderExtra() > 0)
-    -- Narrow or wide, it stays put.
-    for _, w in ipairs({ 560, 1400 }) do
-        h:SetWidth(w)
-        P.Frame():GetScript("OnSizeChanged")(P.Frame())
-        T.eq(select(5, h.vip:GetPoint(1)), y, w .. " px: same row")
+    T.eq(P.HeaderExtra(), 0, "no row of support buttons in the header")
+    local h = DUI.OptionsHome.Current()
+    for _, size in ipairs({ { 1000, 680 }, { 860, 560 }, { 1600, 900 } }) do
+        P.Resize(size[1], size[2])
+        settle()
+        local slab = h.slabs[3]
+        for _, b in ipairs({ h.vip, h.tip, h.donors }) do
+            T.truthy(b:IsVisible(), size[1] .. ": shown")
+            T.eq(b:GetParent(), slab, "on the support slab")
+            local _, _, _, x = b:GetPoint(1)
+            T.truthy(x >= 0, "inside its left edge")
+        end
+        T.truthy(26 + h.tip:GetWidth() <= slab:GetWidth(), size[1] .. ": Tip Daylight fits its slab")
     end
-    -- Another page: no row, and the header back to its own height.
-    DUI.OptionsPanel.Show("appearance")
-    T.falsy(h.vip:IsShown())
-    T.eq(P.HeaderExtra(), 0)
-    T.eq(h:GetHeight(), P.HEADER - P.TOP, "the header's usual height")
-    T.truthy(home > h:GetHeight(), "Home's was taller")
 end)
 
-T.test("shared profiles card: as tall as its text once a narrow window wraps it", function()
+T.test("home: the shared profiles slab's words wrap inside it on a narrow window", function()
     local DUI, P = home()
-    local row = profilesRow(P.PageFrame())
-    T.truthy(row, "the card is on Home")
     stub.measure = measure
-    row:SetWidth(900)
-    row.Measure()
-    T.eq(row:GetHeight(), DUI.Options.HOME_PROFILES_H, "wide: the usual height")
-    row:SetWidth(520)
-    row.Measure()
-    local narrow = row:GetHeight()
-    T.truthy(narrow > DUI.Options.HOME_PROFILES_H, "narrow: taller, got " .. narrow)
-    T.truthy(row.text:GetWidth() < 520 - row.browse:GetWidth(), "wraps beside the button")
+    local h = DUI.OptionsHome.Current()
+    P.Resize(860, 560)
+    settle()
+    local slab = h.slabs[2]
+    T.truthy(slab.text:GetWidth() <= slab:GetWidth() - 48, "held to the slab")
+    T.truthy(slab.text:GetWidth() > 0)
     stub.measure = nil
 end)
 
-T.test("section rail: its scroll bar sits past the rail's edge, clear of the current section's band", function()
+T.test("rail: its scroll thumb rides inside the rail's edge, clear of the page", function()
     local _, P = home()
     local nav = P.Nav()
     local bar = nav.railScroll.bar
-    T.eq(bar:GetParent(), P.Frame(), "drawn on the window, over the page list's margin")
+    T.eq(bar:GetParent(), nav.rail, "drawn on the rail")
     local p, to, rel, x = bar:GetPoint(1)
     T.eq(p, "TOPLEFT"); T.eq(to, nav.railScroll); T.eq(rel, "TOPRIGHT")
-    T.truthy(x >= 0, "outside the rail")
-    T.truthy(x + bar:GetWidth() < 8, "before the page highlights start")
-    T.truthy(bar:GetFrameLevel() > nav.list:GetFrameLevel(), "above the page list")
+    local right = nav.railScroll:GetWidth() + x + bar:GetWidth()
+    T.truthy(right < nav.rail:GetWidth(), "inside the rail's edge")
+    T.truthy(x < 0, "over the rail's rows, not the page")
 end)

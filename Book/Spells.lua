@@ -517,7 +517,7 @@ local function makeBind(page)
     t:HookScript("OnEnter", function(self)
         W.Tooltip(self, L["Click-cast"], L["Switch on, then click a spell with the mouse button you want "
             .. "(hold Shift, Ctrl or Alt for more): that click on a unit frame casts it. "
-            .. "/dui > Unit Frames > Click-casting lists them."])
+            .. "/dui › Unit frames › Click-casting lists them."])
     end)
     t:HookScript("OnLeave", W.HideTooltip)
     return t

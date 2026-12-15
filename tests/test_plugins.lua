@@ -124,14 +124,14 @@ T.test("plugins: a plugin's modules get its own section under the Plugins headin
     T.eq(DUI.OptionsTheme.IconFile("Interface\\AddOns\\MyPlugin\\icon.png"), "Interface\\AddOns\\MyPlugin\\icon.png",
         "its own icon file")
     T.truthy(string.find(DUI.OptionsTheme.IconFile("home"), "ui-section-home", 1, true), "ours by name")
-    -- The rail: the heading over the plugin's button.
+    -- The rail: the heading over the plugin's row.
     local Panel = DUI.OptionsPanel
     Panel.Show("home")
-    local head, b = Panel.Nav().pluginsHead, Panel.NavButton("plugin:MyPlugin")
+    local head, b = Panel.Nav().headings.Plugins, Panel.GroupButton("plugin:MyPlugin")
     T.truthy(head and head:IsShown(), "the Plugins heading")
-    T.eq(stub.Text(head.text), "Plugins")
+    T.eq(stub.Text(head.text), DUI.InstallerChrome.Spaced("Plugins"))
     T.truthy(b:IsShown())
-    T.truthy(select(5, head:GetPoint()) > select(5, b:GetPoint()), "above the plugin's button")
+    T.truthy(select(5, head:GetPoint()) > select(5, b:GetPoint()), "above the plugin's row")
     T.falsy(stub.ChatContains("Options ("), "its pages are valid")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -140,7 +140,7 @@ T.test("plugins: without one, no heading and no Plugins page", function()
     local DUI = stub.Load()
     local Panel = DUI.OptionsPanel
     Panel.Show("home")
-    local head = Panel.Nav().pluginsHead
+    local head = Panel.Nav().headings.Plugins
     T.truthy(head == nil or not head:IsShown(), "no heading")
     T.isnil(DUI.Options.GetPage("plugins"), "no page")
 end)

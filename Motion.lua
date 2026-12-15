@@ -574,7 +574,7 @@ local function tick(self, dt)
         walkKeys[i], walkTweens[i] = nil, nil
         -- Ended or replaced by an earlier tween's callback, so skip it.
         if tweens[key] == tw then
-            tw.t = tw.t + dt
+            tw.t = tw.t + dt * (tw.rate or 1)
             local p = tw.t / tw.dur
             if p >= 1 then
                 tweens[key] = nil
@@ -621,6 +621,69 @@ function Motion.Clock(key, dur, step, done)
         local p = 1 - (1 - math.min(1, math.max(0, e))) ^ (1 / 3)
         step(p * dur, p)
     end, done)
+end
+
+-- Runs a tween or clock on key `rate` times faster from now until it ends (8
+-- by default): an opening the player cuts into by acting lands at once
+-- instead of holding them back. Returns true when one was running.
+Motion.HURRY = 8
+function Motion.Hurry(key, rate)
+    local tw = tweens[key]
+    if not tw then return false end
+    tw.rate = math.max(tw.rate or 1, rate or Motion.HURRY)
+    return true
+end
+
+-- Whether a tween or clock still runs on key.
+function Motion.Running(key) return tweens[key] ~= nil end
+
+-- A line drawn in from its left end. line is a texture the caller anchors by
+-- its LEFT; it is shown at p (0 to 1) of width, its colors staying where they
+-- sit on the whole line (from and to, { r, g, b, a }, the ends of the full
+-- line). head (optional) is a bright spot riding its front: it fades in over
+-- the first 10% and out over the last 15%. A plain placer, so a scene with one
+-- clock can lay it at any moment; Motion.DrawIn plays it on its own.
+Motion.DRAW_HEAD_IN, Motion.DRAW_HEAD_OUT = 0.1, 0.15
+local drawMid = { 0, 0, 0, 0 }
+function Motion.DrawAt(line, p, width, from, to, head, headAlpha)
+    p = p < 0 and 0 or p > 1 and 1 or p
+    line:SetWidth(math.max(0.01, width * p))
+    line:SetShown(p > 0)
+    if from and to then
+        for i = 1, 4 do drawMid[i] = (from[i] or 1) + ((to[i] or 1) - (from[i] or 1)) * p end
+        DUI.Style.Gradient(line, "HORIZONTAL", from[1], from[2], from[3], from[4] or 1,
+            drawMid[1], drawMid[2], drawMid[3], drawMid[4])
+    end
+    if head then
+        local a = 0
+        if p > 0 and p < 1 then
+            a = math.min(1, p / Motion.DRAW_HEAD_IN, (1 - p) / Motion.DRAW_HEAD_OUT)
+        end
+        head:ClearAllPoints()
+        head:SetPoint("CENTER", line, "RIGHT", 0, 0)
+        head:SetAlpha(a * (headAlpha or 1))
+        head:SetShown(a > 0)
+    end
+end
+
+-- Plays Motion.DrawAt over dur (SLOW by default), eased in and out. opts:
+-- width (the full line), from, to, head, headAlpha, dur, delay, key, done.
+-- With motion off the line lands whole at once.
+function Motion.DrawIn(line, opts)
+    opts = opts or {}
+    local key = opts.key or line
+    local function at(p) Motion.DrawAt(line, p, opts.width, opts.from, opts.to, opts.head, opts.headAlpha) end
+    if not Motion.On() then
+        Motion.Tween(key, 0, 0, 0)
+        at(1)
+        if opts.done then opts.done() end
+        return
+    end
+    local dur, delay = opts.dur or Motion.SLOW, opts.delay or 0
+    at(0)
+    Motion.Clock(key, delay + dur, function(s)
+        at(Motion.InOut(math.max(0, math.min(1, (s - delay) / dur))))
+    end, opts.done)
 end
 
 -- Ease in and out (cubic): slow away, quick through the middle, slow to rest.
@@ -1184,6 +1247,28 @@ function Motion.Swap(fs, text)
     end
     g.fade:SetToAlpha(own)
     g:Play()
+end
+
+-- A text easing to a new color (a Style.INK color or any { r, g, b }) over dur,
+-- FAST by default, from the color it shows now; called again on the way, it
+-- turns round from there. It ends painted through the palette like
+-- W.TextColor, so a palette change later still repaints it. Hidden, motion
+-- off or a color that can't be read: at once.
+function Motion.InkTo(fs, c, dur)
+    if fs.__duiInk == c then return end
+    fs.__duiInk = c
+    local key = fs.__duiInkKey
+    if not key then key = {}; fs.__duiInkKey = key end
+    local function land() DUI.Palette.Paint(fs, "SetTextColor", c) end
+    local r, g, b = fs:GetTextColor()
+    if not Motion.On() or fs:IsVisible() ~= true or not readPlain(r, g, b) then
+        Motion.Tween(key, 0, 0, 0)
+        return land()
+    end
+    local r1, g1, b1 = c[1], c[2], c[3]
+    Motion.Tween(key, 0, 1, dur or Motion.FAST, function(p)
+        fs:SetTextColor(r + (r1 - r) * p, g + (g1 - g) * p, b + (b1 - b) * p, c[4] or 1)
+    end, land)
 end
 
 -- Small counts roll, like an odometer: only the characters that changed move,

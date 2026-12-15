@@ -2164,7 +2164,7 @@ T.test("fade groups: a grouped area's own card says where its fade lives; leavin
     local id = F.NewGroup("Frames")
     F.JoinGroup(id, "UnitFrames:player.fade")
     T.falsy(O.IsHidden(pg, note), "in a group: the note")
-    T.eq(note.label(), "Fades with the Frames group. Set its fade on General > Fade.")
+    T.eq(note.label(), "Fades with the Frames group. Set its fade on Look › Fade.")
     T.truthy(O.IsHidden(pg, vis), "its own rows hidden")
     F.LeaveGroup(id, "UnitFrames:player.fade")
     T.falsy(O.IsHidden(pg, vis), "back once it leaves")

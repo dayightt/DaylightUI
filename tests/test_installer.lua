@@ -286,7 +286,7 @@ T.test("installer questions: every one writes a setting the options have, with a
     end
     T.eq(n, 20)
     for _, k in ipairs(P.Keys(P.Questions("quick"))) do T.truthy(P.Find(k[1], k[2]), "quick: " .. k[1] .. " " .. k[2]) end
-    T.eq(P.Where("appearance"), "General > Appearance")
+    T.eq(P.Where("appearance"), "Look › Appearance")
     T.eq(P.Module("Bags").addon, "DaylightUI_Bags")
 end)
 
@@ -390,7 +390,7 @@ T.test("installer window: a tour page has the rail, header and footer; Escape cl
     T.truthy(DaylightUIInstaller.rail:IsShown()); T.falsy(DaylightUIInstaller.banner:IsShown())
     T.eq(DaylightUIInstaller.header.step:GetText(), "Step 2 of 6")
     T.eq(DaylightUIInstaller.header.title:GetText(), "Look")
-    T.eq(DaylightUIInstaller.later.text:GetText(), "Change it later: /dui > General > Appearance")
+    T.eq(DaylightUIInstaller.later.text:GetText(), "Change it later: /dui › Look › Appearance")
     T.truthy(DaylightUIInstaller.back:IsShown()); T.truthy(DaylightUIInstaller.next:IsShown())
     T.falsy(UI.Veil():IsShown(), "a page asked without a veil has none")
     escapeGuide()
@@ -1462,15 +1462,15 @@ end)
 
 T.test("installer: General > Home runs the guide again", function()
     local DUI = login()
+    DUI.OptionsPanel.Show("home")
     local found
-    for _, g in ipairs(DUI.Options.GetPage("home").groups) do
-        for _, item in ipairs(g.items) do
-            if item.label == "Setup guide" then found = item end
-        end
+    for _, q in ipairs(DUI.OptionsHome.Current().quick) do
+        if q.item.label == "Setup guide" then found = q end
     end
-    T.truthy(found, "the button")
-    found.func()
+    T.truthy(found, "the quick action on Home")
+    found:Click()
     T.truthy(DaylightUIInstaller:IsShown())
+    T.falsy(DUI.OptionsPanel.IsShown(), "the options closed")
 end)
 
 
