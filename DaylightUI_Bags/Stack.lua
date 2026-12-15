@@ -19,6 +19,7 @@ local function maxStack(link)
     local ok, _, _, _, _, _, _, _, size = pcall(C_Item.GetItemInfo, link)
     return ok and type(size) == "number" and size or nil
 end
+Stack.MaxStack = maxStack
 
 local function infoAt(at) return ns.Items.InfoAt(at.bag, at.slot) end
 local cursorBusy = ns.Items.CursorBusy

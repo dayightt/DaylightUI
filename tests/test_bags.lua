@@ -5319,6 +5319,171 @@ T.test("bank: deposit reagents only where the bank takes it", function()
     T.falsy(f.depositButton:IsShown(), "the account bank doesn't here")
 end)
 
+-- Add to existing stacks. The character bank holds 10 Mythril Ore and a full
+-- stack of Mageweave Cloth; the bags hold Iron Ore, Mythril Ore, Silk Cloth and
+-- Mageweave Cloth. Everything stacks to 20.
+local MYTHRIL, MAGEWEAVE, IRON, SILK = 3858, 4338, 2772, 4306
+
+local function ore(id, n)
+    return { iconFileID = id, stackCount = n, quality = 1, hyperlink = "|Hitem:" .. id .. "|h", itemID = id }
+end
+
+local function stacksLogin()
+    local ns, bank = bankLogin()
+    cursorWorld()
+    world.maxStack = { [MYTHRIL] = 20, [MAGEWEAVE] = 20, [IRON] = 20, [SILK] = 20 }
+    local getInfo = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function(link)
+        local itemID = tonumber(string.match(tostring(link), "item:(%d+)"))
+        if world.maxStack[itemID] then return "name", link, 1, 1, 1, "", "", world.maxStack[itemID], "", 1, 1, 0, 0, 0 end
+        return getInfo(link)
+    end
+    world.items[6] = { [1] = ore(MYTHRIL, 10) }
+    world.items[7] = { [1] = ore(MAGEWEAVE, 20) }
+    world.items[1][5] = ore(IRON, 5)
+    world.items[1][6] = ore(MYTHRIL, 15)
+    world.items[1][7] = ore(SILK, 8)
+    world.items[1][8] = ore(MAGEWEAVE, 7)
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    return ns, bank
+end
+
+local function settle() for _ = 1, 30 do stub.RunTimers() end end
+
+local function addToStacks(ns)
+    local b = ns.bank.stackButton
+    b:GetScript("OnClick")(b)
+end
+
+T.test("bank: Add to existing stacks moves what the bank holds, stacks first, and leaves the rest", function()
+    local ns = stacksLogin()
+    local f = ns.bank
+    T.truthy(f.stackButton and f.stackButton:IsShown(), "a button in the bank's tool row")
+    addToStacks(ns)
+    settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(world.items[6][1].stackCount, 20, "the bank's 10 Mythril topped up first")
+    T.eq(world.items[6][2].itemID, MYTHRIL, "the other 5 take a free slot")
+    T.eq(world.items[6][2].stackCount, 5)
+    T.eq(world.items[6][3].itemID, MAGEWEAVE, "the Mageweave stack was full: a free slot")
+    T.eq(world.items[6][3].stackCount, 7)
+    T.eq(world.items[7][1].stackCount, 20, "the full stack untouched")
+    T.isnil(world.items[1][6], "no Mythril left in the bags")
+    T.isnil(world.items[1][8], "no Mageweave left in the bags")
+    T.eq(world.items[1][5].itemID, IRON, "Iron Ore stays")
+    T.eq(world.items[1][7].itemID, SILK, "Silk Cloth stays")
+    T.eq(world.items[0][1].stackCount, 5, "the rest of the bags stay too")
+    T.falsy(CursorHasItem(), "nothing left on the cursor")
+end)
+
+T.test("bank: Add to existing stacks moves one item a beat apart", function()
+    local ns = stacksLogin()
+    addToStacks(ns)
+    T.eq(world.items[6][1].stackCount, 20, "the first move at once")
+    T.eq(world.items[1][6].stackCount, 5, "the rest waits for the next beat")
+    T.eq(world.items[1][8].stackCount, 7, "so does the Mageweave")
+    stub.RunTimersOnce()
+    T.eq(world.items[6][2].stackCount, 5, "one more a beat later")
+    T.eq(world.items[1][8].stackCount, 7)
+    addToStacks(ns)
+    T.eq(world.items[1][8].stackCount, 7, "a second click while it runs starts nothing new")
+    settle()
+    T.isnil(world.items[1][8])
+end)
+
+T.test("bank: Add to existing stacks fills what room the bank has and leaves the rest when it's full", function()
+    local ns = stacksLogin()
+    -- Every free slot taken: only the part stack has room.
+    for bag, size in pairs({ [6] = 8, [7] = 4 }) do
+        for slot = 1, size do world.items[bag][slot] = world.items[bag][slot] or ore(IRON, 20) end
+    end
+    world.items[1][5] = nil
+    addToStacks(ns)
+    settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(world.items[6][1].stackCount, 20, "the part stack filled")
+    T.eq(world.items[1][6].stackCount, 5, "the 5 that didn't fit stay in the bags")
+    T.eq(world.items[1][8].stackCount, 7, "no room for the Mageweave: it stays")
+    T.falsy(CursorHasItem(), "nothing left on the cursor")
+end)
+
+T.test("bank: Add to existing stacks leaves what the bank refuses, kept slots and what the game won't move", function()
+    local ns = stacksLogin()
+    local made = _G.ItemLocation
+    _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+    C_Bank.IsItemAllowedInBankType = function(_, at) return not (at.bag == 1 and at.slot == 8) end
+    ns.Keep.Toggle(1, 6, MYTHRIL)
+    addToStacks(ns)
+    settle()
+    T.eq(world.items[1][8].stackCount, 7, "the bank won't take this Mageweave")
+    T.eq(world.items[1][6].stackCount, 15, "a kept slot keeps its item")
+    ns.Keep.Toggle(1, 6, MYTHRIL)
+    C_Bank.IsItemAllowedInBankType = nil
+    _G.ItemLocation = made
+    -- The game drops the move: nothing changes, and the run gives up on it.
+    local tries = 0
+    C_Container.PickupContainerItem = function() tries = tries + 1 end
+    addToStacks(ns)
+    settle()
+    T.eq(world.items[1][6].stackCount, 15, "unmoved")
+    T.truthy(tries > 0 and tries <= 4, "tried each item once, then left it: " .. tries)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: Add to existing stacks stops for combat, a busy cursor or the bank closing", function()
+    local ns = stacksLogin()
+    stub.EnterCombat()
+    addToStacks(ns)
+    settle()
+    T.eq(world.items[1][6].stackCount, 15, "nothing moves in combat")
+    stub.LeaveCombat()
+    world.held = { bag = 0, slot = 1 }
+    addToStacks(ns)
+    settle()
+    T.eq(world.items[1][6].stackCount, 15, "nothing moves while you hold an item")
+    world.held = nil
+    addToStacks(ns)
+    stub.EnterCombat()
+    settle()
+    T.eq(world.items[1][6].stackCount, 5, "the move already made stays")
+    T.eq(world.items[1][8].stackCount, 7, "a fight stops the rest")
+    stub.LeaveCombat()
+    addToStacks(ns)
+    gameClosesBank()
+    settle()
+    T.eq(world.items[1][8].stackCount, 7, "leaving the bank stops it too")
+    T.falsy(CursorHasItem(), "nothing left on the cursor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: Add to existing stacks skips free slots in a bank bag that can't hold the item", function()
+    local ns = stacksLogin()
+    world.family = { [6] = 32 }                       -- an herb bag: no ore or cloth
+    C_Item.GetItemFamily = function() return 0 end
+    addToStacks(ns)
+    settle()
+    T.eq(world.items[6][1].stackCount, 20, "a stack already in it still tops up")
+    T.isnil(world.items[6][2], "no new stack in the herb bag")
+    T.eq(world.items[7][2].itemID, MYTHRIL, "the rest goes to a plain tab")
+    T.eq(world.items[7][3].itemID, MAGEWEAVE)
+    C_Item.GetItemFamily = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: Add to existing stacks goes to the bank being looked at", function()
+    local ns = stacksLogin()
+    local f = ns.bank
+    world.items[1][9] = { iconFileID = 1201, stackCount = 1, quality = 4, hyperlink = "|Hitem:121|h", itemID = 121 }
+    for _, t in ipairs(f.bankTabs) do if t.bankType == 2 then t:GetScript("OnClick")(t) end end
+    addToStacks(ns)
+    settle()
+    T.eq(world.items[12][1].itemID, 121, "the account bank holds one: in it goes")
+    T.isnil(world.items[1][9])
+    T.eq(world.items[1][6].stackCount, 15, "the character bank's Mythril stays in the bags")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Buying a tab. C_Bank.PurchaseBankTab is restricted (HasRestrictions). The
 -- game's CONFIRM_BUY_BANK_TAB pop-up (Camelot/BankFrame.lua) calls it with its
 -- data.bankType. Shown from addon code, that data is tainted and the game blocks

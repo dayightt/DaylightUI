@@ -90,6 +90,7 @@ local function itemFamily(itemID)
     local ok, fam = pcall(get, itemID)
     return ok and type(fam) == "number" and fam or 0
 end
+Swap.ItemFamily = itemFamily
 
 local function fits(spot, fam)
     return spot.family == 0 or bit.band(spot.family, fam) ~= 0

@@ -1546,7 +1546,7 @@ exist right now; `API.Icons(row)` lists a row's icons left to right, each `{ key
 | `"chatside"` | the second chat panel's header | `copy`, `lock`, `options` |
 | `"meter"` | every damage meter window's header | `report`, `reset`, `new`, `options` |
 | `"bags"` | the bag's tool row | `feedPet`, `pickLock`, `comprehend`, `disenchant`, `view`, `slots`, `sort` |
-| `"bank"` | the bank's tool row | `view`, `slots`, `deposit`, `sort` |
+| `"bank"` | the bank's tool row | `view`, `slots`, `stack`, `deposit`, `sort` |
 | `"viewer"` | the bank and alts viewer's tool row | `view`, `chars` |
 | a window's name | its header, left of the X (`"DaylightUIGuild"`, `"DaylightUILfg"`, `"DaylightUIInspect"`, `"DaylightUICharacter"`...) | `swap` on every window that has a game twin; `options` (guild, group finder), `voice` (guild), `stats` (inspect) |
 
