@@ -60,6 +60,19 @@ T.test("padskin: no range dot, which the font draws as a box; the icon fades ins
     done()
 end)
 
+T.test("padskin: the game's bars in the Daylight UI look take Button shapes too", function()
+    local DUI, main = setup(true)
+    local bar = main.PageUnit.actionBars.topBar
+    DUI:Set("ActionBars", "padShape", "diamond")
+    stub.RunTimers()
+    T.eq(Skin().GetParts(bar.actionButtons[1]).shape, "diamond", "a D-pad button")
+    T.eq(Skin().GetParts(bar.actionButtons[5]).shape, "diamond", "a face button")
+    DUI:Set("ActionBars", "padShape", "square")
+    stub.RunTimers()
+    T.falsy(Skin().GetParts(bar.actionButtons[5]).shape, "a face button made square")
+    done()
+end)
+
 T.test("padskin: the D-pad side is square, the face buttons round, as the game has them", function()
     local DUI, main = setup(true)
     local bar = main.PageUnit.actionBars.topBar

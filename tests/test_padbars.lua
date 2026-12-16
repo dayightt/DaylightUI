@@ -1225,3 +1225,49 @@ T.test("padbars: Button tooltips set to Never holds for the controller bars too"
     end)
     done()
 end)
+
+-- Button shapes (padShape): one shape for every button on the controller bars,
+-- or Mixed, the game's round face buttons and square D-pad sides.
+local function shapes()
+    local skin, out = stub.actionbars.Skin, {}
+    for _, set in ipairs(PB().SETS) do
+        for i = 1, 8 do out[#out + 1] = skin.GetParts(copy(set, i)).shape or "square" end
+    end
+    return out
+end
+
+T.test("padbars: Button shapes is Mixed by default: round face buttons, square D-pad sides", function()
+    local DUI = setup()
+    T.eq(DUI:Get("ActionBars", "padShape"), "mixed")
+    local s = shapes()
+    for n, shape in ipairs(s) do
+        local i = (n - 1) % 8 + 1
+        T.eq(shape, i >= PB().ROUND_FROM and "circle" or "square", "button " .. n)
+    end
+    done()
+end)
+
+T.test("padbars: Button shapes gives every button on the bars one shape, live, and Mixed brings the game's back", function()
+    local DUI = setup()
+    for _, pick in ipairs({ "square", "circle", "diamond", "hexagon", "octagon", "shield" }) do
+        DUI:Set("ActionBars", "padShape", pick)
+        stub.RunTimers()
+        for n, shape in ipairs(shapes()) do T.eq(shape, pick, pick .. " button " .. n) end
+    end
+    DUI:Set("ActionBars", "padShape", "mixed")
+    stub.RunTimers()
+    local s = shapes()
+    T.eq(s[1], "square"); T.eq(s[5], "circle")
+    T.deq(stub.errors, {}, "nothing errored")
+    done()
+end)
+
+T.test("padbars: Mixed follows the shape picked for all bars; Button shapes leaves the other bars alone", function()
+    local DUI = setup({ ab = { look = { shape = "hexagon" } } })
+    for _, shape in ipairs(shapes()) do T.eq(shape, "hexagon", "Mixed takes the bars' shape") end
+    DUI:Set("ActionBars", "padShape", "diamond")
+    stub.RunTimers()
+    T.eq(stub.actionbars.Skin.LookFor(nil).shape, "hexagon", "the other bars keep theirs")
+    T.eq(DUI:Get("ActionBars", "look.shape"), "hexagon")
+    done()
+end)

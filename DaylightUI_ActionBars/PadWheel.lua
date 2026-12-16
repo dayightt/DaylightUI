@@ -236,7 +236,7 @@ local opening, openK = false, 1
 local since, lastPage = 0, nil
 local wheelOn = false
 
-local function look() return ns.Skin.LookFor("padRound") end
+local function look() return ns.Skin.LookFor("padWheel") end
 
 -- A shaped button's lit border is one color from the bars' painter. With a
 -- gradient accent its outline runs from one end to the other, as a lit shell's does.
@@ -695,6 +695,7 @@ local function dressButton(b)
         return
     end
     ns.Skin.SetPad(b, true)
+    ns.Skin.SetBar(b, "padWheel")   -- round whatever shape the bars' buttons take
     DUI.SafeCall(ns.Skin.Apply, b)
 end
 
