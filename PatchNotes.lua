@@ -18,6 +18,7 @@ DUI.PatchNotes = {
     }, changed = {
         { "Plugins", "A plugin's settings now all stay in its own section under Plugins, never mixed into Daylight UI's own pages" },
     }, fixed = {
+        { "Unit frames", "The spell cost preview shows again after the power bar is moved back inside the frame" },
         { "Options", "Searching the settings no longer freezes the game as you type" },
         { "Options", "Searching for portraits no longer lays the icon gallery over the other results" },
         { "Options", "The options window opens on top of a player portrait or frame set to the Dialogue layer" },
