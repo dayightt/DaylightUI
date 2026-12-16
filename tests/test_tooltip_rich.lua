@@ -2206,6 +2206,37 @@ T.test("rich tooltip: in a fight a world object is the pill too, so it never swa
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The tooltip's own lines are out of sight under the pill, at alpha 0, and a
+-- text's color carries its alpha. The pill took the line's color with it.
+T.test("rich tooltip: the pill's name stays visible after a world object was under the mouse", function()
+    login("rich")
+    local rule = stub.AlphaRule
+    stub.AlphaRule = true
+    stub.units.mouseover = { name = "Dread Swoop", isPlayer = false, reaction = 2, level = 33, health = 84, maxHealth = 100 }
+    stub.EnterCombat()
+    local function world(kind, text)
+        local tip = GameTooltip
+        GameTooltip_SetDefaultAnchor(tip, UIParent)
+        tip.__unit = kind == Enum.TooltipDataType.Unit and "mouseover" or nil
+        tip:AddLine(text)
+        local data = { type = kind }
+        for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+        for _, fn in ipairs(post[kind] or {}) do fn(tip, data) end
+        tip:Show()
+        update()
+    end
+    world(Enum.TooltipDataType.Unit, "Dread Swoop")
+    local pill = _G.DaylightUITooltipPill
+    T.eq(pill.name:GetAlpha(), 1, "a creature's name")
+    world(4, "Ox Bones")
+    T.eq(stub.Text(pill.name), "Ox Bones")
+    T.eq(pill.name:GetAlpha(), 1, "an object's name")
+    world(Enum.TooltipDataType.Unit, "Dread Swoop")
+    T.eq(stub.Text(pill.name), "Dread Swoop")
+    T.eq(pill.name:GetAlpha(), 1, "the creature's name again")
+    stub.AlphaRule = rule
+end)
+
 -- Seen in game in a fight: hovering a mining node or a quest object, the pill
 -- came up as an empty box. The game shows a world tooltip a moment before it
 -- fills its lines, and the pill had copied the first line once, empty.

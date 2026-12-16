@@ -1621,6 +1621,13 @@ function Widget:GetChecked() return self.__checked == true end
 function Widget:GetTextColor()
     local c = self.__textColor or { 1, 1, 1, 1 }
     local r, g, b, a = c[1], c[2], c[3], c[4] or 1
+    -- The one alpha reads back here too, as a texture's vertex color does: a line
+    -- hidden with SetAlpha(0) hands its color out clear (SimpleFontStringAPI:
+    -- GetTextColor is secret for the Alpha aspect as well). Under stub.AlphaRule.
+    if stub.AlphaRule and rawget(self, "__type") == "FontString" then
+        a = self.__vertexAlpha
+        if a == nil then a = self.__alpha or c[4] or 1 end
+    end
     if isSecret(self.__text) then return stub.Secret(r), stub.Secret(g), stub.Secret(b), stub.Secret(a) end
     return r, g, b, a
 end
