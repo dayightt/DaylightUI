@@ -5364,10 +5364,10 @@ T.test("bank: Add to existing stacks moves what the bank holds, stacks first, an
     settle()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     T.eq(world.items[6][1].stackCount, 20, "the bank's 10 Mythril topped up first")
-    T.eq(world.items[6][2].itemID, MYTHRIL, "the other 5 take a free slot")
-    T.eq(world.items[6][2].stackCount, 5)
-    T.eq(world.items[6][3].itemID, MAGEWEAVE, "the Mageweave stack was full: a free slot")
-    T.eq(world.items[6][3].stackCount, 7)
+    T.eq(world.items[6][2].itemID, MAGEWEAVE, "the Mageweave stack was full: a free slot")
+    T.eq(world.items[6][2].stackCount, 7)
+    T.eq(world.items[6][3].itemID, MYTHRIL, "the other 5 Mythril take the next free slot")
+    T.eq(world.items[6][3].stackCount, 5)
     T.eq(world.items[7][1].stackCount, 20, "the full stack untouched")
     T.isnil(world.items[1][6], "no Mythril left in the bags")
     T.isnil(world.items[1][8], "no Mageweave left in the bags")
@@ -5418,19 +5418,29 @@ T.test("bank: Add to existing stacks moves everything in one click when the serv
     T.falsy(CursorHasItem(), "nothing left on the cursor")
 end)
 
-T.test("bank: Add to existing stacks moves one item a beat apart", function()
+T.test("bank: Add to existing stacks sends moves together, never two at one slot", function()
     local ns = stacksLogin()
+    world.items[1][9] = ore(MAGEWEAVE, 20)
+    slowServer()
+    local sent = {}
+    local pickup = C_Container.PickupContainerItem
+    C_Container.PickupContainerItem = function(bag, slot)
+        sent[#sent + 1] = bag .. ":" .. slot
+        pickup(bag, slot)
+    end
     addToStacks(ns)
-    T.eq(world.items[6][1].stackCount, 20, "the first move at once")
-    T.eq(world.items[1][6].stackCount, 5, "the rest waits for the next beat")
-    T.eq(world.items[1][8].stackCount, 7, "so does the Mageweave")
-    stub.RunTimersOnce()
-    T.eq(world.items[6][2].stackCount, 5, "one more a beat later")
-    T.eq(world.items[1][8].stackCount, 7)
+    T.eq(table.concat(sent, " "), "1:6 6:1 1:8 6:2 1:9 6:3", "three moves at once, each to its own slot")
     addToStacks(ns)
-    T.eq(world.items[1][8].stackCount, 7, "a second click while it runs starts nothing new")
+    T.eq(#sent, 6, "a second click while it runs starts nothing new")
     settle()
-    T.isnil(world.items[1][8])
+    T.eq(world.items[6][4].stackCount, 5, "the Mythril left over goes in once its slot unlocks")
+    local seen = {}
+    for i = 2, #sent, 2 do
+        T.falsy(seen[sent[i]] and sent[i] ~= "6:1", "no free slot picked twice: " .. sent[i])
+        seen[sent[i]] = true
+    end
+    T.isnil(world.items[1][6]); T.isnil(world.items[1][8]); T.isnil(world.items[1][9])
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("bank: Add to existing stacks fills what room the bank has and leaves the rest when it's full", function()
@@ -5468,7 +5478,7 @@ T.test("bank: Add to existing stacks leaves what the bank refuses, kept slots an
     addToStacks(ns)
     settle()
     T.eq(world.items[1][6].stackCount, 15, "unmoved")
-    T.truthy(tries > 0 and tries <= 4, "tried each item once, then left it: " .. tries)
+    T.truthy(tries > 0 and tries <= 8, "tried each item twice, then left it: " .. tries)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -5484,16 +5494,21 @@ T.test("bank: Add to existing stacks stops for combat, a busy cursor or the bank
     settle()
     T.eq(world.items[1][6].stackCount, 15, "nothing moves while you hold an item")
     world.held = nil
+    slowServer()
     addToStacks(ns)
     stub.EnterCombat()
     settle()
-    T.eq(world.items[1][6].stackCount, 5, "the move already made stays")
-    T.eq(world.items[1][8].stackCount, 7, "a fight stops the rest")
+    T.eq(world.items[6][1].stackCount, 20, "the moves already sent land")
+    T.eq(world.items[1][6].stackCount, 5, "a fight stops the rest")
     stub.LeaveCombat()
+    world.items[1][9] = ore(MYTHRIL, 20)
+    local flying = ns.BankStacks.IN_FLIGHT
+    ns.BankStacks.IN_FLIGHT = 1
     addToStacks(ns)
     gameClosesBank()
     settle()
-    T.eq(world.items[1][8].stackCount, 7, "leaving the bank stops it too")
+    ns.BankStacks.IN_FLIGHT = flying
+    T.eq(world.items[1][9].stackCount, 20, "leaving the bank stops it too")
     T.falsy(CursorHasItem(), "nothing left on the cursor")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -5506,8 +5521,8 @@ T.test("bank: Add to existing stacks skips free slots in a bank bag that can't h
     settle()
     T.eq(world.items[6][1].stackCount, 20, "a stack already in it still tops up")
     T.isnil(world.items[6][2], "no new stack in the herb bag")
-    T.eq(world.items[7][2].itemID, MYTHRIL, "the rest goes to a plain tab")
-    T.eq(world.items[7][3].itemID, MAGEWEAVE)
+    T.eq(world.items[7][2].itemID, MAGEWEAVE, "the rest goes to a plain tab")
+    T.eq(world.items[7][3].itemID, MYTHRIL)
     C_Item.GetItemFamily = nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
