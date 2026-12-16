@@ -2152,7 +2152,6 @@ T.test("pad: A on a reload question's Yes clicks the secure Reload, in any profi
     clearAll()
 end)
 
-
 T.test("a held D-pad side steps at once, repeats after a wait, and stops when let go", function()
     local DUI = stub.Load()
     controller(true)

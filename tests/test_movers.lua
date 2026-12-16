@@ -1110,6 +1110,28 @@ T.test("a held nudge button pauses while the cursor is off it", function()
     _G.IsMouseButtonDown = wasDown
 end)
 
+T.test("a held nudge button clears its press when the editor closes, so a controller click still works", function()
+    local DUI = stub.Load()
+    local a = demo(DUI)
+    a.__center = { UIParent:GetWidth() / 2, UIParent:GetHeight() / 2 }
+    local moved = follow(DUI, a)
+    DUI.Movers.Unlock()
+    DUI.Movers.OpenEditor("demo")
+    local editor = DUI.Movers.Editor()
+    local wasDown = _G.IsMouseButtonDown
+    _G.IsMouseButtonDown = function() return true end
+    stub.MouseEnter(editor.right)
+    editor.right:GetScript("OnMouseDown")(editor.right, "LeftButton")
+    moved()
+    DUI.Movers.CloseEditor()
+    T.falsy(editor.right.pressed, "closing clears pressed")
+    _G.IsMouseButtonDown = wasDown
+    -- A later controller click (OnClick with no OnMouseDown) still nudges.
+    DUI.Movers.OpenEditor("demo")
+    editor.right:Click()
+    T.truthy(moved() > 0, "the next controller click nudges")
+end)
+
 T.test("Options leaves unlock mode for the frame's settings", function()
     local DUI = stub.Load()
     demo(DUI)

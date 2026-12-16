@@ -1486,16 +1486,18 @@ end
 -- again when the cursor comes back.
 Movers.HOLD_WAIT = 0.35 -- seconds held before it starts repeating
 Movers.HOLD_BEAT = 0.04 -- seconds between repeats after that
--- The running hold, and the key it's for (no key for a nudge button).
-local hold, holdKey
+-- The running hold, and the key or button it's for.
+local hold, holdKey, holdButton
 
 local function stopHold()
     DUI.StopRepeat(hold)
-    hold, holdKey = nil, nil
+    if holdButton then holdButton.pressed = nil end
+    hold, holdKey, holdButton = nil, nil, nil
 end
 
 -- One step at once, then the repeat. button: the nudge button held, else key is.
 local function startHold(dx, dy, key, button)
+    stopHold()
     local mover = editor.key
     local function held()
         if editor.key ~= mover or not editor:IsShown() or InCombatLockdown() then return false end
@@ -1507,7 +1509,7 @@ local function startHold(dx, dy, key, button)
         nudgeOnce(dx, dy, key ~= nil)
     end
     hold = DUI.Repeat(step, held, Movers.HOLD_WAIT, Movers.HOLD_BEAT)
-    holdKey = key
+    holdKey, holdButton = key, button
 end
 
 local function nudgeButton(parent, dx, dy, text)
@@ -1518,8 +1520,8 @@ local function nudgeButton(parent, dx, dy, text)
     -- nudges once.
     b:HookScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" or not editor.key then return end
-        b.pressed = true
         startHold(dx, dy, nil, b)
+        b.pressed = true
     end)
     b:HookScript("OnMouseUp", function()
         if hold and not holdKey then stopHold() end
