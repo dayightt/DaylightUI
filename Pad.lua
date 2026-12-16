@@ -348,32 +348,31 @@ Pad.SIDE_LEFT, Pad.SIDE_RIGHT, Pad.SIDE_DONE = "DaylightUIPadLeft", "DaylightUIP
 Pad.REPEAT_WAIT, Pad.REPEAT_EVERY = 0.35, 0.07
 local sides, sideFn, sideDone, held
 
+local function letGo()
+    DUI.StopRepeat(held)
+    held = nil
+end
+
 local function press(dir)
     local fn = sideFn
     if not fn then return end
-    local token = {}
-    held = token
-    fn(dir)
-    local function again()
-        if held ~= token or sideFn ~= fn then return end
-        fn(dir)
-        C_Timer.After(Pad.REPEAT_EVERY, again)
-    end
-    C_Timer.After(Pad.REPEAT_WAIT, again)
+    held = DUI.Repeat(function() fn(dir) end, function() return sideFn == fn end,
+        Pad.REPEAT_WAIT, Pad.REPEAT_EVERY)
 end
 
 -- fn(dir): -1 left, 1 right. done(): B, putting it down (else B is the
 -- window's). Out of combat only (combat hands the controller back).
 function Pad.HoldSides(fn, done)
     if not manager() or fight or InCombatLockdown() then return end
-    sideFn, sideDone, held = fn, done, nil
+    letGo()
+    sideFn, sideDone = fn, done
     if not sides then
         sides = CreateFrame("Frame", nil, UIParent)
         for name, dir in pairs({ [Pad.SIDE_LEFT] = -1, [Pad.SIDE_RIGHT] = 1 }) do
             local b = CreateFrame("Button", name, UIParent)
             b:RegisterForClicks("AnyDown", "AnyUp")
             b:SetScript("OnClick", function(_, _, down)
-                if down then press(dir) else held = nil end
+                if down then press(dir) else letGo() end
             end)
         end
         local b = CreateFrame("Button", Pad.SIDE_DONE, UIParent)
@@ -390,7 +389,8 @@ end
 -- Gives left/right back to D-pad movement, but only if fn is still the holder.
 function Pad.FreeSides(fn)
     if fn and sideFn ~= fn then return end
-    sideFn, sideDone, held = nil, nil, nil
+    letGo()
+    sideFn, sideDone = nil, nil
     if sides and not InCombatLockdown() then ClearOverrideBindings(sides) end
     if Pad.focused and not InCombatLockdown() then Pad.ShowHints(Pad.focused) end
 end
