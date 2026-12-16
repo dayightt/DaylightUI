@@ -10856,4 +10856,8 @@ L["Controller bar"] = "手柄动作条"
 L["Controller bar (left trigger)"] = "手柄动作条（左扳机键）"
 L["Controller bar (right trigger)"] = "手柄动作条（右扳机键）"
 L["Controller bar (both triggers)"] = "手柄动作条（双扳机键）"
+L["Ctrl F"] = "Ctrl+F"
+L["Daylight Special"] = "Daylight 精选"
+L["Disenchant value on item tooltips"] = "物品鼠标提示显示分解价值"
+L["If your character knows Disenchant, weapons and armor show what their dust, essences and shards sell for on average."] = "如果你的角色学会了分解，武器和护甲会显示其分解所得的尘、精华和碎片的平均售价。"
 end)
