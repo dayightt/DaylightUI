@@ -387,9 +387,11 @@ end
 -- How each kind of frame reads in a sentence ("Paints cast bars.").
 Plugins.KIND_WORDS = { castbar = "cast bars", unit = "unit frames", party = "party frames", raid = "raid frames",
     partypet = "party pets", nameplate = "nameplates", actionbutton = "action buttons", shoptile = "the vendor's items",
-    craftrow = "recipes", questrow = "the quest tracker", bagslot = "bag slots", meterrow = "the damage meters" }
+    craftrow = "recipes", questrow = "the quest tracker", bagslot = "bag slots", meterrow = "the damage meters",
+    auctionrow = "auctions", mailrow = "letters", mailitem = "items in letters", senditem = "items to send",
+    questitem = "quest items", craftresult = "the picked recipe" }
 Plugins.KIND_ORDER = { "unit", "party", "raid", "partypet", "castbar", "nameplate", "actionbutton", "questrow",
-    "bagslot", "shoptile", "craftrow", "meterrow" }
+    "bagslot", "shoptile", "craftrow", "meterrow", "auctionrow", "mailrow", "mailitem", "senditem", "questitem", "craftresult" }
 
 local function listed(words)
     if #words == 1 then return words[1] end

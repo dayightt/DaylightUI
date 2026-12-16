@@ -420,6 +420,7 @@ function Stack:End()
     self.child:SetSize(self:Width(), math.max(1, self.y))
     self.bar.Update()
     DUI.Pad.Settle()
+    if self.shelf then self.shelf.Tell() end
     return self.pieces
 end
 
@@ -1597,14 +1598,17 @@ function Table:Draw()
             i = i + 1
         end
     end
+    -- The rows filled this time, for plugins: only while one listens.
+    local fresh = self.shelf and self.shelf.On() and {} or nil
+    local moved = false
     for i, b in pairs(self.shown) do
-        if not want[i] then give(self, b); self.shown[i] = nil end
+        if not want[i] then give(self, b); self.shown[i] = nil; moved = true end
     end
     local w = self:Width()
     for i in pairs(want) do
         local d = self.rows[i]
         local b = self.shown[i]
-        if b and b.kind ~= (d.kind or "line") then give(self, b); self.shown[i] = nil; b = nil end
+        if b and b.kind ~= (d.kind or "line") then give(self, b); self.shown[i] = nil; b = nil; moved = true end
         if not b then
             b = take(self, d.kind or "line")
             self.shown[i] = b
@@ -1632,6 +1636,7 @@ function Table:Draw()
             end
             local fill = self.opts.fill and self.opts.fill[b.kind]
             if fill then fill(b, d, self.cols) end
+            if fresh then fresh[b], moved = true, true end
             if over and self.opts.onEnter then self.tip(b) end
         end
         b:SetHeight(math.max(0.01, h))   -- again: a why card sizes itself to its words
@@ -1646,6 +1651,7 @@ function Table:Draw()
         mem.rect = { top, top - self:RowHeight(p), 0, w }
         mem.tex = nil
     end
+    if fresh and moved then self.shelf.Tell(fresh) end
 end
 
 -- Jump to px from the top, no glide.
@@ -1734,6 +1740,26 @@ function Table:Close(index, n, done) growRows(self, index or 0, n or 1, 1, 0, do
 -- True while rows are gliding open or shut. A caller about to refill the list
 -- can wait for it: SetRows during a glide snaps the rows to their end.
 function Table:Growing() return self.growing ~= nil end
+
+-- Plugins (DaylightUI.API): the item rows and tiles of a Stack or a Table, as
+-- one kind of frame. of(d) says what one holds from its spec (a Table's row
+-- data): unit, info, isPreview, or nil when it holds no item. refill() fills
+-- the list again. From here on every fill tells by itself.
+function Parts.ForPlugins(list, kind, of, refill)
+    local R = DUI.APIReport
+    if not R then return end
+    list.shelf = R.Shelf({ kind = kind, host = list.view or list.scroll, refill = refill,
+        parts = function(b) return { icon = b.icon, name = b.name } end,
+        frames = function(put)
+            for _, b in pairs(list.view and list.shown or list.pieces) do
+                local d = b.data or b.spec or b.lineSpec
+                if type(d) == "table" then
+                    local unit, info, isPreview = of(d)
+                    if unit ~= nil then put(b, unit, info, isPreview) end
+                end
+            end
+        end })
+end
 
 -- ---------------------------------------------------------------------
 -- Footer: buttons along the bottom, main action on the left like the game's

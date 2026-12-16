@@ -701,6 +701,19 @@ function Items.Changes(lines, from, n)
     return chips, skip
 end
 
+-- Plugins' chips (lines.Chip) join the game's, after them. Their plain lines
+-- are taken, so they don't show among other addons' lines too.
+function Items.PluginChips(f, chips, skip)
+    if not (f and f.pieces) then return end
+    for i = f.from, f.n do
+        local piece = f.pieces[i]
+        if piece and piece.kind == "chip" then
+            chips[#chips + 1] = { piece.text, piece.color or { Style.Pop() } }
+            skip[i] = true
+        end
+    end
+end
+
 -- Builds a tooltip's item card; on a compare tooltip, the same card under
 -- its "Equipped" tag with the changes at the bottom. Returns what it read of
 -- the item.
@@ -714,5 +727,6 @@ function Items.Build(p, tip, data, n, lines, light, fade)
     if hand then label = string.format(L["%s · %s"], label, hand) end
     local own = ns.Rich.Own(data, n)
     local chips, skip = Items.Changes(lines, own + 1, n)
+    Items.PluginChips(p.foreign, chips, skip)
     return Items.Card(p, tip, data, n, lines, light, fade, { label = label, chips = chips, skip = skip })
 end

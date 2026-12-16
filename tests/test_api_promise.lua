@@ -39,6 +39,8 @@ local PROMISED = {
     "IconRows", "Icons",
     -- 1.29
     "FrameState", "FrameReach",
+    -- 1.31
+    "AuctionItem", "QuestItem",
     -- 1.32
     "Pop", "SlideIn",
 }
@@ -70,6 +72,7 @@ local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "Regis
     "Tween", "AddBarMotion" }
 -- Internal only (DUI.APIReport), never on the public table.
 local INTERNAL = { "Made", "Unit", "Back", "Gone", "Occupant", "Styled", "Wants", "Event", "Row", "ListDone", "ListClear",
+    "Holds", "Wake", "Shelf", "OnShow",
     "Painted", "Owned", "Repainter", "Painting", "KindOf", "PaintedFrame", "OwnedOn", "SetInfo", "Info", "DataTexts", "DataPanels", "TooltipLines", "BagGroups", "BuffCategories", "BuffReminders",
     "FormatChat", "ChatFormatting", "ChatLinkClicked", "DropOverride", "DropShopFilter", "DropTooltipLines",
     "DropFormatter", "StartPainter", "Count", "QuestMenu", "QuestMenuClick", "QuestSlots", "QuestSlotDraw",

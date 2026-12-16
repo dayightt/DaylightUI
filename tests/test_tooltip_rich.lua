@@ -4147,6 +4147,70 @@ T.test("other addons: a plugin's row, bar, tag, section and tiles on the card", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("other addons: a plugin's chip sits after the game's changes on a compare card, once", function()
+    local _, Panel = login("rich")
+    items()
+    local me = DaylightUI.API.For("Chips")
+    me.AddTooltipLines("compare", function(lines)
+        lines.Chip("Set bonus", { 1, 0.2, 0.2 })
+        lines.Chip(stub.Secret("hidden"))
+        lines.Chip(nil)
+    end)
+    local shop = ShoppingTooltip1
+    local function chips()
+        shop:GetScript("OnUpdate")(shop, 0.02)
+        local p = Panel.Get(shop)
+        local last, shown = p.items[p.count], 0
+        for i = 1, p.count do
+            local item = p.items[i]
+            if item.kind == "text" and stub.Text(item.fs):lower():find("set bonus", 1, true) then shown = shown + 1 end
+        end
+        T.eq(shown, 0, "not as a line of the card too")
+        return last, p.items[p.count - 1]
+    end
+    compare(shop, CHANGES)
+    for _ = 1, 2 do
+        local last = chips()
+        T.eq(last.kind, "tags", "the last row")
+        T.eq(#last.list, 5, "the game's four, then the plugin's")
+        T.eq(stub.Text(last.list[1].text), "+8 STR", "the game's first")
+        T.eq(stub.Text(last.list[5].text), "SET BONUS")
+        T.near(({ last.list[5].text:GetTextColor() })[2], 0.2, 1e-6, "in its color")
+        compare(shop, CHANGES)   -- a refill adds nothing twice
+    end
+    -- The game has no change to show: the row is there for the plugin's alone.
+    compare(shop)
+    local last, head = chips()
+    T.eq(last.kind, "tags"); T.eq(#last.list, 1)
+    T.eq(stub.Text(head.fs), "IF YOU SWAP")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("other addons: a plugin's chip is a plain line in Simple and on a card with nothing to compare", function()
+    local _, Panel = login()
+    items()
+    local me = DaylightUI.API.For("Chips")
+    me.AddTooltipLines("compare", function(lines) lines.Chip("Set bonus") end)
+    compare(ShoppingTooltip1, CHANGES)
+    local n = 0
+    for i = 1, ShoppingTooltip1:NumLines() do
+        if stub.Text(_G["ShoppingTooltip1TextLeft" .. i]) == "Set bonus" then n = n + 1 end
+    end
+    T.eq(n, 1, "Simple: a line")
+    DaylightUI:Set("Tooltip", "style", "rich")
+    stub.RunTimers()
+    me.AddTooltipLines("item", function(lines) lines.Chip("No set") end)
+    fillItem(GameTooltip, "greaves", GREAVES)
+    update()
+    local p, found = Panel.Get(GameTooltip), nil
+    for i = 1, p.count do
+        local item = p.items[i]
+        if item.kind == "text" and stub.Text(item.fs) == "No set" then found = true end
+    end
+    T.truthy(found, "a sentence on the item's own card")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("other addons: a plugin paints the card once it's laid out, a claimed light left to it", function()
     foreignLogin()
     local me = DaylightUI.API.For("Painter")

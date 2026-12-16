@@ -1764,6 +1764,13 @@ Tip.PLUGIN_LINES = {
         local r, g, b = inkOf(color, INK.LABEL)
         line(text, r, g, b, { kind = "tag", text = text, color = colorOf(color) })
     end,
+    -- What a swap would change, on a compare tooltip (1.31): a chip after the
+    -- game's own under "If you swap". Simple: a line of its own.
+    Chip = function(text, color)
+        if isSecret(text) then return end
+        local r, g, b = inkOf(color, INK.LABEL)
+        line(text, r, g, b, { kind = "chip", text = text, color = colorOf(color) })
+    end,
     -- A small heading in the accent (1.12).
     Section = function(title)
         local r, g, b = Style.Accent()

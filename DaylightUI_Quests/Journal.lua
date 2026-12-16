@@ -546,6 +546,7 @@ local function rewardTiles(q, kind)
         if plain(name) then
             tiles[#tiles + 1] = {
                 name = name, texture = texture, count = qty, quality = quality,
+                questID = q.id, kind = kind, index = i, itemID = itemID,
                 link = function() return rewardLink(q, kind, i, itemID) end,
                 tooltip = function(b)
                     if not (GameTooltip and GameTooltip.SetQuestLogItem) then return end
@@ -1626,6 +1627,12 @@ function Journal.Build()
     f.quest:SetAllPoints(f)
     f.quest:Hide()
     f.quest.stack = Parts.Stack(f.quest, { bottom = Journal.FOOT })
+    -- Plugins (DaylightUI.API): the picked quest's reward items, as the NPC window's.
+    Parts.ForPlugins(f.quest.stack, "questitem", function(d)
+        if not d.questID then return nil end
+        return d.questID .. ":" .. d.kind .. ":" .. d.index,
+            { questID = d.questID, type = d.kind, index = d.index, id = d.itemID, link = d.link() }
+    end, function() Journal.FillQuest(false) end)
     f.quest.footer = Parts.Footer(f.quest, { equal = true })
     local warn = Parts.Why(f.quest, { warn = true })
     warn:SetPoint("BOTTOMLEFT", f.quest.footer.frame, "TOPLEFT", 0, Journal.WARN_Y)

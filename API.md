@@ -60,7 +60,7 @@ print(API.major, API.minor)   -- 1, 32
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 32 }` for bar animations of your own (`me.AddBarMotion`), `API.Pop`, `API.SlideIn` and `me.Tween` (1.32), `{ 1, 29 }` for a whole look on party and raid frames (the `shell`, `lineShell`, `percent`, `nameFont` and `percentFont` claims, `FrameThreat`, `API.FrameState`, `API.FrameReach`, a frame style's `rowAlways`, `rowNumber`, `frames` and `lineEnds`, the `separatorPx` setting, 1.29), `{ 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 32 }` for bar animations of your own (`me.AddBarMotion`), `API.Pop`, `API.SlideIn` and `me.Tween` (1.32), `{ 1, 31 }` for the auction, mail, quest item and recipe result frames (`"auctionrow"`, `"mailrow"`, `"mailitem"`, `"senditem"`, `"questitem"`, `"craftresult"`) and `lines.Chip`, `{ 1, 29 }` for a whole look on party and raid frames (the `shell`, `lineShell`, `percent`, `nameFont` and `percentFont` claims, `FrameThreat`, `API.FrameState`, `API.FrameReach`, a frame style's `rowAlways`, `rowNumber`, `frames` and `lineEnds`, the `separatorPx` setting, 1.29), `{ 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -270,6 +270,8 @@ asks for one, run once the fight is over). These are Daylight UI's internals, no
 | `API.GetCraftRow(recipeID)` | The profession window's line for a recipe, while it's on show. |
 | `API.GetQuestRow(questID)` | The quest tracker's row for a quest, while it's on show. |
 | `API.GetRollCard(rollID)` (1.13) | The card showing a loot roll, by the game's roll id (the one `START_LOOT_ROLL` gives), while it's on show. |
+| `API.AuctionItem(frame)` (1.31) | What an Auction House row shows: `page, itemKey, itemID, auctionID`. `page` is `"buy"` or `"mine"` (the My auctions tab), `itemKey` a copy of the game's item key, and `auctionID` is there on My auctions only. |
+| `API.QuestItem(frame)` (1.31) | What a quest's item tile shows: `questID, type, index, link`. `type` is the game's word (`"required"`, `"choice"` or `"reward"`) and `index` its place among them. `link` is `nil` until the game has loaded the item, and for the sample talk. |
 | `for frame, unit in API.Frames(kind) do ... end` | Every frame of one kind. |
 
 Kinds: `"unit"` (player, target, targettarget, pet, focus, focustarget, pettarget), `"party"`, `"raid"`, `"partypet"`,
@@ -340,6 +342,41 @@ its index but holds another vendor's item gets `FrameUnitChanged` with the same 
 are no tiles or lines at all, except at the vendor: DaylightMogul's vendor window hands its tiles over
 as `"shoptile"` frames the same way, and `me.FilterShop` works on its shelf too.
 
+#### Items at the Auction House, in the mail, on quests and recipes (1.31)
+
+These work like the vendor's tiles: reused as the list changes, `FrameStyled` after each fill,
+`FrameRemoved` when one is hidden, the window closes, or it shows something with no item.
+`API.GetPart(frame, "icon")` and `"name"`, `API.Attach` and [Paint](#paint-your-look-on-daylight-uis-frames)
+work on all of them. Nothing is worked out until an addon asks for frames (a frame event, `me.Paint`
+or `API.Frames`), and the first one to ask is told what's on show already.
+
+| Kind | What it is | `unit` |
+|---|---|---|
+| `"auctionrow"` | a row on the Auction House's Buy and My auctions tabs | `"buy:<price key>"`, or `"mine:<auction ID>"` (your own auctions and the ones you bid on). Ask `API.AuctionItem(frame)` for the item. The price steps and reasons under a picked row aren't frames |
+| `"mailrow"` | a letter in the inbox list that holds an item | the letter's index, as `GetInboxHeaderInfo` takes it |
+| `"mailitem"` | an item in the open letter | `"<letter>:<attachment>"`, the two numbers `GetInboxItemLink` takes |
+| `"senditem"` | an item on the Send tab | the send slot, as `GetSendMailItem` takes it |
+| `"questitem"` | an item a quest asks for, gives or lets you choose, in the NPC window and the quest log (which lists no asked-for items) | `"<quest ID>:<type>:<index>"`. Ask `API.QuestItem(frame)`. Spells and currencies aren't frames |
+| `"craftresult"` | the line of the item the picked recipe makes, in the profession window | the recipe's ID. An enchant that makes no item has none |
+
+A letter's index moves when one above it is taken or deleted: each row gets `FrameUnitChanged` with
+its new index, and also when another letter lands on the same index, so read the mail again on
+every `FrameUnitChanged` and `FrameStyled`. The sample talk of the options window comes as a
+preview.
+
+Every one is a plain frame of Daylight UI's, never a secure one, so all of these calls, and drawing
+on the holder, work in combat too. With a window switched off (the game's own in its place) its
+kinds never come.
+
+```lua
+-- Mark quest rewards you haven't collected.
+API.On("FrameStyled", function(kind, tile)
+    if kind ~= "questitem" then return end
+    local questID, what, index, link = API.QuestItem(tile)
+    MyAddon:ShowMark(API.Attach(tile), what ~= "required" and link and MyAddon:Missing(link))
+end, "MyAddon")
+```
+
 ### Hear when they change
 
 ```lua
@@ -389,7 +426,8 @@ parts can change between versions (to restyle the parts themselves, use
 holder; any other frame gets `nil`.
 
 To tint a tile's or a line's own pieces, ask for them by name: `API.GetPart(frame, part)`, `part` =
-`"icon"` (a texture) or `"name"` (a font string), on `"shoptile"` and `"craftrow"` frames. Paint
+`"icon"` (a texture) or `"name"` (a font string), on `"shoptile"` and `"craftrow"` frames and the 1.31 item
+frames. Paint
 them in `FrameStyled`; Daylight UI repaints them on every fill.
 
 ```lua
@@ -472,6 +510,12 @@ chat. When you stop, the piece passes to the next plugin that asked for it, or b
 | `"bagslot"` | `icon`, `count`, `border` (a list of textures) | each fill of the slot | `{ bag, slot, itemID, link, quality, count }` |
 | `"shoptile"` | `icon`, `name` | each fill of the shelf | `{ tab, index, id, link }` |
 | `"craftrow"` | `icon`, `name` | each fill of the list | `{ recipeID }` |
+| `"auctionrow"` (1.31) | `icon`, `name` | each fill of the row: a search, a sort, a scroll, a new price | `{ page, itemKey, id, auctionID }` |
+| `"mailrow"` (1.31) | `icon`, `name` | each fill of the inbox list | `{ letter }` |
+| `"mailitem"` (1.31) | `icon`, `name` | each fill of the open letter | `{ letter, slot, id }` |
+| `"senditem"` (1.31) | `icon`, `name` | each fill of the Send tab's items | `{ slot, id }` |
+| `"questitem"` (1.31) | `icon`, `name` | each fill of the quest page | `{ questID, type, index, id, link }` |
+| `"craftresult"` (1.31) | `icon`, `name` | each fill of the recipe page, not a change of its count alone | `{ recipeID, id }` |
 | `"tooltip"` (1.12) | `panel`, `light`, `banner`, `icon`, `title`, `bar`; 1.13: `dps` (a weapon's big damage per second line) | each layout of the Rich card ([Tooltips](#tooltips-17-112)) | `{ kind, style, unit, link, spellID }` |
 | `"rollcard"` (1.13) | `card`, `line` (the quality line along its top), `icon`, `name`, `sub`, `summary` (the line saying where the roll stands), `bar` and `time` (the time left), `buttons` (by pick: `need`, `greed`, `transmog`, `disenchant`, `pass`), `rows` (a line per pick anyone made, Need first, Pass last: each `{ frame, name, pick, kind }`; `name` is the line's text, the names with their rolls, `pick` its icon, `kind` the pick) | a new roll on the card, each pick, roll and winner, the time running low | `{ rollID, link, itemID, quality, done, mine (your pick), winner (a name), timeLow, sample, players = { { name, class, pick, roll, self, winner }, ... } }` |
 
@@ -1126,8 +1170,15 @@ compare tooltip of what you have on: `data.link`, `data.itemID`; `"item"` runs t
 | `lines.Gap()` | a little room | a blank line |
 | `lines.Bar(label, value, max, color)` (1.12) | a row "value / max" and a thin bar in `color` (or the accent) | "label  value / max" |
 | `lines.Tag(text, color)` (1.12) | a tag in the card's header | a line |
+| `lines.Chip(text, color)` (1.31) | on a `"compare"` tooltip, a chip in the "If you swap" row at the bottom, after the game's own stat changes; yours alone still gets the row. On any other tooltip, a sentence | a line |
 | `lines.Section(title)` (1.12) | a small heading in the accent | a line in the accent |
 | `lines.Tiles({ { value, caption, color }, ... })` (1.12) | value tiles side by side | one line, "value caption · value caption" |
+
+```lua
+me.AddTooltipLines("compare", function(lines, data)
+    if data.link and MyAddon:WouldLose(data.link) then lines.Chip("- Set bonus", API.Colors().BAD) end
+end)
+```
 
 Colors are `{ r, g, b }`. A line already there is never added twice, so it's fine that item tooltips
 refill several times a second. A value the game keeps secret comes as `nil`. On the Rich card your

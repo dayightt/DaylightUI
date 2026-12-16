@@ -12,6 +12,12 @@
 -- bars' holders (unit = the bar's key: "main", "bar2"... "stance", "pet").
 -- 1.6: "meterrow", a damage meter window's row (unit = "<window>:<place>").
 -- 1.13: "rollcard", a loot roll's card (unit = the game's roll id).
+-- 1.31, item rows and tiles in Daylight UI's windows (Report.Shelf):
+-- "auctionrow" (unit = "buy:<price key>" or "mine:<auction id>", see
+-- API.AuctionItem), "mailrow" (unit = the letter's index), "mailitem" (unit =
+-- "<letter>:<attachment>"), "senditem" (unit = the send slot), "questitem"
+-- (unit = "<quest id>:<type>:<index>", see API.QuestItem) and "craftresult"
+-- (the picked recipe's result, unit = the recipe id).
 -- 1.19, painted only (no unit): "window" (the window kit's), "gamewindow"
 -- (the game's windows the Skins module dresses), "aura" (buff and debuff
 -- icons, locked while auras are secret: Report.Lockable), "chat", "infopanel",
@@ -128,6 +134,7 @@ function API.On(event, fn, owner)
         DUI.Print(string.format(L["%s: %s needs a function."], str(owner) or L["an addon"], tostring(event)))
         return nil
     end
+    if FRAME_EVENTS[event] and event ~= "FrameThreat" then Report.Wake() end
     local list = lists[event]
     if not list then list = {}; lists[event] = list end
     local e = { fn = fn, owner = str(owner), event = event }
@@ -405,6 +412,11 @@ function Report.Row(kind, frame, key, info, isPreview)
     if not f then f = { now = {}, was = {}, order = {} }; fills[kind] = f end
     f.now[frame] = isPreview
     f.order[#f.order + 1] = frame
+    return Report.Holds(kind, frame, key, info, isPreview)
+end
+
+-- What a pooled row holds now: made, another unit, or a new occupant.
+function Report.Holds(kind, frame, key, info, isPreview)
     local old = rowInfo[frame]
     rowInfo[frame] = info
     local m = bucket(made, kind)
@@ -447,6 +459,104 @@ end
 
 -- What a frame shows, passed to Paint as its info (a table owned by the caller).
 function Report.SetInfo(frame, info) rowInfo[frame] = info end
+
+-- Item rows and tiles of one list in a window (1.31). Until a plugin asks for
+-- them (a frame event, Paint or API.Frames), nothing is worked out on a fill;
+-- the first one to ask gets what's on show. From then on it stays on.
+--   spec.kind, spec.host (the list's frame: hidden, its rows let go)
+--   spec.frames(put)   put(frame, unit, info, isPreview) for each one on show
+--   spec.parts(frame)  its named pieces; spec.refill() fills the list again
+--   shelf.Tell(fresh)  after each fill; fresh = { [frame] = true } when only
+--                      some were filled (a scroll), nil = all of them
+-- Several lists can share a kind, so each lets go of its own frames only.
+do
+    local awake, awakeAll = {}, false
+    local shelves = {} -- kind -> its lists
+    Report.onlyOnShow = {} -- kinds whose frames are painted only while they hold something
+
+    function Report.Wake(kind)
+        if awakeAll or (kind ~= nil and awake[kind]) then return end
+        if kind ~= nil then awake[kind] = true else awakeAll = true end
+        for k, list in pairs(shelves) do
+            if kind == nil or k == kind then
+                for _, shelf in ipairs(list) do shelf.Tell() end
+            end
+        end
+    end
+
+    local function gone(kind, frame)
+        rowInfo[frame] = nil
+        local m = made[kind]
+        if m and m[frame] ~= nil then Report.Gone(kind, frame, m[frame]) end
+    end
+
+    function Report.Shelf(spec)
+        local kind, host = spec.kind, spec.host
+        local shelf = {}
+        local told, run = {}, 0 -- frame -> whether it's been told what it holds
+
+        function shelf.On() return awakeAll or awake[kind] == true end
+
+        function shelf.Clear()
+            if next(told) == nil then return end
+            run = run + 1
+            local was = told
+            told = {}
+            for frame in pairs(was) do gone(kind, frame) end
+        end
+
+        function shelf.Tell(fresh)
+            if not shelf.On() then return end
+            if not host:IsVisible() then return shelf.Clear() end
+            -- A plugin's handler can make the list fill again. That fill tells
+            -- everything left, so this older one stops.
+            run = run + 1
+            local mine = run
+            local was, now, list, drop = told, {}, {}, {}
+            DUI.SafeCall(spec.frames, function(frame, unit, info, isPreview)
+                local keep = fresh ~= nil and was[frame] == true and not fresh[frame]
+                now[frame] = keep
+                if not keep then list[#list + 1] = { frame, unit, info, isPreview == true } end
+            end)
+            for frame in pairs(was) do
+                if now[frame] == nil then drop[#drop + 1] = frame end
+            end
+            for _, frame in ipairs(drop) do now[frame] = false end
+            told = now
+            for _, frame in ipairs(drop) do
+                now[frame] = nil
+                gone(kind, frame)
+                if run ~= mine then return end
+            end
+            for _, t in ipairs(list) do
+                local frame = t[1]
+                now[frame] = true
+                Report.Holds(kind, frame, t[2], t[3], t[4])
+                if run == mine and (counts.FrameStyled or 0) > 0 then Report.Styled(kind, frame, t[4]) end
+                if run == mine and Report.Painting(kind) then Report.Painted(kind, frame, t[3]) end
+                if run ~= mine then return end
+            end
+        end
+
+        host:HookScript("OnShow", function() shelf.Tell() end)
+        host:HookScript("OnHide", shelf.Clear)
+        local all = shelves[kind]
+        if not all then
+            all = {}
+            shelves[kind] = all
+            Report.onlyOnShow[kind] = true
+            Report.Parts(kind, spec.parts)
+            Report.Repainter(kind, function()
+                for _, s in ipairs(all) do
+                    if s.host:IsVisible() then s.refill() end
+                end
+            end, true)
+        end
+        shelf.host, shelf.refill = host, spec.refill
+        all[#all + 1] = shelf
+        return shelf
+    end
+end
 
 -- The list went away (its window closed), so every row lets go of its key.
 function Report.ListClear(kind)
@@ -605,6 +715,11 @@ end
 openShared("aura")
 Report.Lockable("aura")
 
+-- Holding something now, real or preview.
+function Report.OnShow(kind, frame)
+    return (live[kind] and live[kind][frame] ~= nil) or (previews[kind] and previews[kind][frame] ~= nil) or false
+end
+
 -- Every frame of kind ever made (real first, then previews), once each.
 local function eachMade(kind, fn)
     local m = made[kind]
@@ -612,7 +727,9 @@ local function eachMade(kind, fn)
     local list = {}
     for pass = 1, 2 do
         for frame, isPreview in pairs(m) do
-            if isPreview == (pass == 2) then list[#list + 1] = frame end
+            if isPreview == (pass == 2) and (not Report.onlyOnShow[kind] or Report.OnShow(kind, frame)) then
+                list[#list + 1] = frame
+            end
         end
     end
     for _, frame in ipairs(list) do fn(frame) end
@@ -684,6 +801,7 @@ stopPainterRef = stopPainter
 -- plugin's name sorts first) is kept and painted once its parts are known.
 local function startPainter(owner, kind, fn, opts)
     if type(kind) ~= "string" or kind == "" or type(fn) ~= "function" then return nil end
+    Report.Wake(kind)
     local e = { fn = fn, owner = owner, kind = kind, owns = {}, painter = true }
     if type(opts) == "table" and type(opts.owns) == "table" then
         for _, part in ipairs(opts.owns) do
@@ -1416,6 +1534,31 @@ function API.ShopItem(frame)
     return t.tab, t.index, t.id, t.link
 end
 
+-- What an Auction House row shows (1.31): page ("buy" | "mine"), the game's
+-- item key (a copy), itemID, and on My auctions the auction's ID. Nil for
+-- anything else.
+function API.AuctionItem(frame)
+    local m = made.auctionrow
+    local t = type(frame) == "table" and m and m[frame] ~= nil and rowInfo[frame]
+    if type(t) ~= "table" then return nil end
+    local key
+    if type(t.itemKey) == "table" then
+        key = {}
+        for k, v in pairs(t.itemKey) do key[k] = v end
+    end
+    return t.page, key, t.id, t.auctionID
+end
+
+-- What a quest's item tile shows (1.31): questID, type ("required" | "choice"
+-- | "reward"), the game's index within that type, link (nil until the game
+-- has the item). Nil for anything else.
+function API.QuestItem(frame)
+    local m = made.questitem
+    local t = type(frame) == "table" and m and m[frame] ~= nil and rowInfo[frame]
+    if type(t) ~= "table" then return nil end
+    return t.questID, t.type, t.index, t.link
+end
+
 -- The quest tracker's row for a quest, while visible.
 function API.GetQuestRow(questID)
     if type(questID) ~= "number" then return nil end
@@ -1439,6 +1582,7 @@ end
 
 -- for frame, unit in API.Frames("raid") do ... end
 function API.Frames(kind)
+    if type(kind) == "string" then Report.Wake(kind) end
     local l = type(kind) == "string" and live[kind]
     local frames, units, n, i = {}, {}, 0, 0
     if l then
@@ -2770,8 +2914,8 @@ end
 -- (data.spellID); 1.12 adds "world" (data.name) and "compare" (an equipped
 -- item's compare tooltip, as item), and data.style ("rich" or "simple").
 -- lines.Line(label, value, color), lines.Text(text, color), lines.Hint(text),
--- lines.Gap(); 1.12: lines.Row, Bar, Tag, Section, Tiles. Runs after
--- Daylight UI's own lines.
+-- lines.Gap(); 1.12: lines.Row, Bar, Tag, Section, Tiles; 1.31: lines.Chip (a
+-- compare card's "If you swap" row). Runs after Daylight UI's own lines.
 local tooltipLines = { unit = {}, item = {}, spell = {}, world = {}, compare = {} }
 function Report.TooltipLines(kind) return tooltipLines[kind] end
 function View.AddTooltipLines(v, kind, fn)
