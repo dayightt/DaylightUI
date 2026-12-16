@@ -922,8 +922,8 @@ function Craft.Apply()
 end
 
 -- Controller, like the game's crafting footer (Blizzard_ProfessionsFrame.lua): X Create,
--- held X Create all (Make.PadKeys), Y more actions for a recipe (share in chat), right
--- menu button the slot filter, left one the search box.
+-- held X Create all (Make.PadKeys), right menu button the slot filter, left one the
+-- search box. Y is every window's: the recipe's right-click menu (List.Menu).
 function Craft.PadKeys(f)
     ns.Make.PadKeys(f)
     f.padTabCast = Craft.PadTab
@@ -931,15 +931,6 @@ function Craft.PadKeys(f)
         for _, t in ipairs(f.tabs or {}) do if t == b then return Craft.PadTab(b) end end
     end })
     local List = ns.List
-    local function recipeOf(at) return at and at.lineSpec and at.lineSpec.recipe end
-    table.insert(f.padKeys, { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
-        when = function(at) local r = recipeOf(at); return r ~= nil and r.link ~= nil end,
-        run = function(at)
-            local r = recipeOf(at)
-            DUI.Widgets.OpenMenu(at, { "share" }, { share = SOCIAL_SHARE_TEXT or L["Share"] }, nil, function()
-                DUI.InsertLink(r.link)
-            end, 160)
-        end })
     table.insert(f.padKeys, { key = "MENU_RIGHT", label = FILTER or L["Filter"],
         when = function() local p = List.pane; return p ~= nil and p.slot ~= nil and p.slot:IsShown() end,
         run = function() List.SlotMenu(List.pane.slot) end })
