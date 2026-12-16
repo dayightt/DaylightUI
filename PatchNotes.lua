@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Quests", "A text size for the page a quest opens in the map's quest log (Quests › Map)" },
         { "Plugins", "Plugins can add bar animations of their own, picked from the same menus as Flow and Tide" },
         { "Plugins", "Other addons can mark items at the Auction House, in your mail, on quest rewards and on a recipe's result" },
+        { "Character", "At the bank, the equipment sets panel has a button that takes a set's items out of the bank, or puts them in" },
     }, changed = {
         { "Plugins", "A plugin's settings now all stay in its own section under Plugins, never mixed into Daylight UI's own pages" },
     }, fixed = {
