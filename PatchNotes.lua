@@ -34,6 +34,7 @@ DUI.PatchNotes = {
         { "Nameplates", "Enemy's target and the cast's target show players in their class color in dungeon fights too, instead of white" },
         { "Tooltip", "The comparison tooltips no longer flash for an instant before they fade in" },
         { "Bags", "Typing offhand or mainhand in the bag search now finds those items" },
+        { "Bags", "Half stacks are all put together when you open your bags, also on a slow connection" },
         { "Look", "With a custom gradient of 3 to 5 colors, the glow around borders shows every color, like the border itself" },
         { "Cooldown Manager", "A glowing icon or bar that changes size keeps its glow ring fitted around it" },
         { "Little touches", "The world refresh countdown and Battle.net logins no longer run off the left edge of the screen" },

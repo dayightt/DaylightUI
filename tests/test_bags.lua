@@ -2499,6 +2499,63 @@ T.test("bags: opening the bag merges part stacks of one item into as few slots a
     T.falsy(CursorHasItem(), "nothing left on the cursor")
 end)
 
+-- A server that takes a moment: both slots stay locked and read as before until
+-- the move lands, beats tenths of a second later. Never lands with beats nil.
+local function slowServer(beats)
+    local pickup, from = C_Container.PickupContainerItem, nil
+    C_Container.PickupContainerItem = function(bag, slot)
+        if not from then
+            from = { bag, slot }
+            world.items[bag][slot].isLocked = true
+            return
+        end
+        local a, b = from, { bag, slot }
+        from = nil
+        world.items[b[1]][b[2]].isLocked = true
+        if not beats then return end
+        local left = beats
+        local function land()
+            left = left - 1
+            if left > 0 then C_Timer.After(0.1, land); return end
+            world.items[a[1]][a[2]].isLocked, world.items[b[1]][b[2]].isLocked = nil, nil
+            pickup(a[1], a[2])
+            pickup(b[1], b[2])
+        end
+        C_Timer.After(0.1, land)
+    end
+end
+
+T.test("bags: stacking waits for a slow server instead of giving up on the item", function()
+    local ns = catLogin()
+    cursorWorld()
+    for slot = 3, 5 do
+        world.items[1][slot] = { iconFileID = 108, stackCount = 2, quality = 1, hyperlink = "|Hitem:8|h", itemID = 8 }
+    end
+    slowServer(3)
+    local done = 0
+    ns.Stack.Run(function() done = done + 1 end)
+    for _ = 1, 10 do stub.RunTimers() end
+    T.eq(world.items[0][8].stackCount, 18, "5 + 7 + 2 + 2 + 2 Bread in one stack")
+    for _, slot in ipairs({ 1, 3, 4, 5 }) do T.isnil(world.items[1][slot], "slot " .. slot .. " went in") end
+    T.eq(done, 1, "the run ends once")
+end)
+
+T.test("bags: stacking ends when a move never lands, or a fight starts while it waits", function()
+    local ns = catLogin()
+    cursorWorld()
+    slowServer(nil)
+    local done = 0
+    ns.Stack.Run(function() done = done + 1 end)
+    for _ = 1, 20 do stub.RunTimers() end
+    T.eq(done, 1, "gives up and says it's done")
+    for _, slots in pairs(world.items) do for _, info in pairs(slots) do info.isLocked = nil end end
+    ns.Stack.Run(function() done = done + 1 end)
+    stub.EnterCombat()
+    stub.RunTimersOnce()
+    T.eq(done, 2, "a fight ends the wait at once")
+    stub.LeaveCombat()
+end)
+
 T.test("bags: no stacking in combat, while trading, or with the setting off", function()
     local ns = catLogin()
     cursorWorld()
