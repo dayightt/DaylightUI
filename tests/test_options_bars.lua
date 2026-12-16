@@ -199,6 +199,48 @@ test("options bars: the switch and the Visible row say the same, both ways, at o
     T.eq(listRow("bar5").bar.note:GetText(), "Fade out of combat", "the note is the Visible row's word")
 end)
 
+test("options bars: a bar in a fade group says so first, and Visible only shows or hides it", function()
+    local DUI = login()
+    local F, O = DUI.Fade, DUI.Options
+    DUI:Set("ActionBars", "bars.bar2.fade.mode", "combat")
+    local id = F.NewGroup("My bars")
+    F.JoinGroup(id, "ActionBars:bars.bar2.fade")
+    F.SetGroupField(id, "mode", "ooc")
+    open()
+    clickName("bar2")
+    local shown = {}
+    for _, row in ipairs(cardNamed("When it shows").rows) do
+        if row:IsShown() then shown[#shown + 1] = O.Label(row.item) end
+    end
+    T.deq(shown, { "Fades with the My bars group. Set its fade on Look › Fade.", "Visible" })
+    local _, vis = find("bars.bar2.visible")
+    local values, order = vis.item.choices()
+    T.deq(order, { "never", "hide:nocombat", "hide:combat", "hide:hidden" }, "no fade picks: the group's fade wins")
+    T.eq(values.never, "Shown")
+    T.eq(O.Get(page(), vis.item), "never")
+    T.eq(listRow("bar2").bar.note:GetText(), "Shown", "the list says the same")
+    -- Hiding and showing it leaves its own fade alone, for when it leaves the group.
+    O.Set(page(), vis.item, "hide:hidden")
+    settle()
+    T.eq(get("bars.bar2.visible"), "hidden")
+    T.falsy(listRow("bar2").bar.switch.on)
+    O.Set(page(), vis.item, "never")
+    settle()
+    T.eq(get("bars.bar2.visible"), "always")
+    T.eq(get("bars.bar2.fade.mode"), "combat", "its own fade is untouched")
+    F.LeaveGroup(id, "ActionBars:bars.bar2.fade")
+    P().Refresh()
+    settle()
+    T.eq(O.Get(page(), vis.item), "combat", "out of the group its own fade is back")
+    T.truthy(select(1, vis.item.choices()).ooc, "and so are the fade picks")
+    T.eq(listRow("bar2").bar.note:GetText(), "Fade in combat")
+    -- A bar with a condition of its own keeps its word.
+    F.JoinGroup(id, "ActionBars:bars.stance.fade")
+    clickName("stance")
+    local _, st = find("bars.stance.visible")
+    T.eq(select(1, st.item.choices()).never, "When you have forms")
+end)
+
 test("options bars: a fading bar switched off and on still fades; Out of combat comes back", function()
     local DUI = login()
     open()

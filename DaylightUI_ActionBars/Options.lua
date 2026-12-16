@@ -665,7 +665,8 @@ local hudGroups = {
 -- A bar's single Visible row combines its fade choices (bars.<bar>.fade.mode) and its
 -- hiding ones (bars.<bar>.visible; a hidden bar can't be clicked, unlike a faded
 -- one) in one list. It's keyed on the visible setting so a search jump finds it, and
--- it reads and writes both.
+-- it reads and writes both. In a fade group the group's fade wins, so the row
+-- only shows or hides the bar and leaves the bar's own fade as it was.
 local visibleRow, pagingItems
 local HIDES = { hidden = "Hidden", nocombat = "Hidden in combat", combat = "Hidden out of combat" }
 local HIDE_ORDER = { "nocombat", "combat", "hidden" }
@@ -681,17 +682,32 @@ visibleRow = function(def, k)
     for _, v in ipairs(HIDE_ORDER) do
         if show.values[v] then values["hide:" .. v] = HIDES[v]; order[#order + 1] = "hide:" .. v end
     end
+    local function grouped() return Fade.GroupOf("ActionBars", "bars." .. def.key .. ".fade") ~= nil end
+    local groupValues, groupOrder = {}, {}
+    for _, v in ipairs(order) do
+        if v == "never" or string.find(v, "^hide:") then
+            groupValues[v] = values[v]
+            groupOrder[#groupOrder + 1] = v
+        end
+    end
+    -- "Always" would be wrong for a bar that fades with its group.
+    if caps.show == "action" then groupValues.never = "Shown" end
     local function pick(visible, mode)
         if visible ~= nil and visible ~= "always" and values["hide:" .. visible] then return "hide:" .. visible end
+        if grouped() then return "never" end
         return values[mode or "never"] and mode or "never"
     end
     return { type = "dropdown", key = k("visible"), alsoKeys = { k("fade.mode") }, label = "Visible", values = values, order = order,
+        choices = function()
+            if grouped() then return groupValues, groupOrder end
+            return values, order
+        end,
         desc = Fade.MODE_DESC .. " Hidden (in combat, out of combat or always): gone, and its buttons can't be clicked.",
         get = function() return pick(DUI:Get("ActionBars", k("visible")), DUI:Get("ActionBars", k("fade.mode"))) end,
         set = function(v)
             local hide = string.match(v, "^hide:(.+)$")
             DUI:Set("ActionBars", k("visible"), hide or "always")
-            DUI:Set("ActionBars", k("fade.mode"), hide and "never" or v)
+            if not grouped() then DUI:Set("ActionBars", k("fade.mode"), hide and "never" or v) end
         end,
         default = function()
             local d = ns.DEFAULTS.bars[def.key]
@@ -890,7 +906,7 @@ for _, def in ipairs(ns.Bars.DEFS) do
             if want == on() then return end
             DUI:Set("ActionBars", key, want and (shownAs[def.key] or "always") or "hidden")
         end,
-        note = function() return vis.values[vis.get()] end }
+        note = function() return (vis.choices())[vis.get()] end }
 end
 local layoutGroups = DaylightUI.Widgets.PickList({ label = "Your bars", page = "ActionBars.barlayout",
     desc = "Pick a bar to set it up. The switch shows or hides it.",
