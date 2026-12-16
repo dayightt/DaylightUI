@@ -51,6 +51,7 @@ Window.DEFAULT_POINT = { "BOTTOMRIGHT", "BOTTOMRIGHT", -24, 220 }
 Window.SORT_ICON = "ui-sort.png"
 Window.SLOTS_ICON = "ui-section-bags.png"
 Window.VIEW_ICON = "ui-view.png"
+Window.STACK_ICON = "ui-stack.png"
 Window.BANK_ICON = "ui-bank.png"
 Window.BAGS_ICON = "Interface\\Icons\\INV_Misc_Bag_08"
 
@@ -777,6 +778,34 @@ function Window.LayoutTools(f)
     else f.search:SetPoint("RIGHT", f, "RIGHT", -Window.EDGE, 0) end
 end
 
+-- The Combine stacks button: there while its option is on and the view groups
+-- items, lit while stacks show combined.
+function Window.SyncCombine(f)
+    local b = f.combineButton
+    if not b then return end
+    local want = f.toolRow.Wanted("combine")
+    if want == (b.gone == true) then
+        Window.LayoutTools(f)
+        if want and f:IsVisible() then
+            DUI.Motion.Tween(b, 0, 1, DUI.Motion.FAST, function(a) b:SetAlpha(a) end)
+        end
+    end
+    b.lit = ns.Layout.Combining()
+    b.hover(b:IsMouseOver())
+end
+
+-- Turns Combine stacks on or off. Not with a trade, the mailbox or the auction
+-- house open, where stacks show apart whatever the setting says.
+function Window.ToggleCombine(f)
+    if InCombatLockdown() then
+        if UIErrorsFrame then UIErrorsFrame:AddExternalErrorMessage(ERR_NOT_IN_COMBAT or L["Not in combat."]) end
+        return
+    end
+    if next(ns.Layout.apart) ~= nil then return end
+    Window.SortTouched(f)
+    f.Set("combineStacks", ns.Setting("combineStacks") == false)
+end
+
 -- A chip shows only its groups; nothing picked shows everything. Custom groups
 -- belong to All only. Recent is judged item by item (Window.ItemInChip).
 function Window.InChip(f, key)
@@ -1404,6 +1433,7 @@ relayout = function(f, synced, moved)
         f:SetSize(W, H)
     end
     if f.kind == "bag" and ns.Slots then ns.Slots.Layout() end
+    Window.SyncCombine(f)
     if f.spec.afterLayout then f.spec.afterLayout(f) end
 end
 
@@ -1783,6 +1813,16 @@ local function bagWindow()
                   Window.SortTouched(w)
                   w.Set("view", Window.NextView(w.Setting("view")))
               end },
+            { key = "combineButton", icon = Window.STACK_ICON, title = L["Combine stacks"],
+              wanted = function(w) return ns.Setting("combineButton") == true and ns.Layout.Grouped(w.Setting("view")) end,
+              desc = function()
+                  if next(ns.Layout.apart) ~= nil then
+                      return L["Stacks show on their own while you trade or have the mailbox or auction house open."]
+                  end
+                  if ns.Layout.Combining() then return L["On: stacks of one item show as one. Click to show each stack."] end
+                  return L["Off: each stack shows on its own. Click to combine them."]
+              end,
+              onClick = function(w) Window.ToggleCombine(w) end },
             -- Last, next to the search. Each only shown to characters who know its
             -- spell (Disenchant.lua puts a secure button over it on hover).
             { key = "disenchantButton", icon = ns.Disenchant.ICON, title = ns.Disenchant.Title, wanted = ns.Disenchant.Known,

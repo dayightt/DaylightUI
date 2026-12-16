@@ -4912,7 +4912,7 @@ T.test("bags: the tool row takes the API's icon calls: hide, move, another pictu
         return table.concat(out, " ")
     end
     local function searchEnd() return select(2, f.search:GetPoint(2)) end
-    T.eq(keys(), "feedPet- pickLock- comprehend- disenchant- view slots sort", "left to right; unknown spells aren't in the row")
+    T.eq(keys(), "feedPet- pickLock- comprehend- disenchant- combine- view slots sort", "left to right; unknown spells and the Combine stacks button, off by default, aren't in the row")
 
     local hide = me.HideIcon("bags", "view")
     T.falsy(f.viewButton:IsShown(), "gone")
