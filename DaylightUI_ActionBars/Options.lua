@@ -620,6 +620,13 @@ local padGroups = {
           desc = "The buttons of a set light up for a moment as you hold its trigger.", hidden = padOff },
         { type = "toggle", key = "padBars.ripple", label = "Ripple when held", since = "2.9.0",
           desc = "A soft ring of light spreads from a set as you hold its trigger.", hidden = padOff },
+        { type = "dropdown", key = "padShape", label = "Button shapes", since = "3.1",
+          values = { mixed = "Mixed", square = "All square", circle = "All round", diamond = "All diamond",
+                     hexagon = "All hexagon", octagon = "All octagon", shield = "All shield" },
+          order = { "mixed", "square", "circle", "diamond", "hexagon", "octagon", "shield" },
+          search = "controller crossbar button shape square round circle diamond hexagon octagon shield",
+          desc = "The outline the controller bars' buttons are cut to. Mixed follows the shape picked for all bars, and with none picked is the game's: round face buttons, square D-pad buttons. Or one shape for every button. The menu wheel stays round.",
+          hidden = padOff },
     } },
     -- Each set on its own, picked with Settings for.
     DaylightUI.Options.PickCard({ label = "Controller bar sets",
