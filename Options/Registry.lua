@@ -2287,7 +2287,7 @@ local function barFxItems(spec, c)
           update = function(row) row.sample.Apply() end,
           height = function() return BARFX_PREVIEW_H + 16 end },
         { type = "dropdown", key = base .. "style", label = c.label .. " animation", since = "1.8.5",
-          choices = function() return DUI.BarFx.Choices(c.kind == "power") end,
+          choices = function() return DUI.BarFx.Choices(c.kind == "power") end, fallback = "none",
           disabled = off,
           desc = "How the bar moves. Flow rolls the bar's colors along it; Tide swells softly through it and surges with every heal and hit." ..
                  (c.kind == "power" and " By power type picks one that suits mana, rage or energy." or "") ..

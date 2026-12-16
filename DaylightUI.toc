@@ -67,6 +67,7 @@ BarFxWave.lua
 BarFxSoft.xml
 BarFxSoft.lua
 BarFxDaybreak.lua
+BarFxPlugin.lua
 Movers.lua
 Fade.lua
 FadeUpgrade.lua

@@ -1672,19 +1672,64 @@ function API.ClassColor(token) return DUI.Style.ClassColor(token) end
 
 API.Speed = { FAST = DUI.Motion.FAST, NORMAL = DUI.Motion.NORMAL, SLOW = DUI.Motion.SLOW }
 
--- Eases a region of yours to toAlpha. speed is a number or "FAST"/"NORMAL"/"SLOW".
--- Stepped from its current alpha (Motion.AlphaTo, no animation group). A
--- hidden region only gets its alpha set; it is never shown (it may be protected).
-function API.Fade(region, toAlpha, speed)
-    if type(region) ~= "table" or type(toAlpha) ~= "number" then return end
-    local Motion = DUI.Motion
-    -- Only names from API.Speed, since any other key of Motion is a function.
-    local dur = type(speed) == "number" and speed or API.Speed[speed] or Motion.NORMAL
-    if not region:IsShown() then
-        region:SetAlpha(toAlpha)
-        return
+do
+    local function num(v) return type(v) == "number" and not DUI.IsSecret(v) end
+    -- A speed's seconds: a number, or a name from API.Speed (any other key of
+    -- Motion is a function), else NORMAL.
+    local function seconds(speed)
+        if num(speed) then return speed end
+        return type(speed) == "string" and API.Speed[speed] or DUI.Motion.NORMAL
     end
-    Motion.AlphaTo(region, toAlpha, dur)
+
+    -- Eases a region of yours to toAlpha. speed is a number or "FAST"/"NORMAL"/"SLOW".
+    -- Stepped from its current alpha (Motion.AlphaTo, no animation group). A
+    -- hidden region only gets its alpha set; it is never shown (it may be protected).
+    function API.Fade(region, toAlpha, speed)
+        if type(region) ~= "table" or not num(toAlpha) then return end
+        local Motion = DUI.Motion
+        if not region:IsShown() then
+            Motion.HoldAlpha(region, toAlpha)
+            return
+        end
+        Motion.StopEntrance(region)
+        Motion.AlphaTo(region, toAlpha, seconds(speed))
+    end
+
+    -- Entrances for a region of yours (1.32), ending at rest and full alpha. Pop
+    -- grows it from a share of its size; SlideIn glides it in from dx, dy pixels
+    -- away, after delay seconds. Only drawn that way: its anchors and size never
+    -- change. A hidden region only gets its alpha set (false).
+    local function entering(region)
+        if type(region) ~= "table" or not region.CreateAnimationGroup then return false end
+        DUI.Motion.HoldAlpha(region, 1)
+        return region:IsShown() == true
+    end
+    function API.Pop(region, from, speed)
+        if not entering(region) then return false end
+        DUI.Motion.Pop(region, num(from) and math.max(0.01, from) or nil, seconds(speed))
+        return true
+    end
+    function API.SlideIn(region, dx, dy, speed, delay)
+        if not (num(dx) and num(dy)) or not entering(region) then return false end
+        DUI.Motion.SlideIn(region, dx, dy, seconds(speed), num(delay) and math.max(0, delay) or nil)
+        return true
+    end
+
+    -- me.Tween(key, from, to, speed, step, done) (1.32): step(value) each frame on
+    -- the way, then done(). Keys are each addon's own (a name or a frame), and a
+    -- new tween on a key replaces the one running.
+    local tweenKeys = {}   -- addon -> { [key] = its token for Motion.Tween }
+    function Report.Tween(name, key, from, to, speed, step, done)
+        if type(key) == "nil" or not (num(from) and num(to)) or type(step) ~= "function" then return false end
+        local keys = tweenKeys[name]
+        if not keys then keys = setmetatable({}, { __mode = "k" }); tweenKeys[name] = keys end
+        local token = keys[key]
+        if not token then token = {}; keys[key] = token end
+        DUI.Motion.Tween(token, from, to, seconds(speed),
+            function(v) DUI.SafeCallAs(name, step, v) end,
+            type(done) == "function" and function() DUI.SafeCallAs(name, done) end or nil)
+        return true
+    end
 end
 
 -- Named things. API.For(name) returns a view tied to a plugin's (or addon's)
@@ -2304,6 +2349,26 @@ function View.AddWindowMotion(v, key, spec)
         open = type(spec.open) == "function" and spec.open or nil,
         close = type(spec.close) == "function" and spec.close or nil })
     DUI.Fire("WindowMotionsChanged")
+    return true
+end
+
+-- Number tweens (1.32): API.lua's Report.Tween, next to API.Fade.
+function View.Tween(v, ...) return Report.Tween(v.name, ...) end
+
+-- Bar animations (1.32): me.AddBarMotion(key, { label, flow, build, layout,
+-- paint, react }) adds one to every Bar animation menu as "Plugin:key", drawn
+-- with the handle m (BarFxPlugin.lua). Called again, it updates it.
+function View.AddBarMotion(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label)
+        or type(spec.build) ~= "function" or type(spec.paint) ~= "function" then
+        chat(L["%s: a bar animation needs a key, a label, a build and a paint function."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.BarFx.STYLES[full] then Report.Count(v.name, "barmotions") end
+    DUI.BarFx.AddPlugin(full, v.name, { label = spec.label, flow = spec.flow == true, build = spec.build, paint = spec.paint,
+        layout = type(spec.layout) == "function" and spec.layout or nil,
+        react = type(spec.react) == "function" and spec.react or nil })
     return true
 end
 

@@ -55,12 +55,12 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 30
+print(API.major, API.minor)   -- 1, 32
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 29 }` for a whole look on party and raid frames (the `shell`, `lineShell`, `percent`, `nameFont` and `percentFont` claims, `FrameThreat`, `API.FrameState`, `API.FrameReach`, a frame style's `rowAlways`, `rowNumber`, `frames` and `lineEnds`, the `separatorPx` setting, 1.29), `{ 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 32 }` for bar animations of your own (`me.AddBarMotion`), `API.Pop`, `API.SlideIn` and `me.Tween` (1.32), `{ 1, 29 }` for a whole look on party and raid frames (the `shell`, `lineShell`, `percent`, `nameFont` and `percentFont` claims, `FrameThreat`, `API.FrameState`, `API.FrameReach`, a frame style's `rowAlways`, `rowNumber`, `frames` and `lineEnds`, the `separatorPx` setting, 1.29), `{ 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -199,6 +199,9 @@ window. Keep its value beside Daylight UI's own settings with `me.AddDefaults("U
 | `API.FontFile(key)` | The path of the font a font row (below) saved: `"general"` or `nil` = the player's font. |
 | `API.ClassColor(token)` | A class color, `r, g, b` (softened the way Daylight UI shows it). |
 | `API.Fade(region, toAlpha, speed)` | Eases a region of yours to an alpha from where it is. `speed`: `"FAST"` `"NORMAL"` `"SLOW"` or seconds. A hidden region is only set to it, never shown. |
+| `API.Pop(region, from, speed)` (1.32) | Grows a region of yours into place while it fades in. `from`: the share of its size it starts at (0.6 when left out). Ends at full alpha. |
+| `API.SlideIn(region, dx, dy, speed, delay)` (1.32) | Glides a region of yours in from `dx`, `dy` pixels away while it fades in, after `delay` seconds (for rows arriving one after another). Ends at full alpha. |
+| `me.Tween(key, from, to, speed, step, done)` (1.32) | Eases a number: `step(value)` runs each frame on the way, then `done()` once. `key` is a name or a frame, and is your addon's own; a new tween on it replaces the one running. `me` comes from `API.For`. |
 | `API.Speed` | `{ FAST = 0.12, NORMAL = 0.2, SLOW = 0.4 }`, the only three speeds Daylight UI uses. |
 
 To fit in, color text the way Daylight UI does: values `VALUE` (white), sentences `TEXT` (soft
@@ -230,6 +233,8 @@ frames. From the smallest change to the biggest:
   ([Shell styles](#shell-styles-120)), picked by players in General.
 - **How windows open and close, the accent, the UI sounds (1.20):** `me.AddWindowMotion`,
   `me.AddAccent`, `me.AddSoundSet` ([below](#window-motions-120)).
+- **How health, power and cast bars move (1.32):** `me.AddBarMotion`
+  ([Bar animations](#bar-animations-of-your-own-132)).
 - **Everything at once:** a shell style (above) covers every shell; when it can't do what you need,
   every shell (border, band, shadow, background) Daylight UI puts on a frame
   is laid out by `DaylightUI.Style.LayoutShell`, every text it makes comes from `Style.Text`, every
@@ -1434,6 +1439,68 @@ at full alpha on its own spot. Leave out `open` or `close` and that way is a pla
 that only fade (the bags, the options window) take your alpha but never move: moving them each
 frame costs frame rate. Motion effects off still snaps everything. A motion that errors is said
 once and windows glide again. `API.WindowMotions()` lists them, Glide first.
+
+## Bar animations of your own (1.32)
+
+```lua
+me.AddBarMotion("pulse", {
+    label = "Pulse",
+    build = function(m)                         -- once per bar, the first time it's picked
+        m.glow = m:Layer(nil, "ADD")            -- a layer over the whole fill
+        m.hit = m:Layer(nil, "ADD")
+        m.hit:SetAlpha(0)
+        local loop = m:Loop()
+        loop:SetLooping("BOUNCE")               -- there and back
+        m.fade = loop:CreateAnimation("Alpha")
+        m.fade:SetTarget(m.glow)
+        m.fade:SetDuration(1.5)
+    end,
+    paint = function(m, lo, hi, strength)       -- the colors to use now
+        m.glow:SetVertexColor(hi[1], hi[2], hi[3])
+        m.fade:SetFromAlpha(0)
+        m.fade:SetToAlpha(0.5 * strength)
+        m.hit:SetVertexColor(1, 1, 1)
+    end,
+    react = function(m, heal, size)             -- a hit (heal = false) or a heal
+        m:Flash(m.hit, (heal and 0.6 or 0.3) * size)
+    end,
+})
+```
+
+Your animation joins Flow, Tide and the rest in every Bar animation menu (unit frames, cast bars,
+nameplates, the Cooldown Manager's bars...) as "Pulse (YourPlugin)", with the player's speed,
+strength, colors and flip settings. `API.BarMotion` takes it for bars of your own as
+`"YourPlugin:pulse"`. Nobody wears it until they pick it. `label`, `build` and `paint` are needed,
+the rest isn't:
+
+- `build(m)` makes your pieces, with the calls below. Keep them on `m`, under names of your own.
+- `layout(m)` runs after a bar changes size or direction. `m.width` and `m.height` (the bar's) and
+  `m.left` (`true` when the moving end is on the left) are up to date, and `m.kind` says what the bar
+  shows (`"health"`, `"power"`, `"cast"`...).
+- `paint(m, lo, hi, strength)` runs when the colors or settings change. `lo` and `hi` are
+  `{ r, g, b }`, `strength` 0 to 1.
+- `react(m, heal, size)` runs on health bars when the unit is hit or healed, unless the player
+  turned reactions off. `size` is their Reaction size. The game keeps the amount secret.
+- `flow = true` keeps Flow's rolling colors under yours.
+
+What `m` can do:
+
+- `m:Layer(file, blend)`: a texture lying exactly over the fill, cut to its angled edge (plain white
+  without a `file`). It grows with the fill, so don't anchor or size it.
+- `m:Tip(span, file, blend)`: a light riding the fill's moving end, `span` bar heights wide (4 when
+  left out). Draw its art for a bar filling right: it's mirrored on one filling left. A `FlipBook`
+  can't be mirrored that way, so give it a second sheet when `m.left` is `true`.
+- `m:Loop()`: a repeating animation group for the game's own animations (`Alpha`, `FlipBook`), each
+  with `SetTarget` on one of your layers. Daylight UI starts it, stops it and runs it at the player's
+  speed.
+- `m:Flash(layer, peak)`: lights a layer to `peak` and fades it away. Start that layer at alpha 0.
+
+Later layers lie over earlier ones: six deep, or three with `flow`. Let the loops do the moving: an
+`OnUpdate` on every health bar in a raid costs frame rate. The bar's value is secret in a fight, so
+there's no call for it: layers and tips follow the fill by themselves. Upright bars stay still, and
+so does everything with Motion effects off. An animation that errors is said once and its bars stand
+still. The player's pick is kept, then and while your addon is off. Call `AddBarMotion` again with
+the same key to change it.
 
 ## Accents (1.20)
 
