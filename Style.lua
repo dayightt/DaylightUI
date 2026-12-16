@@ -1437,6 +1437,15 @@ local function accentShellPair(lo, hi)
     return shellPair
 end
 
+-- Every color between two ends, when they are the accent's own (the same
+-- tables) and it has three or more; else nil. The lit border and the halo
+-- around it both ask here, so they run through the same colors.
+function Style.StopsBetween(lo, hi)
+    local alo, ahi = Style.AccentPair()
+    if not alo or lo ~= alo or hi ~= ahi then return nil end
+    return accentShellPair(alo, ahi).stops
+end
+
 -- pair: optional { lo, hi } ({ r, g, b } each) for the outline to sweep across,
 -- left to right, instead of the single border color.
 function Style.SetShellColors(s, border, band, pair)
@@ -1776,7 +1785,8 @@ function edge.pin(t, tex, halves, i)
     t:SetPoint("RIGHT", b, bp)
 end
 
-function edge.build(tex)
+-- file, coords: the edge's own art (a halo's strip); a border's is plain.
+function edge.build(tex, file, coords)
     local e = edge.of[tex]
     if e then return e end
     local parent = tex:GetParent()
@@ -1794,7 +1804,12 @@ function edge.build(tex)
     e.halves[2]:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT")
     for i = 1, edge.PIECES do
         local t = parent:CreateTexture(nil, layer, nil, sub)
-        t:SetTexture(WHITE)
+        if file then
+            t:SetTexture(file, "CLAMP", "CLAMP")
+            t:SetTexCoord(unpack(coords))
+        else
+            t:SetTexture(WHITE)
+        end
         t:Hide()
         edge.pin(t, tex, e.halves, i)
         -- An angled end's masks, now and at every layout.
@@ -1809,8 +1824,8 @@ function edge.build(tex)
 end
 
 -- The pieces show while the edge does, painted along stops at alpha a.
-function edge.paint(tex, stops, a)
-    local e = edge.build(tex)
+function edge.paint(tex, stops, a, file, coords)
+    local e = edge.build(tex, file, coords)
     tex:SetVertexColor(1, 1, 1, 0)
     local shown = tex:IsShown()
     for i, t in ipairs(e.pieces) do
@@ -1821,14 +1836,34 @@ function edge.paint(tex, stops, a)
         t:SetShown(shown)
     end
     e.on = true
+    return e.pieces
 end
 
--- Back to the edge's own color (another color was painted on it).
+-- Back to the edge's own color (another color was painted on it). A layout can
+-- show put-away pieces again (a shell style's hidden groups), so those go too.
+-- True when pieces were put away.
 function edge.off(tex)
     local e = edge.of[tex]
-    if not (e and e.on) then return end
+    if not (e and (e.on or e.pieces[1]:IsShown())) then return false end
     e.on = nil
     for _, t in ipairs(e.pieces) do t:Hide() end
+    return true
+end
+
+-- The same split for a glow's halo (ShellGlow.lua). PaintEdge returns the
+-- pieces, and whether this call made them.
+function Style.PaintEdge(tex, stops, a, file, coords)
+    local made = edge.of[tex] == nil
+    return edge.paint(tex, stops, a, file, coords), made
+end
+Style.JoinEdge = edge.off
+
+-- Shows or hides a texture with the pieces laid over it, if it has any.
+function Style.ShowEdge(tex, shown)
+    tex:SetShown(shown)
+    local e = edge.of[tex]
+    if not e then return end
+    for _, t in ipairs(e.pieces) do t:SetShown(shown and e.on == true) end
 end
 
 -- The pieces of an edge, for code that hides or cuts the edge with them (a
@@ -1836,6 +1871,12 @@ end
 function Style.EdgePieces(tex)
     local e = tex and edge.of[tex]
     return e and e.pieces or nil
+end
+
+-- The same, only while they draw the edge.
+function Style.SplitPieces(tex)
+    local e = edge.of[tex]
+    return e and e.on and e.pieces or nil
 end
 
 local function putColor(tex, key, r, g2, b2, a2, sweep)
@@ -1922,9 +1963,7 @@ function Style.PaintShellColors(s)
             pair = s.litPair or {}
             s.litPair = pair
             pair[1], pair[2] = lo, hi
-            -- Lit in the accent's own ends (the same tables): its middle colors too.
-            local alo, ahi = Style.AccentPair()
-            pair.stops = (lo == alo and hi == ahi) and accentShellPair(alo, ahi).stops or nil
+            pair.stops = Style.StopsBetween(lo, hi)
         end
         bc, dc, sweepBorder, sweepBand = lo, lo, pair, pair
         if ba > 0 then ba = 1 end
@@ -2214,6 +2253,50 @@ end
 function Style.PaintBack(s)
     local bgc, bgA = backOf(s)
     s.bg:SetColorTexture(bgc[1], bgc[2], bgc[3], bgA)
+    for _, t in pairs(s.holeParts or {}) do t:SetColorTexture(bgc[1], bgc[2], bgc[3], bgA) end
+end
+
+-- A part of a window that something else gives its own background: the shell's
+-- background leaves that area free, so the two don't add up to a solid one.
+-- hole: nil (whole again) or { region, top = px the area starts below the region's
+-- top, right, bottom = px of window past the region }. The background then ends at
+-- the region's left, with strips above, below and right of it.
+function Style.BackHole(s, hole)
+    if s.hole == hole then return end
+    s.hole = hole
+    if hole and not s.holeParts then
+        s.holeParts = {}
+        for _, key in ipairs({ "top", "right", "bottom" }) do
+            s.holeParts[key] = s:CreateTexture(nil, "BACKGROUND", nil, -7)
+        end
+    end
+    Style.LayoutShell(s)
+end
+
+-- T: the border's thickness. A strip thinner than the border has nothing to fill.
+function Style.LayoutHole(s, T)
+    local parts, h = s.holeParts, s.hole
+    if not parts then return end
+    local on = h ~= nil and not s.opts.noBackground
+    for _, t in pairs(parts) do t:ClearAllPoints() end
+    parts.top:SetShown(on)
+    parts.right:SetShown(on and h.right > T)
+    parts.bottom:SetShown(on and h.bottom > T)
+    if not on then return end
+    local r = h.region
+    s.bg:ClearAllPoints()
+    s.bg:SetPoint("LEFT", s, "LEFT", T, 0)
+    s.bg:SetPoint("TOPRIGHT", r, "TOPLEFT", 0, -h.top)
+    s.bg:SetPoint("BOTTOMRIGHT", r, "BOTTOMLEFT", 0, 0)
+    parts.top:SetPoint("TOPLEFT", s, "TOPLEFT", T, -T)
+    parts.top:SetPoint("TOPRIGHT", s, "TOPRIGHT", -T, -T)
+    parts.top:SetPoint("BOTTOM", r, "TOP", 0, -h.top)
+    parts.bottom:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", T, T)
+    parts.bottom:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -T, T)
+    parts.bottom:SetPoint("TOP", r, "BOTTOM", 0, 0)
+    parts.right:SetPoint("TOPLEFT", r, "TOPRIGHT", 0, -h.top)
+    parts.right:SetPoint("BOTTOMLEFT", r, "BOTTOMRIGHT", 0, 0)
+    parts.right:SetPoint("RIGHT", s, "RIGHT", -T, 0)
 end
 
 -- How many shells were laid out since last asked (for profiling).
@@ -2251,6 +2334,7 @@ local function piecesOf(s, group, out)
         if s.glow and DUI.ShellGlow then DUI.ShellGlow.Pieces(s, out) end
     elseif group == "background" then
         add(s.bg)
+        all(s.holeParts)
     elseif group == "bevel" then
         add(s.bevelTop); add(s.bevelBottom)
     end
@@ -2723,6 +2807,7 @@ function Style.LayoutShell(s)
     s.bg:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -T, T)
     Style.PaintBack(s)
     s.bg:SetShown(not s.opts.noBackground)
+    Style.LayoutHole(s, T)
 
     s.bevelTop:ClearAllPoints()
     s.bevelTop:SetPoint("TOPLEFT", s, "TOPLEFT", T, -T)
@@ -3200,6 +3285,8 @@ function Style.CutShell(frame, size)
     for _, set in pairs(s.glow or {}) do
         if type(set) == "table" and set.BOTTOMRIGHT then
             Style.CutCorner(frame, size, set.BOTTOM, set.RIGHT, set.BOTTOMRIGHT)
+            local pieces = Style.EdgePieces(set.BOTTOM)
+            if pieces then Style.CutCorner(frame, size, unpack(pieces)) end
         end
     end
     -- The border along the cut itself, without it the outline and band

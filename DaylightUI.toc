@@ -12,7 +12,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 3.0
+## Version: 3.0.1
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -67,6 +67,7 @@ BarFxWave.lua
 BarFxSoft.xml
 BarFxSoft.lua
 BarFxDaybreak.lua
+BarFxPlugin.lua
 Movers.lua
 Fade.lua
 FadeUpgrade.lua

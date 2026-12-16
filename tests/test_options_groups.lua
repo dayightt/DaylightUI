@@ -241,7 +241,7 @@ end)
 -- Plugin sections stay their own rail entries after Daylight UI's groups, as
 -- today: no group takes them in. A plugin's card placed after a named card
 -- on one of Daylight UI's pages still lands there when that page moved group.
-test("a plugin's section still lists after ours, and its cards still land on pages that moved", function()
+test("a plugin's section still lists after ours, and its cards stay there", function()
     local DUI = loadAll({ plugin = true })
     local O = DUI.Options
     groups(O)
@@ -263,13 +263,10 @@ test("a plugin's section still lists after ours, and its cards still land on pag
     local ok = DUI.API.For("MyBars").AddOptionsGroup("QoL.zone", { label = "Heals", items = {
         { type = "toggle", key = "on", label = "Show heals", desc = "Shows the heals.", default = false } } }, "Zone title")
     T.eq(ok, true)
-    local page, at, after = O.GetPage("QoL.zone"), nil, nil
-    for i, g in ipairs(page.groups) do
-        if g.label == "Zone title" then after = i end
-        if string.find(tostring(g.label), "Heals", 1, true) then at = i end
+    for _, g in ipairs(O.GetPage("QoL.zone").groups) do
+        T.falsy(string.find(tostring(g.label), "Heals", 1, true), "not on Daylight UI's page")
     end
-    T.truthy(after and at, "both cards are on the page")
-    T.eq(at, after + 1, "the plugin's card right after the one it named")
+    T.eq(O.GetPage("MyPlugin.added").groups[1].label, "Heals", "on the plugin's own")
     T.eq(groupLabel(O.GroupOf("QoL.zone")), "Minimap and info")
     T.eq(#stub.errors, before, tostring(stub.errors[before + 1]))
 end)

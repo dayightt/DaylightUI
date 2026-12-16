@@ -76,6 +76,8 @@ function BarFx.Pick(s)
     pick = BarFx.RETIRED[pick] or pick
     if pick == "auto" then pick = BarFx.AUTO[s.power or ""] or "flow" end
     if not BarFx.STYLES[pick] then return nil end
+    local def = BarFx.DEFS[pick]
+    if def and def.broken then return nil end   -- an addon's style that errored
     return pick
 end
 
@@ -609,6 +611,20 @@ end)
 
 function BarFx.Refresh()
     for _, s in pairs(worn) do apply(s) end
+end
+
+-- One style came, changed or stopped working: only the bars wearing or picking
+-- it are put in step, so the others don't start over. fresh drops what was
+-- built for it before.
+function BarFx.Rewear(key, fresh)
+    for _, s in pairs(worn) do
+        local p = fresh and s.pieces and s.pieces[key]
+        if p then
+            BarFx.DEFS[key].show(s, p, false)
+            s.pieces[key] = nil
+        end
+        if s.style == key or BarFx.Pick(s) == key then apply(s) end
+    end
 end
 
 -- An animation started behind a loading screen can stay "playing" without

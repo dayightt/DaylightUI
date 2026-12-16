@@ -319,6 +319,19 @@ end
 -- What a lit glow was painted with (plain numbers, or "accent"), so a refresh that
 -- changes nothing (every cooldown event) doesn't repaint.
 local litAs = setmetatable({}, weak)
+
+-- A lit ring follows its item's size (an icon's own size, the editor, a bar's
+-- height): its pieces are sized in numbers, so a resized item left them behind.
+local function followRing(item)
+    local g, as = glows[item], litAs[item]
+    if not (g and as and as.style == "ring") then return end
+    if item:GetWidth() == g.w and item:GetHeight() == g.h then return end
+    local wasWide = g.wide
+    sizeRing(g, item)
+    showRing(g, true)
+    if g.wide ~= wasWide then paintRing(g, as.accent == nil and as or nil) end
+end
+
 local glowing = setmetatable({}, weak)   -- item -> true while its glow fades in or out
 local driver = CreateFrame("Frame")
 Fx.glowDriver = driver
@@ -347,14 +360,7 @@ local function fade(_, dt)
         else
             any = true
         end
-        -- A ring resized while lit (an icon's own size, the editor) follows it.
-        local as = litAs[item]
-        if goal == 1 and as and as.style == "ring" and (item:GetWidth() ~= g.w or item:GetHeight() ~= g.h) then
-            local wasWide = g.wide
-            sizeRing(g, item)
-            showRing(g, true)
-            if g.wide ~= wasWide then paintRing(g, as.accent == nil and as or nil) end
-        end
+        if goal == 1 then followRing(item) end
     end
     if not any then driver:SetScript("OnUpdate", nil) end
 end
@@ -448,7 +454,10 @@ local function lightGlow(item, c, button)
     local was = litAs[item]
     local style = Fx.GlowStyle(button or opts[item])
     local still = not Motion.On()
-    if lit[item] and was and was.style == style and was.still == still and samePaint(was, c) then return end
+    if lit[item] and was and was.style == style and was.still == still and samePaint(was, c) then
+        followRing(item)
+        return
+    end
     local g = glowOf(item)
     -- Lit again after going out: the shape arrives afresh.
     if not lit[item] or (was and was.still ~= still) then DUI.Widgets.GlowAround(g, false) end
@@ -676,6 +685,7 @@ function Fx.Dip(item)
     end, function()
         dips[item] = nil
         item:SetSize(rest[1], rest[2])
+        followRing(item)
     end)
 end
 

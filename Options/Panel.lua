@@ -452,7 +452,7 @@ local function build()
         Module = function(name, on)
             Options.SetModule(name, on, function() DUI.Fire("OptionsChanged") end)
         end,
-        Search = function(text) Panel.Search(text) end,
+        Search = function(text) Panel.Typed(text) end,
         Unlock = function()
             if DUI.Movers.unlocked then DUI.Movers.Lock() else DUI.Movers.Unlock() end
         end,
@@ -696,6 +696,11 @@ local function showEmpty(on)
     local fresh = on and not emptyText:IsShown()
     emptyText:SetShown(on)
     if fresh then DUI.Motion.Fade(emptyText, 0, 1, DUI.Motion.FAST) end
+end
+
+-- A search shows its results, or is typed and about to (Panel.Typed).
+local function searching()
+    return query ~= "" or (nav ~= nil and (nav.searchBox:GetText() or "") ~= "")
 end
 
 -- Empties the search box, which ends the search (Panel.Search).
@@ -1095,7 +1100,7 @@ function Panel.PadKeys()
     frame.padKeys = {
         -- B clears a search before it closes the window, as Escape does.
         { key = "B", follow = true, label = L["Clear"],
-          when = function() return homeLine() ~= nil or query ~= "" end,
+          when = function() return homeLine() ~= nil or searching() end,
           run = function()
               local line = homeLine()
               if line then
@@ -1166,11 +1171,12 @@ function Panel.Show(id)
     -- Only slide when switching inside an open window. Opening has its own
     -- fade, and leaving search just swaps in place.
     local from = Panel.IsShown() and query == "" and current or nil
-    if query ~= "" then dropSearch() end
+    if searching() then dropSearch() end
     id = id or current or "home"
     if not Options.GetPage(id) then id = "home" end
     local page = Options.GetPage(id)
     if not page then return end
+    Options.Sweep(page)
     W.CloseMenu()
     resetPage.Disarm()   -- don't carry an armed reset over to a new page
     current = id
@@ -1204,6 +1210,9 @@ function Panel.Show(id)
     lastPage[Nav.KeyOf(id) or page.section] = id
     -- The test preview follows you to the next frame's page.
     if DUI.testSolo and page.preview then DUI.SetTestSolo(page.preview) end
+    -- Above whatever else shares its layer: a unit frame's portrait or the frame
+    -- itself can be put on this one.
+    if not Panel.IsShown() then frame:Raise() end
     frame:Show()
     Panel.Refresh()
     DUI.Pad.Rescan(frame)
@@ -1244,6 +1253,20 @@ function Panel.ShowResults(text)
     if not Panel.IsShown() then Panel.Show() end
     nav.searchBox:SetText(text or "")
     Panel.Search(text or "")
+end
+
+-- The rail's box changed. The search waits for a rest in the typing: the first
+-- letters fit hundreds of rows, all drawn for nothing when more follow. An
+-- emptied box ends the search at once.
+Panel.TYPE_REST = 0.12   -- seconds
+local typed = 0
+function Panel.Typed(text)
+    typed = typed + 1
+    local mine = typed
+    if trim(text) == "" then return Panel.Search("") end
+    C_Timer.After(Panel.TYPE_REST, function()
+        if mine == typed then Panel.Search(nav.searchBox:GetText() or "") end
+    end)
 end
 
 -- With MIN_QUERY letters or more, results replace the page. Clearing the
@@ -1358,7 +1381,7 @@ end
 function Panel.JumpTo(keys)
     local pf = pageFrames[current]
     if not pf then return {} end
-    if query ~= "" then clearSearch() end
+    if searching() then clearSearch() end
     local found = false
     for _, key in ipairs(keys) do
         if pf.Find(key) then found = true break end

@@ -24,6 +24,8 @@ Sets.NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 Sets.ICON_SLOTS = { 5, 1, 16 }   -- a new set takes its icon from the chest, else the head or weapon
 -- What the game's GetItemIDs says for a slot of a set in place of an item.
 Sets.EMPTY, Sets.IGNORED = 0, 1
+Sets.STEP = 0.15        -- seconds between two items moved to or from the bank
+Sets.SETTLE = 0.5       -- after the last one, so a double click never sends them back
 
 local function api() return type(C_EquipmentSet) == "table" and C_EquipmentSet or nil end
 
@@ -36,6 +38,25 @@ end
 -- ---------------------------------------------------------------------
 -- Reading sets
 -- ---------------------------------------------------------------------
+
+local function bankType() return Enum and Enum.BankType and Enum.BankType.Character end
+
+-- Standing at a banker that opens your character's bank.
+function Sets.AtBank()
+    local B = C_Bank
+    return Sets.banking == true and bankType() ~= nil and type(B) == "table" and type(B.CanViewBank) == "function"
+        and B.CanViewBank(bankType()) == true
+end
+
+-- The character bank's containers, none away from a banker.
+function Sets.BankTabs()
+    local out = {}
+    if not Sets.AtBank() or type(C_Bank.FetchPurchasedBankTabData) ~= "function" then return out end
+    for _, tab in ipairs(C_Bank.FetchPurchasedBankTabData(bankType()) or {}) do
+        if type(tab.ID) == "number" then out[#out + 1] = tab.ID end
+    end
+    return out
+end
 
 function Sets.Status(worn, lost)
     if worn then return L["Wearing it"] end
@@ -72,13 +93,25 @@ function Sets.Location(e)
     end
 end
 
+local function scan(into, bag)
+    local Ct = C_Container
+    for bagSlot = 1, Ct.GetContainerNumSlots(bag) or 0 do
+        local id = Ct.GetContainerItemID(bag, bagSlot)
+        if type(id) == "number" then
+            local list = into[id] or {}
+            into[id] = list
+            list[#list + 1] = { bag, bagSlot }
+        end
+    end
+end
+
 -- Where your gear is right now, gathered once per read: every worn slot's item
--- and every bag slot holding each item id. A set's items are found in it by id.
+-- and every bag slot (at a banker, bank slot) holding each item id. A set's items are found in it by id.
 -- C_EquipmentSet.GetItemLocations is never called: on some sets it crashed the
 -- client outright ("stack overwrite detected"), and the game's own equipment
 -- manager never calls it either.
-local function gearNow(ids)
-    local now = { wants = ids, worn = {}, bags = {}, taken = {} }
+local function gearNow(ids, name)
+    local now = { name = name, wants = ids, worn = {}, bags = {}, bank = {}, taken = {} }
     for _, key in ipairs(slotKeys()) do
         local slot = ns.Gear.SlotId(key)
         local id = slot and type(GetInventoryItemID) == "function" and GetInventoryItemID("player", slot)
@@ -86,18 +119,34 @@ local function gearNow(ids)
     end
     local Ct = C_Container
     if type(Ct) == "table" and type(Ct.GetContainerNumSlots) == "function" and type(Ct.GetContainerItemID) == "function" then
-        for bag = 0, NUM_BAG_SLOTS or 4 do
-            for bagSlot = 1, Ct.GetContainerNumSlots(bag) or 0 do
-                local id = Ct.GetContainerItemID(bag, bagSlot)
-                if type(id) == "number" then
-                    local list = now.bags[id] or {}
-                    now.bags[id] = list
-                    list[#list + 1] = { bag, bagSlot }
-                end
-            end
-        end
+        for bag = 0, NUM_BAG_SLOTS or 4 do scan(now.bags, bag) end
+        for _, tab in ipairs(Sets.BankTabs()) do scan(now.bank, tab) end
     end
     return now
+end
+
+-- The game's word on whether the item in a slot belongs to this set. Two items
+-- "of the Bear" and "of the Monkey" share an item id, so the id can't tell.
+local function inSet(name, bag, bagSlot)
+    local ask = C_Container.GetContainerItemEquipmentSetInfo
+    if type(ask) ~= "function" or not name then return false end
+    local yes, names = ask(bag, bagSlot)
+    return yes == true and type(names) == "string" and (", " .. names .. ", "):find(", " .. name .. ", ", 1, true) ~= nil
+end
+
+-- The next free slot of these holding the item, the set's own one first.
+local function take(now, list)
+    local best
+    for _, at in ipairs(list or {}) do
+        if not now.taken[at[1] .. ":" .. at[2]] then
+            if inSet(now.name, at[1], at[2]) then best = at; break end
+            best = best or at
+        end
+    end
+    if not best then return nil end
+    now.taken[best[1] .. ":" .. best[2]] = true
+    local link = type(C_Container.GetContainerItemLink) == "function" and C_Container.GetContainerItemLink(best[1], best[2]) or nil
+    return best, link
 end
 
 -- In the bank: the game's own count with the bank, less the one without it.
@@ -123,14 +172,10 @@ local function locate(now, slot, itemID)
             return "worn", GetInventoryItemLink("player", other), other
         end
     end
-    for _, at in ipairs(now.bags[itemID] or {}) do
-        local k = at[1] .. ":" .. at[2]
-        if not now.taken[k] then
-            now.taken[k] = true
-            local link = type(C_Container.GetContainerItemLink) == "function" and C_Container.GetContainerItemLink(at[1], at[2]) or nil
-            return "bags", link, nil, at[1], at[2]
-        end
-    end
+    local at, link = take(now, now.bags[itemID])
+    if at then return "bags", link, nil, at[1], at[2] end
+    at, link = take(now, now.bank[itemID])
+    if at then return "bank", link, nil, at[1], at[2] end
     if inBank(itemID) then return "bank" end
     return "missing"
 end
@@ -164,7 +209,7 @@ function Sets.Read(id)
     local set = { id = id, name = name, icon = icon, worn = worn == true, lost = lost or 0, items = {}, slots = {} }
     local ids = type(C.GetItemIDs) == "function" and C.GetItemIDs(id) or {}
     local ignored = type(C.GetIgnoredSlots) == "function" and C.GetIgnoredSlots(id) or {}
-    local now = gearNow(ids)
+    local now = gearNow(ids, name)
     for _, key in ipairs(slotKeys()) do
         local slot = ns.Gear.SlotId(key)
         local itemID = slot and ids[slot]
@@ -331,6 +376,123 @@ function Sets.PickIcon(id)
             if C_EquipmentSet.GetEquipmentSetInfo(id) then C_EquipmentSet.ModifyEquipmentSet(id, set.name, icon) end
         end })
 end
+
+-- ---------------------------------------------------------------------
+-- To and from the bank
+-- ---------------------------------------------------------------------
+
+-- What the bank button does for this set now: "withdraw" while any of it is in
+-- the bank, else "deposit", and the items to move. Worn pieces and slots left
+-- out of the set stay where they are.
+function Sets.BankPlan(set)
+    local marks = Sets.Marks(set.id)
+    local out, back = {}, {}
+    for _, e in ipairs(set.items) do
+        if e.bag and not marks[e.slot] then
+            local list = e.where == "bank" and out or back
+            list[#list + 1] = { bag = e.bag, slot = e.bagSlot, id = e.itemID }
+        end
+    end
+    if #out > 0 then return "withdraw", out end
+    return "deposit", back
+end
+
+-- Why nothing can move right now, or nil. An item moves the way a right-click
+-- moves it, and in a trade that hands it to the other player.
+local function bankBlocked()
+    if InCombatLockdown() then return L["Not during a fight."] end
+    if Sets.trading then return L["Close the trade first."] end
+end
+
+-- With an enchant or poison on the cursor, a right-click would use it on the item.
+local function aiming() return type(SpellIsTargeting) == "function" and SpellIsTargeting() == true end
+
+local function roomIn(containers)
+    local n = 0
+    for _, bag in ipairs(containers) do
+        local free, family = C_Container.GetContainerNumFreeSlots(bag)
+        if (family or 0) == 0 then n = n + (free or 0) end
+    end
+    return n
+end
+
+local function wontFit(way, n)
+    if way == "withdraw" then
+        return n == 1 and L["1 item didn't fit in your bags."] or string.format(L["%d items didn't fit in your bags."], n)
+    end
+    return n == 1 and L["1 item didn't fit in the bank."] or string.format(L["%d items didn't fit in the bank."], n)
+end
+
+-- Moves the set's items one at a time. way is what the button said when it was
+-- clicked: if that changed since, nothing moves.
+function Sets.MoveBank(id, way)
+    local set = not Sets.moving and Sets.AtBank() and not bankBlocked() and not aiming() and Sets.Read(id)
+    if not set then return end
+    local now, list = Sets.BankPlan(set)
+    if now ~= way or #list == 0 then return Sets.Refresh() end
+    local to = Sets.BankTabs()
+    if way == "withdraw" then
+        to = {}
+        for bag = 0, NUM_BAG_SLOTS or 4 do to[#to + 1] = bag end
+    end
+    local fits = math.min(#list, roomIn(to))
+    local i = 0
+    Sets.moving = true
+    local function finish()
+        C_Timer.After(Sets.SETTLE, function()
+            Sets.moving = false
+            Sets.Refresh()
+        end)
+    end
+    local function step()
+        -- Looked at again before every item: the visit can end at any time.
+        if not Sets.AtBank() or bankBlocked() or aiming() then return finish() end
+        i = i + 1
+        if i > fits then
+            if #list > fits then DUI.ShowError(wontFit(way, #list - fits)) end
+            return finish()
+        end
+        local item = list[i]
+        local info = C_Container.GetContainerItemInfo(item.bag, item.slot)
+        if info and info.itemID == item.id and not info.isLocked then
+            DUI.SafeCall(C_Container.UseContainerItem, item.bag, item.slot, nil, way == "deposit" and bankType() or nil)
+        end
+        C_Timer.After(Sets.STEP, step)
+    end
+    step()
+    Sets.Refresh()
+end
+
+-- The footer's bank button for this set, or nil away from a banker.
+local function bankButton(set)
+    if not (set and Sets.AtBank()) then return nil end
+    local way, list = Sets.BankPlan(set)
+    local out = way == "withdraw"
+    return { text = out and L["Withdraw"] or L["Deposit"], key = #list > 0 and tostring(#list) or nil,
+        off = Sets.moving or #list == 0 or bankBlocked() ~= nil,
+        onClick = function() Sets.MoveBank(set.id, way) end,
+        tip = function()
+            local Tips = DUI.Tips
+            Tips.Title(out and L["Withdraw"] or L["Deposit"])
+            local why = bankBlocked() or (#list == 0 and L["None of this set is in your bags or the bank."])
+            Tips.Text(why or (out and L["Takes this set's items out of the bank."])
+                or L["Puts this set's items from your bags into the bank. What you're wearing stays on."])
+        end }
+end
+
+local function visit(on)
+    return function() Sets.banking = on; Sets.Refresh() end
+end
+DUI.RegisterEvent("BANKFRAME_OPENED", visit(true))
+DUI.RegisterEvent("BANKFRAME_CLOSED", visit(false))
+-- The game doesn't always say the bank closed, but a loading screen ends every visit.
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", visit(false))
+DUI.RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind)
+    local kinds = Enum and Enum.PlayerInteractionType
+    if type(kinds) == "table" and kind ~= nil and (kind == kinds.Banker or kind == kinds.CharacterBanker) then visit(false)() end
+end)
+DUI.RegisterEvent("TRADE_SHOW", function() Sets.trading = true; Sets.Refresh() end)
+DUI.RegisterEvent("TRADE_CLOSED", function() Sets.trading = false; Sets.Refresh() end)
 
 -- ---------------------------------------------------------------------
 -- The two menus
@@ -506,12 +668,13 @@ function Sets.Refresh(lift)
         { text = combat and L["Equip after combat"] or (EQUIPSET_EQUIP or L["Equip"]), primary = not unsaved,
           off = not set or set.worn, onClick = function() Sets.Equip(set.id) end },
         { text = SAVE or L["Save"], primary = unsaved, off = not set, onClick = function() Sets.AskSave(set.id) end },
+        bankButton(set),
     })
     Sets.Preview(set)
 end
 
 Sets.EVENTS = { "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED",
-    "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }
+    "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "BANK_TABS_CHANGED", "PLAYERBANKSLOTS_CHANGED" }
 
 function Sets.Build()
     if Sets.panel then return Sets.panel end

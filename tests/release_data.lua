@@ -1853,7 +1853,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "3.0",
+    ["notesSeen"] = "3.0.1",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -5333,7 +5333,8 @@ return {
     ["Quests.journalHereFirst"] = true,
     ["Quests.journalHoverIcons"] = true,
     ["Quests.journalLevels"] = true,
-    ["Quests.journalOpacity"] = 0.94,
+    ["Quests.journalOpacity"] = 0.99,
+    ["Quests.journalPageSize"] = 13,
     ["Quests.journalProgress"] = true,
     ["Quests.journalRowHeight"] = 24,
     ["Quests.journalSort"] = "log",
@@ -11723,5 +11724,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "3.0",
+  ["version"] = "3.0.1",
 }

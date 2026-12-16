@@ -549,6 +549,17 @@ end
 function Recipe.Build(pane)
     Recipe.pane = pane
     pane.stack = Win.Parts.Stack(pane, { top = 12, bottom = ns.Make.FOOT })
+    -- Plugins (DaylightUI.API): the line of the item the picked recipe makes.
+    -- A material's tile has no recipe, and an enchant makes no item.
+    Win.Parts.ForPlugins(pane.stack, "craftresult", function(d)
+        local r = d.recipe
+        local item = r and not r.enchant and ns.Data.OutputItem(r.id)
+        if not item then return nil end
+        return r.id, { recipeID = r.id, id = item }
+    end, function()
+        local r = pane.head and pane.head.lineSpec.recipe
+        if r then Recipe.Fill(pane, r, true) end
+    end)
     ns.Make.Build(pane)
     pane.note = Style.Text(pane, Style.SIZE.body, "CENTER")
     pane.note:SetPoint("CENTER", pane, "CENTER", 0, 0)

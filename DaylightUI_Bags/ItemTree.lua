@@ -206,7 +206,7 @@ function IT.Refresh()
             end
         end
         -- Groups and junk lean on the answers too.
-        if ns.Relayout then ns.Relayout() end
+        if ns.windows then ns.Layout.Refresh() end
     end)
 end
 

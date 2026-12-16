@@ -230,3 +230,51 @@ T.test("Panel.ShowResults opens the window on the results for a text", function(
     T.eq(P.SearchBox():GetText(), "border")
     T.truthy(P.Results():IsShown(), "the results show")
 end)
+
+-- The first letters fit hundreds of rows, and each letter typed on drew them all.
+T.test("typing searches once, when the typing rests; clearing the box is at once", function()
+    local DUI = stub.Load({ module = true })
+    local P, O = DUI.OptionsPanel, DUI.Options
+    P.Show("UnitFrames.target")
+    settle(DUI)
+    local real, asked = O.Search, {}
+    O.Search = function(q) asked[#asked + 1] = q; return real(q) end
+    local box = P.SearchBox()
+    for n = 1, 8 do box:SetText(("portrait"):sub(1, n)) end
+    T.eq(#asked, 0, "nothing while typing")
+    stub.RunTimers()
+    T.eq(table.concat(asked, " "), "portrait", "one search, for the whole word")
+    T.truthy(P.Results():IsShown())
+    box:SetText("")
+    T.falsy(P.Results():IsShown(), "cleared: the page is back at once")
+    asked = {}
+    box:SetText("por")
+    P.Show("UnitFrames.player")   -- another page before the search ran
+    stub.RunTimers()
+    T.eq(#asked, 0, "a search left behind never runs")
+    T.falsy(P.Results():IsShown())
+    O.Search = real
+end)
+
+-- A player frame's own layer can be as high as the window's, and the frame that
+-- was raised last covers the other.
+T.test("the options window opens above a portrait on the same layer, and a question above the window", function()
+    local DUI, UF = stub.Load({ module = true, before = function()
+        stub.units.player = { name = "Ray", isPlayer = true, class = "PRIEST", health = 5, maxHealth = 10, power = 5, maxPower = 10 }
+    end })
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    DUI:Set("UnitFrames", "player.parts.portrait.layer", "DIALOG")
+    stub.RunTimers()
+    local holder = UF.frames.player.portraitHolder
+    local P = DUI.OptionsPanel
+    P.Show("UnitFrames.player")
+    settle(DUI)
+    local window = DaylightUIOptions
+    T.eq(holder:GetFrameStrata(), window:GetFrameStrata(), "the same layer")
+    T.truthy(window:GetFrameLevel() > holder:GetFrameLevel(),
+        "window " .. window:GetFrameLevel() .. ", portrait " .. holder:GetFrameLevel())
+    local ask = DUI.Widgets.Ask({ text = "Sure?", onAccept = function() end }) or DaylightUIAsk
+    if ask and ask.GetFrameLevel then
+        T.truthy(ask:GetFrameLevel() > window:GetFrameLevel(), "the question is above")
+    end
+end)

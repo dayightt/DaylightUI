@@ -2,8 +2,8 @@
 
 Daylight UI has a public API, `DaylightUI.API`, for addons that want to look like Daylight UI or
 build on its frames: add healer features to the raid tiles, put a marker on nameplates, dress your
-own window in the same shells, fonts and colors, or put your settings on Daylight UI's own options
-pages.
+own window in the same shells, fonts and colors, or give your settings a section of their own in
+Daylight UI's options window.
 
 Matching Daylight UI's look is a choice, never a rule. A plugin can just as well give Daylight UI a
 look of its own, from one bar's fill up to every frame: see [Your own look](#your-own-look).
@@ -55,12 +55,12 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 29
+print(API.major, API.minor)   -- 1, 32
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 29 }` for a whole look on party and raid frames (the `shell`, `lineShell`, `percent`, `nameFont` and `percentFont` claims, `FrameThreat`, `API.FrameState`, `API.FrameReach`, a frame style's `rowAlways`, `rowNumber`, `frames` and `lineEnds`, the `separatorPx` setting, 1.29), `{ 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 32 }` for bar animations of your own (`me.AddBarMotion`), `API.Pop`, `API.SlideIn` and `me.Tween` (1.32), `{ 1, 31 }` for the auction, mail, quest item and recipe result frames (`"auctionrow"`, `"mailrow"`, `"mailitem"`, `"senditem"`, `"questitem"`, `"craftresult"`) and `lines.Chip`, `{ 1, 29 }` for a whole look on party and raid frames (the `shell`, `lineShell`, `percent`, `nameFont` and `percentFont` claims, `FrameThreat`, `API.FrameState`, `API.FrameReach`, a frame style's `rowAlways`, `rowNumber`, `frames` and `lineEnds`, the `separatorPx` setting, 1.29), `{ 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -160,8 +160,8 @@ me.Paint("bagslot", function(slot, parts, item)
 end)
 ```
 
-**Put a setting on a Daylight UI page:** `me.AddOptionsGroup` (below), or keep it beside Daylight
-UI's own settings with `me.AddDefaults("UnitFrames", { neonGlow = 0.5 })`.
+**Give it a setting:** `me.AddOptionsGroup` (below) shows it in your own section of the options
+window. Keep its value beside Daylight UI's own settings with `me.AddDefaults("UnitFrames", { neonGlow = 0.5 })`.
 
 ## Look like Daylight UI
 
@@ -199,6 +199,9 @@ UI's own settings with `me.AddDefaults("UnitFrames", { neonGlow = 0.5 })`.
 | `API.FontFile(key)` | The path of the font a font row (below) saved: `"general"` or `nil` = the player's font. |
 | `API.ClassColor(token)` | A class color, `r, g, b` (softened the way Daylight UI shows it). |
 | `API.Fade(region, toAlpha, speed)` | Eases a region of yours to an alpha from where it is. `speed`: `"FAST"` `"NORMAL"` `"SLOW"` or seconds. A hidden region is only set to it, never shown. |
+| `API.Pop(region, from, speed)` (1.32) | Grows a region of yours into place while it fades in. `from`: the share of its size it starts at (0.6 when left out). Ends at full alpha. |
+| `API.SlideIn(region, dx, dy, speed, delay)` (1.32) | Glides a region of yours in from `dx`, `dy` pixels away while it fades in, after `delay` seconds (for rows arriving one after another). Ends at full alpha. |
+| `me.Tween(key, from, to, speed, step, done)` (1.32) | Eases a number: `step(value)` runs each frame on the way, then `done()` once. `key` is a name or a frame, and is your addon's own; a new tween on it replaces the one running. `me` comes from `API.For`. |
 | `API.Speed` | `{ FAST = 0.12, NORMAL = 0.2, SLOW = 0.4 }`, the only three speeds Daylight UI uses. |
 
 To fit in, color text the way Daylight UI does: values `VALUE` (white), sentences `TEXT` (soft
@@ -230,6 +233,8 @@ frames. From the smallest change to the biggest:
   ([Shell styles](#shell-styles-120)), picked by players in General.
 - **How windows open and close, the accent, the UI sounds (1.20):** `me.AddWindowMotion`,
   `me.AddAccent`, `me.AddSoundSet` ([below](#window-motions-120)).
+- **How health, power and cast bars move (1.32):** `me.AddBarMotion`
+  ([Bar animations](#bar-animations-of-your-own-132)).
 - **Everything at once:** a shell style (above) covers every shell; when it can't do what you need,
   every shell (border, band, shadow, background) Daylight UI puts on a frame
   is laid out by `DaylightUI.Style.LayoutShell`, every text it makes comes from `Style.Text`, every
@@ -265,6 +270,8 @@ asks for one, run once the fight is over). These are Daylight UI's internals, no
 | `API.GetCraftRow(recipeID)` | The profession window's line for a recipe, while it's on show. |
 | `API.GetQuestRow(questID)` | The quest tracker's row for a quest, while it's on show. |
 | `API.GetRollCard(rollID)` (1.13) | The card showing a loot roll, by the game's roll id (the one `START_LOOT_ROLL` gives), while it's on show. |
+| `API.AuctionItem(frame)` (1.31) | What an Auction House row shows: `page, itemKey, itemID, auctionID`. `page` is `"buy"` or `"mine"` (the My auctions tab), `itemKey` a copy of the game's item key, and `auctionID` is there on My auctions only. |
+| `API.QuestItem(frame)` (1.31) | What a quest's item tile shows: `questID, type, index, link`. `type` is the game's word (`"required"`, `"choice"` or `"reward"`) and `index` its place among them. `link` is `nil` until the game has loaded the item, and for the sample talk. |
 | `for frame, unit in API.Frames(kind) do ... end` | Every frame of one kind. |
 
 Kinds: `"unit"` (player, target, targettarget, pet, focus, focustarget, pettarget), `"party"`, `"raid"`, `"partypet"`,
@@ -335,6 +342,41 @@ its index but holds another vendor's item gets `FrameUnitChanged` with the same 
 are no tiles or lines at all, except at the vendor: DaylightMogul's vendor window hands its tiles over
 as `"shoptile"` frames the same way, and `me.FilterShop` works on its shelf too.
 
+#### Items at the Auction House, in the mail, on quests and recipes (1.31)
+
+These work like the vendor's tiles: reused as the list changes, `FrameStyled` after each fill,
+`FrameRemoved` when one is hidden, the window closes, or it shows something with no item.
+`API.GetPart(frame, "icon")` and `"name"`, `API.Attach` and [Paint](#paint-your-look-on-daylight-uis-frames)
+work on all of them. Nothing is worked out until an addon asks for frames (a frame event, `me.Paint`
+or `API.Frames`), and the first one to ask is told what's on show already.
+
+| Kind | What it is | `unit` |
+|---|---|---|
+| `"auctionrow"` | a row on the Auction House's Buy and My auctions tabs | `"buy:<price key>"`, or `"mine:<auction ID>"` (your own auctions and the ones you bid on). Ask `API.AuctionItem(frame)` for the item. The price steps and reasons under a picked row aren't frames |
+| `"mailrow"` | a letter in the inbox list that holds an item | the letter's index, as `GetInboxHeaderInfo` takes it |
+| `"mailitem"` | an item in the open letter | `"<letter>:<attachment>"`, the two numbers `GetInboxItemLink` takes |
+| `"senditem"` | an item on the Send tab | the send slot, as `GetSendMailItem` takes it |
+| `"questitem"` | an item a quest asks for, gives or lets you choose, in the NPC window and the quest log (which lists no asked-for items) | `"<quest ID>:<type>:<index>"`. Ask `API.QuestItem(frame)`. Spells and currencies aren't frames |
+| `"craftresult"` | the line of the item the picked recipe makes, in the profession window | the recipe's ID. An enchant that makes no item has none |
+
+A letter's index moves when one above it is taken or deleted: each row gets `FrameUnitChanged` with
+its new index, and also when another letter lands on the same index, so read the mail again on
+every `FrameUnitChanged` and `FrameStyled`. The sample talk of the options window comes as a
+preview.
+
+Every one is a plain frame of Daylight UI's, never a secure one, so all of these calls, and drawing
+on the holder, work in combat too. With a window switched off (the game's own in its place) its
+kinds never come.
+
+```lua
+-- Mark quest rewards you haven't collected.
+API.On("FrameStyled", function(kind, tile)
+    if kind ~= "questitem" then return end
+    local questID, what, index, link = API.QuestItem(tile)
+    MyAddon:ShowMark(API.Attach(tile), what ~= "required" and link and MyAddon:Missing(link))
+end, "MyAddon")
+```
+
 ### Hear when they change
 
 ```lua
@@ -384,7 +426,8 @@ parts can change between versions (to restyle the parts themselves, use
 holder; any other frame gets `nil`.
 
 To tint a tile's or a line's own pieces, ask for them by name: `API.GetPart(frame, part)`, `part` =
-`"icon"` (a texture) or `"name"` (a font string), on `"shoptile"` and `"craftrow"` frames. Paint
+`"icon"` (a texture) or `"name"` (a font string), on `"shoptile"` and `"craftrow"` frames and the 1.31 item
+frames. Paint
 them in `FrameStyled`; Daylight UI repaints them on every fill.
 
 ```lua
@@ -467,6 +510,12 @@ chat. When you stop, the piece passes to the next plugin that asked for it, or b
 | `"bagslot"` | `icon`, `count`, `border` (a list of textures) | each fill of the slot | `{ bag, slot, itemID, link, quality, count }` |
 | `"shoptile"` | `icon`, `name` | each fill of the shelf | `{ tab, index, id, link }` |
 | `"craftrow"` | `icon`, `name` | each fill of the list | `{ recipeID }` |
+| `"auctionrow"` (1.31) | `icon`, `name` | each fill of the row: a search, a sort, a scroll, a new price | `{ page, itemKey, id, auctionID }` |
+| `"mailrow"` (1.31) | `icon`, `name` | each fill of the inbox list | `{ letter }` |
+| `"mailitem"` (1.31) | `icon`, `name` | each fill of the open letter | `{ letter, slot, id }` |
+| `"senditem"` (1.31) | `icon`, `name` | each fill of the Send tab's items | `{ slot, id }` |
+| `"questitem"` (1.31) | `icon`, `name` | each fill of the quest page | `{ questID, type, index, id, link }` |
+| `"craftresult"` (1.31) | `icon`, `name` | each fill of the recipe page, not a change of its count alone | `{ recipeID, id }` |
 | `"tooltip"` (1.12) | `panel`, `light`, `banner`, `icon`, `title`, `bar`; 1.13: `dps` (a weapon's big damage per second line) | each layout of the Rich card ([Tooltips](#tooltips-17-112)) | `{ kind, style, unit, link, spellID }` |
 | `"rollcard"` (1.13) | `card`, `line` (the quality line along its top), `icon`, `name`, `sub`, `summary` (the line saying where the roll stands), `bar` and `time` (the time left), `buttons` (by pick: `need`, `greed`, `transmog`, `disenchant`, `pass`), `rows` (a line per pick anyone made, Need first, Pass last: each `{ frame, name, pick, kind }`; `name` is the line's text, the names with their rolls, `pick` its icon, `kind` the pick) | a new roll on the card, each pick, roll and winner, the time running low | `{ rollID, link, itemID, quality, done, mine (your pick), winner (a name), timeLow, sample, players = { { name, class, pick, roll, self, winner }, ... } }` |
 
@@ -715,7 +764,7 @@ local me = API.For("MyAddon")
 | `me.RegisterTestPart(key, label, available)` | A part that `/dui test` shows. Check it with `DaylightUI.TestPartShown("plugin.MyAddon." .. key)`. |
 | `me.RegisterCommand(word, fn, help)` | `/dui <word>` runs `fn(rest)`. `false` when the word is taken. |
 | `me.RegisterSkin(addon, fn)` | Dresses another addon's window when that addon loads (below). |
-| `me.AddOptionsGroup(pageId, group, after)` | Your settings on one of Daylight UI's pages (below). |
+| `me.AddOptionsGroup(pageId, group, after)` | A card of your settings in your own section of the options window (below). |
 | `me.On(event, fn)` | `API.On` with your name filled in. |
 
 ### A settings button on your mover (1.22)
@@ -727,10 +776,9 @@ me.RegisterMover(MyFrame, "frame", "My Frame", { "CENTER", UIParent, "CENTER", 0
 
 The handle's settings button then leaves unlock mode and opens the options window on `page`, scrolled
 to the `setting` row and flashing it, as the handles of Daylight UI's own frames do. `page` is a page
-id: one of your module's pages (`"<Module>.<id>"`), or a Daylight UI page you added a group to with
-`me.AddOptionsGroup` (`"UnitFrames.raid"`). `setting` is the row's `key` (leave it out to just open
-the page). A row of yours on a Daylight UI page is found in your own settings, never mixed up with a
-Daylight UI row of the same key; give `scope` when that row saves in a module of yours with another
+id: one of your module's pages (`"<Module>.<id>"`) or a Daylight UI page. `setting` is the row's
+`key` (leave it out to just open the page). A row you added with `me.AddOptionsGroup` is found in
+your own section whatever page you name, never mixed up with a Daylight UI row of the same key; give `scope` when that row saves in a module of yours with another
 name than your plugin. While the page isn't there (its module off), the handle has no settings
 button. A bad `opts` refuses the mover with one line in chat.
 
@@ -766,8 +814,8 @@ end)
 `false` when the player has Daylight UI's Skins module turned off. An error in `fn` names your addon
 once in chat and stops that skin.
 
-Since 1.22 each skin also gets a switch of its own for the player, on Game windows › Game window
-skins, in the Other addons card, beside the skins Daylight UI ships, named after the addon it dresses. It's on unless the
+Since 1.22 each skin also gets a switch of its own for the player, named after the addon it dresses:
+since 1.30 on a Window skins card on your section's Settings page. It's on unless the
 player turns it off (that takes a `/reload`), and while it's off your `fn` never runs. It shows only
 while that addon is installed.
 
@@ -821,14 +869,18 @@ me.RegisterSkin("SomeAddon", function(Kit)
 end)
 ```
 
-### Put your settings on a Daylight UI page
+### Add a card of settings
+
+Your options always stay in your own section under Plugins. Since 1.30 nothing of a plugin's goes on
+Daylight UI's own pages: a group, a page or a window card that asks for one lands in your section
+instead, and anything put straight into Daylight UI's page tables is taken out again.
 
 ```lua
 DaylightUI:RegisterPlugin("MyAddon", { needs = { 1, 1 } })
 DaylightUI:RegisterModule("MyAddon", { plugin = "MyAddon", label = "My Addon",
     defaults = { showHots = true, size = 10 } })
 
-me.AddOptionsGroup("UnitFrames.raid", {
+me.AddOptionsGroup("MyAddon.main", {
     label = "HoT markers",
     items = {
         { type = "toggle", key = "showHots", label = "Show HoT markers", desc = "A dot for each of your HoTs.", default = true },
@@ -838,8 +890,9 @@ me.AddOptionsGroup("UnitFrames.raid", {
 })
 ```
 
-The group shows on the page as a card titled "HoT markers - From MyAddon" (the name you gave
-`API.For`). Rows with a `key` save in your module's settings (`API.GetSetting("MyAddon", "showHots")`), in the player's profile. Row types:
+The group shows as a card titled "HoT markers". The page is one of yours (`"<Module>.<id>"`). Any
+other page id, a Daylight UI page included (`"UnitFrames.raid"`, as older plugins ask for), puts the
+card on a Settings page at the end of your section. Rows with a `key` save in your module's settings (`API.GetSetting("MyAddon", "showHots")`), in the player's profile. Row types:
 `toggle`, `slider` (`min`, `max`, `step`), `dropdown` (`values = { key = "Shown word" }`), `color`
 (`{ r, g, b }`), `button` (`func`), `text`, and since 1.22 `custom` (below). `disabled` and `hidden` take a function of `get`. A row
 that isn't right is left out with one line in chat; it can't break the page.
@@ -887,7 +940,7 @@ label, desc)` returns the row. Its value is a font's key, `"general"` = the play
 as its default); `API.FontFile(value)` turns it into a path for `SetFont`.
 
 ```lua
-me.AddOptionsGroup("appearance", { label = "My Addon", items = {
+me.AddOptionsGroup("MyAddon.main", { label = "My Addon", items = {
     API.FontRow("font", "My Addon's font", "The font of My Addon's window."),
     { type = "button", label = "Reset my window", func = function() MyAddon:Reset() end },
 } })
@@ -1117,8 +1170,15 @@ compare tooltip of what you have on: `data.link`, `data.itemID`; `"item"` runs t
 | `lines.Gap()` | a little room | a blank line |
 | `lines.Bar(label, value, max, color)` (1.12) | a row "value / max" and a thin bar in `color` (or the accent) | "label  value / max" |
 | `lines.Tag(text, color)` (1.12) | a tag in the card's header | a line |
+| `lines.Chip(text, color)` (1.31) | on a `"compare"` tooltip, a chip in the "If you swap" row at the bottom, after the game's own stat changes; yours alone still gets the row. On any other tooltip, a sentence | a line |
 | `lines.Section(title)` (1.12) | a small heading in the accent | a line in the accent |
 | `lines.Tiles({ { value, caption, color }, ... })` (1.12) | value tiles side by side | one line, "value caption · value caption" |
+
+```lua
+me.AddTooltipLines("compare", function(lines, data)
+    if data.link and MyAddon:WouldLose(data.link) then lines.Chip("- Set bonus", API.Colors().BAD) end
+end)
+```
 
 Colors are `{ r, g, b }`. A line already there is never added twice, so it's fine that item tooltips
 refill several times a second. A value the game keeps secret comes as `nil`. On the Rich card your
@@ -1430,6 +1490,68 @@ at full alpha on its own spot. Leave out `open` or `close` and that way is a pla
 that only fade (the bags, the options window) take your alpha but never move: moving them each
 frame costs frame rate. Motion effects off still snaps everything. A motion that errors is said
 once and windows glide again. `API.WindowMotions()` lists them, Glide first.
+
+## Bar animations of your own (1.32)
+
+```lua
+me.AddBarMotion("pulse", {
+    label = "Pulse",
+    build = function(m)                         -- once per bar, the first time it's picked
+        m.glow = m:Layer(nil, "ADD")            -- a layer over the whole fill
+        m.hit = m:Layer(nil, "ADD")
+        m.hit:SetAlpha(0)
+        local loop = m:Loop()
+        loop:SetLooping("BOUNCE")               -- there and back
+        m.fade = loop:CreateAnimation("Alpha")
+        m.fade:SetTarget(m.glow)
+        m.fade:SetDuration(1.5)
+    end,
+    paint = function(m, lo, hi, strength)       -- the colors to use now
+        m.glow:SetVertexColor(hi[1], hi[2], hi[3])
+        m.fade:SetFromAlpha(0)
+        m.fade:SetToAlpha(0.5 * strength)
+        m.hit:SetVertexColor(1, 1, 1)
+    end,
+    react = function(m, heal, size)             -- a hit (heal = false) or a heal
+        m:Flash(m.hit, (heal and 0.6 or 0.3) * size)
+    end,
+})
+```
+
+Your animation joins Flow, Tide and the rest in every Bar animation menu (unit frames, cast bars,
+nameplates, the Cooldown Manager's bars...) as "Pulse (YourPlugin)", with the player's speed,
+strength, colors and flip settings. `API.BarMotion` takes it for bars of your own as
+`"YourPlugin:pulse"`. Nobody wears it until they pick it. `label`, `build` and `paint` are needed,
+the rest isn't:
+
+- `build(m)` makes your pieces, with the calls below. Keep them on `m`, under names of your own.
+- `layout(m)` runs after a bar changes size or direction. `m.width` and `m.height` (the bar's) and
+  `m.left` (`true` when the moving end is on the left) are up to date, and `m.kind` says what the bar
+  shows (`"health"`, `"power"`, `"cast"`...).
+- `paint(m, lo, hi, strength)` runs when the colors or settings change. `lo` and `hi` are
+  `{ r, g, b }`, `strength` 0 to 1.
+- `react(m, heal, size)` runs on health bars when the unit is hit or healed, unless the player
+  turned reactions off. `size` is their Reaction size. The game keeps the amount secret.
+- `flow = true` keeps Flow's rolling colors under yours.
+
+What `m` can do:
+
+- `m:Layer(file, blend)`: a texture lying exactly over the fill, cut to its angled edge (plain white
+  without a `file`). It grows with the fill, so don't anchor or size it.
+- `m:Tip(span, file, blend)`: a light riding the fill's moving end, `span` bar heights wide (4 when
+  left out). Draw its art for a bar filling right: it's mirrored on one filling left. A `FlipBook`
+  can't be mirrored that way, so give it a second sheet when `m.left` is `true`.
+- `m:Loop()`: a repeating animation group for the game's own animations (`Alpha`, `FlipBook`), each
+  with `SetTarget` on one of your layers. Daylight UI starts it, stops it and runs it at the player's
+  speed.
+- `m:Flash(layer, peak)`: lights a layer to `peak` and fades it away. Start that layer at alpha 0.
+
+Later layers lie over earlier ones: six deep, or three with `flow`. Let the loops do the moving: an
+`OnUpdate` on every health bar in a raid costs frame rate. The bar's value is secret in a fight, so
+there's no call for it: layers and tips follow the fill by themselves. Upright bars stay still, and
+so does everything with Motion effects off. An animation that errors is said once and its bars stand
+still. The player's pick is kept, then and while your addon is off. Call `AddBarMotion` again with
+the same key to change it.
 
 ## Accents (1.20)
 

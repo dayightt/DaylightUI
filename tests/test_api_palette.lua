@@ -116,6 +116,32 @@ T.test("palette: in a fight nothing changes until it ends, then once", function(
     T.truthy(near(DUI.Style.BORDER[1], 0.9))
 end)
 
+-- Between fights in a PvP match the client's aura buttons stay locked: a text on
+-- one refuses every call, reading its color too.
+T.test("palette: a text on a locked aura button waits for the lock, and takes no other text down with it", function()
+    local DUI = stub.Load()
+    settle()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local texts = {}
+    for i = 1, 6 do
+        texts[i] = f:CreateFontString()
+        DUI.Palette.Paint(texts[i], "SetTextColor", DUI.Style.INK.LABEL)
+    end
+    local read = texts[3].GetTextColor
+    texts[3].GetTextColor = function(self)
+        if DUI.Restricted() then error("calling 'GetTextColor' on bad self") end
+        return read(self)
+    end
+    stub.SetRestriction("PvPMatch", true)
+    DUI:Set("general", "palette", { ["ink.label"] = RED })
+    settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.SetRestriction("PvPMatch", false)
+    settle()
+    for i = 1, 6 do T.truthy(shows(texts[i], "GetTextColor", RED), "text " .. i) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("palette: a saved profile's palette is there from the first paint after a reload", function()
     local DUI = stub.Load()
     settle()

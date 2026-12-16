@@ -121,6 +121,7 @@ local function alphaAnim(g, from, to, dur, delay)
     a:SetDuration(dur)
     if delay then a:SetStartDelay(delay) end
     a:SetSmoothing("OUT")
+    return a
 end
 
 -- A window's fade is stepped by hand with SetAlpha on the window kit's driver,
@@ -182,17 +183,19 @@ function Motion.Pop(region, from, dur)
     region:SetAlpha(1)
     if not Motion.On() then return end
     dur = dur or Motion.NORMAL
+    from = from or 0.6
     local g = region.__duiPop
     if g then g:Stop() else
         g = region:CreateAnimationGroup()
-        local s = g:CreateAnimation("Scale")
-        s:SetScaleFrom(from or 0.6, from or 0.6)
-        s:SetScaleTo(1, 1)
-        s:SetDuration(dur)
-        s:SetSmoothing("OUT")
-        alphaAnim(g, 0, 1, dur)
+        g.grow = g:CreateAnimation("Scale")
+        g.grow:SetScaleTo(1, 1)
+        g.grow:SetSmoothing("OUT")
+        g.fade = alphaAnim(g, 0, 1, dur)
         region.__duiPop = g
     end
+    g.grow:SetScaleFrom(from, from)
+    g.grow:SetDuration(dur)
+    g.fade:SetDuration(dur)
     g:Play()
 end
 
@@ -200,16 +203,17 @@ end
 -- already shown.
 function Motion.Bump(region, from, dur)
     if not Motion.On() then return end
+    from = from or 1.15
     local g = region.__duiBump
     if g then g:Stop() else
         g = region:CreateAnimationGroup()
-        local s = g:CreateAnimation("Scale")
-        s:SetScaleFrom(from or 1.15, from or 1.15)
-        s:SetScaleTo(1, 1)
-        s:SetDuration(dur or Motion.FAST)
-        s:SetSmoothing("OUT")
+        g.grow = g:CreateAnimation("Scale")
+        g.grow:SetScaleTo(1, 1)
+        g.grow:SetSmoothing("OUT")
         region.__duiBump = g
     end
+    g.grow:SetScaleFrom(from, from)
+    g.grow:SetDuration(dur or Motion.FAST)
     g:Play()
 end
 
@@ -775,6 +779,26 @@ function Motion.AlphaTo(region, to, dur, hide)
     if key.goal == to and from ~= to and not snap and tweens[key] then return end
     key.goal, key.to, key.hide = to, to, hide
     Motion.Tween(key, from, to, dur or Motion.FAST, key.step, key.done)
+end
+
+-- Stops a Pop or SlideIn still playing on a region: each ends by lighting it,
+-- which would undo a fade out started meanwhile.
+function Motion.StopEntrance(region)
+    if region.__duiPop then region.__duiPop:Stop() end
+    local m = region.__duiMotion
+    if m and m.slideIn then m.slideIn:Stop() end
+end
+
+-- Puts a region at an alpha now, shown or not, ending whatever was still
+-- moving it.
+function Motion.HoldAlpha(region, a)
+    Motion.StopEntrance(region)
+    local key = region.__duiAlphaKey
+    if key then
+        Motion.Tween(key, 0, 0, 0)
+        key.goal = nil
+    end
+    region:SetAlpha(a)
 end
 
 -- Counts a number from what this text last showed up to `to`, writing each

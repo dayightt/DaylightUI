@@ -2361,7 +2361,10 @@ local profilesPage = DUI.Options.RegisterPage({
 -- A card per pack under Ready-made. Packs register as their addons load,
 -- before the window first draws the page (like the Gradients page's late pairs).
 PAGE_GROUPS = profilesPage.groups
-DUI.On("PacksChanged", function() profilesPage.groups = profileGroups(PAGE_GROUPS) end)
+DUI.On("PacksChanged", function()
+    profilesPage.groups = profileGroups(PAGE_GROUPS)
+    DUI.Options.Seal(profilesPage)
+end)
 
 DUI.RegisterCommand("export", function() Profiles.ShowExport() end, function() return L["/dui export - the profile in use as text to share"] end)
 DUI.RegisterCommand("import", function() Profiles.ShowImport() end, function() return L["/dui import - add a shared DaylightUI profile"] end)

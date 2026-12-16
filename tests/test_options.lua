@@ -326,6 +326,50 @@ T.test("frame pages carry a live sample; other pages don't", function()
     end
 end)
 
+-- Each letter typed asked every row of every page whether it was hidden and made
+-- its texts lowercase again: thousands of rows, a freeze per letter in game.
+T.test("a search asks only the rows its words fit whether they're hidden, and reads each text once", function()
+    local DUI = stub.Load({ module = true })
+    local O = DUI.Options
+    local asked, rows = 0, 0
+    for _, page in O.Pages() do
+        for _, group in ipairs(page.groups) do
+            for _, item in ipairs(group.items) do
+                rows = rows + 1
+                local was = item.hidden
+                item.hidden = function(get) asked = asked + 1; return was ~= nil and was(get) == true end
+            end
+        end
+    end
+    T.truthy(rows > 300, "a window full of rows")
+    local hits = O.Search("portrait")
+    T.truthy(#hits > 0)
+    T.truthy(asked < rows / 4, asked .. " of " .. rows .. " rows asked")
+    local lower, lowered = string.lower, 0
+    string.lower = function(...) lowered = lowered + 1; return lower(...) end
+    local again = O.Search("portrait")
+    string.lower = lower
+    T.eq(#again, #hits, "the same rows")
+    T.truthy(lowered < rows / 4, lowered .. " texts made lowercase again")
+end)
+
+T.test("a row whose words changed is found by the new ones", function()
+    local DUI = stub.Load({ module = true })
+    local O = DUI.Options
+    local page = O.GetPage("UnitFrames.target")
+    local item = O.Search("debuffs from others")[1].item
+    local label = item.label
+    item.label = "Zebra crossing"
+    T.eq(O.CountMatches(page, "zebra"), 1)
+    item.label = label
+    T.eq(O.CountMatches(page, "zebra"), 0)
+    item.pickLabel = "Walrus"
+    T.eq(O.CountMatches(page, "walrus " .. label:lower()), 1)
+    item.pickLabel = "Otter"
+    T.eq(O.CountMatches(page, "walrus " .. label:lower()), 0)
+    T.eq(O.CountMatches(page, "otter " .. label:lower()), 1)
+end)
+
 T.test("search matches labels, descriptions and card titles", function()
     local DUI = stub.Load({ module = true })
     local O = DUI.Options

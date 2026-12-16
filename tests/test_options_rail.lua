@@ -1070,6 +1070,7 @@ test("the rail's search box opens results; a group clicked while searching ends 
     T.truthy(box and isUnder(box, nav.rail), "the search box sits in the rail")
     T.eq(box:GetHeight(), 26, "26 tall")
     box:SetText("width")
+    stub.RunTimers()
     T.truthy(P.Results():IsShown(), "typing shows the results")
     P.GroupButton("nameplates"):Click()
     settle(DUI)
