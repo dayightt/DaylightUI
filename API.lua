@@ -1692,7 +1692,7 @@ end
 -- its errors carry the name.
 
 local views = {}
-local pending = {} -- pageId -> groups held until the page exists { group, after, name }
+local pending = {} -- groups held until login { pageId, group, after, name }, in order
 
 local function chat(fmt, ...) DUI.Print(string.format(fmt, ...)) end
 
@@ -1744,24 +1744,18 @@ local function pluginRow(src, scope, owner)
     return item
 end
 
--- Puts a plugin's group on its page (once). True when it was placed.
-local function placeGroup(pageId, entry)
-    local page = DUI.Options.GetPage(pageId)
-    if not page then return false end
+-- Puts a plugin's group in the plugin's own section: on the page it names when
+-- that page is the plugin's, else on its Settings page (Options.AddPluginCard).
+local function placeGroup(entry)
     local scope = str(entry.group.scope) or entry.name
     if not DUI:GetModule(scope) then
-        -- Daylight UI's pages are built before a plugin's addon loads (and registers its
-        -- module), so until login it waits. At login it's placed or rejected.
-        if not DUI.loggedIn then return false end
-        entry.done = true
         DUI.Print(string.format(L["%s: its options need a module called %s."], entry.name, scope))
-        return true
+        return
     end
-    entry.done = true
     local card = {}
     for k, v in pairs(entry.group) do card[k] = v end
     card.tab = nil -- never starts a tab of the page
-    card.label = string.format("%s - %s", tostring(entry.group.label or ""), string.format(L["From %s"], entry.name))
+    card.label = str(entry.group.label) or entry.name
     local items = {}
     for i, src in ipairs(entry.group.items or {}) do
         -- Validated like Daylight UI's own pages' rows (Options.Validate). A bad one is left
@@ -1781,6 +1775,11 @@ local function placeGroup(pageId, entry)
         end
     end
     card.items = items
+    local page = DUI.Options.GetPage(entry.pageId)
+    if not (page and page.owner and page.section == DUI.Options.PluginSection(entry.name).id) then
+        DUI.Options.AddPluginCard(entry.name, card, scope)
+        return
+    end
     local at = #page.groups + 1
     if type(entry.after) == "string" then
         for i, g in ipairs(page.groups) do
@@ -1789,37 +1788,15 @@ local function placeGroup(pageId, entry)
     end
     table.insert(page.groups, at, card)
     DUI.Fire("OptionsChanged")
-    return true
 end
 
--- Each page's waiting list is taken out first (placing fires OptionsChanged,
--- which re-enters here), placed in arrival order, and whatever didn't land
--- goes back in front of anything queued meanwhile.
-local function placePending()
-    local ids = {}
-    for pageId in pairs(pending) do ids[#ids + 1] = pageId end
-    for _, pageId in ipairs(ids) do
-        local list = pending[pageId]
-        pending[pageId] = nil
-        local left = {}
-        for _, entry in ipairs(list or {}) do
-            -- Each runs under its plugin's name, so one that errors is reported and
-            -- dropped without taking other plugins' waiting groups with it.
-            if not entry.done then
-                local ok, landed = callAs(entry.name, placeGroup, pageId, entry)
-                if ok and not landed then left[#left + 1] = entry end
-            end
-        end
-        if #left > 0 then
-            local more = pending[pageId]
-            if more then for _, e in ipairs(more) do left[#left + 1] = e end end
-            pending[pageId] = left
-        end
-    end
-end
-
-DUI.On("OptionsChanged", function() if next(pending) then placePending() end end)
-DUI.On("Login", function() if next(pending) then placePending() end end)
+-- Each runs under its plugin's name, so one that errors is reported and dropped
+-- without taking other plugins' waiting groups with it.
+DUI.On("Login", function()
+    local list = pending
+    pending = {}
+    for _, entry in ipairs(list) do callAs(entry.name, placeGroup, entry) end
+end)
 
 local View = {}
 
@@ -3749,34 +3726,26 @@ function View.RegisterCommand(v, word, fn, help)
     return true
 end
 
--- Pages that rebuild their groups from scratch (a plugin's group would vanish).
-local OWN_GROUPS = { plugins = true, profiles = true, gradients = true }
-
 -- group = { label, desc?, items }. Rows with a key store it in the plugin's
--- own settings. A page that doesn't exist yet (module off, not built) gets it
--- when it appears. after is the label of a group on that page to follow.
+-- own settings. It always lands in the plugin's own section: on pageId when
+-- that is one of the plugin's pages (after the group labeled after), else on
+-- the plugin's Settings page. Before login it waits, since the plugin's own
+-- module and pages may still be on their way.
 function View.AddOptionsGroup(v, pageId, group, after)
     if not str(pageId) or type(group) ~= "table" or type(group.items) ~= "table" then return false end
-    if OWN_GROUPS[pageId] then
-        chat(L["%s: the %s page makes its own groups and takes none from plugins."], v.name, pageId)
-        return false
+    local entry = { pageId = pageId, group = group, after = after, name = v.name }
+    if not DUI.loggedIn then
+        pending[#pending + 1] = entry
+        return true
     end
-    local entry = { group = group, after = after, name = v.name }
-    local ok, landed = callAs(v.name, placeGroup, pageId, entry)
-    if not ok then return false end
-    if not landed then
-        local list = pending[pageId]
-        if not list then list = {}; pending[pageId] = list end
-        list[#list + 1] = entry
-    end
-    return true
+    return (callAs(v.name, placeGroup, entry))
 end
 
 -- Skins another addon's window in Daylight UI's look when that addon loads: fn(Kit)
 -- runs once it's there (return false to be called again as more addons
 -- load). This is the Skins engine's third-party kind: an error in fn names
--- the addon once in chat and stops it. The player gets a switch for it beside
--- the built-in addon skins. False when the Skins module isn't present. A plugin the game
+-- the addon once in chat and stops it. The player gets a switch for it in the
+-- plugin's own section. False when the Skins module isn't present. A plugin the game
 -- loads before DaylightUI_Skins (name sorts first) has its skin held until
 -- Skins loads.
 local SKINS_ADDON = "DaylightUI_Skins"
@@ -3813,11 +3782,11 @@ function View.RegisterSkin(v, addon, fn)
     local key = prefixed(v, addon)
     if skinKeys[key] then return true end
     local Skins = skinsReady()
-    -- Its own switch on Extras > Window skins, under Other addons, like the
-    -- skins Daylight UI ships. Saved per profile; no dots in the key (a path).
+    -- Its own switch, on the plugin's Settings page. Saved per profile beside
+    -- the skins Daylight UI ships; no dots in the key (a path).
     local switch = ("plugin_" .. v.name .. "_" .. addon):gsub("[^%w_]", "_")
     local def = { key = key, addon = addon, label = addon, apply = fn, switch = switch,
-        switchSpec = { addon = addon, label = addon,
+        switchSpec = { addon = addon, label = addon, plugin = v.name,
             desc = string.format(L["Its windows in Daylight UI style, dressed by %s."], v.name) } }
     if Skins then
         skinKeys[key] = true

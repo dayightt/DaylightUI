@@ -158,14 +158,98 @@ end
 -- Sections and pages
 -- ---------------------------------------------------------------------
 
-function Options.RegisterSection(id, label, order)
+-- Another addon's pages, cards and rows stay in its own section under Plugins,
+-- whatever section, page or window card it asks for. page.owner is the name its
+-- section goes by, nil on Daylight UI's pages.
+
+-- The addon making the call that reached one of the functions below, or nil for
+-- Daylight UI. Registering a plugin makes Daylight UI redraw a page of its own,
+-- so with Daylight UI's code in between, a page it lists (id) is still its own.
+local function outsider(folder, direct, id)
+    if folder and (direct or not Options.IsListed(id)) then return folder end
+end
+
+-- The section of the plugin (or plain addon) called name, made when missing.
+function Options.PluginSection(name)
+    local P = DUI.Plugins
+    local mod = DUI:GetModule(name)
+    local p = P.Find(name) or mod and mod.plugin and P.Find(mod.plugin)
+    local id = p and p.section or "plugin:" .. name
+    local s = sections[id]
+    if not s then
+        s = { id = id, label = p and p.title or mod and mod.label or name, order = P.ORDER + 900, pages = {} }
+        sections[id] = s
+    end
+    s.plugin = s.plugin or name
+    return s
+end
+
+local function addSection(id, label, order)
     if not sections[id] then
         sections[id] = { id = id, label = label, order = order or 100, pages = {} }
     end
     return sections[id]
 end
 
-function Options.RegisterPage(page)
+function Options.RegisterSection(id, label, order)
+    local folder, direct
+    if DUI.Plugins then folder, direct = DUI.Plugins.Maker() end
+    if folder and direct then return Options.PluginSection(folder) end
+    return addSection(id, label, order)
+end
+
+-- What each of Daylight UI's pages was given to show: its list of cards, and
+-- each card's rows. Options.Sweep puts a page back to it, so a card another
+-- addon slips into those lists never shows. Code of Daylight UI's that changes
+-- a page's cards or rows later calls Options.Seal after.
+local seals = {}
+
+local function copyList(t)
+    local out = {}
+    for i, v in ipairs(t or {}) do out[i] = v end
+    return out
+end
+
+function Options.Seal(page)
+    if page.owner then return end
+    local seal = { groups = page.groups, cards = copyList(page.groups), rows = {}, lists = {} }
+    for _, g in ipairs(seal.cards) do
+        seal.lists[g], seal.rows[g] = g.items, copyList(g.items)
+    end
+    seals[page] = seal
+end
+
+-- Makes list hold exactly what want does. Returns how many places were off.
+local function restore(list, want)
+    local off = 0
+    for i = 1, math.max(#list, #want) do
+        if list[i] ~= want[i] then off = off + 1 end
+    end
+    if off > 0 then
+        for i = math.max(#list, #want), 1, -1 do list[i] = want[i] end
+    end
+    return off
+end
+
+-- Puts one page (every page when none is given) back to its seal. Returns how
+-- many changes were undone.
+function Options.Sweep(only)
+    local off = 0
+    for page, seal in pairs(only and { [only] = seals[only] } or seals) do
+        if page.groups ~= seal.groups then page.groups, off = seal.groups, off + 1 end
+        off = off + restore(page.groups, seal.cards)
+        for g, rows in pairs(seal.rows) do
+            if g.items ~= seal.lists[g] then g.items, off = seal.lists[g], off + 1 end
+            if g.items then off = off + restore(g.items, rows) end
+        end
+    end
+    if off > 0 then DUI.Fire("OptionsChanged") end
+    return off
+end
+
+local function addPage(page, owner)
+    page.owner = owner
+    if owner then page.section = Options.PluginSection(owner).id end
     assert(not pages[page.id], "options page already registered: " .. tostring(page.id))
     local section = assert(sections[page.section], "unknown options section: " .. tostring(page.section))
     for _, e in ipairs(Options.ValidatePage(page)) do DUI.Print(string.format(L["Options (%s): %s"], page.id, e)) end
@@ -173,8 +257,32 @@ function Options.RegisterPage(page)
     pages[page.id] = page
     section.pages[#section.pages + 1] = page
     table.sort(section.pages, function(a, b) return a.order < b.order end)
+    Options.Seal(page)
     DUI.Fire("OptionsChanged")
     return page
+end
+
+function Options.RegisterPage(page)
+    local owner
+    if DUI.Plugins then
+        local folder, direct = DUI.Plugins.Maker()
+        owner = outsider(folder, direct, page.id)
+    end
+    return addPage(page, owner)
+end
+
+-- A card an addon asked to put on one of Daylight UI's pages, on a Settings page
+-- at the end of the addon's own section instead. Returns the page.
+function Options.AddPluginCard(name, card, scope)
+    local id = Options.PluginSection(name).id:gsub("^plugin:", "") .. ".added"
+    local page = pages[id]
+    if page then
+        page.groups[#page.groups + 1] = card
+        DUI.Fire("OptionsChanged")
+        return page
+    end
+    return addPage({ id = id, label = "Settings", order = 100000, scope = scope or "general", defaults = {},
+        groups = { card } }, name)
 end
 
 local function pageShown(page)
@@ -232,7 +340,8 @@ end
 -- mod.section files the pages under another section, ordered by
 -- mod.pageOrder. Skins and the extra windows share the QoL section this way;
 -- where the rail lists a page is Options.GROUPS (Groups.lua), not its section.
--- One page can do the same on its own with p.section and p.order.
+-- One page can do the same on its own with p.section and p.order. Only Daylight
+-- UI's modules can: another addon's pages always go in its own section.
 -- A plugin's custom row: build, update and height run under its name, so an
 -- error is reported and leaves the row empty instead of breaking the page.
 -- Returns a copy; the plugin's own table is left as it was.
@@ -283,10 +392,14 @@ function Options.GuardSample(sample, name)
 end
 
 function Options.RegisterModule(mod)
-    if mod.windowCard then return Options.AddWindowCard(mod) end
+    local folder, direct
+    if DUI.Plugins then folder, direct = DUI.Plugins.Maker() end
+    local owner = mod.plugin and DUI.Plugins.Find(mod.plugin) and mod.plugin
+        or (mod.plugin or mod.madeBy) and mod.name or direct and folder or nil
+    if mod.windowCard and not owner then return Options.AddWindowCard(mod) end
     local section = mod.section or mod.name
-    if not mod.section then Options.RegisterSection(mod.name, mod.label or mod.name, mod.order or 100) end
-    local plugin = mod.pluginTitle
+    if not owner and not mod.section then addSection(mod.name, mod.label or mod.name, mod.order or 100) end
+    local plugin = mod.pluginTitle or owner
     for i, p in ipairs(mod.options.pages or {}) do
         local groups, sample = p.groups, p.sample
         if plugin then
@@ -302,12 +415,12 @@ function Options.RegisterModule(mod)
                 groups[g] = copy
             end
         end
-        Options.RegisterPage({
+        addPage({
             id = mod.name .. "." .. tostring(p.id), section = p.section or section, label = p.label, desc = p.desc,
             order = p.order or (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
             preview = p.preview, sample = sample, hidden = p.hidden, fadeSection = p.fadeSection, mapKey = p.mapKey, locked = p.locked, within = p.within,
             onShow = p.onShow, hideLocked = p.hideLocked, resetAll = p.resetAll,
-        })
+        }, owner)
     end
 end
 
@@ -318,6 +431,12 @@ end
 Options.WINDOWS_PAGE = "windows"
 local windowsPage
 function Options.AddWindowCard(mod)
+    local folder, direct
+    if DUI.Plugins then folder, direct = DUI.Plugins.Maker() end
+    if mod.plugin or mod.madeBy or (folder and direct) then
+        mod.madeBy = mod.madeBy or folder
+        return Options.RegisterModule(mod)
+    end
     local defaults = mod.defaults or {}
     local function get(key) return DUI:Get(mod.name, key) end
     for _, p in ipairs(mod.options.pages or {}) do
@@ -343,6 +462,7 @@ function Options.AddWindowCard(mod)
         local card = { label = p.label, desc = p.desc, items = items }
         if windowsPage then
             windowsPage.groups[#windowsPage.groups + 1] = card
+            Options.Seal(windowsPage)
             DUI.Fire("OptionsChanged")
         else
             windowsPage = Options.RegisterPage({ id = Options.WINDOWS_PAGE, section = mod.section, label = "More windows",
@@ -572,11 +692,13 @@ end
 
 -- A page can file its fade rows under another section's card on General's Fade
 -- page (page.fadeSection), listed there even while the page itself is hidden.
+-- Another addon's pages are left out: their fades stay on their own pages.
 function Options.FadePages(sectionId)
     local out = {}
     for _, p in ipairs(allPages()) do
         local own = p.section == sectionId
-        if p.fadeSection == sectionId or (own and not p.fadeSection and pageShown(p)) then out[#out + 1] = p end
+        if p.owner then -- not on Daylight UI's Fade page
+        elseif p.fadeSection == sectionId or (own and not p.fadeSection and pageShown(p)) then out[#out + 1] = p end
     end
     return out
 end
@@ -942,6 +1064,7 @@ end
 function Options.Search(query)
     local out = {}
     if query == nil or query == "" then return out end
+    Options.Sweep()
     for _, page in Options.Pages() do
         for _, group in ipairs(page.groups) do
             for _, item in ipairs(group.items) do
@@ -2234,6 +2357,7 @@ local fadePage = Options.RegisterPage({
 })
 DUI.On("Login", function()
     for _, group in ipairs(DUI.Fade.HubGroups()) do fadePage.groups[#fadePage.groups + 1] = group end
+    Options.Seal(fadePage)
 end)
 
 -- Damage numbers page: the game's own floating numbers (DamageText.lua).
@@ -2347,7 +2471,10 @@ local gradientPage = Options.RegisterPage({
     desc = "The two-color pairs behind the gradient accent, bars, cast bars, reputation and more, wherever a gradient is picked.",
     groups = gradientGroups(),
 })
-DUI.On("GradientsRegistered", function() gradientPage.groups = gradientGroups() end)
+DUI.On("GradientsRegistered", function()
+    gradientPage.groups = gradientGroups()
+    Options.Seal(gradientPage)
+end)
 
 Options.RegisterPage({
     id = "layout", section = "core", label = "Layout", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,

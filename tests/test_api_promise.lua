@@ -122,7 +122,7 @@ T.test("api promise: a big plugin uses every promised call", function()
 
     stub.FireEvent("PLAYER_LOGIN")
     stub.RunTimers()
-    local page, card = DUI.Options.GetPage("appearance")
+    local page, card = DUI.Options.GetPage("BigPlugin.added")
     for _, g in ipairs(page.groups) do if string.find(g.label, "Big", 1, true) then card = g end end
     T.truthy(card, "the options group landed")
     T.eq(#card.items, 1)

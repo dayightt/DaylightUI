@@ -174,7 +174,7 @@ T.test("plugins: a mistake in the call is an error; a module naming a plugin tha
     end)
     T.truthy(stub.ChatContains("NoSuchPlugin"), "said")
     T.truthy(DUI:GetModule("Lost").enabled, "still on")
-    T.truthy(sectionOf(DUI, "Lost"), "in a section of its own")
+    T.truthy(sectionOf(DUI, "plugin:Lost"), "in a section of its own")
 end)
 
 T.test("plugins: an error in a plugin's own code says the plugin's name", function()
@@ -317,7 +317,7 @@ T.test("plugins: a plugin that requires Daylight UI without the name in the AddO
     local ok, err, undo
     local DUI = withPlugin(function(DUI)
         stub.addonMeta.Rip = { Title = "Rip Bars" }
-        ok, err, undo = asAddon(from("Rip"), { Rip = { "DaylightUI" } }, function()
+        ok, err, undo = asAddon(from("Rip", "DaylightUI"), { Rip = { "DaylightUI" } }, function()
             DUI.RegisterPlugin("Rip", { needs = { 1, 0 } })
             DUI:RegisterModule("RipBars", barsModule("RipBars", "Rip", { OnEnable = function() enabled = true end }))
         end)

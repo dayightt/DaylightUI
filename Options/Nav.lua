@@ -159,7 +159,9 @@ local function collect()
     for _, g in ipairs(Options.GROUPS) do
         local pages = {}
         for _, id in ipairs(g.pages) do
-            if Options.GetPage(id) then pages[#pages + 1] = id end
+            -- Another addon's page by this id stays in that addon's section.
+            local page = Options.GetPage(id)
+            if page and not page.owner then pages[#pages + 1] = id end
         end
         for _, page in ipairs(loose) do
             if Options.GroupOf(page.id) == g then pages[#pages + 1] = page.id end

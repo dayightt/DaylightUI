@@ -2715,7 +2715,6 @@ L["%s: the setup step was left out (%s)."] = "%s: Der Schritt für den Einrichtu
 L["%s: tooltip lines need a kind (unit, item, spell, world or compare) and a function."] = "%s: Tooltip-Zeilen brauchen eine Art (unit, item, spell, world oder compare) und eine Funktion."
 L["%s and %s both want to change %s; %s keeps it."] = "%s und %s wollen beide %s ändern. Es bleibt bei %s."
 L["%s: /dui %s is already taken."] = "%s: /dui %s ist bereits vergeben."
-L["%s: the %s page makes its own groups and takes none from plugins."] = "%s: Die Seite %s erstellt ihre Gruppen selbst und nimmt keine von Plugins an."
 L["%s: only Daylight UI's own functions can be hooked, not %s."] = "%s: Nur Funktionen von Daylight UI selbst lassen sich hooken, %s nicht."
 L["%s: %s already has a setting called %s."] = "%s: %s hat schon eine Einstellung namens %s."
 L["%s: a data text needs a key, a label and a text function."] = "%s: Ein Datentext braucht einen Schlüssel, ein Label und eine Textfunktion."

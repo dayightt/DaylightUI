@@ -1171,6 +1171,7 @@ function Panel.Show(id)
     if not Options.GetPage(id) then id = "home" end
     local page = Options.GetPage(id)
     if not page then return end
+    Options.Sweep(page)
     W.CloseMenu()
     resetPage.Disarm()   -- don't carry an armed reset over to a new page
     current = id

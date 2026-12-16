@@ -551,7 +551,6 @@ L["%s: DaylightUI has no event called %s."] = "%s: DaylightUI no tiene ningún e
 L["%s: fade %s left out something that isn't a frame."] = "%s: el fundido %s ha omitido un elemento que no es un marco."
 L["%s: its options need a module called %s."] = "%s: sus opciones necesitan un módulo llamado %s."
 L["%s: options row %d left out (%s)."] = "%s: fila de opciones %d omitida (%s)."
-L["%s: the %s page makes its own groups and takes none from plugins."] = "%s: la sección %s crea sus propios grupos y no toma ninguno de los complementos."
 L["+ %d already known"] = "+ %d ya conocidos"
 L["+ %d ignored"] = "+ %d ignorados"
 L["+ %d weapon skills"] = "+ %d habilidades de arma"

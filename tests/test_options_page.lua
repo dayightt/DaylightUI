@@ -586,7 +586,8 @@ local function loadLazy(opts)
     local spec = { login = false, before = function() controller(opts.pad == true) end }
     for _, name in ipairs(opts.modules or {}) do spec[name] = true end
     local DUI = stub.Load(spec)
-    DaylightUI:RegisterModule("LazyTest", { label = "Lazy test",
+    if opts.plugin then DUI.RegisterPlugin("LazyTest") end
+    DaylightUI:RegisterModule("LazyTest", { label = "Lazy test", plugin = opts.plugin and "LazyTest" or nil,
         defaults = { lA = true, lB = true, lW = 300, lC = true, lD = true },
         options = { pages = { lazyPage() } } })
     if opts.before then opts.before(DUI) end
@@ -772,10 +773,8 @@ test("a jump to a row on a tab not made yet makes it, opens it and lights the ro
 end)
 
 test("a plugin's card on a tab not made yet appears when the tab is picked", function()
-    local DUI, P = loadLazy({ before = function(DUI)
-        DaylightUI:RegisterModule("MyHeals", { label = "MyHeals", defaults = { on = false } })
-    end })
-    local v = DUI.API.For("MyHeals")
+    local DUI, P = loadLazy({ plugin = true })
+    local v = DUI.API.For("LazyTest")
     T.eq(v.AddOptionsGroup("LazyTest.lazy", { label = "Heals", items = {
         { type = "toggle", key = "on", label = "Show heals", desc = "Shows the heals.", default = false } } }, "Icons"), true)
     P.Show("LazyTest.lazy")
@@ -899,39 +898,30 @@ test("search results still draw live 30 px rows you can change in place", functi
 end)
 
 test("a plugin's card added after a named card takes its turn in the fill order right after it", function()
-    local DUI = stub.Load({ login = false, chat = true })
-    DaylightUI:RegisterModule("OptTest", { label = "List test", defaults = defaults(),
+    local DUI = stub.Load({ login = false })
+    DUI.RegisterPlugin("OptTest")
+    DaylightUI:RegisterModule("OptTest", { plugin = "OptTest", label = "List test", defaults = defaults(),
         options = { pages = { listPage() } } })
-    DaylightUI:RegisterModule("MyHeals", { label = "MyHeals", defaults = { on = false } })
     stub.FireEvent("PLAYER_LOGIN")
     DUI.Fade.SkipIntro()
     stub.RunTimers()
     local P = DUI.OptionsPanel
     columns(DUI)
-    local v = DUI.API.For("MyHeals")
+    local v = DUI.API.For("OptTest")
     T.eq(v.AddOptionsGroup("OptTest.list", { label = "Heals", items = {
         { type = "toggle", key = "on", label = "Show heals", desc = "Shows the heals.", default = false } } }, "Panel"), true)
-    local chatPage = DUI.Options.GetPage("Chat.chat")
-    local first = chatPage.groups[1].label
-    T.eq(v.AddOptionsGroup("Chat.chat", { label = "Heals", items = {
-        { type = "toggle", key = "on", label = "Show heals", desc = "Shows the heals.", default = false } } }, first), true)
-    for _, id in ipairs({ "OptTest.list", "Chat.chat" }) do
-        P.Show(id)
-        settle(DUI)
-        local pf = P.PageFrame()
-        local heals, at = nil, nil
-        for i, card in ipairs(pf.cards) do
-            if string.find(tostring(card.group.label), "Heals", 1, true) then heals, at = card, i end
-        end
-        T.truthy(heals, id .. ": the plugin's card")
-        T.eq(at, 2, id .. ": right after the card it named")
-        T.truthy(heals:IsShown(), id .. ": shown")
-        checkColumns(DUI, P, id)
-        if id == "OptTest.list" then
-            T.near(heals.offsetX, 402, 1.5, id .. ": second in the fill order, beside Panel")
-            T.near(heals.offsetY, 0, 0.5, id .. ": at the top")
-        end
+    P.Show("OptTest.list")
+    settle(DUI)
+    local heals, at = nil, nil
+    for i, card in ipairs(P.PageFrame().cards) do
+        if card.group.label == "Heals" then heals, at = card, i end
     end
+    T.truthy(heals, "the plugin's card")
+    T.eq(at, 2, "right after the card it named")
+    T.truthy(heals:IsShown(), "shown")
+    checkColumns(DUI, P, "OptTest.list")
+    T.near(heals.offsetX, 402, 1.5, "second in the fill order, beside Panel")
+    T.near(heals.offsetY, 0, 0.5, "at the top")
 end)
 
 test("changing page or tab starts the list at the top; leaving a search goes back where it was", function()

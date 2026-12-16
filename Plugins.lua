@@ -32,7 +32,7 @@ local L = DUI.L
 local Plugins = {}
 DUI.Plugins = Plugins
 
-DUI.API = { major = 1, minor = 29 }
+DUI.API = { major = 1, minor = 30 }
 
 Plugins.ORDER = 2000 -- plugin sections go after all built-in ones (News is 1000), under their heading
 Plugins.list, Plugins.order = {}, {}
@@ -129,6 +129,31 @@ end
 -- along from a plugin making the call.
 Plugins.passing = 0
 
+-- Reads a stack, innermost call first, for the addon folder that started the
+-- call; second, whether it called Daylight UI directly. loading: one of Daylight
+-- UI's own files being loaded counts as Daylight UI, whoever had it loaded.
+local function startedBy(stack, loading)
+    if type(stack) ~= "string" or DUI.IsSecret(stack) then return nil end
+    local passes, direct = Plugins.passing, true
+    local fromHooks, passing = false, false
+    for line in string.gmatch(stack, "[^\n]+") do
+        local folder, file = string.match(line, "[Aa][Dd][Dd][Oo][Nn][Ss][/\\]([^/\\\"%]]+)[/\\]([^\"%]:]+)")
+        if folder then
+            if Plugins.Own(folder) then
+                if loading and string.find(line, "in main chunk", 1, true) then return nil end
+                fromHooks = folder == ADDON_NAME and file == "API.lua"
+                passing = false
+                if not fromHooks then direct = false end
+            elseif not passing then
+                if not (fromHooks and passes > 0) then return folder, direct end
+                passes = passes - 1
+                passing = true
+            end
+        end
+    end
+    return nil
+end
+
 -- The addon folder that started the call being made, or nil when Daylight UI
 -- or the player did. A plugin's wrap around one of Daylight UI's functions is
 -- on the stack whenever that function runs, whoever called it, so a wrap that
@@ -137,24 +162,15 @@ Plugins.passing = 0
 -- wrapped function still running, are wraps. Any other plugin frame started it.
 function Plugins.Starter()
     if type(debugstack) ~= "function" then return nil end
-    local stack = debugstack(2, 60, 0)
-    if type(stack) ~= "string" or DUI.IsSecret(stack) then return nil end
-    local passes = Plugins.passing
-    local fromHooks, passing = false, false
-    for line in string.gmatch(stack, "[^\n]+") do
-        local folder, file = string.match(line, "[Aa][Dd][Dd][Oo][Nn][Ss][/\\]([^/\\\"%]]+)[/\\]([^\"%]:]+)")
-        if folder then
-            if Plugins.Own(folder) then
-                fromHooks = folder == ADDON_NAME and file == "API.lua"
-                passing = false
-            elseif not passing then
-                if not (fromHooks and passes > 0) then return folder end
-                passes = passes - 1
-                passing = true
-            end
-        end
-    end
-    return nil
+    return (startedBy(debugstack(2, 60, 0)))
+end
+
+-- The addon folder whose code makes an options page or a module, and whether it
+-- made the call itself rather than through one of Daylight UI's functions. Nil
+-- for Daylight UI, also when a plugin only made the game load one of its modules.
+function Plugins.Maker()
+    if type(debugstack) ~= "function" then return nil end
+    return startedBy(debugstack(3, 60, 0), true)
 end
 
 local told = {} -- folder -> true once its line was said
@@ -268,7 +284,9 @@ function Plugins.Register(name, spec, extra)
         DUI.Print(why)
     else
         local O = DUI.Options
-        O.RegisterSection(p.section, p.title, Plugins.ORDER + #Plugins.order).plugin = name
+        local s = O.RegisterSection(p.section, p.title, Plugins.ORDER + #Plugins.order)
+        -- It may be there already, made by something the plugin added before this.
+        s.plugin, s.label, s.order = name, p.title, Plugins.ORDER + #Plugins.order
         local Theme = DUI.OptionsTheme
         local c = color(spec.color) or Theme.GradientAt(#Plugins.order / 6)
         Theme.SECTIONS[p.section] = { color = c, icon = spec.icon or Theme.FALLBACK_ICON,
@@ -312,7 +330,7 @@ DUI.RegisterPlugin = Plugins.Register
 
 -- Called as a plugin's module is enabled (Core.lua EnableModule). Returns
 -- true to go on, false while its plugin is off. Its pages go in the plugin's
--- section (unless it asked for another), one module after another.
+-- section, one module after another.
 function Plugins.Adopt(mod)
     local p = Plugins.list[mod.plugin]
     if not p then
@@ -322,12 +340,17 @@ function Plugins.Adopt(mod)
     end
     if p.off then return false end
     mod.pluginTitle = p.title
-    if not mod.section then
-        mod.section = p.section
-        mod.pageOrder = mod.pageOrder or #p.modules * 100
-    end
+    mod.pageOrder = mod.pageOrder or #p.modules * 100
     p.modules[#p.modules + 1] = mod.name
     return true
+end
+
+-- The plugin called name, or whose addon folder it is, or nil.
+function Plugins.Find(name)
+    if Plugins.list[name] then return Plugins.list[name] end
+    for _, p in pairs(Plugins.list) do
+        if p.addon == name then return p end
+    end
 end
 
 -- Every plugin, in the order they registered.
@@ -515,6 +538,7 @@ local page
 local function rebuild()
     if page then
         page.groups = groups()
+        DUI.Options.Seal(page)
         return
     end
     page = DUI.Options.RegisterPage({

@@ -2,8 +2,8 @@
 
 Daylight UI has a public API, `DaylightUI.API`, for addons that want to look like Daylight UI or
 build on its frames: add healer features to the raid tiles, put a marker on nameplates, dress your
-own window in the same shells, fonts and colors, or put your settings on Daylight UI's own options
-pages.
+own window in the same shells, fonts and colors, or give your settings a section of their own in
+Daylight UI's options window.
 
 Matching Daylight UI's look is a choice, never a rule. A plugin can just as well give Daylight UI a
 look of its own, from one bar's fill up to every frame: see [Your own look](#your-own-look).
@@ -55,7 +55,7 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 29
+print(API.major, API.minor)   -- 1, 30
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
@@ -160,8 +160,8 @@ me.Paint("bagslot", function(slot, parts, item)
 end)
 ```
 
-**Put a setting on a Daylight UI page:** `me.AddOptionsGroup` (below), or keep it beside Daylight
-UI's own settings with `me.AddDefaults("UnitFrames", { neonGlow = 0.5 })`.
+**Give it a setting:** `me.AddOptionsGroup` (below) shows it in your own section of the options
+window. Keep its value beside Daylight UI's own settings with `me.AddDefaults("UnitFrames", { neonGlow = 0.5 })`.
 
 ## Look like Daylight UI
 
@@ -715,7 +715,7 @@ local me = API.For("MyAddon")
 | `me.RegisterTestPart(key, label, available)` | A part that `/dui test` shows. Check it with `DaylightUI.TestPartShown("plugin.MyAddon." .. key)`. |
 | `me.RegisterCommand(word, fn, help)` | `/dui <word>` runs `fn(rest)`. `false` when the word is taken. |
 | `me.RegisterSkin(addon, fn)` | Dresses another addon's window when that addon loads (below). |
-| `me.AddOptionsGroup(pageId, group, after)` | Your settings on one of Daylight UI's pages (below). |
+| `me.AddOptionsGroup(pageId, group, after)` | A card of your settings in your own section of the options window (below). |
 | `me.On(event, fn)` | `API.On` with your name filled in. |
 
 ### A settings button on your mover (1.22)
@@ -727,10 +727,9 @@ me.RegisterMover(MyFrame, "frame", "My Frame", { "CENTER", UIParent, "CENTER", 0
 
 The handle's settings button then leaves unlock mode and opens the options window on `page`, scrolled
 to the `setting` row and flashing it, as the handles of Daylight UI's own frames do. `page` is a page
-id: one of your module's pages (`"<Module>.<id>"`), or a Daylight UI page you added a group to with
-`me.AddOptionsGroup` (`"UnitFrames.raid"`). `setting` is the row's `key` (leave it out to just open
-the page). A row of yours on a Daylight UI page is found in your own settings, never mixed up with a
-Daylight UI row of the same key; give `scope` when that row saves in a module of yours with another
+id: one of your module's pages (`"<Module>.<id>"`) or a Daylight UI page. `setting` is the row's
+`key` (leave it out to just open the page). A row you added with `me.AddOptionsGroup` is found in
+your own section whatever page you name, never mixed up with a Daylight UI row of the same key; give `scope` when that row saves in a module of yours with another
 name than your plugin. While the page isn't there (its module off), the handle has no settings
 button. A bad `opts` refuses the mover with one line in chat.
 
@@ -766,8 +765,8 @@ end)
 `false` when the player has Daylight UI's Skins module turned off. An error in `fn` names your addon
 once in chat and stops that skin.
 
-Since 1.22 each skin also gets a switch of its own for the player, on Game windows › Game window
-skins, in the Other addons card, beside the skins Daylight UI ships, named after the addon it dresses. It's on unless the
+Since 1.22 each skin also gets a switch of its own for the player, named after the addon it dresses:
+since 1.30 on a Window skins card on your section's Settings page. It's on unless the
 player turns it off (that takes a `/reload`), and while it's off your `fn` never runs. It shows only
 while that addon is installed.
 
@@ -821,14 +820,18 @@ me.RegisterSkin("SomeAddon", function(Kit)
 end)
 ```
 
-### Put your settings on a Daylight UI page
+### Add a card of settings
+
+Your options always stay in your own section under Plugins. Since 1.30 nothing of a plugin's goes on
+Daylight UI's own pages: a group, a page or a window card that asks for one lands in your section
+instead, and anything put straight into Daylight UI's page tables is taken out again.
 
 ```lua
 DaylightUI:RegisterPlugin("MyAddon", { needs = { 1, 1 } })
 DaylightUI:RegisterModule("MyAddon", { plugin = "MyAddon", label = "My Addon",
     defaults = { showHots = true, size = 10 } })
 
-me.AddOptionsGroup("UnitFrames.raid", {
+me.AddOptionsGroup("MyAddon.main", {
     label = "HoT markers",
     items = {
         { type = "toggle", key = "showHots", label = "Show HoT markers", desc = "A dot for each of your HoTs.", default = true },
@@ -838,8 +841,9 @@ me.AddOptionsGroup("UnitFrames.raid", {
 })
 ```
 
-The group shows on the page as a card titled "HoT markers - From MyAddon" (the name you gave
-`API.For`). Rows with a `key` save in your module's settings (`API.GetSetting("MyAddon", "showHots")`), in the player's profile. Row types:
+The group shows as a card titled "HoT markers". The page is one of yours (`"<Module>.<id>"`). Any
+other page id, a Daylight UI page included (`"UnitFrames.raid"`, as older plugins ask for), puts the
+card on a Settings page at the end of your section. Rows with a `key` save in your module's settings (`API.GetSetting("MyAddon", "showHots")`), in the player's profile. Row types:
 `toggle`, `slider` (`min`, `max`, `step`), `dropdown` (`values = { key = "Shown word" }`), `color`
 (`{ r, g, b }`), `button` (`func`), `text`, and since 1.22 `custom` (below). `disabled` and `hidden` take a function of `get`. A row
 that isn't right is left out with one line in chat; it can't break the page.
@@ -887,7 +891,7 @@ label, desc)` returns the row. Its value is a font's key, `"general"` = the play
 as its default); `API.FontFile(value)` turns it into a path for `SetFont`.
 
 ```lua
-me.AddOptionsGroup("appearance", { label = "My Addon", items = {
+me.AddOptionsGroup("MyAddon.main", { label = "My Addon", items = {
     API.FontRow("font", "My Addon's font", "The font of My Addon's window."),
     { type = "button", label = "Reset my window", func = function() MyAddon:Reset() end },
 } })

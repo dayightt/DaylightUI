@@ -39,7 +39,7 @@ end
 T.test("api windows: a vendor's tiles are made, found, told apart and styled", function()
     stub.Load({ before = NW.world({}) })
     local API = DaylightUI.API
-    T.eq(API.minor, 29)
+    T.eq(API.minor, 30)
     local log = recorder(API, { "FrameMade", "FrameUnitChanged", "FrameRemoved", "FrameStyled" })
     NW.Merchant()
     frame(30)
@@ -251,7 +251,7 @@ T.test("api windows: a plugin's font row lands, saves a key, and API.FontFile re
     API.For("FontPlugin").AddOptionsGroup("appearance", { label = "Font Plugin", items = { row } })
     stub.FireEvent("PLAYER_LOGIN")
     stub.RunTimers()
-    local page, card = DUI.Options.GetPage("appearance")
+    local page, card = DUI.Options.GetPage("FontPlugin.added")
     for _, g in ipairs(page.groups) do if string.find(g.label, "Font Plugin", 1, true) then card = g end end
     T.truthy(card, "landed")
     T.eq(#card.items, 1, "not left out")

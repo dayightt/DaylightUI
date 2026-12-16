@@ -877,6 +877,7 @@ function DUI:RegisterModule(name, def)
     -- An addon that isn't a proper plugin gets its table back and nothing more.
     if DUI.Plugins and DUI.Plugins.Refused() then return def end
     def.name = name
+    def.madeBy = DUI.Plugins and DUI.Plugins.Maker() or nil -- another addon's folder
     modules[name] = def
     moduleOrder[#moduleOrder + 1] = name
     if DUI.loggedIn then DUI.EnableModule(def) end
