@@ -120,17 +120,25 @@ function Results.New(parent, onOpen)
         local row = res.rows[key]
         if not row then
             row = W.Row(b, hit.page, hit.group, hit.item)
+            row.inResults = true
             res.rows[key] = row
         end
-        row:SetParent(b)
+        if row:GetParent() ~= b then row:SetParent(b) end
         return row
+    end
+
+    -- A module's own content is drawn for the whole page, so its block takes
+    -- every column.
+    local function spans(hits)
+        for _, hit in ipairs(hits) do
+            if hit.item.type == "custom" and not hit.item.fits then return true end
+        end
+        return false
     end
 
     function res.Fill(query, width, here, found)
         if query ~= res.query then res.open = {} end
         res.query, res.width, res.here = query, width, here
-        for _, row in pairs(res.rows) do row:Hide() end
-        for _, b in ipairs(res.blocks) do b:Hide() end
         res.shown = {}
         local hits = found or Options.Search(query)
         -- Window order, to lay each page's rows out card by card.
@@ -154,13 +162,15 @@ function Results.New(parent, onOpen)
         for c = 1, n do heights[c] = 0 end
         for i, g in ipairs(groups) do
             local b = block(i)
+            local whole = spans(g.hits)
             local col = 1
             for c = 2, n do
-                if heights[c] < heights[col] then col = c end
+                if whole and heights[c] > heights[col] or not whole and heights[c] < heights[col] then col = c end
             end
-            b:SetWidth(colW)
+            local top = heights[col]
+            b:SetWidth(whole and width or colW)
             b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", res, "TOPLEFT", (col - 1) * (colW + W.CARD_GAP), -heights[col])
+            b:SetPoint("TOPLEFT", res, "TOPLEFT", whole and 0 or (col - 1) * (colW + W.CARD_GAP), -top)
             local h = b.heading
             h.text:SetText(Results.Where(g.page))
             W.TextColor(h.text, Theme.Section(g.page.section).color)
@@ -212,8 +222,18 @@ function Results.New(parent, onOpen)
             end
             b:SetHeight(y + 6)
             b:Show()
-            heights[col] = heights[col] + y + 6 + W.CARD_GAP
+            for c = 1, n do
+                if whole or c == col then heights[c] = top + y + 6 + W.CARD_GAP end
+            end
         end
+        -- What's left over goes last: hiding a row that stays would take the
+        -- keyboard from a box being typed in.
+        local used = {}
+        for _, row in ipairs(res.shown) do used[row] = true end
+        for _, row in pairs(res.rows) do
+            if not used[row] then row:Hide() end
+        end
+        for i = #groups + 1, #res.blocks do res.blocks[i]:Hide() end
         local bottom = 0
         for c = 1, n do bottom = math.max(bottom, heights[c]) end
         res.more:ClearAllPoints()

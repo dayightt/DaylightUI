@@ -865,32 +865,52 @@ end
 
 -- Matches both the translated text and the English, since support and most
 -- guides use English.
+-- Each text is made lowercase once: a search goes through thousands of them on
+-- every letter typed.
+local low = {}
+local function both(text)
+    local s = low[text]
+    if not s then
+        local shown = L[text]
+        s = string.lower(text)
+        if shown ~= text then s = s .. "\n" .. string.lower(shown) end
+        low[text] = s
+    end
+    return s
+end
+
 local function has(text, query)
-    if type(text) ~= "string" then return false end
-    if string.find(string.lower(text), query, 1, true) ~= nil then return true end
-    local shown = L[text]
-    return shown ~= text and string.find(string.lower(shown), query, 1, true) ~= nil
+    return type(text) == "string" and string.find(both(text), query, 1, true) ~= nil
 end
 
 -- Matches an item's label, description, button text, card title or its
 -- search words (the name players know a setting by when the row doesn't
 -- print it, like "paging" for the bars' page rows). Text items never match;
 -- a custom item only when it names its own search words.
-function Options.Matches(group, item, query)
-    if query == nil or query == "" then return true end
+-- query is lowercase already.
+local function matches(group, item, query)
     if item.type == "text" or (item.type == "custom" and not item.search) or item.noSearch then return false end
-    query = string.lower(query)
     return has(item.label, query) or has(item.desc, query) or has(item.text, query) or has(group.label, query)
         or has(item.search, query) or Options.MatchesPick(item, query)
 end
+function Options.Matches(group, item, query)
+    if query == nil or query == "" then return true end
+    return matches(group, item, string.lower(query))
+end
 
+local picked = setmetatable({}, { __mode = "k" })
 -- A row of one thing in a pick list (W.PickList) is also found by that
 -- thing's name before its own ("Action Bar 5 rows").
 function Options.MatchesPick(item, query)
     local pick, label = item.pickLabel, item.label
     if type(pick) ~= "string" or type(label) ~= "string" then return false end
-    return string.find(string.lower(pick .. " " .. label), query, 1, true) ~= nil
-        or string.find(string.lower(L[pick] .. " " .. L[label]), query, 1, true) ~= nil
+    local was = picked[item]
+    if not was or was.pick ~= pick or was.label ~= label then
+        was = { pick = pick, label = label,
+            low = string.lower(pick .. " " .. label .. "\n" .. L[pick] .. " " .. L[label]) }
+        picked[item] = was
+    end
+    return string.find(was.low, query, 1, true) ~= nil
 end
 
 -- ---------------------------------------------------------------------
@@ -965,14 +985,16 @@ local function asksForNew(query)
     return string.lower(query):match("^%s*(.-)%s*$") == string.lower(L["NEW"])
 end
 
--- Shared by results and counts: not a text item, matches, not hidden now.
-local function found(page, group, item, query)
+-- Shared by results and counts: not a text item, matches, not hidden now. Words
+-- first: asking a row whether it's hidden runs its own code.
+local function found(page, group, item, query, new)
     if item.type == "text" then return false end
+    if not (matches(group, item, query) or (new and Options.IsNew(item))) then return false end
     -- A pick list's rows are found whichever thing is picked, by their own rule.
     if item.pickSearch then
-        if item.baseHidden ~= nil and item.baseHidden(Options.Getter(page)) == true then return false end
-    elseif Options.IsHidden(page, item) then return false end
-    return Options.Matches(group, item, query) or (asksForNew(query) and Options.IsNew(item))
+        return item.baseHidden == nil or item.baseHidden(Options.Getter(page)) ~= true
+    end
+    return not Options.IsHidden(page, item)
 end
 
 -- Old place names and the words players use for a thing, each to where it
@@ -1065,10 +1087,12 @@ function Options.Search(query)
     local out = {}
     if query == nil or query == "" then return out end
     Options.Sweep()
+    query = string.lower(query)
+    local new = asksForNew(query)
     for _, page in Options.Pages() do
         for _, group in ipairs(page.groups) do
             for _, item in ipairs(group.items) do
-                if found(page, group, item, query) then
+                if found(page, group, item, query, new) then
                     out[#out + 1] = { page = page, group = group, item = item }
                 end
             end
@@ -1143,9 +1167,11 @@ function Options.CountMatches(page, query)
     local n = 0
     local w = query ~= nil and query ~= "" and aliasTargets(query)
     w = w and w[page.id]
+    local q = string.lower(query or "")
+    local new = asksForNew(q)
     for _, group in ipairs(page.groups) do
         for _, item in ipairs(group.items) do
-            if found(page, group, item, query) or aliased(w, page, group, item) then n = n + 1 end
+            if found(page, group, item, q, new) or aliased(w, page, group, item) then n = n + 1 end
         end
     end
     return n
