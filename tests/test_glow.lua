@@ -766,3 +766,137 @@ T.test("Light the border off: a secret aggro flag rests in the border's own colo
     T.near(off.r, 0.2, 1e-6); T.near(off.g, 0.3, 1e-6); T.near(off.b, 0.4, 1e-6, "off: it rests in the picked border color")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The halo around a border whose gradient has three or more colors.
+local GREEN, MID, DEEP = { 0.2, 0.9, 0.3 }, { 1, 0.4, 0.8 }, { 0.1, 0.2, 0.9 }
+local function stopsAccent(DUI, count)
+    DUI:Set("general", "accent", "customGradient")
+    local all = count == 2 and { GREEN, DEEP } or { GREEN, MID, DEEP, MID, GREEN }
+    for i, c in ipairs(all) do DUI:Set("general", "accentGradient.c" .. i, { c[1], c[2], c[3] }) end
+    DUI:Set("general", "accentGradient.count", count)
+    stub.RunTimers()
+end
+-- The pieces drawing an edge, or nil while it draws itself.
+local function split(tex)
+    local pieces = DaylightUI.Style.EdgePieces(tex)
+    if not (pieces and pieces[1]:IsShown()) then return nil end
+    return pieces
+end
+
+T.test("the halo runs through every color of a three color gradient, as its border does", function()
+    local DUI = stub.Load()
+    stopsAccent(DUI, 3)
+    glowOn(DUI, "neon")
+    local s = shellOn({ flat = true })
+    for _, name in ipairs({ "wide", "tight" }) do
+        local ring = s.glow[name]
+        for _, key in ipairs({ "TOP", "BOTTOM" }) do
+            local pieces, border = split(ring[key]), split(s.border[key])
+            T.truthy(pieces and border, name .. " " .. key .. " is split like its border")
+            for i, t in ipairs(pieces) do
+                local lo, hi, a = gradOf(t)
+                local blo, bhi = gradOf(border[i])
+                T.rgb(lo, blo, "piece " .. i .. " starts on the border's color")
+                T.rgb(hi, bhi, "piece " .. i .. " ends on it")
+                T.near(a, DUI.ShellGlow.Of(s)[name == "wide" and "a" or "tight"], 1e-6, "the halo's own strength")
+                T.eq(t.__texture, DUI.MEDIA .. "halo-edge.png", "in the halo's art, fading outward")
+                T.eq(t:GetBlendMode(), ring[key]:GetBlendMode())
+            end
+            local _, mid = gradOf(pieces[2])
+            T.rgb(mid, MID, "the middle color halfway")
+            T.eq(select(4, ring[key]:GetVertexColor()), 0, "nothing under the pieces")
+        end
+        T.rgb(rgbOf(ring.LEFT), GREEN); T.rgb(rgbOf(ring.TOPRIGHT), DEEP)
+    end
+    -- Five colors use the same pieces; two or one go back to the edge itself.
+    local top = s.glow.wide.TOP
+    local n = s:GetNumRegions()
+    stopsAccent(DUI, 5)
+    local _, third = gradOf(split(top)[2])
+    T.rgb(third, DEEP, "five colors: the third halfway")
+    T.eq(s:GetNumRegions(), n, "no more textures")
+    stopsAccent(DUI, 2)
+    T.isnil(split(top), "two colors: no pieces")
+    local lo, hi, a = gradOf(top)
+    T.rgb(lo, GREEN); T.rgb(hi, DEEP); T.near(a, DUI.ShellGlow.Of(s).a, 1e-6)
+    T.near(select(4, top:GetVertexColor()), DUI.ShellGlow.Of(s).a, 1e-6, "the edge shows again")
+    stopsAccent(DUI, 3)
+    T.truthy(split(top), "three again")
+    -- A highlight is one color, and the glow off hides everything.
+    DUI.Style.SetShellColors(s, { 1, 0, 0 })
+    DUI:Set("general", "glowColor", "border")
+    stub.RunTimers()
+    T.isnil(split(top), "a highlight: one color")
+    T.rgb(rgbOf(top), { 1, 0, 0 })
+    DUI.Style.SetShellColors(s, nil)
+    T.truthy(split(top), "given back")
+    glowOn(DUI, "off")
+    T.isnil(split(top), "off")
+    T.isnil(split(s.glow.tight.BOTTOM))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a two color gradient or one color makes no halo pieces", function()
+    local DUI = stub.Load()
+    stopsAccent(DUI, 2)
+    glowOn(DUI, "neon")
+    local s = shellOn()
+    DUI:Set("general", "accent", "class")
+    stub.RunTimers()
+    for _, name in ipairs({ "wide", "tight" }) do
+        for _, key in ipairs({ "TOP", "BOTTOM" }) do
+            T.isnil(DUI.Style.EdgePieces(s.glow[name][key]), name .. " " .. key)
+        end
+    end
+end)
+
+T.test("three colors: a cut corner, a shell style hiding the shadow and a secret aggro flag take the halo's pieces along", function()
+    local DUI = stub.Load()
+    stopsAccent(DUI, 3)
+    DUI:Set("general", "glowColor", "border")
+    glowOn(DUI, "soft")
+    local s, f = shellOn()
+    local w = s.glow.wide
+    DUI.Style.CutShell(f, 10)
+    for _, t in ipairs(split(w.BOTTOM)) do T.eq(t:GetNumMaskTextures(), 1, "cut with the corner") end
+    DUI.Style.ShellColorsFromBoolean(s, stub.Secret(true), { 1, 0, 0 }, { 0.5, 0, 0 })
+    DUI.ShellGlow.FromBoolean(s, stub.Secret(true), { 1, 0, 0 })
+    T.truthy(s.glow.alarm, "the alarm ring is up")
+    for _, t in ipairs(split(w.TOP)) do T.eq(t.__alphaFromBoolean[2], 0, "the pieces hide on aggro") end
+    T.isnil(w.TOP.__alphaFromBoolean, "the clear edge under them stays clear")
+    DUI.Style.PaintShellColors(s)
+    DUI.Style.AddShellStyle("plain", { label = "Plain", hide = { "shadow" }, layout = function() end })
+    DUI:Set("general", "shellStyle", "plain")
+    stub.RunTimers()
+    T.isnil(split(w.TOP), "hidden with the shadow")
+    DUI:Set("general", "shellStyle", "daylight")
+    stub.RunTimers()
+    T.truthy(split(w.TOP), "back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("three colors: a fuse's copy of the halo keeps them ahead of the front, and the halo's own come back", function()
+    local DUI = stub.Load()
+    local Glow = DUI.ShellGlow
+    stopsAccent(DUI, 3)
+    glowOn(DUI, "neon")
+    local s = shellOn()
+    local red = { 1, 0, 0 }
+    -- The run hands copies of the shell's own colors.
+    T.eq(Glow.FuseStart(s, 1, red, red, { GREEN[1], GREEN[2], GREEN[3] }, { DEEP[1], DEEP[2], DEEP[3] }), true)
+    Glow.FuseAt(s, 50, 1)
+    local top = s.glow.wide.TOP
+    T.isnil(split(top), "the halo's own pieces wait hidden")
+    local pieces = split(s.fuse.oldWide.TOP)
+    T.truthy(pieces, "ahead: every color")
+    local _, mid = gradOf(pieces[2])
+    T.rgb(mid, MID)
+    for _, t in ipairs(pieces) do T.eq(t:GetMaskTexture(1), s.fuse.ahead, "cut at the front") end
+    T.isnil(split(s.fuse.newWide.TOP), "behind: one color")
+    DUI.Style.PaintShellColors(s)
+    T.isnil(split(top), "a repaint on the way keeps them hidden")
+    Glow.FuseEnd(s)
+    T.truthy(split(top), "back at the end")
+    T.isnil(split(s.fuse.oldWide.TOP), "the copies are gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

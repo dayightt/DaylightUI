@@ -259,6 +259,7 @@ function Tip.Skin(tip)
         -- A compare tooltip: its card is rebuilt when lines come after the
         -- fill (the game's stat changes, other addons') and kept fitted.
         tip:HookScript("OnUpdate", function(self)
+            Tip.FadeStep(self)
             DUI.SafeCall(ns.Rich.Step, self)
             -- A clicked item's popup re-shows and re-places its compares from
             -- its own update every 0.2 s: fit them and put the hands in order
@@ -267,7 +268,10 @@ function Tip.Skin(tip)
             if type(shops) == "table" then
                 DUI.SafeCall(Tip.HandOrder, self)
                 for _, shop in ipairs(shops) do
-                    if type(shop) == "table" and shop:IsShown() then DUI.SafeCall(ns.Rich.Step, shop) end
+                    if type(shop) == "table" and shop:IsShown() then
+                        Tip.FadeStep(shop)
+                        DUI.SafeCall(ns.Rich.Step, shop)
+                    end
                 end
             end
         end)
@@ -2129,7 +2133,8 @@ end
 -- Not Motion.FadeIn: the client's Show resets a tooltip's alpha to 1 (the
 -- fill's own Show, on every refill too), and that fade yields to anything that
 -- sets the alpha. This one holds through a higher alpha and is reapplied every
--- frame before drawing (Tip.OnUpdate). It only yields to a lower alpha (the
+-- frame before drawing, from the tooltip's update and, for a compare tooltip,
+-- from the one it hangs on (Tip.FadeStep). It only yields to a lower alpha (the
 -- game's own fade) and to muting. Off with the general Motion switch, and in
 -- combat the tooltip appears instantly.
 local fades = setmetatable({}, { __mode = "k" }) -- tooltip -> { v = current alpha }
@@ -2491,6 +2496,9 @@ function Tip.OnUpdate(tip)
         DUI.SafeCall(Tip.HandOrder, tip)
         for _, shop in ipairs(shops) do
             if type(shop) == "table" and shop:IsShown() then
+                -- The game shows a compare several times as it fills it, each
+                -- Show at full opacity.
+                Tip.FadeStep(shop)
                 DUI.SafeCall(ns.Rich.Step, shop)
                 ns.TipGhost.Note(shop)
             end

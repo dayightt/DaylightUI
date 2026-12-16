@@ -131,7 +131,7 @@ local function searchBox(f)
             -- Mid-cleanup the icons still show what they held: end the hold
             -- before matching, or the search dims them by the wrong items.
             Window.SortTouched(f)
-            f.match = ns.Search.Parse(t)
+            f.match = ns.Search.Parse(t, true)
             Window.MatchAll(f)
             Window.SyncFilters(f)
             ns.Move.Queue()

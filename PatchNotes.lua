@@ -13,12 +13,22 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Quests", "A text size for the page a quest opens in the map's quest log (Quests › Map)" },
+        { "Plugins", "Plugins can add bar animations of their own, picked from the same menus as Flow and Tide" },
+    }, changed = {
+        { "Plugins", "A plugin's settings now all stay in its own section under Plugins, never mixed into Daylight UI's own pages" },
     }, fixed = {
         { "Quests", "The quest log's background opacity now really lets the world show through" },
         { "Quests", "The Share button under a quest in the map's quest log no longer has its word cut off" },
         { "Options", "The dot beside Loot feed and Minimap said they were on when they were off, and switched off far more than that one thing" },
         { "World map", "You can drag the map's bottom right corner to resize it again while the quest list is open" },
         { "Fade", "Anything in a fade group now says so at the top of its fade settings, and a grouped action bar no longer offers fade choices that did nothing" },
+        { "Spellbook", "The section buttons along the top (General, Arms, Fury...) now work in a fight too, and clicking a folded section's button scrolls to it" },
+        { "Nameplates", "Enemy's target and the cast's target show players in their class color in dungeon fights too, instead of white" },
+        { "Tooltip", "The comparison tooltips no longer flash for an instant before they fade in" },
+        { "Bags", "Typing offhand or mainhand in the bag search now finds those items" },
+        { "Look", "With a custom gradient of 3 to 5 colors, the glow around borders shows every color, like the border itself" },
+        { "Cooldown Manager", "A glowing icon or bar that changes size keeps its glow ring fitted around it" },
+        { "Little touches", "The world refresh countdown and Battle.net logins no longer run off the left edge of the screen" },
     } },
     { version = "3.0", date = "2026-12-15", summary = "Two big reworks lead 3.0. The options window is rebuilt: everything is grouped by what's on your screen, and you can just type what you want to change. And playing with a controller now feels like Daylight UI: action bars that bloom when you hold a trigger, a whole new menu wheel, and guild, mail, professions and more that work without the mouse. Plus Daylight Special, a new ready-made setup.", new = {
         { "Options", "A whole new options window: find any setting in seconds, with far more in view at once" },

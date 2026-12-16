@@ -4406,6 +4406,49 @@ T.test("bags: the game's own type and slot names are search words", function()
     T.falsy(hit("#nothing like it", { classID = 7, subClassID = 9 }))
 end)
 
+T.test("bags: a slot or type name is found without its spaces and hyphens", function()
+    local S = catLogin().Search
+    stub.SlotNames()
+    -- Letters of more than one byte stay whole: "\195\160" (a with a grave accent)
+    -- ends in the byte that is a space in older encodings.
+    _G.INVTYPE_2HWEAPON = "\195\160 deux mains"
+    _G.INVTYPE_WEAPON = "한손 장비"
+    local function hit(text, facts) return S.Parse(text, true)(facts) == true end
+    local main = { name = "Cruel Barb", classID = 2, subClassID = 7, equipLoc = "INVTYPE_WEAPONMAINHAND" }
+    local off = { name = "Dirk", classID = 2, subClassID = 15, equipLoc = "INVTYPE_WEAPONOFFHAND" }
+    local held = { name = "Tome", classID = 4, subClassID = 0, equipLoc = "INVTYPE_HOLDABLE" }
+    for _, word in ipairs({ "mainhand", "main-hand", "#mainhand", "MainHand" }) do
+        T.truthy(hit(word, main), word)
+        T.falsy(hit(word, off), word .. " leaves the off hand")
+        T.falsy(hit(word, held), word .. " leaves held items")
+    end
+    for _, word in ipairs({ "offhand", "off-hand", "#offhand" }) do
+        T.truthy(hit(word, off), word .. ": weapons")
+        T.truthy(hit(word, held), word .. ": held items")
+        T.falsy(hit(word, main), word .. " leaves the main hand")
+    end
+    T.falsy(hit("!offhand", held), "and with a not")
+    T.truthy(hit("heldinoffhand", held))
+    T.truthy(hit("firstaid", { classID = 9, subClassID = 7 }), "a recipe kind")
+    T.truthy(hit("\195\160deuxmains", { equipLoc = "INVTYPE_2HWEAPON" }), "French")
+    T.falsy(hit("\195deuxmains", { equipLoc = "INVTYPE_2HWEAPON" }), "no letter loses a byte")
+    T.truthy(hit("한손장비", { equipLoc = "INVTYPE_WEAPON" }), "Korean")
+    -- Words that worked before find what they did.
+    T.truthy(hit("main hand", main))
+    T.truthy(hit("off hand", off))
+    T.falsy(hit("off hand", held), "the slot's full name is that slot alone")
+    T.truthy(hit("held in off-hand", held))
+    T.falsy(hit("held in off-hand", off))
+    T.truthy(hit("offhand", { name = "Offhand Training Dummy" }), "names still match")
+    T.falsy(hit("#cloth-", { classID = 4, subClassID = 1, equipLoc = "INVTYPE_CHEST" }), "a one-word name needs no short form")
+    T.truthy(hit("tradegoods", { classID = 7 }))
+    -- A saved group's search reads the word as it always did, so nothing moves.
+    T.falsy(S.Parse("offhand")(held))
+    T.falsy(S.Parse("mainhand")(main))
+    -- A Baganator import still goes by the exact names, as Baganator does.
+    T.isnil((S.FromSyndicator("#offhand")))
+end)
+
 T.test("bags: a Baganator export with spaces survives the paste box", function()
     local ns = catLogin()
     local Cat = ns.Categories

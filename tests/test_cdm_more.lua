@@ -776,6 +776,14 @@ T.test("cdm effects: a bar's glow keeps square ends and stretches only the ring'
         T.truthy(P[key].clip:DoesClipChildren(), key .. " is clipped")
         T.deq({ P[key].tex:GetVertexColor() }, { 1, 0, 1, 1 }, key .. " in the picked color")
     end
+    -- Made taller after the glow has settled, its ends grow with it.
+    stub.RunOnUpdate(Fx.glowDriver, 1)
+    T.isnil(Fx.glowDriver.__scripts.OnUpdate, "settled")
+    bar:SetSize(200, 40)
+    Fx.SetGlow(bar, true, { 1, 0, 1 })
+    T.near(P.left.holder:GetHeight(), 40 + 2 * 40 * Fx.GLOW_PAD, 0.01, "the ends follow a resized bar")
+    T.near(P.right.clip:GetWidth(), (40 + 2 * 40 * Fx.GLOW_PAD) / 2, 0.01)
+    T.near(select(5, g:GetPoint(1)), 40 * Fx.GLOW_PAD, 0.01, "and it reaches past the edge by the new size's share")
     -- A square icon keeps the one whole ring.
     local icon = CreateFrame("Frame", nil, UIParent)
     icon:SetSize(36, 36)
