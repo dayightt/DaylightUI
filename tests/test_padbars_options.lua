@@ -332,3 +332,22 @@ T.test("padbars options: every row has a label and a description, and one set's 
     end
     done()
 end)
+
+T.test("padbars options: Button shapes is one dropdown on the first card, Mixed by default, hidden with the bars off", function()
+    local DUI = setup()
+    local O, pg = DUI.Options, page(DUI)
+    local r, n = row(DUI, "padShape")
+    T.eq(n, 1)
+    T.eq(r.type, "dropdown")
+    T.eq(r.label, "Button shapes")
+    T.deq(r.order, { "mixed", "square", "circle", "diamond", "hexagon", "octagon", "shield" })
+    local on = false
+    for _, item in ipairs(page(DUI).groups[1].items) do if item == r then on = true end end
+    T.truthy(on, "on the Daylight UI controller bars card")
+    T.eq(DUI:Get("ActionBars", "padShape"), "mixed")
+    T.falsy(O.IsHidden(pg, r))
+    DUI:Set("ActionBars", "padBars.enabled", false)
+    T.truthy(O.IsHidden(pg, r), "hidden with Daylight UI's bars off")
+    T.deq(stub.errors, {}, "nothing errored")
+    done()
+end)

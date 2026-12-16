@@ -108,6 +108,15 @@ end
 -- The menu wheel
 -- ---------------------------------------------------------------------
 
+T.test("padwheel: the menu wheel stays round whatever shape the controller bars' buttons take", function()
+    local DUI = setup()
+    DUI:Set("ActionBars", "padShape", "diamond")
+    stub.RunTimers()
+    open()
+    for i = 1, 8 do T.eq(btn(i).st.shape, "circle", "button " .. i) end
+    done()
+end)
+
 T.test("padwheel: the menu wheel is a ring of eight round buttons at the game's eight spots", function()
     local _, g = setup()
     open()
