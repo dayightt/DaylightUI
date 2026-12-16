@@ -157,7 +157,9 @@ local function repaintTracked()
         end
     end
 end
-DUI.On("PaletteChanged", repaintTracked)
+-- Texts on the client's aura buttons are among these, and while auras are hidden
+-- those refuse even a read of their color, which would stop the repaint halfway.
+DUI.On("PaletteChanged", function() DUI.AfterRestrictions(repaintTracked, "palette:painted") end)
 
 -- Style's own colors (Style.lua loads first).
 local Style = DUI.Style

@@ -132,6 +132,7 @@ function Send.Render(page)
         tiles[#tiles + 1] = { name = it.name, texture = it.texture, count = it.count, quality = it.quality,
             sub = not DUI.Pad.On() and L["Right-click to take back"] or nil,
             takeBack = takeBack,   -- Y on a controller
+            slot = slot, itemID = it.itemID,
             tooltip = function(b)
                 if not (GameTooltip and GameTooltip.SetSendMailItem) then return end
                 GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
@@ -525,6 +526,11 @@ function Send.Build(page)
     Style.InkText(page.postage, "LABEL")
     y = y + 20
     page.stack = Win.Parts.Stack(page, { top = y, bottom = Send.FOOT + 18 })
+    -- Plugins (DaylightUI.API): the items about to be sent, by the game's send slot.
+    Win.Parts.ForPlugins(page.stack, "senditem", function(d)
+        if not d.slot then return nil end
+        return d.slot, { slot = d.slot, id = d.itemID }
+    end, function() Send.Render(page) end)
     page.said = Style.Text(page, Style.SIZE.small, "LEFT")
     page.said:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Send.EDGE, Send.FOOT)
     page.said:Hide()

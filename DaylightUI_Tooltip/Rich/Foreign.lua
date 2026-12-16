@@ -880,7 +880,8 @@ function Foreign.Piece(p, piece)
     local k = piece.kind
     if k == "row" then
         Panel.Row(p, piece.label, piece.value, rgbOf(piece.color, INK.VALUE), rgbOf(piece.labelColor, INK.TEXT))
-    elseif k == "text" then
+    elseif k == "text" or k == "chip" then
+        -- A chip on a card with nothing to compare is a sentence.
         Panel.Text(p, piece.text, rgbOf(piece.color, INK.TEXT))
     elseif k == "hint" then
         Panel.Text(p, piece.text, { Style.Accent() }, SIZE.small)

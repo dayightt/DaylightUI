@@ -1091,6 +1091,8 @@ T.test("a setting changed elsewhere while the results show is shown changed ther
     local row = P.Results().Row("player.width")
     T.falsy(row.reset:IsShown(), "default at first")
     DUI:Set("UnitFrames", "player.width", row.item.min)
+    local driver = DUI.Motion.Driver()   -- the number rolls to its new value
+    for _ = 1, 20 do stub.RunOnUpdate(driver, 0.05) end
     row = P.Results().Row("player.width")
     T.truthy(row.reset:IsShown(), "re-read after the change")
     T.eq(row.control.box:GetText(), DUI.Widgets.FormatValue(row.item, row.item.min))
@@ -1101,6 +1103,7 @@ T.test("a result's heading opens its page there and lights the settings", functi
     local P = DUI.OptionsPanel
     P.Show("home")
     P.Nav().searchBox:SetText("width")
+    stub.RunTimers()
     local b = resultBlock(P, "UnitFrames.raid")
     b.heading:Click()
     T.eq(P.Current(), "UnitFrames.raid")
@@ -1183,6 +1186,7 @@ T.test("clicking a page while searching ends the search and opens it", function(
     local P = DUI.OptionsPanel
     P.Show("UnitFrames.player")
     P.Nav().searchBox:SetText("width")
+    stub.RunTimers()
     local raid = P.PageButton("UnitFrames.raid")
     raid:Click()
     T.eq(P.Current(), "UnitFrames.raid")

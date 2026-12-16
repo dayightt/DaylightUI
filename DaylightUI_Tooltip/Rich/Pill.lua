@@ -177,10 +177,11 @@ function Pill.Fill(unit, tip)
     f.name:SetText(name)
     local r, g, b = Tip.UnitColor(unit)
     if r then
-        f.name:SetTextColor(r, g, b)
+        f.name:SetTextColor(r, g, b, 1)
     elseif player and DUI.Gradients and type(DUI.Gradients.HiddenClassID(unit)) ~= "nil" then
         -- A class the game hides (battlegrounds): its color as the client gives it.
-        f.name:SetTextColor(DUI.Gradients.HiddenClassColor(unit))
+        local hr, hg, hb = DUI.Gradients.HiddenClassColor(unit)
+        f.name:SetTextColor(hr, hg, hb, 1)
     else
         Style.InkText(f.name, "TITLE")
     end
@@ -203,7 +204,10 @@ function Pill.FillWorld(tip)
     f.name:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Pill.PAD_X, -Pill.PAD_TOP)
     if type(first) == "table" and first.GetText then
         f.name:SetText(first:GetText())
-        f.name:SetTextColor(first:GetTextColor())
+        -- The line is out of sight under the pill and its color says so in its
+        -- alpha, which would stay on the name for every creature after it.
+        local r, g, b = first:GetTextColor()
+        f.name:SetTextColor(r, g, b, 1)
     else
         f.name:SetText("")
     end

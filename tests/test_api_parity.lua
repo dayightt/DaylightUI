@@ -20,16 +20,26 @@ local function findRow(DUI, pageId, key)
     end
 end
 
+local function findSwitch(DUI, pageId, path)
+    local page = DUI.Options.GetPage(pageId)
+    for _, g in ipairs(page and page.groups or {}) do
+        for _, item in ipairs(g.items) do
+            if item.saves and item.saves[2] == path then return item, g end
+        end
+    end
+end
+
 local SWITCH = "addonSkins.plugin_SkinPlugin_SkinTarget"
 
-T.test("api skins: a plugin's skin gets its own switch under Other addons, on by default", function()
+T.test("api skins: a plugin's skin gets its own switch on its Settings page, on by default", function()
     local DUI = skinsWorld()
     local me = DUI.API.For("SkinPlugin")
     local ran = 0
     T.truthy(me.RegisterSkin("SkinTarget", function() ran = ran + 1 end))
-    local row, group = findRow(DUI, "Skins.skins", SWITCH)
-    T.truthy(row, "a switch row on the skins page")
-    T.eq(group and group.label, "Other addons")
+    local row, group = findSwitch(DUI, "SkinPlugin.added", SWITCH)
+    T.truthy(row, "a switch row in the plugin's section")
+    T.eq(group and group.label, "Window skins")
+    T.isnil(findRow(DUI, "Skins.skins", SWITCH), "not on Daylight UI's page")
     T.eq(row.label, "SkinTarget")
     T.eq(DUI:Get("Skins", SWITCH), true, "on for everyone, as before")
     stub.installedAddOns.SkinTarget = true
@@ -52,7 +62,7 @@ T.test("api skins: switched off, a plugin's skin never runs; the other plugin's 
     stub.RunTimers()
     T.eq(ran, 0, "switched off: left alone")
     T.eq(other, 1, "another plugin's skin has its own switch")
-    T.truthy(findRow(DUI, "Skins.skins", "addonSkins.plugin_Another_SkinTarget"))
+    T.truthy(findSwitch(DUI, "Another.added", "addonSkins.plugin_Another_SkinTarget"))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -76,8 +86,8 @@ T.test("api skins: a skin registered before the Skins load still gets its switch
     T.truthy(found, "its switch is there")
 end)
 
--- A plugin with a page of its own and a group on Daylight UI's Raid page, whose
--- row's key ("enabled") the Raid page has rows for too.
+-- A plugin with a page of its own and a group meant for Daylight UI's Raid page,
+-- whose row's key ("enabled") the Raid page has rows for too.
 local function pinPlugin()
     local DUI = stub.Load({ login = false, module = true })
     DUI:RegisterPlugin("Pin", { needs = { 1, 22 } })
@@ -122,13 +132,13 @@ T.test("api movers: a plugin's mover opens its own page at its row", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("api movers: a plugin row on Daylight UI's page is found by its own scope, not the page's", function()
+T.test("api movers: a plugin row meant for Daylight UI's page is found in the plugin's section, not mixed up with the page's", function()
     local DUI, me = pinPlugin()
     local f = CreateFrame("Frame", nil, UIParent)
     f:SetSize(40, 40)
     T.truthy(me.RegisterMover(f, "raidpin", "Raid pin", { "CENTER", UIParent, "CENTER", 0, 0 }, { page = "UnitFrames.raid", setting = "enabled" }))
     local at, item = openedAt(DUI, "plugin.Pin.raidpin")
-    T.eq(at, "UnitFrames.raid")
+    T.eq(at, "Pin.added")
     T.eq(item and item.label, "Pins on raid tiles", "the plugin's row, not the Raid page's own")
 end)
 
@@ -221,20 +231,15 @@ T.test("api pages: a plugin page's sample shows above it; a broken one shows non
     T.truthy(#stub.errors >= 1, "the error is reported")
 end)
 
-T.test("api pages: a custom row in a group on Daylight UI's page is guarded too", function()
+T.test("api pages: a custom row in an added group is guarded too", function()
     local DUI, me = pinPlugin()
     stub.errors = {}
     me.AddOptionsGroup("UnitFrames.raid", { label = "Pin list", items = {
         { type = "custom", label = "Pins", build = function() error("plugin group build") end },
     } })
-    DUI.OptionsPanel.Show("UnitFrames.raid")
+    DUI.OptionsPanel.Show("Pin.added")
     stub.RunTimers()
-    T.eq(DUI.OptionsPanel.Current(), "UnitFrames.raid")
-    -- Added last, the group sits on the page's last tab, made when that tab opens.
-    local pf = DUI.OptionsPanel.PageFrame()
-    DUI.OptionsPanel.SetTab(pf.tabs[#pf.tabs])
-    stub.RunTimers()
-    T.eq(DUI.OptionsPanel.Current(), "UnitFrames.raid", "still on the page")
+    T.eq(DUI.OptionsPanel.Current(), "Pin.added", "the page still opens")
     T.truthy(#stub.errors >= 1)
     for _, e in ipairs(stub.errors) do T.truthy(tostring(e):find("plugin", 1, true), tostring(e)) end
 end)

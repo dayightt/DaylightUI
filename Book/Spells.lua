@@ -7,11 +7,12 @@
 -- own for warriors and rogues).
 --
 -- Out of combat, clicks cast through the single secure button from Cast.lua.
--- In combat, Fight.lua lays a cast button over every row and search, chips
--- and folds are frozen (Spells.Freeze). Dragging picks the spell up, which
--- the game blocks for addon code in combat. Shift-click links the spell, or
--- inserts its name into the macro being edited. Spells learned since the book
--- was last opened glow until hovered (DB.Character().spellsSeen).
+-- In combat, Fight.lua lays a cast button over every row; the chips still jump
+-- through it, while search and folds are frozen (Spells.Freeze). Dragging
+-- picks the spell up, which the game blocks for addon code in combat.
+-- Shift-click links the spell, or inserts its name into the macro being edited.
+-- Spells learned since the book was last opened glow until hovered
+-- (DB.Character().spellsSeen).
 
 local _, DUI = ...
 DUI.Book = DUI.Book or {}   -- the book window's own namespace
@@ -25,6 +26,7 @@ ns.Spells = Spells
 
 Spells.EDGE = 12
 Spells.TOP = 44       -- chips and search row
+Spells.CHIP_Y = 11    -- the chips, down from the page's top
 Spells.FOOT = 40      -- lower ranks switch row
 Spells.ROW = 40       -- one line of spells
 Spells.COL_GAP = 10
@@ -576,7 +578,11 @@ end
 -- Section chip; clicking jumps to that section.
 local function makeChip(parent)
     local b = DUI.Widgets.Chip(parent)
-    b:SetScript("OnClick", function(self) Spells.Jump(self.section) end)
+    b:SetScript("OnClick", function(self)
+        -- In a fight the secure button over the chip has already scrolled the list.
+        if Spells.frozen then Spells.jumped = self.section; return end
+        Spells.Jump(self.section)
+    end)
     return b
 end
 
@@ -890,8 +896,14 @@ end
 
 function Spells.Jump(section)
     if Spells.frozen then return end
+    if Spells.IsFolded(section) then
+        Spells.Fold(section, false)
+        -- Unfolding reads the book again into new tables: go on with this section's new one.
+        for _, s in ipairs(Spells.data.sections) do
+            if s.name == section.name then section = s; break end
+        end
+    end
     Spells.jumped = section
-    if Spells.IsFolded(section) then Spells.Fold(section, false) end
     local y = Spells.sectionAt and Spells.sectionAt[section]
     if y and Spells.page then Spells.page.stack:ScrollTo(y) end
 end
@@ -938,8 +950,9 @@ local function makeMore(page)
     return b
 end
 
-function layoutChips(page)
-    local w = page:GetWidth()
+-- `w` is the page's width, for laying out ahead of a resize; its own by default.
+function layoutChips(page, w)
+    w = w or page:GetWidth()
     if type(w) ~= "number" or w <= 0 then w = ns.Window.SIZE.spells[1] end
     local room = w - 2 * Spells.EDGE - 160
     local gap = DUI.Widgets.CHIP_GAP
@@ -963,16 +976,17 @@ function layoutChips(page)
         spare = room - more:GetWidth() - gap
     end
     local M = DUI.Motion
-    local lit = Spells.frozen and Spells.REST or 1   -- a fight keeps them dimmed
+    local lit = Spells.frozen and Spells.REST or 1   -- a fight keeps More dimmed
     local x, folded = Spells.EDGE, {}
     for i, section in ipairs(sections) do
         local c = page.chips[i]
         local cw = c:GetWidth()
         c:ClearAllPoints()
-        c:SetPoint("TOPLEFT", page, "TOPLEFT", x, -11)
+        c:SetPoint("TOPLEFT", page, "TOPLEFT", x, -Spells.CHIP_Y)
+        c.spotX = x   -- for the secure button over it (Fight.lua)
         local fits = #folded == 0 and x + cw - Spells.EDGE <= spare
         -- A chip coming back out of More eases in.
-        if fits and not c:IsShown() then c:Show(); M.Fade(c, 0, lit, M.FAST) end
+        if fits and not c:IsShown() then c:Show(); M.Fade(c, 0, 1, M.FAST) end
         if not fits then c:Hide() end
         if fits then x = x + cw + gap else folded[#folded + 1] = section end
     end
@@ -980,7 +994,7 @@ function layoutChips(page)
     -- More glides from where it is now to its new spot, or eases in there.
     local function place(v)
         more:ClearAllPoints()
-        more:SetPoint("TOPLEFT", page, "TOPLEFT", v, -11)
+        more:SetPoint("TOPLEFT", page, "TOPLEFT", v, -Spells.CHIP_Y)
     end
     more.glide = more.glide or {}   -- its own tween key; the button's hover uses the button
     if #folded == 0 then
@@ -994,6 +1008,7 @@ function layoutChips(page)
         M.Tween(more.glide, select(4, more:GetPoint(1)) or x, x, M.NORMAL, place)
     end
 end
+Spells.FitChips = layoutChips
 
 -- keep preserves the scroll position (spell events, the ranks switch).
 -- `keep` holds the scroll spot; `ease` glides the list into its new shape.
@@ -1105,7 +1120,8 @@ function Spells.Rows(page)
 end
 
 -- Dim and disable controls that would change the list while combat cast
--- buttons sit on it. Scrolling then only happens through the secure wheel.
+-- buttons sit on it. Scrolling then only happens through the secure wheel and
+-- the secure buttons over the chips, so the chips stay lit.
 Spells.REST = 0.4
 function Spells.Freeze(on)
     on = on and true or nil
@@ -1115,7 +1131,6 @@ function Spells.Freeze(on)
     if not page then return end
     local M = DUI.Motion
     local parts = { page.search, page.switch, page.passives, page.bind, page.clique }
-    for _, c in ipairs(page.chips) do parts[#parts + 1] = c end
     if page.more then parts[#parts + 1] = page.more end
     for _, c in ipairs(parts) do
         local from, to = on and 1 or Spells.REST, on and Spells.REST or 1
@@ -1127,7 +1142,7 @@ function Spells.Freeze(on)
     if not on and Spells.dirty and page:IsVisible() then Spells.Fill(page, true) end
 end
 
--- Follow the secure wheel instantly so rows stay under their cast buttons.
+-- Follow the secure layer instantly so rows stay under their cast buttons.
 function Spells.ScrollTo(at)
     local page = Spells.page
     if not page then return end
@@ -1143,8 +1158,8 @@ end
 function Spells.Pieces(page)
     local out = {}
     local rest = Spells.frozen
+    for _, c in ipairs(page.chips) do if c:IsShown() then out[#out + 1] = c end end
     if not rest then
-        for _, c in ipairs(page.chips) do if c:IsShown() then out[#out + 1] = c end end
         if page.more and page.more:IsShown() then out[#out + 1] = page.more end
         out[#out + 1] = page.search
     end

@@ -341,7 +341,7 @@ local function readOwned()
             local total = unit and (sold and unit or unit * qty) or nil
             if unit and sold then unit = unit / qty end
             list[#list + 1] = {
-                auctionID = r.auctionID, key = key, itemID = id or ns.Items.ID(key), link = r.itemLink, qty = qty,
+                auctionID = r.auctionID, key = key, itemKey = r.itemKey, itemID = id or ns.Items.ID(key), link = r.itemLink, qty = qty,
                 buyout = total, unit = unit,
                 bid = tonumber(r.bidAmount) or 0, sold = sold,
                 left = not sold and tonumber(r.timeLeftSeconds) or nil,
@@ -408,7 +408,7 @@ local function readBids()
             local buyout = tonumber(r.buyoutAmount)
             if buyout and buyout <= 0 then buyout = nil end
             list[#list + 1] = {
-                auctionID = r.auctionID, key = key, itemID = id or ns.Items.ID(key), link = r.itemLink, qty = 1,
+                auctionID = r.auctionID, key = key, itemKey = r.itemKey, itemID = id or ns.Items.ID(key), link = r.itemLink, qty = 1,
                 bid = tonumber(r.bidAmount) or 0, minBid = tonumber(r.minBid) or 0, buyout = buyout, unit = buyout,
                 band = r.timeLeft, high = me ~= nil and r.bidder == me,
             }

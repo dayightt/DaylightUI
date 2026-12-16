@@ -69,8 +69,11 @@ for _, g in ipairs(Options.GROUPS) do
     for _, id in ipairs(g.pages) do byPage[id] = g end
 end
 
+-- Whether Daylight UI lists a page by this id.
+function Options.IsListed(pageId) return byPage[pageId] ~= nil end
+
 local function isPlugin(section, page)
-    if section.plugin then return true end
+    if section.plugin or page.owner then return true end
     local mod = page.scope and DUI:GetModule(page.scope)
     return mod ~= nil and mod.plugin ~= nil
 end
@@ -79,7 +82,8 @@ end
 -- of its section's other pages are, so a page added later never vanishes.
 -- A plugin's page has no group: plugins keep their own sections.
 function Options.GroupOf(pageId)
-    local listed = byPage[pageId]
+    local listed, page = byPage[pageId], Options.GetPage(pageId)
+    if page and page.owner then return nil end
     if listed then return listed end
     for _, s in ipairs(Options.Sections()) do
         for _, p in ipairs(s.pages) do

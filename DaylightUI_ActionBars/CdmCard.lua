@@ -763,7 +763,7 @@ Card.ROWS = {
         { show = function(...) return isBar(...) and lookOf("time") ~= false end,
           item = look("timeColor", { type = "color", label = "Color" }) },
         { head = L["Animation"], show = isBar },
-        { show = isBar, item = fx("fxStyle", { type = "dropdown", label = "Style",
+        { show = isBar, item = fx("fxStyle", { type = "dropdown", label = "Style", fallback = "none",
             choices = function()
                 local values, order = DUI.BarFx.Choices(false)
                 values.group = L["All bars"]
