@@ -217,6 +217,11 @@ function Bars.RegisterFades(db)
             local list = { frame }
             DUI.Fade.Register{ key = "ActionBars." .. bar.key, scope = "ActionBars", path = "bars." .. bar.key .. ".fade",
                 page = "ActionBars.barlayout", frames = function() return list end, whole = true,
+                paint = function(f, alpha)
+                    f:SetAlpha(alpha)
+                    local back = Bars.backs[bar.key]
+                    if back and back.shared then back:SetAlpha(alpha) end
+                end,
                 wake = function() return wanted(frame) end }
         end
     end
@@ -282,7 +287,21 @@ end
 -- Bars whose panels touch or overlap (bars 1 and 2 stacked) share one panel around
 -- the whole group, owned by the first in Bars.DEFS order. Two separate panels drew
 -- their edges across each other.
+-- A bar that can fade is drawn as one picture, panel included, and that picture
+-- can land on top of the bars beside it. So a shared panel hangs off UIParent,
+-- behind them all, and takes its bar's size and fade by hand.
 Bars.backs = {}
+
+local function seatBack(f, def, holder, shared)
+    local parent = shared and UIParent or holder
+    if f:GetParent() ~= parent then
+        f:SetParent(parent)
+        f:SetFrameStrata("BACKGROUND")   -- a new parent can bring its own
+    end
+    f.shared = shared
+    f:SetScale(shared and holder:GetEffectiveScale() / UIParent:GetEffectiveScale() or 1)
+    f:SetAlpha(shared and DUI.Fade.State("ActionBars." .. def.key) or 1)
+end
 
 local function hideBack(def)
     local f = Bars.backs[def.key]
@@ -305,6 +324,7 @@ function Bars.PaintBack(def, rect)
         f.opts = {}
         Bars.backs[def.key] = f
     end
+    seatBack(f, def, holder, rect ~= nil)
     local pad, c = L.backPad, L.backColor
     local left, top, right, bottom = -pad, pad, pad, -pad
     local x, y = holder:GetCenter()

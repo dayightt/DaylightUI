@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Action bars", "A bar background shared by several bars no longer darkens the buttons of the bars next to one that fades" },
+    } },
     { version = "3.0.1", date = "2026-12-16", summary = "A bank button for your equipment sets, plus fixes for bag freezes, the laggy settings search, the quest log and the Cooldown Manager.", new = {
         { "Character", "At the bank, a button on the equipment sets panel takes a set out or puts it in" },
         { "Quests", "A text size for the quest you open in the map's quest log (Quests › Map)" },
