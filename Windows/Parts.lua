@@ -562,10 +562,13 @@ end
 --   its own color codes).
 -- opts.action: { text, onClick } shown as a link left of the value.
 -- opts.lit: draw the label in INK.VALUE instead of the accent.
+-- opts.size: the label's text size (Parts.HEAD).
 function Stack:Section(label, opts)
     opts = opts or {}
     local b = take(self, "section", makeSection)
     b.opts = opts
+    local size = opts.size or Parts.HEAD
+    Style.SetTextSize(b.text, size)
     b.text:SetText(DUI.Style.Upper(label or ""))
     if opts.lit then Style.InkText(b.text, "VALUE") else Style.InkText(b.text, "pop") end
     b.value:SetText(opts.value or "")
@@ -585,7 +588,7 @@ function Stack:Section(label, opts)
     elseif opts.value then b.text:SetPoint("BOTTOMRIGHT", b.value, "BOTTOMLEFT", -8, 0)
     else b.text:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 4) end
     b.stackKey = "section:" .. (label or "")
-    return put(self, b, 22, 12)
+    return put(self, b, math.max(22, size + 10), 12)
 end
 
 -- ---------------------------------------------------------------------
@@ -1212,15 +1215,20 @@ end
 -- mark (small texture at the right end), quest (the game's "starts a quest" mark),
 -- picked, tooltip(b), compare ("always": no Shift needed), leave(b), link(),
 -- onClick(b, button), onDouble, onDrag, onReceive.
-function Stack:Items(items)
+-- opts.size: the names' text size. Larger than usual, each tile takes a whole
+-- line, since two beside each other would cut most names.
+function Stack:Items(items, opts)
     local w = self:Width()
-    local half = math.floor((w - Parts.GAP) / 2)
+    local size = opts and opts.size or Style.SIZE.body
+    local cols = size > Style.SIZE.body and 1 or 2
+    local half = cols == 1 and w or math.floor((w - Parts.GAP) / 2)
     local tiles = {}
     for i, it in ipairs(items) do
         local b = take(self, "tile", makeTile)
         b.spec = it
         Parts.FitItemIcon(b)
         local r, g, bl = Parts.SetItemIcon(b, it.texture, it.quality)
+        Style.SetTextSize(b.name, size)
         b.name:SetText(it.name or "")
         local nc = it.nameColor   -- defaults to the quality color
         if nc then DUI.Palette.Paint(b.name, "SetTextColor", nc, 1) else b.name:SetTextColor(r, g, bl) end
@@ -1239,7 +1247,7 @@ function Stack:Items(items)
         b.name:SetPoint("RIGHT", b, "RIGHT", room, 0)
         b.sub:SetPoint("RIGHT", b, "RIGHT", room, 0)
         DUI.Widgets.EaseShown(b.mark, it.mark ~= nil, not it.mark)
-        if i % 2 == 1 then
+        if cols == 1 or i % 2 == 1 then
             self.y = self.y + (#self.pieces > 0 and Parts.GAP or 0)
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", self.child, "TOPLEFT", 0, -self.y)
@@ -1308,7 +1316,7 @@ function Stack:Why(text)
 end
 
 -- Money and experience rewards on one line. opts.short: money you don't have
--- enough of, in red (a quest's required gold).
+-- enough of, in red (a quest's required gold). opts.size: its text size.
 function Stack:Money(copper, xp, opts)
     local bits = {}
     if type(copper) == "number" and copper > 0 and DUI.MoneyString then
@@ -1319,7 +1327,7 @@ function Stack:Money(copper, xp, opts)
         bits[#bits + 1] = Parts.Hex(Style.INK.VALUE) .. string.format(L["%d experience"], xp) .. "|r"
     end
     if #bits == 0 then return nil end
-    return self:Text(table.concat(bits, "     "), { size = Style.SIZE.body, color = Style.INK.VALUE })
+    return self:Text(table.concat(bits, "     "), { size = opts and opts.size or Style.SIZE.body, color = Style.INK.VALUE })
 end
 
 -- ---------------------------------------------------------------------
@@ -1880,7 +1888,11 @@ function Footer:Set(list)
         b.spec = spec
         if sizes then
             b:SetWidth(sizes[i])
-            b.text:SetWidth(sizes[i] - 8)
+            -- In a squeezed row the words may use the button's own padding, or
+            -- they'd be cut in a button that has room for them.
+            local need = b.text:GetStringWidth()
+            need = type(need) == "number" and math.ceil(need) + 1 or 0
+            b.text:SetWidth(math.max(sizes[i] - 8, math.min(sizes[i] - 2, need)))
             b.text:SetWordWrap(false)
         else
             b.FitWidth(Footer.FIT)

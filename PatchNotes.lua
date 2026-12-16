@@ -11,7 +11,11 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", new = {
+        { "Quests", "A text size for the page a quest opens in the map's quest log (Quests › Map)" },
+    }, fixed = {
+        { "Quests", "The quest log's background opacity now really lets the world show through" },
+        { "Quests", "The Share button under a quest in the map's quest log no longer has its word cut off" },
         { "Options", "The dot beside Loot feed and Minimap said they were on when they were off, and switched off far more than that one thing" },
         { "World map", "You can drag the map's bottom right corner to resize it again while the quest list is open" },
         { "Fade", "Anything in a fade group now says so at the top of its fade settings, and a grouped action bar no longer offers fade choices that did nothing" },

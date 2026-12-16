@@ -248,6 +248,71 @@ T.test("journal: footer buttons sized by their words, Show on map never cut", fu
     T.truthy(sum <= f.quest.footer.frame:GetWidth(), "the row still fits the page")
 end)
 
+-- A player's screenshot: Share read "Sha..." while its button had room for the
+-- whole word. The text kept 4 px free on each side even in a squeezed row.
+T.test("journal: footer words are whole whenever their button can hold them", function()
+    local J = load()
+    local f = open(J)
+    row(f, 1):Click()
+    local foot4 = f.quest.footer
+    local words = 0
+    for _, b in ipairs(foot(f)) do words = words + b.text:GetStringWidth() end
+    -- From plenty of room down to 3 px beside each word.
+    for pad = 20, 3, -1 do
+        foot4.frame:SetWidth(words + 4 * pad + 3 * foot4.EQUAL_GAP)
+        foot4:Set(foot4.last)
+        for _, b in ipairs(foot(f)) do
+            T.truthy(b.text:GetWidth() >= b.text:GetStringWidth(), b.text:GetText() .. " cut with " .. pad .. " px to spare")
+            T.truthy(b.text:GetWidth() <= b:GetWidth(), b.text:GetText() .. " runs out of its button")
+        end
+    end
+end)
+
+-- The size slider moved the list only: an opened quest's page kept its own sizes.
+T.test("journal: the quest page's text follows its own size, the list keeps its", function()
+    local J = load()
+    local f = open(J)
+    local function Q(v) DaylightUI:Set("Quests", "journalPageSize", v); stub.RunTimers() end
+    local function size(fs) return (select(2, fs:GetFont())) end
+    local function page()
+        local out = {}
+        for _, p in ipairs(f.quest.stack.pieces) do
+            if p:IsShown() then
+                for _, key in ipairs({ "text", "name", "count" }) do
+                    local fs = p[key]
+                    local words = fs and fs.GetText and fs:GetText()
+                    if type(words) == "string" and words ~= "" then out[words] = { size = size(fs), piece = p } end
+                end
+            end
+        end
+        return out
+    end
+    row(f, 1):Click()
+    local base = page()
+    local S = DaylightUI.Style.SIZE
+    T.eq(base["Princess Must Die!"].size, S.head, "as it always was")
+    T.eq(base["A great sow named Princess..."].size, S.body)
+    T.eq(base["Brass Collar"].size, S.body)
+    T.eq(base["Stonefield Wrap"].size, S.body)
+    local listSize = size(row(f, 1).title)
+    for _, v in ipairs({ 10, 18 }) do
+        Q(v)
+        local now = page()
+        for words, was in pairs(base) do
+            T.eq(now[words] and now[words].size, was.size + v - 13, words .. " at " .. v)
+            T.truthy(now[words].piece:GetHeight() >= now[words].size, words .. " has room at " .. v)
+        end
+    end
+    T.eq(size(row(f, 1).title), listSize, "the list is untouched")
+    Q(13)
+    local back = page()
+    for words, was in pairs(base) do
+        T.eq(back[words].size, was.size, words .. " back")
+        T.eq(back[words].piece:GetHeight(), was.piece:GetHeight(), words .. " height back")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("journal: quests by zone, the zone you're in first, with the log's count", function()
     local J = load({ zone = "Westfall" })
     local f = open(J)

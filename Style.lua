@@ -2214,6 +2214,50 @@ end
 function Style.PaintBack(s)
     local bgc, bgA = backOf(s)
     s.bg:SetColorTexture(bgc[1], bgc[2], bgc[3], bgA)
+    for _, t in pairs(s.holeParts or {}) do t:SetColorTexture(bgc[1], bgc[2], bgc[3], bgA) end
+end
+
+-- A part of a window that something else gives its own background: the shell's
+-- background leaves that area free, so the two don't add up to a solid one.
+-- hole: nil (whole again) or { region, top = px the area starts below the region's
+-- top, right, bottom = px of window past the region }. The background then ends at
+-- the region's left, with strips above, below and right of it.
+function Style.BackHole(s, hole)
+    if s.hole == hole then return end
+    s.hole = hole
+    if hole and not s.holeParts then
+        s.holeParts = {}
+        for _, key in ipairs({ "top", "right", "bottom" }) do
+            s.holeParts[key] = s:CreateTexture(nil, "BACKGROUND", nil, -7)
+        end
+    end
+    Style.LayoutShell(s)
+end
+
+-- T: the border's thickness. A strip thinner than the border has nothing to fill.
+function Style.LayoutHole(s, T)
+    local parts, h = s.holeParts, s.hole
+    if not parts then return end
+    local on = h ~= nil and not s.opts.noBackground
+    for _, t in pairs(parts) do t:ClearAllPoints() end
+    parts.top:SetShown(on)
+    parts.right:SetShown(on and h.right > T)
+    parts.bottom:SetShown(on and h.bottom > T)
+    if not on then return end
+    local r = h.region
+    s.bg:ClearAllPoints()
+    s.bg:SetPoint("LEFT", s, "LEFT", T, 0)
+    s.bg:SetPoint("TOPRIGHT", r, "TOPLEFT", 0, -h.top)
+    s.bg:SetPoint("BOTTOMRIGHT", r, "BOTTOMLEFT", 0, 0)
+    parts.top:SetPoint("TOPLEFT", s, "TOPLEFT", T, -T)
+    parts.top:SetPoint("TOPRIGHT", s, "TOPRIGHT", -T, -T)
+    parts.top:SetPoint("BOTTOM", r, "TOP", 0, -h.top)
+    parts.bottom:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", T, T)
+    parts.bottom:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -T, T)
+    parts.bottom:SetPoint("TOP", r, "BOTTOM", 0, 0)
+    parts.right:SetPoint("TOPLEFT", r, "TOPRIGHT", 0, -h.top)
+    parts.right:SetPoint("BOTTOMLEFT", r, "BOTTOMRIGHT", 0, 0)
+    parts.right:SetPoint("RIGHT", s, "RIGHT", -T, 0)
 end
 
 -- How many shells were laid out since last asked (for profiling).
@@ -2251,6 +2295,7 @@ local function piecesOf(s, group, out)
         if s.glow and DUI.ShellGlow then DUI.ShellGlow.Pieces(s, out) end
     elseif group == "background" then
         add(s.bg)
+        all(s.holeParts)
     elseif group == "bevel" then
         add(s.bevelTop); add(s.bevelBottom)
     end
@@ -2723,6 +2768,7 @@ function Style.LayoutShell(s)
     s.bg:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -T, T)
     Style.PaintBack(s)
     s.bg:SetShown(not s.opts.noBackground)
+    Style.LayoutHole(s, T)
 
     s.bevelTop:ClearAllPoints()
     s.bevelTop:SetPoint("TOPLEFT", s, "TOPLEFT", T, -T)

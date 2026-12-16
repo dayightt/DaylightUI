@@ -8,7 +8,11 @@
 -- "*|<piece>" for one piece in every case -> why.
 -- Emptied at each release, when tests/release_snapshot.lua writes the new snapshot.
 return {
-    values = {},
+    values = {
+        -- The map window's own background no longer lies behind the quest log. The old
+        -- 94% over that 85% looked 99% solid, so 99% alone keeps the log as it was.
+        ["Quests.journalOpacity"] = "keeps the quest log as solid as it looked",
+    },
     frames = {},
     plates = {},
 }

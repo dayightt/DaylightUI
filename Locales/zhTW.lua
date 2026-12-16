@@ -4395,6 +4395,8 @@ L["Puts the zone you're in at the top of the quest log. When off, zones stay in 
 L["PvE"] = "PvE"
 L["Quest list"] = "任務列表"
 L["Quest log row height"] = "任務紀錄行高"
+L["Quest page text size"] = "任務頁面文字大小"
+L["Size of the text on the page a quest opens in the quest log: its story, objectives and rewards. The title and small lines follow it."] = "在任務紀錄中開啟任務後，其頁面上的文字大小：劇情、目標和獎勵。標題和小字會隨之變化。"
 L["Quest log sort order"] = "任務紀錄排序"
 L["Quest log text size"] = "任務紀錄文字大小"
 L["RP"] = "RP"
