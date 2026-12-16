@@ -1090,3 +1090,142 @@ T.test("padbars: Button tooltips set to Never holds for the controller bars too"
     end)
     done()
 end)
+
+-- Compact layout (padBars.compact): the left, top and right sets in one row, the
+-- bottom set under the top one, one switch instead of moving each set by hand.
+local function setMiddle(set)
+    -- Each set's middle from the group's middle, with no game bars to go by:
+    -- a 202 tall group, its bottom edge 70 up.
+    local x, y = spot(PB().Set(set))
+    return x, y - (70 + 101 - UIParent:GetHeight() / 2)
+end
+
+T.test("padbars: Compact layout is off by default and the sets sit as the game's", function()
+    local DUI = setup()
+    T.falsy(DUI:Get("ActionBars", "padBars.compact"))
+    T.falsy(PB().Compact())
+    local x, y = setMiddle("left")
+    T.near(x, -195, 0.01); T.near(y, 0, 0.01)
+    x, y = setMiddle("top")
+    T.near(x, 0, 0.01); T.near(y, 58, 0.01)
+    T.isnil(PB().CompactBox())
+    done()
+end)
+
+T.test("padbars: Compact layout puts LT, top and RT in one row and LT+RT under the top set, each clear of the next held", function()
+    local DUI, main = setup()
+    DUI:Set("ActionBars", "padBars.compact", true)
+    stub.RunTimers()
+    -- A set at its biggest (held, 125%) reaches 139 to the side and 43 up and down.
+    local x, y = setMiddle("bottom")
+    T.near(x, 0, 0.01); T.near(y, -101 + 43, 0.01, "the group's bottom edge stays the game's")
+    local tx, ty = setMiddle("top")
+    T.near(tx, 0, 0.01); T.near(ty, -58 + 43 + 8 + 43, 0.01, "the row clears the bottom set by the gap")
+    local lx, ly = setMiddle("left")
+    local rx, ry = setMiddle("right")
+    T.near(ly, ty, 0.01); T.near(ry, ty, 0.01, "one row")
+    T.near(lx, -(139 + 8 + 139), 0.01); T.near(rx, 139 + 8 + 139, 0.01)
+    -- Held, every set's buttons stay off its neighbors'.
+    for _, hold in ipairs({ { true, false }, { false, true }, { true, true }, { false, false } }) do
+        Fake.Hold(main, hold[1], hold[2]); look(); settle()
+        local boxes = {}
+        for _, set in ipairs(PB().SETS) do
+            local sx, sy = setMiddle(set)
+            local l, r, b, t = math.huge, -math.huge, math.huge, -math.huge
+            for i = 1, 8 do
+                local f = copy(set, i)
+                local _, _, _, fx, fy = f:GetPoint(1)
+                local h = f:GetWidth() / 2
+                l, r = math.min(l, sx + fx - h), math.max(r, sx + fx + h)
+                b, t = math.min(b, sy + fy - h), math.max(t, sy + fy + h)
+            end
+            boxes[set] = { l, r, b, t }
+        end
+        for i, a in ipairs(PB().SETS) do
+            for j = i + 1, #PB().SETS do
+                local p, q = boxes[a], boxes[PB().SETS[j]]
+                local apart = p[2] <= q[1] or q[2] <= p[1] or p[4] <= q[3] or q[4] <= p[3]
+                T.truthy(apart, a .. " and " .. PB().SETS[j] .. " overlap")
+            end
+        end
+    end
+    -- Both triggers' label goes under its set, clear of the top set over it.
+    local _, rel, _, _, hy = PB().Hint("bottom"):GetPoint(1)
+    T.eq(rel, PB().Set("bottom"))
+    T.truthy(hy < -43, "under the bottom set")
+    local _, _, _, _, ly2 = PB().Hint("left"):GetPoint(1)
+    T.near(ly2, PB().HINT.y, 0.01, "the others stay over theirs")
+    -- Off again: back where the game's are.
+    DUI:Set("ActionBars", "padBars.compact", false)
+    stub.RunTimers()
+    lx, ly = setMiddle("left")
+    T.near(lx, -195, 0.01); T.near(ly, 0, 0.01)
+    local _, _, _, _, hy2 = PB().Hint("bottom"):GetPoint(1)
+    T.near(hy2, PB().HINT.y, 0.01)
+    done()
+end)
+
+T.test("padbars: in the Compact layout a set's own size and spacing move its neighbors, a Hidden set takes no room", function()
+    local DUI = setup()
+    DUI:Set("ActionBars", "padBars.compact", true)
+    stub.RunTimers()
+    local before = setMiddle("left")
+    setOpt(DUI, "top", "heldSize", 200)
+    -- Held at 200%: the D-pad's far button at -119 * 1.6 = -190.4, 64 across.
+    local lx = setMiddle("left")
+    T.near(lx, -(190.4 + 32 + 8 + 139), 0.01)
+    T.truthy(lx < before, "moved out")
+    setOpt(DUI, "top", "heldSize", 125)
+    setOpt(DUI, "left", "shape", "row")
+    lx = setMiddle("left")
+    -- A held row: 4 at 40 and 4 at 38 with 7 gaps of 6, 354 across.
+    T.near(lx, -(139 + 8 + 177), 0.01)
+    setOpt(DUI, "bottom", "visible", "hidden")
+    local _, ty = setMiddle("top")
+    T.near(ty, -101 + 8 + 43, 0.01, "nothing under the row")
+    done()
+end)
+
+T.test("padbars: a set moved by hand stays put in the Compact layout, Reset brings it in", function()
+    local DUI = setup()
+    DUI.Movers.MoveTo(PB().MOVERS.left, -500, 100)
+    DUI:Set("ActionBars", "padBars.compact", true)
+    stub.RunTimers()
+    local x, y = spot(PB().Set("left"))
+    T.near(x, -500, 0.5); T.near(y, 100, 0.5)
+    DUI.Movers.Reset(PB().MOVERS.left)
+    local lx = setMiddle("left")
+    T.near(lx, -(139 + 8 + 139), 0.01)
+    done()
+end)
+
+T.test("padbars: what starts above the controller bars clears the Compact layout's box instead of the game's", function()
+    local DUI, main = setup()
+    local w = UIParent:GetWidth()
+    function main:GetLeft() return w / 2 - 328 end
+    function main:GetRight() return w / 2 + 328 end
+    function main:GetBottom() return 70 end
+    function main:GetTop() return 272 end
+    main:Show()
+    local game = DUI.Movers.PadBars()
+    T.truthy(game, "the game's box")
+    T.near(game.t - game.b, 202, 0.01)
+    DUI:Set("ActionBars", "padBars.compact", true)
+    stub.RunTimers()
+    local box = DUI.Movers.PadBars()
+    local l, r, b, t = PB().CompactBox()
+    local mx, my = (game.l + game.r) / 2, (game.b + game.t) / 2
+    T.near(box.l, mx + l, 0.01); T.near(box.r, mx + r, 0.01)
+    T.near(box.b, game.b, 0.01, "same bottom edge")
+    -- The row's top: 36 + 43, where the game's top set reaches 101.
+    T.near(t, 36 + 43, 0.01)
+    T.near(box.t, my + t, 0.01)
+    T.truthy(box.t < game.t, "lower than the game's bars, so what sits above starts lower")
+    -- The bars off, the game's box again.
+    DUI:Set("ActionBars", "padBars.enabled", false)
+    stub.RunTimers()
+    local back = DUI.Movers.PadBars()
+    T.near(back.t, game.t, 0.01)
+    done()
+end)
+

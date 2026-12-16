@@ -96,7 +96,7 @@ T.test("padbars options: the old shared size, opacity and picture rows are gone 
         T.isnil(DUI.Options.FindRow("ActionBars", k), k)
     end
     -- The switches that stay shared are still on the first card.
-    for _, k in ipairs({ "padBars.enabled", "padBars.flash", "padBars.ripple" }) do
+    for _, k in ipairs({ "padBars.enabled", "padBars.flash", "padBars.ripple", "padBars.compact" }) do
         local r, n = row(DUI, k)
         T.truthy(r, k)
         T.eq(n, 1, k)
@@ -330,5 +330,29 @@ T.test("padbars options: every row has a label and a description, and one set's 
         end
         T.truthy(seen["Reset position"], s .. " has Reset position")
     end
+    done()
+end)
+
+T.test("padbars options: Compact layout is one switch on the first card, off by default, hidden with the bars off", function()
+    local DUI = setup()
+    local O, pg = DUI.Options, page(DUI)
+    local r, n = row(DUI, "padBars.compact")
+    T.eq(n, 1)
+    T.eq(r.type, "toggle")
+    T.eq(r.label, "Compact layout")
+    T.truthy(type(r.desc) == "string" and #r.desc > 0)
+    local first = page(DUI).groups[1]
+    local on = false
+    for _, item in ipairs(first.items) do if item == r then on = true end end
+    T.truthy(on, "on the Daylight UI controller bars card")
+    T.falsy(DUI:Get("ActionBars", "padBars.compact"))
+    T.falsy(O.IsHidden(pg, r))
+    DUI:Set("ActionBars", "padBars.enabled", false)
+    T.truthy(O.IsHidden(pg, r), "hidden with Daylight UI's bars off")
+    DUI:Set("ActionBars", "padBars.enabled", true)
+    DUI:Set("ActionBars", "padBars.compact", true)
+    stub.RunTimers()
+    T.truthy(AB().PadBars.Compact())
+    T.deq(stub.errors, {}, "nothing errored")
     done()
 end)

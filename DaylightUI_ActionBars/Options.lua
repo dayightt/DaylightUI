@@ -620,6 +620,10 @@ local padGroups = {
           desc = "The buttons of a set light up for a moment as you hold its trigger.", hidden = padOff },
         { type = "toggle", key = "padBars.ripple", label = "Ripple when held", since = "2.9.0",
           desc = "A soft ring of light spreads from a set as you hold its trigger.", hidden = padOff },
+        { type = "toggle", key = "padBars.compact", label = "Compact layout", since = "3.1",
+          search = "controller crossbar compact one row small low",
+          desc = "The left trigger's set, the top set and the right trigger's set side by side in one row, with both triggers' set under the top one: the bars take less of the screen. Each set keeps its own size, spacing and layout, and stays clear of its neighbors as it grows. A set you moved stays where you put it; Reset position brings it into the layout.",
+          hidden = padOff },
     } },
     -- Each set on its own, picked with Settings for.
     DaylightUI.Options.PickCard({ label = "Controller bar sets",

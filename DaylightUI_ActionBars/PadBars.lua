@@ -30,6 +30,12 @@ PadBars.REST = { square = 32, round = 30,
 PadBars.HELD = { square = 40, round = 38,
                  { -119, 0 }, { -75, 23 }, { -31, 0 }, { -75, -23 }, { 32, 0 }, { 70, 23 }, { 108, 0 }, { 70, -23 } }
 PadBars.HOME = 70           -- the group's bottom edge from the screen's, with no game bars to go by
+-- The Compact layout (padBars.compact): the left trigger's set, the top set and
+-- the right trigger's set side by side in one row, both triggers' set under the
+-- top one, the group's bottom edge where the game's is. Each set is as far from
+-- its neighbors as its own settings make it at its biggest (held or at rest),
+-- plus this gap, so a set that grows as it's held never reaches the next one.
+PadBars.COMPACT_GAP = 8
 -- Each set is placed on its own in unlock mode. Its handle is the size of the
 -- game's small set.
 PadBars.SET_BOX = { 208, 68 }
@@ -151,24 +157,85 @@ local function rowX(L, i, k, spacing, on)
     return x + sizeOf(L, i, k) / 2
 end
 
+-- Where button i of a set sits from the set's middle and how big it is, held
+-- (on) or not.
+local function layout(set, i, on)
+    local L = on and PadBars.HELD or PadBars.REST
+    local k = on and opt(set, "heldSize") / 125 or opt(set, "restSize") / 100
+    local spacing = opt(set, "spacing") / 100
+    if opt(set, "shape") == "row" then
+        return rowX(L, i, k, spacing, on), 0, sizeOf(L, i, k)
+    end
+    return L[i][1] * k * spacing, L[i][2] * k * spacing, sizeOf(L, i, k)
+end
+
+-- How far a set reaches from its middle, sideways and up or down, at its biggest:
+-- held, and at rest when it shows at rest. A Hidden set takes no room.
+local function reach(set)
+    local v = opt(set, "visible")
+    if v == "hidden" then return 0, 0 end
+    local w, h = 0, 0
+    for _, on in ipairs(v == "held" and { true } or { true, false }) do
+        for i = 1, Pad.BAR_SIZE do
+            local x, y, size = layout(set, i, on)
+            w = math.max(w, math.abs(x) + size / 2)
+            h = math.max(h, math.abs(y) + size / 2)
+        end
+    end
+    return w, h
+end
+
+function PadBars.Compact() return get("compact") == true end
+
+-- Each set's middle from the group's middle in the Compact layout, as
+-- PadBars.SPOTS gives it for the game's.
+function PadBars.CompactSpots()
+    local w, h = {}, {}
+    for _, set in ipairs(PadBars.SETS) do w[set], h[set] = reach(set) end
+    local gap = PadBars.COMPACT_GAP
+    local bottom = -PadBars.BOX[2] / 2 + h.bottom
+    -- The row clears the set under it; the sets beside the top one only matter
+    -- when the bottom set is wider than the top one and reaches under them.
+    local over = h.top
+    if w.bottom > w.top + gap then over = math.max(over, h.left, h.right) end
+    local row = bottom + h.bottom + gap + over
+    return { top = { 0, row }, left = { -(w.top + gap + w.left), row }, right = { w.top + gap + w.right, row },
+             bottom = { 0, bottom } }
+end
+
+local function spotOf(set)
+    return PadBars.Compact() and PadBars.CompactSpots()[set] or PadBars.SPOTS[set]
+end
+
+-- The box the sets' buttons take in the Compact layout from the group's middle
+-- (like the game's bars' box, which leaves their labels and markers out), or nil
+-- when the layout is off. What starts higher in controller mode clears this box instead of the
+-- game's bars (Movers.PadBox).
+function PadBars.CompactBox()
+    if not (PadBars.On() and PadBars.Compact()) then return nil end
+    local spots = PadBars.CompactSpots()
+    local l, r, b, t = 0, 0, 0, 0
+    for _, set in ipairs(PadBars.SETS) do
+        local w, h = reach(set)
+        if w > 0 then
+            local x, y = spots[set][1], spots[set][2]
+            l, r = math.min(l, x - w), math.max(r, x + w)
+            b, t = math.min(b, y - h), math.max(t, y + h)
+        end
+    end
+    return l, r, b, t
+end
+
 -- What a button of this set looks like at rest: the game's grown layout while
 -- its set is the held one, its small one, dimmed, while another is.
 function PadBars.Goal(set, i)
     local on = set == held
-    local L = on and PadBars.HELD or PadBars.REST
-    local k = on and opt(set, "heldSize") / 125 or opt(set, "restSize") / 100
-    local spacing = opt(set, "spacing") / 100
-    local x, y
-    if opt(set, "shape") == "row" then
-        x, y = rowX(L, i, k, spacing, on), 0
-    else
-        x, y = L[i][1] * k * spacing, L[i][2] * k * spacing
-    end
+    local x, y, size = layout(set, i, on)
     local alpha = on and 1 or opt(set, "restAlpha") / 100
     -- An empty slot set not to show fades out with the rest of the move.
     local f = copies[set] and copies[set][i]
     if f and f.empty and opt(set, "empty") == false then alpha = 0 end
-    return x, y, sizeOf(L, i, k), alpha
+    return x, y, size, alpha
 end
 
 -- The game draws some of its own pictures wider than the button (Back, Inspect),
@@ -330,7 +397,7 @@ end
 -- Where a set starts: where the game's own set is, or low in the middle of the
 -- screen when the game's bars can't be measured.
 local function home(set)
-    local spot = PadBars.SPOTS[set]
+    local spot = spotOf(set)
     local main = _G.GamepadMainActionBarFrame
     local cx, cy, k
     if type(main) == "table" and main.GetCenter then
@@ -364,9 +431,7 @@ local function build()
         for i = 1, Pad.BAR_SIZE do copies[set][i] = makeCopy(s, set, i) end
     end
     for set in pairs(PadBars.TRIGGERS) do
-        local t = Style.Text(sets[set], PadBars.HINT.size, "CENTER")
-        t:SetPoint("CENTER", sets[set], "CENTER", 0, PadBars.HINT.y)
-        hints[set] = t
+        hints[set] = Style.Text(sets[set], PadBars.HINT.size, "CENTER")
     end
     for _, def in ipairs(PadBars.MARKS) do
         -- On the top set, so they show and fade with it.
@@ -386,6 +451,30 @@ local function build()
     r:Hide()
     PadBars.ripple = r
 end
+
+-- The trigger labels over their sets; in the Compact layout the top set is over
+-- the bottom one, so that one's label goes under it.
+local function placeHints()
+    for set, t in pairs(hints) do
+        local y = PadBars.HINT.y
+        if set == "bottom" and PadBars.Compact() then
+            local _, h = reach(set)
+            y = -(h + opt(set, "hintSize") / 2 + 2)
+        end
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", sets[set], "CENTER", 0, y)
+    end
+end
+
+-- The sets to their starting places again (one never moved by hand follows the
+-- layout), and what starts higher in controller mode clears them.
+local function rehome()
+    for _, set in ipairs(PadBars.SETS) do DUI.Movers.Apply(PadBars.MOVERS[set]) end
+    placeHints()
+    if DUI.Movers.RefreshPadLift then DUI.Movers.RefreshPadLift() end
+end
+
+DUI.Movers.PadBox = function() return PadBars.CompactBox() end
 
 local function each(fn)
     for _, set in ipairs(PadBars.SETS) do
@@ -736,6 +825,7 @@ function PadBars.Refresh()
         poller:SetScript("OnUpdate", nil)
         PadBars.Hush(false)
         DUI.SafeCall(ns.PadSkin.Apply)      -- the game's markers and hints back
+        if DUI.Movers.RefreshPadLift then DUI.Movers.RefreshPadLift() end
         return
     end
     build()
@@ -745,7 +835,7 @@ function PadBars.Refresh()
     end
     holder:Show()
     -- A set never moved follows the game's bars, which Edit Mode can have moved.
-    for _, set in ipairs(PadBars.SETS) do DUI.Movers.Apply(PadBars.MOVERS[set]) end
+    rehome()
     PadBars.Hush(true)
     DUI.SafeCall(ns.PadSkin.Apply)      -- the game's markers and hints make way
     held = PadBars.Read()
@@ -763,6 +853,8 @@ DUI.On("Login", PadBars.Refresh)
 local setsSoon = DUI.Soon(function()
     if not (holder and PadBars.On()) then return end
     for _, set in ipairs(PadBars.SETS) do DUI.Movers.Recheck(PadBars.MOVERS[set]) end
+    -- In the Compact layout a set's size moves its neighbors.
+    if PadBars.Compact() then rehome() else placeHints() end
     DUI.SafeCall(PadBars.Place, true)
 end)
 DUI.On("SettingChanged", function(scope, path)
