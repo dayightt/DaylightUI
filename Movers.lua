@@ -1495,9 +1495,11 @@ Movers.HOLD_BEAT = 0.04 -- seconds between repeats after that
 -- The running hold, and the key or button it's for.
 local hold, holdKey, holdButton
 
-local function stopHold()
+-- Pass keepPressed when the mouse comes up on the button: the click that
+-- follows still needs pressed, so it doesn't nudge a second time.
+local function stopHold(keepPressed)
     DUI.StopRepeat(hold)
-    if holdButton then holdButton.pressed = nil end
+    if holdButton and not keepPressed then holdButton.pressed = nil end
     hold, holdKey, holdButton = nil, nil, nil
 end
 
@@ -1530,7 +1532,7 @@ local function nudgeButton(parent, dx, dy, text)
         b.pressed = true
     end)
     b:HookScript("OnMouseUp", function()
-        if hold and not holdKey then stopHold() end
+        if hold and not holdKey then stopHold(true) end
         -- Let go off the button: no click follows to clear it.
         if not b:IsMouseOver() then b.pressed = nil end
     end)
@@ -1744,7 +1746,7 @@ local function buildEditor()
     editor:SetScript("OnKeyUp", function(_, key)
         if hold and holdKey == key then stopHold() end
     end)
-    editor:HookScript("OnHide", stopHold)
+    editor:HookScript("OnHide", function() stopHold() end)
     editor:Hide()
     DUI.Motion.Window(editor, 6)
 end
