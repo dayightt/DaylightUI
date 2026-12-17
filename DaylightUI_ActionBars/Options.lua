@@ -606,7 +606,38 @@ local function padSetItems(set)
     return items
 end
 
-local padSetChoices = {}
+-- "All sets": each set's rows once, changing every set that has them at the same
+-- time. A row shows the top set's value (the left trigger's for its trigger
+-- label, which the top set has none of). The per-set rows stay the real ones, for
+-- search, jumps and Reset page; these are left out of search.
+local function padAllItems()
+    local items = {}
+    for _, src in ipairs(padSetItems("left")) do
+        local s = type(src.key) == "string" and string.match(src.key, "^padBars%.sets%.left%.(.+)$")
+        if s and src.type ~= "button" then
+            -- The sets that have this row (the top set has no trigger label).
+            local which = {}
+            for _, set in ipairs(ns.PadBars.SETS) do
+                for _, row in ipairs(padSetItems(set)) do
+                    if row.key == "padBars.sets." .. set .. "." .. s then which[#which + 1] = set; break end
+                end
+            end
+            local desc = type(src.desc) == "string"
+                and string.gsub(string.gsub(src.desc, "this set's", "every set's"), "this set", "each set") or src.desc
+            items[#items + 1] = { type = src.type, label = src.label, desc = desc, since = "3.1",
+                values = src.values, order = src.order, min = src.min, max = src.max, step = src.step, unit = src.unit,
+                noSearch = true, hidden = padOff,
+                get = function() return ns.PadBars.Opt(which[1], s) end,
+                set = function(v)
+                    for _, set in ipairs(which) do DUI:Set("ActionBars", "padBars.sets." .. set .. "." .. s, v) end
+                end,
+                default = function() return ns.DEFAULTS.padBars.sets[which[1]][s] end }
+        end
+    end
+    return items
+end
+
+local padSetChoices = { { id = "all", label = "All sets", items = padAllItems() } }
 for _, set in ipairs(ns.PadBars.SETS) do
     padSetChoices[#padSetChoices + 1] = { id = set, label = ns.PadBars.LABELS[set], items = padSetItems(set) }
 end
@@ -623,14 +654,15 @@ local padGroups = {
     } },
     -- Each set on its own, picked with Settings for.
     DaylightUI.Options.PickCard({ label = "Controller bar sets",
-        desc = "Each set's size, layout and when it shows. Pick the set with Settings for.",
-        pickDesc = "Which controller bar set the rows below change.",
+        desc = "Each set's size, layout and when it shows. Pick the set with Settings for, or All sets to change every one at once.",
+        pickDesc = "Which controller bar set the rows below change. All sets changes every set at once.",
         pickHidden = padOff,
         choices = padSetChoices,
         copy = { label = "Copy from", desc = "Another controller bar set whose settings to copy onto the one picked in Settings for.",
                  button = "Copy the set", buttonDesc = "Replaces the picked set's settings with the one above's. Where it sits stays.",
                  -- Nothing to copy while Daylight UI's controller bars are off, so the rows go with the rest.
-                 can = function() return DUI:Get("ActionBars", "padBars.enabled") ~= false end,
+                 -- Not onto All sets, which has no settings of its own.
+                 can = function(id) return id ~= "all" and DUI:Get("ActionBars", "padBars.enabled") ~= false end,
                  fn = function(from, to) ns.PadBars.CopySet(from, to) end } }),
     { label = "The game's controller bars", desc = "The game's own controller bars.", items = {
         { type = "toggle", key = "padTargetMarks", label = "Targeting markers",

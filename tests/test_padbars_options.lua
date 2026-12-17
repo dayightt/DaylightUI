@@ -157,7 +157,10 @@ T.test("padbars options: Settings for shows the picked set's rows and hides the 
     local labels = AB().PadBars.LABELS
     local values = p.values
     for _, set in ipairs(SETS) do T.eq(values[set], labels[set], set .. "'s name") end
-    T.deq(p.order, SETS, "sets in order")
+    T.eq(values.all, "All sets")
+    local order = { "all" }
+    for _, set in ipairs(SETS) do order[#order + 1] = set end
+    T.deq(p.order, order, "All sets first, then the sets in order")
     for _, picked in ipairs(SETS) do
         p.set(picked)
         T.eq(p.get(), picked)
@@ -330,5 +333,46 @@ T.test("padbars options: every row has a label and a description, and one set's 
         end
         T.truthy(seen["Reset position"], s .. " has Reset position")
     end
+    done()
+end)
+
+T.test("padbars options: All sets changes every set at once, only those with the row, and resets them", function()
+    local DUI = setup()
+    local O, pg = DUI.Options, page(DUI)
+    local p = picker(DUI)
+    T.eq(p.get(), "all", "All sets is picked first")
+    -- The All sets rows: shown now, not the sets' own, and left out of search.
+    local function allRow(label)
+        for _, item in ipairs(card(DUI).items) do
+            if item.label == label and item.inPick and item.key == nil and not O.IsHidden(pg, item) then return item end
+        end
+    end
+    local pics, hint = allRow("Button pictures"), allRow("Trigger label")
+    T.truthy(pics and hint, "the rows")
+    T.truthy(pics.noSearch, "search finds each set's own row")
+    T.isnil(allRow("Reset position"), "where each set sits stays its own")
+    T.isnil(allRow("Shoulder button markers"), "the top set's own rows stay its own")
+    T.truthy(O.IsHidden(pg, row(DUI, key("top", "glyphs"))), "the sets' own rows wait")
+    O.Set(pg, pics, "none")
+    for _, set in ipairs(SETS) do T.eq(DUI:Get("ActionBars", key(set, "glyphs")), "none", set) end
+    T.eq(O.Get(pg, pics), "none")
+    O.Set(pg, hint, false)
+    for _, set in ipairs({ "left", "right", "bottom" }) do T.eq(DUI:Get("ActionBars", key(set, "hint")), false, set) end
+    T.eq(DUI:Get("ActionBars", key("top", "hint")), true, "the top set has no trigger label: left alone")
+    T.eq(O.Get(pg, hint), false)
+    local size = allRow("Size while held")
+    O.Set(pg, size, 150)
+    for _, set in ipairs(SETS) do T.eq(DUI:Get("ActionBars", key(set, "heldSize")), 150, set) end
+    -- Reset puts every set back.
+    T.falsy(O.IsDefault(pg, pics))
+    O.ResetItem(pg, pics)
+    for _, set in ipairs(SETS) do T.eq(AB().PadBars.Opt(set, "glyphs"), "held", set) end
+    -- Nothing to copy onto All sets.
+    T.truthy(O.IsHidden(pg, itemBy(DUI, "label", "Copy from")[1]))
+    -- Picking one set shows its own rows again.
+    p.set("left")
+    T.isnil(allRow("Button pictures"))
+    T.falsy(O.IsHidden(pg, row(DUI, key("left", "glyphs"))))
+    T.deq(stub.errors, {}, "nothing errored")
     done()
 end)
