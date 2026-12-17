@@ -355,9 +355,9 @@ local function build()
         end
     end
     if class == "SHAMAN" then
-        local shield = mergedFamily(S.SHAMAN or {}, { 324, 408510 }, DUI.L["Shield"])
+        local shield = mergedFamily(S.SHAMAN or {}, { 324, 408510 }, DUI.L["Shield"],
+            "Interface/Icons/INV_Shield_06")
         if shield then
-            shield.iconSpell = 324
             shield.hideUnlearned = true
             index.shield = shield
             order[#order + 1] = "shield"

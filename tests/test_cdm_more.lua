@@ -4383,8 +4383,6 @@ T.test("cdm custom: a Shaman's Shield lists Water and Lightning Shield together"
     T.falsy(unlearned.shield, "unknown composite is not offered as a talent")
 
     stub.knownSpells = { [324] = true }
-    local getTexture = C_Spell.GetSpellTexture
-    C_Spell.GetSpellTexture = function(id) return "texture-" .. id end
     C.Forget()
 
     T.truthy(C.Is("shield"))
@@ -4395,7 +4393,7 @@ T.test("cdm custom: a Shaman's Shield lists Water and Lightning Shield together"
     T.truthy(C.SelfOnly("shield")); T.eq(C.Track("shield"), "aura")
     T.truthy(C.Entry("shield") and C.Entry("shield").aura)
     T.eq((C.Look("shield")), "Shield")
-    T.eq(select(2, C.Look("shield")), "texture-324", "uses the Lightning Shield icon")
+    T.eq(select(2, C.Look("shield")), "Interface/Icons/INV_Shield_06", "uses the generic shield icon")
     T.truthy(C.Family("s324")); T.truthy(C.Family("s408510"), "individual entries remain")
     T.eq(C.KeyOfSpell(324), "s324"); T.eq(C.KeyOfSpell(408510), "s408510")
     local tray = {}
@@ -4407,7 +4405,6 @@ T.test("cdm custom: a Shaman's Shield lists Water and Lightning Shield together"
     T.truthy(C.Entry("shield"), "Water Shield alone makes the composite available")
     local _, W = customWorld("WARRIOR")
     T.isnil(W.Family("shield"), "only Shamans")
-    C_Spell.GetSpellTexture = getTexture
     stub.knownSpells = {}
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
