@@ -134,6 +134,28 @@ DUI.On("NamesChanged", RollStack.Forget)
 
 local function fighting() return InCombatLockdown and InCombatLockdown() == true end
 
+-- Test mode shows the sample rolls in the real stack, where real rolls will
+-- stand. Never over a real roll, with the window switched off, or in a fight.
+local sample
+local function testing()
+    return DUI.testMode == true and DUI.TestPartShown("rolls") and RollStack.On()
+        and not fighting() and next(Data.drops) == nil
+end
+
+local function sampleDrops()
+    if sample then return sample end
+    local t = now()
+    sample = ns.RollSample.Demo(t)
+    -- Their timers stand still (Tick), so a sample never runs out.
+    for _, d in ipairs(sample) do d.age = t - d.start end
+    return sample
+end
+
+DUI.RegisterTestPart("rolls", "Loot rolls", 94, function() return RollStack.On() end)
+local function testChanged() if RollStack.frame then RollStack.Layout() end end
+DUI.On("TestModeChanged", testChanged)
+DUI.On("TestPartChanged", function(key) if key == "rolls" then testChanged() end end)
+
 local function byAge(a, b)
     if a.start ~= b.start then return a.start < b.start end
     return a.rollID < b.rollID
@@ -141,6 +163,8 @@ end
 
 -- Every held roll, oldest first, with copies of one item next to each other.
 local function all()
+    if testing() then return sampleDrops() end
+    sample = nil
     local list = {}
     for _, d in pairs(Data.drops) do list[#list + 1] = d end
     table.sort(list, byAge)
@@ -540,6 +564,11 @@ end
 -- out, and finished ones leaving after their linger.
 function RollStack.Tick(t)
     t = t or now()
+    if sample then
+        for _, d in ipairs(sample) do
+            if d.age and not d.done then d.start = t - d.age end
+        end
+    end
     for _, card in ipairs(order) do Card.Tick(card, t) end
     Data.Expire(t)
     local s, gone = RollStack.Settings(), false
@@ -554,7 +583,7 @@ function RollStack.Tick(t)
         end
     end
     if gone then RollStack.Layout() end
-    if not next(Data.drops) and RollStack.frame then RollStack.frame:SetScript("OnUpdate", nil) end
+    if not next(Data.drops) and not testing() and RollStack.frame then RollStack.frame:SetScript("OnUpdate", nil) end
 end
 
 function RollStack.OnUpdate()

@@ -191,6 +191,71 @@ function Win.HideGame(g)
     return true
 end
 
+-- The game's window behind a Daylight UI one, while it's open out of sight: the
+-- frame filed under the def's own key (a mailbox, not its letter).
+function Follow.Open(def)
+    local f = frameOf(def, def.key)
+    if f and def.parked[def.key] and f:IsShown() and not Follow.Away(def, def.key) then return f end
+    return nil
+end
+
+local function gameX(g)
+    local name = g:GetName()
+    local x = g.CloseButton or (type(name) == "string" and _G[name .. "CloseButton"])
+    return type(x) == "table" and type(x.Click) == "function" and x or nil
+end
+
+-- A left click on f's X closes the game's window through the game's own X.
+-- After Win.HideGame the game still counts its window as open until the next one
+-- opens, and an addon that asks (an action camera freeing the mouse while a window
+-- is up) kept the mouse free. Only the game's code may clear that, so a secure
+-- button over the X presses the game's X, then the X does all it does anyway: if
+-- the game's window is somehow still open, that closes it the plain way. In a
+-- fight, and from a controller or Escape, only the X's own click runs.
+-- game() -> the game's window while it's open out of sight, or nil.
+local closer
+function Win.GameClose(f, game)
+    local x = f.close
+    if not x then return end
+    local function on() return closer ~= nil and closer.button ~= nil and closer.button.row == x end
+    local function drop() if on() then closer.Hide() end end
+    x:HookScript("OnEnter", function()
+        -- A closing window still takes the mouse as it fades, so the mouse resting
+        -- on the X must not bring the button back.
+        if on() or InCombatLockdown() or not Win.IsOpen(f) then return end
+        local g = game()
+        local theirs = g and gameX(g)
+        if not theirs then return end
+        if not closer then
+            closer = Win.Caster({ name = "DaylightUIWindowClose", above = function() return closer.over end,
+                reach = function() return DUI.Widgets.CLOSE_REACH_LEFT, DUI.Widgets.CLOSE_REACH, DUI.Widgets.CLOSE_REACH, DUI.Widgets.CLOSE_REACH end,
+                enter = function(row) row:GetScript("OnEnter")(row) end,
+                leave = function(row) row:GetScript("OnLeave")(row) end,
+                -- Gone before the window is: left up, it would stay under a mouse that doesn't move.
+                post = function(row, button)
+                    if button ~= "LeftButton" then return end
+                    closer.Hide()
+                    row:Click()
+                end })
+        end
+        closer.over = f
+        local b = closer.Over(x, { ["*type1"] = "click", clickbutton = theirs })
+        if b and not closer.pressed then
+            closer.pressed = true
+            for _, script in ipairs({ "OnMouseDown", "OnMouseUp" }) do
+                b:SetScript(script, function(self, button)
+                    if self.row and button == "LeftButton" then self.row:GetScript(script)(self.row, button) end
+                end)
+            end
+        end
+    end)
+    -- Closed by its key, resized or rescaled under a still mouse: the X is
+    -- somewhere else now, or gone.
+    x:HookScript("OnHide", drop)
+    f:HookScript("OnSizeChanged", drop)
+    f.dropGameClose = drop
+end
+
 -- Temporarily hand a parked, shown window back to the game. Out of combat
 -- only. It gets parked again once it hides.
 function Follow.Lend(def, kind)

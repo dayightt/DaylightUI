@@ -112,6 +112,10 @@ function PB.Pick(f, cfg)
             if piece then piece:Hide() end
         end
         f.separator:Hide()
+    elseif f.costHolder then
+        -- Hidden with the rest while the bar stood elsewhere. The layout shows
+        -- the others again, this one only holds the shade.
+        f.costHolder:Show()
     end
     if f.freePower then
         f.freePower.want = where == "free" and ns.UF.ShowsPower(cfg)

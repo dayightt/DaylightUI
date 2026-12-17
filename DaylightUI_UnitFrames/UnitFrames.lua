@@ -763,6 +763,7 @@ end
 -- (a style or "spec:<id>") if it has one, else the style.
 function UF.ClassIcon(token, style, picks)
     local pick = type(picks) == "table" and picks[token]
+    local bare = style == "daylightbare"
     if type(pick) == "string" and pick ~= "" then style = pick end
     if style == "game" then
         local file, l, r, t, b = UF.GameClassIcon(token)
@@ -784,8 +785,9 @@ function UF.ClassIcon(token, style, picks)
         return "Interface\\AddOns\\" .. pack .. "\\Media\\Class\\" .. style .. ".tga", x, x + 0.125, y, y + 0.125
     end
     local own = UF.CLASS_ICONS[token]
-    -- The same art cut out of its circle, in a folder of its own.
-    if own and style == "daylightbare" then own = "class\\bare\\" .. own:sub(7) end
+    -- The same art cut out of its circle, in a folder of its own. Also for a pick
+    -- whose addon is gone when the set is the one without circles.
+    if own and (style == "daylightbare" or bare and style ~= "daylight") then own = "class\\bare\\" .. own:sub(7) end
     if own then return DUI.MEDIA .. own, 0, 1, 0, 1 end
 end
 

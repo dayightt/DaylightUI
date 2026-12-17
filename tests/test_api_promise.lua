@@ -39,6 +39,10 @@ local PROMISED = {
     "IconRows", "Icons",
     -- 1.29
     "FrameState", "FrameReach",
+    -- 1.31
+    "AuctionItem", "QuestItem",
+    -- 1.32
+    "Pop", "SlideIn",
 }
 local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "RegisterCommand", "RegisterSkin", "AddOptionsGroup", "AttachCraftPane",
     "Paint", "Hook", "Wrap", "Unhook", "AddText", "AddDefaults", "AddDataText", "UpdateDataText", "AddDataPanel",
@@ -63,9 +67,12 @@ local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "Regis
     -- 1.25
     "ClickCast", "AuraRow", "SetMoverScale", "ResetMover", "SaveMover",
     -- 1.28
-    "HideIcon", "MoveIcon", "SetIcon", "AddClassIcons" }
+    "HideIcon", "MoveIcon", "SetIcon", "AddClassIcons",
+    -- 1.32
+    "Tween", "AddBarMotion" }
 -- Internal only (DUI.APIReport), never on the public table.
 local INTERNAL = { "Made", "Unit", "Back", "Gone", "Occupant", "Styled", "Wants", "Event", "Row", "ListDone", "ListClear",
+    "Holds", "Wake", "Shelf", "OnShow",
     "Painted", "Owned", "Repainter", "Painting", "KindOf", "PaintedFrame", "OwnedOn", "SetInfo", "Info", "DataTexts", "DataPanels", "TooltipLines", "BagGroups", "BuffCategories", "BuffReminders",
     "FormatChat", "ChatFormatting", "ChatLinkClicked", "DropOverride", "DropShopFilter", "DropTooltipLines",
     "DropFormatter", "StartPainter", "Count", "QuestMenu", "QuestMenuClick", "QuestSlots", "QuestSlotDraw",
@@ -122,7 +129,7 @@ T.test("api promise: a big plugin uses every promised call", function()
 
     stub.FireEvent("PLAYER_LOGIN")
     stub.RunTimers()
-    local page, card = DUI.Options.GetPage("appearance")
+    local page, card = DUI.Options.GetPage("BigPlugin.added")
     for _, g in ipairs(page.groups) do if string.find(g.label, "Big", 1, true) then card = g end end
     T.truthy(card, "the options group landed")
     T.eq(#card.items, 1)

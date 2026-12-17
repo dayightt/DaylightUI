@@ -238,5 +238,11 @@ function Menus.Club(owner, gear)
                 ns.Window.Handing(row, nil)
             end
         end,
+        secure = function(key)
+            for i = 1, #keys do
+                local row = DUI.Widgets.MenuRow(i)
+                if row and row.key == key then return ns.Window.PadHand(row) end
+            end
+        end,
     })
 end

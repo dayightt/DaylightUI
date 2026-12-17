@@ -420,6 +420,7 @@ function Stack:End()
     self.child:SetSize(self:Width(), math.max(1, self.y))
     self.bar.Update()
     DUI.Pad.Settle()
+    if self.shelf then self.shelf.Tell() end
     return self.pieces
 end
 
@@ -562,10 +563,13 @@ end
 --   its own color codes).
 -- opts.action: { text, onClick } shown as a link left of the value.
 -- opts.lit: draw the label in INK.VALUE instead of the accent.
+-- opts.size: the label's text size (Parts.HEAD).
 function Stack:Section(label, opts)
     opts = opts or {}
     local b = take(self, "section", makeSection)
     b.opts = opts
+    local size = opts.size or Parts.HEAD
+    Style.SetTextSize(b.text, size)
     b.text:SetText(DUI.Style.Upper(label or ""))
     if opts.lit then Style.InkText(b.text, "VALUE") else Style.InkText(b.text, "pop") end
     b.value:SetText(opts.value or "")
@@ -585,7 +589,7 @@ function Stack:Section(label, opts)
     elseif opts.value then b.text:SetPoint("BOTTOMRIGHT", b.value, "BOTTOMLEFT", -8, 0)
     else b.text:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 4) end
     b.stackKey = "section:" .. (label or "")
-    return put(self, b, 22, 12)
+    return put(self, b, math.max(22, size + 10), 12)
 end
 
 -- ---------------------------------------------------------------------
@@ -1212,15 +1216,20 @@ end
 -- mark (small texture at the right end), quest (the game's "starts a quest" mark),
 -- picked, tooltip(b), compare ("always": no Shift needed), leave(b), link(),
 -- onClick(b, button), onDouble, onDrag, onReceive.
-function Stack:Items(items)
+-- opts.size: the names' text size. Larger than usual, each tile takes a whole
+-- line, since two beside each other would cut most names.
+function Stack:Items(items, opts)
     local w = self:Width()
-    local half = math.floor((w - Parts.GAP) / 2)
+    local size = opts and opts.size or Style.SIZE.body
+    local cols = size > Style.SIZE.body and 1 or 2
+    local half = cols == 1 and w or math.floor((w - Parts.GAP) / 2)
     local tiles = {}
     for i, it in ipairs(items) do
         local b = take(self, "tile", makeTile)
         b.spec = it
         Parts.FitItemIcon(b)
         local r, g, bl = Parts.SetItemIcon(b, it.texture, it.quality)
+        Style.SetTextSize(b.name, size)
         b.name:SetText(it.name or "")
         local nc = it.nameColor   -- defaults to the quality color
         if nc then DUI.Palette.Paint(b.name, "SetTextColor", nc, 1) else b.name:SetTextColor(r, g, bl) end
@@ -1239,7 +1248,7 @@ function Stack:Items(items)
         b.name:SetPoint("RIGHT", b, "RIGHT", room, 0)
         b.sub:SetPoint("RIGHT", b, "RIGHT", room, 0)
         DUI.Widgets.EaseShown(b.mark, it.mark ~= nil, not it.mark)
-        if i % 2 == 1 then
+        if cols == 1 or i % 2 == 1 then
             self.y = self.y + (#self.pieces > 0 and Parts.GAP or 0)
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", self.child, "TOPLEFT", 0, -self.y)
@@ -1308,7 +1317,7 @@ function Stack:Why(text)
 end
 
 -- Money and experience rewards on one line. opts.short: money you don't have
--- enough of, in red (a quest's required gold).
+-- enough of, in red (a quest's required gold). opts.size: its text size.
 function Stack:Money(copper, xp, opts)
     local bits = {}
     if type(copper) == "number" and copper > 0 and DUI.MoneyString then
@@ -1319,7 +1328,7 @@ function Stack:Money(copper, xp, opts)
         bits[#bits + 1] = Parts.Hex(Style.INK.VALUE) .. string.format(L["%d experience"], xp) .. "|r"
     end
     if #bits == 0 then return nil end
-    return self:Text(table.concat(bits, "     "), { size = Style.SIZE.body, color = Style.INK.VALUE })
+    return self:Text(table.concat(bits, "     "), { size = opts and opts.size or Style.SIZE.body, color = Style.INK.VALUE })
 end
 
 -- ---------------------------------------------------------------------
@@ -1589,14 +1598,17 @@ function Table:Draw()
             i = i + 1
         end
     end
+    -- The rows filled this time, for plugins: only while one listens.
+    local fresh = self.shelf and self.shelf.On() and {} or nil
+    local moved = false
     for i, b in pairs(self.shown) do
-        if not want[i] then give(self, b); self.shown[i] = nil end
+        if not want[i] then give(self, b); self.shown[i] = nil; moved = true end
     end
     local w = self:Width()
     for i in pairs(want) do
         local d = self.rows[i]
         local b = self.shown[i]
-        if b and b.kind ~= (d.kind or "line") then give(self, b); self.shown[i] = nil; b = nil end
+        if b and b.kind ~= (d.kind or "line") then give(self, b); self.shown[i] = nil; b = nil; moved = true end
         if not b then
             b = take(self, d.kind or "line")
             self.shown[i] = b
@@ -1624,6 +1636,7 @@ function Table:Draw()
             end
             local fill = self.opts.fill and self.opts.fill[b.kind]
             if fill then fill(b, d, self.cols) end
+            if fresh then fresh[b], moved = true, true end
             if over and self.opts.onEnter then self.tip(b) end
         end
         b:SetHeight(math.max(0.01, h))   -- again: a why card sizes itself to its words
@@ -1638,6 +1651,7 @@ function Table:Draw()
         mem.rect = { top, top - self:RowHeight(p), 0, w }
         mem.tex = nil
     end
+    if fresh and moved then self.shelf.Tell(fresh) end
 end
 
 -- Jump to px from the top, no glide.
@@ -1726,6 +1740,26 @@ function Table:Close(index, n, done) growRows(self, index or 0, n or 1, 1, 0, do
 -- True while rows are gliding open or shut. A caller about to refill the list
 -- can wait for it: SetRows during a glide snaps the rows to their end.
 function Table:Growing() return self.growing ~= nil end
+
+-- Plugins (DaylightUI.API): the item rows and tiles of a Stack or a Table, as
+-- one kind of frame. of(d) says what one holds from its spec (a Table's row
+-- data): unit, info, isPreview, or nil when it holds no item. refill() fills
+-- the list again. From here on every fill tells by itself.
+function Parts.ForPlugins(list, kind, of, refill)
+    local R = DUI.APIReport
+    if not R then return end
+    list.shelf = R.Shelf({ kind = kind, host = list.view or list.scroll, refill = refill,
+        parts = function(b) return { icon = b.icon, name = b.name } end,
+        frames = function(put)
+            for _, b in pairs(list.view and list.shown or list.pieces) do
+                local d = b.data or b.spec or b.lineSpec
+                if type(d) == "table" then
+                    local unit, info, isPreview = of(d)
+                    if unit ~= nil then put(b, unit, info, isPreview) end
+                end
+            end
+        end })
+end
 
 -- ---------------------------------------------------------------------
 -- Footer: buttons along the bottom, main action on the left like the game's
@@ -1880,7 +1914,11 @@ function Footer:Set(list)
         b.spec = spec
         if sizes then
             b:SetWidth(sizes[i])
-            b.text:SetWidth(sizes[i] - 8)
+            -- In a squeezed row the words may use the button's own padding, or
+            -- they'd be cut in a button that has room for them.
+            local need = b.text:GetStringWidth()
+            need = type(need) == "number" and math.ceil(need) + 1 or 0
+            b.text:SetWidth(math.max(sizes[i] - 8, math.min(sizes[i] - 2, need)))
             b.text:SetWordWrap(false)
         else
             b.FitWidth(Footer.FIT)

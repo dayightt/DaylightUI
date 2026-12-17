@@ -79,6 +79,14 @@ with `%s` for the parts that change. Use `DUI.UnitName(unit, element)` for names
 **Settings.** `DUI:Get(scope, "path")` and `DUI:Set(...)`. Never read settings when a file loads;
 they don't exist until login.
 
+**Options.** A new setting is its default in the module's `Defaults.lua` plus a row in a card in
+its `Options.lua` (`ns.OPTIONS`), with a `desc`; the window draws it, search finds it. The header
+comment of `Options/Registry.lua` lists every row and card field. A new page is also listed in
+the rail's groups in `Options/Groups.lua`. Keep cards short (they flow into columns) and use a
+card's `switch` for a thing's on/off. Text that sends a player somewhere names the place as the
+rail does, "Look › Appearance", or builds it with `Options.Where(pageId)`. A changed default
+never reaches existing players without asking them.
+
 **Performance.** Nothing should run every frame while idle. `tests/test_lag.lua` counts it.
 
 ## Where things are

@@ -235,7 +235,7 @@ local function build()
         local name, icon, quality = looks(o)
         local c = A.checked[o.itemID]
         local r = {
-            kind = "line", auctionID = o.auctionID, key = o.key, itemID = o.itemID, qty = o.qty, unit = o.unit,
+            kind = "line", auctionID = o.auctionID, key = o.key, itemKey = o.itemKey, itemID = o.itemID, qty = o.qty, unit = o.unit,
             buyout = o.buyout, sold = o.sold, left = o.left, bid = o.bid, bidder = o.bidder,
             name = name, icon = icon, quality = quality,
         }
@@ -250,7 +250,7 @@ local function build()
     for _, o in ipairs(ns.Post.MyBids()) do
         local name, icon, quality = looks(o)
         local r = {
-            kind = "line", isBid = true, auctionID = o.auctionID, key = o.key, itemID = o.itemID, qty = 1,
+            kind = "line", isBid = true, auctionID = o.auctionID, key = o.key, itemKey = o.itemKey, itemID = o.itemID, qty = 1,
             unit = o.buyout, buyout = o.buyout, bid = o.bid, minBid = o.minBid, band = o.band, high = o.high,
             name = name, icon = icon, quality = quality,
         }
@@ -830,6 +830,10 @@ function A.Build(p)
         end,
     })
     page.table.head:SetSort(A.sort.id, A.sort.desc)
+    Parts.ForPlugins(page.table, "auctionrow", function(d)
+        if d.kind ~= "line" then return nil end
+        return "mine:" .. d.auctionID, { page = "mine", itemKey = d.itemKey, id = d.itemID, auctionID = d.auctionID }
+    end, function() A.Paint() end)
     page.empty = Style.Text(body, Style.SIZE.body, "CENTER")
     Style.InkText(page.empty, "LABEL")
     page.empty:SetPoint("CENTER", page.table.view, "CENTER", 0, 0)

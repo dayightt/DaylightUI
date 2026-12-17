@@ -226,6 +226,119 @@ function stub.ClipAncestor(frame)
     end
 end
 
+-- The game's numbered chat channels and their colors, put in place by a test
+-- that needs them (stub.Reset undoes it). The rules, from the game's code:
+-- - Colors are saved by number (CHANNEL5), rounded to 1/255.
+-- - ChangeChatColor saves one and fires UPDATE_CHAT_COLOR at once (a synchronous
+--   event in ChatInfoDocumentation.lua); the game's chat code copies it into
+--   ChatTypeInfo.
+-- - SwapChatChannelsByChannelIndex moves the channels and their saved colors but
+--   not ChatTypeInfo, and sends no color event. Inferred from the game's
+--   Channels settings swapping ChatTypeInfo themselves
+--   (ChatConfigChannelSettings_SwapChannelsByIndex), not seen in game.
+-- - The saved colors load with the game's synced settings (SETTINGS_LOADED),
+--   which can come after PLAYER_ENTERING_WORLD.
+-- - A ChatTypeInfo entry written from addon code is tainted (issecurevariable).
+--   Only CHANNELn entries are watched, so pairs(ChatTypeInfo) doesn't list them.
+-- names: channel names by number; zones: { [base name] = zoneChannelID };
+-- saved: the colors the last session saved (a new session after a relog),
+-- which load with h.LoadSettings().
+-- Returns { slots, saved, info, sets, zones, LoadSettings, Rejoin, Restore }.
+function stub.ChatChannels(names, zones, saved)
+    local was = { _G.GetChannelList, _G.C_ChatInfo, _G.ChangeChatColor, _G.ChatTypeInfo }
+    local h = { slots = {}, saved = {}, sets = 0, zones = zones }
+    for i, n in ipairs(names) do h.slots[i] = n end
+    local entries = {}
+    local info = {}
+    for k, v in pairs(type(was[4]) == "table" and was[4] or {}) do
+        if not (type(k) == "string" and k:find("^CHANNEL%d")) then rawset(info, k, v) end
+    end
+    setmetatable(info, {
+        __index = entries,
+        __newindex = function(t, k, v)
+            if type(k) == "string" and k:find("^CHANNEL%d") then
+                entries[k] = v
+                stub.Mark(t, k, "DaylightUI")
+            else
+                rawset(t, k, v)
+            end
+        end,
+    })
+    h.info = info
+    local function q(v) return math.floor(v * 255 + 0.5) / 255 end
+    local function load(t, c) entries[t] = { r = c[1], g = c[2], b = c[3] } end
+    for n = 1, 20 do
+        h.saved["CHANNEL" .. n] = { 1, 0.75, 0.75 }
+        load("CHANNEL" .. n, h.saved["CHANNEL" .. n])
+    end
+    if saved then
+        h.pending = {}
+        for t, c in pairs(saved) do h.saved[t], h.pending[t] = c, c end
+    end
+    _G.ChatTypeInfo = info
+    _G.ChangeChatColor = function(t, r, g, b)
+        h.sets = h.sets + 1
+        local c = { q(r), q(g), q(b) }
+        h.saved[t] = c
+        load(t, c)
+        stub.FireEvent("UPDATE_CHAT_COLOR", t, c[1], c[2], c[3])
+    end
+    _G.GetChannelList = function()
+        local out = {}
+        for id = 1, #h.slots do
+            if h.slots[id] then out[#out + 1] = id; out[#out + 1] = h.slots[id]; out[#out + 1] = false end
+        end
+        return unpack(out)
+    end
+    _G.C_ChatInfo = setmetatable({
+        GetChannelInfoFromIdentifier = function(name)
+            local base = string.match(name, "^(.-) %- ") or name
+            return { name = name, zoneChannelID = (zones or {})[base] or 0 }
+        end,
+        SwapChatChannelsByChannelIndex = function(a, b)
+            h.slots[a], h.slots[b] = h.slots[b], h.slots[a]
+            local ta, tb = "CHANNEL" .. a, "CHANNEL" .. b
+            h.saved[ta], h.saved[tb] = h.saved[tb], h.saved[ta]
+        end,
+    }, { __index = was[2] })
+    -- The game's synced settings arrive: the saved colors load, then
+    -- SETTINGS_LOADED. This can come after PLAYER_ENTERING_WORLD.
+    -- They're the colors as the last session left them, even if one was set
+    -- since this session began.
+    function h.LoadSettings()
+        local from = h.pending or h.saved
+        h.pending = nil
+        for t, c in pairs(from) do
+            h.saved[t] = c
+            load(t, c)
+            stub.FireEvent("UPDATE_CHAT_COLOR", t, c[1], c[2], c[3])
+        end
+        stub.FireEvent("SETTINGS_LOADED")
+    end
+    -- Channels rejoin in this order, each on a number that keeps its saved
+    -- color: the game sends that color (UPDATE_CHAT_COLOR) as each joins, then
+    -- CHANNEL_UI_UPDATE. Assumed from a reload that swapped two channels' colors.
+    function h.Rejoin(order)
+        h.slots = {}
+        for i, n in ipairs(order) do
+            h.slots[i] = n
+            local t, c = "CHANNEL" .. i, h.saved["CHANNEL" .. i]
+            if c then
+                load(t, c)
+                stub.FireEvent("UPDATE_CHAT_COLOR", t, c[1], c[2], c[3])
+            end
+        end
+        stub.FireEvent("CHANNEL_UI_UPDATE")
+    end
+    function h.Restore()
+        _G.GetChannelList, _G.C_ChatInfo, _G.ChangeChatColor, _G.ChatTypeInfo = was[1], was[2], was[3], was[4]
+        if stub.marks[info] then stub.marks[info] = nil end
+    end
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = h.Restore
+    return h
+end
+
 -- The game puts a left panel here (UIPanelLayoutFrame.lua: LEFT_OFFSET 16, TOP_OFFSET -116).
 function stub.PlacePanel(frame)
     frame:ClearAllPoints()
@@ -826,6 +939,28 @@ function Widget:GetFrameStrata()
     return nil
 end
 function Widget:GetFrameLevel() return self.__level end
+-- Whether a draws over b (and takes the mouse first) where they overlap. A frame
+-- made with frameBuffer="true" (the world map, Blizzard_WorldMap.xml) is drawn as
+-- one picture at its own strata and level: the strata and level of a piece inside
+-- only count against its other pieces, never against a frame outside.
+local STRATA = { WORLD = 0, BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5,
+    FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+function stub.DrawnOver(a, b)
+    local function buffers(f)
+        local out = {}
+        while f do
+            if rawget(f, "__frameBuffer") then table.insert(out, 1, f) end
+            f = rawget(f, "__parent")
+        end
+        return out
+    end
+    local inA, inB, i = buffers(a), buffers(b), 1
+    while inA[i] and inA[i] == inB[i] do i = i + 1 end
+    a, b = inA[i] or a, inB[i] or b
+    local sa, sb = STRATA[a:GetFrameStrata() or "MEDIUM"], STRATA[b:GetFrameStrata() or "MEDIUM"]
+    if sa ~= sb then return sa > sb end
+    return (a:GetFrameLevel() or 0) > (b:GetFrameLevel() or 0)
+end
 -- Raise puts a frame on top of every other frame in its strata, as in the client
 -- (whose frame levels stop at 10000).
 function Widget:Raise()
@@ -1188,6 +1323,8 @@ function Widget:CreateAnimationGroup()
         function a:GetFromAlpha() return self.__fromAlpha or 0 end
         function a:SetToAlpha(v) self.__toAlpha = v end
         function a:GetToAlpha() return self.__toAlpha or 0 end
+        function a:SetScaleFrom(x, y) self.__scaleFrom = { x, y } end
+        function a:GetScaleFrom() local s = self.__scaleFrom or { 1, 1 } return s[1], s[2] end
         function a:SetScaleTo(x, y) self.__scaleTo = { x, y } end
         function a:GetScaleTo() local s = self.__scaleTo or { 1, 1 } return s[1], s[2] end
         if kind == "Translation" then
@@ -1484,6 +1621,13 @@ function Widget:GetChecked() return self.__checked == true end
 function Widget:GetTextColor()
     local c = self.__textColor or { 1, 1, 1, 1 }
     local r, g, b, a = c[1], c[2], c[3], c[4] or 1
+    -- The one alpha reads back here too, as a texture's vertex color does: a line
+    -- hidden with SetAlpha(0) hands its color out clear (SimpleFontStringAPI:
+    -- GetTextColor is secret for the Alpha aspect as well). Under stub.AlphaRule.
+    if stub.AlphaRule and rawget(self, "__type") == "FontString" then
+        a = self.__vertexAlpha
+        if a == nil then a = self.__alpha or c[4] or 1 end
+    end
     if isSecret(self.__text) then return stub.Secret(r), stub.Secret(g), stub.Secret(b), stub.Secret(a) end
     return r, g, b, a
 end
@@ -3445,12 +3589,27 @@ function stub.GameChat()
     chat.box = eb
     local listedBy
     local function padUI() return _G.InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() end
-    eb.Insert = function(self, text) self:SetText((self:GetText() or "") .. text) end
-    -- In a battleground's chat lockdown the chat box's HasFocus answers a
-    -- secret boolean (seen in a player's error in Alterac Valley).
+    local function chatLocked()
+        local C = _G.C_ChatInfo
+        return stub.chatLocked == true or stub.restrictions[Enum.AddOnRestrictionType.Chat] == true
+            or (type(C) == "table" and type(C.InChatMessagingLockdown) == "function" and C.InChatMessagingLockdown() == true)
+    end
+    -- A line an addon wrote in keeps that addon's taint until the box is cleared:
+    -- in a chat lockdown the game's own SendChatMessage (HasRestrictions) is then
+    -- refused on Enter, "UNKNOWN()" blamed on the addon (players' errors, in a
+    -- battleground and in a dungeon). chat.Type is the player's typing, chat.sent
+    -- the lines that went out.
+    local setText, wroteBy = eb.SetText, nil
+    eb.SetText = function(self, text) wroteBy = addonOnStack(); return setText(self, text) end
+    eb.Insert = function(self, text)
+        wroteBy = wroteBy or addonOnStack()
+        setText(self, (self:GetText() or "") .. text)
+    end
+    -- In a chat lockdown the chat box's HasFocus answers a secret boolean (seen in
+    -- a player's error in Alterac Valley).
     eb.HasFocus = function(self)
         local f = stub.focus == self
-        if stub.chatLocked or stub.restrictions[Enum.AddOnRestrictionType.Chat] then return stub.Secret(f) end
+        if chatLocked() then return stub.Secret(f) end
         return f
     end
     eb:SetScript("OnEditFocusGained", function(self)
@@ -3482,7 +3641,18 @@ function stub.GameChat()
     }
     function chat.Open() eb:Show(); eb:SetFocus() end
     function chat.Away() eb:ClearFocus() end
-    function chat.Enter() eb:ClearFocus(); eb:SetText(""); eb:Hide(); _G.ACTIVE_CHAT_EDIT_BOX = nil end
+    chat.sent = {}
+    function chat.Type(text) setText(eb, (eb:GetText() or "") .. text) end
+    function chat.Enter()
+        local text = eb:GetText() or ""
+        if wroteBy and text ~= "" and chatLocked() then
+            chat.blocked[#chat.blocked + 1] = wroteBy
+            stub.FireEvent("ADDON_ACTION_BLOCKED", wroteBy, "UNKNOWN()")
+        elseif text ~= "" then
+            chat.sent[#chat.sent + 1] = text
+        end
+        eb:ClearFocus(); eb:SetText(""); eb:Hide(); _G.ACTIVE_CHAT_EDIT_BOX = nil
+    end
     function chat.done() _G.ChatFrameUtil, _G.ACTIVE_CHAT_EDIT_BOX = was, nil end
     return chat
 end
@@ -5339,8 +5509,8 @@ function stub.WrapSecrets()
     end
 end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/zhTW.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "ShellGlow.lua", "Palette.lua", "Tips.lua", "ItemStats.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
-                    "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Side.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/zhTW.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "ShellGlow.lua", "Palette.lua", "Tips.lua", "ItemStats.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "PadInvite.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "BarFxPlugin.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Groups.lua", "Options/Theme.lua",
+                    "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "Options/Home.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Special.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Side.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
 stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
                      "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
                      "Options.lua", "Module.lua" }
@@ -5536,7 +5706,7 @@ function stub.Load(opts)
     end
     if opts.auctionhouse then
         local AH = {}
-        loadFiles("DaylightUI_AuctionHouse/", { "Base.lua", "Items.lua", "Market.lua", "Ruleset.lua", "Store.lua", "Vendor.lua", "Rows.lua", "AH.lua", "Bags.lua", "Replicate.lua", "Search.lua", "Browse.lua", "Buy.lua", "Post.lua", "Scan.lua", "Tooltip.lua", "Options.lua", "ScanBand.lua", "BuyPage.lua", "SellPage.lua", "AuctionsPage.lua", "Window.lua", "Bridge.lua", "Module.lua" }, "DaylightUI_AuctionHouse", AH)
+        loadFiles("DaylightUI_AuctionHouse/", { "Base.lua", "Items.lua", "Market.lua", "Ruleset.lua", "Store.lua", "Vendor.lua", "Rows.lua", "AH.lua", "Bags.lua", "Replicate.lua", "Search.lua", "Browse.lua", "Buy.lua", "Post.lua", "Scan.lua", "Disenchant.lua", "Tooltip.lua", "Options.lua", "ScanBand.lua", "BuyPage.lua", "SellPage.lua", "AuctionsPage.lua", "Window.lua", "Bridge.lua", "Module.lua" }, "DaylightUI_AuctionHouse", AH)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_AuctionHouse")
         stub.auctionhouse = AH
     end
@@ -5560,6 +5730,8 @@ function stub.Load(opts)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_Quests")
         stub.quests = QT
     end
+    -- What's new opens for everyone at login: only a test about it asks for it.
+    if DUI.Welcome and not opts.welcome then DUI.Welcome.VERSION = 0 end
     if opts.login ~= false then
         stub.FireEvent("PLAYER_LOGIN")
         -- No PLAYER_ENTERING_WORLD here, so end the fade engine's login phase and

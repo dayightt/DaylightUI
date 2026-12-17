@@ -82,6 +82,9 @@ Pad.aimed = setmetatable({}, { __mode = "k" }) -- padFirst already ran for this 
 local followed = setmetatable({}, { __mode = "k" }) -- every frame the game is kept informed about
 local manualFollow = setmetatable({}, { __mode = "k" }) -- HUD frames stay visible while not focused
 local fight = false -- handed back, fight not over yet
+-- Whether the unseen raid manager was on the game's list at the last Pad.HudChanged
+-- (nil: not known, a fight started since).
+local raidListed = false
 local forgetting = setmetatable({}, { __mode = "k" }) -- parked game windows waiting for one of Daylight UI's to be listed
 
 local function manager()
@@ -131,6 +134,30 @@ local function stop()
 end
 Pad.Stop = stop
 
+-- Makes a frame that only shows a tooltip a stop for the D-pad. The game's mark
+-- only exists in its controller mode, so a frame made before that was turned on
+-- is marked when it is.
+local unmarked = setmetatable({}, { __mode = "k" })
+function Pad.MakeStop(f)
+    if type(SmartNavigation_MarkFrameFocusable) ~= "function" then
+        unmarked[f] = true
+        return
+    end
+    unmarked[f] = nil
+    DUI.AfterCombat(function() SmartNavigation_MarkFrameFocusable(f) end, f)
+end
+DUI.On("PadChanged", function()
+    for f in pairs(unmarked) do Pad.MakeStop(f) end
+end)
+
+-- Keeps an X the D-pad can stop on. The kit's X is skipped because B closes a
+-- window, but one that deletes a list entry has no other button. Undone in any
+-- mode, as the skip is: the controller can be turned on later.
+function Pad.KeepStop(b)
+    if type(SmartNavigation_ClearIgnoreStatus) ~= "function" then return end
+    DUI.AfterCombat(function() SmartNavigation_ClearIgnoreStatus(b) end, b)
+end
+
 -- The visible tabs and which one is picked. frame.padTabs() can supply its
 -- own (list, at): the options window's page tabs, else its pages.
 local function tabsOf(f)
@@ -150,12 +177,17 @@ local function tabsOf(f)
     return out, at
 end
 
+-- The tab LB (-1) or RB (1) goes to, or nil.
+local function tabBeside(f, dir)
+    local list, at = tabsOf(f)
+    if #list < 2 then return nil end
+    return list[((at or 1) - 1 + dir) % #list + 1]
+end
+
 function Pad.StepTab(dir)
     local f = Pad.focused or Pad.taken
-    if not f then return end
-    local list, at = tabsOf(f)
-    if #list < 2 then return end
-    list[((at or 1) - 1 + dir) % #list + 1]:Click()
+    local b = f and tabBeside(f, dir)
+    if b then b:Click() end
 end
 
 -- The focused window's entry for a key, if it can act on the stop right now.
@@ -275,17 +307,22 @@ local function buildKeys()
         b:RegisterForClicks("AnyDown")
         b:SetScript("OnClick", function() Pad.StepTab(dir) end)
     end
+    local twins = { "LB", "RB" }   -- for tabs only the game may open (frame.padTabCast)
     for name in pairs(Pad.KEYS) do
+        twins[#twins + 1] = name
         local b = CreateFrame("Button", Pad.KEY_BUTTON .. name, UIParent)
         b:RegisterForClicks("AnyDown", "AnyUp")
         b:SetScript("OnClick", function(_, _, down) Pad.Press(name, down ~= false) end)
-        -- A secure twin per key: a binding's click is a hardware press, so the
-        -- secure action it carries runs untainted.
+    end
+    -- A secure twin per key: a binding's click is a hardware press, so the
+    -- secure action it carries runs untainted.
+    for _, name in ipairs(twins) do
         local s = CreateFrame("Button", Pad.SECURE_BUTTON .. name, UIParent, "SecureActionButtonTemplate")
         s:RegisterForClicks("AnyUp")
         s:SetAttribute("useOnKeyDown", false)
         s:HookScript("OnClick", function(self)
             local e, at = self.padEntry, self.padStop
+            if e and e.once then Pad.Spent(self) end
             if e and e.after then DUI.SafeCall(e.after, at) end
             C_Timer.After(0, function() if Pad.focused then Pad.ShowHints(Pad.focused) end end)
         end)
@@ -368,9 +405,25 @@ end
 local boundAt -- the stop the secure entries were bound for
 local boundSig -- which follow entries acted then, so a page change rebinds too
 
--- The keys whose follow entries act on this stop now, as one string.
+-- An entry with once = true acts one time, then rests until something it was
+-- bound for changes, or this long: a profession's spell cast a second time
+-- closes the window the first one opened.
+Pad.ONCE = 0.5
+function Pad.Spent(s)
+    for k in pairs(s.padAttrs or {}) do s:SetAttribute(k, nil) end
+    s.padAttrs = {}
+    C_Timer.After(Pad.ONCE, function() boundSig = nil end)
+end
+
+-- The keys whose follow entries act on this stop now, as one string, and the
+-- tabs when LB and RB carry a tab's own action.
 local function followSig(f, at)
     local out, seen = {}, {}
+    if f.padTabCast then
+        local list, n = tabsOf(f)
+        out[1] = tostring(n)
+        for _, b in ipairs(list) do out[#out + 1] = tostring(b.id) end
+    end
     for _, e in ipairs(entriesOf(f)) do
         if e.follow and not seen[e.key] and (not e.when or e.when(at)) then
             seen[e.key] = true
@@ -380,13 +433,22 @@ local function followSig(f, at)
     return table.concat(out, ",")
 end
 
+-- LB or RB. frame.padTabCast(tab) gives a tab's secure action when a plain
+-- click can't open it (a profession that only its spell opens), else nil.
+local TAB_ENTRY = { once = true }
+local function bindTab(f, name, k, plain, dir)
+    local b = tabBeside(f, dir)
+    if not b then return end
+    local attrs = f.padTabCast and f.padTabCast(b)
+    if attrs then arm(name, attrs, TAB_ENTRY, b) end
+    SetOverrideBindingClick(keys, true, k, attrs and Pad.SECURE_BUTTON .. name or plain)
+end
+
 local function bind(f)
     buildKeys()
     ClearOverrideBindings(keys)
-    if #tabsOf(f) > 1 then
-        SetOverrideBindingClick(keys, true, key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), Pad.PREV_TAB)
-        SetOverrideBindingClick(keys, true, key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER"), Pad.NEXT_TAB)
-    end
+    bindTab(f, "LB", key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), Pad.PREV_TAB, -1)
+    bindTab(f, "RB", key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER"), Pad.NEXT_TAB, 1)
     local done = {}
     local at = stop()
     boundAt, boundSig = at, followSig(f, at)
@@ -1179,6 +1241,16 @@ function Pad.Follow(frame, close, manual)
     if frame:IsShown() then sync(frame) end
 end
 
+-- Puts a HUD piece on the list next to the window that has the D-pad, without
+-- taking it (frame.padSecond), so LT and RT reach it. Only while a window has
+-- the D-pad: listed while the player is running, it would take it.
+function Pad.ListBeside(frame)
+    local m = manager()
+    if not m or m.isUIFocused ~= true or not followed[frame] or told[frame] then return end
+    if fight or InCombatLockdown() or not frame:IsShown() then return end
+    sync(frame)
+end
+
 function Pad.FocusManual(frame)
     local m = manager()
     if not followed[frame] or not frame:IsShown() or fight or InCombatLockdown() or not m then return false end
@@ -1226,7 +1298,7 @@ end
 -- fight (bindings can't change then). With mouse and keyboard: Select stays
 -- the game's.
 Pad.HUD_NEXT = "DaylightUIPadHudNext"
-Pad.HUD_ORDER = { reminders = 10, infopanel = 50, meter = 51, recipes = 60 }
+Pad.HUD_ORDER = { invite = 1, reminders = 10, infopanel = 50, meter = 51, recipes = 60 }
 local hud = {}         -- { frame, available } in Select's order
 local hudBind, hudBound = nil, false
 
@@ -1321,7 +1393,84 @@ local function hudLeader()
         run = function() Pad.HudNext() end })
 end
 
+-- The game's raid manager, which Daylight UI keeps out of sight (Blizzard.lua). In a group
+-- the game's own Select binding opens it, and listed unseen it would take Select away from
+-- Daylight UI's pieces, so that press goes where Daylight UI's Select would have sent it.
+-- The manager comes off the list only once that window is on it (emptying the list makes
+-- the game call SetPreferredGamepadInteractTarget, refused from addon code), and never in a fight.
+local function raidManager()
+    local crfm = _G.CompactRaidFrameManager
+    if type(crfm) == "table" and crfm.IsVisible and not crfm:IsVisible() then return crfm end
+end
+
+local function listed(m, frame)
+    for _, f in ipairs(type(m.shownFrames) == "table" and m.shownFrames or {}) do
+        if f == frame then return true end
+    end
+    return false
+end
+
+-- The unseen manager when it's the only window on the game's list.
+local function aloneRaidManager(m)
+    local crfm, list = raidManager(), m and m.shownFrames
+    if not crfm or type(list) ~= "table" or #list == 0 then return nil end
+    for _, f in ipairs(list) do if f ~= crfm then return nil end end
+    return crfm
+end
+
+-- Off the list only while another shown window is on it.
+local function dropRaidManager(m, crfm)
+    if not listed(m, crfm) then return false end
+    for _, f in ipairs(m.shownFrames) do
+        if f ~= crfm and type(f) == "table" and f.IsShown and f:IsShown() then
+            m:FrameHidden(crfm)
+            return true
+        end
+    end
+    return false
+end
+
+-- Daylight UI's Select for a press the manager took: the leader card when its tab
+-- shows, else the next piece. The manager comes off the list a frame later
+-- (Pad.HudChanged), once that window is on it.
+local function raidSelect()
+    local tab, card = _G.DaylightUILeaderTab, _G.DaylightUILeaderCard
+    if tab and tab:IsShown() and not (card and card:IsShown()) then
+        tab:Click()
+    else
+        Pad.HudNext()
+    end
+    Pad.HudChanged()
+end
+
+local function raidManagerOpened()
+    if not Pad.Features() or not raidManager() then return end
+    C_Timer.After(0, function()
+        local m, crfm = manager(), raidManager()
+        if not m or not crfm or InCombatLockdown() or fight or not listed(m, crfm) then return end
+        raidSelect()
+    end)
+end
+
 function Pad.HudChanged()
+    -- One left on the list some other way (opened in a fight) goes once the game is done.
+    local gm, crfm = manager(), raidManager()
+    local nowListed = (gm and crfm and listed(gm, crfm)) and true or false
+    if InCombatLockdown() or fight then
+        raidListed = nil
+    else
+        -- Newly listed out of a fight: a Select press the game's own binding took.
+        if nowListed and raidListed == false then raidManagerOpened() end
+        raidListed = nowListed
+    end
+    if nowListed and Pad.Features() and not InCombatLockdown() and not fight then
+        C_Timer.After(0, function()
+            local m2, crfm2 = manager(), raidManager()
+            if m2 and crfm2 and not InCombatLockdown() and not fight then
+                if dropRaidManager(m2, crfm2) then Pad.HudChanged() end
+            end
+        end)
+    end
     if not hudBind or InCombatLockdown() then return end
     hudLeader()
     local card = leaderCard()
@@ -1334,8 +1483,12 @@ function Pad.HudChanged()
         end
     end
     local leader = _G.DaylightUILeaderTab
-    local want = m ~= nil and hudOn() and type(m.shownFrames) == "table" and #m.shownFrames == 0
-        and not (leader and leader:IsShown()) and hudAfter(0) ~= nil
+    local leaderUp = leader and leader:IsShown()
+    local want = m ~= nil and hudOn() and type(m.shownFrames) == "table" and (
+        (#m.shownFrames == 0 and not leaderUp and hudAfter(0) ~= nil)
+        -- The unseen raid manager alone on the list (left there by a fight): the
+        -- leader tab's own Select is off then, so this one takes the press for both.
+        or (aloneRaidManager(m) ~= nil and (leaderUp or hudAfter(0) ~= nil)))
     if want == hudBound then return end
     hudBound = want
     if want then
@@ -1353,7 +1506,9 @@ function Pad.HudAdd(frame, available, order)
         hudBind = CreateFrame("Frame")
         local b = CreateFrame("Button", Pad.HUD_NEXT, UIParent)
         b:Hide()
-        b:SetScript("OnClick", function() Pad.HudNext() end)
+        b:SetScript("OnClick", function()
+            if aloneRaidManager(manager()) then raidSelect() else Pad.HudNext() end
+        end)
         if EventRegistry and EventRegistry.RegisterCallback then
             DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", Pad.HudChanged, hud)
         end
@@ -1574,6 +1729,7 @@ local relist = {} -- the game's own windows handed back for the fight, still sho
 local function handBack()
     if fight then return end
     fight = true
+    raidListed = nil
     if Pad.prompt then Pad.EndBind() end
     unbind()
     Pad.HideHints()
@@ -1674,6 +1830,13 @@ end)
 -- control is the game's own instead: it lands on the game's player link laid
 -- over the control (Pad.WhisperOver), and the game opens its chat box itself.
 
+-- Whether the game's chat lockdown is on. Nothing an addon sends goes out then,
+-- nor does a line the player sends with anything an addon wrote in it.
+function Pad.Lockdown()
+    local C = C_ChatInfo
+    return type(C) == "table" and type(C.InChatMessagingLockdown) == "function" and C.InChatMessagingLockdown() == true
+end
+
 -- Chat lockdown holds for a whole battleground, dungeon or raid, and the game
 -- refuses whispers sent by addon code meanwhile. Its own chat box still sends
 -- them, so Daylight UI's whisper boxes say how, at most once every LOCK_GAP
@@ -1681,10 +1844,7 @@ end)
 Pad.LOCK_GAP = 30
 local toldLockedAt
 function Pad.ChatLocked()
-    local C = C_ChatInfo
-    if not (C and type(C.InChatMessagingLockdown) == "function" and C.InChatMessagingLockdown() == true) then
-        return false
-    end
+    if not Pad.Lockdown() then return false end
     local now = GetTime()
     if not toldLockedAt or now - toldLockedAt >= Pad.LOCK_GAP then
         toldLockedAt = now
@@ -1831,28 +1991,43 @@ end
 Pad.Channels = channels
 
 -- A link into the open chat box (or whatever the game's insert puts it in: the
--- macro text, the search it fills). Returns true when something took it.
+-- macro text, the search it fills). Returns true when the click is dealt with:
+-- something took the link, or the chat box is open in a chat lockdown and the
+-- player was told why it stays out. Callers go on to the game's own click or
+-- another action on false, and the game's click would write in the box too.
+-- In a chat lockdown the game refuses the player's whole line once an addon has
+-- written in it, whichever way it got there, so nothing is put in the box then.
 -- The game's insert also gives the box the keyboard back (SetFocus). With the
 -- controller UI on, going to another window takes it away, and getting it back
 -- puts the chat on the controller's window list from inside this call: under
 -- Daylight UI's taint, so sending or cancelling then had the game refuse
 -- SetPreferredGamepadInteractTarget. A box that lost the keyboard just gets the
 -- link; the player's own way back into it (the D-pad, a click, Enter) focuses it.
--- The boxes the game's insert serves before the chat (Mainline
--- ChatFrameUtilOverrides.lua), each only while it has the keyboard.
--- In a battleground's chat lockdown the chat box's focus reads back secret:
--- counted as focused, so the game's own insert handles the link.
+-- A chat box that held a secret whisper name answers a secret focus, which can't
+-- be compared: counted as not focused, so it just gets the link.
 local function focused(box)
     if type(box) ~= "table" or type(box.HasFocus) ~= "function" then return false end
     local f = box:HasFocus()
-    if DUI.IsSecret(f) then return true end
-    return f == true
+    return not DUI.IsSecret(f) and f == true
 end
-local function gameBoxFocused()
-    local P, C = _G.ProfessionsFrame, _G.CommunitiesFrame
+
+-- The boxes the game's insert serves before the chat (Mainline
+-- ChatFrameUtilOverrides.lua), each only while it has the keyboard. The
+-- profession search takes items alone; any other link goes on to the chat.
+local function editorFocused(link)
+    if focused(_G.MacroFrameText) then return true end
+    local P = _G.ProfessionsFrame
     local search = type(P) == "table" and type(P.CraftingPage) == "table" and type(P.CraftingPage.RecipeList) == "table"
         and P.CraftingPage.RecipeList.SearchBox
-    return focused(_G.MacroFrameText) or focused(search) or (type(C) == "table" and focused(C.ChatEditBox))
+    return focused(search) and string.find(link, "item:", 1, true) ~= nil
+end
+local function guildBoxFocused()
+    local C = _G.CommunitiesFrame
+    return type(C) == "table" and focused(C.ChatEditBox)
+end
+
+local function sayHeld()
+    DUI.ShowError(L["Chat is locked here, so Daylight UI can't put this in the chat box."])
 end
 
 -- Daylight UI's own boxes that take a Shift-clicked link while you type in them
@@ -1896,9 +2071,17 @@ function DUI.InsertLink(link)
     end
     local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
     local box = U and type(U.GetActiveWindow) == "function" and U.GetActiveWindow()
-    if type(box) == "table" and type(box.Insert) == "function" and not focused(box) and not gameBoxFocused() then
-        box:Insert(link)
-        return true
+    local open = type(box) == "table" and type(box.Insert) == "function"
+    if not editorFocused(link) then
+        local guild = guildBoxFocused()
+        if (open or guild) and Pad.Lockdown() then
+            sayHeld()
+            return true
+        end
+        if open and not guild and not focused(box) then
+            box:Insert(link)
+            return true
+        end
     end
     local insert = (U and U.InsertLink) or ChatEdit_InsertLink
     if type(insert) ~= "function" then return false end
@@ -1906,13 +2089,15 @@ function DUI.InsertLink(link)
 end
 
 -- Puts a link in the open chat box; with none open, a channel is picked from a
--- menu beside owner (at the mouse without one).
+-- menu beside owner (at the mouse without one). In a chat lockdown no channel
+-- takes it either, so the player is told instead of picking one for nothing.
 function Pad.Share(link, owner)
     if type(link) ~= "string" or link == "" then return end
     if DUI.InsertLink(link) then return end
+    if Pad.Lockdown() then return sayHeld() end
     local keys, values = channels()
     DUI.Widgets.OpenMenu(owner or UIParent, keys, values, nil, function(chatType)
-        if locked() then return end
+        if Pad.Lockdown() then return sayHeld() end
         C_ChatInfo.SendChatMessage(link, chatType)
     end, nil, { atCursor = owner == nil })
 end

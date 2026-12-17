@@ -73,6 +73,56 @@ T.test("icon gallery: 40 icon sets stay inside the page, which grows to hold the
     T.truthy(last <= G.body:GetHeight(), "the last one is inside")
 end)
 
+-- Search shows the row too, among other pages' cards in columns, and the
+-- page keeps a row of its own.
+T.test("icon gallery: found by search it has the whole width to itself, and the page still works after", function()
+    local DUI, _, G = login(withPack)
+    local P, W = DUI.OptionsPanel, DUI.Widgets
+    G.Open("all")
+    local page = G.row
+    P.Search("portrait")
+    local res, row = P.Results(), nil
+    for _, r in ipairs(res.shown) do if r.item.label == "Portrait icons" then row = r end end
+    T.truthy(row, "among the results")
+    local mine = row:GetParent()
+    local _, _, _, _, top = mine:GetPoint(1)
+    T.near(mine:GetWidth(), res:GetWidth(), 1, "its block spans the columns")
+    for _, b in ipairs(res.blocks) do
+        if b:IsShown() and b ~= mine then
+            local _, _, _, _, y = b:GetPoint(1)
+            T.truthy(y - b:GetHeight() >= top or y <= top - mine:GetHeight(), "no other block beside or under it")
+        end
+    end
+    local function inside(list, what)
+        for _, f in ipairs(shown(list)) do
+            local _, _, _, x = f:GetPoint(1)
+            T.truthy(x + f:GetWidth() <= res:GetWidth() - W.PAD + 0.5, what .. " inside the block")
+        end
+    end
+    inside(G.tiles, "a tile")
+    inside(G.cards, "a set")
+    -- It answers there.
+    click(card(G, "fabled"))
+    stub.RunTimers()
+    T.eq(get("portraits.icons"), "fabled")
+    T.truthy(card(G, "fabled").on, "lit in the results")
+    -- Typing in its own box never hides it: that would take the keyboard away.
+    local hidden = 0
+    row:HookScript("OnHide", function() hidden = hidden + 1 end)
+    G.search:SetText("pixels")
+    T.eq(#shown(G.cards), 2, "narrowed in the results")
+    T.eq(hidden, 0, "shown all along")
+    P.Search("")
+    T.eq(G.row, page, "the page's own row again")
+    T.truthy(page:IsVisible())
+    T.eq(string.lower(G.search:GetText()), G.query, "its box says what it is narrowed to")
+    G.search:SetText("")
+    click(card(G, "daylight"))
+    stub.RunTimers()
+    T.truthy(card(G, "daylight").on, "lit on the page")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("icon gallery: sets sort under the addon their pictures come from", function()
     local _, ns, G = login(withPack)
     stub.addonMeta.JiberishIcons = { Title = "Jiberish" }

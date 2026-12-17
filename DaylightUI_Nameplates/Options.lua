@@ -185,7 +185,7 @@ ns.OPTIONS = { pages = {
               desc = "Friendly plates move apart too. When off, only enemy plates stack.",
               disabled = function(get) return get("stacking") ~= "stack" end },
         } },
-        { label = "Enemy pets and totems", items = {
+        { switch = "minions", label = "Enemy pets and totems", items = {
             { type = "toggle", key = "minions", label = "Pet and totem plates",
               desc = "Enemy pets and totems get a look of their own, totems in their element's color. In battlegrounds they're all red: the game hides which totem it is. When off, the game's setting for their plates is turned off too." },
             { type = "dropdown", key = "minionStyle", label = "Pet and totem look",
@@ -237,19 +237,19 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "groupFocus", since = "1.7.2", label = "Group focus mark",
               desc = "In a party or raid, a double arrow in your accent color over the enemy most of your group is targeting, so you can follow the kill target. Needs at least two of you on it. Battlegrounds and arenas hide who's targeting what, so it doesn't show there." },
         } },
-        { label = "Other plates", items = {
+        { switch = "dimOthers", label = "Other plates", items = {
             { type = "toggle", key = "dimOthers", label = "Fade other plates",
               desc = "While you have a target, every other plate fades so your target stands out. A plate that starts casting comes back to full." },
             { type = "slider", key = "dimAlpha", label = "Other plates opacity", min = 0.1, max = 0.9, step = 0.05, unit = "%",
               desc = "How see-through the other plates get while you have a target.", disabled = off("dimOthers") },
         } },
-        { label = "Out of range", items = since("1.8.3", {
+        { switch = "rangeFade", label = "Out of range", items = since("1.8.3", {
             { type = "toggle", key = "rangeFade", label = "Fade out of range enemies",
               desc = "Enemy plates fade while your class's attacks can't reach them: casters by their main spell, melee by their strikes, hunters by their shots and melee strikes. Your target and a plate that's casting stay full." },
             { type = "slider", key = "rangeAlpha", label = "Out of range opacity", min = 0.1, max = 0.9, step = 0.05, unit = "%",
               desc = "How see-through enemy plates get while they're out of range.", disabled = off("rangeFade") },
         }) },
-        { label = "Combo points", desc = "Rogues and druids in cat form: your combo points on your target's plate. Colors follow Unit Frames > Combo Points & Range.", items = {
+        { switch = "comboPoints", label = "Combo points", desc = "Rogues and druids in cat form: your combo points on your target's plate. Colors follow Unit frames › Combo Points & Range.", items = {
             { type = "toggle", key = "comboPoints", label = "Combo points",
               desc = "Rogues and druids in cat form: your combo points on your target's health bar." },
             { type = "dropdown", key = "comboPosition", label = "Combo point position",
@@ -268,7 +268,7 @@ ns.OPTIONS = { pages = {
             DaylightUI.Options.BarRow("media.combo", "Combo point", "the combo points on your target's nameplate", off("comboPoints")),
             DaylightUI.Options.BackRow("media.combo", "Combo point", "the combo points on your target's nameplate", off("comboPoints")),
         } },
-        { label = "Sizing", items = {
+        { switch = "targetScale", label = "Sizing", items = {
             { type = "toggle", key = "targetScale", label = "Size target separately",
               desc = "While you have a target, your target's plate and all other plates use the sizes below (relative to Health bar width, Health bar height and Nameplate scale)." },
             { type = "slider", key = "target.width", label = "Target: width", min = 0.5, max = 2, step = 0.05, unit = "x",
@@ -282,13 +282,13 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "target.nameSize", label = "Target: name size", min = 0, max = 30, step = 1, unit = "px",
               desc = "How big your target's name is. 0 keeps it the same as every plate's Name size.", disabled = off("targetScale") },
             { type = "slider", key = "others.width", label = "Other plates: width", min = 0.5, max = 2, step = 0.05, unit = "x",
-              desc = "How wide every other plate is while you have a target, as a share of Health bar width. Plate size by threat (Nameplates > Threat) wins while it's on.",
+              desc = "How wide every other plate is while you have a target, as a share of Health bar width. Plate size by threat (Nameplates › Threat) wins while it's on.",
               disabled = off("targetScale") },
             { type = "slider", key = "others.height", label = "Other plates: height", min = 0.5, max = 2, step = 0.05, unit = "x",
-              desc = "How tall every other plate's health bar is while you have a target, as a share of Health bar height. Plate size by threat (Nameplates > Threat) wins while it's on.",
+              desc = "How tall every other plate's health bar is while you have a target, as a share of Health bar height. Plate size by threat (Nameplates › Threat) wins while it's on.",
               disabled = off("targetScale") },
             { type = "slider", key = "others.scale", label = "Other plates: scale", min = 0.5, max = 2, step = 0.05, unit = "x",
-              desc = "Extra scale for every other plate while you have a target. Plate size by threat (Nameplates > Threat) wins while it's on.", disabled = off("targetScale") },
+              desc = "Extra scale for every other plate while you have a target. Plate size by threat (Nameplates › Threat) wins while it's on.", disabled = off("targetScale") },
         } },
       } },
     { id = "bars", label = "Health & Names",
@@ -309,7 +309,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "pvpIcon", label = "PvP flag crest",
               desc = "The same Alliance or Horde crest by the name of anyone you could attack who's flagged for PvP, players and NPCs alike, so you can tell before you attack that it would flag you." },
         }, spotItems("Name", { spot = "namePos", x = "nameX", y = "nameY" })) },
-        { label = "Health text", items = with({
+        { switch = "percent", label = "Health text", items = with({
             { type = "toggle", key = "percent", label = "Health text",
               desc = "The unit's health as text by the bar." },
             { type = "dropdown", key = "healthFormat", label = "Health text format", values = DaylightUI.Health.FORMATS,
@@ -322,7 +322,7 @@ ns.OPTIONS = { pages = {
               desc = "How big the health text is. Set to 0 to match the bar height.", disabled = off("percent") },
             DaylightUI.Options.FontRow("media.healthFont", "Health text font", "The health numbers on the nameplates, and the level and threat % when they follow it", off("percent")),
         }, since("1.5.2", spotItems("Health text", { spot = "percentPos", x = "percentX", y = "percentY" }, false, off("percent")))) },
-        { label = "Level", items = with(with({
+        { switch = "level", label = "Level", items = with(with({
             { type = "toggle", key = "level", label = "Level",
               desc = "The unit's level by the bar; ?? for one far above you, + for an elite." },
         }, since("1.6.5", {
@@ -340,7 +340,7 @@ ns.OPTIONS = { pages = {
                 "The level number on the nameplates. General uses the health text font.",
                 { disabled = off("level"), follows = { slot = "plates.font.health", label = "Health text" } }),
         })), since("1.5.2", spotItems("Level", { spot = "levelPos", x = "levelX", y = "levelY" }, false, off("level")))) },
-        { label = "Guild names", items = with({
+        { switch = "guild", label = "Guild names", items = with({
             { type = "toggle", key = "guild", label = "Guild names",
               desc = "A player's <guild> under their name, smaller.", disabled = namesOff },
         }, since("1.6.2", {
@@ -356,7 +356,7 @@ ns.OPTIONS = { pages = {
               desc = "How big the guild line is. Set to 0 to follow the name size.",
               disabled = lineOff("guild") },
         })) },
-        { label = "NPC jobs", items = with({
+        { switch = "role", label = "NPC jobs", items = with({
             { type = "toggle", key = "role", label = "NPC jobs",
               desc = "What an NPC does (Skinner, Flight Master...) under its name, smaller. Not inside instances.", disabled = namesOff },
         }, since("1.6.2", {
@@ -372,7 +372,7 @@ ns.OPTIONS = { pages = {
               desc = "How big the NPC job line is. Set to 0 to follow the name size.",
               disabled = lineOff("role") },
         })) },
-        { label = "Enemy's target", items = since("2.2.6", with({
+        { switch = "mobTarget", label = "Enemy's target", items = since("2.2.6", with({
             { type = "toggle", key = "mobTarget", label = "Enemy's target",
               desc = "The name of whoever each enemy is attacking, by its health bar, so you can see at a glance who every mob is on." },
             { type = "dropdown", key = "mobTargetColor", label = "Enemy's target color",
@@ -390,7 +390,7 @@ ns.OPTIONS = { pages = {
                 "The enemy's target's name on the nameplates. General uses the name font.",
                 { disabled = off("mobTarget"), follows = { slot = "plates.font.name", label = "Name" } }),
         }, spotItems("Enemy's target", { spot = "mobTargetPos", x = "mobTargetX", y = "mobTargetY" }, false, off("mobTarget")))) },
-        { label = "Quest mark", tab = "Marks", items = with({
+        { switch = "quest", label = "Quest mark", tab = "Marks", items = with({
             { type = "toggle", key = "quest", label = "Quest mark",
               desc = "A mark by the bar of anything your quests still need. Not inside instances." },
             { type = "toggle", key = "questIcon", label = "Quest mark symbols",
@@ -400,7 +400,7 @@ ns.OPTIONS = { pages = {
               desc = "How far along that quest objective is (4/10, or 45%), small, beside the quest mark.",
               disabled = off("quest") },
         }, spotItems("Quest mark", { spot = "questPos", x = "questX", y = "questY" }, false, off("quest"))) },
-        { label = "DoT skull", items = with({
+        { switch = "dotSkull", label = "DoT skull", items = with({
             { type = "toggle", key = "dotSkull", label = "Skull when your DoTs will kill it",
               desc = "A small skull by the bar once your damage over time is enough to finish that enemy." },
         }, since("1.5.2", spotItems("DoT skull", { spot = "dotSkullPos", x = "dotSkullX", y = "dotSkullY" }, false, off("dotSkull")))) },
@@ -427,7 +427,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "predictAbsorbs", label = "Shields",
               desc = "A pale sliver on the health bar for an absorb shield, as the unit frames show them." },
             { type = "toggle", key = "dotTint", label = "DoT damage left",
-              desc = "Your damage over time spells: the end of the health they will still take is shaded darker. The color is on Unit Frames > Look." },
+              desc = "Your damage over time spells: the end of the health they will still take is shaded darker. The color is on Unit frames › Shared look." },
             { type = "toggle", key = "dotsDoesItDie", label = "Use Does It Die's numbers",
               desc = "With the Does It Die addon installed, it counts your DoTs' damage left for the shade and the skull, here and on the target frame.",
               since = "2.2.3", hidden = function() return not DaylightUI.Dots.Borrowable() end,
@@ -477,7 +477,7 @@ ns.OPTIONS = { pages = {
               desc = "Flat: one even color. Fade in: faint at the bar's end, full at the line. Stripes: bold warning stripes. Neon: a glowing tube. Bar texture: any bar texture, picked below.",
               disabled = function(get) return execOff(get) or noBand(get) end },
             DaylightUI.Options.MediaPick("bar", "media.execute", "Execute range bar texture",
-                "The bar texture the execute range uses with Bar texture picked above. General uses the bar texture on General > Appearance.",
+                "The bar texture the execute range uses with Bar texture picked above. General uses the bar texture on Look › Appearance.",
                 { since = "2.2.5", disabled = function(get) return execOff(get) or noBand(get) or get("executeTexture") ~= "bar" end }),
             { type = "slider", key = "executeStrength", label = "Execute range brightness", min = 0.1, max = 1, step = 0.05, unit = "%",
               desc = "How strongly it lights up once the enemy is in range.",
@@ -500,7 +500,7 @@ ns.OPTIONS = { pages = {
         { label = "Execute icon", items = since("1.7.2", spotItems("Execute icon",
             { spot = "executeIconPos", x = "executeIconX", y = "executeIconY" }, false,
             function(get) return execOff(get) or get("executeStyle") ~= "icon" end)) },
-        { label = "Power bar", items = with(since("1.6.6", {
+        { switch = "power", label = "Power bar", items = with(since("1.6.6", {
             { type = "toggle", key = "power", label = "Power bar",
               desc = "Mana, rage or energy as a thin bar under the health bar: see a caster running dry, or a rogue saving up energy. The cast bar moves down under it." },
             { type = "dropdown", key = "powerShow", label = "Power bar on",
@@ -514,7 +514,7 @@ ns.OPTIONS = { pages = {
             { type = "dropdown", key = "powerColor", label = "Power bar color",
               values = { type = "By power type", custom = "One color", customGradient = "Custom gradient" },
               order = { "type", "custom", "customGradient" },
-              desc = "By power type: mana blue, rage red, energy yellow, each as its gradient from General > Gradients. Or one color you pick, or a gradient in colors you pick.",
+              desc = "By power type: mana blue, rage red, energy yellow, each as its gradient from Look › Gradients. Or one color you pick, or a gradient in colors you pick.",
               disabled = noPower },
             { type = "color", key = "powerCustom", label = "Custom power bar color",
               desc = "The power bar's color when Power bar color is One color.",
@@ -540,7 +540,7 @@ ns.OPTIONS = { pages = {
     { id = "threat", label = "Threat",
       desc = "Warns you when a mob is about to change target, or has.",
       groups = {
-        { label = "Threat", items = {
+        { switch = "threat", label = "Threat", items = {
             { type = "toggle", key = "threat", label = "Threat colors",
               desc = "In a group, colors a mob by who it's attacking; solo plates stay as they are unless you turn on the solo switch below. "
                   .. "Red while it's attacking you, yellow while it's attacking someone else, orange when it's about to switch." },
@@ -562,7 +562,7 @@ ns.OPTIONS = { pages = {
                   return get("threat") ~= true or not (get("threatBar") or get("threatBorder") or get("threatGlow"))
               end },
         } },
-        { label = "Threat %", items = with(since("1.6.4", {
+        { switch = "threatPct", label = "Threat %", items = with(since("1.6.4", {
             { type = "toggle", key = "threatPct", label = "Threat %",
               desc = "Your threat on each enemy as a number by its health bar: at 100% it turns on you. Shows in a group or with a pet. Works with Threat colors on or off." },
             { type = "dropdown", key = "threatPctColor", label = "Threat % color",
@@ -579,7 +579,7 @@ ns.OPTIONS = { pages = {
                 "The threat number on the nameplates. General uses the health text font.",
                 { disabled = off("threatPct"), follows = { slot = "plates.font.health", label = "Health text" } }),
         }), since("1.6.4", spotItems("Threat %", { spot = "threatPctPos", x = "threatPctX", y = "threatPctY" }, false, off("threatPct")))) },
-        { label = "Plate size by threat", items = since("1.7.2", {
+        { switch = "threatSize", label = "Plate size by threat", items = since("1.7.2", {
             { type = "toggle", key = "threatSize", label = "Plate size by threat",
               desc = "In a group, each enemy's plate takes the size of its threat state, so the mobs that need you stand out. Made for tanks: small while you hold a mob, big once it's on someone else. Your target keeps its own size. Works with Threat colors on or off." },
             { type = "slider", key = "threatSizeAggro", label = "Threat size: attacking you", min = 0.5, max = 2, step = 0.05, unit = "x",
@@ -592,7 +592,7 @@ ns.OPTIONS = { pages = {
         { label = "Threat colors", items = {
             { type = "dropdown", key = "threatFill", since = "1.5.2", label = "Threat color style",
               values = { plain = "One color", pair = "Two-color gradient" }, order = { "plain", "pair" },
-              desc = "One color for each threat state, or a gradient for each. The gradients are also on General > Gradients.",
+              desc = "One color for each threat state, or a gradient for each. The gradients are also on Look › Gradients.",
               disabled = noThreatColors },
             { type = "color", key = "threatAggro", label = "Threat: attacking you", disabled = noThreatColors, hidden = isPair,
               desc = "The mob is attacking you." },
@@ -625,7 +625,7 @@ ns.OPTIONS = { pages = {
               values = { plain = "One color", daylight = "Daylight gradient", pair = "Cast and channel gradients",
                          customGradient = "Custom gradient" },
               order = { "plain", "daylight", "pair", "customGradient" },
-              desc = "One color, the Daylight gradient, the Cast and Channel gradients from General > Gradients, or a gradient in colors you pick." },
+              desc = "One color, the Daylight gradient, the Cast and Channel gradients from Look › Gradients, or a gradient in colors you pick." },
             { type = "color", key = "castColor", label = "Cast bar color",
               desc = "The cast bar's color when Cast bar fill style is One color.",
               disabled = function(get) return get("castFill") ~= "plain" end },
@@ -662,7 +662,7 @@ ns.OPTIONS = { pages = {
     { id = "auras", label = "Auras",
       desc = "Your debuffs, crowd control, big defensives and buffs you can remove, on enemy plates.",
       groups = {
-        { label = "Your debuffs", items = with({
+        { switch = "debuffs", label = "Your debuffs", items = with({
             { type = "toggle", key = "debuffs", label = "Your debuffs", desc = "Your own debuffs on each enemy plate, in a row by the health bar." },
             { type = "slider", key = "debuffSize", label = "Debuff size", min = 12, max = 36, step = 1, unit = "px",
               desc = "How big your debuff icons are.",
@@ -675,7 +675,7 @@ ns.OPTIONS = { pages = {
               disabled = off("debuffs") },
         }, spotItems("Debuff row", { spot = "debuffSpot", grow = "debuffGrow", x = "debuffX", y = "debuffY" }, true,
             off("debuffs"))) },
-        { label = "Crowd control", items = with({
+        { switch = "cc", label = "Crowd control", items = with({
             { type = "toggle", key = "cc", label = "Crowd control",
               desc = "A stun, fear, polymorph and the like, as a bigger icon by the health bar." },
             { type = "slider", key = "ccSize", label = "Crowd control size", min = 16, max = 48, step = 1, unit = "px",
@@ -683,7 +683,7 @@ ns.OPTIONS = { pages = {
               disabled = off("cc") },
         }, spotItems("Crowd control", { spot = "ccSpot", x = "ccX", y = "ccY" }, true, off("cc"),
             "Over, under or beside the health bar. In Design mode on the preview, drag it there.")) },
-        { label = "Big defensives", items = with({
+        { switch = "defensives", label = "Big defensives", items = with({
             { type = "toggle", key = "defensives", label = "Big defensives", since = "1.8.0",
               desc = "Divine Shield, Ice Block and the like, as a bigger icon by the health bar, so you know not to waste your damage." },
             { type = "slider", key = "defensiveSize", label = "Big defensive size", since = "1.8.0", min = 16, max = 48, step = 1, unit = "px",
@@ -691,7 +691,7 @@ ns.OPTIONS = { pages = {
               disabled = off("defensives") },
         }, spotItems("Big defensive", { spot = "defensiveSpot", x = "defensiveX", y = "defensiveY" }, true, off("defensives"),
             "Over, under or beside the health bar. In Design mode on the preview, drag it there.")) },
-        { label = "Buffs", items = with({
+        { switch = "buffs", label = "Buffs", items = with({
             { type = "toggle", key = "buffs", label = "Buffs you can purge or steal", desc = "Buffs on an enemy that you can purge or steal, in a row by the health bar." },
             { type = "slider", key = "buffSize", label = "Buff size", min = 10, max = 30, step = 1, unit = "px",
               desc = "How big the icons of buffs you can purge or steal are.",
@@ -727,7 +727,7 @@ ns.OPTIONS = { pages = {
               desc = "The ring or edge in the totem's element color. When off, the picture alone shows.",
               disabled = off("friendly.totems") },
         } },
-        { label = "Health bar", items = with({
+        { switch = "friendly.enabled", label = "Health bar", items = with({
             { type = "toggle", key = "friendly.enabled", label = "Friendly health bar",
               desc = "A thin bar under the name." },
             { type = "dropdown", key = "friendly.barWhen", since = "2.2.4", label = "Show the health bar",
@@ -769,7 +769,7 @@ ns.OPTIONS = { pages = {
                   return not get("friendly.enabled") or not get("friendly.level") or get("friendly.levelColor") ~= "custom"
               end },
             { type = "toggle", key = "friendly.power", label = "Friendly power bar", since = "1.6.6", disabled = off("friendly.enabled"),
-              desc = "Their mana, rage or energy as a thin bar under the health bar: see a healer running low. Who gets one, its size and color follow Health & Names > Power bar." },
+              desc = "Their mana, rage or energy as a thin bar under the health bar: see a healer running low. Who gets one, its size and color follow Nameplates › Health & Names · Power bar." },
             { type = "dropdown", key = "friendly.healthColor", label = "Friendly health bar color",
               desc = "Friendly health bars in their class or reaction color, a class gradient, green to red by health, one color, or a gradient in colors you pick.",
               values = { class = "Class and reaction", classGradient = "Class gradient", gradient = "By health (green to red)",
@@ -816,12 +816,12 @@ ns.OPTIONS = { pages = {
             { type = "dropdown", key = "friendly.classIcon", label = "Class icon",
               values = { none = "None", before = "Before name", after = "After name", above = "Above name" },
               order = { "none", "before", "after", "above" },
-              desc = "A friendly player's class icon by their name, the one picked for that class under Unit Frames > Portrait Icons, so you can spot the healer in a crowd. Above name needs the name over the bar (or no bar); on or under it, the icon goes before the name." },
+              desc = "A friendly player's class icon by their name, the one picked for that class under Unit frames › Portrait Icons, so you can spot the healer in a crowd. Above name needs the name over the bar (or no bar); on or under it, the icon goes before the name." },
             { type = "slider", key = "friendly.classIconScale", label = "Class icon size", min = 0.5, max = 2.5, step = 0.05, unit = "%",
               desc = "How big the class icon is next to the name. It grows and shrinks with the name size.",
               disabled = function(get) return get("friendly.classIcon") == "none" end },
         }), friendlyNameItems()))) },
-        { label = "Guild names", items = with({
+        { switch = "friendly.guild", label = "Guild names", items = with({
             { type = "toggle", key = "friendly.guild", label = "Friendly guild names",
               desc = "A friendly player's <guild> under their name, smaller." },
         }, since("1.6.2", {
@@ -837,7 +837,7 @@ ns.OPTIONS = { pages = {
               desc = "How big the guild line on friendly plates is. Set to 0 to follow the name size.",
               disabled = off("friendly.guild") },
         })) },
-        { label = "NPC jobs", items = with({
+        { switch = "friendly.role", label = "NPC jobs", items = with({
             { type = "toggle", key = "friendly.role", label = "Friendly NPC jobs",
               desc = "What a friendly NPC does (Innkeeper, Flight Master...) under its name, smaller." },
         }, since("1.6.2", {
@@ -853,7 +853,7 @@ ns.OPTIONS = { pages = {
               desc = "How big the NPC job line on friendly plates is. Set to 0 to follow the name size.",
               disabled = off("friendly.role") },
         })) },
-        { label = "Your buffs", items = with({
+        { switch = "friendly.myBuffs", label = "Your buffs", items = with({
             { type = "toggle", key = "friendly.myBuffs", label = "Your buffs",
               desc = "Your own buffs and heals over time on friendly plates, in a row." },
             { type = "slider", key = "friendly.myBuffSize", label = "Friendly buff size", min = 10, max = 30, step = 1, unit = "px",

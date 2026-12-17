@@ -446,7 +446,7 @@ function MO.Page()
               disabled = function(get) return get("win.angled") == false and get("win.angledLeft") ~= true end,
               desc = "How far the bars' angled ends lean, as a share of their height. 45% is the usual look." }),
         win({ type = "toggle", key = "win.gradient", label = "Bar gradient", kinds = BARS,
-              desc = "The bars shade from dark to bright instead of one flat color. The color pairs are on General > Gradients." }),
+              desc = "The bars shade from dark to bright instead of one flat color. The color pairs are on Look › Gradients." }),
         win({ type = "toggle", key = "win.classText", label = "Class-colored names and numbers", kinds = METER,
               desc = "Each bar's name and number in that player's class color." }),
         win({ type = "dropdown", key = "win.nameColorBy", label = "Name color", kinds = BARS, since = "1.7.4",

@@ -1818,7 +1818,12 @@ function Fade.Items(prefix, extra, disabled, name, opts)
     -- In a fade group its own rows give way to a line saying where its fade is
     -- set. The area's scope is known once the Fade page has read it (Login).
     local path = prefix:sub(1, -2)
-    local function groupNow() return area.scope ~= nil and Fade.GroupOf(area.scope, path) or nil end
+    local function groupNow()
+        if area.scope == nil then return nil end
+        -- With its own fade switched off it follows its panel, not the group.
+        if own and own.groupAlone ~= true and DUI:Get(area.scope, own.key) ~= true then return nil end
+        return Fade.GroupOf(area.scope, path)
+    end
     for i = 1, #Fade.FIELDS do
         local hide = items[i].hidden
         items[i].hidden = function(get) return groupNow() ~= nil or (hide ~= nil and hide(get) == true) end
@@ -1826,7 +1831,8 @@ function Fade.Items(prefix, extra, disabled, name, opts)
     local note = { type = "text", groupNote = true, fadeArea = area,
         label = function()
             local g = groupNow()
-            return string.format(DUI.L["Fades with the %s group. Set its fade on General > Fade."], g and tostring(g.name) or "")
+            return string.format(DUI.L["Fades with the %s group. Set its fade on %s."], g and tostring(g.name) or "",
+                DUI.Options.Where("fade") or DUI.L["Fade"])
         end,
         hidden = function() return groupNow() == nil end }
     area.note = note
@@ -1834,7 +1840,6 @@ function Fade.Items(prefix, extra, disabled, name, opts)
         if not own.disabled then own.disabled = areaOff end
         own.fadeArea = area
         area.own = own
-        table.insert(items, 1, own)
     end
     for _, item in ipairs(extra or {}) do
         if disabled and not item.disabled then item.disabled = pageOff end
@@ -1842,7 +1847,9 @@ function Fade.Items(prefix, extra, disabled, name, opts)
         area.extras[#area.extras + 1] = item
         items[#items + 1] = item
     end
-    items[#items + 1] = note -- last, so the rows keep their places
+    -- The group line opens the section, under the switch that gives it its own fade.
+    table.insert(items, 1, note)
+    if own then table.insert(items, 1, own) end
     return items
 end
 
@@ -1919,7 +1926,7 @@ local function sharedRow(src, area)
     item.hidden = function()
         local a = area()
         local own = src.field and a.base[src.field] or src
-        -- A row in a picker card (a bar on Bar Layout) uses its own rule, not the pick's.
+        -- A row in a picker card (a bar on Action bars › Bars) uses its own rule, not the pick's.
         local hide = own.inPick and own.baseHidden or (not own.inPick and own.hidden) or nil
         return hide ~= nil and hide(a.get) == true
     end

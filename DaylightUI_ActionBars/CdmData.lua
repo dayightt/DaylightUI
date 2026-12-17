@@ -487,8 +487,8 @@ function Data.OtherClass(set, class)
     return false
 end
 
--- Takes another class's pieces out of set (their hooked pieces go free where
--- they are). A layout made on a druid and handed to a warrior otherwise showed
+-- Takes another class's pieces out of set (what's left of each group closes up).
+-- A layout made on a druid and handed to a warrior otherwise showed
 -- Moonfire on the warrior. Returns whether every piece could be told.
 function Data.KeepClass(set, class)
     if type(set) ~= "table" or type(set.pieces) ~= "table" or type(class) ~= "string" then return false end
@@ -1270,25 +1270,78 @@ function Data.RemoveChain(set, id)
     return true
 end
 
--- Removes id. Its children go free where they are now (boxes from Data.Layout;
--- without them, at id's own spot).
-function Data.RemovePiece(set, id, boxes)
+-- The last piece of a row is going: what hangs across it (above or below a row)
+-- joins the same line off the piece before it, or hangs off that piece.
+local function rehang(set, id)
     local p = set.pieces[id]
-    if not p then return end
-    boxes = boxes or Data.Layout(set)
-    local k = Data.Index(set).kids[id]
-    local chain = set.chains[Data.Root(set, id)]
-    if k then
-        for _, side in ipairs(Data.SIDES) do
-            local c = k[side]
-            if c then
-                local b = boxes[c] or boxes[id] or { x = 0, y = 0 }
-                local q = set.pieces[c]
-                q.parent, q.side, q.align, q.gap = nil, nil, nil, nil
-                q.x, q.y = floor(b.x + 0.5), floor(b.y + 0.5)
-                if type(chain) == "table" then set.chains[c] = copy(chain) end
+    local prev, along = p.parent, p.side
+    for _, side in ipairs(Data.SIDES) do
+        local c = Data.Child(set, id, side)
+        if c then
+            local q = set.pieces[c]
+            local beside = side ~= along and Data.Child(set, prev, side)
+            if beside then
+                q.gap = nil
+                Data.Hook(set, c, beside, along, q.shape == set.pieces[beside].shape and "center" or "start")
+            else
+                Data.Hook(set, c, prev, side, q.align)
             end
         end
+    end
+end
+
+-- Removes id and closes its gap: the pieces after it in its row each move one spot
+-- over, so the group stays one and its other rows stay where they are. A grid made
+-- as one snaking line moves up along the line. The group's settings and its first
+-- spot go to the new first piece.
+function Data.RemovePiece(set, id)
+    local p = set.pieces[id]
+    if not p then return end
+    local root = Data.Root(set, id)
+    local axis = rowAxis(set, root)
+    local first = id == root and lineSide(set, id, axis)
+    local w, h = Data.Dims(set, id)
+    for _ = 1, #Data.Subtree(set, id) do
+        local across = p.side and AXIS[p.side] ~= axis
+        local side = not across and p.side and Data.Child(set, id, p.side) and p.side or lineSide(set, id, axis)
+        local nextUp = side and Data.Child(set, id, side)
+        if not nextUp and p.parent ~= nil and not across then
+            -- The end of a row: go on into the next one when it runs back the other way.
+            for _, s in ipairs(Data.SIDES) do
+                local c = s ~= p.side and Data.Child(set, id, s)
+                if c and not Data.Child(set, p.parent, s) and Data.Child(set, c, OPPOSITE[p.side])
+                        and set.pieces[c].shape == p.shape then
+                    nextUp = c
+                    break
+                end
+            end
+        end
+        if not nextUp then break end
+        Data.Swap(set, id, nextUp)
+    end
+    local parent = p.parent
+    if parent ~= nil and set.pieces[parent] then
+        local under = AXIS[p.side] ~= axis and Data.Child(set, id, p.side)
+        if under then
+            -- Alone in its row: the row after it moves up whole.
+            local q = set.pieces[under]
+            q.parent, q.gap = parent, p.gap
+            Data.Changed()
+            for _, s in ipairs(Data.SIDES) do
+                local c = Data.Child(set, id, s)
+                if c then Data.Hook(set, c, under, s, set.pieces[c].align) end
+            end
+        else
+            rehang(set, id)
+        end
+    end
+    -- A row growing left or up starts at its right or bottom edge, so a new first
+    -- piece of another size keeps that edge.
+    local q = first and set.pieces[Data.Root(set, id)]
+    if q and q ~= p then
+        local qw, qh = Data.Dims(set, Data.Root(set, id))
+        if first == "left" then q.x = (tonumber(q.x) or 0) + w - qw
+        elseif first == "up" then q.y = (tonumber(q.y) or 0) - h + qh end
     end
     Data.Changed()
     set.pieces[id] = nil

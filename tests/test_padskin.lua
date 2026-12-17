@@ -242,7 +242,7 @@ T.test("padskin: the controller settings have a page of their own, only with the
     DaylightUI.DB.General().padFeatures = true
     local P = DUI.OptionsPanel
     P.Show("ActionBars.bars")
-    T.falsy(shownTabs(P).Controller, "no Controller tab on the Action Bars page")
+    T.falsy(shownTabs(P).Controller, "no Controller tab on the Button look page")
     P.Show("ActionBars.controller")
     local lit = P.JumpTo({ "padTargetMarks" })
     T.eq(P.Current(), "ActionBars.controller", "the Targeting markers row is on Controller > Action Bars")

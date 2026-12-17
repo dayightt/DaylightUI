@@ -284,12 +284,12 @@ ns.OPTIONS = { pages = {
     { id = "bags", label = "Bags",
       desc = "All your bags in one window, profession bag and keyring included. It opens the same way the game's bags do.",
       groups = {
-        { label = "Bag", items = {
+        { switch = "enabled", label = "Bag", items = {
             { type = "toggle", key = "enabled", label = "Replace the game's bags", reload = true,
               desc = "When off, the game's own bag windows are used." },
             { type = "toggle", key = "moneyRoll", label = "Count gold changes",
               disabled = function(get) return off(get) or motionOff() end,
-              desc = "The gold at the bottom of the bag counts up or down to its new amount. Needs Motion effects (General > Appearance)." },
+              desc = "The gold at the bottom of the bag counts up or down to its new amount. Needs Motion effects (Look › Appearance)." },
             { type = "slider", key = "shardsKeep", label = "Keep at most this many Soul Shards", min = 0, max = 40, step = 1, disabled = off, hidden = notWarlock,
               desc = "Carry more and the bag shows a Delete extra shards button above your money. It deletes nothing until you click it twice. At 0 it never shows." },
             { type = "slider", key = "shardsKeepRaid", label = "Keep at most this many Soul Shards in a raid", min = 0, max = 40, step = 1, disabled = off, hidden = notWarlock,
@@ -457,6 +457,9 @@ ns.OPTIONS = { pages = {
         { label = "Shelf and List views", items = {
             { type = "toggle", key = "combineStacks", label = "Combine stacks", disabled = off,
               desc = "In the Shelf and List views, stacks of the same item show as one, with the total. They show apart while you trade or have the mailbox or auction house open, so you can Shift-click one to split it." },
+            { type = "toggle", key = "combineButton", label = "Combine stacks button in the bag",
+              disabled = function(get) return off(get) or get("view") == "grid" end,
+              desc = "A button next to the bag's search that shows every stack on its own, and combines them again. It shows in the Shelf and List views." },
             { type = "toggle", key = "stackShards", label = "Stack Soul Shards", disabled = off,
               desc = "In the Shelf and List views, your Soul Shards show as one, with how many you have, though each still takes its own slot." },
             { type = "toggle", label = "Recent group", disabled = off,

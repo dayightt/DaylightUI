@@ -119,6 +119,10 @@ end
 function Window.BuildHeader(f)
     -- Title is your name, the sub line is your level. The X closes through Follow.Close.
     DUI.Win.Header(f, { onClose = function() if ns.Follow then ns.Follow.Close() else Window.Close() end end })
+    DUI.Win.GameClose(f, function()
+        local g = ns.Follow and ns.Follow.parked and ns.Follow.Game()
+        return g and g:IsShown() and g or nil
+    end)
     f.nameText = f.title
     -- Left of the X, and the tabs line up from it: the game's own window instead.
     if ns.swap then ns.swap.Icon(f) end

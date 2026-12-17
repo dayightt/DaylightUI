@@ -1746,10 +1746,11 @@ function ST.Layout(h, cfg, castbar, castCfg)
     local hung = not merge and not fan and cfg.attach and castbar ~= nil and castbar.under ~= nil
     local fanKey = fan and ns.frames and ns.frames.player and ns.frames.player.moverKey
     if merge then
-        h:SetScale(castbar:GetScale())
+        h.scaleKey = castbar.scaleKey or castbar.moverKey
     else
-        h:SetScale(DUI.Movers.Scale((hung and castbar.under.moverKey) or fanKey or "unitframes.swing"))
+        h.scaleKey = (hung and castbar.under.moverKey) or fanKey or "unitframes.swing"
     end
+    ns.CastBar.PutScale(h)
     -- Its own border, corners and shadow on every bar (swing.shell), else General's.
     local own = ns.UF.OwnShell(cfg)
     local inside = merge and ST.MergeShell(h) or nil

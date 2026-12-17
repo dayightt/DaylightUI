@@ -776,6 +776,14 @@ T.test("cdm effects: a bar's glow keeps square ends and stretches only the ring'
         T.truthy(P[key].clip:DoesClipChildren(), key .. " is clipped")
         T.deq({ P[key].tex:GetVertexColor() }, { 1, 0, 1, 1 }, key .. " in the picked color")
     end
+    -- Made taller after the glow has settled, its ends grow with it.
+    stub.RunOnUpdate(Fx.glowDriver, 1)
+    T.isnil(Fx.glowDriver.__scripts.OnUpdate, "settled")
+    bar:SetSize(200, 40)
+    Fx.SetGlow(bar, true, { 1, 0, 1 })
+    T.near(P.left.holder:GetHeight(), 40 + 2 * 40 * Fx.GLOW_PAD, 0.01, "the ends follow a resized bar")
+    T.near(P.right.clip:GetWidth(), (40 + 2 * 40 * Fx.GLOW_PAD) / 2, 0.01)
+    T.near(select(5, g:GetPoint(1)), 40 * Fx.GLOW_PAD, 0.01, "and it reaches past the edge by the new size's share")
     -- A square icon keeps the one whole ring.
     local icon = CreateFrame("Frame", nil, UIParent)
     icon:SetSize(36, 36)
@@ -2804,6 +2812,28 @@ T.test("cdm editor: open hides the live layout behind previews; Done brings it b
     T.falsy(Ed.IsOpen(), "a fight closes it")
     stub.LeaveCombat()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm editor: a removed icon's neighbors glide over to close the gap, as one group", function()
+    for _, motion in ipairs({ true, false }) do
+        local DUI, _, Ed, D = edWorld()
+        DUI.DB.General().motion = motion
+        local set = Ed.Set()
+        D.AddChain(set, { 11, 12, 13 }, "icon", 0, 0)
+        Ed.Changed(); stub.RunTimers()
+        local function left(id) return (select(4, Ed.PreviewOf(id):GetPoint(1))) end
+        local first, second, third = left(11), left(12), left(13)
+        Ed.Select(12)
+        Ed.Remove(12)
+        T.eq(left(13), motion and third or second, motion and "starts where it was" or "motion off: there at once")
+        stub.RunTimers()
+        if motion then stub.RunOnUpdate(DUI.Motion.Driver(), DUI.Motion.FAST) end
+        T.eq(left(13), second, "on the removed one's spot")
+        T.eq(left(11), first, "the first stays")
+        T.falsy(Ed.PreviewOf(12):IsShown())
+        T.eq(D.Root(set, 13), 11, "one group")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
 end)
 
 T.test("cdm switched off: the game's Cooldown Manager and its /cdm are left alone", function()

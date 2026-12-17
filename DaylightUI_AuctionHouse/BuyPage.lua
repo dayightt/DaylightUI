@@ -2613,6 +2613,10 @@ function BP.Build(p)
     })
     t.head:SetSort(S.sort.id, S.sort.desc)
     p.table = t
+    Parts.ForPlugins(t, "auctionrow", function(d)
+        if d.kind ~= "line" then return nil end
+        return "buy:" .. d.key, { page = "buy", itemKey = d.itemKey, id = d.itemID }
+    end, function() BP.Rebuild(true) end)
     buildFooter(right)
     p.note = Style.Text(right, Style.SIZE.body, "CENTER")
     Style.InkText(p.note, "LABEL")

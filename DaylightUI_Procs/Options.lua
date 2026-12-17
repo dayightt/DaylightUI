@@ -103,7 +103,7 @@ local LOOK = {
     field("colorMode", { type = "dropdown", label = "Colors", disabled = off,
         values = { accent = "Accent color", class = "Class gradient", custom = "Custom gradient" },
         order = { "accent", "class", "custom" },
-        desc = "The flare's colors, bottom to top: your accent (General > Appearance), your class's gradient, or two colors you pick." }),
+        desc = "The flare's colors, bottom to top: your accent (Look › Appearance), your class's gradient, or two colors you pick." }),
     field("colorTop", { type = "color", label = "Top color", disabled = off,
         desc = "The flare's color at its top when Colors is Custom gradient.",
         hidden = function() return ns.Alerts.Get(sel(), "colorMode") ~= "custom" end }),
@@ -170,7 +170,7 @@ ns.OPTIONS = { pages = {
       } },
     { id = "general", label = "General", desc = "What applies to every proc alert.",
       groups = {
-          { label = "Every alert", items = {
+          { label = "Size, opacity and sound", items = {
               { type = "slider", key = "scale", label = "Size of all alerts", min = 0.5, max = 2, step = 0.05, unit = "x", since = SINCE,
                 disabled = allOff, desc = "Grows or shrinks every flare and the space between them. Each alert's own Size adds to it." },
               { type = "slider", key = "alpha", label = "Opacity of all alerts", min = 0.2, max = 1, step = 0.05, unit = "%", since = SINCE,

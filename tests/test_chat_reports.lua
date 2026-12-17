@@ -406,3 +406,126 @@ T.test("chat reports: in locked chat the whisper box keeps your words", function
     _G.C_ChatInfo, DaylightUI.Print, DaylightUI.ChatWhisper = oldInfo, oldPrint, oldWhisper
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- In a chat lockdown the game refuses a line an addon wrote in ("the game blocked
+-- UNKNOWN()"). Every Shift-clicked link goes through DUI.InsertLink, and Daylight
+-- UI's item rows go on to the game's own click when it says no, which would write
+-- the link in the box all the same.
+local function linkWorld(locked)
+    login("classic")
+    local was = { _G.C_ChatInfo, _G.IsModifiedClick, _G.HandleModifiedItemClick, DaylightUI.ShowError, DaylightUI.Widgets.OpenMenu }
+    local w = { locked = locked, said = {}, sent = {}, menus = 0, gameClicks = 0, chat = stub.GameChat() }
+    _G.C_ChatInfo = setmetatable({
+        InChatMessagingLockdown = function() return w.locked end,
+        SendChatMessage = function(text, kind) w.sent[#w.sent + 1] = { text, kind } end,
+    }, { __index = was[1] })
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    -- ItemButtonTemplate.lua: its link step is the game's insert.
+    _G.HandleModifiedItemClick = function(link)
+        w.gameClicks = w.gameClicks + 1
+        return IsModifiedClick("CHATLINK") and ChatFrameUtil.InsertLink(link) or false
+    end
+    DaylightUI.ShowError = function(text) w.said[#w.said + 1] = text end
+    DaylightUI.Widgets.OpenMenu = function(_, _, _, _, onPick) w.menus = w.menus + 1; w.pick = onPick end
+    function w.done()
+        w.chat.done()
+        _G.C_ChatInfo, _G.IsModifiedClick, _G.HandleModifiedItemClick = was[1], was[2], was[3]
+        DaylightUI.ShowError, DaylightUI.Widgets.OpenMenu = was[4], was[5]
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+    return w
+end
+local LINK = "|Hitem:6948|h[Hearthstone]|h"
+
+T.test("chat reports: in locked chat an item link stays out of the open chat box and the line still sends", function()
+    local w = linkWorld(true)
+    w.chat.Open()
+    w.chat.Type("who needs ")
+    T.truthy(DaylightUI.Win.Parts.ItemClick(LINK), "the click is dealt with")
+    T.eq(w.gameClicks, 0, "the game's click never runs from Daylight UI's code")
+    T.eq(w.chat.box:GetText(), "who needs ")
+    T.eq(#w.said, 1, "one line says why")
+    DaylightUI.Pad.Share(LINK)
+    T.eq(w.chat.box:GetText(), "who needs ", "Share holds it back too")
+    T.eq(w.menus, 0)
+    w.chat.Enter()
+    T.deq(w.chat.blocked, {}, "nothing refused")
+    T.deq(w.chat.sent, { "who needs " })
+    -- Chat open again: links go in as before.
+    w.locked = false
+    w.chat.Open()
+    T.truthy(DaylightUI.Win.Parts.ItemClick(LINK))
+    w.chat.Enter()
+    T.deq(w.chat.blocked, {})
+    T.eq(w.chat.sent[2], LINK)
+    w.done()
+end)
+
+T.test("chat reports: in locked chat Share with no chat box open says so instead of offering channels", function()
+    local w = linkWorld(true)
+    DaylightUI.Pad.Share(LINK)
+    T.eq(w.menus, 0, "no channel to pick for nothing")
+    T.eq(#w.said, 1)
+    -- Chat locks while the menu is up.
+    w.locked = false
+    DaylightUI.Pad.Share(LINK)
+    T.eq(w.menus, 1)
+    w.locked = true
+    w.pick("PARTY")
+    T.eq(#w.sent, 0)
+    T.eq(#w.said, 2)
+    w.done()
+end)
+
+T.test("chat reports: in locked chat a link still goes into the macro being written", function()
+    local w = linkWorld(true)
+    w.chat.Open()
+    w.chat.Away()
+    local into
+    local macro = CreateFrame("EditBox", "MacroFrameText", UIParent)
+    macro.Insert = function(_, text) into = text end
+    macro:SetFocus()
+    local insert = ChatFrameUtil.InsertLink
+    ChatFrameUtil.InsertLink = function(link)
+        if MacroFrameText:HasFocus() then MacroFrameText:Insert(link) return true end
+        return insert(link)
+    end
+    T.truthy(DaylightUI.InsertLink(LINK))
+    T.eq(into, LINK, "a macro isn't a chat line")
+    T.eq(#w.said, 0)
+    macro:ClearFocus()
+    _G.MacroFrameText = nil
+    w.done()
+end)
+
+-- Each runs the game's insert from Daylight UI's own click: a tracked recipe, a
+-- link in the guild window's chat and one in Daylight UI's chat.
+T.test("chat reports: in locked chat a tracked recipe and a guild chat link stay out of the open chat box", function()
+    local w = linkWorld(true)
+    local refs, realRef, tradeskill = 0, _G.SetItemRef, _G.C_TradeSkillUI
+    _G.SetItemRef = function() refs = refs + 1 end
+    _G.C_TradeSkillUI = setmetatable({ GetRecipeLink = function() return "|Henchant:3915|h[Bolt]|h" end },
+        { __index = tradeskill or {} })
+    w.chat.Open()
+    w.chat.Type("lf ")
+    DaylightUI.Craft.Track.Click({ id = 3915 })
+    DaylightUI.Guild.Chat.OnLink(UIParent, "item:6948", LINK, "LeftButton")
+    T.eq(w.chat.box:GetText(), "lf ", "nothing written in the game's box")
+    T.eq(refs, 0, "the game's own link click doesn't run either")
+    T.eq(#w.said, 2, "each says why")
+    w.chat.Enter()
+    T.deq(w.chat.blocked, {})
+    T.deq(w.chat.sent, { "lf " })
+    _G.SetItemRef, _G.C_TradeSkillUI = realRef, tradeskill
+    w.done()
+end)
+
+-- A secret whisper name leaves the chat box's focus secret after the lockdown too.
+T.test("chat reports: a chat box whose focus can't be read still takes a link once chat opens", function()
+    local w = linkWorld(false)
+    w.chat.Open()
+    w.chat.box.HasFocus = function() return stub.Secret(true) end
+    T.truthy(DaylightUI.InsertLink(LINK))
+    T.eq(w.chat.box:GetText(), LINK, "once")
+    w.done()
+end)

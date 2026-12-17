@@ -2206,6 +2206,37 @@ T.test("rich tooltip: in a fight a world object is the pill too, so it never swa
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The tooltip's own lines are out of sight under the pill, at alpha 0, and a
+-- text's color carries its alpha. The pill took the line's color with it.
+T.test("rich tooltip: the pill's name stays visible after a world object was under the mouse", function()
+    login("rich")
+    local rule = stub.AlphaRule
+    stub.AlphaRule = true
+    stub.units.mouseover = { name = "Dread Swoop", isPlayer = false, reaction = 2, level = 33, health = 84, maxHealth = 100 }
+    stub.EnterCombat()
+    local function world(kind, text)
+        local tip = GameTooltip
+        GameTooltip_SetDefaultAnchor(tip, UIParent)
+        tip.__unit = kind == Enum.TooltipDataType.Unit and "mouseover" or nil
+        tip:AddLine(text)
+        local data = { type = kind }
+        for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+        for _, fn in ipairs(post[kind] or {}) do fn(tip, data) end
+        tip:Show()
+        update()
+    end
+    world(Enum.TooltipDataType.Unit, "Dread Swoop")
+    local pill = _G.DaylightUITooltipPill
+    T.eq(pill.name:GetAlpha(), 1, "a creature's name")
+    world(4, "Ox Bones")
+    T.eq(stub.Text(pill.name), "Ox Bones")
+    T.eq(pill.name:GetAlpha(), 1, "an object's name")
+    world(Enum.TooltipDataType.Unit, "Dread Swoop")
+    T.eq(stub.Text(pill.name), "Dread Swoop")
+    T.eq(pill.name:GetAlpha(), 1, "the creature's name again")
+    stub.AlphaRule = rule
+end)
+
 -- Seen in game in a fight: hovering a mining node or a quest object, the pill
 -- came up as an empty box. The game shows a world tooltip a moment before it
 -- fills its lines, and the pill had copied the first line once, empty.
@@ -3951,6 +3982,53 @@ T.test("a card text that once showed a secret draws plain text and coins again w
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game's reset puts every value of a text back to its default, more than
+-- can be put back by hand: tags reset after a mob's secret creature type stayed
+-- empty boxes. So a secret word gets a tag of its own, and neither kind is reset.
+T.test("rich tooltip: a tag that shows a secret never shows a plain word, and no tag is reset", function()
+    local _, Panel = login("rich")
+    items()
+    local mob = { name = "Sandfury Shadowcaster", isPlayer = false, reaction = 2, level = 45,
+        classification = "elite", health = 100, maxHealth = 100, creatureType = "Humanoid", creatureTypeID = 7 }
+    stub.units.mouseover = mob
+    stub.SetRestriction("Map", true)
+    local resets, secretTexts = 0, {}
+    local function watch(p)
+        for _, t in ipairs(p.items[1].tags or {}) do
+            if not t.watched then
+                t.watched = true
+                local real = t.text.SetToDefaults
+                t.text.SetToDefaults = function(self) resets = resets + 1; return real(self) end
+            end
+            if issecretvalue(t.text.__text) then secretTexts[t.text] = true end
+        end
+    end
+    for _ = 1, 3 do
+        local tip = hoverRestricted("Sandfury Shadowcaster", "Level 45 Elite Humanoid")
+        local p = Panel.Get(tip)
+        watch(p)
+        T.truthy(next(secretTexts), "the mob's type is a secret word")
+        tip:Hide()
+        fillItem(GameTooltip, "greaves", GREAVES)
+        update()
+        p = Panel.Get(GameTooltip)
+        T.eq(p.kind, "item")
+        watch(p)
+        local words = {}
+        for i, t in ipairs(p.items[1].tags or {}) do
+            T.falsy(secretTexts[t.text], "item tag " .. i .. " never showed a secret")
+            T.truthy(t:IsShown() and t.text:IsShown() and t.text:GetNumPoints() > 0, "item tag " .. i .. " draws")
+            words[i] = tostring(stub.Text(t.text))
+        end
+        local list = table.concat(words, ",")
+        T.truthy(list:find("LEGS", 1, true) and list:find("PLATE", 1, true), "the slot and type: " .. list)
+        GameTooltip:Hide()
+    end
+    T.eq(resets, 0, "no tag's text was reset")
+    stub.SetRestriction("Map", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("a header tag that once showed a secret is measured again when reused", function()
     foreignLogin()
     local W = DaylightUI.Widgets
@@ -4097,6 +4175,70 @@ T.test("other addons: a plugin's row, bar, tag, section and tiles on the card", 
     T.truthy((by.section or 0) >= 1, "the heading")
     T.eq(collected, "3 / 8", "the bar's row")
     T.eq(#p.items[1].tags, 5, "the tag in the header, after the card's own four")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("other addons: a plugin's chip sits after the game's changes on a compare card, once", function()
+    local _, Panel = login("rich")
+    items()
+    local me = DaylightUI.API.For("Chips")
+    me.AddTooltipLines("compare", function(lines)
+        lines.Chip("Set bonus", { 1, 0.2, 0.2 })
+        lines.Chip(stub.Secret("hidden"))
+        lines.Chip(nil)
+    end)
+    local shop = ShoppingTooltip1
+    local function chips()
+        shop:GetScript("OnUpdate")(shop, 0.02)
+        local p = Panel.Get(shop)
+        local last, shown = p.items[p.count], 0
+        for i = 1, p.count do
+            local item = p.items[i]
+            if item.kind == "text" and stub.Text(item.fs):lower():find("set bonus", 1, true) then shown = shown + 1 end
+        end
+        T.eq(shown, 0, "not as a line of the card too")
+        return last, p.items[p.count - 1]
+    end
+    compare(shop, CHANGES)
+    for _ = 1, 2 do
+        local last = chips()
+        T.eq(last.kind, "tags", "the last row")
+        T.eq(#last.list, 5, "the game's four, then the plugin's")
+        T.eq(stub.Text(last.list[1].text), "+8 STR", "the game's first")
+        T.eq(stub.Text(last.list[5].text), "SET BONUS")
+        T.near(({ last.list[5].text:GetTextColor() })[2], 0.2, 1e-6, "in its color")
+        compare(shop, CHANGES)   -- a refill adds nothing twice
+    end
+    -- The game has no change to show: the row is there for the plugin's alone.
+    compare(shop)
+    local last, head = chips()
+    T.eq(last.kind, "tags"); T.eq(#last.list, 1)
+    T.eq(stub.Text(head.fs), "IF YOU SWAP")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("other addons: a plugin's chip is a plain line in Simple and on a card with nothing to compare", function()
+    local _, Panel = login()
+    items()
+    local me = DaylightUI.API.For("Chips")
+    me.AddTooltipLines("compare", function(lines) lines.Chip("Set bonus") end)
+    compare(ShoppingTooltip1, CHANGES)
+    local n = 0
+    for i = 1, ShoppingTooltip1:NumLines() do
+        if stub.Text(_G["ShoppingTooltip1TextLeft" .. i]) == "Set bonus" then n = n + 1 end
+    end
+    T.eq(n, 1, "Simple: a line")
+    DaylightUI:Set("Tooltip", "style", "rich")
+    stub.RunTimers()
+    me.AddTooltipLines("item", function(lines) lines.Chip("No set") end)
+    fillItem(GameTooltip, "greaves", GREAVES)
+    update()
+    local p, found = Panel.Get(GameTooltip), nil
+    for i = 1, p.count do
+        local item = p.items[i]
+        if item.kind == "text" and stub.Text(item.fs) == "No set" then found = true end
+    end
+    T.truthy(found, "a sentence on the item's own card")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

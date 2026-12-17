@@ -549,7 +549,7 @@ function UI.SetPage(page, opts)
     say(h.desc, T(opts.desc or ""))
     frame.laterPage, frame.laterKey = opts.later, opts.laterKey
     local where = opts.later and DUI.InstallerPages.Where(opts.later)
-    frame.later.SetLabel(where and (opts.laterSay or string.format(L["Change it later: /dui > %s"], where)) or "")
+    frame.later.SetLabel(where and (opts.laterSay or string.format(L["Change it later: /dui › %s"], where)) or "")
     frame.later:SetShown(where ~= nil)
     button(frame.back, opts.back == true)
     button(frame.next, opts.next ~= nil)

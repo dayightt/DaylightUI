@@ -26,6 +26,9 @@
 -- A drag keeps the button shown until it ends. Hiding it mid-drag drops the
 -- release, so the spell stays on the cursor and needs a second click. After the
 -- drop it goes CAST_DROP_HIDE seconds later, never inside OnDragStop itself.
+--
+-- spec.reach(row) -> left, right, top, bottom: how far the row's own click area
+-- goes past its edges (a window's X), so the button covers all of it.
 
 local _, DUI = ...
 local Win = DUI.Win
@@ -51,11 +54,14 @@ local function scrollOf(row)
 end
 
 -- Left, bottom, right, top in UIParent units, or nil if not laid out yet.
-local function rectOf(frame)
+-- reach: see spec.reach above.
+local function rectOf(frame, reach)
     local left, bottom, w, h = frame:GetLeft(), frame:GetBottom(), frame:GetWidth(), frame:GetHeight()
     if type(left) ~= "number" or type(bottom) ~= "number" or type(w) ~= "number" or type(h) ~= "number" then return nil end
     local k = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    return left * k, bottom * k, (left + w) * k, (bottom + h) * k
+    local l, r, t, b = 0, 0, 0, 0
+    if reach then l, r, t, b = reach(frame) end
+    return (left - l) * k, (bottom - b) * k, (left + w + r) * k, (bottom + h + t) * k
 end
 
 -- The secure attribute prefix ("shift-", "alt-ctrl-") for one of the game's
@@ -150,7 +156,7 @@ function Win.Caster(spec)
         if not c.button then c.button = make() end
         local b = c.button
         if not b then return nil end
-        local left, bottom, right, top = rectOf(row)
+        local left, bottom, right, top = rectOf(row, spec.reach)
         if not left then return nil end
         -- Clip to the visible part of the list. Fully hidden row, no button.
         local sf = scrollOf(row)

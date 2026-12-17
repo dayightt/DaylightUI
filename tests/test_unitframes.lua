@@ -1297,6 +1297,25 @@ T.test("a secret queued answer shows nothing", function()
     stub.spellCosts = nil
 end)
 
+T.test("the cost preview shows on the power bar wherever it was moved from", function()
+    local DUI, UF = stub.Load({ module = true, before = function()
+        stub.units.player = { name = "Mage", isPlayer = true, class = "MAGE", powerToken = "MANA", powerType = 0,
+                              power = 900, maxPower = 1000, health = 5, maxHealth = 10 }
+    end })
+    stub.RunTimers()
+    local f = UF.frames.player
+    stub.spellCosts = { [123] = { { type = 0, name = "MANA", cost = 50 } } }
+    for _, at in ipairs({ "inside", "free", "inside", "free", "inside" }) do
+        DUI:Set("UnitFrames", "player.powerAt", at)
+        stub.RunTimers()
+        stub.FireEvent("UNIT_SPELLCAST_START", "player", "guid", 123)
+        T.truthy(f.cost:IsVisible(), "power bar " .. at)
+        stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "guid", 123)
+        T.falsy(f.cost:IsVisible(), at .. ": cast over")
+    end
+    stub.spellCosts = nil
+end)
+
 T.test("only the player frame has a cost preview", function()
     local f = make(TARGET, TCFG)
     T.falsy(f.cost)

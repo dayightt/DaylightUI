@@ -1,5 +1,6 @@
 -- The price lines on item tooltips: what the cheapest one cost when it was last
--- seen at the Auction House, its usual price, and how old that is. A stack is
+-- seen at the Auction House, its usual price, and how old that is. An
+-- enchanter also sees what gear is worth disenchanted. A stack is
 -- priced whole, one item with Shift, as the vendor line, and a stack's label
 -- says how many. Nothing for an item never seen.
 --
@@ -233,15 +234,41 @@ function Tooltip.FillLines(lines)
     return rows
 end
 
-local function addRows(tip, rows)
-    for _, r in ipairs(rows) do
-        local a, b = r[3], r[4]
-        if r[2] then
-            tip:AddDoubleLine(r[1], r[2], a[1], a[2], a[3], b[1], b[2], b[3])
-        else
-            tip:AddLine(r[1], a[1], a[2], a[3])
-        end
+-- The Disenchant row for an enchanter: what the item's materials sell for on
+-- average. Nil for other characters and for what can't be disenchanted.
+-- The same table comes back each time: read it, never keep it.
+local deRow = {}
+function Tooltip.DisenchantLine(link)
+    if not on("tooltipDisenchant") or not ns.Disenchant.Known() then return nil end
+    local value, missing = ns.Disenchant.Value(link)
+    if not (value or missing) then return nil end
+    local INK = DUI.Style.INK
+    deRow[1], deRow[3] = L["Disenchant"], INK.TEXT
+    deRow[2] = value and DUI.Widgets.Money(value) or L["no price yet"]
+    deRow[4] = value and INK.VALUE or INK.OFF
+    return deRow
+end
+
+local function addRow(tip, r)
+    local a, b = r[3], r[4]
+    if r[2] then
+        tip:AddDoubleLine(r[1], r[2], a[1], a[2], a[3], b[1], b[2], b[3])
+    else
+        tip:AddLine(r[1], a[1], a[2], a[3])
     end
+end
+
+-- extra: one more row, put before a closing note (the price's age) so the
+-- prices stay together.
+local function addRows(tip, rows, extra)
+    for i, r in ipairs(rows) do
+        if extra and i == #rows and not r[2] then
+            addRow(tip, extra)
+            extra = nil
+        end
+        addRow(tip, r)
+    end
+    if extra then addRow(tip, extra) end
 end
 
 local function addLines(tip, data)
@@ -252,7 +279,13 @@ local function addLines(tip, data)
     if link == nil then return end
     local fill = Tooltip.FillLines(textLines(tip, name, data))
     local rows = Tooltip.Lines(link, IsShiftKeyDown and IsShiftKeyDown(), ns.Items.StackCount(tip))
-    if rows and not hasLine(tip, name, rows[1]) then addRows(tip, rows) end
+    local de = Tooltip.DisenchantLine(link)
+    if de and hasLine(tip, name, de) then de = nil end
+    if rows and not hasLine(tip, name, rows[1]) then
+        addRows(tip, rows, de)
+    elseif de then
+        addRow(tip, de)
+    end
     if fill and not hasLine(tip, name, fill[1]) then addRows(tip, fill) end
 end
 

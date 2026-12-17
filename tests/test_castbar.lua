@@ -2302,3 +2302,56 @@ T.test("instant casts: Fills up runs the bar the way a cast goes", function()
     T.eq(s.bars.player.bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime)
     w.restore()
 end)
+
+-- Seen in game: with the player frame sized up in unlock mode, the cast bar
+-- sliding out from under it stopped short of the frame's right end. The layout
+-- gave it the frame's size, then the movers put its own size back over it.
+T.test("a bar hung under a resized frame keeps that frame's size, after a refresh and right as the frame is resized", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.RunTimers()
+    local function set(k, v) DUI:Set("UnitFrames", k, v); stub.RunTimers() end
+    local M = DUI.Movers
+    set("swing.enabled", true)
+    set("targetCastbar.at", "slide")
+    set("focusCastbar.at", "slide")
+    local pairsOf = {
+        { ns.playerCastbar, ns.frames.player, "your cast bar" }, { ns.swing, ns.frames.player, "the swing timer" },
+        { ns.targetCastbarFree, ns.frames.target, "the target's cast bar" },
+        { ns.focusCastbarFree, ns.frames.focus, "the focus's cast bar" },
+    }
+    local function same(when)
+        for _, p in ipairs(pairsOf) do
+            T.near(p[1]:GetScale(), p[2]:GetScale(), 0.001, p[3] .. " is the frame's size " .. when)
+            T.near(p[1]:GetWidth() * p[1]:GetScale(), p[2]:GetWidth() * p[2]:GetScale(), 0.6,
+                p[3] .. " reaches the frame's end " .. when)
+        end
+    end
+    T.truthy(ns.playerCastbar.column, "yours hangs under the frame")
+    for _, u in ipairs({ "player", "target", "focus" }) do M.SetPieceScale("unitframes." .. u, 1.1) end
+    stub.RunTimers()
+    T.near(ns.frames.player:GetScale(), 1.1, 0.001)
+    same("right as it's resized")
+    M.ApplyAll()
+    same("after the movers run")
+    set("player.width", 240)
+    same("after a refresh")
+    -- A size saved for the bar itself only counts on its own.
+    M.SetPieceScale("unitframes.playerCastbar", 1.5)
+    same("with a size of its own saved")
+    set("playerCastbar.at", "middle")
+    T.near(ns.playerCastbar:GetScale(), 1.1, 0.001, "between the frames it's the player frame's size")
+    set("playerCastbar.at", "free")
+    T.near(ns.playerCastbar:GetScale(), 1.5, 0.001, "on its own, its own size")
+    M.SetPieceScale("unitframes.player", 1.3)
+    T.near(ns.playerCastbar:GetScale(), 1.5, 0.001, "and the frame's no longer reaches it")
+    -- Under a power bar standing on its own it takes that bar's size.
+    set("playerCastbar.at", "below")
+    set("player.powerAt", "free")
+    set("playerCastbar.from", "power")
+    local pb = ns.frames.player.freePower
+    M.SetPieceScale(pb.moverKey, 1.2)
+    stub.RunTimers()
+    T.eq(ns.playerCastbar.under, pb)
+    T.near(ns.playerCastbar:GetScale(), 1.2, 0.001, "under the power bar it's the power bar's size")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

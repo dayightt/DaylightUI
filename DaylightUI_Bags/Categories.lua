@@ -165,8 +165,7 @@ function Cat.Order()
 end
 
 local function changed()
-    if ns.Relayout then ns.Relayout() end
-    if ns.FillAll then ns.FillAll() end
+    if ns.windows then ns.Layout.Refresh(true) end
     if ns.RefreshOptions then ns.RefreshOptions() end
 end
 -- A plugin's group came, went or asked to sort again: the next frame, once.
