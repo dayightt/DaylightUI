@@ -10878,4 +10878,8 @@ L["Off: each stack shows on its own. Click to combine them."] = "已关闭：每
 L["%s: a bar animation needs a key, a label, a build and a paint function."] = "%s：计量条动画需要键名、标签、构建函数和绘制函数。"
 L["%s: its bar animation stopped working, so bars wearing it stand still."] = "%s：其计量条动画已失效，因此使用它的计量条会静止不动。"
 
+L["Enemy players in their own color"] = "敌方玩家使用独立颜色"
+L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "可攻击玩家的生命条使用下方颜色，而不是职业颜色，使其与怪物区分开来。仇恨颜色仍会覆盖显示。"
+L["Enemy player color"] = "敌方玩家颜色"
+L["The health bar's color on a player you can attack."] = "可攻击玩家的生命条颜色。"
 end)

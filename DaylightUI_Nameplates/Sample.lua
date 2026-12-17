@@ -50,8 +50,9 @@ Sample.ENEMY_LINES = {
     { key = "guild", label = "Guild" },
 }
 
-Sample.enemyKind = nil -- same page: show the enemy as a boss, rare or caster (each while its color is on)
+Sample.enemyKind = nil -- same page: show the enemy as a player, boss, rare or caster (each while its color is on)
 Sample.ENEMY_KINDS = {
+    { key = "enemyPlayer", label = "Player", on = "enemyPlayerBar" },
     { key = "boss", label = "Boss", on = "bossBar" },
     { key = "rare", label = "Rare", on = "rareBar" },
     { key = "quest", label = "Quest", on = "questBar" },
@@ -60,6 +61,7 @@ Sample.ENEMY_KINDS = {
 -- What each choice makes the enemy: its kind (as Plate.MobKind returns) and how
 -- the game would show it.
 Sample.KIND_AS = {
+    enemyPlayer = { kind = "player", class = "MAGE", key = "MAGE", classification = "normal" },
     boss = { kind = "boss", classification = "worldboss", level = -1 },
     rare = { kind = "rare", classification = "rare" },
     quest = { kind = "quest" },
@@ -157,7 +159,7 @@ local function castBox(p) return { w = p.cast:GetWidth(), h = p.cast:GetHeight()
 Sample.PARTS = {
     { label = "Health bar", at = at("hp"),
       keys = { "width", "height", "reverseFill", "slant", "slantUnder", "slantLeft", "slantUnderLeft", "slantAngle", "scale", "media.health", "healthColor", "healthCustom", "backMode", "backColor", "backBrightness",
-               "bossBar", "bossColor", "rareBar", "rareColor", "questBar", "questColor", "casterBar", "casterColor",
+               "enemyPlayerBar", "enemyPlayerColor", "bossBar", "bossColor", "rareBar", "rareColor", "questBar", "questColor", "casterBar", "casterColor",
                "predictHeals", "predictAbsorbs", "dotTint", "execute", "executePct", "executeStyle",
                "threat", "threatBar", "threatBorder", "threatGlow", "threatPulse", "threatFill",
                "threatAggro", "threatWarn", "threatLost", "threatOffTank",
@@ -391,7 +393,7 @@ local function paintBar(p, c, u, pct, t)
     if c.healthColor == "gradient" and not onBar and not (u.kind and c[Plate.KIND_COLOR[u.kind]]) then
         Plate.SetBarColor(bar, DUI.Health.GradientAt(pct / 100))
     end
-    -- Boss, rare or caster in its own color (Plate.MobKind), threat over it.
+    -- Enemy player, boss, rare or caster in its own color (Plate.MobKind), threat over it.
     local kc = u.kind and not onBar and c[Plate.KIND_COLOR[u.kind]] or nil
     if kc then
         Plate.SetBarColor(bar, Style.Soften(kc[1], kc[2], kc[3]))
@@ -533,7 +535,7 @@ local function refresh(s, width, maxH)
     elseif s.id == "bars" and Sample.enemyLine then
         u = Sample.ENEMY_AS[Sample.enemyLine]
     end
-    -- As a boss, rare or caster while that chip is selected and its color is on.
+    -- As a player, boss, rare or caster while that chip is selected and its color is on.
     local kind = s.id == "bars" and Sample.enemyKind
     if kind and c[kind .. "Bar"] == true then
         local as = {}

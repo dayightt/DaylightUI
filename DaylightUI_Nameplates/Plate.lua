@@ -1576,19 +1576,20 @@ function Plate.BaseColor(u)
     return Style.ReactionColor(UnitReaction(u, "player"))
 end
 
--- A special mob's own bar color (bossBar/rareBar/questBar/casterBar on): "boss",
--- "rare", "quest" or "caster", or nil. Enemy NPCs only, never players, minions or
--- name-only plates. Classification, UnitIsBossMob and power type stay plain in
+-- An enemy's own bar color (enemyPlayerBar/bossBar/rareBar/questBar/casterBar on):
+-- "player" for a player you can attack, "boss", "rare", "quest" or "caster" for an
+-- NPC, or nil. Never minions or friendly plates. Classification, UnitIsBossMob and power type stay plain in
 -- combat; a secret or missing answer counts as no. A quest mob is one the quest
 -- mark's tooltip read found (p.questUnit, Plate.UpdateQuest). c: the plate's
 -- settings (Plate.Cfg).
-Plate.KIND_COLOR = { boss = "bossColor", rare = "rareColor", quest = "questColor", caster = "casterColor" }
+Plate.KIND_COLOR = { player = "enemyPlayerColor", boss = "bossColor", rare = "rareColor", quest = "questColor",
+                     caster = "casterColor" }
 Plate.RARE = { rare = true, rareelite = true }
 function Plate.MobKind(p, c)
     if p.friendly or p.minion or not p.unit then return nil end
-    if not (c.bossBar or c.rareBar or c.questBar or c.casterBar) then return nil end
+    if not (c.enemyPlayerBar or c.bossBar or c.rareBar or c.questBar or c.casterBar) then return nil end
     local u = p.unit
-    if plain(UnitIsPlayer, u) == true then return nil end
+    if plain(UnitIsPlayer, u) == true then return c.enemyPlayerBar and "player" or nil end
     local class = plain(UnitClassification, u)
     if c.bossBar and (class == "worldboss" or plain(UnitIsBossMob, u) == true) then return "boss" end
     if c.rareBar and Plate.RARE[class or ""] then return "rare" end
@@ -1790,7 +1791,7 @@ function Plate.GradientBar(c)
     return m == "classGradient" or m == "gradient" or m == "customGradient"
 end
 
--- A special mob's color on the bar (Plate.MobKind). On a gradient bar (class
+-- An enemy player's or special mob's color on the bar (Plate.MobKind). On a gradient bar (class
 -- gradient, by health) it becomes a gradient, as threat's single color does
 -- (Plate.PaintThreatBar); otherwise flat, already set. bar: the health bar (a
 -- real plate's or the preview's).
@@ -2046,7 +2047,7 @@ function Plate.UpdateBarColor(p)
     p.threatNow, p.threatState, p.colored = t, state, true
     local onBar = t ~= nil and c.threatBar
     p.threatColored = onBar
-    -- Boss, rare or caster in its own color (threat still wins).
+    -- Enemy player, boss, rare or caster in its own color (threat still wins).
     p.kind = Plate.MobKind(p, c)
     local kc = p.kind and not onBar and c[Plate.KIND_COLOR[p.kind]] or nil
     p.kindColored = kc ~= nil
@@ -2086,9 +2087,10 @@ function Plate.UpdateBarColor(p)
     if own then DUI.Gradients.PaintStops(p.health, c.healthGradient, Plate.SetBarColor) end
     if kc then Plate.PaintKindBar(p.health, c, kc) end
     if onBar then Plate.PaintThreatBar(p, c) end
-    -- A player whose class the game hides: the class layers carry the color.
+    -- A player whose class the game hides: the class layers carry the color, unless
+    -- enemy players have their own.
     local hidden, classID = Plate.HiddenClass(u)
-    local classMode = hidden and not onBar and (c.healthColor == "class" or c.healthColor == "classGradient")
+    local classMode = hidden and not onBar and not kc and (c.healthColor == "class" or c.healthColor == "classGradient")
     -- Already hidden (every plate outside battlegrounds): nothing to touch.
     if classMode or not p.layersOff then
         Plate.PaintClassLayers(p, classID, classMode and c.healthColor or nil)
