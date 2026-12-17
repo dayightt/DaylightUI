@@ -120,16 +120,22 @@ T.test("tooltip: the game's art is hidden under our shell, behind the text", fun
 end)
 
 -- Off until picked, so nobody's tooltip moves by itself.
-T.test("tooltip: in the Gamepad profile its spot can start in the bottom-right corner", function()
+-- The game's controller mode on or off (Pad.On), in any profile.
+local function tipPad(on)
+    _G.GamepadMode = on and { FrameControlsManager = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end } } or nil
+    _G.InputUtil = on and { IsGamepadUIEnabled = function() return true end } or nil
+end
+
+T.test("tooltip: in controller mode its spot can start in the bottom-right corner", function()
     local Tip = login()
     local function spot()
         local p, _, rp, x, y = _G[Tip.ANCHOR_NAME]:GetPoint(1)
         return p, rp, x, y
     end
     local p, rp, x, y = spot()
-    T.eq(p, "BOTTOMRIGHT"); T.eq(rp, "BOTTOMRIGHT"); T.eq(x, -100); T.eq(y, 100, "100 in for other profiles")
+    T.eq(p, "BOTTOMRIGHT"); T.eq(rp, "BOTTOMRIGHT"); T.eq(x, -100); T.eq(y, 100, "100 in with mouse and keyboard")
     Tip = login(function() DaylightUIDB.profiles = nil end)
-    DaylightUI.DB.General().padFeatures = true
+    tipPad(true)
     DaylightUI.Movers.Apply(Tip.MOVER_KEY)
     stub.RunTimers()
     p, rp, x, y = spot()
@@ -148,12 +154,18 @@ T.test("tooltip: in the Gamepad profile its spot can start in the bottom-right c
     p, rp, x, y = spot()
     T.eq(x, -100); T.eq(y, 100, "turned off: back")
     DaylightUI:Set("Tooltip", "padCorner", true)
-    DaylightUI.DB.General().padFeatures = false
-    DaylightUI.Movers.Apply(Tip.MOVER_KEY)
+    stub.RunTimers()
+    T.eq(select(3, spot()), -20, "on again")
+    tipPad(false)
+    DaylightUI.Fire("PadChanged")
     stub.RunTimers()
     p, rp, x, y = spot()
-    T.eq(x, -100, "never outside the Gamepad profile")
-    DaylightUI.DB.General().padFeatures = nil
+    T.eq(x, -100, "the controller turned off: back where mouse players have it")
+    tipPad(true)
+    DaylightUI.Fire("PadChanged")
+    stub.RunTimers()
+    T.eq(select(3, spot()), -20, "and on again: the corner")
+    tipPad(false)
 end)
 
 -- A quick fade in (Motion.FAST) as it shows; never in combat (fight info
@@ -189,6 +201,51 @@ T.test("tooltip: fades in quickly as it shows, at once in combat or with motion 
     show(tip, Enum.TooltipDataType.Item, function() end)
     T.eq(tip:GetAlpha(), 1, "motion off: there at once")
     DaylightUI.DB.General().motion = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game shows a compare tooltip more than once as it fills it
+-- (TooltipComparisonManager: ProcessInfo's Show, then SetShown, and an item
+-- button compares twice), and each Show puts the alpha back to 1 after OnShow
+-- set it to 0. Drawn like that it flashed for a frame. The tooltip it hangs on
+-- updates last, so that update must put the fade back.
+T.test("tooltip: the compares never draw at full opacity before their fade, nor a clicked link's popup", function()
+    login(function()
+        GameTooltip.shoppingTooltips = { stub.CompareTooltip("ShoppingTooltip1"), stub.CompareTooltip("ShoppingTooltip2") }
+        ItemRefTooltip.shoppingTooltips = { stub.CompareTooltip("ItemRefShoppingTooltip1"), stub.CompareTooltip("ItemRefShoppingTooltip2") }
+    end)
+    local M = DaylightUI.Motion
+    local function tick(dt)
+        local d = M.Driver()
+        if d then stub.RunOnUpdate(d, dt) end
+    end
+    for _, main in ipairs({ GameTooltip, ItemRefTooltip }) do
+        local name = main:GetName()
+        local all = { main, main.shoppingTooltips[1], main.shoppingTooltips[2] }
+        -- One frame: every fill, then the main tooltip's update, then the draw.
+        local function frame()
+            for _, tip in ipairs(all) do tip:Show(); tip:SetShown(true) end
+            main:GetScript("OnUpdate")(main, 0.01)
+        end
+        main:Hide()
+        tick(1)
+        stub.Advance(1)
+        frame()
+        for i, tip in ipairs(all) do T.eq(tip:GetAlpha(), 0, name .. " " .. i .. ": clear in the frame it appears") end
+        tick(M.NORMAL / 2)
+        local part = {}
+        for i, tip in ipairs(all) do
+            part[i] = tip:GetAlpha()
+            T.truthy(part[i] > 0 and part[i] < 1, name .. " " .. i .. ": partway")
+        end
+        stub.Advance(M.NORMAL / 2)
+        frame()
+        for i, tip in ipairs(all) do T.eq(tip:GetAlpha(), part[i], name .. " " .. i .. ": a refill mid-fade doesn't flash it") end
+        tick(M.NORMAL)
+        stub.Advance(M.NORMAL)
+        frame()
+        for i, tip in ipairs(all) do T.eq(tip:GetAlpha(), 1, name .. " " .. i .. ": there when the fade ends") end
+    end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

@@ -900,7 +900,7 @@ function Leader.Command()
     if Leader.open then return Leader.Close() end
     local db = Leader.db
     if not (db and db.leader and db.leader.enabled) then
-        DUI.Print(L["The leader tools are off: Extras > Leader tools."])
+        DUI.Print(string.format(L["The leader tools are off: turn them on in /dui › %s."], DUI.Options.Where("UnitFrames.leader") or L["Leader tools"]))
         return
     end
     if not testing() then
@@ -1039,7 +1039,7 @@ local function replace()
     if Leader.db then Leader.Apply(Leader.db) end
 end
 
--- Controller (in the Gamepad profile, Pad.Features). The game's left menu button opens its raid manager (the leader
+-- Controller (the game's controller mode, Pad.Features). The game's left menu button opens its raid manager (the leader
 -- tools) while it's shown and no window has the D-pad; Daylight UI hides that
 -- manager, so the same button opens this card instead, which then takes the
 -- D-pad like any Daylight UI window (B closes it). Bound only while that
@@ -1086,11 +1086,10 @@ end
 -- Whether the left menu button (bound) and A (placing) are bound now (tests).
 function Leader.PadBound() return bound, placing end
 
--- Set up only in a profile made for the controller (Pad.Profile): every other
--- profile keeps the game's button as it is, with no bindings, hooks or
--- events of ours. The card takes the D-pad (Pad.Follow) only there too.
+-- Set up in every profile; with mouse and keyboard the game's button stays as
+-- it is and nothing is bound.
 function Leader.SetupPad()
-    if padOpen or not (DUI.Pad and DUI.Pad.Profile()) then return end
+    if padOpen or not DUI.Pad then return end
     padOpen = CreateFrame("Frame")
     padPlace = CreateFrame("Frame")
     DUI.Pad.Follow(card, function() Leader.Close() end)

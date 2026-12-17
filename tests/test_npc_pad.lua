@@ -7,7 +7,7 @@ local NW = require("npcworld")
 -- its custom cursor anchor). This file lays the window out the way the client does and
 -- moves through it by those rules.
 
-local function load()
+local function controls()
     _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
     _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
     _G.SmartNavigation = { RefreshButtonGroups = function() end, GetCurrentButton = function() end,
@@ -26,7 +26,12 @@ local function load()
     _G.CreateAnchor = function(point, relativeTo, relativePoint, x, y)
         return { point = point, relativeTo = relativeTo, relativePoint = relativePoint or point, x = x or 0, y = y or 0 }
     end
-    stub.Load({ before = NW.world({}) })
+end
+
+local function load()
+    -- Set inside the load: its reset first runs the test before's undo.
+    local world = NW.world({})
+    stub.Load({ before = function() controls(); world() end })
     -- After the load: its reset runs the undo list first.
     stub.onReset[#stub.onReset + 1] = function()
         _G.InputUtil, _G.GamepadMode, _G.SmartNavigation = nil, nil, nil
@@ -247,6 +252,30 @@ T.test("npc shop on a controller: the D-pad goes to the next tile in that direct
     end
     for i, b in ipairs(t) do T.truthy(seen[b], "Ware " .. i .. " can be reached") end
     -- The page itself (it takes a bag item dropped on it) is no stop of its own.
+    for _, b in ipairs(findButtons(root).buttons) do T.truthy(b ~= page, "the page isn't a stop") end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("npc on a controller: turned on with the vendor already open, the shelf is ready and Goodbye drops its Esc", function()
+    local N = load()
+    local on = false
+    _G.InputUtil = { IsGamepadUIEnabled = function() return on end }
+    NW.Merchant({ items = GOODS })
+    frame(30)
+    local root, page = N.frame, N.frame.pages.shop
+    local function goodbye()
+        for _, b in ipairs(page.foot.buttons) do
+            if b:IsShown() and b.spec.onClick == N.Goodbye then return b.spec.key end
+        end
+    end
+    T.truthy(goodbye(), "with a mouse it names the key")
+    on = true
+    stub.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION")
+    frame(5)
+    T.isnil(goodbye(), "on a controller it doesn't")
+    local t = tiles(N)
+    T.eq(move(root, t[1], "right"), t[2], "right from the first goes to its neighbour")
+    T.eq(move(root, t[2], "up"), page.search, "up from the right column's top goes to the search box")
     for _, b in ipairs(findButtons(root).buttons) do T.truthy(b ~= page, "the page isn't a stop") end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

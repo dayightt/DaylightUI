@@ -794,6 +794,110 @@ function E.Chevron(f, folded)
     Motion.Tween("quests:chevron:" .. tostring(f.key), from, to, Motion.NORMAL, function(v) f.chevron:SetRotation(v) end)
 end
 
+-- ---------------------------------------------------------------------
+-- Linking while the game has chat locked
+-- ---------------------------------------------------------------------
+
+-- In a dungeon, a battleground or a boss fight the game refuses a chat line an
+-- addon wrote in, so a row can't put its link there itself. A line the game's own
+-- link click wrote in still goes out. So while the link keys are held with a chat
+-- box open, the quest (or quest item) under the mouse gets its real link laid
+-- unseen over it, on a frame from the game's InlineHyperlinkFrameTemplate: the
+-- click lands on that and the game does the linking. The link goes into the chat
+-- box as its text reads, so the text stays as it is and the frame is scaled up
+-- until it covers the row. Nothing runs unless the keys are held in a lockdown.
+local linker = CreateFrame("Frame")
+Rows.linker = linker
+Rows.LINK_SPARE = 1.1   -- how far past the row's edges the link reaches
+
+local function linkOf(f)
+    if type(f) ~= "table" or (f.IsForbidden and f:IsForbidden()) then return nil end
+    local q = type(f.block) == "table" and f.block.quest or f.quest
+    if type(q) == "table" then
+        if q.popup or type(q.id) ~= "number" or type(GetQuestLink) ~= "function" then return nil end
+        return GetQuestLink(q.id)
+    end
+    local name = f.questID and f.GetName and f:GetName()
+    if type(name) == "string" and string.find(name, "^DaylightUIQuestItem") then return f.link end
+    return nil
+end
+
+local function linkKeysHeld()
+    local keys = DUI.Win.ClickPrefix("CHATLINK")
+    if not keys then return false end
+    local function asked(key) return string.find(keys, key, 1, true) ~= nil end
+    return asked("shift-") == (IsShiftKeyDown() == true) and asked("ctrl-") == (IsControlKeyDown() == true)
+        and asked("alt-") == (IsAltKeyDown() == true)
+end
+
+local function chatOpen()
+    local U = ChatFrameUtil
+    return type(U) == "table" and type(U.GetActiveWindow) == "function" and U.GetActiveWindow() ~= nil
+end
+
+local function coverOff()
+    local o = Rows.linkOver
+    if o then o.host = nil; o:Hide() end
+end
+
+local function cover(host, link)
+    local o = Rows.linkOver
+    if not o then
+        o = CreateFrame("Frame", nil, UIParent, "InlineHyperlinkFrameTemplate")
+        o:EnableMouse(false)   -- only the link takes the click
+        o:SetAlpha(0)
+        o.text = Style.Text(o, Style.SIZE.body, "CENTER")
+        o.text:SetPoint("CENTER")
+        o.text.english = true  -- the game's link, nothing to translate
+        -- Hovering the link is hovering the row.
+        local function pass(script)
+            return function()
+                local fn = o.host and o.host:GetScript(script)
+                if fn then DUI.SafeCall(fn, o.host) end
+            end
+        end
+        o:SetScript("OnHyperlinkEnter", pass("OnEnter"))
+        o:SetScript("OnHyperlinkLeave", pass("OnLeave"))
+        Rows.linkOver = o
+    end
+    o.host = host
+    o.text:SetText(link)
+    local ratio = host:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local w, h = host:GetWidth() * ratio, host:GetHeight() * ratio
+    local tw, th = math.max(1, o.text:GetStringWidth()), math.max(1, o.text:GetStringHeight())
+    o:SetScale(math.max(w / tw, h / th, 0.1) * Rows.LINK_SPARE)
+    o:SetSize(tw, th)
+    o:ClearAllPoints()
+    o:SetPoint("CENTER", host, "CENTER")
+    o:SetFrameStrata(host:GetFrameStrata())
+    o:SetFrameLevel(math.min(host:GetFrameLevel() + 20, 9999))
+    o:Show()
+end
+
+local function followMouse()
+    if not (linkKeysHeld() and DUI.Pad.Lockdown()) then
+        linker:SetScript("OnUpdate", nil)
+        return coverOff()
+    end
+    if not chatOpen() then return coverOff() end
+    local o = Rows.linkOver
+    local host = o and o.host
+    if host and host:IsVisible() and host:IsMouseOver() then return end
+    coverOff()
+    for _, f in ipairs(type(GetMouseFoci) == "function" and GetMouseFoci() or {}) do
+        local link = linkOf(f)
+        if type(link) == "string" then return cover(f, link) end
+    end
+end
+
+linker:RegisterEvent("MODIFIER_STATE_CHANGED")
+linker:SetScript("OnEvent", function()
+    if linkKeysHeld() and DUI.Pad.Lockdown() then
+        linker:SetScript("OnUpdate", function() DUI.SafeCall(followMouse) end)
+    end
+    if linker:GetScript("OnUpdate") then DUI.SafeCall(followMouse) end
+end)
+
 -- What plugins get for a quest row (DaylightUI.API Paint, kind "questrow"): title,
 -- objectives in order, bar and state icon. The item button is secure and not
 -- included. Painted back on the list's next layout.

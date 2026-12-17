@@ -3263,6 +3263,78 @@ T.test("skins: world map pins show entrances, your flight masters and boats, mer
     T.eq(P.frame:IsShown(), false)
 end)
 
+-- The map shows its waypoint marker only while the mouse is on the map or on one
+-- of its own pins (MapCanvasMixin:ProcessCursorHandlers in Blizzard_MapCanvas.lua),
+-- so a Daylight UI pin that takes the hover hides it. Pins let go of the mouse while
+-- a waypoint is being placed: Ctrl held, or the map's waypoint button switched on.
+T.test("skins: world map pins leave the mouse to the map while a waypoint is placed", function()
+    local f
+    login(function()
+        f = window("WorldMapFrame")
+        f.ScrollContainer = CreateFrame("ScrollFrame", nil, f)
+        f.ScrollContainer.Child = CreateFrame("Frame", nil, f.ScrollContainer)
+        f.ScrollContainer.Child:SetSize(1000, 700)
+        f.mapID = 1437
+        f.WorldMapTrackingPinButton = { isActive = false }
+        _G.GameTooltip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+        _G.C_Map = _G.C_Map or {}
+        C_Map.GetMapInfo = function(id)
+            if id == 1437 or id == 1449 then return { mapType = 3, name = "A zone" } end
+        end
+        _G.CreateVector2D = function(x, y) return { GetXY = function() return x, y end } end
+        C_Map.GetMapPosFromWorldPos = function() end
+    end)
+    local P = stub.skins.MapPins
+    f:Show()
+    local function pin()
+        for _, b in ipairs({ P.frame:GetChildren() }) do
+            if b:IsShown() and b.pin then return b end
+        end
+    end
+    -- The game's rule, with the mouse over a pin.
+    local function marker(b)
+        local focus = b:IsMouseMotionEnabled() and b or f.ScrollContainer
+        local placing = stub.ctrl == true or f.WorldMapTrackingPinButton.isActive
+        return placing and (focus == f.ScrollContainer or focus.owningMap == f)
+    end
+    local b = pin()
+    T.truthy(b, "Excavation Site's entrance")
+    stub.RunOnUpdate(P.frame)
+    T.eq(b:IsMouseMotionEnabled(), true, "a pin answers the hover")
+    T.eq(b:IsMouseClickEnabled(), false, "and leaves clicks to the map")
+    b:GetScript("OnEnter")(b)
+    T.eq(GameTooltip:IsShown(), true, "its tooltip is up")
+    stub.ctrl = true
+    stub.RunOnUpdate(P.frame)
+    T.eq(marker(b), true, "Ctrl held over a pin: the game's marker shows")
+    T.eq(GameTooltip:IsShown(), false, "the pin's tooltip is out of the way")
+    T.eq(b:IsMouseClickEnabled(), false, "the click is the map's")
+    stub.RunTimers()
+    -- The tooltip the map shows next isn't the pin's to hide.
+    GameTooltip:Show()
+    b:GetScript("OnLeave")(b)
+    T.eq(GameTooltip:IsShown(), true, "a late leave hides nothing")
+    GameTooltip:Hide()
+    -- Another map with Ctrl still down, in a fight too.
+    stub.combat = true
+    f.mapID = 1449
+    P.MapSet()
+    T.eq(marker(pin()), true, "on the next map too")
+    stub.combat = false
+    stub.ctrl = false
+    stub.RunOnUpdate(P.frame)
+    T.eq(pin():IsMouseMotionEnabled(), true, "Ctrl let go: hover again")
+    -- The map's own waypoint button places without Ctrl.
+    f.WorldMapTrackingPinButton.isActive = true
+    stub.RunOnUpdate(P.frame)
+    T.eq(marker(pin()), true, "the waypoint button on: the marker shows over a pin")
+    f.WorldMapTrackingPinButton.isActive = false
+    stub.RunOnUpdate(P.frame)
+    T.eq(pin():IsMouseMotionEnabled(), true)
+    stub.ctrl = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A dungeon's or raid's levels after its line on the entrance's tooltip
 -- (MapLevels.InstanceText): the group finder's suggested levels for the activity
 -- of that name, colored for your level.

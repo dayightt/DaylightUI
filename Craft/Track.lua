@@ -101,7 +101,7 @@ function Track.Click(r)
     local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
     if mod and mod("CHATLINK") and U and type(U.GetActiveWindow) == "function" and U.GetActiveWindow() then
         local link = call("GetRecipeLink", r.id)
-        if type(link) == "string" and type(U.InsertLink) == "function" then U.InsertLink(link) end
+        if type(link) == "string" then DUI.InsertLink(link) end
         return
     end
     if mod and mod("RECIPEWATCHTOGGLE") then return Track.Set(r.id, false) end
@@ -175,16 +175,15 @@ local function build()
     return holder
 end
 
--- Controller, in the Gamepad profile: one of the pieces the game's Select
+-- Controller, in the game's controller mode: one of the pieces the game's Select
 -- steps through (Pad.HudAdd) while it shows. A opens the recipe the D-pad is
 -- on, Y gives its menu (View Recipe, Untrack), as a right-click does. It
 -- counts as shown until it starts leaving (no recipes left): its alpha is
 -- only below 1 while it eases in or out, and no fade mode of its own fades it.
--- Set up only in the Gamepad profile (Pad.Profile; changing profile needs a
--- reload): every other profile gets none of this.
+-- Set up in every profile; it all rests until the game's controller mode is on.
 function Track.SetupPad()
     local Pad = DUI.Pad
-    if Track.padSet or not (Pad and Pad.HudAdd and Pad.Profile()) then return end
+    if Track.padSet or not (Pad and Pad.HudAdd) then return end
     Track.padSet = true
     holder.padFirst = function()
         for _, b in ipairs(holder.heads) do if b:IsShown() and b.recipe then return b end end

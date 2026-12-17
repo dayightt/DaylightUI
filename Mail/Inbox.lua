@@ -316,7 +316,7 @@ local function lineOf(l, picked, id)
         color = l.read and Style.INK.LABEL or Style.INK.VALUE,
         sub = kind or l.sender, value = value, valueColor = vc, subValue = days, subValueColor = dc,
         picked = picked == l,
-        id = id,
+        id = id, letter = l,
         key = Inbox.TicksOn() and "" or nil,   -- room on the left for the tick
         tooltip = function(b) Inbox.LineTip(b, l) end,
         onClick = function()
@@ -543,7 +543,7 @@ local function tilesOf(l, takeable)
     end
     local short = Inbox.Short(l)
     for a = 1, Inbox.SLOTS do
-        local name, _, tex, count, quality = call(GetInboxItem, l.index, a)
+        local name, itemID, tex, count, quality, _, currency = call(GetInboxItem, l.index, a)
         if name then
             local sub
             if l.cod > 0 then
@@ -553,6 +553,7 @@ local function tilesOf(l, takeable)
                 else sub = string.format(L["Pay %s to take it"], price) end
             end
             tiles[#tiles + 1] = { name = name, texture = tex, count = count, quality = quality, tooltip = itemTip(l, a),
+                letter = l.index, slot = a, itemID = itemID, currency = currency == true or nil,
                 sub = sub, subColor = l.cod > 0 and (short and Style.INK.BAD or Style.INK.WARN) or nil,
                 link = function() local at = Inbox.Find(S.picked); return at and call(GetInboxItemLink, at.index, a) end,
                 onClick = function() Inbox.TakeItem(a) end }
@@ -1011,6 +1012,22 @@ function Inbox.Build(page)
             local f = ns.Window.frame
             if f and f.grip and f.grip.grab then letter.stack:Stretch() else Inbox.Soon() end
         end
+    end)
+    -- Plugins (DaylightUI.API): the list's letters that hold an item, by the
+    -- game's letter index, and the open letter's items. The list's id tells a
+    -- letter that moved up into a deleted one's index from the one before it.
+    Win.Parts.ForPlugins(list.stack, "mailrow", function(d)
+        local l = d.letter
+        if not l or l.items == 0 then return nil end
+        return l.index, { letter = l.index, id = d.id }
+    end, function() Inbox.Render() end)
+    Win.Parts.ForPlugins(letter.stack, "mailitem", function(d)
+        if not d.slot or d.currency then return nil end
+        return d.letter .. ":" .. d.slot, { letter = d.letter, slot = d.slot, id = d.itemID }
+    end, function()
+        local at = letter.stack:Scrolled()
+        Inbox.Show(nil, Inbox.Picked())
+        letter.stack:ScrollTo(at)
     end)
     letter.note = note(letter, L["Pick a letter."])
     letter.full = Style.Text(letter, Style.SIZE.small, "LEFT")

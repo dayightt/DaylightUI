@@ -1154,6 +1154,17 @@ local PORTRAIT_MOVERS = {
     focus = { "Focus Portrait", { "LEFT", "DaylightUIFrame_focus", "RIGHT", 12, 0 } },
 }
 
+-- A frame or power bar resized in unlock mode takes the cast bar and swing
+-- timer attached to it along right away.
+local function sizeWithHung(f)
+    return { scale = function(s)
+        if f:GetScale() ~= s then f:SetScale(s) end
+        for _, h in ipairs({ ns.playerCastbar or false, ns.targetCastbarFree or false, ns.focusCastbarFree or false, ns.swing or false }) do
+            if h and h.scaleKey == f.moverKey then CB.PutScale(h) end
+        end
+    end }
+end
+
 function ns.Build(mod)
     ns.module = mod
     DUI.SafeCall(ns.AuraGroups.TakePlugins)
@@ -1171,13 +1182,14 @@ function ns.Build(mod)
             DUI.APIReport.Made("unit", f, spec.unit, false)
             if spec.poll then UF.EnablePolling(f, spec.poll) end
             f.moverKey = "unitframes." .. spec.unit
-            DUI.Movers.Register(f, f.moverKey, spec.label, spec.default)
+            DUI.Movers.Register(f, f.moverKey, spec.label, spec.default, sizeWithHung(f))
             local list = { f }   -- requested ten times a second, so reuse one table
             f.pieces = list      -- and these share the frame's strata (ns.ApplyStrata)
             if ns.PowerBar.FREE[spec.unit] and f.power then
                 -- Its standalone power bar, when used (fades with the frame).
                 list[2] = ns.PowerBar.Create(f)
-                DUI.Movers.Register(list[2], ns.PowerBar.KeyFor(spec.unit), POWER_MOVERS[spec.unit][1], POWER_MOVERS[spec.unit][2])
+                DUI.Movers.Register(list[2], ns.PowerBar.KeyFor(spec.unit), POWER_MOVERS[spec.unit][1], POWER_MOVERS[spec.unit][2],
+                    sizeWithHung(list[2]))
             end
             if spec.unit == "player" then
                 -- The druid form bars (fade with the frame; their own handle once moved).
@@ -1254,7 +1266,7 @@ function ns.Build(mod)
         ns.focusCastbarFree.moverKey = "unitframes.focusCastbar"
         ns.FadeWith(focus, ns.focusCastbar, ns.focusCastbarFree)
         DUI.Movers.Register(ns.focusCastbarFree, "unitframes.focusCastbar", "Focus Cast Bar",
-            { "TOP", "DaylightUIFrame_focus", "BOTTOM", 0, -40 })
+            { "TOP", "DaylightUIFrame_focus", "BOTTOM", 0, -40 }, { scale = function() CB.PutScale(ns.focusCastbarFree) end })
         -- Or a bar of its own, when it's detached.
         ns.targetCastbarFree = CB.Create("target")
         ns.targetCastbarFree.near = target
@@ -1264,7 +1276,7 @@ function ns.Build(mod)
             { parent = ns.targetCastbarFree, dur = DUI.Motion.FAST, p = 0 })
         ns.targetCastbarFree.moverKey = "unitframes.targetCastbar"
         DUI.Movers.Register(ns.targetCastbarFree, "unitframes.targetCastbar", "Target Cast Bar",
-            { "TOP", "DaylightUIFrame_target", "BOTTOM", 0, -40 })
+            { "TOP", "DaylightUIFrame_target", "BOTTOM", 0, -40 }, { scale = function() CB.PutScale(ns.targetCastbarFree) end })
         ns.playerCastbar = CB.Create("player")
         -- It hangs under the player frame unless detached in the options.
         ns.playerCastbar.under = ns.frames.player
@@ -1284,7 +1296,8 @@ function ns.Build(mod)
             end
             CB.PipsUp(h, room > 0)
         end
-        DUI.Movers.Register(ns.playerCastbar, "unitframes.playerCastbar", "Player Cast Bar", { "BOTTOM", nil, "BOTTOM", 0, 180 })
+        DUI.Movers.Register(ns.playerCastbar, "unitframes.playerCastbar", "Player Cast Bar", { "BOTTOM", nil, "BOTTOM", 0, 180 },
+            { scale = function() CB.PutScale(ns.playerCastbar) end })
         -- Its own fade. The key stays out of the unit frames' hushes, so a craft
         -- at a campfire still shows its cast.
         local castList = { ns.playerCastbar }
@@ -1293,7 +1306,8 @@ function ns.Build(mod)
         -- The swing timers hang under the cast bar unless detached.
         ns.swing = ns.Swing.Create()
         if ns.swing then
-            DUI.Movers.Register(ns.swing, "unitframes.swing", "Swing Timer", { "BOTTOM", nil, "BOTTOM", 0, 150 })
+            DUI.Movers.Register(ns.swing, "unitframes.swing", "Swing Timer", { "BOTTOM", nil, "BOTTOM", 0, 150 },
+                { scale = function() CB.PutScale(ns.swing) end })
             -- Each detached bar gets its own handle, just under the group's spot.
             local own = { { "main", "Main Hand Swing Timer", 124 }, { "off", "Off Hand Swing Timer", 100 },
                           { "ranged", "Ranged Swing Timer", 76 } }

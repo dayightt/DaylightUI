@@ -1176,9 +1176,26 @@ T.test("craft: on a controller, as the game's crafting footer: X makes the amoun
     x.hold.run()
     T.deq(PW.Calls("CraftRecipe")[1], { 102, 2 })
     T.isnil(entry("X"), "nothing more while it's making")
+    -- Y on a recipe is the right-click menu: favorite, track and share.
     local row = ns.List.lines[102]
-    T.eq(entry("Y", row).label, CONTEXT_ACTION_LABEL_MORE_ACTIONS or "More", "a recipe's more actions")
-    T.isnil(entry("Y", nil), "not off a recipe")
+    local Pad, Widgets = DaylightUI.Pad, DaylightUI.Widgets
+    local wasOn = Pad.On
+    Pad.On = function() return true end
+    local more
+    for _, e in ipairs(Pad.Entries(f)) do
+        if e.key == "Y" and (not e.when or e.when(row)) then more = e break end
+    end
+    T.truthy(more, "a recipe's more actions")
+    more.run(row)
+    local texts = {}
+    for n = 1, 10 do local r = Widgets.MenuRow(n); if r and r:IsVisible() then texts[#texts + 1] = r.text:GetText() end end
+    T.eq(table.concat(texts, ", "), table.concat({ BATTLE_PET_FAVORITE or "Set Favorite",
+        PROFESSIONS_TRACK_RECIPE or "Track Recipe", SOCIAL_SHARE_TEXT or "Share" }, ", "))
+    Widgets.CloseMenu()
+    Pad.On = wasOn
+    for _, e in ipairs(Pad.Entries(f)) do
+        if e.key == "Y" then T.falsy(not e.when or e.when(nil), "not off a recipe") end
+    end
     local box, focused = ns.List.pane.search, false
     box.SetFocus = function() focused = true end   -- the fake game keeps no focus
     entry("MENU_LEFT", nil).run()
@@ -2400,7 +2417,7 @@ T.test("craft: a profession's tab casts its new spell after training a rank", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("craft: in the Gamepad profile, Select reaches the tracked recipes; Y gives a recipe's menu", function()
+T.test("craft: in controller mode, any profile, Select reaches the tracked recipes; Y gives a recipe's menu", function()
     local ns = load({ tracked = { 101 } })
     DaylightUI.questsOwnTracker = true
     ns.Track.Fill()
@@ -2416,12 +2433,8 @@ T.test("craft: in the Gamepad profile, Select reaches the tracked recipes; Y giv
     _G.GamepadMode = { FrameControlsManager = m }
     _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
     local key = Pad.KeyOf("MENU_LEFT")
-    DaylightUI.DB.General().padFeatures = false
-    Pad.HudChanged()
-    T.isnil(stub.overrides[key], "another profile: Select stays the game's")
-    T.isnil(h.padFirst, "another profile: nothing set up")
-    DaylightUI.DB.General().padFeatures = true
-    ns.Track.SetupPad()   -- the Gamepad profile, as set at login
+    T.falsy(DaylightUI.DB.General().padFeatures, "a profile without the flag")
+    ns.Track.SetupPad()   -- as at login
     h:SetAlpha(0.4)       -- still easing in
     Pad.HudChanged()
     T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.HUD_NEXT, "reachable while it eases in")
@@ -2431,7 +2444,52 @@ T.test("craft: in the Gamepad profile, Select reaches the tracked recipes; Y giv
     local y = h.padKeys[1]
     T.eq(y.key, "Y")
     T.truthy(y.when(h.heads[1]))
-    DaylightUI.DB.General().padFeatures = false
     _G.GamepadMode, _G.InputUtil = nil, nil
     DaylightUI.questsOwnTracker = nil
+end)
+
+T.test("craft on a controller: A on Stop stops the crafting", function()
+    local ns = load()
+    local pad = require("padhand").On()
+    open(ns)
+    footer(ns).buttons[1]:Click()
+    pad.At(ns.Make.row.stop)
+    T.truthy(stub.overrides.PAD1, "A is taken on Stop")
+    T.eq(_G[stub.overrides.PAD1.click]:GetAttribute("macrotext"), "/stopcasting")
+    pad.At(ns.Make.box)
+    T.isnil(stub.overrides.PAD1, "and the game's again elsewhere")
+end)
+
+-- Herbalism's Gardening opens only by casting its spell, never by OpenTradeSkill.
+T.test("craft on a controller: A on a tab, LB and RB cast the profession's spell, so Herbalism opens too", function()
+    local function start()
+        local profs = PW.Sample()
+        profs[2].craftingUI, profs[2].castOnly = nil, true
+        profs[2].recipes = { { id = 301, name = "Incense Candle", cat = 20, difficulty = 1, mats = { { 2672, 1 } }, out = 2679, quality = 1 } }
+        local ns = load({ profs = profs })
+        local pad = require("padhand").On()
+        local f = open(ns)
+        T.eq(f.tabs[2].text:GetText(), "Herbalism")
+        return pad, f
+    end
+    local pad, f = start()
+    pad.At(f.tabs[2])
+    T.truthy(stub.overrides.PAD1, "A is taken on another profession's tab")
+    pad.A()
+    frame(20)
+    T.eq(f.title:GetText(), "Herbalism", "A opens it")
+    T.eq(f.tab, 182)
+    pad.At(f.tabs[2])
+    T.isnil(stub.overrides.PAD1, "the open profession's tab casts nothing")
+
+    pad, f = start()
+    pad.Press("PADRSHOULDER")
+    frame(20)
+    T.eq(f.title:GetText(), "Herbalism", "RB steps onto it")
+    pad.Press("PADRSHOULDER")
+    frame(20)
+    T.truthy(f.title:GetText() ~= "Herbalism", "and off it again: " .. tostring(f.title:GetText()))
+    pad.Press("PADLSHOULDER")
+    frame(20)
+    T.eq(f.title:GetText(), "Herbalism", "LB goes back")
 end)

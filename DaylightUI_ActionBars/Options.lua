@@ -28,7 +28,7 @@ local ACCENT_ORDER = { "accent", "custom" }
 
 -- The look rows apply to one target: every bar (db.look), one bar, or the Cooldown
 -- Manager (db.barLooks[key], only what differs from the all-bars look). On the
--- Action Bars page "Settings for" picks it; the Cooldown Manager page has its own
+-- Button look page "Settings for" picks it; the Cooldown Manager page has its own
 -- copy of the rows marked cdm, fixed on "cdm".
 local DUI = DaylightUI
 local lookFor = "all"
@@ -88,7 +88,7 @@ local function perLook(group, fixed)
         local cdm = item.cdm
         item.cdm = nil
         local field = type(item.key) == "string" and string.match(item.key, "^look%.(.+)$")
-        -- Shared rows (the button font) stay on the Action Bars page only.
+        -- Shared rows (the button font) stay on the Button look page only.
         if not fixed or (cdm and field) then
             items[#items + 1] = item
             if field then
@@ -212,7 +212,7 @@ local function nudge(field, label, cdm, show)
              disabled = show and function(get) return get(show) ~= true end or nil }
 end
 
--- The look cards, made fresh for each page they're on: the Action Bars page (fixed nil,
+-- The look cards, made fresh for each page they're on: the Button look page (fixed nil,
 -- the Settings for pick) and the Cooldown Manager page (fixed "cdm").
 local function lookCards(fixed)
     local glow = DUI.Options.GlowPartRows("look.", "buttons")
@@ -236,7 +236,7 @@ local function lookCards(fixed)
         { type = "dropdown", key = "look.corners", label = "Corners", cdm = true,
           hidden = function(get) return get("look.shape") ~= "square" end,
           values = { round = "Rounded", square = "Square" }, order = { "round", "square" },
-          desc = "Rounded follows the corner size on General > Appearance." },
+          desc = "Rounded follows the corner size on Look › Appearance." },
         { type = "toggle", key = "look.shadow", label = "Button shadow", cdm = true,
           desc = "A soft shadow round each button." },
         glow[1], glow[2], glow[3], glow[4], glow[5], glow[6],
@@ -398,7 +398,7 @@ local function lookCards(fixed)
           desc = "The cooldown edge's color when Cooldown edge is One color.",
           hidden = custom("look.edge") },
     } })
-    -- The Action Bars page picks its bar first; the Cooldown Manager page can copy a bar's look.
+    -- The Button look page picks its bar first; the Cooldown Manager page can copy a bar's look.
     local first = list[1].items
     if fixed then
         local from, copy = copyRows(fixed)
@@ -411,7 +411,7 @@ local function lookCards(fixed)
         local out = {}
         for _, g in ipairs(list) do if g ~= keys then out[#out + 1] = g end end
         list = out
-        byLabel.Look.label, byLabel.Look.desc = "Icon look", "The Cooldown Manager's icons. Anything you leave alone follows All bars on the Action Bars page."
+        byLabel.Look.label, byLabel.Look.desc = "Icon look", "The Cooldown Manager's icons. Anything you leave alone follows All bars on Action bars › Button look."
         text.label = "Icon text"
         byLabel["Range and cooldown"].label = "Cooldown shade"
     else
@@ -431,7 +431,7 @@ local look = {
         { type = "toggle", key = "hideEmpty", invert = true, label = "Show empty buttons",
           desc = "Slots with nothing on them show as empty frames. When off, they disappear and show again while you drag a spell or item. Not the pet bar: the game hides its empty slots itself." },
         { type = "toggle", key = "readyPing", label = "Ping when ready", disabled = motionOff,
-          desc = "A spell's icon pops and lights up once when it comes off a real cooldown (never for the global cooldown). Needs Motion effects (General > Appearance)." },
+          desc = "A spell's icon pops and lights up once when it comes off a real cooldown (never for the global cooldown). Needs Motion effects (Look › Appearance)." },
         { type = "toggle", key = "rankUp", label = "New ranks on your bars",
           desc = "When you learn a new rank of a spell, it takes the place of the rank before it on your bars. A lower rank you keep on purpose, like rank 1 to save mana, stays. Not macros." },
         { type = "button", label = "Reset bar positions", text = "Reset", confirm = true,
@@ -442,8 +442,9 @@ local look = {
     } },
 }
 for _, g in ipairs(lookCards()) do look[#look + 1] = g end
-for _, g in ipairs({
-    { label = "Bag bar and micro menu", tab = "Bag bar and menu", desc = "Their keybinds work even when hidden. Move them in unlock mode.", items = {
+-- The bag bar and micro menu's own page.
+local menus = {
+    { label = "Bag bar and micro menu", desc = "Their keybinds work even when hidden. Move them in unlock mode.", items = {
         { type = "dropdown", key = "bagBar", label = "Bag bar", values = SHOW, order = SHOW_ORDER,
           desc = "Shows or hides the row of bag buttons. Your bag keys still open your bags when it's hidden." },
         menuSize("bagBar", "Bag bar size"),
@@ -495,7 +496,7 @@ for _, g in ipairs({
           desc = "The space around each button's background. Higher leaves more room between them.",
           disabled = function(get) return microLook(get) or get("microBackgrounds") == false end },
         { type = "toggle", key = "microHoverGrow", label = "Grow micro menu icons on hover",
-          desc = "The icon under your mouse swells a little and settles back when you move away. Needs Motion effects (General > Appearance).",
+          desc = "The icon under your mouse swells a little and settles back when you move away. Needs Motion effects (Look › Appearance).",
           disabled = function(get) return microLook(get) or motionOff() end },
         { type = "dropdown", key = "microOpenMark", label = "Micro menu open marker", values = OPEN_MARK, order = OPEN_MARK_ORDER,
           desc = "How a button shows that its window is open: a lit border, a line under the icon in its own color, or both.",
@@ -505,52 +506,146 @@ for _, g in ipairs({
       items = DaylightUI.Fade.Items("bagBarFade.", nil, unless("bagBar", "shown"), "Bag bar") },
     { label = "Micro menu fade", desc = "When the shown micro menu fades and how far.",
       items = DaylightUI.Fade.Items("microMenuFade.", nil, unless("microMenu", "shown"), "Micro menu") },
-    -- A tab of their own, with Controller bars fade below, shown only with the controller.
-    { label = "Controller bars", tab = "Controller", desc = "The game's controller bars, in the Gamepad profile.", items = {
+}
+
+-- Controller > Action Bars and Controller > HUD: pages of their own, listed
+-- only while the game's controller mode is on.
+local function noPad() return not DaylightUI.Pad.On() end
+local function padOff(get) return get("padBars.enabled") == false end
+
+-- One set's rows on the "Controller bar sets" card, keyed padBars.sets.<set>.<key>.
+local PAD_VISIBLE = { always = "Always", held = "While held", hidden = "Hidden" }
+local PAD_VISIBLE_ORDER = { "always", "held", "hidden" }
+local PAD_SHAPE = { cross = "Cross", row = "One row" }
+local PAD_SHAPE_ORDER = { "cross", "row" }
+local PAD_GLYPHS = { held = "While held", all = "Always", none = "Off" }
+local PAD_GLYPHS_ORDER = { "held", "all", "none" }
+-- The button picture's corner is saved as the game's anchor point name.
+local PAD_CORNERS = { TOPRIGHT = "Top right", TOPLEFT = "Top left", BOTTOMRIGHT = "Bottom right", BOTTOMLEFT = "Bottom left" }
+local PAD_CORNER_ORDER = { "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT" }
+
+local function padSetItems(set)
+    local k = function(s) return "padBars.sets." .. set .. "." .. s end
+    -- A hidden set's options wait until it shows again, as a hidden bar's do.
+    local function gone(get) return get(k("visible")) == "hidden" end
+    -- A set shown only while held has no look at rest.
+    local function noRest(get) return get(k("visible")) ~= "always" end
+    local function unlessOn(key, offValue)
+        return function(get) return gone(get) or get(k(key)) == offValue end
+    end
+    local items = {
+        { type = "dropdown", key = k("visible"), label = "Visible", since = "2.9.0",
+          values = PAD_VISIBLE, order = PAD_VISIBLE_ORDER, search = "controller crossbar trigger show hide",
+          desc = set == "top"
+              and "When this set shows. While held, it shows only while you hold no trigger. Hidden takes it off the screen; its buttons still work from the controller."
+              or "When this set shows. While held, it shows only while you hold its trigger. Hidden takes it off the screen; its buttons still work from the controller." },
+        { type = "slider", key = k("heldSize"), label = "Size while held", min = 100, max = 200, step = 5, since = "2.9.0",
+          search = "controller crossbar trigger scale",
+          desc = "How big this set's buttons grow while you hold it, as a percent of a button's normal size.",
+          disabled = gone },
+        { type = "slider", key = k("restSize"), label = "Size at rest", min = 50, max = 100, step = 5, since = "2.9.0",
+          search = "controller crossbar trigger scale",
+          desc = "How big this set's buttons are while you hold another set, as a percent of a button's normal size. Needs Visible set to Always.",
+          disabled = noRest },
+        { type = "slider", key = k("restAlpha"), label = "Opacity at rest", min = 0, max = 100, step = 5, since = "2.9.0",
+          search = "controller crossbar trigger alpha fade transparency",
+          desc = "How visible this set stays while you hold another set, as a percent: 100 is fully visible. Needs Visible set to Always.",
+          disabled = noRest },
+        { type = "slider", key = k("spacing"), label = "Button spacing", min = 50, max = 200, step = 5, since = "2.9.0",
+          search = "controller crossbar gap padding",
+          desc = "How far apart this set's buttons sit, as a percent of the game's own spacing: 100 is the game's.",
+          disabled = gone },
+        { type = "dropdown", key = k("shape"), label = "Button layout", since = "2.9.0",
+          values = PAD_SHAPE, order = PAD_SHAPE_ORDER, search = "controller crossbar shape cross row",
+          desc = "Cross lays the buttons out like the controller: the D-pad on the left, the face buttons on the right. One row puts all eight side by side.",
+          disabled = gone },
+        { type = "toggle", key = k("empty"), label = "Show empty buttons", since = "2.9.0",
+          search = "controller crossbar empty slots",
+          desc = "Slots with nothing on them show as empty frames. When off, they're left out and the rest keep their places.",
+          disabled = gone },
+        { type = "dropdown", key = k("glyphs"), label = "Button pictures", since = "2.9.0",
+          values = PAD_GLYPHS, order = PAD_GLYPHS_ORDER, search = "controller glyph button icon prompt",
+          desc = "The small picture of the controller button on each slot of this set: only while you hold the set, always, or never.",
+          disabled = gone },
+        { type = "slider", key = k("glyphSize"), label = "Button picture size", min = 8, max = 24, step = 1, unit = "px", since = "2.9.0",
+          search = "controller glyph button icon prompt",
+          desc = "How big the controller button pictures on this set are.",
+          disabled = unlessOn("glyphs", "none") },
+        { type = "dropdown", key = k("glyphCorner"), label = "Button picture position", since = "2.9.0",
+          values = PAD_CORNERS, order = PAD_CORNER_ORDER, search = "controller glyph button icon prompt corner",
+          desc = "Which corner of each slot the controller button picture sits in.",
+          disabled = unlessOn("glyphs", "none") },
+    }
+    if set == "top" then
+        items[#items + 1] = { type = "toggle", key = k("marks"), label = "Shoulder button markers", since = "2.9.0",
+            search = "controller L1 R1 LB RB shoulder friend enemy",
+            desc = "The L and R above this set, which show which shoulder button targets friends and which targets enemies. When off, they're hidden; the buttons work the same.",
+            disabled = gone }
+        items[#items + 1] = { type = "slider", key = k("markSize"), label = "Shoulder button marker size", min = 16, max = 48, step = 1, unit = "px", since = "2.9.0",
+            search = "controller L1 R1 LB RB shoulder",
+            desc = "How big the targeting markers above this set are.",
+            disabled = unlessOn("marks", false) }
+    else
+        items[#items + 1] = { type = "toggle", key = k("hint"), label = "Trigger label", since = "2.9.0",
+            search = "controller trigger hint L2 R2 LT RT",
+            desc = "The name of the trigger that brings this set up, like L2 or LT, shown with the set. When off, it's hidden; the trigger works the same.",
+            disabled = gone }
+        items[#items + 1] = { type = "slider", key = k("hintSize"), label = "Trigger label size", min = 8, max = 24, step = 1, unit = "px", since = "2.9.0",
+            search = "controller trigger hint L2 R2 LT RT",
+            desc = "Text size of the trigger's name shown with this set.",
+            disabled = unlessOn("hint", false) }
+    end
+    local mover = ns.PadBars.MOVERS[set]
+    items[#items + 1] = { type = "button", label = "Reset position", text = "Reset", confirm = true, since = "2.9.0",
+        search = "controller crossbar move place",
+        desc = "Puts this set back in its starting place. Move a set in unlock mode.",
+        -- The handle is made with the bars, in controller mode only.
+        disabled = function() return DUI.Movers.Get(mover) == nil end,
+        func = function() DUI.Movers.Reset(mover) end }
+    for _, item in ipairs(items) do item.hidden = padOff end
+    return items
+end
+
+local padSetChoices = {}
+for _, set in ipairs(ns.PadBars.SETS) do
+    padSetChoices[#padSetChoices + 1] = { id = set, label = ns.PadBars.LABELS[set], items = padSetItems(set) }
+end
+
+local padGroups = {
+    { switch = "padBars.enabled", label = "Daylight UI controller bars", desc = "Daylight UI's own drawing of the controller bars. The game's buttons still take every press.", items = {
+        { type = "toggle", key = "padBars.enabled", label = "Daylight UI controller bars", since = "2.9.0",
+          desc = "Daylight UI draws the four sets of controller buttons itself, so the set you hold can open up and the others step back. When off, the game's own controller bars show in the Daylight UI look.",
+          search = "controller gamepad crossbar trigger" },
+        { type = "toggle", key = "padBars.flash", label = "Flash when held", since = "2.9.0",
+          desc = "The buttons of a set light up for a moment as you hold its trigger.", hidden = padOff },
+        { type = "toggle", key = "padBars.ripple", label = "Ripple when held", since = "2.9.0",
+          desc = "A soft ring of light spreads from a set as you hold its trigger.", hidden = padOff },
+    } },
+    -- Each set on its own, picked with Settings for.
+    DaylightUI.Options.PickCard({ label = "Controller bar sets",
+        desc = "Each set's size, layout and when it shows. Pick the set with Settings for.",
+        pickDesc = "Which controller bar set the rows below change.",
+        pickHidden = padOff,
+        choices = padSetChoices,
+        copy = { label = "Copy from", desc = "Another controller bar set whose settings to copy onto the one picked in Settings for.",
+                 button = "Copy the set", buttonDesc = "Replaces the picked set's settings with the one above's. Where it sits stays.",
+                 -- Nothing to copy while Daylight UI's controller bars are off, so the rows go with the rest.
+                 can = function() return DUI:Get("ActionBars", "padBars.enabled") ~= false end,
+                 fn = function(from, to) ns.PadBars.CopySet(from, to) end } }),
+    { label = "Controller bars", desc = "The game's own controller bars.", items = {
         { type = "toggle", key = "padTargetMarks", label = "Targeting markers",
           desc = "The green L and red R above the controller bars, which show which shoulder button targets friends and which targets enemies. When off, they're hidden for a cleaner look; the buttons work the same.",
-          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
+          hidden = function() return not DaylightUI.Pad.On() end },
         { type = "toggle", key = "padTriggerHints", label = "Trigger hints",
           desc = "The LT, RT and LT+RT under the left, right and bottom controller bars, which show the triggers that bring each bar up. When off, they're hidden for a cleaner look; the triggers work the same.",
-          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
+          hidden = function() return not DaylightUI.Pad.On() end },
         { type = "toggle", key = "padClassHints", label = "Class button hints",
           desc = "The LB+LT and RB+RT under the round class buttons beside the bottom bar: paladin, druid and warrior spells, hunter and warlock pets. When off, they're hidden for a cleaner look; the buttons work the same.",
-          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
-    } },
-    { label = "Daylight UI controller bars", tab = "Controller", desc = "Daylight UI's own drawing of the controller bars. The game's buttons still take every press.", items = (function()
-        local function noPad() return not DaylightUI.Pad.On() end
-        local function off(get) return noPad() or get("padBars.enabled") == false end
-        return {
-            { type = "toggle", key = "padBars.enabled", label = "Daylight UI controller bars", since = "2.9.0",
-              desc = "Daylight UI draws the four sets of controller buttons itself, so the set you hold can open up and the others step back. When off, the game's own controller bars show in the Daylight UI look.",
-              search = "controller gamepad crossbar trigger", hidden = noPad },
-            { type = "slider", key = "padBars.heldSize", label = "Size while held", min = 100, max = 200, step = 5, since = "2.9.0",
-              desc = "How big the buttons of the set you hold grow, as a percent of a button's normal size.", hidden = off },
-            { type = "slider", key = "padBars.restSize", label = "Size of the others", min = 50, max = 100, step = 5, since = "2.9.0",
-              desc = "How big the buttons of the sets you aren't holding are, as a percent of a button's normal size.", hidden = off },
-            { type = "slider", key = "padBars.restAlpha", label = "Opacity of the others", min = 0, max = 100, step = 5, since = "2.9.0",
-              desc = "How visible the sets you aren't holding stay, as a percent: 100 is fully visible.", hidden = off },
-            { type = "toggle", key = "padBars.flash", label = "Flash when held", since = "2.9.0",
-              desc = "The buttons of a set light up for a moment as you hold its trigger.", hidden = off },
-            { type = "toggle", key = "padBars.ripple", label = "Ripple when held", since = "2.9.0",
-              desc = "A soft ring of light spreads from a set as you hold its trigger.", hidden = off },
-            { type = "dropdown", key = "padBars.glyphs", label = "Button pictures", since = "2.9.0",
-              values = { held = "On the held set", all = "On every set", none = "Off" }, order = { "held", "all", "none" },
-              desc = "The small picture of the controller button on each slot.", hidden = off },
-            { type = "slider", key = "padBars.glyphSize", label = "Button picture size", min = 8, max = 24, step = 1, unit = "px", since = "2.9.0",
-              desc = "How big the controller button pictures are.",
-              hidden = function(get) return off(get) or get("padBars.glyphs") == "none" end },
-        }
-    end)() },
-    { label = "Daylight UI controller HUD", tab = "Controller", desc = "Daylight UI's look on the rest of the controller's screen. The game still takes every press.", items = {
-        { type = "toggle", key = "padHud.enabled", label = "Daylight UI controller HUD", since = "2.9.0",
-          desc = "Daylight UI draws the controller's menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. When off, they keep the game's look.",
-          search = "controller gamepad radial wheel legend reticle", hidden = function() return not DaylightUI.Pad.On() end },
+          hidden = function() return not DaylightUI.Pad.On() end },
     } },
     { label = "Controller bars fade", desc = "When the game's controller bars fade and how far, with its controller mode on.",
       items = (function()
           -- Off for a mouse player, so General's Fade page leaves it out too.
-          local function noPad() return not DaylightUI.Pad.On() end
           local items = DaylightUI.Fade.Items("padBarsFade.", nil, noPad, "Controller bars")
           for _, item in ipairs(items) do
               item.since = "2.2.4"
@@ -559,11 +654,19 @@ for _, g in ipairs({
           end
           return items
       end)() },
-}) do look[#look + 1] = g end
+}
+local hudGroups = {
+    { label = "Daylight UI controller HUD", desc = "Daylight UI's look on the rest of the controller's screen. The game still takes every press.", items = {
+        { type = "toggle", key = "padHud.enabled", label = "Daylight UI controller HUD", since = "2.9.0",
+          desc = "Daylight UI draws the controller's menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. When off, they keep the game's look.",
+          search = "controller gamepad radial wheel legend reticle" },
+    } },
+}
 -- A bar's single Visible row combines its fade choices (bars.<bar>.fade.mode) and its
 -- hiding ones (bars.<bar>.visible; a hidden bar can't be clicked, unlike a faded
 -- one) in one list. It's keyed on the visible setting so a search jump finds it, and
--- it reads and writes both.
+-- it reads and writes both. In a fade group the group's fade wins, so the row
+-- only shows or hides the bar and leaves the bar's own fade as it was.
 local visibleRow, pagingItems
 local HIDES = { hidden = "Hidden", nocombat = "Hidden in combat", combat = "Hidden out of combat" }
 local HIDE_ORDER = { "nocombat", "combat", "hidden" }
@@ -579,17 +682,32 @@ visibleRow = function(def, k)
     for _, v in ipairs(HIDE_ORDER) do
         if show.values[v] then values["hide:" .. v] = HIDES[v]; order[#order + 1] = "hide:" .. v end
     end
+    local function grouped() return Fade.GroupOf("ActionBars", "bars." .. def.key .. ".fade") ~= nil end
+    local groupValues, groupOrder = {}, {}
+    for _, v in ipairs(order) do
+        if v == "never" or string.find(v, "^hide:") then
+            groupValues[v] = values[v]
+            groupOrder[#groupOrder + 1] = v
+        end
+    end
+    -- "Always" would be wrong for a bar that fades with its group.
+    if caps.show == "action" then groupValues.never = "Shown" end
     local function pick(visible, mode)
         if visible ~= nil and visible ~= "always" and values["hide:" .. visible] then return "hide:" .. visible end
+        if grouped() then return "never" end
         return values[mode or "never"] and mode or "never"
     end
     return { type = "dropdown", key = k("visible"), alsoKeys = { k("fade.mode") }, label = "Visible", values = values, order = order,
+        choices = function()
+            if grouped() then return groupValues, groupOrder end
+            return values, order
+        end,
         desc = Fade.MODE_DESC .. " Hidden (in combat, out of combat or always): gone, and its buttons can't be clicked.",
         get = function() return pick(DUI:Get("ActionBars", k("visible")), DUI:Get("ActionBars", k("fade.mode"))) end,
         set = function(v)
             local hide = string.match(v, "^hide:(.+)$")
             DUI:Set("ActionBars", k("visible"), hide or "always")
-            DUI:Set("ActionBars", k("fade.mode"), hide and "never" or v)
+            if not grouped() then DUI:Set("ActionBars", k("fade.mode"), hide and "never" or v) end
         end,
         default = function()
             local d = ns.DEFAULTS.bars[def.key]
@@ -627,8 +745,8 @@ end
 pagingItems = function(def, k, hidden)
     local Paging = ns.Paging
     local intro = def.paged
-        and "Paging: this bar can show another page of buttons while you hold a key, or when your target is friendly or an enemy. Your stances and forms change it too, unless you switch that off below. Pick a spare page to fill it with spells of its own."
-        or "Paging: this bar can show another page of buttons while you're in a stance or form, while you hold a key, or when your target is friendly or an enemy. Pick a spare page to fill it with spells of its own."
+        and "This bar can show another page of buttons while you hold a key, or when your target is friendly or an enemy. Your stances and forms change it too, unless you switch that off below. Pick a spare page to fill it with spells of its own."
+        or "This bar can show another page of buttons while you're in a stance or form, while you hold a key, or when your target is friendly or an enemy. Pick a spare page to fill it with spells of its own."
     local items = { { type = "text", label = intro, hidden = hidden } }
     if def.paged then
         items[#items + 1] = { type = "toggle", key = k("autoPage"), label = "Change with forms and stances", search = "Paging",
@@ -663,8 +781,9 @@ end
 local CORNERS = { topleft = "Top left", topright = "Top right", bottomleft = "Bottom left", bottomright = "Bottom right" }
 local CORNER_ORDER = { "topleft", "topright", "bottomleft", "bottomright" }
 
--- One group per bar, from Bars.DEFS and each kind's Caps: its shape and how it fades.
-local function barGroup(def)
+-- One bar's cards, from Bars.DEFS and each kind's Caps: its shape, when it
+-- shows and how it fades, and its paging. Returns them and its Visible row.
+local function barCards(def)
     local caps = ns.Bars.KINDS[def.kind].Caps
     local R = ns.Shape.RANGES
     local k = function(s) return "bars." .. def.key .. "." .. s end
@@ -706,45 +825,39 @@ local function barGroup(def)
                               set = function(v) DUI:Set("ActionBars", k("corner"), v) end,
                               default = function() return ns.Bars.Corner(def, ns.DEFAULTS.bars[def.key]) end }
     end
+    local when, vis = {}, nil
     for _, item in ipairs(DaylightUI.Fade.Items("bars." .. def.key .. ".fade.", nil, hidden, def.label)) do
         -- The fade's Visible row is replaced by the bar's own, which can also hide it (visibleRow).
-        if item.key == k("fade.mode") then items[#items + 1] = visibleRow(def, k) else items[#items + 1] = item end
+        if item.key == k("fade.mode") then
+            vis = visibleRow(def, k)
+            when[#when + 1] = vis
+        else
+            when[#when + 1] = item
+        end
     end
+    local cards = { { label = "Shape", items = items }, { label = "When it shows", items = when } }
     if def.kind == "action" and def.page then
-        for _, item in ipairs(pagingItems(def, k, hidden)) do items[#items + 1] = item end
+        cards[#cards + 1] = { label = "Paging", items = pagingItems(def, k, hidden) }
     end
-    return { label = def.label, items = items }
+    return cards, vis
 end
 
--- Every bar in one card. "Settings for" picks which bar the rows apply to, and an
--- action bar can copy another's shape and fade.
+-- Every bar in a list, its switch beside its name; the picked bar's settings
+-- in cards beside it. An action bar can copy another's shape and fade.
 local SHAPE_FIELDS = { "icons", "rows", "size", "height", "pad", "vertical", "corner", "visible" }
+-- The size given to a bar with the mouse wheel in unlock mode.
+local function copyScale(from, to)
+    local keys = {}
+    for _, def in ipairs(ns.Bars.DEFS) do keys[def.key] = ns.Bars.MoverKey(def) end
+    local Movers = DaylightUI.Movers
+    Movers.SetPieceScale(keys[to], Movers.PieceScale(keys[from]))
+end
 local function isAction(key)
     for _, def in ipairs(ns.Bars.DEFS) do
         if def.key == key then return def.kind == "action" end
     end
     return false
 end
-local barChoices = {}
-for _, def in ipairs(ns.Bars.DEFS) do
-    barChoices[#barChoices + 1] = { id = def.key, label = def.label, items = barGroup(def).items }
-end
-local layoutGroups = { DaylightUI.Options.PickCard({ label = "Bars",
-    desc = "Each bar's size, shape and when it shows. Pick the bar with Settings for.",
-    pickDesc = "Which bar the rows below set.",
-    choices = barChoices,
-    copy = { label = "Copy from", desc = "Another action bar whose shape and fade to copy onto the one picked in Settings for.",
-             button = "Copy the bar", buttonDesc = "Replaces the picked bar's size, shape and fade with the one above's. Where it sits stays.",
-             can = isAction,
-             fn = function(from, to)
-                 local function copy(field)
-                     local v = DUI:Get("ActionBars", "bars." .. from .. "." .. field)
-                     -- An unset corner follows the bar's own way, so it's copied unset too.
-                     if v ~= nil or field == "corner" then DUI:Set("ActionBars", "bars." .. to .. "." .. field, v) end
-                 end
-                 for _, f in ipairs(SHAPE_FIELDS) do copy(f) end
-                 for _, f in ipairs(DaylightUI.Fade.FIELDS) do copy("fade." .. f) end
-             end } }) }
 -- The totem timers aren't a bar, but they sit with the totem bar.
 local timersOff = function(get) return get("totemTimers") ~= true end
 local timerItems = {
@@ -770,9 +883,53 @@ local timerItems = {
       disabled = function(get) return timersOff(get) or get("totemTimersShowTime") ~= true end },
 }
 for _, item in ipairs(DaylightUI.Fade.Items("totemTimersFade.", nil, timersOff)) do timerItems[#timerItems + 1] = item end
-layoutGroups[#layoutGroups + 1] = { label = "Totem timers",
-    desc = "The countdown icons for your totems, above the player frame. Move them in unlock mode.", items = timerItems }
-local layoutDesc = "Each bar's shape and when it shows. Changes apply at once. Move bars in unlock mode."
+-- What each bar showed before its switch went off this session, so switching
+-- it on again brings that back (Hidden in combat stays Hidden in combat).
+local shownAs = {}
+local barChoices = {}
+for _, def in ipairs(ns.Bars.DEFS) do
+    local cards, vis = barCards(def)
+    if def.key == "totem" then
+        -- Right under the bar's own cards: it belongs with them.
+        cards[#cards + 1] = { label = "Totem timers", items = timerItems, stack = true,
+            desc = "The countdown icons for your totems, above the player frame. Move them in unlock mode." }
+    end
+    local key = "bars." .. def.key .. ".visible"
+    local function on()
+        local v = DUI:Get("ActionBars", key)
+        if v ~= "hidden" and v ~= nil then shownAs[def.key] = v end
+        return v ~= "hidden"
+    end
+    barChoices[#barChoices + 1] = { id = def.key, label = def.label, cards = cards, on = on,
+        -- Only the bar's own Visible setting: a bar that fades keeps fading.
+        setOn = function(want)
+            if want == on() then return end
+            DUI:Set("ActionBars", key, want and (shownAs[def.key] or "always") or "hidden")
+        end,
+        note = function() return (vis.choices())[vis.get()] end }
+end
+local layoutGroups = DaylightUI.Widgets.PickList({ label = "Your bars", page = "ActionBars.barlayout",
+    desc = "Pick a bar to set it up. The switch shows or hides it.",
+    rowDesc = "Click the name to set this bar up. The switch shows or hides it.",
+    pickHint = "Click to set this bar up.",
+    onHint = "Click to show this bar.",
+    offHint = "Click to hide this bar.",
+    choices = barChoices,
+    copy = { label = "Copy from", row = "Another bar", none = "Pick a bar",
+             desc = "Another action bar whose shape and fade to copy onto the picked one.",
+             button = "Copy the bar", buttonDesc = "Replaces the picked bar's size, shape and fade with the one above's. Where it sits stays.",
+             can = isAction,
+             fn = function(from, to)
+                 local function copy(field)
+                     local v = DUI:Get("ActionBars", "bars." .. from .. "." .. field)
+                     -- An unset corner follows the bar's own way, so it's copied unset too.
+                     if v ~= nil or field == "corner" then DUI:Set("ActionBars", "bars." .. to .. "." .. field, v) end
+                 end
+                 for _, f in ipairs(SHAPE_FIELDS) do copy(f) end
+                 for _, f in ipairs(DaylightUI.Fade.FIELDS) do copy("fade." .. f) end
+                 copyScale(from, to)
+             end } })
+local layoutDesc = "Switch bars on and off, and set each one's size and shape."
 
 -- The Cooldown Manager gets its own section next to Action Bars: one page with its
 -- per-character toggles (the layout itself is built on screen).
@@ -810,7 +967,7 @@ local cdmPages = {
     { id = "cdm.layout", label = "Cooldown layout",
       desc = "Your own cooldown layout: every spell the Cooldown Manager tracks as an icon or a bar, placed where you like and snapped together. Layouts are profiles: as many per class as you like, one for each talent set.",
       groups = {
-          { label = "Cooldown Manager", items = {
+          { switch = "cooldowns", label = "Cooldown Manager", items = {
               { type = "toggle", key = "cooldowns", label = "Use Daylight UI's Cooldown Manager", reload = true,
                 desc = "Daylight UI style layout and look for the game's Cooldown Manager. When off, it's left exactly as the game draws it and /cdm opens the game's own settings." },
               { type = "button", label = "Edit layout", text = "Edit on screen",
@@ -928,9 +1085,19 @@ DUI.RegisterEvent("EXPAND_BAG_BAR_CHANGED", function(_, on)
 end)
 
 ns.OPTIONS = { pages = {
-    { id = "bars", label = "Action Bars", desc = "Button look, bag bar and micro menu. Each bar's size and shape is on the Bar Layout page.",
+    -- The rail lists them Bars, Button look, Bag bar and menu (Options/Groups.lua).
+    { id = "bars", label = "Button look", desc = "How the buttons look, on every bar or on one bar of your choice.",
       groups = look, onShow = lookShown },
-    { id = "barlayout", label = "Bar Layout",
+    { id = "menus", label = "Bag bar and menu", desc = "The bag buttons and the row of small buttons that open your windows.",
+      groups = menus },
+    { id = "barlayout", label = "Bars",
       desc = layoutDesc,
       groups = layoutGroups },
+    -- Its fade stays one of the Action Bars card's parts on General's Fade page.
+    { id = "controller", section = "Controller", order = 10, label = "Action Bars", hidden = noPad, fadeSection = "ActionBars",
+      desc = "The controller's action bars: Daylight UI's own, the game's button hints and how they fade.",
+      groups = padGroups },
+    { id = "controllerhud", section = "Controller", order = 20, label = "HUD", hidden = noPad,
+      desc = "The menu wheel, spell wheels, button legend and the rest of the controller's screen.",
+      groups = hudGroups },
 } }

@@ -75,7 +75,7 @@ ns.OPTIONS = { pages = {
                  "The line under the open tab at the top (Character, Reputation, Skills...)."),
             color("tab", "Custom tab underline color", { key = "tab", mode = "custom" }, "The line under the open tab in this color, when Tab underline is One color."),
             { type = "toggle", key = "gradient", label = "Gradient bars",
-              desc = "Reputation bars in their colors from the Gradients page, skill, PvP and currency bars in the accent's. When off, they're plain fills. Needs Gradients on (General > Gradients).",
+              desc = "Reputation bars in their colors from the Gradients page, skill, PvP and currency bars in the accent's. When off, they're plain fills. Needs Gradients on (Look › Gradients).",
               disabled = function() return DUI.Gradients.Flat() end },
             { type = "toggle", key = "zebra", label = "Striped rows",
               desc = "Every other row on a faint stripe, in the stats and the long lists, so lines are easier to follow." },

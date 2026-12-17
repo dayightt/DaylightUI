@@ -137,5 +137,10 @@ end
 
 function Menus.Titles(owner)
     local keys, values, current = Menus.TitleList()
-    DUI.Widgets.OpenMenu(owner, keys, values, current, Menus.PickTitle, Menus.TITLE_W, { onHover = Menus.Hover })
+    DUI.Widgets.OpenMenu(owner, keys, values, current, Menus.PickTitle, Menus.TITLE_W, { onHover = Menus.Hover,
+        -- On a controller A runs the title's command itself.
+        secure = function(k)
+            local macro = Menus.Macro(k)
+            return macro and { type = "macro", macrotext = macro } or nil
+        end })
 end

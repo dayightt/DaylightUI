@@ -46,6 +46,7 @@ end
 local function load(opts)
     opts = opts or {}
     local M = AHW.Mog({
+        ah = opts.ah,
         before = function()
             stub.SetTime(NOW)
             tipWorld()
@@ -371,4 +372,115 @@ T.test("ah tooltip speed: refilling a priced item's tooltip makes no garbage", f
     local lines = { "Peacebloom", "Requires Level 5", "Sell Price: 1 copper" }
     kb = require("helpers").garbageMadeBy(function() M.Tooltip.FillLines(lines) end, 200)
     T.truthy(kb < 2, "no bundle lines: " .. kb .. " KB")
+end)
+
+-- Disenchant value: for a character who knows Disenchant, what a green, blue
+-- or epic weapon or armor piece gives on average, at its materials' prices.
+
+local DE = 13262
+local VEST, BLADE, CLOTH = 9001, 9002, 9003
+local SOUL_DUST, GREATER_ASTRAL, LARGE_GLIMMERING = 11083, 11082, 11084
+local GEAR = { items = {
+    [VEST] = { name = "Scouting Vest", quality = 2, level = 28, classID = 4 },
+    [BLADE] = { name = "Glinting Blade", quality = 3, level = 28, classID = 2 },
+    [CLOTH] = { name = "Linen Cloth", quality = 2, level = 28, classID = 7 },
+    [SOUL_DUST] = { name = "Soul Dust" }, [GREATER_ASTRAL] = { name = "Greater Astral Essence" },
+    [LARGE_GLIMMERING] = { name = "Large Glimmering Shard" },
+} }
+
+local function enchanter(prices)
+    local M = load({ ah = GEAR })
+    stub.knownSpells[DE] = true
+    for id, price in pairs(prices or {}) do M.Store.Record("US-PvE", tostring(id), price, 5, NOW - 60) end
+    return M
+end
+
+local ALL = { [SOUL_DUST] = 400, [GREATER_ASTRAL] = 1000, [LARGE_GLIMMERING] = 2000 }
+
+T.test("ah tooltip: a green's disenchant value from its materials' prices", function()
+    enchanter(ALL)
+    -- Never seen at the AH itself (soulbound gear): the line stands alone.
+    local rows = fill(link(VEST))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.deq(lefts(rows), { "Disenchant" }, "one line")
+    -- 1.125 Soul Dust + 0.3 Greater Astral Essence + 0.05 Large Glimmering Shard
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(850))
+    local INK = DaylightUI.Style.INK
+    T.deq({ rows[2].color[1], rows[2].color[2], rows[2].color[3] }, { INK.TEXT[1], INK.TEXT[2], INK.TEXT[3] })
+    rows = fill(link(VEST))
+    T.deq(lefts(rows), { "Disenchant" }, "a refill adds it once")
+end)
+
+T.test("ah tooltip: the disenchant line sits between the auction price and its age", function()
+    local M = enchanter(ALL)
+    M.Store.Record("US-PvE", tostring(VEST), 5000, 1, NOW - 2 * 3600)
+    T.deq(lefts(fill(link(VEST))), { "Auction", "Disenchant", "Seen 2 h ago" })
+end)
+
+T.test("ah tooltip: a blue gives its shard", function()
+    enchanter(ALL)
+    local rows = fill(link(BLADE))
+    T.deq(lefts(rows), { "Disenchant" })
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(2000))
+end)
+
+T.test("ah tooltip: no disenchant line without the Disenchant spell", function()
+    enchanter(ALL)
+    stub.knownSpells[DE] = nil
+    T.deq(lefts(fill(link(VEST))), {})
+end)
+
+T.test("ah tooltip: no disenchant line on what can't be disenchanted", function()
+    enchanter(ALL)
+    T.deq(lefts(fill(link(CLOTH))), {}, "a green that isn't a weapon or armor")
+    T.deq(lefts(fill(link(HERB))), {}, "an item the game hasn't loaded")
+end)
+
+T.test("ah tooltip: a material with no price yet says so instead of part of the value", function()
+    enchanter({ [SOUL_DUST] = 400, [GREATER_ASTRAL] = 1000 })
+    local rows = fill(link(VEST))
+    T.deq(lefts(rows), { "Disenchant" })
+    T.eq(rows[2].right, "no price yet")
+    local INK = DaylightUI.Style.INK
+    T.deq({ rows[2].color[4], rows[2].color[5], rows[2].color[6] }, { INK.OFF[1], INK.OFF[2], INK.OFF[3] })
+end)
+
+T.test("ah tooltip: the disenchant line has its own switch, under the tooltip switch, and goes with Mogul", function()
+    local M = enchanter(ALL)
+    local setting = M.Setting
+    M.Setting = function(k) if k == "tooltipDisenchant" then return false end return setting(k) end
+    T.deq(lefts(fill(link(VEST))), {}, "its own switch")
+    M.Setting = function(k) if k == "tooltip" then return false end return setting(k) end
+    T.deq(lefts(fill(link(VEST))), {}, "the tooltip switch")
+    M.Setting = setting
+    T.deq(lefts(fill(link(VEST))), { "Disenchant" })
+    M.mogul = true
+    T.deq(lefts(fill(link(VEST))), {}, "Mogul owns the tooltip lines")
+    M.mogul = nil
+end)
+
+T.test("ah tooltip: a new material price shows at once", function()
+    local M = enchanter(ALL)
+    fill(link(VEST))
+    M.Store.Record("US-PvE", tostring(SOUL_DUST), 800, 5, NOW)
+    T.eq(fill(link(VEST))[2].right, DaylightUI.Widgets.Money(1300))
+end)
+
+T.test("ah disenchant table: every classic item level has its materials", function()
+    local M = load()
+    local D = M.Disenchant
+    T.isnil(D.Mats(2, 4, 4), "under the lowest level")
+    T.isnil(D.Mats(1, 30, 4), "a white")
+    T.isnil(D.Mats(5, 60, 4), "a legendary")
+    T.isnil(D.Mats(2, 30, 7), "not gear")
+    for level = 6, 65 do
+        T.truthy(D.Mats(2, level, 4), "green armor " .. level)
+        T.truthy(D.Mats(2, level, 2), "green weapon " .. level)
+    end
+    for level = 11, 65 do T.truthy(D.Mats(3, level, 2), "blue " .. level) end
+    for level = 40, 80 do T.truthy(D.Mats(4, level, 4), "epic " .. level) end
+    -- armor gives mostly dust, a weapon mostly essence
+    local armor, weapon = D.Mats(2, 28, 4), D.Mats(2, 28, 2)
+    T.deq({ armor[3], armor[4], armor[5], armor[6] }, { 11083, 1.125, 11082, 0.3 })
+    T.deq({ weapon[3], weapon[4], weapon[5], weapon[6] }, { 11083, 0.3, 11082, 1.125 })
 end)

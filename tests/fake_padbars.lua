@@ -228,6 +228,10 @@ function F.Install()
                 b.SpecialActionIcon:Show()
                 if i == 6 then b.SpecialActionIcon:SetTexCoord(0.25, 0.5, 0.5, 0.75) end      -- a raid mark's cell
                 if i == 8 then b.SpecialActionIcon:SetAtlas("gamepad-ability-icon-jump") end
+                -- The game draws Inspect 6 and Back 12 wider than the button, the
+                -- others the button's own size (MainActionBarFrame.lua, seen in game).
+                local w = b:GetWidth() + (i == 6 and 6 or i == 7 and 12 or 0)
+                b.SpecialActionIcon:SetSize(w, w)
             end
             b.action = slot
             b:SetID(slot)

@@ -20,6 +20,7 @@ PadWheel.REST_ALPHA = 0.55  -- the others while one is pointed
 PadWheel.OFF_ALPHA = 0.4    -- an entry the game has switched off
 PadWheel.POLL = 0.03        -- seconds between two looks at the game's wheel
 PadWheel.ICON = 30          -- the entry's picture inside a button at rest
+PadWheel.ART_ICON = 36      -- one of Daylight UI's own pictures, which has no empty edge
 PadWheel.FROM = 0.6         -- an opening wheel starts at this share of its radius
 PadWheel.PULSE_FLOOR = 0.35 -- a pulsing entry breathes down to this, never out
 PadWheel.HALO = { grow = 1.5, alpha = 0.45 }
@@ -30,6 +31,39 @@ PadWheel.PILL = DUI.MEDIA .. "ui-pill.png"
 PadWheel.GLOW = DUI.MEDIA .. "glow.png"
 PadWheel.CURRENT_PAGE = "gamepad-radialgamemenu-cursorbg-neutral"
 PadWheel.FLYOUTS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
+-- Daylight UI's own picture for each of the game's entries, by the game's atlas
+-- (its pressed and disabled ones end in -down and -disabled) or icon file.
+-- An entry without one, like the game menu's download status, keeps the game's.
+PadWheel.ART = {
+    ["gamepad-radial-icon-bags"] = "bags", ["gamepad-radial-icon-viewbuffs"] = "buffs",
+    ["gamepad-radial-icon-calendar"] = "calendar", ["gamepad-radial-icon-character"] = "character",
+    ["gamepad-radial-icon-chat"] = "chat", ["gamepad-radial-icon-collections"] = "collections",
+    ["gamepad-radial-icon-communities"] = "guild", ["gamepad-radial-icon-legacy"] = "legacy",
+    ["gamepad-radial-icon-groupfinder"] = "finder", ["gamepad-radial-icon-quests"] = "quests",
+    ["gamepad-radial-icon-gamemenu"] = "menu", ["gamepad-radial-icon-professions"] = "professions",
+    ["gamepad-radial-icon-social"] = "social", ["gamepad-radial-icon-spellbook"] = "spellbook",
+    ["gamepad-radial-icon-shop"] = "shop", ["gamepad-radial-icon-talents"] = "talents",
+    ["gamepad-radial-icon-stopwatch"] = "clock", ["gamepad-radial-icon-minimapsettings"] = "tracking",
+    ["Crosshair_PVP_128"] = "pvp", ["Crosshair_UnablePVP_128"] = "pvp",
+    [3750314] = "emotes",
+}
+-- Daylight UI's own entry. The game has no way to add one, so it stands on a spot
+-- the game leaves empty: the stick still points there, and nothing of the game's
+-- happens when it lets go.
+PadWheel.OWN = { page = 3, index = 3, art = DUI.MEDIA .. "pad-wheel-daylight.png", label = "Daylight UI" }
+
+function PadWheel.ArtOf(seg)
+    if seg.art then return seg.art end
+    local key = seg.atlas
+    if type(key) == "string" then
+        key = key:gsub("%-down$", ""):gsub("%-disabled$", "")
+    else
+        key = seg.texture
+    end
+    local name = key ~= nil and PadWheel.ART[key]
+    return name and (DUI.MEDIA .. "pad-wheel-" .. name .. ".png") or nil
+end
+
 -- The D-pad row's four labels under the wheel.
 PadWheel.INDICATORS = { "IndicatorTop", "IndicatorRight", "IndicatorBottom", "IndicatorLeft" }
 
@@ -66,6 +100,8 @@ function PadWheel.Read()
     local idx = w.currentIndex
     state.index = (shown(w.SegmentHighlight) and type(idx) == "number") and idx or 0
     state.page, state.paging = nil, false
+    -- The stick was pressed in: the game drops what was pointed without picking it.
+    state.cancelled = w.isCancelled == true
     local inds = { w.PageIndicatorLeft, w.PageIndicatorCenter, w.PageIndicatorRight }
     for i, t in ipairs(inds) do
         if shown(t) then
@@ -201,18 +237,31 @@ local wheelOn = false
 
 local function look() return ns.Skin.LookFor("padRound") end
 
+-- A shaped button's lit border is one color from the bars' painter. With a
+-- gradient accent its outline runs from one end to the other, as a lit shell's does.
+local function sweepLit(st)
+    local lo, hi = Style.AccentPair()
+    if lo and hi and st.shapeOuter and DUI.ShellGlow then DUI.ShellGlow.PaintOne(st.shapeOuter, lo, hi, 1) end
+end
+
 local function paintBorder(b)
     local A = DUI.ActionButtonLook
     if not A then return end
     local st = b.st
     A.PaintBorder(st, st.lit and A.LIT or st.rest or A.NORMAL)
+    if st.lit then sweepLit(st) end
 end
 
 local function paintIcon(b)
     local st = b.st
-    local c = st.disabled and Style.INK.OFF or (st.lit and Style.INK.VALUE) or Style.INK.LABEL
+    -- Daylight UI's pictures are painted: they keep their colors, and only gray out
+    -- when the game has switched the entry off. The game's own are tinted.
+    local c = st.disabled and Style.INK.OFF or ((st.lit or st.art) and Style.INK.VALUE) or Style.INK.LABEL
+    st.icon:SetDesaturated(st.disabled or not st.art)
     st.icon:SetVertexColor(c[1], c[2], c[3])
     st.icon:SetAlpha(st.iconA * st.fade)
+    local s = (st.art and PadWheel.ART_ICON or PadWheel.ICON) * st.cur.size / PadWheel.SIZE
+    st.icon:SetSize(s, s)
 end
 
 local function paintHalo(b, a)
@@ -282,7 +331,7 @@ local function place(b)
     b:ClearAllPoints()
     b:SetPoint("CENTER", holder, "CENTER", x, y)
     b:SetAlpha(c.a * openK)
-    local s = PadWheel.ICON * c.size / PadWheel.SIZE
+    local s = (st.art and PadWheel.ART_ICON or PadWheel.ICON) * c.size / PadWheel.SIZE
     st.icon:SetSize(s, s)
     local h = c.size * PadWheel.HALO.grow
     st.halo:SetSize(h, h)
@@ -304,14 +353,25 @@ end
 
 local function setIcon(b, seg)
     local st = b.st
+    local art = PadWheel.ArtOf(seg)
+    if art then
+        if st.art == art then return false end
+        st.art, st.atlas, st.tex = art, nil, nil
+        st.icon:SetTexture(art)
+        st.icon:SetTexCoord(0, 1, 0, 1)
+        st.set = true
+        return true
+    end
+    local hadArt = st.art ~= nil
+    st.art = nil
     if seg.atlas then
-        if st.atlas == seg.atlas then return false end
+        if st.atlas == seg.atlas and not hadArt then return false end
         st.atlas, st.tex = seg.atlas, nil
         st.icon:SetAtlas(seg.atlas)
         st.icon:SetTexCoord(0, 1, 0, 1)
     else
         local tex = seg.texture
-        if st.tex == tex and not st.atlas and st.set then return false end
+        if st.tex == tex and not st.atlas and st.set and not hadArt then return false end
         st.atlas, st.tex = nil, tex
         st.icon:SetTexture(tex)
         local c = DUI.ActionButtonLook.CropOf(st.L or look())
@@ -405,6 +465,33 @@ local function crossFade(b)
     end)
 end
 
+-- Daylight UI's entry as a segment, when its page shows and the game has nothing
+-- on its spot. The options window can't take the controller in a fight, so the
+-- entry is off then, like one the game has switched off.
+local ownSeg = { shown = true, alpha = 1, news = false }
+local ownHeld = false
+local function ownAt(s, i)
+    local own = PadWheel.OWN
+    if i ~= own.index or s.page ~= own.page then return nil end
+    local seg = s.segs[i]
+    if seg and seg.shown then return nil end
+    ownSeg.art, ownSeg.label = own.art, own.label
+    ownSeg.disabled = InCombatLockdown() == true
+    return ownSeg
+end
+
+-- Letting the stick go on Daylight UI's entry opens the options window. The game
+-- closes its wheel itself when a window takes the controller.
+local function ownLook(s, fresh)
+    local seg = ownAt(s, PadWheel.OWN.index)
+    local held = seg ~= nil and not seg.disabled and s.index == PadWheel.OWN.index
+    local was = ownHeld and not fresh
+    ownHeld = held
+    if was and not held and seg and s.index == 0 and not s.cancelled and DUI.OptionsPanel then
+        DUI.OptionsPanel.Show()
+    end
+end
+
 -- One pass: everything the game's wheel shows, onto Daylight UI's ring.
 function PadWheel.Look(fresh)
     local s = PadWheel.Read()
@@ -413,7 +500,7 @@ function PadWheel.Look(fresh)
     lastPage = s.page
     local name = ""
     for i, b in ipairs(buttons) do
-        local seg = s.segs[i]
+        local seg = ownAt(s, i) or s.segs[i]
         local st = b.st
         if seg and seg.shown then
             if not b:IsShown() then b:Show() end
@@ -445,6 +532,7 @@ function PadWheel.Look(fresh)
         Motion.Swap(holder.name, name)
     end
     readPips(s, fresh)
+    ownLook(s, fresh)
 end
 
 local function tick(_, dt)
@@ -603,7 +691,10 @@ local function flyLook(h)
     if sel == m.lit and not m.dirty then
         -- The bars' own painters may have put its resting border back meanwhile.
         local parts = sel and ns.Skin.GetParts(sel)
-        if parts and A then A.PaintBorder(parts, A.LIT) end
+        if parts and A then
+            A.PaintBorder(parts, A.LIT)
+            sweepLit(parts)
+        end
         return
     end
     m.dirty = nil
@@ -618,7 +709,10 @@ local function flyLook(h)
     end
     for _, b in ipairs(flyButtons(f)) do
         local parts = ns.Skin.GetParts(b)
-        if parts and A then A.PaintBorder(parts, b == sel and A.LIT or parts.rest or A.NORMAL) end
+        if parts and A then
+            A.PaintBorder(parts, b == sel and A.LIT or parts.rest or A.NORMAL)
+            if b == sel then sweepLit(parts) end
+        end
         local goal = (sel and b ~= sel) and PadWheel.REST_ALPHA or 1
         local from = m.alpha[b] or 1
         m.alpha[b] = goal

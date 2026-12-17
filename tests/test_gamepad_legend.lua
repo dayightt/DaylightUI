@@ -9,7 +9,6 @@ T.test("controller legend backgrounds are styled without changing prompts", func
     T.truthy(def)
     _G.GamepadMode = { FrameControlsManager = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end } }
     _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
-    DUI.DB.General().padFeatures = true
     _G.GamepadPersistentInputLegend = nil
     T.falsy(def.apply(stub.skins.Kit), "wait for the game to create the groups")
     local old = CreateFrame("Frame", nil, UIParent)
@@ -27,15 +26,15 @@ T.test("controller legend backgrounds are styled without changing prompts", func
     _G.GamepadMode, _G.InputUtil = nil, nil
 end)
 
-T.test("controller legend: in a profile without Controller features it stays the game's", function()
+-- No profile flag: the game's controller mode alone turns it on, and with it
+-- off the legend is the game's.
+T.test("controller legend: with mouse and keyboard it stays the game's", function()
     local DUI = stub.Load({ skins = true })
     local def
     for _, skin in ipairs(stub.skins.Engine.skins) do
         if skin.key == "gamepadlegend" then def = skin end
     end
-    _G.GamepadMode = { FrameControlsManager = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end } }
-    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
-    DUI.DB.General().padFeatures = false
+    _G.GamepadMode, _G.InputUtil = nil, nil
     local background = CreateFrame("Frame", nil, UIParent)
     background.Background = CreateFrame("Frame", nil, UIParent)
     GamepadPersistentInputLegend = { groups = { GAMEPLAY = { background } } }
@@ -165,7 +164,6 @@ end
 T.test("controller legend: with the controller HUD on the legend has no box and outlined text", function()
     local DUI = hudWorld(false, true)
     T.truthy(DUI.Pad.HudOn(), "the HUD is on")
-    T.falsy(DUI.Pad.Features(), "outside the Gamepad profile")
     local _, parts = legendOf()
     T.truthy(legendSkin().apply(stub.skins.Kit))
     local INK = DUI.Style.INK
@@ -177,13 +175,6 @@ T.test("controller legend: with the controller HUD on the legend has no box and 
     outlined(DUI, textOf(parts.ping), INK.TEXT, "a row")
     outlined(DUI, textOf(parts.marker), INK.TEXT, "a disabled row")
     outlined(DUI, textOf(parts.header), INK.VALUE, "the header row")
-    -- Off again outside the Gamepad profile: the game's box and words.
-    DUI:Set("ActionBars", "padHud.enabled", false)
-    stub.RunTimers()
-    T.eq(parts.gameplay.Background:GetAlpha(), 1, "the game's border is back")
-    T.eq(parts.hostile.HeaderTrim:GetAlpha(), 1, "and its header line")
-    T.isnil(DUI.Style.GetShell(parts.gameplay))
-    gameFont(textOf(parts.ping), "a row")
     hudDone()
 end)
 
@@ -192,7 +183,7 @@ T.test("controller legend: turning the controller HUD on takes an existing shell
     local _, parts = legendOf()
     T.truthy(legendSkin().apply(stub.skins.Kit))
     local s = DUI.Style.GetShell(parts.gameplay)
-    T.truthy(s and s:IsShown(), "the thin shell in the Gamepad profile")
+    T.truthy(s and s:IsShown(), "the thin shell")
     DUI:Set("ActionBars", "padHud.enabled", true)
     stub.RunTimers()
     T.falsy(DUI.Style.GetShell(parts.gameplay):IsShown(), "the shell is gone")
@@ -202,7 +193,7 @@ T.test("controller legend: turning the controller HUD on takes an existing shell
     hudDone()
 end)
 
-T.test("controller legend: turning the controller HUD off puts the thin shell back in the Gamepad profile", function()
+T.test("controller legend: turning the controller HUD off puts the thin shell back", function()
     local DUI = hudWorld(true, true)
     local _, parts = legendOf()
     T.truthy(legendSkin().apply(stub.skins.Kit))

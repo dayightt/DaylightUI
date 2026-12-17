@@ -84,11 +84,11 @@ DB.GENERAL_DEFAULTS = {
     cornerPx = 6,
     shadowPx = 4,
     gridSnap = true,
-    -- Daylight UI's additions for the game's controller mode (Pad.Features). Set
-    -- by the Gamepad profile (and kept in copies of it); no switch of its own, so
-    -- a profile's controller additions come with the profile.
+    -- Marks the Gamepad profile and copies of it, for the setup guide only
+    -- (Installer.ForController). The controller additions follow the game's
+    -- controller mode in every profile (Pad.Features).
     padFeatures = false,
-    padLootHigh = false, -- Gamepad profile: the loot window opens in the upper middle (GM.PlacePadLoot)
+    padLootHigh = false, -- controller mode: the loot window opens in the upper middle (GM.PlacePadLoot)
     magnet = true, -- unlock mode: frames snap to other frames' edges and centers (Movers.Magnet)
     hidePTRButton = false, -- beta/PTR only: hide Blizzard's Issue Reporter bug button
     smoothBars = true,
@@ -843,6 +843,14 @@ function DB.KeepEmptyXPBar(p)
     if ip.xp.hideEmpty == nil then ip.xp.hideEmpty = false end
 end
 
+-- The tooltip's Disenchant value came after these profiles were made: their
+-- tooltips stay as they were until the player turns it on in the options.
+function DB.DisenchantTipOff(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.AuctionHouse) ~= "table" then p.modules.AuctionHouse = {} end
+    if p.modules.AuctionHouse.tooltipDisenchant == nil then p.modules.AuctionHouse.tooltipDisenchant = false end
+end
+
 -- The inspect window's stats panel came after these profiles were made: theirs
 -- opens as it did, without it, until the player turns it on from the window.
 function DB.InspectStatsOff(p)
@@ -954,6 +962,10 @@ local function migrate(sv)
             p.inspectStats1 = true
             DB.InspectStatsOff(p)
         end
+        if type(p) == "table" and not p.ahDisenchant1 then
+            p.ahDisenchant1 = true
+            DB.DisenchantTipOff(p)
+        end
         if type(p) == "table" and not p.barEnds1 then
             p.barEnds1 = true
             DB.SplitBarEnds(p)
@@ -1053,7 +1065,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, ahDisenchant1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil

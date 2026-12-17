@@ -585,6 +585,7 @@ T.test("dev mem: walks our namespaces and saved settings once each and names the
     DUI.memProbeBig = {}
     for i = 1, 2000 do DUI.memProbeBig[i] = { "x" .. i } end
     DUI.memProbeAgain = DUI.memProbeBig            -- reached twice, counted once
+    ns.Mem.TOP = 1000   -- every branch: a small module can fall just short of the biggest 15
     local lines = ns.Mem.Run()
     T.truthy(lines[1]:find("the walk reached", 1, true), lines[1])
     local all = table.concat(lines, "\n")

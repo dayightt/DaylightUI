@@ -1,11 +1,19 @@
 -- Options registry. Sections and pages are plain data, validated against the
 -- defaults they edit. The window draws whatever is registered, so a module
--- can add its own pages without touching window code.
+-- can add its own pages without touching window code. Where a page is listed
+-- in the rail is Options.GROUPS (Groups.lua): a new page goes in one there.
 --
 -- Page:  { id, section, label, desc?, scope, defaults, groups, hidden? }
 --        hidden(get) returning true unlists the page entirely.
--- Group: a card { label, desc?, tab?, items }. tab starts a new tab on long
---        pages; later cards belong to it until the next tab.
+-- Group: a card { label, desc?, tab?, switch?, wide?, bare?, stack?, items }.
+--        tab starts a new tab on long pages; later cards belong to it until
+--        the next tab, earlier ones join the first. A tab's cards are made the
+--        first time it shows, so code never assumes every card exists.
+--        switch = key of a toggle on the card: it sits on the title line and
+--        the card closes to its title while it is off.
+--        wide spans every column (a visible custom row without fits, or a
+--        gradient row, does too). bare: rows only, no title or background.
+--        stack: placed under the card before it, in its column.
 -- Items:
 --   toggle   { key, label }
 --   slider   { key, label, min, max, step?, unit? ("%", "px", "x", "s", "c", or "yd": yards, shown in meters when picked) }
@@ -15,7 +23,8 @@
 --   button   { label, text?, func, confirm? }   text may be a function
 --   text     { label }                          label may be a function
 --   color    { key, label, alpha? }             the value is { r, g, b(, a) }; a swatch opens the color picker
---   custom   { label, build(row), update?(row), height?(row) }   draws its own row; never searched
+--   custom   { label, build(row), update?(row), height?(row), fits? }   draws its own row; searched
+--                                               only by its search words
 --   gradient { label, get, set, default? }      the value is { lo = rgb, hi = rgb }: a preview and two swatches;
 --                                               preview() may give the preview's two ends instead
 -- Toggles may set invert = true to show the value flipped.
@@ -25,6 +34,8 @@
 --   reload = true  a change prompts for a reload
 --   restart = "sentence"   shown with only an Okay, for things the game reads at startup
 --   noSearch = true   leave it out of search (e.g. a row duplicated on another page)
+--   search = "words"   more words search finds it by
+--   since = "<version>"   the NEW tag while that version is new to the player
 --   onSet(v)   runs after the row saves a value, also the same one again
 --   alsoKeys = { keys }   other settings a get/set row also writes, for jumps
 -- Value items can use get()/set(v) instead of a key, plus default() to
@@ -147,14 +158,98 @@ end
 -- Sections and pages
 -- ---------------------------------------------------------------------
 
-function Options.RegisterSection(id, label, order)
+-- Another addon's pages, cards and rows stay in its own section under Plugins,
+-- whatever section, page or window card it asks for. page.owner is the name its
+-- section goes by, nil on Daylight UI's pages.
+
+-- The addon making the call that reached one of the functions below, or nil for
+-- Daylight UI. Registering a plugin makes Daylight UI redraw a page of its own,
+-- so with Daylight UI's code in between, a page it lists (id) is still its own.
+local function outsider(folder, direct, id)
+    if folder and (direct or not Options.IsListed(id)) then return folder end
+end
+
+-- The section of the plugin (or plain addon) called name, made when missing.
+function Options.PluginSection(name)
+    local P = DUI.Plugins
+    local mod = DUI:GetModule(name)
+    local p = P.Find(name) or mod and mod.plugin and P.Find(mod.plugin)
+    local id = p and p.section or "plugin:" .. name
+    local s = sections[id]
+    if not s then
+        s = { id = id, label = p and p.title or mod and mod.label or name, order = P.ORDER + 900, pages = {} }
+        sections[id] = s
+    end
+    s.plugin = s.plugin or name
+    return s
+end
+
+local function addSection(id, label, order)
     if not sections[id] then
         sections[id] = { id = id, label = label, order = order or 100, pages = {} }
     end
     return sections[id]
 end
 
-function Options.RegisterPage(page)
+function Options.RegisterSection(id, label, order)
+    local folder, direct
+    if DUI.Plugins then folder, direct = DUI.Plugins.Maker() end
+    if folder and direct then return Options.PluginSection(folder) end
+    return addSection(id, label, order)
+end
+
+-- What each of Daylight UI's pages was given to show: its list of cards, and
+-- each card's rows. Options.Sweep puts a page back to it, so a card another
+-- addon slips into those lists never shows. Code of Daylight UI's that changes
+-- a page's cards or rows later calls Options.Seal after.
+local seals = {}
+
+local function copyList(t)
+    local out = {}
+    for i, v in ipairs(t or {}) do out[i] = v end
+    return out
+end
+
+function Options.Seal(page)
+    if page.owner then return end
+    local seal = { groups = page.groups, cards = copyList(page.groups), rows = {}, lists = {} }
+    for _, g in ipairs(seal.cards) do
+        seal.lists[g], seal.rows[g] = g.items, copyList(g.items)
+    end
+    seals[page] = seal
+end
+
+-- Makes list hold exactly what want does. Returns how many places were off.
+local function restore(list, want)
+    local off = 0
+    for i = 1, math.max(#list, #want) do
+        if list[i] ~= want[i] then off = off + 1 end
+    end
+    if off > 0 then
+        for i = math.max(#list, #want), 1, -1 do list[i] = want[i] end
+    end
+    return off
+end
+
+-- Puts one page (every page when none is given) back to its seal. Returns how
+-- many changes were undone.
+function Options.Sweep(only)
+    local off = 0
+    for page, seal in pairs(only and { [only] = seals[only] } or seals) do
+        if page.groups ~= seal.groups then page.groups, off = seal.groups, off + 1 end
+        off = off + restore(page.groups, seal.cards)
+        for g, rows in pairs(seal.rows) do
+            if g.items ~= seal.lists[g] then g.items, off = seal.lists[g], off + 1 end
+            if g.items then off = off + restore(g.items, rows) end
+        end
+    end
+    if off > 0 then DUI.Fire("OptionsChanged") end
+    return off
+end
+
+local function addPage(page, owner)
+    page.owner = owner
+    if owner then page.section = Options.PluginSection(owner).id end
     assert(not pages[page.id], "options page already registered: " .. tostring(page.id))
     local section = assert(sections[page.section], "unknown options section: " .. tostring(page.section))
     for _, e in ipairs(Options.ValidatePage(page)) do DUI.Print(string.format(L["Options (%s): %s"], page.id, e)) end
@@ -162,8 +257,32 @@ function Options.RegisterPage(page)
     pages[page.id] = page
     section.pages[#section.pages + 1] = page
     table.sort(section.pages, function(a, b) return a.order < b.order end)
+    Options.Seal(page)
     DUI.Fire("OptionsChanged")
     return page
+end
+
+function Options.RegisterPage(page)
+    local owner
+    if DUI.Plugins then
+        local folder, direct = DUI.Plugins.Maker()
+        owner = outsider(folder, direct, page.id)
+    end
+    return addPage(page, owner)
+end
+
+-- A card an addon asked to put on one of Daylight UI's pages, on a Settings page
+-- at the end of the addon's own section instead. Returns the page.
+function Options.AddPluginCard(name, card, scope)
+    local id = Options.PluginSection(name).id:gsub("^plugin:", "") .. ".added"
+    local page = pages[id]
+    if page then
+        page.groups[#page.groups + 1] = card
+        DUI.Fire("OptionsChanged")
+        return page
+    end
+    return addPage({ id = id, label = "Settings", order = 100000, scope = scope or "general", defaults = {},
+        groups = { card } }, name)
 end
 
 local function pageShown(page)
@@ -219,8 +338,10 @@ end
 -- preview lists the test parts the "Test frame" switch shows.
 -- sample(parent) builds the live sample (Options/SampleStrip.lua).
 -- mod.section files the pages under another section, ordered by
--- mod.pageOrder. Skins and the extra windows go under Extras this way.
--- One page can do the same on its own with p.section and p.order.
+-- mod.pageOrder. Skins and the extra windows share the QoL section this way;
+-- where the rail lists a page is Options.GROUPS (Groups.lua), not its section.
+-- One page can do the same on its own with p.section and p.order. Only Daylight
+-- UI's modules can: another addon's pages always go in its own section.
 -- A plugin's custom row: build, update and height run under its name, so an
 -- error is reported and leaves the row empty instead of breaking the page.
 -- Returns a copy; the plugin's own table is left as it was.
@@ -271,10 +392,14 @@ function Options.GuardSample(sample, name)
 end
 
 function Options.RegisterModule(mod)
-    if mod.windowCard then return Options.AddWindowCard(mod) end
+    local folder, direct
+    if DUI.Plugins then folder, direct = DUI.Plugins.Maker() end
+    local owner = mod.plugin and DUI.Plugins.Find(mod.plugin) and mod.plugin
+        or (mod.plugin or mod.madeBy) and mod.name or direct and folder or nil
+    if mod.windowCard and not owner then return Options.AddWindowCard(mod) end
     local section = mod.section or mod.name
-    if not mod.section then Options.RegisterSection(mod.name, mod.label or mod.name, mod.order or 100) end
-    local plugin = mod.pluginTitle
+    if not owner and not mod.section then addSection(mod.name, mod.label or mod.name, mod.order or 100) end
+    local plugin = mod.pluginTitle or owner
     for i, p in ipairs(mod.options.pages or {}) do
         local groups, sample = p.groups, p.sample
         if plugin then
@@ -290,22 +415,28 @@ function Options.RegisterModule(mod)
                 groups[g] = copy
             end
         end
-        Options.RegisterPage({
+        addPage({
             id = mod.name .. "." .. tostring(p.id), section = p.section or section, label = p.label, desc = p.desc,
             order = p.order or (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
-            preview = p.preview, sample = sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked, within = p.within,
+            preview = p.preview, sample = sample, hidden = p.hidden, fadeSection = p.fadeSection, mapKey = p.mapKey, locked = p.locked, within = p.within,
             onShow = p.onShow, hideLocked = p.hideLocked, resetAll = p.resetAll,
-        })
+        }, owner)
     end
 end
 
 -- Smaller windows (mod.windowCard: spellbook, inspect, professions, group
--- finder, mail, social, Legacy) share one Extras > Windows page with a card
+-- finder, mail, social, Legacy) share one More windows page with a card
 -- each, rather than a near-empty page each. Rows still read and write their
 -- own module's settings through get/set/default.
 Options.WINDOWS_PAGE = "windows"
 local windowsPage
 function Options.AddWindowCard(mod)
+    local folder, direct
+    if DUI.Plugins then folder, direct = DUI.Plugins.Maker() end
+    if mod.plugin or mod.madeBy or (folder and direct) then
+        mod.madeBy = mod.madeBy or folder
+        return Options.RegisterModule(mod)
+    end
     local defaults = mod.defaults or {}
     local function get(key) return DUI:Get(mod.name, key) end
     for _, p in ipairs(mod.options.pages or {}) do
@@ -331,6 +462,7 @@ function Options.AddWindowCard(mod)
         local card = { label = p.label, desc = p.desc, items = items }
         if windowsPage then
             windowsPage.groups[#windowsPage.groups + 1] = card
+            Options.Seal(windowsPage)
             DUI.Fire("OptionsChanged")
         else
             windowsPage = Options.RegisterPage({ id = Options.WINDOWS_PAGE, section = mod.section, label = "More windows",
@@ -558,6 +690,19 @@ local function allPages()
     return out
 end
 
+-- A page can file its fade rows under another section's card on General's Fade
+-- page (page.fadeSection), listed there even while the page itself is hidden.
+-- Another addon's pages are left out: their fades stay on their own pages.
+function Options.FadePages(sectionId)
+    local out = {}
+    for _, p in ipairs(allPages()) do
+        local own = p.section == sectionId
+        if p.owner then -- not on Daylight UI's Fade page
+        elseif p.fadeSection == sectionId or (own and not p.fadeSection and pageShown(p)) then out[#out + 1] = p end
+    end
+    return out
+end
+
 -- The setting a row saves: scope and path, and for a bar end menu its flip
 -- switch third. Nil for a row that saves no one setting of its own. A row
 -- with its own get and set names it with item.saves = { scope, path }.
@@ -720,29 +865,58 @@ end
 
 -- Matches both the translated text and the English, since support and most
 -- guides use English.
+-- Each text is made lowercase once: a search goes through thousands of them on
+-- every letter typed.
+local low = {}
+local function both(text)
+    local s = low[text]
+    if not s then
+        local shown = L[text]
+        s = string.lower(text)
+        if shown ~= text then s = s .. "\n" .. string.lower(shown) end
+        low[text] = s
+    end
+    return s
+end
+
 local function has(text, query)
-    if type(text) ~= "string" then return false end
-    if string.find(string.lower(text), query, 1, true) ~= nil then return true end
-    local shown = L[text]
-    return shown ~= text and string.find(string.lower(shown), query, 1, true) ~= nil
+    return type(text) == "string" and string.find(both(text), query, 1, true) ~= nil
 end
 
 -- Matches an item's label, description, button text, card title or its
 -- search words (the name players know a setting by when the row doesn't
 -- print it, like "paging" for the bars' page rows). Text items never match;
 -- a custom item only when it names its own search words.
+-- query is lowercase already.
+local function matches(group, item, query)
+    if item.type == "text" or (item.type == "custom" and not item.search) or item.noSearch then return false end
+    return has(item.label, query) or has(item.desc, query) or has(item.text, query) or has(group.label, query)
+        or has(item.search, query) or Options.MatchesPick(item, query)
+end
 function Options.Matches(group, item, query)
     if query == nil or query == "" then return true end
-    if item.type == "text" or (item.type == "custom" and not item.search) or item.noSearch then return false end
-    query = string.lower(query)
-    return has(item.label, query) or has(item.desc, query) or has(item.text, query) or has(group.label, query)
-        or has(item.search, query)
+    return matches(group, item, string.lower(query))
+end
+
+local picked = setmetatable({}, { __mode = "k" })
+-- A row of one thing in a pick list (W.PickList) is also found by that
+-- thing's name before its own ("Action Bar 5 rows").
+function Options.MatchesPick(item, query)
+    local pick, label = item.pickLabel, item.label
+    if type(pick) ~= "string" or type(label) ~= "string" then return false end
+    local was = picked[item]
+    if not was or was.pick ~= pick or was.label ~= label then
+        was = { pick = pick, label = label,
+            low = string.lower(pick .. " " .. label .. "\n" .. L[pick] .. " " .. L[label]) }
+        picked[item] = was
+    end
+    return string.find(was.low, query, 1, true) ~= nil
 end
 
 -- ---------------------------------------------------------------------
 -- NEW tags. A row with since = "<version>" is tagged while that version is
 -- newer than the player's baseline: the version they updated from
--- (Options.NoteVersion), or an older one picked on Home. Fresh characters
+-- (Options.NoteVersion), or an older one picked on Appearance. Fresh characters
 -- get no tags. Searching "new" lists them all.
 -- ---------------------------------------------------------------------
 
@@ -811,34 +985,193 @@ local function asksForNew(query)
     return string.lower(query):match("^%s*(.-)%s*$") == string.lower(L["NEW"])
 end
 
--- Shared by results and counts: not a text item, matches, not hidden now.
-local function found(page, group, item, query)
-    if item.type == "text" or Options.IsHidden(page, item) then return false end
-    return Options.Matches(group, item, query) or (asksForNew(query) and Options.IsNew(item))
+-- Shared by results and counts: not a text item, matches, not hidden now. Words
+-- first: asking a row whether it's hidden runs its own code.
+local function found(page, group, item, query, new)
+    if item.type == "text" then return false end
+    if not (matches(group, item, query) or (new and Options.IsNew(item))) then return false end
+    -- A pick list's rows are found whichever thing is picked, by their own rule.
+    if item.pickSearch then
+        return item.baseHidden == nil or item.baseHidden(Options.Getter(page)) ~= true
+    end
+    return not Options.IsHidden(page, item)
+end
+
+-- Old place names and the words players use for a thing, each to where it
+-- lives now: a page id (every row on it), or "pageId|key" (one row). Typing
+-- the start of one, three letters or more, finds those too. Keys are lower
+-- case, with ">" read as a space ("General > Fade").
+Options.ALIASES = {
+    ["extras"] = { "QoL.qol", "QoL.scenes", "UnitFrames.extras" },
+    ["quality of life"] = { "QoL.qol", "QoL.scenes" },
+    ["qol"] = { "QoL.qol", "QoL.scenes" },
+    ["info panel"] = { "InfoPanel.panel", "InfoPanel.map", "InfoPanel.xp", "InfoPanel.meter", "InfoPanel.data",
+        "InfoPanel.databar" },
+    ["general fade"] = { "fade" },
+    ["general look"] = { "appearance" },
+    ["general size"] = { "appearance" },
+    ["general gradients"] = { "gradients" },
+    ["frames"] = { "UnitFrames.player", "UnitFrames.target", "UnitFrames.party", "UnitFrames.raid" },
+    ["plates"] = { "Nameplates.plates" },
+    ["cdm"] = { "cdm.layout" },
+    ["cooldowns"] = { "cdm.layout" },
+    ["gamepad"] = { "ActionBars.controller", "ActionBars.controllerhud", "controllerlayout" },
+    ["skins"] = { "Skins.skins" },
+    ["colors"] = { "UnitFrames.colors" },
+    ["orbs"] = { "InfoPanel.xp|xpGain" },
+    ["overheal"] = { "UnitFrames.colors|colors.overheal" },
+    ["personal resource"] = { "UnitFrames.personal" },
+    ["combo points"] = { "UnitFrames.extras" },
+    ["range"] = { "UnitFrames.extras" },
+}
+
+local function aliasText(query)
+    query = string.lower(query):gsub("[>›]", " "):gsub("%s+", " ")
+    return (query:match("^%s*(.-)%s*$"))
+end
+
+-- A row an alias for its page brings up: anything search could find there.
+local function listable(page, group, item)
+    if item.type == "text" or item.noSearch or (item.type == "custom" and not item.search) then return false end
+    return not Options.IsHidden(page, item)
+end
+
+-- What the aliases the text starts point at: { [pageId] = { all = true } or
+-- { [key] = true } }, or nil for none.
+local function aliasTargets(query)
+    local q = aliasText(query)
+    if #q < 3 then return nil end
+    local wanted, any = {}, false
+    for name, targets in pairs(Options.ALIASES) do
+        if name:sub(1, #q) == q then
+            for _, t in ipairs(targets) do
+                local id, key = t:match("^(.-)|(.+)$")
+                id = id or t
+                wanted[id] = wanted[id] or {}
+                if key then wanted[id][key] = true else wanted[id].all = true end
+                any = true
+            end
+        end
+    end
+    return any and wanted or nil
+end
+
+local function aliased(w, page, group, item)
+    return w and (w.all or (item.key ~= nil and w[item.key])) and listable(page, group, item) or false
+end
+
+-- The aliases' rows for query, after the ones already found.
+local function aliasHits(query, out)
+    local wanted = aliasTargets(query)
+    if not wanted then return end
+    local had = {}
+    for _, hit in ipairs(out) do had[hit.item] = hit.page end
+    for _, page in Options.Pages() do
+        local w = wanted[page.id]
+        if w then
+            for _, group in ipairs(page.groups) do
+                for _, item in ipairs(group.items) do
+                    if had[item] ~= page and aliased(w, page, group, item) then
+                        had[item] = page
+                        out[#out + 1] = { page = page, group = group, item = item }
+                    end
+                end
+            end
+        end
+    end
 end
 
 -- Every visible setting matching query, in window order, as
--- { page, group, item }.
+-- { page, group, item }; then the rows an alias points at.
 function Options.Search(query)
     local out = {}
     if query == nil or query == "" then return out end
+    Options.Sweep()
+    query = string.lower(query)
+    local new = asksForNew(query)
     for _, page in Options.Pages() do
         for _, group in ipairs(page.groups) do
             for _, item in ipairs(group.items) do
-                if found(page, group, item, query) then
+                if found(page, group, item, query, new) then
                     out[#out + 1] = { page = page, group = group, item = item }
                 end
             end
         end
     end
+    aliasHits(query, out)
     return out
+end
+
+-- How well a row's name fits the text: 1 starts with it, 2 a word in it
+-- starts with it, 3 holds it, 4 found some other way. Either the English
+-- name or the translated one counts.
+local function fit(item, q)
+    local best = 4
+    local label = type(item.label) == "string" and item.label or nil
+    if not label then return best end
+    for _, name in ipairs({ label, L[label] }) do
+        local low = string.lower(name)
+        local at = string.find(low, q, 1, true)
+        if at == 1 then return 1 end
+        if at then
+            local word = string.find(" " .. low, "[^%w]" .. q:gsub("%p", "%%%0"))
+            best = math.min(best, word and 2 or 3)
+        end
+    end
+    return best
+end
+
+-- A new list of the same hits, best names first: one starting with the text,
+-- then a word in it starting with it, then holding it, then the rest. Equal
+-- fits keep their order.
+function Options.Rank(hits, query)
+    local q = string.lower(query or ""):match("^%s*(.-)%s*$")
+    local tiers = { {}, {}, {}, {} }
+    for _, hit in ipairs(hits) do
+        local t = q ~= "" and fit(hit.item, q) or 4
+        tiers[t][#tiers[t] + 1] = hit
+    end
+    local out = {}
+    for _, tier in ipairs(tiers) do
+        for _, hit in ipairs(tier) do out[#out + 1] = hit end
+    end
+    return out
+end
+
+-- Where a row lives, translated: "Group › Page · Card". The page is left out
+-- when it has the group's name, the card when the hit has none. A plugin's
+-- page, in no group, is under its section's name.
+function Options.Path(hit)
+    local page = hit.page
+    local pageName = Options.Text(Options.PageLabel(page.id) or page.label or "")
+    local g = Options.GroupOf and Options.GroupOf(page.id)
+    local top
+    if g then top = Options.Text(g.label)
+    else
+        for _, s in ipairs(Options.Sections()) do
+            if s.id == page.section then top = Options.Text(s.label) end
+        end
+    end
+    local path = (not top or top == "" or top == pageName) and pageName or (top .. " › " .. pageName)
+    if hit.item and type(hit.item.pickLabel) == "string" then
+        path = path .. " · " .. Options.Text(hit.item.pickLabel)
+    end
+    local card = hit.group
+    if card and not card.bare and type(card.label) == "string" and card.label ~= "" then
+        path = path .. " · " .. Options.Text(card.label)
+    end
+    return path
 end
 
 function Options.CountMatches(page, query)
     local n = 0
+    local w = query ~= nil and query ~= "" and aliasTargets(query)
+    w = w and w[page.id]
+    local q = string.lower(query or "")
+    local new = asksForNew(q)
     for _, group in ipairs(page.groups) do
         for _, item in ipairs(group.items) do
-            if found(page, group, item, query) then n = n + 1 end
+            if found(page, group, item, q, new) or aliased(w, page, group, item) then n = n + 1 end
         end
     end
     return n
@@ -910,7 +1243,7 @@ function Options.PickCard(spec)
             items[#items + 1] = item
         end
     end
-    local group = { label = spec.label, desc = spec.desc, tab = spec.tab, items = items }
+    local group = { label = spec.label, desc = spec.desc, tab = spec.tab, switch = spec.switch, items = items }
     -- Selects the choice a key belongs to and returns true, else does nothing.
     function group.reveal(key)
         local id = owner[key]
@@ -1129,13 +1462,13 @@ end
 -- "the health bar" etc.
 function Options.BarRow(key, label, what, dis)
     local item = Options.MediaPick("bar", key, label .. " texture",
-        "The fill of " .. what .. ". General uses the bar texture on General > Appearance.")
+        "The fill of " .. what .. ". General uses the bar texture on Look › Appearance.")
     item.disabled = dis
     return item
 end
 function Options.BackRow(key, label, what, dis)
     local item = Options.MediaPick("back", key .. "Back", label .. " background",
-        "The empty part of " .. what .. ", behind the fill. General uses the bar background on General > Appearance.")
+        "The empty part of " .. what .. ", behind the fill. General uses the bar background on Look › Appearance.")
     item.disabled = dis
     return item
 end
@@ -1317,7 +1650,7 @@ function Options.GlowPartRows(prefix, kind, dis, hide, unit)
     local style = { type = "dropdown", key = key("glowPart"), label = "Border glow", since = since, search = "halo neon",
         values = { general = "Same as General", off = "Off", soft = "Soft", neon = "Neon" },
         order = { "general", "off", "soft", "neon" },
-        desc = (GLOW_PART_WORDS[kind] or GLOW_PART_WORDS.section) .. " Same as General follows General > Appearance > Border glow, and Off keeps it plain. "
+        desc = (GLOW_PART_WORDS[kind] or GLOW_PART_WORDS.section) .. " Same as General follows Look › Appearance · Border glow, and Off keeps it plain. "
             .. "Soft or Neon gives it a glow of its own, with its own color, size and strength in the rows below.",
         disabled = dis,
         -- A style's own size and strength go into the two sliders.
@@ -1371,12 +1704,12 @@ function Options.LookRows(path, dis, since, extra, borderOnly)
     end
     local rows = {
         { type = "toggle", key = path .. ".global", label = "Use Daylight UI global style", since = "2.2", disabled = dis,
-          desc = borderOnly and "When on, this wears the borders and shadows set on General > Appearance. Turn it off to give it its own in the rows below."
-              or "When on, this wears the borders, shadows and background set on General > Appearance, like every Daylight UI window. Turn it off to give it its own in the rows below." },
+          desc = borderOnly and "When on, this wears the borders and shadows set on Look › Appearance. Turn it off to give it its own in the rows below."
+              or "When on, this wears the borders, shadows and background set on Look › Appearance, like every Daylight UI window. Turn it off to give it its own in the rows below." },
         row({ type = "toggle", key = path .. ".heavyBorder", label = "Heavy border",
               desc = "Adds a warm band inside the black outline, lit along the top. When off, the border is a plain dark line." }),
         row({ type = "toggle", key = path .. ".gradientBorder", label = "Accent gradient border",
-              desc = "When the accent color is a gradient (Daylight's, your class's or your own), the border runs along it. Needs Gradients on (General > Gradients).",
+              desc = "When the accent color is a gradient (Daylight's, your class's or your own), the border runs along it. Needs Gradients on (Look › Gradients).",
               disabled = function()
                   local a = DUI:Get("general", "accent")
                   return (a ~= "gradient" and a ~= "classGradient" and a ~= "customGradient") or DUI.Gradients.Flat()
@@ -1427,7 +1760,7 @@ function Options.ApplyGlobalStyle()
 end
 -- extra: optional fields for the row (e.g. the action bars' cdm = true).
 function Options.FontRow(key, label, what, dis, extra)
-    local item = Options.MediaPick("font", key, label, what .. ". General uses the font on General > Appearance.", extra)
+    local item = Options.MediaPick("font", key, label, what .. ". General uses the font on Look › Appearance.", extra)
     item.disabled = dis
     return item
 end
@@ -1466,12 +1799,15 @@ Options.RegisterSection("core", "General", 0)
 -- The Extras section lives here rather than in QoL because skins and the
 -- character, NPC and spellbook windows use it even with QoL disabled.
 Options.RegisterSection("QoL", "Extras", 150)
+-- Every controller setting, from the core and the modules alike. Each of its
+-- pages is hidden while the game's controller mode is off, so a mouse player
+-- never sees the section.
+Options.RegisterSection("Controller", "Controller", 112)
 
--- Home page banner (1024 x 512, cropped to its middle band), assembled from
+-- The sunrise banner (1024 x 512, cropped to a band), assembled from
 -- layers (tools/make_logo.py --layers) so it can animate a sunrise: horizon
 -- lines slide in, the sun rises with a glow, then the wordmark and tagline
 -- fade in and a light sweeps across. With motion off it's just shown.
-Options.BANNER_CROP = { 0.2, 0.8 }   -- visible fraction of its height
 Options.BANNER_W, Options.BANNER_H = 1024, 512
 -- Layer boxes in banner px (x0, y0, x1, y1), as printed by make_logo.py.
 Options.BANNER_LAYERS = {
@@ -1542,7 +1878,7 @@ end
 
 -- Sunrise banner frame showing the crop band ({ top, bottom } fractions).
 -- Height = width / 2 * band. sr.Play() runs it from the start, sr.Place(t)
--- jumps to t seconds. Used on Home and in the setup guide's welcome.
+-- jumps to t seconds. The setup guide's welcome shows it; Home reuses its art.
 function Options.NewSunrise(parent, crop)
     local M = DUI.Motion
     local sr = CreateFrame("Frame", nil, parent)
@@ -1606,227 +1942,47 @@ function Options.NewSunrise(parent, crop)
     return sr
 end
 
-local BANNER = {
-    type = "custom", label = "",
-    build = function(row)
-        row.sunrise = Options.NewSunrise(row, Options.BANNER_CROP)
-        row.sunrise:SetAllPoints(row)
-        row:SetScript("OnShow", function() row.sunrise.Play() end)
-        row.sunrise.Play()   -- the row is built already shown, so no OnShow fires
-    end,
-    update = function(row) row.sunrise.Place() end,
-    height = function(row)
-        local w = row:GetWidth()
-        if type(w) ~= "number" or w <= 0 then w = (DUI.OptionsPanel and DUI.OptionsPanel.CONTENT_WIDTH) or 600 end
-        return w * Options.BANNER_H / Options.BANNER_W * (Options.BANNER_CROP[2] - Options.BANNER_CROP[1])
-    end,
-}
-
--- Greeting under the banner, plus profile, module count and version, with
--- What's new and Ko-fi links below.
-Options.HOME_RISE = 10      -- greeting rise distance, px
-Options.HOME_STAT_W = 104   -- width of each stat column
-Options.HOME_GREETING_H = 112
-local function moduleCount()
-    local on, all = 0, 0
-    for _, mod in DUI.Modules() do
-        all = all + 1
-        if mod.enabled then on = on + 1 end
-    end
-    return on, all
+-- Home's quick actions, run from its first slab exactly as these buttons run.
+-- Copies with a key of their own, so search finds them on Home and a jump
+-- lights them there; Home's slab draws them, never a card (drawnBy).
+local function homeQuick(item, key)
+    local copy = {}
+    for k, v in pairs(item) do copy[k] = v end
+    copy.key, copy.drawnBy = key, "home"
+    return copy
 end
+Options.HOME_QUICK = { homeQuick(PREVIEW, "quick.preview"), homeQuick(UNLOCK, "quick.unlock"),
+    homeQuick(RESET_POSITIONS, "quick.reset"), homeQuick(SETUP, "quick.setup"), homeQuick(TOUR, "quick.tour") }
+Options.ModuleList = moduleList
 
-local GREETING = {
+-- Home's whole first screen (Options/Home.lua), stretched past the page's
+-- margins to the content area's edges; Language and New options follow below.
+local HOME_SCENE = {
     type = "custom", label = "",
     build = function(row)
-        local W, M, Style = DUI.Widgets, DUI.Motion, DUI.Style
-        local SIZE = Style.SIZE
-        row.hold = CreateFrame("Frame", nil, row)
-        row.hold:SetAllPoints(row)
-        local h = row.hold
-
-        -- Stats, right to left: version, modules, profile.
-        local function stat(i, label)
-            local s = {}
-            s.value = Style.Text(h, SIZE.head, "LEFT")
-            s.value:SetPoint("TOPRIGHT", h, "TOPRIGHT", -W.PAD - (i - 1) * Options.HOME_STAT_W, -14)
-            s.value:SetWidth(Options.HOME_STAT_W - 12)
-            s.value:SetWordWrap(false)
-            s.label = Style.Text(h, SIZE.small, "LEFT")
-            s.label:SetPoint("TOPLEFT", s.value, "BOTTOMLEFT", 0, -4)
-            s.label:SetText(L[label])
-            return s
-        end
-        row.version = stat(1, "Version")
-        row.modules = stat(2, "Modules on")
-        row.profile = stat(3, "Profile")
-        -- Profile name and version are values, not text to translate.
-        row.profile.value.english, row.version.value.english = true, true
-        local tip = CreateFrame("Frame", nil, h)
-        tip:SetPoint("TOPLEFT", row.modules.value, "TOPLEFT", 0, 2)
-        tip:SetPoint("BOTTOMRIGHT", row.modules.label, "BOTTOMRIGHT", 0, -2)
-        tip:EnableMouse(true)
-        tip:SetScript("OnEnter", function(self) W.Tooltip(self, L["Modules on"], moduleList()) end)
-        tip:SetScript("OnLeave", W.HideTooltip)
-
-        -- Links under the stats.
-        local news = W.Link(h)
-        news.SetLabel(L["What's new"])
-        news:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -W.PAD, 10)
-        news:SetScript("OnClick", function()
-            local P = DUI.OptionsPanel
-            if P then P.ShowSection("patchnotes") end
-        end)
-
-        local edge = row.profile.value
-        row.hello = Style.Text(h, SIZE.title, "LEFT")
-        row.hello:SetPoint("TOPLEFT", h, "TOPLEFT", W.PAD, -12)
-        row.hello:SetPoint("RIGHT", edge, "LEFT", -16, 0)
-        row.hello:SetWordWrap(false)
-        row.line1 = Style.Text(h, SIZE.body, "LEFT")
-        row.line1:SetPoint("TOPLEFT", row.hello, "BOTTOMLEFT", 0, -8)
-        row.line1:SetPoint("RIGHT", edge, "LEFT", -16, 0)
-        row.line1:SetText(L["Pick a page on the left to shape your interface. Changes apply as you make them."])
-        row.line2 = Style.Text(h, SIZE.small, "LEFT")
-        row.line2:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT", W.PAD, 14)
-        row.line2:SetPoint("RIGHT", news, "LEFT", -16, 0)
-        row.line2:SetWordWrap(false)
-        row.line2:SetText(L["Hover a setting to see what it does; the arrow beside a changed setting puts it back."])
-
-        -- Painted on show so the name, accent and stats are current.
-        -- count makes the module number count up from 0.
-        function row.Paint(count)
-            local I = DUI.Installer
-            row.hello:SetText(I and I.GreetingText() or "")
-            Style.InkText(row.hello, "VALUE")
-            Style.InkText(row.line1, "TEXT")
-            Style.InkText(row.line2, "LABEL")
-            for _, s in ipairs({ row.profile, row.modules, row.version }) do Style.InkText(s.label, "LABEL") end
-            row.profile.value:SetText(DUI.DB.ActiveName() or "")
-            Style.InkText(row.profile.value, "VALUE")
-            row.version.value:SetText(tostring(DUI.VERSION or ""))
-            Style.InkText(row.version.value, "VALUE")
-            -- Uses the window's Daylight color, not the accent.
-            row.modules.value:SetTextColor(Style.SweepAt())
-            local on, all = moduleCount()
-            local function fmt(n) return string.format("%d / %d", n, all) end
-            if count then M.CountTo(row.modules.value, 0, fmt) end
-            M.CountTo(row.modules.value, on, fmt, M.SLOW)
-        end
-        row:SetScript("OnShow", function()
-            M.SlideIn(row.hold, 0, -Options.HOME_RISE, M.NORMAL, M.FAST)
-            row.Paint(true)
-        end)
-        row.Paint()
+        row.home = Options.NewHome(row)
+        row.home:SetPoint("TOPLEFT", row, "TOPLEFT", -DUI.OptionsPanel.CONTENT_LEFT, 0)
     end,
-    update = function(row) row.Paint() end,
-    height = function() return Options.HOME_GREETING_H end,
-}
-
--- Shared profiles card: points to setups other players share on the
--- Daylight UI site. The button shows the link to copy, since addons can't
--- open a browser, and a smaller link imports one here.
-Options.HOME_PROFILES_H = 118
-local SHARED_PROFILES = {
-    type = "custom", label = "", noSearch = true,
-    build = function(row)
-        local W, M, Style = DUI.Widgets, DUI.Motion, DUI.Style
-        local SIZE = Style.SIZE
-        row.hold = CreateFrame("Frame", nil, row)
-        row.hold:SetAllPoints(row)
-        local h = row.hold
-
-        -- Soft Daylight wash from the left, under everything.
-        row.wash = h:CreateTexture(nil, "BACKGROUND")
-        row.wash:SetTexture("Interface\\Buttons\\WHITE8X8")
-        row.wash:SetAllPoints(h)
-        W.TintDaylight(row.wash, 0.07)
-
-        local P = DUI.OptionsPanel
-        row.browse = P.SupportButton(h, L["Browse profiles"], function() P.ShowProfilesSite() end, 32, 160)
-        row.browse:SetPoint("TOPRIGHT", h, "TOPRIGHT", -W.PAD, -24)
-        row.import = W.Link(h)
-        row.import.SetLabel(L["Import one here"])
-        row.import:SetPoint("TOP", row.browse, "BOTTOM", 0, -10)
-        row.import:SetScript("OnClick", function() P.Show("profiles") end)
-
-        row.kicker = Style.Text(h, SIZE.small, "LEFT")
-        row.kicker:SetPoint("TOPLEFT", h, "TOPLEFT", W.PAD, -14)
-        row.kicker:SetText(L["Shared by players"])
-        row.title = Style.Text(h, SIZE.title, "LEFT")
-        row.title:SetPoint("TOPLEFT", row.kicker, "BOTTOMLEFT", 0, -6)
-        row.title:SetText(DUI.GradientText(L["Find your perfect setup"]))
-        row.text = Style.Text(h, SIZE.body, "LEFT")
-        row.text:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -8)
-        -- Its width is set by height(row), which runs on every layout, so it wraps at the width it gets.
-        row.text:SetText(L["Ready-made profiles from other Daylight UI players, from calm questing looks to raid healer layouts. Pick one you like, copy its string, import it in a click."])
-        row.site = Style.Text(h, SIZE.small, "LEFT")
-        row.site:SetPoint("TOPLEFT", row.text, "BOTTOMLEFT", 0, -6)
-        row.site:SetText((P.PROFILES_SITE:gsub("^https?://www%.", "")))
-        row.site.english = true
-
-        -- Light sweep across the card on show.
-        row.shine = h:CreateTexture(nil, "OVERLAY")
-        row.shine:SetTexture(DUI.MEDIA .. "glow.png")
-        row.shine:SetBlendMode("ADD")
-        row.shine:SetHeight(Options.HOME_PROFILES_H + 20)
-        row.shine:Hide()
-
-        function row.Paint()
-            Style.InkText(row.kicker, "LABEL")
-            Style.InkText(row.text, "TEXT")
-            W.TextDaylight(row.site)   -- window color, not the accent
-        end
-        row:SetScript("OnShow", function()
-            M.SlideIn(row.hold, 0, -Options.HOME_RISE, M.NORMAL, M.FAST)
-            M.Sweep(row.shine, h, { width = 120, dur = M.SLOW * 3, alpha = 0.18,
-                color = { Style.SweepAt() } })
-        end)
-        row.Paint()
-    end,
-    update = function(row) row.Paint() end,
-    -- Taller than HOME_PROFILES_H when a narrow window wraps the text to more lines.
+    update = function(row) row.home.Paint() end,
     height = function(row)
-        local W = DUI.Widgets
-        local w = row:GetWidth()
-        if type(w) ~= "number" or w <= 0 then w = (DUI.OptionsPanel and DUI.OptionsPanel.CONTENT_WIDTH) or 600 end
-        local tw = w - 2 * W.PAD - row.browse:GetWidth() - 24
-        if tw <= 0 then return Options.HOME_PROFILES_H end
-        row.text:SetWidth(tw)
-        local function tall(fs) local v = fs:GetStringHeight(); return type(v) == "number" and v or 0 end
-        local h = 14 + tall(row.kicker) + 6 + tall(row.title) + 8 + tall(row.text) + 6 + tall(row.site) + 14
-        return math.max(Options.HOME_PROFILES_H, math.ceil(h))
+        local P = DUI.OptionsPanel
+        local card = row:GetParent()
+        local w = card and card:GetWidth()
+        if type(w) ~= "number" or w <= 0 then w = P.ContentWidth() end
+        local f = P.Frame()
+        local h = f and f:GetHeight()
+        if type(h) ~= "number" or h <= 0 then h = P.SIZE[2] end
+        row.home.Fit(w + P.CONTENT_LEFT + P.CONTENT_RIGHT, h - 2 * P.OUTLINE)
+        return row.home:GetHeight()
     end,
 }
 
 Options.RegisterPage({
     id = "home", section = "core", label = "Home", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
-    desc = "A soft, minimal interface.",
+    desc = "A soft, minimal interface.", bleed = true,
     groups = {
-        { label = "", bare = true, items = { BANNER } },
-        { label = "", items = { GREETING } },
-        { label = "", items = { SHARED_PROFILES } },
-        { label = "Quick actions", items = { PREVIEW, UNLOCK, RESET_POSITIONS, SETUP, TOUR } },
-        { label = "Language", items = {
-            { type = "dropdown", label = "Daylight UI's language", since = "2.2.5", reload = true,
-              search = "Language Translation",
-              desc = "The language of Daylight UI's own text: these options, the setup guide and its frames. "
-                  .. "The game's own text, such as spell and item names, stays in your game's language. Shows after a /reload.",
-              choices = Options.LanguageChoices, preview = "font", fetch = Options.LanguageFont,
-              get = function() return DUI.DB.Root().language or "auto" end,
-              set = function(v) DUI.DB.Root().language = v ~= "auto" and v or nil end },
-        } },
-        { label = "New options", items = {
-            { type = "dropdown", label = "Show NEW on options added since", noSearch = true,
-              desc = "Rows added after this version carry a NEW tag as you go through the pages. Search for new to list them all.",
-              choices = Options.NewSinceChoices,
-              get = function() return Options.NewSince() or "none" end,
-              set = function(v)
-                  DUI.DB.Root().newSince = v
-                  local P = DUI.OptionsPanel
-                  if P and P.IsShown and P.IsShown() then P.Refresh() end
-              end },
-        } },
+        { label = "", bare = true, items = { HOME_SCENE } },
+        { label = "Quick actions", items = Options.HOME_QUICK },
     },
 })
 
@@ -1898,6 +2054,15 @@ Options.RegisterPage({
     desc = "The look shared by everything Daylight UI draws.",
     groups = {
         { label = "Themes", wide = true, items = { THEMES } },
+        { label = "Language", items = {
+            { type = "dropdown", label = "Daylight UI's language", since = "2.2.5", reload = true,
+              search = "Language Translation",
+              desc = "The language of Daylight UI's own text: these options, the setup guide and its frames. "
+                  .. "The game's own text, such as spell and item names, stays in your game's language. Shows after a /reload.",
+              choices = Options.LanguageChoices, preview = "font", fetch = Options.LanguageFont,
+              get = function() return DUI.DB.Root().language or "auto" end,
+              set = function(v) DUI.DB.Root().language = v ~= "auto" and v or nil end },
+        } },
         { label = "Font", items = {
             { type = "dropdown", key = "font", label = "Font", choices = fontChoices, fallback = "expressway",
               preview = "font", fetch = function(key)
@@ -1922,8 +2087,8 @@ Options.RegisterPage({
                   .. "or a new font above, shows on the game's text after a /reload." },
             { type = "dropdown", key = "textOutline", label = "Text outline",
               values = { OUTLINE = "Thin", THICKOUTLINE = "Thick", [""] = "None" }, order = { "OUTLINE", "THICKOUTLINE", "" },
-              desc = "A dark edge around the letters on Daylight UI's frames, so text stays readable over a busy world. Combat text has its own (General > Combat text)." },
-            { type = "toggle", key = "textShadow", label = "Text shadow", desc = "A small soft drop shadow under text. Combat text has its own (General > Combat text)." },
+              desc = "A dark edge around the letters on Daylight UI's frames, so text stays readable over a busy world. Combat text has its own (Buffs and alerts › Combat text)." },
+            { type = "toggle", key = "textShadow", label = "Text shadow", desc = "A small soft drop shadow under text. Combat text has its own (Buffs and alerts › Combat text)." },
             { type = "dropdown", key = "numbers", label = "Health and power numbers",
               values = DUI.Health.NUMBERS, order = DUI.Health.NUMBER_ORDER,
               desc = "How health and power numbers are written on unit frames, extra texts and nameplates. "
@@ -2017,7 +2182,7 @@ Options.RegisterPage({
             { type = "toggle", key = "heavyBorder", label = "Heavy border",
               desc = "Adds a warm band inside the black outline, lit along the top. When off, the border is a plain dark line." },
             { type = "toggle", key = "gradientBorder", label = "Gradient window borders",
-              desc = "When the accent color is a gradient (Daylight's, your class's or your own), every Daylight UI border runs along it: windows, panels, frames and nameplates. Needs Gradients on (General > Gradients).",
+              desc = "When the accent color is a gradient (Daylight's, your class's or your own), every Daylight UI border runs along it: windows, panels, frames and nameplates. Needs Gradients on (Look › Gradients).",
               disabled = function(get)
                   local a = get("accent")
                   local plugin = DUI.Style.PLUGIN_ACCENTS[a]
@@ -2058,7 +2223,7 @@ Options.RegisterPage({
               desc = "Turns Use Daylight UI global style back on for every window and panel, so they all match the borders, shadows and background here.",
               func = function() Options.ApplyGlobalStyle() end },
         } },
-        { label = "Motion", items = {
+        { switch = "motion", label = "Motion", items = {
             { type = "toggle", key = "motion", label = "Motion effects",
               desc = "Windows glide in and out, tooltips fade in, a spell's icon pops when it's ready, gold and XP count up. When off, everything snaps into place." },
             { type = "dropdown", key = "windowMotion", label = "Window motion", since = "2.5.6",
@@ -2067,19 +2232,19 @@ Options.RegisterPage({
               hidden = function() return #DUI.Motion.WINDOW_MOTION_ORDER <= 1 end,
               disabled = function(get) return get("motion") == false end,
               desc = "How Daylight UI's windows move as they open and close. Motions other than Glide come from addons "
-                  .. "you have installed. Needs Motion effects (General > Appearance)." },
+                  .. "you have installed. Needs Motion effects (Look › Appearance)." },
             { type = "dropdown", key = "buttonGlow", label = "Main button glow",
               choices = function() return DUI.Motion.GlowChoices("Off") end,
               disabled = function(get) return get("motion") == false end,
-              desc = "The soft light moving round the main button of a Daylight UI window (Accept, Complete, Send...), in the style you pick, or Off for none. Needs Motion effects (General > Appearance)." },
+              desc = "The soft light moving round the main button of a Daylight UI window (Accept, Complete, Send...), in the style you pick, or Off for none. Needs Motion effects (Look › Appearance)." },
             { type = "toggle", key = "portraitFlare", label = "Window icon flare", since = "1.8.3",
               disabled = function(get) return get("motion") == false end,
-              desc = "A halo and a ring of embers light the round icon at the top of a window as it opens. Needs Motion effects (General > Appearance)." },
+              desc = "A halo and a ring of embers light the round icon at the top of a window as it opens. Needs Motion effects (Look › Appearance)." },
             { type = "toggle", key = "smoothBars", label = "Smooth bars",
               disabled = function(get) return get("motion") == false end,
-              desc = "Bars glide to their new value instead of jumping. Needs Motion effects (General > Appearance)." },
+              desc = "Bars glide to their new value instead of jumping. Needs Motion effects (Look › Appearance)." },
         } },
-        { label = "Sound", items = {
+        { switch = "sounds", label = "Sound", items = {
             { type = "toggle", key = "sounds", label = "Soft UI sounds",
               desc = "Quiet, soft clicks for windows, menus and toggles, in place of the game's own. When off, you hear the game's own sounds everywhere." },
             soundKind("windows", "Windows open & close",
@@ -2102,6 +2267,17 @@ Options.RegisterPage({
               default = function() return true end,
               hidden = function() local m = DUI:GetModule("Quests") return not (m and m.enabled) end,
               disabled = function(get) return get("sounds") == false end },
+        } },
+        { label = "New options", items = {
+            { type = "dropdown", label = "Show NEW on options added since", noSearch = true,
+              desc = "Rows added after this version carry a NEW tag as you go through the pages. Search for new to list them all.",
+              choices = Options.NewSinceChoices,
+              get = function() return Options.NewSince() or "none" end,
+              set = function(v)
+                  DUI.DB.Root().newSince = v
+                  local P = DUI.OptionsPanel
+                  if P and P.IsShown and P.IsShown() then P.Refresh() end
+              end },
         } },
     },
 })
@@ -2137,11 +2313,11 @@ local function barFxItems(spec, c)
           update = function(row) row.sample.Apply() end,
           height = function() return BARFX_PREVIEW_H + 16 end },
         { type = "dropdown", key = base .. "style", label = c.label .. " animation", since = "1.8.5",
-          choices = function() return DUI.BarFx.Choices(c.kind == "power") end,
+          choices = function() return DUI.BarFx.Choices(c.kind == "power") end, fallback = "none",
           disabled = off,
           desc = "How the bar moves. Flow rolls the bar's colors along it; Tide swells softly through it and surges with every heal and hit." ..
                  (c.kind == "power" and " By power type picks one that suits mana, rage or energy." or "") ..
-                 " Needs Motion effects (General > Appearance)." },
+                 " Needs Motion effects (Look › Appearance)." },
         { type = "slider", key = base .. "speed", label = "Animation speed", min = 0.25, max = 3, step = 0.05, unit = "x", since = "1.8.5",
           disabled = none, desc = "How fast the animation moves. 1x is its usual pace." },
         { type = "toggle", key = base .. "flip", label = "Flip direction", since = "2.4.3",
@@ -2207,6 +2383,7 @@ local fadePage = Options.RegisterPage({
 })
 DUI.On("Login", function()
     for _, group in ipairs(DUI.Fade.HubGroups()) do fadePage.groups[#fadePage.groups + 1] = group end
+    Options.Seal(fadePage)
 end)
 
 -- Damage numbers page: the game's own floating numbers (DamageText.lua).
@@ -2238,7 +2415,7 @@ end
 
 Options.RegisterPage({
     id = "damage", section = "core", label = "Damage numbers", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
-    desc = "The game's numbers that pop off what you hit and heal. Hits and heals on you: General > Combat text.",
+    desc = "The game's numbers that pop off what you hit and heal. Hits and heals on you: Buffs and alerts › Combat text.",
     sample = function(parent) return DT.Sample(parent) end,
     groups = {
         { label = "Style", items = {
@@ -2320,7 +2497,10 @@ local gradientPage = Options.RegisterPage({
     desc = "The two-color pairs behind the gradient accent, bars, cast bars, reputation and more, wherever a gradient is picked.",
     groups = gradientGroups(),
 })
-DUI.On("GradientsRegistered", function() gradientPage.groups = gradientGroups() end)
+DUI.On("GradientsRegistered", function()
+    gradientPage.groups = gradientGroups()
+    Options.Seal(gradientPage)
+end)
 
 Options.RegisterPage({
     id = "layout", section = "core", label = "Layout", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
@@ -2335,15 +2515,25 @@ Options.RegisterPage({
               desc = "While moving frames, edges and centers line up with other frames. Hold Shift to drop anywhere." },
             RESET_POSITIONS,
         } },
-        { label = "Controller", items = {
-            { type = "toggle", key = "padLootHigh", label = "Loot window in the upper middle", since = "2.8.3",
-              desc = "Opens the loot window in the upper middle of the screen, clear of the controller bars, or where you moved its handle in unlock mode. When off, the game opens it at the hidden mouse pointer.",
-              hidden = function() return not DUI.Pad.Features() end },
-        } },
         { label = "Beta", items = {
             { type = "toggle", key = "hidePTRButton", invert = true, label = "Show the issue reporter",
               hidden = function() return not (DUI.PTRButton and DUI.PTRButton.Available()) end,
               desc = "Blizzard's bug-report button and the quest feedback box that test clients show. When off, they're hidden. Only on beta and PTR." },
+        } },
+    },
+})
+
+-- Controller > Layout. Only in the game's controller mode, where the loot
+-- window moves.
+Options.RegisterPage({
+    id = "controllerlayout", section = "Controller", label = "Layout", order = 30,
+    scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
+    desc = "Where the loot window opens while you play with a controller.",
+    hidden = function() return not DUI.Pad.Features() end,
+    groups = {
+        { label = "Loot window", items = {
+            { type = "toggle", key = "padLootHigh", label = "Loot window in the upper middle", since = "2.8.3",
+              desc = "Opens the loot window in the upper middle of the screen, clear of the controller bars, or where you moved its handle in unlock mode. When off, the game opens it at the hidden mouse pointer." },
         } },
     },
 })

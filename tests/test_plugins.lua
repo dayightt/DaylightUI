@@ -124,14 +124,14 @@ T.test("plugins: a plugin's modules get its own section under the Plugins headin
     T.eq(DUI.OptionsTheme.IconFile("Interface\\AddOns\\MyPlugin\\icon.png"), "Interface\\AddOns\\MyPlugin\\icon.png",
         "its own icon file")
     T.truthy(string.find(DUI.OptionsTheme.IconFile("home"), "ui-section-home", 1, true), "ours by name")
-    -- The rail: the heading over the plugin's button.
+    -- The rail: the heading over the plugin's row.
     local Panel = DUI.OptionsPanel
     Panel.Show("home")
-    local head, b = Panel.Nav().pluginsHead, Panel.NavButton("plugin:MyPlugin")
+    local head, b = Panel.Nav().headings.Plugins, Panel.GroupButton("plugin:MyPlugin")
     T.truthy(head and head:IsShown(), "the Plugins heading")
-    T.eq(stub.Text(head.text), "Plugins")
+    T.eq(stub.Text(head.text), DUI.InstallerChrome.Spaced("Plugins"))
     T.truthy(b:IsShown())
-    T.truthy(select(5, head:GetPoint()) > select(5, b:GetPoint()), "above the plugin's button")
+    T.truthy(select(5, head:GetPoint()) > select(5, b:GetPoint()), "above the plugin's row")
     T.falsy(stub.ChatContains("Options ("), "its pages are valid")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -140,7 +140,7 @@ T.test("plugins: without one, no heading and no Plugins page", function()
     local DUI = stub.Load()
     local Panel = DUI.OptionsPanel
     Panel.Show("home")
-    local head = Panel.Nav().pluginsHead
+    local head = Panel.Nav().headings.Plugins
     T.truthy(head == nil or not head:IsShown(), "no heading")
     T.isnil(DUI.Options.GetPage("plugins"), "no page")
 end)
@@ -174,7 +174,7 @@ T.test("plugins: a mistake in the call is an error; a module naming a plugin tha
     end)
     T.truthy(stub.ChatContains("NoSuchPlugin"), "said")
     T.truthy(DUI:GetModule("Lost").enabled, "still on")
-    T.truthy(sectionOf(DUI, "Lost"), "in a section of its own")
+    T.truthy(sectionOf(DUI, "plugin:Lost"), "in a section of its own")
 end)
 
 T.test("plugins: an error in a plugin's own code says the plugin's name", function()
@@ -317,7 +317,7 @@ T.test("plugins: a plugin that requires Daylight UI without the name in the AddO
     local ok, err, undo
     local DUI = withPlugin(function(DUI)
         stub.addonMeta.Rip = { Title = "Rip Bars" }
-        ok, err, undo = asAddon(from("Rip"), { Rip = { "DaylightUI" } }, function()
+        ok, err, undo = asAddon(from("Rip", "DaylightUI"), { Rip = { "DaylightUI" } }, function()
             DUI.RegisterPlugin("Rip", { needs = { 1, 0 } })
             DUI:RegisterModule("RipBars", barsModule("RipBars", "Rip", { OnEnable = function() enabled = true end }))
         end)

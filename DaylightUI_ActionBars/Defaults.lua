@@ -57,10 +57,25 @@ ns.DEFAULTS = {
     padTargetMarks = true,  -- the green L and red R markers above the controller bars (PadSkin.lua)
     padTriggerHints = true, -- the LT, RT and LT+RT hints under the controller bars (PadSkin.lua)
     padClassHints = true,   -- the LB+LT and RB+RT hints under the class buttons (PadSkin.lua)
-    -- Daylight UI's own controller bars (PadBars.lua). heldSize and restSize are %
-    -- of a button, restAlpha % of full; glyphs = held | all | none.
-    padBars = { enabled = true, heldSize = 125, restSize = 90, restAlpha = 45, flash = true, ripple = true,
-                glyphs = "held", glyphSize = 14 },
+    -- Daylight UI's own controller bars (PadBars.lua), and each set's own look
+    -- (PadBars.SET_KEYS). visible = always | held | hidden; heldSize and restSize
+    -- are % of a button, restAlpha % of full, spacing % of the game's gaps;
+    -- shape = cross | row; glyphs = held | all | none. hint is unused on top,
+    -- marks and markSize on all but top.
+    padBars = { enabled = true, flash = true, ripple = true, sets = {
+        top = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
+                empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
+                marks = true, markSize = 28 },
+        left = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
+                 empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
+                 marks = true, markSize = 28 },
+        right = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
+                  empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
+                  marks = true, markSize = 28 },
+        bottom = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
+                   empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
+                   marks = true, markSize = 28 },
+    } },
     -- Daylight UI's look on the rest of the controller HUD (PadHud.lua, PadWheel.lua):
     -- the menu wheel, spell wheels, legend, swing ring, page marks and loot rolls.
     padHud = { enabled = true },

@@ -131,10 +131,10 @@ T.test("padwheel: the menu wheel is a ring of eight round buttons at the game's 
     T.near(select(1, PW().Spot(1, 150)), 150); T.near(select(2, PW().Spot(3, 150)), 150)
     T.near(select(1, PW().Spot(5, 150)), -150); T.near(select(2, PW().Spot(7, 150)), -150)
     -- The page's entries, as the game holds them.
-    T.eq(btn(3).st.atlas, g.w.SegmentList[3].SegmentIcon:GetAtlas(), "the game's own picture")
-    T.truthy(btn(3).st.icon:IsDesaturated(), "desaturated")
-    T.truthy(same(colorOf(btn(3).st.icon), ink("LABEL")), "tinted in the label color")
-    T.eq(btn(3).st.icon:GetWidth(), 30)
+    T.eq(btn(3).st.icon:GetTexture(), DaylightUI.MEDIA .. "pad-wheel-character.png", "the entry the game holds there")
+    T.falsy(btn(3).st.icon:IsDesaturated(), "in its own colors")
+    T.truthy(same(colorOf(btn(3).st.icon), { 1, 1, 1 }), "untinted")
+    T.eq(btn(3).st.icon:GetWidth(), 36)
     done()
 end)
 
@@ -191,6 +191,188 @@ T.test("padwheel: pointing at one grows it to 130%, lights it and dims the rest 
     done()
 end)
 
+T.test("padwheel: with a gradient accent the lit outline sweeps its two colors", function()
+    local DUI, g = setup()
+    DUI:Set("general", "accent", "gradient")
+    stub.RunTimers()
+    local lo, hi = DUI.Style.AccentPair()
+    T.truthy(lo and hi, "a gradient accent has two ends")
+    local function swept(tex)
+        local gr = tex.__gradient
+        return gr ~= nil and math.abs(gr[2].r - lo[1]) < 1e-6 and math.abs(gr[3].r - hi[1]) < 1e-6
+            and math.abs(gr[2].g - lo[2]) < 1e-6 and math.abs(gr[3].b - hi[3]) < 1e-6
+    end
+    open()
+    WF.Point(3)
+    look(); settle()
+    T.truthy(swept(btn(3).st.shapeOuter), "the pointed button's outline runs from one end to the other")
+    T.falsy(swept(btn(4).st.shapeOuter), "a resting one keeps its own border")
+    WF.Point(5)
+    look(); settle()
+    T.falsy(swept(btn(3).st.shapeOuter), "unlit, the sweep is gone")
+    T.truthy(swept(btn(5).st.shapeOuter))
+    -- A spell wheel's pointed button too.
+    local f = g.spell
+    WF.OpenFlyout(f, 4)
+    flyLook(f)
+    WF.PointFlyout(f, 2)
+    flyLook(f); settle()
+    T.truthy(swept(Skin().GetParts(f.buttons[2]).shapeOuter), "the spell wheel's pointed button")
+    T.falsy(swept(Skin().GetParts(f.buttons[3]).shapeOuter))
+    -- One plain color: no sweep, the accent itself.
+    DUI:Set("general", "accent", "custom")
+    DUI:Set("general", "accentColor", { 0.1, 0.8, 0.3 })
+    stub.RunTimers()
+    look(); settle()
+    T.falsy(swept(btn(5).st.shapeOuter), "a plain accent paints one color")
+    T.truthy(same(colorOf(btn(5).st.shapeOuter), accent()))
+    done()
+end)
+
+T.test("padwheel: every menu entry wears Daylight UI's own picture", function()
+    local DUI, g = setup()
+    local want = {
+        { "finder", "legacy", "shop", "guild", "social", "buffs", "tracking", "collections" },
+        { "bags", "professions", "character", "talents", "quests", "chat", "menu", "spellbook" },
+        { "clock", "calendar", false, false, "pvp", false, false, false },
+    }
+    local function file(name) return DUI.MEDIA .. "pad-wheel-" .. name .. ".png" end
+    for page = 1, 3 do
+        open(page)
+        for i = 1, 8 do
+            local name = want[page][i]
+            if name then
+                local icon = btn(i).st.icon
+                T.eq(icon:GetTexture(), file(name), "page " .. page .. " spot " .. i)
+                T.falsy(icon:IsDesaturated(), name .. " keeps its colors")
+                T.truthy(same(colorOf(icon), { 1, 1, 1 }), name .. " untinted")
+                T.near(icon:GetWidth(), PW().ART_ICON, 1e-6, "larger than a game picture")
+                local f = io.open("Media/pad-wheel-" .. name .. ".png", "rb")
+                T.truthy(f, name .. " is on disk")
+                if f then f:close() end
+            end
+        end
+        WF.Close(); look()
+    end
+    -- Switched off by the game: gray and dim, still Daylight UI's picture.
+    open(2)
+    WF.Disable(2, 3, true)
+    look(); settle()
+    T.eq(btn(3).st.icon:GetTexture(), file("character"))
+    T.truthy(btn(3).st.icon:IsDesaturated(), "a disabled entry goes gray")
+    T.truthy(same(colorOf(btn(3).st.icon), ink("OFF")))
+    -- The game menu's download status has no picture of Daylight UI's: the game's shows.
+    WF.Tick("UI-HUD-MicroMenu-StreamDLGreen-Up")
+    look()
+    T.eq(btn(7).st.icon:GetAtlas(), "UI-HUD-MicroMenu-StreamDLGreen-Up")
+    T.truthy(btn(7).st.icon:IsDesaturated())
+    T.near(btn(7).st.icon:GetWidth(), PW().ICON, 1e-6)
+    WF.Tick()
+    look()
+    T.eq(btn(7).st.icon:GetTexture(), file("menu"), "and Daylight UI's is back after it")
+    -- The emote page.
+    WF.Emotes()
+    look(); settle()
+    for i = 1, 8 do T.eq(btn(i).st.icon:GetTexture(), file("emotes")) end
+    done()
+end)
+
+-- Daylight UI's own entry, on an empty spot of the third page.
+local function ownWorld()
+    local DUI, g = setup()
+    g.opened = 0
+    local show = DUI.OptionsPanel.Show
+    DUI.OptionsPanel.Show = function(...) g.opened = g.opened + 1 end
+    g.own = PW().OWN
+    return DUI, g, show
+end
+
+T.test("padwheel: the third page has a Daylight UI button on the empty top spot", function()
+    local DUI, g = ownWorld()
+    local own = g.own
+    T.eq(own.page, 3); T.eq(own.index, 3)
+    open(3)
+    T.falsy(g.w.SegmentList[3]:IsShown(), "the game has nothing there")
+    local b = btn(3)
+    T.truthy(b:IsShown(), "Daylight UI's button stands there")
+    T.eq(b.st.icon:GetTexture(), DUI.MEDIA .. "pad-wheel-daylight.png")
+    T.falsy(b.st.icon:IsDesaturated())
+    T.near(b:GetWidth(), 50); T.eq(b:GetAlpha(), 1)
+    local f = io.open("Media/pad-wheel-daylight.png", "rb")
+    T.truthy(f, "its picture is on disk")
+    if f then f:close() end
+    T.falsy(btn(4):IsShown(), "the other empty spots stay empty")
+    -- Pointed: grown, lit, named, like any entry.
+    WF.Point(3)
+    look(); settle()
+    T.near(b:GetWidth(), 65)
+    T.truthy(b.st.shapeOuter.__gradient ~= nil or same(colorOf(b.st.shapeOuter), accent()), "lit")
+    T.eq(PW().holder.name:GetText(), "Daylight UI")
+    T.near(btn(1):GetAlpha(), 0.55, 1e-6, "the others dim")
+    T.eq(g.opened, 0, "nothing opens while still pointing")
+    -- Letting go opens the options window, once.
+    WF.Point(0)
+    look(); settle()
+    T.eq(g.opened, 1, "letting go opens the options")
+    look(); look()
+    T.eq(g.opened, 1, "only once")
+    noWrites("the game's wheel was only read")
+    -- Only on page 3.
+    WF.Page(-1)
+    look(); settle()
+    T.truthy(btn(3):IsShown())
+    T.eq(btn(3).st.icon:GetTexture(), DUI.MEDIA .. "pad-wheel-character.png", "page 2's own entry is back")
+    WF.Point(3); look(); WF.Point(0); look()
+    T.eq(g.opened, 1, "the game's entry is the game's to open")
+    done()
+end)
+
+T.test("padwheel: the Daylight UI button never opens by accident", function()
+    local _, g = ownWorld()
+    -- Pressing the stick in cancels.
+    open(3)
+    WF.Point(3); look()
+    WF.Cancel(); look()
+    T.eq(g.opened, 0, "cancelled")
+    -- Sliding off to another spot and letting go there.
+    WF.Point(3); look()
+    WF.Point(4); look()
+    WF.Point(0); look()
+    T.eq(g.opened, 0, "let go somewhere else")
+    -- Paging away while pointing up, then letting go on that page's own entry.
+    WF.Point(3); look()
+    WF.Page(-1); look()
+    WF.Point(0); look()
+    T.eq(g.opened, 0, "the page changed under the stick")
+    -- Closing the wheel while pointing, and opening it again.
+    WF.Page(1); look()
+    WF.Point(3); look()
+    WF.Close()
+    open(3)
+    T.eq(g.opened, 0, "closed while pointing")
+    -- The emote page has no spot of Daylight UI's.
+    WF.Emotes(); look(); settle()
+    T.eq(btn(3).st.icon:GetTexture(), DaylightUI.MEDIA .. "pad-wheel-emotes.png")
+    done()
+end)
+
+T.test("padwheel: in a fight the Daylight UI button is off", function()
+    local _, g = ownWorld()
+    stub.EnterCombat()
+    open(3)
+    local b = btn(3)
+    T.truthy(b:IsShown())
+    T.near(b:GetAlpha(), 0.4, 1e-6, "dimmed like a switched-off entry")
+    WF.Point(3); look(); settle()
+    T.near(b:GetWidth(), 50, 1e-6, "never grows")
+    WF.Point(0); look()
+    T.eq(g.opened, 0, "and opens nothing")
+    stub.LeaveCombat()
+    look(); settle()
+    T.eq(b:GetAlpha(), 1, "back after the fight")
+    done()
+end)
+
 T.test("padwheel: its name shows in the middle", function()
     setup()
     open()
@@ -212,7 +394,7 @@ T.test("padwheel: an empty spot on page 3 has no button", function()
     setup()
     open(3)
     for _, i in ipairs({ 1, 2, 5 }) do T.truthy(btn(i):IsShown(), "entry " .. i) end
-    for _, i in ipairs({ 3, 4, 6, 7, 8 }) do T.falsy(btn(i):IsShown(), "empty spot " .. i) end
+    for _, i in ipairs({ 4, 6, 7, 8 }) do T.falsy(btn(i):IsShown(), "empty spot " .. i) end
     -- Paging back fills them again.
     WF.Page(-1)
     look(); settle()
@@ -258,8 +440,7 @@ T.test("padwheel: the icon follows the game's every poll", function()
     T.eq(btn(7).st.icon:GetAtlas(), "UI-HUD-MicroMenu-StreamDLYellow-Up")
     WF.Tick()
     look()
-    T.eq(btn(7).st.icon:GetAtlas(), "gamepad-radial-icon-gamemenu")
-    T.truthy(btn(7).st.icon:IsDesaturated(), "still in the ring's colors")
+    T.eq(btn(7).st.icon:GetTexture(), DaylightUI.MEDIA .. "pad-wheel-menu.png", "the game menu's picture again")
     T.near(btn(7):GetWidth(), 65, 1e-6, "still pointed")
     done()
 end)
@@ -304,7 +485,7 @@ T.test("padwheel: a page change moves the pips and cross-fades the icons", funct
     settle()
     T.eq(pips[3].tex:GetWidth(), 24); T.eq(pips[2].tex:GetWidth(), 6)
     T.eq(btn(1).st.icon:GetAlpha(), 1)
-    T.eq(btn(1).st.atlas, g.w.SegmentList[1].SegmentIcon:GetAtlas(), "page 3's first entry")
+    T.eq(btn(1).st.icon:GetTexture(), DaylightUI.MEDIA .. "pad-wheel-clock.png", "page 3's first entry")
     done()
 end)
 
@@ -317,10 +498,10 @@ T.test("padwheel: the emote page has no pips and keeps the game's header", funct
     T.eq(g.w.HeaderText:GetText(), "Target Emotes", "the game's own header")
     for i = 1, 8 do
         T.truthy(btn(i):IsShown())
-        T.eq(btn(i).st.icon:GetTexture(), 3750314, "the emote picture")
+        T.eq(btn(i).st.icon:GetTexture(), DaylightUI.MEDIA .. "pad-wheel-emotes.png", "the emote picture")
     end
     local c = btn(1).st.icon.__texCoord
-    T.truthy(c and c[1] > 0, "a file icon is cropped as the bars crop theirs")
+    T.truthy(c and c[1] == 0, "Daylight UI's picture is shown whole")
     done()
 end)
 

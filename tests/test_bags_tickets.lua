@@ -166,3 +166,119 @@ T.test("bags: class reagents land in Reagents, never Junk or Miscellaneous", fun
     local f = facts(17058, 15, 1, 1)
     T.truthy(stub.bags.Search.KEYWORDS.reagent(f), "the search word reagent finds them too")
 end)
+
+-- Counts the layouts and fills of the bag windows while `fn` runs.
+local function work(ns, fn)
+    local lays, fills = {}, 0
+    local lay, fill = ns.Layout.Apply, ns.Items.Fill
+    ns.Layout.Apply = function(f, ...) lays[#lays + 1] = f.kind; return lay(f, ...) end
+    ns.Items.Fill = function(...) fills = fills + 1; return fill(...) end
+    fn()
+    ns.Layout.Apply, ns.Items.Fill = lay, fill
+    return lays, fills
+end
+
+-- Every refresh laid out and filled each bag window there is (bags, bank, the
+-- saved bank), closed ones too, and then again on their next open.
+T.test("bags speed: a plugin's refresh or a trade works on open windows only, the closed ones wait", function()
+    stub.Load({ bags = true })
+    stub.RunTimers()
+    local ns, API = stub.bags, DaylightUI.API
+    DaylightUI:Set("Bags", "view", "categories")
+    stub.RunTimers()
+    local f = ns.window
+    T.truthy(#ns.windows > 1, "there are other windows than the bag")
+    f:Hide()
+    stub.RunTimers()
+    local lays, fills = work(ns, function() API.RefreshBags(); stub.RunTimers() end)
+    T.eq(#lays, 0, "closed: " .. table.concat(lays, " "))
+    T.eq(fills, 0)
+    T.truthy(f.stale, "left for the quiet background work, or the next open")
+    lays = work(ns, function() f:Show() end)
+    T.eq(#lays, 1, "opening lays it out once")
+    T.falsy(f.stale)
+    lays = work(ns, function() API.RefreshBags(); stub.RunTimers() end)
+    T.eq(table.concat(lays, " "), f.kind, "open: sorted at once, and only it")
+    f:Hide()
+    stub.RunTimers()
+    lays = work(ns, function() stub.FireEvent("TRADE_SHOW"); stub.FireEvent("TRADE_CLOSED") end)
+    T.eq(#lays, 0, "a trade with the bags closed: " .. table.concat(lays, " "))
+end)
+
+T.test("bags speed: a refresh asked for as the bag closes waits for it, and isn't lost if it opens again", function()
+    stub.Load({ bags = true })
+    stub.RunTimers()
+    local ns, API, Motion = stub.bags, DaylightUI.API, DaylightUI.Motion
+    DaylightUI:Set("Bags", "view", "categories")
+    stub.RunTimers()
+    local f = ns.window
+    f:Show()
+    stub.RunTimers()
+    local shown, after = Motion.Shown, C_Timer.After
+    local closing = true
+    local held = {}
+    Motion.Shown = function(w) if w == f and closing then return false end return shown(w) end
+    local function ask()
+        API.RefreshBags()
+        C_Timer.After = function(s, fn) held[#held + 1] = fn end
+        stub.RunTimers()
+        C_Timer.After = after
+    end
+    local lays, fills = work(ns, ask)
+    T.eq(#lays + fills, 0, "nothing while it fades out")
+    T.eq(#held, 1, "looked at again once the fade is over")
+    closing = false   -- opened again mid-fade: no OnShow comes
+    lays = work(ns, function() held[1]() end)
+    T.eq(#lays, 1, "sorted then")
+    closing, held = true, {}
+    work(ns, ask)
+    f:Hide()
+    lays, fills = work(ns, function() held[1]() end)
+    Motion.Shown = shown
+    T.eq(#lays + fills, 0, "closed by then: nothing")
+    T.truthy(f.stale, "the next open has it")
+end)
+
+-- The fill noted "not new" for an empty slot the game still had a new flag on, so
+-- every change of any flag (closing the bags clears some) found it different
+-- again: its bag refilled on each opening, and the groups were laid out again.
+T.test("bags speed: a new flag left on an empty slot is noted once, not on every opening", function()
+    for _, view in ipairs({ "grid", "categories" }) do
+        local sizes
+        stub.Load({ bags = true, before = function()
+            _G.C_Container = _G.C_Container or {}
+            sizes = C_Container.GetContainerNumSlots
+            C_Container.GetContainerNumSlots = function(b) return b == 0 and 8 or 0 end
+        end })
+        stub.RunTimers()
+        local ns = stub.bags
+        DaylightUI:Set("Bags", "view", view)
+        stub.RunTimers()
+        local was = C_NewItems
+        local slot = ns.window.set.Slots()[1]
+        local bag, id = slot.bag, slot.button:GetID()
+        T.isnil(ns.Items.InfoAt(bag, id), "an empty slot")
+        _G.C_NewItems = { IsNewItem = function(b, s) return b == bag and s == id end,
+            RemoveNewItem = function() end, ClearAll = function() end }
+        local f = ns.window
+        f:Show()
+        stub.FireEvent("BAG_NEW_ITEMS_UPDATED")
+        stub.RunTimers()
+        f:Hide()
+        stub.RunTimers()
+        local lays, fills = work(ns, function()
+            for _ = 1, 3 do
+                stub.FireEvent("BAG_NEW_ITEMS_UPDATED")
+                stub.RunTimers()
+                f:Show()
+                stub.RunTimers()
+                f:Hide()
+                stub.RunTimers()
+            end
+        end)
+        _G.C_NewItems = was
+        C_Container.GetContainerNumSlots = sizes
+        T.eq(fills, 0, view .. ": slots filled again by three openings")
+        T.eq(#lays, 0, view .. ": layouts")
+    end
+end)

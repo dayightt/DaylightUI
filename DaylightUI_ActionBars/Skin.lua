@@ -91,9 +91,10 @@ function Skin.StyleShellOpts(o, L, panel)
     return true
 end
 
--- Whether a bar's buttons sit on a background with a border.
+-- Whether a bar's buttons sit on a background with a border. Controller bars
+-- have no background, so their round buttons keep their own glow.
 function Skin.OnPanel(key, L)
-    return key ~= nil and key ~= "cdm" and L.back == true and L.backBorder ~= false
+    return key ~= nil and key ~= "cdm" and key ~= "padRound" and L.back == true and L.backBorder ~= false
 end
 
 -- Shapes a button. st keeps its pieces (a button's parts, a CDM item's), host makes
@@ -1305,7 +1306,7 @@ applyLook = function(btn)
             parts.hover = true
             if parts.L.hoverBorder then Skin.PaintBorder(btn, parts) end
             local mode = parts.L.tooltips
-            if mode == "never" or (mode == "nocombat" and InCombatLockdown()) then
+            if mode == "never" or (mode == "nocombat" and InCombatLockdown()) or ns.PadBars.Unseen(btn) then
                 GameTooltip:SetAlpha(0)
                 parts.mutedTip = true
             end

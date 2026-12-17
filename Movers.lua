@@ -397,8 +397,8 @@ function Movers.Apply(key)
 end
 
 -- Controller mode: the game's controller bars (GamepadMainActionBarFrame)
--- take the bottom middle of the screen. In the Gamepad profile
--- (Pad.Features), every piece never moved by hand that would sit on them
+-- take the bottom middle of the screen. While they show (Pad.Features),
+-- every piece never moved by hand that would sit on them
 -- starts higher, all by the same amount so what was stacked
 -- stays stacked, and so does anything those then land on. Pieces wider than
 -- the bars run along the screen's edge and stay, and so do pieces that hide
@@ -485,9 +485,6 @@ function Movers.RefreshPadLift()
 end
 
 DUI.On("PadChanged", function() C_Timer.After(0, Movers.RefreshPadLift) end)
-DUI.On("SettingChanged", function(scope, path)
-    if scope == "general" and path == "padFeatures" then Movers.RefreshPadLift() end
-end)
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(0, Movers.RefreshPadLift) end)
 DUI.RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, Movers.RefreshPadLift) end)
 
@@ -1329,6 +1326,11 @@ Movers.OPTIONS = {
     ["unitframes.swingRanged"] = { "UnitFrames.swing", "swing.bars.ranged.detach" },
     ["actionbars.totembar"] = { "ActionBars.barlayout", "bars.totem.visible" },
     ["actionbars.totemtimers"] = { "ActionBars.barlayout", "totemTimers" },
+    ["actionbars.bagBar"] = { "ActionBars.menus", "bagBar" }, ["actionbars.microMenu"] = { "ActionBars.menus", "microMenu" },
+    ["actionbars.padTop"] = { "ActionBars.controller", "padBars.sets.top.visible" },
+    ["actionbars.padLeft"] = { "ActionBars.controller", "padBars.sets.left.visible" },
+    ["actionbars.padRight"] = { "ActionBars.controller", "padBars.sets.right.visible" },
+    ["actionbars.padBottom"] = { "ActionBars.controller", "padBars.sets.bottom.visible" },
 }
 
 -- The options page (and a setting on it to jump to) for a mover, or nil.
@@ -1343,7 +1345,13 @@ function Movers.OptionsOf(key)
         elseif bar then o = { "ActionBars.barlayout", "bars." .. bar .. ".visible" } end
     end
     local Options = DUI.Options
-    if o and Options and Options.GetPage(o[1]) then return o[1], o[2], o[3] end
+    if not (o and Options) then return nil end
+    -- A plugin's mover may name the Daylight UI page its row was meant for: the
+    -- row sits in the plugin's own section.
+    local scope, setting = string.match(o[3] or "", "^([^:]+):(.+)$")
+    local row = scope and Options.FindRow(scope, setting)
+    if row and row.page.owner then return row.page.id, o[2], o[3] end
+    if Options.GetPage(o[1]) then return o[1], o[2], o[3] end
 end
 
 -- Done placing it: unlock mode ends and the options window opens at the

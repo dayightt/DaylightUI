@@ -32,6 +32,39 @@ local state = {}
 -- Texts written by players draw as plain letters: a stray | can't start a code.
 local function plainText(s) return (s:gsub("|", "||")) end
 
+-- Web addresses in the guild information and the message of the day are links: a click shows the address
+-- selected to copy, since the game can't open a browser.
+Info.LINK = "addon:DaylightUI:guildurl:"
+
+-- An address with or without https: discord.gg/name counts, 1.5/2 and and/or don't.
+local function isAddress(word)
+    return word:find("^https?://%S") ~= nil or word:find("^www%.[%w%-]+%.%a") ~= nil
+        or word:find("^[%w%-]+%.[%w%-%.]*%a%a+/%S") ~= nil
+end
+
+function Info.Linked(s)
+    local accent = Parts.Hex({ Style.Accent() })
+    return (s:gsub("%S+", function(word)
+        if word:find("|", 1, true) then return plainText(word) end
+        if not isAddress(word) then return nil end
+        -- Punctuation after the address stays outside the link.
+        local url, tail = word:match("^(.-)([%.,;:!%?%)%]]*)$")
+        if url == "" then return nil end
+        return accent .. "|H" .. Info.LINK .. url .. "|h[" .. url .. "]|h|r" .. tail
+    end))
+end
+
+function Info.OnLink(link)
+    if type(link) ~= "string" or link:sub(1, #Info.LINK) ~= Info.LINK then return end
+    W().Ask({ key = "guildLink", text = L["Press Ctrl+C to copy the link, then paste it in your browser."],
+        yes = CLOSE or L["Close"], no = false, input = { initial = link:sub(#Info.LINK + 1), locked = true } })
+end
+
+function Info.LinkTip(link)
+    return link:sub(#Info.LINK + 1), L["Click to copy this address."]
+end
+local linkTip = Info.LinkTip
+
 -- From a click or key handler only: the two restricted reads. In a fight the
 -- game blocks them even from a click, so the last read stays until the next one.
 function Info.Read()
@@ -125,7 +158,7 @@ local function edit(section, allowed)
     local link = section.action
     if allowed then
         ns.Window.Handing(link, ns.Clubs.LendOn(ns.Data.ClubId()),
-            function(row) DUI.Widgets.Tooltip(row, L["Opens the game's own guild window, to edit it there."]) end,
+            function(row) DUI.Widgets.Tooltip(row, EDIT or L["Edit"], L["Opens the game's own guild window, to edit it there."]) end,
             function() DUI.Widgets.HideTooltip() end)
     else
         ns.Window.Handing(link, nil)
@@ -163,7 +196,8 @@ function Info.Render(keep)
         { action = rights.motd and { text = EDIT or L["Edit"] } or nil })
     edit(sec, rights.motd)
     if motd and motd ~= "" then
-        s:Text(plainText(motd), { color = Style.INK.TEXT, size = Style.SIZE.body })
+        s:Text(Info.Linked(motd), { color = Style.INK.TEXT, size = Style.SIZE.body,
+            onLink = Info.OnLink, linkTip = linkTip })
     elseif state.read or motd then
         s:Text(L["No message of the day."], { color = Style.INK.LABEL, size = Style.SIZE.body })
     end
@@ -173,7 +207,8 @@ function Info.Render(keep)
     edit(sec, rights.info)
     page.show = nil
     if state.info and state.info ~= "" then
-        s:Text(plainText(state.info), { color = Style.INK.TEXT, size = Style.SIZE.body })
+        s:Text(Info.Linked(state.info), { color = Style.INK.TEXT, size = Style.SIZE.body,
+            onLink = Info.OnLink, linkTip = linkTip })
     elseif state.read then
         s:Text(L["No guild information."], { color = Style.INK.LABEL, size = Style.SIZE.body })
     else

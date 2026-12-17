@@ -221,20 +221,16 @@ T.test("padskin: the green L and red R targeting markers can be hidden, shown by
     done()
 end)
 
-T.test("padskin: the Targeting markers row shows in the Gamepad profile only", function()
+T.test("padskin: the Targeting markers row shows in controller mode, in any profile", function()
     local DUI = setup(true)
     local row = findRow("Targeting markers")
     T.truthy(row, "listed")
-    T.truthy(row.hidden(function() end), "not in another profile")
-    DaylightUI.DB.General().padFeatures = true
-    T.falsy(row.hidden(function() end), "in the Gamepad profile")
-    _G.InputUtil.IsGamepadUIEnabled = function() return false end
-    T.truthy(row.hidden(function() end), "not with the game's controller mode off")
-    DaylightUI.DB.General().padFeatures = nil
+    T.falsy(DaylightUI.DB.General().padFeatures, "a profile without the flag")
+    T.falsy(row.hidden and row.hidden(function() end), "shown; its page comes and goes with the controller")
     done()
 end)
 
-T.test("padskin: the controller settings have a tab of their own, only with the controller", function()
+T.test("padskin: the controller settings have a page of their own, only with the controller", function()
     local function shownTabs(P)
         local names = {}
         for _, b in ipairs(P.Tabs().buttons) do
@@ -246,25 +242,25 @@ T.test("padskin: the controller settings have a tab of their own, only with the 
     DaylightUI.DB.General().padFeatures = true
     local P = DUI.OptionsPanel
     P.Show("ActionBars.bars")
-    local pf = P.PageFrame()
-    T.truthy(shownTabs(P).Controller, "a Controller tab")
-    P.SetTab("Controller")
-    P.Show("ActionBars.bars")
+    T.falsy(shownTabs(P).Controller, "no Controller tab on the Button look page")
+    P.Show("ActionBars.controller")
     local lit = P.JumpTo({ "padTargetMarks" })
-    T.eq(pf.tab, "Controller", "the Targeting markers row is on it")
+    T.eq(P.Current(), "ActionBars.controller", "the Targeting markers row is on Controller > Action Bars")
     T.eq(#lit, 1)
     P.JumpTo({ "padTriggerHints" })
-    T.eq(pf.tab, "Controller", "Trigger hints too")
+    T.eq(P.Current(), "ActionBars.controller", "Trigger hints too")
     P.JumpTo({ "padClassHints" })
-    T.eq(pf.tab, "Controller", "Class button hints too")
+    T.eq(P.Current(), "ActionBars.controller", "Class button hints too")
     lit = P.JumpTo({ "padBarsFade.mode" })
-    T.eq(pf.tab, "Controller", "Controller bars fade with it")
+    T.eq(P.Current(), "ActionBars.controller", "Controller bars fade with it")
+    T.eq(#lit, 1)
     DaylightUI.DB.General().padFeatures = nil
     done()
     DUI = setup(false)
+    T.isnil(DUI.Options.GetPage("ActionBars.controller"), "no Controller page for a mouse player")
     P = DUI.OptionsPanel
     P.Show("ActionBars.bars")
-    T.falsy(shownTabs(P).Controller, "no Controller tab for a mouse player")
+    T.falsy(shownTabs(P).Controller, "nor a Controller tab")
     done()
 end)
 

@@ -219,7 +219,7 @@ function Panel.Build(mod)
     Panel.SetupPad()
 end
 
--- Controller, in the Gamepad profile: the panel (data texts, the meter in it,
+-- Controller, in the game's controller mode: the panel (data texts, the meter in it,
 -- the minimap's buttons and the drawer) and a meter on its own are among the
 -- pieces the game's Select steps through (Pad.HudAdd). While the D-pad is in
 -- one, its meter headers keep their buttons out and the fold tab fades in, as
@@ -229,8 +229,7 @@ end
 -- A clicks what the D-pad is on (a meter row opens its breakdown). A panel its
 -- fade mode has faded out can still be reached: the D-pad in it keeps it
 -- shown (Fade.Show), and it fades again its delay after the D-pad leaves.
--- Set up only in the Gamepad profile (Pad.Profile; changing profile needs a
--- reload): every other profile gets none of this.
+-- Set up in every profile; it all rests until the game's controller mode is on.
 Panel.PAD_FADES = { "InfoPanel.panel", "InfoPanel.data", "InfoPanel.meter", "InfoPanel.xp" }
 -- Without a fade of its own, a meter on its own fades with the panel, so it
 -- wakes the panel's.
@@ -264,7 +263,7 @@ end
 
 function Panel.SetupPad()
     local Pad = DUI.Pad
-    if Panel.padSet or not (Pad and Pad.HudAdd and Pad.Profile()) then return end
+    if Panel.padSet or not (Pad and Pad.HudAdd) then return end
     Panel.padSet = true
     for f, order in pairs({ [Panel.holder] = Pad.HUD_ORDER.infopanel, [Panel.meterFrame] = Pad.HUD_ORDER.meter }) do
         f.padOnFocus = function(on) Panel.PadFocus(f, on) end
@@ -1343,7 +1342,7 @@ DUI.Tour.Add("meter", {
     text = function()
         local L, pop = DUI.L, DUI.Tour.Pop
         local text = string.format(L["Damage, healing and more for every fight, beside the minimap: the mode, the fight and its length on top, and its buttons there while the mouse is over it (which fight, what it counts, %s, reset, %s). Hover a name for their spells; click it for everything. More windows: %s."],
-            pop(L["Report"]), pop(L["new window"]), pop(L["Info Panel > Meters"]))
+            pop(L["Report"]), pop(L["new window"]), pop(DUI.Options.Where("InfoPanel.meter") or L["Meters"]))
         if not foldedForTour then return text end
         return text .. " " .. L["It starts folded away: the tab on the panel's edge slides it out."]
     end,

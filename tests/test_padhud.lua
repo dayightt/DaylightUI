@@ -107,11 +107,13 @@ T.test("padhud: an old profile keeps the game's controller HUD and bars: both pi
     p = { modules = { ActionBars = full } }
     up.UpgradeBars(p)
     T.eq(full.padHud.enabled, false); T.eq(full.padBars.enabled, false); T.eq(full.padOffer, true)
-    T.eq(full.padBars.restSize, up.DEFAULTS.padBars.restSize, "nothing else changes")
+    T.eq(full.padBars.flash, up.DEFAULTS.padBars.flash, "nothing else changes")
     -- The saved profile from the last release.
     local data = require("release_data")
     local snap = copyOf(data.saved.profileData["DPS/Tank"])
-    T.eq(snap.modules.ActionBars.barsUpgrade, 2, "the snapshot is from before these steps")
+    -- Since 3.0 it has taken these steps already: put back to how 2.8 saved it.
+    local saved = snap.modules.ActionBars
+    saved.barsUpgrade, saved.padHud, saved.padBars, saved.padOffer = 2, nil, nil, nil
     up.UpgradeBars(snap)
     T.eq(snap.modules.ActionBars.padHud.enabled, false)
     T.eq(snap.modules.ActionBars.padBars.enabled, false)
@@ -141,7 +143,7 @@ T.test("padhud: the offer: a controller player in a marked profile is asked once
     local spec = offer()
     T.truthy(spec, "asked")
     T.truthy(string.find(spec.text, "controller HUD", 1, true))
-    T.truthy(string.find(spec.text, "Action Bars > Controller", 1, true), "says where to change it")
+    T.truthy(string.find(spec.text, "/dui › Controller › Action Bars", 1, true), "says where to change it")
     T.eq(spec.yes, "Use them"); T.eq(spec.no, "Keep the game's")
     -- Still up after another loading screen and a controller switch: one question, not a second.
     enterWorld()
@@ -253,27 +255,33 @@ T.test("padhud: the offer: waits for the fight to end", function()
     done()
 end)
 
-local function row(DUI)
-    for _, group in ipairs(DUI.Options.GetPage("ActionBars.bars").groups) do
-        for _, item in ipairs(group.items or {}) do if item.key == "padHud.enabled" then return item, group end end
+-- The switch's page, read from the module's own list so a hidden page is still found.
+local function row()
+    for _, page in ipairs(AB().OPTIONS.pages) do
+        for _, group in ipairs(page.groups or {}) do
+            for _, item in ipairs(group.items or {}) do
+                if item.key == "padHud.enabled" then return item, group, "ActionBars." .. page.id end
+            end
+        end
     end
 end
 
 T.test("padhud: the switch only shows with the controller UI on", function()
     local DUI = setup({ pad = false })
-    local item, group = row(DUI)
-    T.truthy(item, "the switch is on the Action Bars page")
-    T.eq(group.tab, "Controller")
+    local item, group, id = row()
+    T.eq(id, "ActionBars.controllerhud", "the switch is on Controller > HUD")
+    T.eq(group.label, "Daylight UI controller HUD")
     T.eq(item.label, "Daylight UI controller HUD")
     T.truthy(string.find(item.search, "radial", 1, true))
-    local function get(k) return DUI:Get("ActionBars", k) end
-    T.truthy(item.hidden(get), "hidden for a mouse player")
+    T.isnil(DUI.Options.GetPage(id), "its page is hidden for a mouse player")
     controller(true)
-    T.falsy(item.hidden(get), "shown with the controller UI on")
-    -- Right after the controller bars' group.
-    local groups = DUI.Options.GetPage("ActionBars.bars").groups
-    for i, g in ipairs(groups) do
-        if g == group then T.eq(groups[i - 1].label, "Daylight UI controller bars") end
+    local page = DUI.Options.GetPage(id)
+    T.truthy(page, "shown with the controller UI on")
+    T.eq(page.section, "Controller")
+    T.eq(page.label, "HUD")
+    -- Nothing of it is left on the Action Bars page.
+    for _, g in ipairs(DUI.Options.GetPage("ActionBars.bars").groups) do
+        T.truthy(g ~= group, "not on Action Bars > Action Bars")
     end
     done()
 end)
@@ -285,7 +293,7 @@ T.test("padhud: PadHudChanged fires on the setting and on PadChanged", function(
     DUI:Set("ActionBars", "padHud.enabled", false)
     T.eq(heard, 1, "on the setting")
     T.falsy(PH().On()); T.falsy(DUI.Pad.HudOn())
-    DUI:Set("ActionBars", "padBars.restSize", 80)
+    DUI:Set("ActionBars", "padBars.sets.left.restSize", 80)
     T.eq(heard, 1, "not on another setting")
     DUI:Set("ActionBars", "padHud.enabled", true)
     T.eq(heard, 2)

@@ -219,13 +219,14 @@ end)
 T.test("tour: Home's Take the tour closes the options and starts it", function()
     local DUI = load()
     DUI.OptionsPanel.Show("home")
-    local item
-    for _, g in ipairs(DUI.Options.GetPage("home").groups) do
-        for _, it in ipairs(g.items or {}) do if it.label == "Take the tour" then item = it end end
+    local button
+    for _, q in ipairs(DUI.OptionsHome.Current().quick) do
+        if q.item.label == "Take the tour" then button = q end
     end
-    T.truthy(item, "the row is on Home")
-    item.func()
+    T.truthy(button, "the quick action is on Home")
+    button:Click()
     settle()
+    T.falsy(DUI.OptionsPanel.IsShown(), "the options closed")
     T.eq(DUI.Tour.Running(), true)
     T.eq(DUI.Tour.StepId(), "unlock")
 end)
@@ -256,9 +257,8 @@ T.test("tour: a longer step's text is measured whole, not cut to the last step's
     stub.measure = nil
 end)
 
--- Controller, in the Gamepad profile: the question and the card take the D-pad.
-local function controller(features)
-    DaylightUI.DB.General().padFeatures = features
+-- Controller mode, in any profile: the question and the card take the D-pad.
+local function controller()
     local m = { shownFrames = {}, isUIFocused = false }
     function m:FrameShown(f)
         self.shownFrames[#self.shownFrames + 1] = f
@@ -275,7 +275,7 @@ local function controller(features)
     return m
 end
 
-T.test("tour: in the Gamepad profile the question and the tour take the controller's D-pad, B says Not now / Skip", function()
+T.test("tour: in controller mode the question and the tour take the controller's D-pad, B says Not now / Skip", function()
     local DUI = load()
     local m = controller(true)
     DUI.DB.Character().tourOffer = true
@@ -305,20 +305,16 @@ T.test("tour: in the Gamepad profile the question and the tour take the controll
     _G.GamepadMode, _G.InputUtil = nil, nil
 end)
 
-T.test("tour: in another profile in controller mode, the question and the tour aren't announced", function()
+-- No profile flag: the question takes the D-pad in a profile without it too.
+T.test("tour: in a profile without the old controller flag, the question still takes the D-pad", function()
     local DUI = load()
-    local m = controller(false)
+    T.falsy(DUI.DB.General().padFeatures, "a profile without the flag")
+    local m = controller()
     DUI.DB.Character().tourOffer = true
     DUI.Tour.Offer()
     settle()
-    local function listed(f)
-        for _, v in ipairs(m.shownFrames) do if v == f then return true end end
-        return false
-    end
-    T.falsy(listed(DUI.Tour.ask))
-    DUI.Tour.Answer(true)
+    T.eq(m:GetActiveFrame(), DUI.Tour.ask, "the question has the D-pad")
+    DUI.Tour.ask.SmartNavigationCloseHandler()
     settle()
-    T.falsy(listed(DUI.Tour.frame), "the stops' own windows are announced as before; the tour isn't")
-    T.isnil(DUI.Tour.frame.SmartNavigationCloseHandler)
     _G.GamepadMode, _G.InputUtil = nil, nil
 end)

@@ -1415,7 +1415,7 @@ T.test("action bars: every options page is valid", function()
             n = n + 1
         end
     end
-    T.eq(n, 2)
+    T.eq(n, 3)
 end)
 
 T.test("action bars: default places follow the shapes", function()
@@ -1647,6 +1647,61 @@ T.test("action bars: bars whose backgrounds meet share one panel round them all"
     totem.__center = { 900, 600 }
     Bars.PaintBacks()
     T.falsy(Bars.backs.totem and Bars.backs.totem:IsShown(), "no panel on a bar not in use")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("action bars: a panel shared with a fading bar 1 stays behind the other bars' buttons", function()
+    local DUI = login()
+    local Bars = stub.actionbars.Bars
+    local main, bar2 = Bars.holders.main, Bars.holders.bar2
+    -- Bar 1 drawn to its own buffer: everything in it counts as one picture.
+    main.SetFlattensRenderLayers = function() end
+    main.SetIsFrameBuffer = function(self, on) self.__frameBuffer = on or nil end
+    local _, h = main:GetSize()
+    local s = main:GetEffectiveScale()
+    main.__center, bar2.__center = { 500, 100 }, { 500, 100 + h + 2 }
+    DUI:Set("ActionBars", "bars.main.fade.mode", "ooc")
+    DUI:Set("ActionBars", "bars.main.fade.alpha", 0.4)
+    DUI:Set("ActionBars", "bars.main.fade.delay", 0)
+    DUI:Set("ActionBars", "look.back", true)
+    local function settle()
+        for _ = 1, 30 do stub.Advance(0.1); DUI.Fade.Step(); DUI.Fade.Animate(0.1) end
+    end
+    settle()
+    Bars.PaintBacks()
+    local panel = Bars.backs.main
+    T.truthy(main.__frameBuffer, "bar 1 fades as one picture")
+    T.truthy(panel:IsShown() and not (Bars.backs.bar2 and Bars.backs.bar2:IsShown()), "one panel for both")
+    T.truthy(stub.DrawnOver(bar2, panel), "bar 2 over the panel")
+    T.truthy(stub.DrawnOver(main, panel), "bar 1 too")
+    T.near(panel:GetEffectiveScale(), s, nil, "the same size as in the bar")
+    T.near(panel:GetEffectiveAlpha(), 0.4, nil, "faded with bar 1")
+    -- A fight brings bar 1 back, and the panel with it. Nothing may be refused there.
+    stub.EnterCombat()
+    settle()
+    T.near(panel:GetEffectiveAlpha(), 1, nil, "back with bar 1")
+    -- Apart in the fight and together again: in the bar, then out of it.
+    bar2.__center = { 500, 400 }
+    Bars.PaintBacks()
+    T.eq(panel:GetParent(), main, "alone it fades inside its bar")
+    T.near(panel:GetAlpha(), 1)
+    bar2.__center = { 500, 100 + h + 2 }
+    Bars.PaintBacks()
+    T.truthy(stub.DrawnOver(bar2, panel), "behind again")
+    stub.LeaveCombat()
+    settle()
+    T.near(panel:GetEffectiveAlpha(), 0.4, nil, "fades after the fight")
+    -- Apart while faded: bar 1's alpha counts once, not twice.
+    bar2.__center = { 500, 400 }
+    Bars.PaintBacks()
+    T.near(panel:GetEffectiveAlpha(), 0.4, nil, "its bar's fade only")
+    bar2.__center = { 500, 100 + h + 2 }
+    Bars.PaintBacks()
+    -- Bar 1 hidden: its panel goes, bar 2 gets its own.
+    main:Hide()
+    Bars.PaintBacks()
+    T.falsy(panel:IsShown(), "gone with bar 1")
+    T.truthy(Bars.backs.bar2:IsShown(), "bar 2's own")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -3189,7 +3244,13 @@ T.test("new ranks: a learned rank takes the place of the one before it, in rank 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("new ranks: in the Gamepad profile the controller bars' slots get them too; other profiles keep only the usual bars", function()
+-- The game's controller mode on or off (Pad.On): no profile flag decides it.
+local function rankPad(on)
+    _G.GamepadMode = on and { FrameControlsManager = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end } } or nil
+    _G.InputUtil = on and { IsGamepadUIEnabled = function() return true end } or nil
+end
+
+T.test("new ranks: in controller mode the controller bars' slots get them too; with mouse and keyboard only the usual bars", function()
     local DUI = login()
     _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
     stub.spells[331] = { name = "Healing Wave", rank = "Rank 1" }
@@ -3197,15 +3258,15 @@ T.test("new ranks: in the Gamepad profile the controller bars' slots get them to
     stub.spells[547] = { name = "Healing Wave", rank = "Rank 3" }
     stub.spells[913] = { name = "Healing Wave", rank = "Rank 4" }
     local function learn(id) stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", id, 1, false); stub.RunTimers() end
-    -- Mouse and keyboard profile: the controller bars' slots are left as they were.
-    DUI.DB.General().padFeatures = false
+    -- Mouse and keyboard: the controller bars' slots are left as they were.
+    rankPad(false)
     stub.slots[1] = { texture = "tex331", spellID = 331 }
     stub.slots[211] = { texture = "tex331", spellID = 331 }   -- the controller bar: page 1, LT, face down
     learn(332)
     T.eq(stub.slots[1].spellID, 332, "the usual bar gets it")
-    T.eq(stub.slots[211].spellID, 331, "another profile: the controller bar untouched")
-    -- The Gamepad profile: every page of the controller bars.
-    DUI.DB.General().padFeatures = true
+    T.eq(stub.slots[211].spellID, 331, "mouse and keyboard: the controller bar untouched")
+    -- Controller mode, in any profile: every page of the controller bars.
+    rankPad(true)
     stub.slots[211] = { texture = "tex332", spellID = 332 }
     stub.slots[200 + 2 * 28 + 5] = { texture = "tex332", spellID = 332 }   -- page 3
     learn(547)
@@ -3220,11 +3281,11 @@ T.test("new ranks: in the Gamepad profile the controller bars' slots get them to
     T.eq(stub.slots[1].spellID, 547, "and the usual bar")
     T.isnil(GetCursorInfo())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-    DUI.DB.General().padFeatures = false
+    rankPad(false)
     _G.C_GamepadUI = nil
 end)
 
-T.test("new ranks: in the Gamepad profile the controller bars get their spells back after a talent set switch", function()
+T.test("new ranks: in controller mode the controller bars get their spells back after a talent set switch", function()
     local DUI = login()
     local RU = stub.actionbars.RankUp
     _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
@@ -3253,11 +3314,11 @@ T.test("new ranks: in the Gamepad profile the controller bars get their spells b
         switch(1, nil)
         return stub.slots[211] and stub.slots[211].spellID
     end
-    DUI.DB.General().padFeatures = true
-    T.eq(round(), 11567, "Gamepad profile: back, at the rank you know")
-    DUI.DB.General().padFeatures = false
+    rankPad(true)
+    T.eq(round(), 11567, "controller mode: back, at the rank you know")
+    rankPad(false)
     DUI.DB.Character().barSpells = nil
-    T.isnil(round(), "another profile: the controller bar left as the game leaves it")
+    T.isnil(round(), "mouse and keyboard: the controller bar left as the game leaves it")
     T.isnil(GetCursorInfo())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     _G.C_GamepadUI = nil

@@ -337,7 +337,7 @@ local function barItems(debuff)
         { type = "slider", key = p .. "iconSize", label = "Icon size", min = 12, max = 64, step = 1, unit = "px",
           desc = "Each icon's width and height." },
         { type = "slider", key = p .. "borderPx", label = "Border thickness", min = 0, max = 6, step = 1, unit = "px",
-          desc = "Border around each icon. Separate from the border setting on General > Appearance." },
+          desc = "Border around each icon. Separate from the border setting on Look › Appearance." },
         { type = "slider", key = p .. "spacing", label = "Spacing", min = 0, max = 12, step = 1, unit = "px",
           desc = "The gap between this bar's icons." },
         { type = "slider", key = p .. "columns", label = "Icons per row", min = 1, max = 40, step = 1,
@@ -386,7 +386,7 @@ local function filterItems(debuff)
               desc = "Every debuff on you, or only the ones your class can remove." },
             { type = "dropdown", key = p .. "hideList", label = "Hide list", since = NEW,
               choices = listChoices("hide"), hidden = noLists,
-              desc = "Debuffs on this list never show here. The game only lets addons hide a few harmless debuffs on you, like Sated; the Aura Lists page marks which. Make and fill lists on Unit Frames > Aura Lists." },
+              desc = "Debuffs on this list never show here. The game only lets addons hide a few harmless debuffs on you, like Sated; the Aura Lists page marks which. Make and fill lists on Unit frames › Aura Lists." },
             { type = "toggle", key = p .. "bossOnly", label = "Only boss debuffs", since = NEW,
               desc = "Shows only the debuffs a boss puts on you, the ones a fight is about." },
             { type = "slider", key = p .. "maxTime", label = "Longest debuff shown", since = NEW,
@@ -397,10 +397,10 @@ local function filterItems(debuff)
     return {
         { type = "dropdown", key = "settings.hideList", label = "Hide list", since = NEW,
           choices = listChoices("hide"), hidden = noLists,
-          desc = "The buffs on this list never show here. Make and fill lists on Unit Frames > Aura Lists." },
+          desc = "The buffs on this list never show here. Make and fill lists on Unit frames › Aura Lists." },
         { type = "dropdown", key = "settings.onlyList", label = "Show only list", since = NEW,
           choices = listChoices("only"), hidden = noLists,
-          desc = "Shows only the buffs on this list. An empty list shows them all. Make and fill lists on Unit Frames > Aura Lists." },
+          desc = "Shows only the buffs on this list. An empty list shows them all. Make and fill lists on Unit frames › Aura Lists." },
     }
 end
 
@@ -939,7 +939,7 @@ local TEXT_ITEMS = {
       desc = "A buff's time turns orange and gently pulses in its last 5 seconds. Debuffs keep their usual time color.",
       disabled = function(get) return get("settings.showTimers") ~= true end },
     { type = "toggle", key = "settings.newGlow", label = "Slide icons in and out",
-      desc = "Buffs and debuffs slide in as they land and lift away as they leave. Needs Motion effects (General > Appearance).",
+      desc = "Buffs and debuffs slide in as they land and lift away as they leave. Needs Motion effects (Look › Appearance).",
       disabled = function() return DaylightUI:Get("general", "motion") == false end },
     { type = "slider", key = "settings.timeSize", label = "Time left text size", min = 0, max = 20, step = 1,
       desc = "Text size of the time left on each icon. At 0 it follows the icon's size.", disabled = function(get) return get("settings.showTimers") ~= true end },
@@ -948,7 +948,7 @@ local TEXT_ITEMS = {
     { type = "dropdown", key = "settings.textOutline", label = "Text outline",
       values = { general = "Same as General", none = "None", thin = "Thin", thick = "Thick" },
       order = { "general", "none", "thin", "thick" },
-      desc = "The outline round the time and stack count on buffs and debuffs, apart from General > Appearance's, so the time stays easy to read over any icon." },
+      desc = "The outline round the time and stack count on buffs and debuffs, apart from the one on Look › Appearance, so the time stays easy to read over any icon." },
 }
 
 BL.OPTIONS = { pages = {
@@ -956,9 +956,9 @@ BL.OPTIONS = { pages = {
       desc = "Your buffs, sorted into colored categories. Right-click a buff to cancel it; shift-click to move it to another category. The bar sits beside the info panel; to move it, turn off Attach to the info panel.",
       groups = {
         { label = "Bar", items = barItems(false) },
-        { label = "Filter", desc = "Which buffs show, from the lists on Unit Frames > Aura Lists.", items = filterItems(false) },
+        { label = "Filter", desc = "Which buffs show, from the lists on Unit frames › Aura Lists.", items = filterItems(false) },
         { label = "Text", desc = TEXT_DESC, items = TEXT_ITEMS },
-        { label = "Missing buffs",
+        { switch = "settings.reminder.enabled", label = "Missing buffs",
           desc = "A row of icons above you shows the buffs you're missing. Middle-click one to hide it until the next loading screen. Move the row in unlock mode.",
           items = reminderCore() },
         { label = "Missing buffs look", desc = "How the row of missing buffs looks.", items = reminderLook() },

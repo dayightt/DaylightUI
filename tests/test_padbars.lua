@@ -13,11 +13,29 @@ end
 local SLOTS = { [181] = { texture = "face1", spellID = 181 }, [197] = { texture = "rt5", spellID = 197 }, [185] = { texture = "lt1", spellID = 185 },
                 [192] = { texture = "lt8", spellID = 192 }, [193] = { texture = "rt1", spellID = 193 } }
 
+-- A copy for each test: one that fills a slot must not leave it filled for the next.
+local function freshSlots()
+    local out = {}
+    for slot, v in pairs(SLOTS) do out[slot] = v end
+    return out
+end
+
+-- Every set's own settings, each set given the same ones.
+local function allSets(keys)
+    local out = {}
+    for _, set in ipairs({ "top", "left", "right", "bottom" }) do
+        out[set] = {}
+        for k, v in pairs(keys) do out[set][k] = v end
+    end
+    return out
+end
+
 local function setup(opts)
     opts = opts or {}
     local main
     local DUI = stub.Load({ actionbars = true, before = function()
-        ABW.newWorld({ ab = opts.ab, slots = opts.slots or SLOTS })
+        -- Most tests look at the others dimmed, which is a setting now.
+        ABW.newWorld({ ab = opts.ab or { padBars = { sets = allSets({ restAlpha = 45 }) } }, slots = opts.slots or freshSlots() })
         DaylightUIDB.general = { padFeatures = opts.features ~= false }
         if opts.motion == false then DaylightUIDB.general.motion = false end
         main = Fake.Install()
@@ -67,11 +85,113 @@ T.test("padbars: a player's own controller profile gets the bars and the switch 
     T.truthy(PB().On())
     T.eq(main.PageUnit.actionBars.leftBar.actionButtons[1]:GetAlpha(), 0)
     local row
-    for _, group in ipairs(DUI.Options.GetPage("ActionBars.bars").groups) do
+    local page = DUI.Options.GetPage("ActionBars.controller")
+    T.truthy(page, "Controller > Action Bars is listed")
+    for _, group in ipairs(page.groups) do
         for _, item in ipairs(group.items or {}) do if item.key == "padBars.enabled" then row = item end end
     end
     T.truthy(row, "the switch is on a page")
-    T.falsy(row.hidden(function(k) return DUI:Get("ActionBars", k) end), "and shows")
+    T.isnil(row.hidden, "and shows")
+    done()
+end)
+
+-- Every controller setting sits in the Controller section, listed only while
+-- the game's controller mode is on.
+local CONTROLLER_PAGES = { "ActionBars.controller", "ActionBars.controllerhud", "controllerlayout" }
+local PAD_KEYS = { padTargetMarks = true, padTriggerHints = true, padClassHints = true, padLootHigh = true,
+                   padCorner = true, ["padHud.enabled"] = true }
+local function padRow(key)
+    return PAD_KEYS[key] or string.find(key, "^padBars%.") ~= nil or string.find(key, "^padBarsFade%.") ~= nil
+end
+
+-- The controller bars' fade was one of the Action Bars card's parts on General's
+-- Fade page, in every session. Its rows moving to a page a mouse player can't see
+-- must not take it out of that card or make a card of its own.
+T.test("padbars: General's Fade page keeps the controller bars under Action Bars, logged in with a mouse or a controller", function()
+    for _, pad in ipairs({ false, true }) do
+        local DUI = setup({ pad = pad })
+        local ab, own
+        for _, g in ipairs(DUI.Options.GetPage("fade").groups) do
+            if g.label == "Action Bars" then ab = g end
+            if g.label == "Controller" then own = g end
+        end
+        T.isnil(own, "no Controller card")
+        controller(true)
+        local found
+        for _, text in pairs((ab.items[1].choices())) do if text == "Controller bars" then found = true end end
+        T.truthy(found, "listed in the Action Bars card, pad at login " .. tostring(pad))
+        done()
+    end
+end)
+
+T.test("padbars: a mouse player has no Controller section", function()
+    local DUI = setup({ pad = false })
+    local s = DUI.Options.Section("Controller")
+    T.truthy(s == nil or #s.pages == 0, "nothing listed in it")
+    for _, id in ipairs(CONTROLLER_PAGES) do T.isnil(DUI.Options.GetPage(id), id .. " can't be opened") end
+    done()
+end)
+
+T.test("padbars: with the controller, the Controller section holds every controller setting", function()
+    local DUI = setup()
+    local s = DUI.Options.Section("Controller")
+    T.truthy(s, "listed")
+    local ids, labels = {}, {}
+    for i, p in ipairs(s.pages) do ids[i], labels[i] = p.id, p.label end
+    T.eq(table.concat(ids, ","), table.concat(CONTROLLER_PAGES, ","), "its pages, in order")
+    T.eq(table.concat(labels, ","), "Action Bars,HUD,Layout")
+    -- Right after the Cooldown Manager in the rail.
+    local order = {}
+    for i, sec in ipairs(DUI.Options.Sections()) do order[sec.id] = i end
+    T.eq(order.Controller, order.CooldownManager + 1)
+    T.truthy(DUI.OptionsTheme.SECTIONS.Controller, "a look of its own")
+
+    local page = DUI.Options.GetPage("ActionBars.controller")
+    local cards, keys = {}, {}
+    for i, g in ipairs(page.groups) do
+        cards[i] = g.label
+        T.isnil(g.tab, "no tabs on it")
+        for _, item in ipairs(g.items or {}) do if item.key then keys[item.key] = true end end
+    end
+    T.eq(table.concat(cards, ","), "Daylight UI controller bars,Controller bar sets,Controller bars,Controller bars fade")
+    T.truthy(keys["padBars.enabled"])
+    T.truthy(keys.padTargetMarks)
+    T.truthy(keys["padBarsFade.mode"], "the fade rows")
+    T.truthy(DUI.Options.GetPage("controllerlayout").groups[1].items[1].key == "padLootHigh")
+
+    -- None left in their old places.
+    for _, id in ipairs({ "ActionBars.bars", "layout" }) do
+        for _, g in ipairs(DUI.Options.GetPage(id).groups) do
+            T.truthy(g.label ~= "Controller" and g.tab ~= "Controller", id .. ": no Controller card or tab")
+            for _, item in ipairs(g.items or {}) do
+                T.falsy(item.key and padRow(item.key), id .. " still has " .. tostring(item.key))
+            end
+        end
+    end
+    done()
+end)
+
+T.test("padbars: the Controller section comes and goes with the controller mode", function()
+    local DUI = setup({ pad = false })
+    local P = DUI.OptionsPanel
+    P.Show("home")
+    local function listed()
+        local s = DUI.Options.Section("Controller")
+        return s ~= nil and #s.pages > 0
+    end
+    T.falsy(listed(), "not listed for a mouse player")
+    T.falsy(P.GroupButton("controller") and P.GroupButton("controller"):IsShown(), "no rail row")
+    controller(true)
+    DUI.Fire("PadChanged"); stub.RunTimers()
+    T.truthy(listed(), "listed once the controller is on")
+    T.truthy(P.GroupButton("controller") and P.GroupButton("controller"):IsShown(), "the rail shows it at once")
+    P.Show("ActionBars.controller")
+    T.eq(P.Current(), "ActionBars.controller")
+    controller(false)
+    DUI.Fire("PadChanged"); stub.RunTimers()
+    T.falsy(listed(), "unlisted again")
+    T.falsy(P.GroupButton("controller"):IsShown(), "the rail drops it at once")
+    T.eq(P.Current(), "home", "the window leaves the page that went away")
     done()
 end)
 
@@ -90,13 +210,9 @@ T.test("padbars: a new profile starts on Cross at the mock-up's spots", function
     local DUI = setup()
     T.truthy(PB().On())
     T.truthy(PB().holder:IsShown())
-    local _, _, _, x, y = PB().Set("left"):GetPoint(1)
-    T.eq(x, -205); T.eq(y, 0)
-    _, _, _, x, y = PB().Set("top"):GetPoint(1)
-    T.eq(x, 0); T.eq(y, 141)
     T.near(copy("top", 1):GetWidth(), 40, 0.01, "no trigger: its set is the held one, at 125%")
-    T.near(copy("left", 1):GetWidth(), 28.8, 0.01, "the others at 90%")
-    T.near(copy("left", 1):GetAlpha(), 0.45, 0.001)
+    T.near(copy("left", 1):GetWidth(), 32, 0.01, "the others at the game's small size")
+    T.near(copy("left", 1):GetAlpha(), 0.45, 0.001, "the others dimmed by the setting")
     T.eq(copy("top", 1):GetAlpha(), 1)
     done()
 end)
@@ -162,7 +278,7 @@ T.test("padbars: a press still lands on the game's own button: no binding, no se
             local f = copy(set, i)
             T.falsy(f.__template, "no secure template")
             T.falsy(stub.ProtectedTree(f), "not protected: free to move in a fight")
-            T.falsy(f:IsMouseEnabled(), "takes no mouse")
+            T.falsy(f:IsMouseClickEnabled(), "takes no clicks")
         end
     end
     done()
@@ -211,7 +327,7 @@ T.test("padbars: holding LT blooms its set: all eight spring open together, a so
     look()
     run(0.05)
     T.truthy(copy("left", 1):GetWidth() > 32, "the first button is on its way")
-    T.near(copy("left", 8):GetWidth(), copy("left", 1):GetWidth(), 0.01, "the last moves with the first: no sweep across the set")
+    T.near(copy("left", 4):GetWidth(), copy("left", 1):GetWidth(), 0.01, "the last moves with the first: no sweep across the set")
     T.truthy(select(4, copy("left", 1).flash:GetVertexColor()) <= 0.3, "the flash stays soft")
     T.truthy(PB().ripple:GetAlpha() <= 0.12, "so does the ripple")
     T.truthy(copy("left", 1).flash:IsShown(), "the flash")
@@ -222,8 +338,8 @@ T.test("padbars: holding LT blooms its set: all eight spring open together, a so
     T.truthy(copy("left", 1).flash:IsShown(), "the flash cools for 0.4 s")
     settle()
     for i = 1, 8 do
-        T.near(copy("left", i):GetWidth(), 40, 0.01)
-        T.near(copy("top", i):GetWidth(), 28.8, 0.01)
+        T.near(copy("left", i):GetWidth(), i >= 5 and 38 or 40, 0.01)
+        T.near(copy("top", i):GetWidth(), i >= 5 and 30 or 32, 0.01)
         T.near(copy("top", i):GetAlpha(), 0.45, 0.001)
         T.falsy(copy("left", i).flash:IsShown())
     end
@@ -244,7 +360,7 @@ T.test("padbars: letting go springs back with no flash and no ripple", function(
     T.falsy(PB().ripple:IsShown())
     settle()
     T.near(copy("top", 1):GetWidth(), 40, 0.01)
-    T.near(copy("left", 1):GetWidth(), 28.8, 0.01)
+    T.near(copy("left", 1):GetWidth(), 32, 0.01)
     done()
 end)
 
@@ -257,7 +373,7 @@ T.test("padbars: fast trigger changes never leave the wrong set lit", function()
     T.eq(copy("right", 1):GetAlpha(), 1)
     settle()
     for _, set in ipairs({ "top", "left", "bottom" }) do
-        T.near(copy(set, 4):GetWidth(), 28.8, 0.01, set)
+        T.near(copy(set, 4):GetWidth(), 32, 0.01, set)
         T.near(copy(set, 4):GetAlpha(), 0.45, 0.001, set)
     end
     T.near(copy("right", 4):GetWidth(), 40, 0.01)
@@ -268,7 +384,7 @@ T.test("padbars: motion off snaps", function()
     local _, main = setup({ motion = false })
     Fake.Hold(main, true)
     look()
-    T.near(copy("left", 8):GetWidth(), 40, 0.01)
+    T.near(copy("left", 8):GetWidth(), 38, 0.01)
     T.near(copy("top", 8):GetAlpha(), 0.45, 0.001)
     T.falsy(copy("left", 1).flash:IsShown())
     T.falsy(PB().ripple:IsShown())
@@ -289,6 +405,94 @@ end)
 T.test("padbars: a controller the game has no pictures for shows none, never a key's name in words", function()
     setup({ glyphs = false })
     T.falsy(copy("top", 5).glyph:IsShown())
+    done()
+end)
+
+-- Seen in game: the sets sat far apart and the held one read as huge next to the
+-- game's own. The numbers are the game's (ActionBarStyles.lua, ActionBarTemplates.xml).
+-- A set's middle from the screen's middle, from its one anchor.
+local function spot(f)
+    local point, rel, relPoint, x, y = f:GetPoint(1)
+    T.eq(rel, UIParent)
+    T.eq(point, relPoint)
+    if point == "BOTTOM" then y = y + f:GetHeight() / 2 - UIParent:GetHeight() / 2 end
+    return x, y
+end
+
+-- Seen in game: the others at 45% could not be seen, an empty slot least of all.
+T.test("padbars: the sets not held are as clear as the held one, like the game's", function()
+    setup({ ab = {} })
+    T.eq(copy("left", 1):GetAlpha(), 1)
+    T.eq(copy("bottom", 8):GetAlpha(), 1)
+    done()
+end)
+
+-- Seen in game: Back and Inspect sat small inside their round buttons. The game
+-- draws them wider than the button.
+T.test("padbars: a round button's own picture is as big against the button as the game draws it", function()
+    setup()
+    local function grow(i)
+        local f = copy("top", i)
+        local _, _, _, x = f.specialIcon:GetPoint(1)
+        return -x * 2 / f.icon:GetWidth()
+    end
+    T.near(grow(5), 0, 0.001, "Interact fills the button")
+    T.near(grow(6), 6 / 30, 0.02, "Inspect a little wider")
+    T.near(grow(7), 12 / 30, 0.02, "Back wider still")
+    done()
+end)
+
+T.test("padbars: the sets sit and size as the game's own do", function()
+    local _, main = setup()
+    -- With no game bars to measure: a 202 tall group, its bottom edge 70 up.
+    local gx, gy = 0, 70 + 101 - UIParent:GetHeight() / 2
+    local function at(set, i)
+        local f = copy(set, i)
+        local _, rel, _, x, y = f:GetPoint(1)
+        local sx, sy = spot(rel)
+        return x + sx - gx, y + sy - gy, f:GetWidth()
+    end
+    local x, y, w = at("top", 1)
+    T.near(x, -119, 0.01); T.near(y, 58, 0.01); T.near(w, 40, 0.01, "the held D-pad button")
+    x, y, w = at("top", 2)
+    T.near(x, -75, 0.01); T.near(y, 58 + 23, 0.01)
+    x, y, w = at("top", 7)
+    T.near(x, 108, 0.01); T.near(y, 58, 0.01); T.near(w, 38, 0.01, "the held face button")
+    x, y, w = at("left", 1)
+    T.near(x, -195 - 92, 0.01); T.near(y, 0, 0.01); T.near(w, 32, 0.01, "a resting D-pad button")
+    x, y, w = at("right", 6)
+    T.near(x, 195 + 55, 0.01); T.near(y, 18, 0.01); T.near(w, 30, 0.01, "a resting face button")
+    x, y = at("bottom", 4)
+    T.near(x, -58, 0.01); T.near(y, -58 - 17, 0.01)
+    -- A set never moved starts where the game's own set is.
+    main.__center = { UIParent:GetWidth() / 2 + 100, 400 }
+    stub.actionbars.PadBars.Refresh()
+    gx, gy = 100, 400 - UIParent:GetHeight() / 2
+    x, y = at("top", 1)
+    T.near(x, -119, 0.01); T.near(y, 58, 0.01)
+    x, y = at("right", 6)
+    T.near(x, 195 + 55, 0.01); T.near(y, 18, 0.01)
+    done()
+end)
+
+T.test("padbars: each set has its own unlock handle and moves alone", function()
+    local DUI = setup()
+    local h = PB().holder
+    T.isnil(DUI.Movers.Get("actionbars.padBars"), "no handle for the group")
+    for _, set in ipairs(PB().SETS) do
+        local e = DUI.Movers.Get(PB().MOVERS[set])
+        T.truthy(e, set .. " has its own handle")
+        T.eq(e.frame, PB().Set(set))
+        T.near(e.frame:GetWidth(), 208, 0.01); T.near(e.frame:GetHeight(), 68, 0.01)
+    end
+    -- Moving one set leaves the others, and its buttons come along.
+    local lx, ly = spot(PB().Set("left"))
+    DUI.Movers.MoveTo(PB().MOVERS.top, 300, 200)
+    local x, y = spot(PB().Set("top"))
+    T.near(x, 300, 0.5); T.near(y, 200, 0.5)
+    T.eq(copy("top", 1):GetParent(), PB().Set("top"))
+    local lx2, ly2 = spot(PB().Set("left"))
+    T.near(lx2, lx, 0.01); T.near(ly2, ly, 0.01)
     done()
 end)
 
@@ -406,5 +610,483 @@ T.test("padbars: in a fight the copies still move and nothing is blocked", funct
     Fake.Hold(main, true); look(); settle()
     T.near(copy("left", 1):GetWidth(), 40, 0.01)
     for _, e in ipairs(stub.errors) do T.falsy(string.find(e, "BLOCKED", 1, true), e) end
+    done()
+end)
+
+-- Each set's own settings (padBars.sets.<set>.*).
+
+local function xy(set, i)
+    local _, _, _, x, y = copy(set, i):GetPoint(1)
+    return x, y
+end
+local function setOpt(DUI, set, key, v)
+    DUI:Set("ActionBars", "padBars.sets." .. set .. "." .. key, v)
+    stub.RunTimers()
+end
+local function fontSize(fs) return select(2, fs:GetFont()) end
+local function glyphPoint(f)
+    local point, rel, relPoint, x, y = f.glyph:GetPoint(1)
+    T.eq(point, "CENTER"); T.eq(rel, f)
+    return relPoint, x, y
+end
+
+T.test("padbars: a profile with nothing saved looks as it always did", function()
+    local DUI = setup({ ab = {} })
+    for _, key in ipairs(PB().SET_KEYS) do
+        for _, set in ipairs(PB().SETS) do
+            T.truthy(stub.actionbars.DEFAULTS.padBars.sets[set][key] ~= nil, set .. "." .. key .. " has a default")
+        end
+    end
+    for _, old in ipairs({ "heldSize", "restSize", "restAlpha", "glyphs", "glyphSize" }) do
+        T.isnil(stub.actionbars.DEFAULTS.padBars[old], "no global " .. old)
+    end
+    T.near(copy("top", 1):GetWidth(), 40, 0.01); T.near(copy("top", 5):GetWidth(), 38, 0.01)
+    T.near(copy("left", 1):GetWidth(), 32, 0.01); T.near(copy("left", 5):GetWidth(), 30, 0.01)
+    for _, set in ipairs(PB().SETS) do
+        T.truthy(PB().Set(set):IsShown(), set .. " shows")
+        T.eq(PB().Set(set):GetAlpha(), 1)
+        for i = 1, 8 do T.eq(copy(set, i):GetAlpha(), 1, set .. i) end
+        T.truthy(DUI.Movers.InUse(PB().MOVERS[set]), set .. "'s handle")
+    end
+    local x, y = xy("top", 1); T.near(x, -119, 0.01); T.near(y, 0, 0.01)
+    x, y = xy("top", 6); T.near(x, 70, 0.01); T.near(y, 23, 0.01)
+    x, y = xy("left", 6); T.near(x, 55, 0.01); T.near(y, 18, 0.01)
+    x, y = xy("bottom", 4); T.near(x, -58, 0.01); T.near(y, -17, 0.01)
+    local corner, gx, gy = glyphPoint(copy("top", 5))
+    T.eq(corner, "BOTTOMRIGHT"); T.eq(gx, -1); T.eq(gy, 2)
+    T.truthy(copy("top", 5).glyph:IsShown()); T.falsy(copy("left", 5).glyph:IsShown())
+    T.truthy(PB().Hint("left"):IsShown())
+    T.near(fontSize(PB().Hint("left")), fontSize(copy("top", 5).glyph), 0.01, "hint and picture both 14")
+    T.truthy(PB().Mark("left"):IsShown())
+    T.near(PB().Mark("left"):GetWidth(), 28, 0.01)
+    done()
+end)
+
+T.test("padbars: a set's size, rest size, rest opacity and spacing change only that set", function()
+    local DUI, main = setup()
+    setOpt(DUI, "left", "restSize", 80)
+    setOpt(DUI, "left", "restAlpha", 30)
+    setOpt(DUI, "left", "spacing", 150)
+    setOpt(DUI, "left", "heldSize", 150)
+    settle()
+    T.near(copy("left", 1):GetWidth(), 32 * 0.8, 0.01)
+    T.near(copy("left", 5):GetWidth(), 30 * 0.8, 0.01)
+    T.near(copy("left", 1):GetAlpha(), 0.3, 0.001)
+    local x, y = xy("left", 2)
+    T.near(x, -58 * 0.8 * 1.5, 0.01); T.near(y, 17 * 0.8 * 1.5, 0.01, "spacing spreads the spots")
+    for _, set in ipairs({ "right", "bottom" }) do
+        T.near(copy(set, 1):GetWidth(), 32, 0.01, set .. " untouched")
+        T.near(copy(set, 1):GetAlpha(), 0.45, 0.001, set)
+        x, y = xy(set, 2)
+        T.near(x, -58, 0.01); T.near(y, 17, 0.01)
+    end
+    T.near(copy("top", 1):GetWidth(), 40, 0.01, "the held top set untouched")
+    Fake.Hold(main, true); look(); settle()
+    T.near(copy("left", 1):GetWidth(), 40 * 1.2, 0.01, "held at 150%")
+    T.near(copy("left", 5):GetWidth(), 38 * 1.2, 0.01)
+    x, y = xy("left", 1)
+    T.near(x, -119 * 1.2 * 1.5, 0.01); T.near(y, 0, 0.01)
+    T.eq(copy("left", 1):GetAlpha(), 1)
+    T.near(copy("top", 1):GetWidth(), 32, 0.01, "top at its own rest size")
+    T.near(copy("top", 1):GetAlpha(), 0.45, 0.001)
+    done()
+end)
+
+T.test("padbars: the Row shape puts a set's eight in one line, the others stay a cross", function()
+    local DUI, main = setup()
+    setOpt(DUI, "bottom", "shape", "row")
+    settle()
+    -- 4 at 32 and 4 at 30, 5 apart: 283 wide.
+    local want = { [1] = -125.5, [4] = -14.5, [5] = 21.5, [8] = 126.5 }
+    for i, wx in pairs(want) do
+        local x, y = xy("bottom", i)
+        T.near(x, wx, 0.01, "button " .. i)
+        T.near(y, 0, 0.01, "one line")
+    end
+    local last = -math.huge
+    for i = 1, 8 do
+        local x = xy("bottom", i)
+        T.truthy(x > last, "1 to 8 left to right"); last = x
+    end
+    local x, y = xy("right", 6)
+    T.near(x, 55, 0.01); T.near(y, 18, 0.01, "the right set is still a cross")
+    -- Held, larger, with spacing: 4 at 40 and 4 at 38, 6 apart, times the spacing.
+    setOpt(DUI, "bottom", "spacing", 200)
+    Fake.Hold(main, true, true); look(); settle()
+    local gap = 12
+    local total = 4 * 40 + 4 * 38 + 7 * gap
+    x, y = xy("bottom", 1)
+    T.near(x, -total / 2 + 20, 0.01); T.near(y, 0, 0.01)
+    x = xy("bottom", 8)
+    T.near(x, total / 2 - 19, 0.01)
+    done()
+end)
+
+T.test("padbars: a set's button pictures: when, how big and which corner, on that set only", function()
+    local DUI, main = setup()
+    setOpt(DUI, "right", "glyphs", "all")
+    setOpt(DUI, "right", "glyphSize", 20)
+    setOpt(DUI, "right", "glyphCorner", "TOPLEFT")
+    settle()
+    T.truthy(copy("right", 5).glyph:IsShown(), "all: shown though not held")
+    T.falsy(copy("left", 5).glyph:IsShown(), "left still only when held")
+    local corner, gx, gy = glyphPoint(copy("right", 5))
+    T.eq(corner, "TOPLEFT"); T.eq(gx, 1); T.eq(gy, -2, "mirrored from the bottom right")
+    T.near(fontSize(copy("right", 5).glyph) / fontSize(copy("top", 5).glyph), 20 / 14, 0.01)
+    corner = glyphPoint(copy("top", 5))
+    T.eq(corner, "BOTTOMRIGHT", "top keeps its corner")
+    setOpt(DUI, "top", "glyphs", "none")
+    T.falsy(copy("top", 5).glyph:IsShown(), "none, though held")
+    Fake.Hold(main, true); look()
+    T.truthy(copy("right", 5).glyph:IsShown())
+    T.truthy(copy("left", 5).glyph:IsShown())
+    setOpt(DUI, "left", "glyphCorner", "BOTTOMLEFT")
+    corner, gx, gy = glyphPoint(copy("left", 5))
+    T.eq(corner, "BOTTOMLEFT"); T.eq(gx, 1); T.eq(gy, 2)
+    done()
+end)
+
+T.test("padbars: a set's trigger label on or off and its size; the top set's markers on or off and their size", function()
+    local DUI = setup()
+    setOpt(DUI, "left", "hint", false)
+    setOpt(DUI, "right", "hintSize", 20)
+    T.falsy(PB().Hint("left"):IsShown())
+    T.truthy(PB().Hint("right"):IsShown()); T.truthy(PB().Hint("bottom"):IsShown())
+    T.near(fontSize(PB().Hint("right")) / fontSize(PB().Hint("bottom")), 20 / 14, 0.01)
+    setOpt(DUI, "left", "marks", false)
+    T.truthy(PB().Mark("left"):IsShown(), "only the top set's own setting counts")
+    setOpt(DUI, "top", "markSize", 40)
+    T.near(PB().Mark("left"):GetWidth(), 40, 0.01); T.near(PB().Mark("right"):GetHeight(), 40, 0.01)
+    setOpt(DUI, "top", "marks", false)
+    T.falsy(PB().Mark("left"):IsShown()); T.falsy(PB().Mark("right"):IsShown())
+    done()
+end)
+
+T.test("padbars: a set shown only while held is gone at rest, at full the frame its trigger goes down, and eases out", function()
+    local DUI, main = setup()
+    setOpt(DUI, "left", "visible", "held")
+    settle()
+    T.falsy(PB().Set("left"):IsShown(), "nothing of it draws at rest")
+    T.truthy(PB().Set("right"):IsShown())
+    T.truthy(DUI.Movers.InUse(PB().MOVERS.left), "it still has a handle")
+    Fake.Hold(main, true); look()
+    T.truthy(PB().Set("left"):IsShown())
+    T.eq(PB().Set("left"):GetAlpha(), 1, "at once")
+    T.eq(copy("left", 1):GetAlpha(), 1)
+    settle()
+    Fake.Hold(main); look()
+    run(0.05)
+    local a = PB().Set("left"):GetAlpha()
+    T.truthy(a > 0 and a < 1, "easing out: " .. a)
+    settle()
+    T.falsy(PB().Set("left"):IsShown())
+    -- The top set shown only while held: no trigger is its hold.
+    setOpt(DUI, "top", "visible", "held")
+    settle()
+    T.truthy(PB().Set("top"):IsShown())
+    T.truthy(PB().Mark("left"):IsVisible(), "its markers with it")
+    Fake.Hold(main, nil, true); look(); settle()
+    T.falsy(PB().Set("top"):IsShown())
+    T.falsy(PB().Mark("left"):IsVisible(), "its markers go with it")
+    done()
+end)
+
+T.test("padbars: a Hidden set never shows, held or not, and has no handle", function()
+    local DUI, main = setup()
+    setOpt(DUI, "right", "visible", "hidden")
+    settle()
+    T.falsy(PB().Set("right"):IsShown())
+    T.falsy(PB().Hint("right"):IsVisible(), "no trigger label")
+    T.falsy(DUI.Movers.InUse(PB().MOVERS.right), "no handle")
+    T.truthy(DUI.Movers.InUse(PB().MOVERS.left))
+    Fake.Hold(main, nil, true); look()
+    T.eq(PB().Held(), "right", "the game's set still takes the presses")
+    run(0.05)
+    T.falsy(PB().Set("right"):IsShown(), "still hidden while held")
+    T.falsy(copy("right", 1).flash:IsVisible(), "no flash")
+    T.falsy(PB().ripple:IsShown(), "no ripple")
+    settle()
+    T.falsy(PB().Set("right"):IsShown())
+    setOpt(DUI, "right", "visible", "always")
+    T.truthy(DUI.Movers.InUse(PB().MOVERS.right), "its handle back")
+    settle()
+    T.truthy(PB().Set("right"):IsShown())
+    T.eq(PB().Set("right"):GetAlpha(), 1)
+    -- In unlock mode the handle goes as the setting changes, and comes back.
+    DUI.Movers.Unlock()
+    local h = DUI.Movers.Handle(PB().MOVERS.right)
+    T.truthy(h and h:IsShown(), "its handle while unlocked")
+    setOpt(DUI, "right", "visible", "hidden")
+    T.falsy(DUI.Movers.InUse(PB().MOVERS.right))
+    T.falsy(h:IsShown(), "gone at once")
+    setOpt(DUI, "right", "visible", "held")
+    T.truthy(h:IsShown(), "back for a set shown while held")
+    DUI.Movers.Lock()
+    done()
+end)
+
+T.test("padbars: a set that leaves empty slots out hides only the empty copies", function()
+    local DUI, main = setup()
+    -- Left 2 has nothing on it; left 1 holds a spell.
+    T.eq(copy("left", 2):GetAlpha(), 0.45, "shown by default")
+    setOpt(DUI, "left", "empty", false)
+    setOpt(DUI, "top", "empty", false)
+    settle()
+    T.eq(copy("left", 2):GetAlpha(), 0, "the empty one is not drawn")
+    T.near(copy("left", 1):GetAlpha(), 0.45, 0.001, "a filled one is")
+    T.eq(copy("bottom", 2):GetAlpha(), 0.45, "another set keeps its empty slots")
+    for i = 5, 8 do T.eq(copy("top", i):GetAlpha(), 1, "the top set's own button " .. i) end
+    T.eq(copy("top", 1):GetAlpha(), 1, "top's D-pad holds a slot")
+    T.eq(copy("top", 2):GetAlpha(), 0, "an empty top D-pad slot")
+    Fake.Hold(main, true); look(); settle()
+    T.eq(copy("left", 2):GetAlpha(), 0, "held: still not drawn")
+    T.eq(copy("left", 1):GetAlpha(), 1)
+    -- A spell put on the slot shows it.
+    stub.slots[186] = { texture = "new", spellID = 186 }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 186)
+    stub.RunTimers(); settle()
+    T.eq(copy("left", 2):GetAlpha(), 1)
+    -- A bar in the top set's place: every one of its buttons counts as filled.
+    Fake.Hold(main); look(); settle()
+    stub.units.targettarget = stub.units.targettarget or { name = "Mob" }
+    Fake.Override(main, "hostileTargetingBar", true, Fake.Hostile)
+    look(); settle()
+    T.near(copy("top", 2):GetAlpha(), 0.3, 0.001, "the targeting bar's switched-off button, dimmed, not gone")
+    done()
+end)
+
+T.test("padbars: copying one set's settings onto another copies every one of them and nothing else", function()
+    local DUI = setup()
+    local vals = { visible = "held", heldSize = 150, restSize = 70, restAlpha = 20, spacing = 120, shape = "row", empty = false,
+                   glyphs = "all", glyphSize = 18, glyphCorner = "TOPLEFT", hint = false, hintSize = 18, marks = false,
+                   markSize = 36 }
+    local n = 0
+    for _ in pairs(vals) do n = n + 1 end
+    T.eq(n, #PB().SET_KEYS, "every key")
+    for k, v in pairs(vals) do setOpt(DUI, "left", k, v) end
+    setOpt(DUI, "right", "restSize", 60)
+    local before = {}
+    for _, key in ipairs(PB().SET_KEYS) do before[key] = PB().Opt("right", key) end
+    local places = 0
+    local real = PB().Place
+    PB().Place = function(...) places = places + 1; return real(...) end
+    PB().CopySet("left", "bottom")
+    stub.RunTimers()
+    PB().Place = real
+    T.truthy(places <= 1, "one move for the whole copy, not one a key: " .. places)
+    for _, key in ipairs(PB().SET_KEYS) do
+        T.eq(PB().Opt("bottom", key), vals[key], key)
+        T.eq(PB().Opt("right", key), before[key], "right untouched: " .. key)
+        T.eq(PB().Opt("left", key), vals[key], "left untouched: " .. key)
+    end
+    T.eq(DUI:Get("ActionBars", "padBars.flash"), true, "the shared settings untouched")
+    settle()
+    T.falsy(PB().Set("bottom"):IsShown(), "and it applies: held only")
+    done()
+end)
+
+T.test("padbars: changing a set's setting mid-bloom ends at the new size, no error", function()
+    local DUI, main = setup()
+    Fake.Hold(main, true); look()
+    run(0.04)
+    T.truthy(copy("left", 1):GetWidth() > 32 and copy("left", 1):GetWidth() < 44, "mid-bloom")
+    setOpt(DUI, "left", "heldSize", 175)
+    setOpt(DUI, "left", "shape", "row")
+    run(0.03)
+    setOpt(DUI, "left", "heldSize", 100)
+    settle()
+    T.deq(stub.errors, {})
+    T.near(copy("left", 1):GetWidth(), 32, 0.01, "40 at 100/125")
+    T.near(copy("left", 5):GetWidth(), 38 * 0.8, 0.01)
+    local _, y = xy("left", 2)
+    T.near(y, 0, 0.01, "in its row")
+    done()
+end)
+
+T.test("padbars: with motion off every set setting snaps", function()
+    local DUI, main = setup({ motion = false })
+    setOpt(DUI, "left", "restSize", 50)
+    T.near(copy("left", 1):GetWidth(), 16, 0.01)
+    setOpt(DUI, "left", "visible", "held")
+    T.falsy(PB().Set("left"):IsShown())
+    Fake.Hold(main, true); look()
+    T.eq(PB().Set("left"):GetAlpha(), 1)
+    Fake.Hold(main); look()
+    T.falsy(PB().Set("left"):IsShown(), "gone at once")
+    setOpt(DUI, "right", "empty", false)
+    T.eq(copy("right", 2):GetAlpha(), 0)
+    setOpt(DUI, "right", "shape", "row")
+    local _, y = xy("right", 2)
+    T.near(y, 0, 0.01)
+    done()
+end)
+
+-- Bar backgrounds are the mouse bars' setting. With them on, a bar's background
+-- wears the border glow in place of its buttons, but controller bars have none.
+T.test("padbars: round buttons glow like the square ones, with bar backgrounds on too", function()
+    for _, back in ipairs({ false, true }) do
+        local DUI = setup({ ab = { look = { back = back } } })
+        DUI:Set("general", "glow", "soft")
+        stub.RunTimers()
+        local skin = stub.actionbars.Skin
+        for _, set in ipairs({ "top", "left", "right", "bottom" }) do
+            for i = 1, 8 do
+                local what = set .. " " .. i .. ", bar backgrounds " .. tostring(back)
+                local parts = skin.GetParts(copy(set, i))
+                if i < PB().ROUND_FROM then
+                    T.truthy(DUI.ShellGlow.Of(parts.back), what .. ": the square's glow")
+                else
+                    T.eq(parts.shape, "circle", what)
+                    T.truthy(parts.glowSpec, what .. ": the round one's glow")
+                    T.truthy(parts.shapeShadow:IsShown(), what)
+                end
+            end
+        end
+        done()
+    end
+end)
+
+T.test("padbars: a controller bar setting leaves the other bars' buttons alone", function()
+    local DUI = setup()
+    local skin, n = stub.actionbars.Skin, 0
+    local real = skin.Apply
+    skin.Apply = function(...) n = n + 1; return real(...) end
+    setOpt(DUI, "left", "restSize", 60)
+    stub.RunTimers()
+    T.eq(n, 0, "nothing dressed again for a set's size")
+    DUI:Set("ActionBars", "look.border", 2)
+    stub.RunTimers()
+    T.truthy(n >= 32, "the button look reaches the controller bars: " .. n)
+    skin.Apply = real
+    done()
+end)
+
+-- A tooltip that keeps what it was told to show, as the game's does.
+local function withTip(fn)
+    local keep, keepAnchor, keepCVar = _G.GameTooltip, _G.GameTooltip_SetDefaultAnchor, _G.GetCVar
+    local tip = CreateFrame("GameTooltip", nil, UIParent)
+    tip:Hide()
+    local function own(_, owner, anchor) tip.owner, tip.anchor, tip.shows = owner, anchor, nil; tip:Hide() end
+    tip.SetOwner = own
+    tip.GetOwner = function() return tip.owner end
+    tip.SetAction = function(_, slot)
+        if not HasAction(slot) then return false end
+        tip.shows = "action:" .. slot
+        tip:Show()
+        return true
+    end
+    tip.SetSpellByID = function(_, id) tip.shows = "spell:" .. id; tip:Show() end
+    _G.GameTooltip = tip
+    _G.GameTooltip_SetDefaultAnchor = function(_, owner) own(nil, owner, "default") end
+    local uber = "1"
+    _G.GetCVar = function(k) if k == "UberTooltips" then return uber end return keepCVar and keepCVar(k) end
+    local ok, err = pcall(fn, tip, function(v) uber = v end)
+    _G.GameTooltip, _G.GameTooltip_SetDefaultAnchor, _G.GetCVar = keep, keepAnchor, keepCVar
+    if not ok then error(err, 0) end
+end
+
+T.test("padbars: hovering a button shows its spell's tooltip, and clicks still go to the game", function()
+    setup()
+    withTip(function(tip, uber)
+        local f = copy("left", 1)
+        T.truthy(f:IsMouseMotionEnabled(), "the mouse is noticed")
+        T.falsy(f:IsMouseClickEnabled(), "a click goes through to the game's button")
+        local slot = f:GetAttribute("action")
+        stub.MouseEnter(f)
+        T.eq(tip.shows, "action:" .. slot)
+        T.eq(tip.anchor, "default")
+        T.eq(tip.owner, f)
+        -- The game's tooltip asks its owner again while it's up (a cooldown running down).
+        tip.shows = nil
+        f:UpdateTooltip()
+        T.eq(tip.shows, "action:" .. slot, "kept up to date")
+        stub.MouseLeave(f)
+        T.falsy(tip:IsShown(), "gone with the mouse")
+        uber("0")
+        stub.MouseEnter(f)
+        T.eq(tip.anchor, "ANCHOR_RIGHT", "the game's short tooltips setting")
+        stub.MouseLeave(f)
+        T.deq(stub.errors, {})
+    end)
+    done()
+end)
+
+T.test("padbars: in a fight the hovered button's tooltip follows its slot as the bars change under the mouse", function()
+    setup()
+    withTip(function(tip)
+        stub.EnterCombat()
+        local f = copy("left", 1)
+        local b = f.game
+        local first, other = f:GetAttribute("action"), copy("right", 1):GetAttribute("action")
+        stub.MouseEnter(f)
+        T.eq(tip.shows, "action:" .. first)
+        -- An empty page, then one with a spell: the tooltip goes and comes back.
+        local real = b.GetID
+        b.GetID = function() return 0 end
+        PB().Sync()
+        T.falsy(tip:IsShown(), "nothing on the button, no tooltip")
+        b.GetID = function() return other end
+        PB().Sync()
+        T.eq(tip.shows, "action:" .. other, "the spell that took its place")
+        -- The same button, its slot emptied and then filled.
+        local has = _G.HasAction
+        _G.HasAction = function(slot) if slot == other then return false end return has(slot) end
+        f:UpdateTooltip()
+        T.falsy(tip:IsShown(), "its spell taken off")
+        _G.HasAction = has
+        PB().Sync()
+        T.eq(tip.shows, "action:" .. other, "and put back")
+        b.GetID = real
+        stub.MouseLeave(f)
+        tip.shows = nil
+        PB().Sync()
+        T.isnil(tip.shows, "no tooltip once the mouse has left")
+        stub.LeaveCombat()
+        T.deq(stub.errors, {})
+    end)
+    done()
+end)
+
+T.test("padbars: a flyout with one spell shows that spell, as the game's button does", function()
+    setup()
+    withTip(function(tip)
+        local f = copy("left", 1)
+        f.game.isFlyoutAction, f.game.spellID = true, 1234
+        stub.MouseEnter(f)
+        T.eq(tip.shows, "spell:1234")
+        stub.MouseLeave(f)
+        f.game.isFlyoutAction, f.game.spellID = nil, nil
+    end)
+    done()
+end)
+
+T.test("padbars: the game's unseen buttons show no tooltip over empty space, and do again once they're back", function()
+    local DUI = setup()
+    withTip(function(tip)
+        local b = copy("left", 1).game
+        stub.MouseEnter(b)
+        T.eq(tip:GetAlpha(), 0, "hidden")
+        stub.MouseLeave(b)
+        T.eq(tip:GetAlpha(), 1, "the next tooltip is seen")
+        DUI:Set("ActionBars", "padBars.enabled", false)
+        stub.RunTimers()
+        stub.MouseEnter(b)
+        T.eq(tip:GetAlpha(), 1, "the game's own bars keep theirs")
+        stub.MouseLeave(b)
+    end)
+    done()
+end)
+
+T.test("padbars: Button tooltips set to Never holds for the controller bars too", function()
+    local DUI = setup()
+    DUI:Set("ActionBars", "look.tooltips", "never")
+    stub.RunTimers()
+    withTip(function(tip)
+        local f = copy("left", 5)
+        stub.MouseEnter(f)
+        T.eq(tip:GetAlpha(), 0)
+        stub.MouseLeave(f)
+        T.eq(tip:GetAlpha(), 1)
+    end)
     done()
 end)

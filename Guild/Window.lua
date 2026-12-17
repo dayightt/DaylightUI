@@ -290,6 +290,11 @@ local function makeMotd(f)
         Window.MotdSeen()
         Window.Motd(true)
     end)
+    -- A web address in it is a link: a click on one copies it and leaves the fold alone.
+    m:SetHyperlinksEnabled(true)
+    m:SetScript("OnHyperlinkClick", function(_, link) DUI.SafeCall(ns.Info.OnLink, link) end)
+    m:SetScript("OnHyperlinkEnter", function(self, link) DUI.Widgets.Tooltip(self, ns.Info.LinkTip(link)) end)
+    m:SetScript("OnHyperlinkLeave", function() DUI.Widgets.HideTooltip() end)
     m:Hide()
     return m
 end
@@ -314,7 +319,7 @@ function Window.Motd(animate)
         placeHost(f, 0)
         return
     end
-    m.text:SetText((text:gsub("|", "||")))
+    m.text:SetText(ns.Info.Linked(text))
     m.text:SetWordWrap(m.open == true)
     Style.InkText(m.text, "TEXT")
     Style.InkText(m.key, "pop")
@@ -332,7 +337,7 @@ function Window.Motd(animate)
     m.edit:SetShown(rights.motd == true)
     if rights.motd then
         ns.Window.Handing(m.edit, ns.Clubs.LendOn(ns.Data.ClubId()),
-            function(row) DUI.Widgets.Tooltip(row, L["Opens the game's own guild window, to edit it there."]) end,
+            function(row) DUI.Widgets.Tooltip(row, EDIT or L["Edit"], L["Opens the game's own guild window, to edit it there."]) end,
             function() DUI.Widgets.HideTooltip() end)
     else
         ns.Window.Handing(m.edit, nil)
@@ -542,12 +547,16 @@ function Window.Lent() return Window.follow ~= nil and Window.follow.lent.guild 
 -- each fill); pre nil takes the hand-over off it. attrs: the secure button's own
 -- attributes, the game's guild button by default.
 function Window.Handing(control, pre, enter, leave, attrs)
+    local had = control.handAttrs ~= nil
     control.handPre, control.handEnter, control.handLeave = pre, enter, leave
     control.handAttrs = pre and (attrs or { type1 = "macro", macrotext1 = Window.GAME_CLICK }) or nil
     if Window.hand and Window.hand.button and Window.hand.button.row == control and not pre then Window.hand.Hide() end
-    if control.handHooked then return end
-    control.handHooked = true
-    control:HookScript("OnEnter", function(self) Window.HandOver(self) end)
+    if not control.handHooked then
+        control.handHooked = true
+        control:HookScript("OnEnter", function(self) Window.HandOver(self) end)
+    end
+    -- The D-pad is already on it (a Remove just armed): its A button changes now.
+    if had ~= (pre ~= nil) and DUI.Pad.On() and DUI.Pad.Stop() == control then DUI.Pad.Refresh(Window.frame) end
 end
 
 -- Lays the hand-over button on a control now (its hover does it too): for one
@@ -563,6 +572,17 @@ function Window.HandOver(control)
     end
     Window.handOn = control
     Window.hand.Over(control, control.handAttrs)
+end
+
+-- On a controller A clicks the control itself, never the button laid over it.
+-- This gives A (Pad's secure entries) a click of that button, or nil when the
+-- control hands nothing over.
+function Window.PadHand(control)
+    if InCombatLockdown() or not (control and control.handAttrs) then return nil end
+    Window.HandOver(control)
+    local b = Window.hand and Window.hand.button
+    if not (b and b.row == control) then return nil end
+    return { type = "click", clickbutton = b }
 end
 
 -- Switched back: an open game window closes, is parked, and opens again out of
@@ -669,6 +689,10 @@ function Window.Build(mod)
     local f = Win.New({ name = Window.NAME, escape = false, back = "Guild", w = width(), h = Window.H, portrait = true })
     Window.frame = f
     f.onClose = Window.Close
+    -- A note's text box lies over the note that hands over.
+    f.padKeys = { { key = "A", secure = function(b)
+        return b and (Window.PadHand(b) or Window.PadHand(b:GetParent())) or nil
+    end } }
     -- The pages sit right of the left column.
     f.host:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL, -Win.HEADER - 1)
     f.motd = makeMotd(f)

@@ -37,13 +37,13 @@ Tip.ANCHOR_NAME = "DaylightUITooltipAnchor"
 -- roughly where the game puts the tooltip.
 Tip.ANCHOR_SIZE = { 200, 80 }
 Tip.ANCHOR_DEFAULT = { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -100, 100 }
--- In the Gamepad profile (Pad.Profile), with padCorner on, the tooltip starts in
+-- In the game's controller mode, with padCorner on, the tooltip starts in
 -- the bottom-right corner: with the controller there's no pointer to keep clear of, and 100 in it
 -- covered the bottom of the quest tracker. A spot moved by hand still wins.
 Tip.ANCHOR_DEFAULT_PAD = { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -20, 20 }
 
 function Tip.AnchorDefault()
-    if DUI.Pad and DUI.Pad.Profile() and DUI:Get("Tooltip", "padCorner") == true then return Tip.ANCHOR_DEFAULT_PAD end
+    if DUI.Pad and DUI.Pad.On() and DUI:Get("Tooltip", "padCorner") == true then return Tip.ANCHOR_DEFAULT_PAD end
     return Tip.ANCHOR_DEFAULT
 end
 
@@ -259,6 +259,7 @@ function Tip.Skin(tip)
         -- A compare tooltip: its card is rebuilt when lines come after the
         -- fill (the game's stat changes, other addons') and kept fitted.
         tip:HookScript("OnUpdate", function(self)
+            Tip.FadeStep(self)
             DUI.SafeCall(ns.Rich.Step, self)
             -- A clicked item's popup re-shows and re-places its compares from
             -- its own update every 0.2 s: fit them and put the hands in order
@@ -267,7 +268,10 @@ function Tip.Skin(tip)
             if type(shops) == "table" then
                 DUI.SafeCall(Tip.HandOrder, self)
                 for _, shop in ipairs(shops) do
-                    if type(shop) == "table" and shop:IsShown() then DUI.SafeCall(ns.Rich.Step, shop) end
+                    if type(shop) == "table" and shop:IsShown() then
+                        Tip.FadeStep(shop)
+                        DUI.SafeCall(ns.Rich.Step, shop)
+                    end
                 end
             end
         end)
@@ -1760,6 +1764,13 @@ Tip.PLUGIN_LINES = {
         local r, g, b = inkOf(color, INK.LABEL)
         line(text, r, g, b, { kind = "tag", text = text, color = colorOf(color) })
     end,
+    -- What a swap would change, on a compare tooltip (1.31): a chip after the
+    -- game's own under "If you swap". Simple: a line of its own.
+    Chip = function(text, color)
+        if isSecret(text) then return end
+        local r, g, b = inkOf(color, INK.LABEL)
+        line(text, r, g, b, { kind = "chip", text = text, color = colorOf(color) })
+    end,
     -- A small heading in the accent (1.12).
     Section = function(title)
         local r, g, b = Style.Accent()
@@ -2129,7 +2140,8 @@ end
 -- Not Motion.FadeIn: the client's Show resets a tooltip's alpha to 1 (the
 -- fill's own Show, on every refill too), and that fade yields to anything that
 -- sets the alpha. This one holds through a higher alpha and is reapplied every
--- frame before drawing (Tip.OnUpdate). It only yields to a lower alpha (the
+-- frame before drawing, from the tooltip's update and, for a compare tooltip,
+-- from the one it hangs on (Tip.FadeStep). It only yields to a lower alpha (the
 -- game's own fade) and to muting. Off with the general Motion switch, and in
 -- combat the tooltip appears instantly.
 local fades = setmetatable({}, { __mode = "k" }) -- tooltip -> { v = current alpha }
@@ -2491,6 +2503,9 @@ function Tip.OnUpdate(tip)
         DUI.SafeCall(Tip.HandOrder, tip)
         for _, shop in ipairs(shops) do
             if type(shop) == "table" and shop:IsShown() then
+                -- The game shows a compare several times as it fills it, each
+                -- Show at full opacity.
+                Tip.FadeStep(shop)
                 DUI.SafeCall(ns.Rich.Step, shop)
                 ns.TipGhost.Note(shop)
             end
@@ -2742,6 +2757,10 @@ function Tip.StyleAuraTooltip()
 end
 
 local cornerWas = false
+-- The controller turned on or off: the corner spot comes and goes with it.
+DUI.On("PadChanged", function()
+    if cfg and cfg.padCorner == true and DUI.Movers.Get(Tip.MOVER_KEY) then DUI.Movers.Apply(Tip.MOVER_KEY) end
+end)
 function Tip.Refresh(mod)
     cfg = mod.db
     local corner = cfg.padCorner == true

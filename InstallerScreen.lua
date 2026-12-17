@@ -62,7 +62,20 @@ Screen.PIECES = {
     { key = "xp", l = 100 - 2 - 13, t = 17, w = 13, h = 1, group = "b" },
     { key = "buffs", l = 100 - 17.5 - 13.1, t = 2.5, w = 13.1, h = 2.3, group = "b" },
     { key = "tracker", l = 100 - 5.6 - 11, t = 21, w = 11, h = 4 * 1.9, group = "b" },
+    -- The Daylight Special's own: a bar on each side of your portrait, your
+    -- target's portrait between the two frames, XP along the bottom edge and the
+    -- meter in the corner.
+    { key = "barLeft", only = "Daylight Special", l = 30.1, t = 52.6, w = 17.3, h = 1.33, group = "a" },
+    { key = "barRight", only = "Daylight Special", l = 52.6, t = 52.6, w = 17.3, h = 1.33, group = "a" },
+    { key = "faceYou", only = "Daylight Special", l = 47.9, t = 51.1, w = 4.2, h = 4.2, group = "a" },
+    { key = "faceTarget", only = "Daylight Special", l = 47.4, t = 44.4, w = 5.2, h = 5.2, fight = true },
+    { key = "xpLow", only = "Daylight Special", l = 30.1, t = 55.4, w = 39.8, h = 0.5, group = "b" },
+    { key = "meter", only = "Daylight Special", l = 87, t = 45.6, w = 11, h = 7.6 },
 }
+-- Where the Daylight Special puts the shared pieces ({ left, top }), and the ones
+-- its own pieces stand in for.
+Screen.SPECIAL = { you = { 29.8, 45 }, target = { 52, 45 }, cast = { 43.5, 39.5 } }
+Screen.SPECIAL_HIDES = { row1 = true, row2 = true, side = true, xp = true }
 Screen.CAST = { below = { 30, 42.6 }, middle = { 43.5, 37.6 }, healerUp = 3 }
 
 local function px(f) return DUI.Pixel.Px(f, 1) end
@@ -319,6 +332,34 @@ function build.xp(f, u, w)
     f.fill:SetWidth(w * Screen.XP_FILL)
 end
 
+-- The Daylight Special's own pieces.
+function build.barLeft(f, u) f.slots = slots(f, 12, 1.33 * u, 0.12 * u, true, ART.slot, u) end
+build.barRight = build.barLeft
+function build.faceYou(f, u, w)
+    f.portrait = portrait(f, w, u)
+    f.portrait:SetPoint("CENTER", f, "CENTER", 0, 0)
+    paint(f.portrait.face, ART.face)
+    paint(f.portrait.ring, Style.BAND)
+end
+function build.faceTarget(f, u, w)
+    build.faceYou(f, u, w)
+    paint(f.portrait.face, ART.foeFace)
+end
+build.xpLow = build.xp
+function build.meter(f, u, w)
+    f.edge = outlined(f, u, 0.15, "BACKGROUND")
+    f.bg = mark(plain(f, "BORDER", 1), "body")
+    f.bg:SetAllPoints(f)
+    paint(f.bg, ART.chat)
+    f.bars = {}
+    for i, share in ipairs({ 0.94, 0.72, 0.5, 0.34 }) do
+        local t = mark(plain(f, "ARTWORK"), "detail")
+        t:SetSize((w - 1.2 * u) * share, 1.2 * u)
+        t:SetPoint("TOPLEFT", f, "TOPLEFT", 0.6 * u, -(0.7 + (i - 1) * 1.6) * u)
+        f.bars[i] = t
+    end
+end
+
 function build.buffs(f, u) f.slots = slots(f, 5, 2.3 * u, 0.4 * u, true, ART.buff, u) end
 
 function build.tracker(f, u, w)
@@ -360,6 +401,12 @@ local function paintAll(f)
     if map.SetGradient and CreateColor then
         local a, b = ART.mapDark, ART.map
         map:SetGradient("VERTICAL", CreateColor(a[1], a[2], a[3], 1), CreateColor(b[1], b[2], b[3], 1))
+    end
+    Style.PaintAccent(P.xpLow.fill, 1)
+    for i, t in ipairs(P.meter.bars) do
+        local lo, hi = DUI.Gradients.Colors(CLASSES[i])
+        t:SetVertexColor(1, 1, 1, 1)
+        if lo and t.SetGradient then t:SetGradient("HORIZONTAL", lo, hi) end
     end
     local text = Style.INK.TEXT
     for _, t in ipairs(P.chat.lines) do t:SetVertexColor(text[1], text[2], text[3], 0.5) end
@@ -485,6 +532,8 @@ end
 
 -- Where a piece's top sits in a state, in units.
 local function topOf(spec, state)
+    local own = state.role == "Daylight Special" and Screen.SPECIAL[spec.key]
+    if own then return own[2], own[1] end
     if spec.key == "cast" then
         local at = Screen.CAST[state.cast] or Screen.CAST.below
         return at[2] - (state.role == "Healer" and Screen.CAST.healerUp or 0), at[1]
@@ -510,7 +559,9 @@ local function alphaOf(spec, state)
     return base
 end
 
-local function shownIn(key, state)
+local function shownIn(key, state, only)
+    if only then return state.role == only end
+    if state.role == "Daylight Special" and Screen.SPECIAL_HIDES[key] then return false end
     if key == "pad" then return state.role == "Gamepad" end
     if state.role == "Gamepad" and (key == "row1" or key == "row2" or key == "side") then return false end
     if state.role == "blueprint" and key == "cast" then return false end
@@ -552,7 +603,7 @@ function Screen.New(parent, width)
         f.specs[spec.key] = spec
         local top, left = topOf(spec, f.state)
         place(f, spec, top, left)
-        p.top = top
+        p.top, p.left = top, left
     end
     -- The plate pair and the side bar are named as the tests and pictures read them.
     f.pieces.plates = { a = f.pieces.plateA, b = f.pieces.plateB }
@@ -576,9 +627,10 @@ function Screen.New(parent, width)
         for _, spec in ipairs(Screen.PIECES) do
             local key = spec.key
             local piece = f.pieces[key]
-            piece:SetShown(shownIn(key, s))
+            piece:SetShown(shownIn(key, s, spec.only))
             local top, left = topOf(spec, s)
-            if top ~= piece.top or key == "cast" then
+            if top ~= piece.top or left ~= piece.left or key == "cast" then
+                piece.left = left
                 local from = piece.top or top
                 piece.top = top
                 if instant or key == "cast" then
@@ -599,6 +651,10 @@ function Screen.New(parent, width)
                 M.AlphaTo(piece, a, a < was and DUI.Fade.OUT or DUI.Fade.IN)
             end
         end
+        -- The Daylight Special's portraits stand on their own, between the bars and frames.
+        local apart = s.role == "Daylight Special"
+        f.pieces.you.portrait:SetShown(not apart)
+        f.pieces.target.portrait:SetShown(not apart)
         local vig = (s.role == "Immersive Preset") and 1 or 0
         if instant then f.vignette:SetAlpha(vig) else M.AlphaTo(f.vignette, vig, M.SLOW) end
         paintBlueprint(f, s.role == "blueprint")

@@ -146,6 +146,36 @@ function Search.GameWord(word)
     return gameWords[word]
 end
 
+-- A word with its spaces and hyphens taken out. Both are single bytes that never
+-- occur inside a longer UTF-8 letter, so every language's letters stay whole.
+local function squash(word) return (string.gsub(word, "[ %-]", "")) end
+
+local shortWords
+local function addShortWord(short, test)
+    local old = shortWords[short]
+    shortWords[short] = old and function(f) return old(f) or test(f) end or test
+end
+
+-- The test for a game name typed without its spaces and hyphens, or with others
+-- ("mainhand" and "main-hand" for Main Hand), or nil. Asked only when a word is
+-- nothing else, and only names with a space or hyphen are in it, so no word that
+-- means something by itself changes, nor does a half-typed "cloth-".
+function Search.ShortWord(word)
+    if not shortWords then
+        shortWords = {}
+        Search.GameWord(word)
+        for name, test in pairs(gameWords) do
+            local short = squash(name)
+            if short ~= name then addShortWord(short, test) end
+        end
+        -- "Held In Off-hand" is a name of its own, but players call both an offhand.
+        addShortWord("offhand", function(f)
+            return f.equipLoc == "INVTYPE_HOLDABLE" or f.equipLoc == "INVTYPE_WEAPONOFFHAND"
+        end)
+    end
+    return shortWords[squash(word)]
+end
+
 -- Every game word starting with text, in order: Baganator matches a keyword
 -- by its start, so its #metal is Metal & Stone.
 function Search.GameWordsStarting(text)
@@ -240,7 +270,7 @@ function Search.Tip(tip)
 end
 
 -- Turns one term (lowercase, trimmed, non-empty) into a test on item facts.
-local function term(text)
+local function term(text, short)
     -- ilvl20-30: inclusive range.
     local field, lo, hi = string.match(text, "^(%a+)%s*(%d+)%s*%-%s*(%d+)$")
     if field and Search.FIELDS[field] == "itemLevel" then
@@ -260,7 +290,7 @@ local function term(text)
     end
     local keywordOnly = string.sub(text, 1, 1) == "#"
     if keywordOnly then text = string.sub(text, 2) end
-    local keyword = K[text] or Search.GameWord(text)
+    local keyword = K[text] or Search.GameWord(text) or (short and Search.ShortWord(text)) or nil
     if keywordOnly then return keyword or NEVER end
     return function(f)
         if keyword and keyword(f) then return true end
@@ -270,14 +300,14 @@ local function term(text)
 end
 
 -- "!term" negates; "!!" cancels out.
-local function negated(text)
+local function negated(text, short)
     local no = false
     while string.sub(text, 1, 1) == "!" do
         no = not no
         text = trim(string.sub(text, 2))
     end
     if text == "" then return nil end
-    local test = term(text)
+    local test = term(text, short)
     if not no then return test end
     return function(f) return not test(f) end
 end
@@ -290,8 +320,10 @@ end
 
 -- The whole search as a test on item facts (nil = no search). & binds tighter
 -- than |, so "a & b | c" is (a and b) or c. Empty pieces ("a &", a lone "!")
--- are dropped while typing.
-function Search.Parse(text)
+-- are dropped while typing. short: take game names without their spaces and
+-- hyphens too. Only the search box asks for it: in a saved group it would move
+-- items into a group whose search never found them before.
+function Search.Parse(text, short)
     local whole = string.lower(trim(text))
     if whole == "" then return nil end
     whole = string.gsub(whole, ";", "|")
@@ -299,7 +331,7 @@ function Search.Parse(text)
     for _, part in ipairs(split(whole, "|")) do
         local all = {}
         for _, piece in ipairs(split(part, "&")) do
-            local test = piece ~= "" and negated(piece)
+            local test = piece ~= "" and negated(piece, short)
             if test then all[#all + 1] = test end
         end
         if #all == 1 then any[#any + 1] = all[1]

@@ -4770,10 +4770,8 @@ T.test("info panel: the minimap's wait to show after a loading screen keeps one 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- Controller, in the Gamepad profile: Select reaches the panel.
-local function controller(features)
-    DaylightUI.DB.General().padFeatures = features
-    -- The profile as set at login: the panel sets itself up for it.
+-- Controller mode, in any profile: Select reaches the panel.
+local function controller()
     stub.infopanel.Panel.SetupPad()
     local m = { shownFrames = {}, isUIFocused = false }
     function m:FrameShown(f)
@@ -4794,7 +4792,7 @@ local function controller(features)
     return m
 end
 
-T.test("info panel: in the Gamepad profile, Select gives the panel the D-pad, with the meter's buttons out", function()
+T.test("info panel: in controller mode, Select gives the panel the D-pad, with the meter's buttons out", function()
     local DUI = login()
     local P = stub.infopanel.Panel
     local m = controller(true)
@@ -4903,12 +4901,16 @@ T.test("info panel: a meter on its own, faded out with the panel, shows while th
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("info panel: in another profile, Select stays the game's", function()
+T.test("info panel: with mouse and keyboard, Select stays the game's; the controller turned on takes it, in any profile", function()
     local DUI = login()
-    controller(false)
-    DUI.Pad.HudChanged()
-    T.isnil(stub.overrides[DUI.Pad.KeyOf("MENU_LEFT")])
-    T.isnil(stub.infopanel.Panel.holder.padOnFocus, "nothing set up")
-    T.isnil(stub.infopanel.Panel.holder.FocusGamepad)
+    T.falsy(DUI.DB.General().padFeatures, "a profile without the flag")
     _G.GamepadMode, _G.InputUtil = nil, nil
+    stub.infopanel.Panel.SetupPad()
+    DUI.Pad.HudChanged()
+    T.isnil(stub.overrides[DUI.Pad.KeyOf("MENU_LEFT")], "mouse and keyboard: the game's")
+    controller()
+    DUI.Pad.HudChanged()
+    T.eq(stub.overrides[DUI.Pad.KeyOf("MENU_LEFT")] and stub.overrides[DUI.Pad.KeyOf("MENU_LEFT")].click, DUI.Pad.HUD_NEXT, "controller on: the panel's")
+    _G.GamepadMode, _G.InputUtil = nil, nil
+    DUI.Pad.HudChanged()
 end)

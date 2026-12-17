@@ -7,7 +7,7 @@ DaylightUI:RegisterModule("AuctionHouse", {
     -- turns itself off with one line in chat (tests/test_guards.lua checks this list).
     ns = ns,
     parts = { "DB", "Items", "Market", "Ruleset", "Store", "Vendor", "Rows", "AH", "Bags", "Replicate", "Search", "Browse", "Buy", "Post", "Scan",
-              "Tooltip", "ScanBand", "BuyPage", "SellPage", "AuctionsPage", "Window", "Bridge" },
+              "Disenchant", "Tooltip", "ScanBand", "BuyPage", "SellPage", "AuctionsPage", "Window", "Bridge" },
     label = "Auction House",
     order = 147,   -- its own options section, between Chat and Extras
     defaults = ns.DEFAULTS,

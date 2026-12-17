@@ -233,20 +233,6 @@ function K.Walk(DUI, keys)
         end
     end
     for _, line in pairs(DUI.InstallerSteps.ROLE_LINES or {}) do add(line, "guide layout") end
-    local W = DUI.Welcome
-    for _, item in ipairs(W and W.NEWS or {}) do    
-        add(item.title, "welcome news"); add(item.text, "welcome news")
-    end
-    -- The banner's cards since 2.4.2 and the slides that only show something:
-    -- both draw their words through L, so their text is translated too.
-    for _, item in ipairs(W and W.NEWS25 or {}) do
-        add(item.text, "welcome news"); add(item.hint, "welcome news")
-    end
-    for _, style in ipairs(W and W.BAR_STYLES or {}) do add(style.text, "welcome bars") end
-    for id, show in pairs(W and W.SHOWS or {}) do
-        local at = "welcome show " .. id
-        add(show.title, at); add(show.rail, at); add(show.desc, at); add(show.laterSay, at)
-    end
     local Looks = DUI.InstallerLooks
     for id, spec in pairs(Looks and Looks.KINDS or {}) do
         local at = "guide looks " .. id

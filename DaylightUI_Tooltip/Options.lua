@@ -174,9 +174,6 @@ ns.OPTIONS = { pages = {
               values = { game = "Default position", cursor = "At the cursor" }, order = { "game", "cursor" },
               desc = "Default position: where the game puts it, or where you dragged it in unlock mode. "
                   .. "Tooltips for bags, bars and other frames that place their own still sit beside what you hover." },
-            { type = "toggle", key = "padCorner", label = "Tooltip in the screen corner", since = "2.8.3",
-              desc = "Starts the tooltip right in the bottom-right corner, lower than the quest tracker. A spot you dragged it to in unlock mode still wins. When off, it starts a little further in.",
-              hidden = function(get) return not DaylightUI.Pad.Features() or get("anchor") == "cursor" end },
             { type = "slider", key = "cursorX", label = "Tooltip left / right of the cursor", min = -100, max = 100, step = 1, unit = "px",
               desc = "How far right of the cursor the tooltip's corner sits (below zero: to the left).",
               hidden = function(get) return get("anchor") ~= "cursor" end },
@@ -186,7 +183,7 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Size", items = {
             { type = "slider", key = "scale", label = "Tooltip scale", min = 0.6, max = 1.6, step = 0.05, unit = "x",
-              desc = "Makes tooltips bigger or smaller, text and all, on top of Daylight UI scale (General > Appearance)." },
+              desc = "Makes tooltips bigger or smaller, text and all, on top of Daylight UI scale (Look › Appearance)." },
             { type = "slider", key = "textSize", label = "Tooltip text size", min = 9, max = 18, step = 1,
               desc = "The tooltip's lines. Titles and small text have sizes of their own." },
             DaylightUI.Options.FontRow("media.font", "Tooltip font", "Every line in the tooltips"),
@@ -218,7 +215,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "classBorder", label = "Class-colored border",
               desc = "The border in a player's class color, other units in their reaction color. Very simple colors the line along the top instead." },
             { type = "toggle", key = "borderGradient", label = "Gradient border",
-              desc = "The class-colored border in the unit's class (or reaction) gradient from General > Gradients, running left to right.",
+              desc = "The class-colored border in the unit's class (or reaction) gradient from Look › Gradients, running left to right.",
               disabled = function(get) return get("classBorder") == false end },
             { type = "toggle", key = "qualityBorder", label = "Item quality border",
               desc = "Items that are uncommon or better get a border in their quality color. Very simple colors the line along the top instead." },
@@ -232,7 +229,7 @@ ns.OPTIONS = { pages = {
               desc = "The Rich card's bottom right corner cut at an angle. When off, the card is a plain box.",
               hidden = notRich },
         } },
-        { label = "Health bar", items = DaylightUI.Options.Join({
+        { switch = "healthBar", label = "Health bar", items = DaylightUI.Options.Join({
             { type = "toggle", key = "healthBar", label = "Health bar",
               desc = "A slim bar under the tooltip of a player or creature." },
             { type = "slider", key = "barHeight", label = "Health bar height", min = 2, max = 12, step = 1, unit = "px",
@@ -245,7 +242,7 @@ ns.OPTIONS = { pages = {
                          customGradient = "Custom gradient" },
               order = { "frames", "gradient", "flat", "customGradient" },
               desc = "Same as unit frames: a class gradient or custom gradient when your unit frames' health bars use one. "
-                  .. "Class gradient uses the pairs from General > Gradients. Custom gradient runs through colors you pick.",
+                  .. "Class gradient uses the pairs from Look › Gradients. Custom gradient runs through colors you pick.",
               disabled = function(get) return get("healthBar") ~= true end },
         }, DaylightUI.Options.StopsRows("barStops", { what = "tooltip health", bar = "the tooltip's health bar", since = "2.2",
             disabled = function(get) return get("healthBar") ~= true end,
@@ -291,6 +288,19 @@ ns.OPTIONS = { pages = {
               desc = "Players' and creatures' tooltips show while you're fighting. When off, they stay hidden in a fight; hold Shift to see one." },
             { type = "toggle", key = "hideBobber", since = "2.2.4", label = "Hide the fishing bobber's tooltip",
               desc = "While your line is in the water, pointing at the bobber shows no tooltip, so nothing covers it. Clicking the bobber still reels in." },
+        } },
+    } },
+    -- Controller > Tooltip: only in a profile made for the controller, and only
+    -- while tooltips start at their default position.
+    { id = "controller", section = "Controller", order = 40, label = "Tooltip",
+      desc = "Where tooltips start while you play with a controller.",
+      hidden = function(get)
+          return DaylightUI.PrettyAside.Draws() or not DaylightUI.Pad.Features() or get("anchor") == "cursor"
+      end,
+      groups = {
+        { label = "Placement", items = {
+            { type = "toggle", key = "padCorner", label = "Tooltip in the screen corner", since = "2.8.3",
+              desc = "Starts the tooltip right in the bottom-right corner, lower than the quest tracker. A spot you dragged it to in unlock mode still wins. When off, it starts a little further in." },
         } },
     } },
 } }

@@ -1799,6 +1799,73 @@ T.test("info: MOTD and guild information show; Edit only with the right", functi
     clean()
 end)
 
+T.test("info: a web address in the guild information is a link; a click shows it selected to copy", function()
+    local ns = load(infoSpec({ info = "Join https://discord.gg/rFgwBWNRSR, or discord.gg/lanterns | loot 1.5/2 and/or www.lanterns.org." }))
+    infoTab(ns)
+    local piece
+    for _, b in ipairs(ns.Info.page.stack.pieces) do
+        local t = b.text and b.text.GetText and b.text:GetText()
+        if type(t) == "string" and t:find("lanterns", 1, true) then piece = b end
+    end
+    T.truthy(piece, "the guild information's text")
+    local shown = piece.text:GetText()
+    local links = {}
+    for link, word in shown:gmatch("|H(.-)|h(.-)|h") do links[#links + 1] = { link, word } end
+    T.eq(#links, 3, shown)
+    T.eq(links[1][2], "[https://discord.gg/rFgwBWNRSR]", "the comma stays outside the link")
+    T.eq(links[2][2], "[discord.gg/lanterns]", "an address written without https")
+    T.eq(links[3][2], "[www.lanterns.org]")
+    T.truthy(shown:find("|| loot 1.5/2 and/or", 1, true), "the rest stays plain words: " .. shown)
+    T.truthy(piece:GetHyperlinksEnabled(), "its links take clicks")
+    piece:GetScript("OnHyperlinkClick")(piece, links[1][1], links[1][2], "LeftButton")
+    tick(2)
+    local ask = _G.DaylightUIAsk
+    T.truthy(ask and ask:IsShown(), "the copy box")
+    T.eq(ask.input:GetText(), "https://discord.gg/rFgwBWNRSR")
+    ask:Hide()
+    -- The same pooled text piece drawn again without links takes no clicks.
+    ns = load(infoSpec())
+    infoTab(ns)
+    for _, b in ipairs(ns.Info.page.stack.pieces) do
+        local t = b.text and b.text.GetText and b.text:GetText()
+        if type(t) == "string" and t:find("joined the guild", 1, true) then
+            T.falsy(b.GetHyperlinksEnabled and b:GetHyperlinksEnabled(), "a log line has no links")
+        end
+    end
+    clean()
+end)
+
+T.test("info: a web address in the message of the day is a link, on the Info page and in the strip over the other pages", function()
+    local ns = load(infoSpec({ motd = "Raid at eight | sign up at discord.gg/lanterns." }))
+    GW.Motd("Raid at eight | sign up at discord.gg/lanterns.")
+    open(ns)
+    local strip = ns.Window.frame.motd
+    T.truthy(strip:IsShown(), "the strip over the roster")
+    local shown = strip.text:GetText()
+    local link, word = shown:match("|H(.-)|h(.-)|h")
+    T.eq(word, "[discord.gg/lanterns]", shown)
+    T.truthy(shown:find("eight || sign", 1, true), shown)
+    T.truthy(strip:GetHyperlinksEnabled(), "the strip's links take clicks")
+    local was = strip.open
+    strip:GetScript("OnHyperlinkClick")(strip, link, word, "LeftButton")
+    tick(2)
+    local ask = _G.DaylightUIAsk
+    T.truthy(ask and ask:IsShown(), "the copy box")
+    T.eq(ask.input:GetText(), "discord.gg/lanterns")
+    T.eq(strip.open, was, "a click on the link doesn't fold or unfold the strip")
+    ask:Hide()
+    tab(ns, "info")
+    local piece
+    for _, b in ipairs(ns.Info.page.stack.pieces) do
+        local t = b.text and b.text.GetText and b.text:GetText()
+        if type(t) == "string" and t:find("Raid at eight", 1, true) then piece = b end
+    end
+    T.truthy(piece, "the MOTD on the Info page")
+    T.truthy(piece.text:GetText():find("|H" .. link .. "|h", 1, true), piece.text:GetText())
+    T.truthy(piece:GetHyperlinksEnabled())
+    clean()
+end)
+
 T.test("info: Edit hands over to the game's window; Daylight UI never writes the MOTD or the information", function()
     local ns = load(infoSpec({ communities = true }))
     infoTab(ns)
@@ -2529,5 +2596,83 @@ T.test("window: the header's icons are a row named after the window, and the API
     T.falsy(f.voice:IsShown(), "voice chat off: no headset")
     T.eq(f.headerRoom, room, "its room stays")
     T.eq(f.headerRight, f.voice)
+    clean()
+end)
+
+
+-- On a controller A clicks the control itself, never a button laid over it, so
+-- each hand-over has to sit on the A button too.
+T.test("guild on a controller: A opens the game's window where a click does, and removes a member once armed", function()
+    local ns = load(showOffline())
+    local pad = require("padhand").On()
+    local f = open(ns)
+    T.eq(DaylightUI.Pad.focused, f, "the window has the D-pad")
+    local f2 = pick(ns, "Garrett")
+    pad.At(f2.note)
+    T.truthy(stub.overrides.PAD1, "a note: A is taken")
+    pad.A()
+    tick(5)
+    T.eq(#GW.Calls("GameOnShow"), 1, "A on a note opens the game's window, as a click does")
+    T.falsy(DaylightUI.Win.IsOpen(f), "in Daylight UI's place")
+    clean()
+
+    ns = load(showOffline())
+    pad = require("padhand").On()
+    f = open(ns)
+    f2 = pick(ns, "Brannoc")
+    pad.At(f2.remove)
+    T.isnil(stub.overrides.PAD1, "Remove not armed: A is an ordinary click")
+    pad.A()
+    T.eq(f2.remove.text:GetText(), "Click again")
+    T.truthy(stub.overrides.PAD1, "armed: A carries the game's command at once")
+    stub.Advance(1)
+    pad.A()
+    T.eq(GW.Calls("Uninvite")[1] and GW.Calls("Uninvite")[1][1], "Brannoc")
+    clean()
+end)
+
+T.test("guild on a controller: A picks the guild menu's rows that open the game's window", function()
+    local ns = load(clubsSpec({ rights = { leader = true } }))
+    local pad = require("padhand").On()
+    open(ns)
+    ns.Menus.Club(ns.Window.frame.gear, true)
+    stub.RunTimers()
+    local W = DaylightUI.Widgets
+    local rows = {}
+    for i = 1, 12 do
+        local r = W.MenuRow(i)
+        if r and r.key ~= nil then rows[r.key] = r end
+    end
+    T.truthy(rows.notify, "Notification settings is listed")
+    pad.At(rows.clear)
+    T.isnil(stub.overrides.PAD1, "Clear unread: an ordinary click")
+    pad.At(rows.notify)
+    T.truthy(stub.overrides.PAD1, "Notification settings: A is taken")
+    pad.A()
+    tick(5)
+    T.eq(#GW.Calls("GameOnShow"), 1, "the game's window opens")
+    T.isnil(W.menuOwner, "the menu is closed")
+    clean()
+end)
+
+T.test("guild on a controller: Y opens a member's menu and a news line's, as a right-click does", function()
+    local ns = load(showOffline())
+    require("padhand").On()
+    open(ns)
+    local row = rowOf(ns, "Brannoc")
+    local fn = row.padMore and row.padMore(row)
+    T.truthy(fn, "a member has a menu on Y")
+    local seen = menuOf(function() fn(row) end)
+    T.truthy(seen and seen.values.whisper, "the member menu")
+    ns = load(newsSpec())
+    require("padhand").On()
+    newsTab(ns)
+    local d = newsRow(ns, "news", "Thunderfury")
+    local t = ns.News.page.table
+    local more = t.opts.padMore and t.opts.padMore(d)
+    T.truthy(more, "a looted item has a menu on Y")
+    seen = menuOf(function() more(UIParent) end)
+    T.truthy(seen and seen.values.link, "Link item")
+    T.isnil(t.opts.padMore({ kind = "day" }), "a day heading has none")
     clean()
 end)

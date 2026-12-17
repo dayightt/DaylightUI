@@ -778,6 +778,10 @@ T.test("nameplates: the debuff cooldown swipe switch reaches every plate, and wa
     stub.RunTimers()
     T.truthy(cd:GetDrawSwipe(), "on for a plate already up")
     T.truthy(cd.__cdReverse, "darkens as the time runs out, like the unit frames'")
+    local icon = cd:GetParent()
+    for _, fs in ipairs({ icon.__time, icon.__count }) do
+        T.truthy(fs:GetParent():GetFrameLevel() > cd:GetFrameLevel(), "the time and count are over the sweep")
+    end
     T.truthy(debuffClock(added("nameplate3")):GetDrawSwipe(), "and a plate put up afterwards")
     -- Under the client's restrictions the icons are locked: the change waits.
     stub.SetRestriction("PvPMatch", true)

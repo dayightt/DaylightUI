@@ -1778,3 +1778,50 @@ T.test("inbox: Space after a fight starts goes to the game, and closing gives ke
     frame(20)
     T.falsy(k:IsKeyboardEnabled(), "closed: no keys held")
 end)
+
+T.test("send on a controller: Y takes the item the D-pad is on back off the letter", function()
+    local ns = load({ letters = {} })
+    local pad = require("padhand").On()
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    MW.Cursor({ name = "Linen Cloth", itemID = 2589, count = 3 })
+    emptySlot(page).spec.onClick()
+    frame(2)
+    T.eq(#ns.Send.Items(), 1)
+    -- What the bar under the window says Y does here.
+    local function y()
+        for _, h in ipairs(DaylightUI.Pad.HintList(ns.Window.frame)) do
+            if h[1][1] == DaylightUI.Pad.KeyOf("Y") then return h[2] end
+        end
+    end
+    pad.At(emptySlot(page))
+    T.isnil(y(), "the empty slot has nothing to take back")
+    local tile
+    for _, b in ipairs(page.pieces) do if b.spec and b.spec.name == "Linen Cloth" then tile = b end end
+    T.truthy(tile, "the item is on the letter")
+    T.falsy(tostring(tile.spec.sub):find("Right%-click"), "it names no mouse button")
+    pad.At(tile)
+    T.eq(y(), REMOVE or "Remove")
+    pad.Press("PAD4")
+    frame(2)
+    T.eq(#ns.Send.Items(), 0, "back in the bags")
+end)
+
+T.test("send: the controller turned on with an item attached, its line stops naming a right-click", function()
+    local ns = load({ letters = {} })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    MW.Cursor({ name = "Linen Cloth", itemID = 2589, count = 3 })
+    emptySlot(page).spec.onClick()
+    frame(2)
+    local function sub()
+        for _, b in ipairs(page.pieces) do if b.spec and b.spec.name == "Linen Cloth" then return b.spec.sub end end
+    end
+    T.truthy(sub(), "with a mouse it says how")
+    require("padhand").On()
+    stub.FireEvent("INPUT_DEVICE_INTERFACE_TRANSITION")
+    frame(2)
+    T.isnil(sub())
+end)

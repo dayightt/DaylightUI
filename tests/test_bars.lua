@@ -960,7 +960,7 @@ T.test("paging: the page list names each bar's page and your forms' pages on bar
             end
         end
     end
-    T.truthy(row, "the row is on Bar Layout")
+    T.truthy(row, "the row is on the Bars page")
     local values, order = row.choices()
     T.eq(order[1], 0)
     T.eq(values[0], "No change")
@@ -2354,7 +2354,7 @@ T.test("keys: Quick Keybind lifts our bars above the game's frames, then puts th
     T.eq(holder("main"):GetFrameStrata(), before)
 end)
 
-T.test("keys: the Action Bars page's Bind keys button opens Quick Keybind, our window out of the way", function()
+T.test("keys: the Button look page's Bind keys button opens Quick Keybind, our window out of the way", function()
     login({ bindings = BINDINGS })
     local item
     for _, g in ipairs(AB().OPTIONS.pages[1].groups) do
@@ -2723,24 +2723,27 @@ T.test("totem bar: every totem set sits over the same 4 slots", function()
     T.eq(MultiCastFlyoutFrame:GetFrameStrata(), "DIALOG", "the pick list opens above the Cooldown Manager")
 end)
 
-T.test("options: the Bar Layout page has one card for every bar (Settings for), from the bars' data", function()
+T.test("options: the Bars page lists every bar, the picked one's settings in cards, from the bars' data", function()
     local DUI = login()
     local page = DUI.Options.GetPage("ActionBars.barlayout")
     local errors = DUI.Options.ValidatePage(page)
     T.eq(#errors, 0, table.concat(errors, "\n"))
     local labels = {}
     for _, g in ipairs(page.groups) do labels[#labels + 1] = g.label end
-    T.deq(labels, { "Bars", "Totem timers" })
-    local pick = page.groups[1].items[1]
-    T.eq(pick.label, "Settings for")
-    T.deq(pick.order, { "main", "bar2", "left", "right", "bar5", "bar6", "bar7", "bar8", "stance", "pet", "possess", "totem" })
-    T.eq(pick.values.main, "Action Bar 1")
+    T.deq(labels, { "Your bars", "Copy from", "", "Shape", "When it shows", "Paging", "Totem timers" })
+    local order = {}
+    for _, it in ipairs(page.groups[1].items) do order[#order + 1] = it.choice end
+    T.deq(order, { "main", "bar2", "left", "right", "bar5", "bar6", "bar7", "bar8", "stance", "pet", "possess", "totem" })
+    T.eq(page.groups[1].items[1].label, "Action Bar 1")
     T.falsy(page.desc:find("reload", 1, true) or page.desc:find("Edit Mode", 1, true), "nothing about reloads")
     local function item(bar, label)
-        for _, it in ipairs(page.groups[1].items) do
-            if it.label == label and type(it.key) == "string" and it.key:find("bars." .. bar .. ".", 1, true) == 1 then return it end
+        for _, g in ipairs(page.groups) do
+            for _, it in ipairs(g.items) do
+                if it.label == label and type(it.key) == "string" and it.key:find("bars." .. bar .. ".", 1, true) == 1 then return it end
+            end
         end
     end
+    local pick = { set = function(id) page.groups[1].reveal("bars." .. id .. ".visible") end }
     T.eq(item("main", "Buttons").min, 1, "1 to 12 now"); T.eq(item("main", "Buttons").max, 12)
     -- One Visible row covers the fade picks and the hiding ones (When to show and Fade used to be two rows).
     local vis = item("main", "Visible")
@@ -2771,7 +2774,7 @@ T.test("options: the Bar Layout page has one card for every bar (Settings for), 
     -- Copy from: an action bar's shape onto another.
     DUI:Set("ActionBars", "bars.bar2.size", 80)
     pick.set("bar5")
-    local from, button = page.groups[1].items[2], page.groups[1].items[3]
+    local from, button = page.groups[2].items[1], page.groups[2].items[2]
     from.set("bar2")
     button.func()
     T.eq(DUI:Get("ActionBars", "bars.bar5.size"), 80, "copied")

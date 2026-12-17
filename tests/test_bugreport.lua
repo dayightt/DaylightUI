@@ -93,18 +93,18 @@ T.test("bug report: /dui bug opens a box per field, each read-only and selected 
     T.eq(_G.DaylightUIBugReport, box, "the same window the second time")
 end)
 
-T.test("bug report: the options home page has a Report a bug button beside its chips", function()
+T.test("bug report: the options rail has a Report a bug button on every page", function()
     load()
     local Panel = DaylightUI.OptionsPanel
     Panel.Show("home")
     local b = Panel.BugButton()
     T.truthy(b:IsShown(), "on the home page")
-    T.truthy(Panel.Chips():IsShown(), "next to the chips")
+    T.eq(b:GetParent(), Panel.Nav().rail, "in the rail, by the version")
     b:GetScript("OnClick")(b)
     T.truthy(_G.DaylightUIBugReport:IsShown(), "it opens the report")
     T.falsy(Panel.IsShown(), "and the options close, out of its way")
     Panel.Show("appearance")
-    T.falsy(b:IsShown(), "only on the home page")
+    T.truthy(b:IsShown(), "and on every other page")
 end)
 
 -- Errors: a report is about one bug, so the last box carries one error.

@@ -485,3 +485,31 @@ T.test("last light: a profile from before starts with it off, a new one on", fun
     DUI.DB.Init()
     T.eq(DUI:Get("QoL", "lastLight"), true, "and still on after the next load")
 end)
+
+-- The tooltip's Disenchant value is new: profiles from before it keep their
+-- tooltips as they were; new installs and new profiles show it.
+T.test("the disenchant value starts off in profiles from before it, on in new ones", function()
+    local DUI = stub.Load({ auctionhouse = true, before = function()
+        DaylightUIDB = { version = 2, profileData = {
+            Old = { modules = { Tooltip = { textSize = 13 } } },
+            On = { modules = { AuctionHouse = { tooltipDisenchant = true } } } } }
+    end })
+    local pd = DaylightUIDB.profileData
+    T.eq(pd.Old.modules.AuctionHouse.tooltipDisenchant, false, "an existing profile starts with it off")
+    T.eq(pd.On.modules.AuctionHouse.tooltipDisenchant, true, "one switched on stays on")
+    T.eq(pd.Old.ahDisenchant1, true)
+    pd.Old.modules.AuctionHouse.tooltipDisenchant = true
+    DUI.DB.Init()
+    T.eq(pd.Old.modules.AuctionHouse.tooltipDisenchant, true, "only once")
+    DUI.Profiles.Create("Fresh")
+    T.eq(pd.Fresh.ahDisenchant1, true, "a new profile is marked")
+end)
+
+T.test("a fresh install starts with the disenchant value on, and stays so on the next load", function()
+    local DUI = stub.Load({ auctionhouse = true })
+    local first = DaylightUIDB.profileData[DUI.DB.DEFAULT]
+    T.eq(first.ahDisenchant1, true)
+    T.eq(DUI:Get("AuctionHouse", "tooltipDisenchant"), true)
+    DUI.DB.Init()
+    T.eq(DUI:Get("AuctionHouse", "tooltipDisenchant"), true, "not off on the next load")
+end)

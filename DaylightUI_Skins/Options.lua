@@ -23,12 +23,41 @@ local function addonRow(spec)
     addonItems[#addonItems + 1] = { type = "toggle", key = "addonSkins." .. spec.key, label = spec.label, reload = true,
         desc = spec.desc, hidden = function() return not ns.Engine.Installed(spec) end }
 end
-for _, spec in ipairs(ns.Engine.ADDON_SWITCHES) do addonRow(spec) end
--- Plugins register their skins later, at their own load.
-ns.Engine.OnSwitchAdded = function(spec)
-    addonRow(spec)
-    DaylightUI.Fire("OptionsChanged")
+
+-- A plugin's skin: its switch on a Window skins card in the plugin's own
+-- section, saved beside the others. Placed at login, once the plugin has its name.
+local pluginCards = {}
+local function pluginRow(spec)
+    local Options, path = DaylightUI.Options, "addonSkins." .. spec.key
+    local row = { type = "toggle", label = spec.label, desc = spec.desc, reload = true,
+        hidden = function() return not ns.Engine.Installed(spec) end, saves = { "Skins", path },
+        get = function() return DaylightUI:Get("Skins", path) end,
+        set = function(v) return DaylightUI:Set("Skins", path, v) end,
+        default = function() return true end }
+    local card = pluginCards[spec.plugin]
+    if card then
+        card.items[#card.items + 1] = row
+        DaylightUI.Fire("OptionsChanged")
+    else
+        card = { label = "Window skins", items = { row } }
+        pluginCards[spec.plugin] = card
+        Options.AddPluginCard(spec.plugin, card)
+    end
 end
+
+local waiting = {}
+local function placeSwitch(spec)
+    if not spec.plugin then return addonRow(spec) end
+    if DaylightUI.loggedIn then return pluginRow(spec) end
+    waiting[#waiting + 1] = spec
+end
+for _, spec in ipairs(ns.Engine.ADDON_SWITCHES) do placeSwitch(spec) end
+ns.Engine.OnSwitchAdded = placeSwitch
+DaylightUI.On("Login", function()
+    local list = waiting
+    waiting = {}
+    for _, spec in ipairs(list) do pluginRow(spec) end
+end)
 
 -- Daylight UI's loot roll window (Rolls/). Every row but the switch rests while
 -- the window is off.
@@ -89,7 +118,7 @@ local function rollsPage()
             row({ type = "toggle", key = "rolls.qualityLine", label = "Quality color line",
               desc = "A line in the item's quality color along the top of each roll." }),
             row({ type = "toggle", key = "rolls.winShine", label = "Shine on a win",
-              desc = "A light sweeps across the roll when someone wins it, twice when it's you. Needs Motion effects (General > Appearance)." }),
+              desc = "A light sweeps across the roll when someone wins it, twice when it's you. Needs Motion effects (Look › Appearance)." }),
         } },
       } }
 end
@@ -101,8 +130,6 @@ ns.OPTIONS = { pages = {
         { label = "Restyled game windows", desc = "The game's windows in Daylight UI style.", items = windowRows("windows") },
         { label = "Menus and pop-ups", desc = "The game's menus and notices in Daylight UI style.", items = windowRows("popups") },
         { label = "Game windows Daylight UI replaces", desc = "For when you use these instead of Daylight UI's own windows.", items = windowRows("replaced") },
-        { label = "Windows", items = {
-        } },
         { label = "Borders and background", items = lookRows },
         { label = "Alerts and timers", items = {
             DaylightUI.Options.EndRows({ name = "Breath bar", note = "The fatigue and feign death bars too.",

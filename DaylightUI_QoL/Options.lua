@@ -62,7 +62,7 @@ end
 local zoneColors = {}
 for _, row in ipairs({
     { "zoneTitleColor", "Zone name color", ZONE_COLOR, { "accent", "zone", "white", "custom" },
-      "The zone's name: your accent color (General > Appearance), the zone's PvP color (green friendly, red hostile, amber contested), white, or a color you pick.",
+      "The zone's name: your accent color (Look › Appearance), the zone's PvP color (green friendly, red hostile, amber contested), white, or a color you pick.",
       "Custom zone name color", "The name's color when Zone name color is One color." },
     { "zoneTitleLineColor", "Zone title line color", LINE_COLOR, { "name", "accent", "zone", "white", "custom" },
       "The thin line under the name, and the light, glow and diamond with it. Same as the name follows the name's color.",
@@ -128,7 +128,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "lootSparkles", label = "Show quest item sparkles",
               desc = "Lootable quest objects sparkle, and so do quest givers (the game has no setting for one alone). Your outline mode and Self Highlight are left as you set them. Turning this off may leave the sparkle until you restart the game." },
         } },
-        { label = "Cursor ring", items = {
+        { switch = "cursorRing", label = "Cursor ring", items = {
             { type = "toggle", key = "cursorRing", label = "Ring around the cursor",
               desc = "A ring follows your mouse cursor, so it's easy to find in a busy fight." },
             { type = "dropdown", key = "cursorRingWhen", label = "When the cursor ring shows",
@@ -177,21 +177,16 @@ ns.OPTIONS = { pages = {
               desc = "When an NPC has only one thing to offer (a vendor, flight master, banker or trainer) and no quests, its window opens straight away. Hold Shift to see the dialogue." },
             { type = "toggle", key = "trainAll", label = "Train All button on the game's trainer",
               disabled = function() return DaylightUI.npcOwnTrainer == true end,
-              desc = "A button on the game's class trainer window that learns every spell you can afford in one click. The Daylight UI style NPC window's trainer page has its own, so this is for the game's window (NPC window > Trainer window off)." },
+              desc = "A button on the game's class trainer window that learns every spell you can afford in one click. The Daylight UI style NPC window's trainer page has its own, so this is for the game's window (Game windows › NPC window, with Trainer window off)." },
         } },
         { label = "Level up, zone and reputation", items = {
             { type = "toggle", key = "levelUp", label = "Level-up animation",
-              desc = "A warm line of light spreads across the top of the screen, your new level rolls in and what you gained fades in under it, in place of the game's banner. Follows Motion effects (General > Appearance)." },
+              desc = "A warm line of light spreads across the top of the screen, your new level rolls in and what you gained fades in under it, in place of the game's banner. Follows Motion effects (Look › Appearance)." },
             { type = "button", label = "Preview the level-up animation", text = "Preview",
               desc = "Plays it now. Also /dui levelup.",
               func = function() if ns.LevelUp then ns.LevelUp.Preview() end end },
-            { type = "toggle", key = "zoneTitle", label = "Zone title animation",
-              desc = "A new zone's name rises in at the top of the screen with a thin line under it, then the subzone and PvP status; a subzone shows just its name, small. It replaces the game's zone text. Its text, colors and size are on the Zone title page. Follows Motion effects (General > Appearance)." },
-            { type = "button", label = "Preview the zone title", text = "Preview",
-              desc = "Plays it now. Also /dui zone.",
-              func = function() if ns.ZoneTitle then ns.ZoneTitle.Preview() end end },
             { type = "toggle", key = "repBanner", label = "Reputation banner",
-              desc = "When a reputation goes up a standing, like Friendly to Honored, the new standing rises in at the top of the screen in its color, with the faction's name and a bar showing how far into it you are. Follows Motion effects (General > Appearance)." },
+              desc = "When a reputation goes up a standing, like Friendly to Honored, the new standing rises in at the top of the screen in its color, with the faction's name and a bar showing how far into it you are. Follows Motion effects (Look › Appearance)." },
             { type = "button", label = "Preview the reputation banner", text = "Preview",
               desc = "Plays it now. Also /dui rep.",
               func = function() if ns.RepBanner then ns.RepBanner.Preview() end end },
@@ -203,7 +198,7 @@ ns.OPTIONS = { pages = {
               desc = "Shows the AFK screen now. Click or press any key to close it. Also /dui afk.",
               func = function() if ns.Afk then ns.Afk.Preview() end end },
             { type = "toggle", key = "campfire", label = "Campfire glow",
-              desc = "Sitting by a campfire warms the screen with firelight and embers, a soft crackle plays, and your action bars and unit frames fade away. Move, target or cast and everything comes back; a fight brings it back at once. The sounds follow Soft UI sounds (General > Appearance)." },
+              desc = "Sitting by a campfire warms the screen with firelight and embers, a soft crackle plays, and your action bars and unit frames fade away. Move, target or cast and everything comes back; a fight brings it back at once. The sounds follow Soft UI sounds (Look › Appearance)." },
             { type = "toggle", key = "campfireAll", label = "Fade everything at the campfire",
               desc = "Your buffs, minimap and info panel, quest tracker and chat fade away too, so only the fire and the world are left. Point at any of them to see it.",
               disabled = function(get) return get("campfire") ~= true end },
@@ -217,7 +212,7 @@ ns.OPTIONS = { pages = {
               desc = "Plays it now; move to end it. Also /dui campfire.",
               func = function() if ns.Campfire then ns.Campfire.Preview() end end },
             { type = "toggle", key = "lastLight", since = "2.6", label = "Last light",
-              desc = "When you die the screen dims to a warm pool of light around you and your bars and frames fade away. Coming back to life opens it again. In a group or an instance the light only dims a little and nothing fades. Follows Motion effects (General > Appearance)." },
+              desc = "When you die the screen dims to a warm pool of light around you and your bars and frames fade away. Coming back to life opens it again. In a group or an instance the light only dims a little and nothing fades. Follows Motion effects (Look › Appearance)." },
             { type = "button", label = "Preview Last light", text = "Preview",
               desc = "Plays the fall and the return now. Also /dui lastlight.",
               func = function() if ns.LastLight then ns.LastLight.Preview() end end },
@@ -242,7 +237,7 @@ ns.OPTIONS = { pages = {
               desc = "Before a battleground starts, a bar counts down, then big numbers from 10 to 1. It replaces the game's countdown and keeps its sounds. Turn it off to see the game's own.",
               disabled = bgOff },
             { type = "toggle", key = "bgBurst", since = "2.7", label = "Start countdown burst",
-              desc = "The last number swells and a ring of light races out as the battle begins. When off, the number just fades. Follows Motion effects (General > Appearance).",
+              desc = "The last number swells and a ring of light races out as the battle begins. When off, the number just fades. Follows Motion effects (Look › Appearance).",
               disabled = function(get) return bgOff(get) or get("bgStart") == false end },
             { type = "slider", key = "bgCountSize", since = "2.7", label = "Start countdown text size", min = 32, max = 128, step = 2, unit = "px",
               desc = "How large the big numbers are.",
@@ -286,7 +281,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "quietErrors", label = "Quiet error messages",
               desc = "Hides the red text and voice line from pressing a button too soon: not enough rage, mana or energy, not ready yet, out of range, no target. The useful ones still show: bags full, interrupted, line of sight, quest messages." },
             { type = "toggle", key = "errorSound", label = "Soft sound for quiet errors",
-              desc = "Those quiet errors play one soft, low tick in place of the voice line, never in a burst. Follows Soft UI sounds (General > Appearance).",
+              desc = "Those quiet errors play one soft, low tick in place of the voice line, never in a burst. Follows Soft UI sounds (Look › Appearance).",
               disabled = function(get) return get("quietErrors") ~= true end },
             { type = "toggle", key = "errorText", label = "Error text in Daylight UI style",
               desc = "The lines in the middle of the screen (interrupted, bags full, a new area found) in your font, errors in a soft red, easing in and out. Move them with /dui unlock. Turn it off to see the game's own red and yellow text." },
@@ -306,7 +301,7 @@ ns.OPTIONS = { pages = {
     { id = "loot", label = "Loot feed",
       desc = "What you loot and your skill-ups, sliding in as ribbons at the bottom right.",
       groups = {
-        { label = "Loot feed", items = {
+        { switch = "lootFeed", label = "Loot feed", items = {
             { type = "toggle", key = "lootFeed", label = "Loot feed",
               desc = "What you loot slides in at the bottom right of the screen in its quality color, more of the same adding to its count, and fades a few seconds later. Point at a line for the item's tooltip. Move it with /dui unlock." },
             { type = "button", label = "Preview the loot feed", text = "Preview",
@@ -373,7 +368,7 @@ ns.OPTIONS = { pages = {
     { id = "flight", label = "Flight timer",
       desc = "Where you're going and the time left while on a flight path, and a welcome when you land.",
       groups = {
-        { label = "Flight timer", items = {
+        { switch = "flightTimer", label = "Flight timer", items = {
             { type = "toggle", key = "flightTimer", label = "Flight timer",
               desc = "On a flight path, where you're going and the time left float near the top of the screen, with the route and its stops as a line. Every route has a time from your first flight, and your own flights keep it exact. Move it with /dui unlock." },
             { type = "toggle", key = "flightWelcome", label = "Welcome on landing", disabled = flightOff,
@@ -431,7 +426,7 @@ ns.OPTIONS = { pages = {
     { id = "zone", label = "Zone title",
       desc = "The zone's name at the top of the screen when you arrive somewhere new.",
       groups = {
-        { label = "Zone title", items = {
+        { switch = "zoneTitle", label = "Zone title", items = {
             { type = "toggle", key = "zoneTitle", label = "Zone title animation",
               desc = "A new zone's name rises in at the top of the screen with a thin line under it, then the subzone and PvP status. It replaces the game's zone text. Move it with /dui unlock." },
             { type = "button", label = "Preview the zone title", text = "Preview", disabled = zoneOff,
@@ -466,7 +461,7 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Flourishes", items = {
             { type = "toggle", key = "zoneTitleShine", since = "2.2.5", label = "Light across the zone name", disabled = zoneOff,
-              desc = "A soft light runs across the name as it settles in. Follows Motion effects (General > Appearance)." },
+              desc = "A soft light runs across the name as it settles in. Follows Motion effects (Look › Appearance)." },
             { type = "toggle", key = "zoneTitleHaze", since = "2.2.5", label = "Glow behind the zone name", disabled = zoneOff,
               desc = "A soft haze in the name's color glows behind it." },
             { type = "toggle", key = "zoneTitleGem", since = "2.2.5", label = "Diamond on the line", disabled = zoneOff,

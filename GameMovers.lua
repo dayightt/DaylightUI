@@ -4,7 +4,8 @@
 -- after a loading screen, on Edit Mode layout changes). There is no hook on
 -- its SetPoint. The game lays some of these out from protected code (loot
 -- rolls sit in its bottom column), and with a hook on the frame that call
--- fails with "attempt to call a nil value". A frame nobody moved isn't touched.
+-- fails with "attempt to call a nil value". A frame nobody moved isn't touched
+-- (only kept on the screen, for one with `onScreen`).
 --
 -- Size: each follows the master Scale and its handle's mouse wheel. Most
 -- scale as a whole, but loot rolls and toasts don't hang from the frame the
@@ -41,8 +42,13 @@ GM.FRAMES = {
     { name = "TicketStatusFrame", label = "Ticket Status", minW = 200, minH = 40 },
     -- Battle.net friend toasts (logins, broadcasts, invites) stack from a corner
     -- of this small frame by the chat, so once moved it's sized to one toast
-    -- (fit) and the toast fills the handle.
-    { name = "ChatAlertFrame", label = "Battle.net Logins", minW = 250, minH = 50, fit = true, toasts = true },
+    -- (fit) and the toast fills the handle. The world refresh countdown hangs
+    -- from it too.
+    -- onScreen: the game hangs it left of the chat, over the side buttons, and
+    -- counts on the chat window being clamped to leave them room. The chat panel
+    -- sits closer to the edge than that, so the frame is clamped itself.
+    { name = "ChatAlertFrame", label = "Battle.net Logins", minW = 250, minH = 50, fit = true, toasts = true,
+      onScreen = true },
 }
 
 function GM.Key(name) return "game." .. name end
@@ -132,7 +138,7 @@ end
 -- party frames stand, at their strata, so the two drew through each other. It
 -- stands on the Loot Rolls slot instead (the spot the roll cards use with mouse
 -- and keyboard, moved with the same handle), its bottom on the slot's, and
--- above the unit frames. The move only in the Gamepad profile (Pad.Features),
+-- above the unit frames. The move only in the game's controller mode (Pad.Features),
 -- and only when it shows: outside controller mode the
 -- game keeps it hidden. The game makes it with its other loot frames, before
 -- any addon loads (GroupLootFrame.xml in Blizzard_UIPanels_Game, which isn't
@@ -165,7 +171,7 @@ end
 
 -- In every profile the window draws above the unit frames and stays on the
 -- screen: left where the game puts it, Daylight UI's party frames covered it in
--- a group, so a dungeon's rolls never showed. Only the Gamepad profile moves it.
+-- a group, so a dungeon's rolls never showed. Only the game's controller mode moves it.
 function GM.PlacePadRolls()
     local f = _G[GM.PAD_ROLLS]
     if type(f) ~= "table" or not f.SetPoint or not (DUI.Pad and DUI.Pad.On()) then return end
@@ -191,7 +197,7 @@ end
 -- In controller mode the game opens the loot window where the hidden mouse
 -- pointer is (LootFrame.lua Open: at least 350 up from the bottom, its items
 -- hanging down from there), not on its Edit Mode spot, so it usually opened over
--- the controller bars. In the Gamepad profile (Pad.Features), with General's
+-- the controller bars. In the game's controller mode (Pad.Features), with General's
 -- padLootHigh on, it opens in the upper middle of the screen instead, its top PAD_LOOT_TOP of the screen's height down
 -- from the top, or centered where the Loot Window handle was moved. The game
 -- places it again each time it opens, and with mouse and keyboard it goes back
@@ -320,6 +326,15 @@ local function place(spec)
     if w then f:SetSize(w, h) end
     f:ClearAllPoints()
     f:SetPoint("CENTER", UIParent, "CENTER", x, y)
+end
+
+local function keepOnScreen(f, name)
+    if not f.SetClampedToScreen then return end
+    if f.IsProtected and f:IsProtected() and InCombatLockdown() then
+        DUI.AfterCombat(function() keepOnScreen(f, name) end, "gamemovers:screen:" .. name)
+        return
+    end
+    f:SetClampedToScreen(true)
 end
 
 -- An unmoved fit frame's handle stands where its toast will show: on the
@@ -576,6 +591,7 @@ function GM.Setup()
                     end
                 end })
             if f.HookScript then f:HookScript("OnShow", soon) end
+            if spec.onScreen then DUI.SafeCall(keepOnScreen, f, spec.name) end
             DUI.SafeCall(place, spec)
         end
     end

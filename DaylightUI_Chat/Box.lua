@@ -1319,6 +1319,10 @@ local function buildPane(P, holder, panel, name)
             DUI.SafeCall(ns.Links.Sync, f)
             return
         end
+        -- Linking it runs the game's insert from here, which a chat lockdown
+        -- punishes by refusing the player's whole line (DUI.InsertLink).
+        if button == "LeftButton" and IsModifiedClick and IsModifiedClick("CHATLINK") and DUI.Pad.Lockdown()
+            and type(text) == "string" and not secret(text) and DUI.InsertLink(text) then return end
         SetItemRef(link, text, button, DEFAULT_CHAT_FRAME)
     end)
     frame:SetScript("OnHyperlinkEnter", function(f, link) ns.LinkTips.OnEnter(f, link) end)

@@ -30,6 +30,7 @@ Journal.ROW_ROOM = 6       -- px padding around a row's text, regardless of `jou
 Journal.ZONE_ROOM = 11     -- same for a zone line, whose text is 2 larger
 Journal.LEVEL_W = 1.55     -- level column width in text sizes, fits two digits
 Journal.OBJ = 22
+Journal.OBJ_ROOM = 9       -- px an objective's line keeps around its words, the bar's included
 Journal.TOP = 40           -- room for the search line on the list page
 Journal.COUNT_Y = -21      -- the middle of the search line, where the quest count sits
 Journal.FOOT = 52          -- room for the footer on a quest page
@@ -490,7 +491,9 @@ local function makeObj(parent)
     return b
 end
 
-local function paintObj(b, o, lk)
+local function paintObj(b, o, lk, z)
+    Style.SetTextSize(b.text, z.body)
+    Style.SetTextSize(b.count, z.small)
     b.text:SetText(o.text or "")
     local done = o.done == true
     local c = done and Style.INK.GOOD or Journal.TEXT
@@ -543,6 +546,7 @@ local function rewardTiles(q, kind)
         if plain(name) then
             tiles[#tiles + 1] = {
                 name = name, texture = texture, count = qty, quality = quality,
+                questID = q.id, kind = kind, index = i, itemID = itemID,
                 link = function() return rewardLink(q, kind, i, itemID) end,
                 tooltip = function(b)
                     if not (GameTooltip and GameTooltip.SetQuestLogItem) then return end
@@ -581,11 +585,21 @@ function Journal.TickTime()
     Journal.timeTicker = nil
 end
 
-local function paintTime(s, q, lk)
+-- The page's text sizes around `journalPageSize`, as far apart as Style.SIZE has them.
+-- obj: an objective's height, with its bar under the words.
+local function pageSizes()
+    local SIZE = Style.SIZE
+    local by = (db.journalPageSize or SIZE.body) - SIZE.body
+    return { body = SIZE.body + by, small = SIZE.small + by, head = SIZE.head + by,
+             obj = math.max(Journal.OBJ, SIZE.body + by + Journal.OBJ_ROOM) }
+end
+
+local function paintTime(s, q, lk, z)
     local left = ns.Data.TimeLeft(q.id, ns.Data.Timers())
     Journal.time = nil
     if not left or q.state == "failed" then return end
-    local b = s:Piece("time", makeTime, Journal.OBJ, 4)
+    local b = s:Piece("time", makeTime, z.obj, 4)
+    Style.SetTextSize(b.label, z.body)
     b.ends = GetTime() + left
     ns.Rows.PaintTimer(b, left, lk)
     Journal.time = b
@@ -602,26 +616,29 @@ function Journal.FillQuest(lift)
     local lk = look()
     local keep = lift and 0 or s:Scrolled()
     s:Begin()
-    s:Piece("back", makeBack, 20, 0).Paint(false)
-    s:Text(q.title, { size = Style.SIZE.head, color = { ns.Look.TitleColor(lk, q) }, gap = 6 })
+    local z = pageSizes()
+    local back = s:Piece("back", makeBack, math.max(20, z.small + 8), 0)
+    Style.SetTextSize(back.text, z.small)
+    back.Paint(false)
+    s:Text(q.title, { size = z.head, color = { ns.Look.TitleColor(lk, q) }, gap = 6 })
     local tagged = db.questTags and q.tag
     if tagged then ns.Look.PaintTag(s:Piece("tag", makeTag, ns.Look.TAG_H, 4).tag, lk, q.tag, true) end
-    s:Text(ns.Look.LevelLine(q), { size = Style.SIZE.small, color = Journal.DIM, gap = tagged and 5 or 2 })
+    s:Text(ns.Look.LevelLine(q), { size = z.small, color = Journal.DIM, gap = tagged and 5 or 2 })
     local story, steps = call(GetQuestLogQuestText, q.logIndex)
-    if plain(story) then s:Text(story, { size = Style.SIZE.body, gap = 10 }) end
+    if plain(story) then s:Text(story, { size = z.body, gap = 10 }) end
     if q.state == "ready" then
-        s:Section(ns.Data.READY)
-        if plain(q.turnIn) then s:Text(q.turnIn, { size = Style.SIZE.body }) end
+        s:Section(ns.Data.READY, { size = z.small })
+        if plain(q.turnIn) then s:Text(q.turnIn, { size = z.body }) end
     elseif #q.objs > 0 then
-        s:Section(L["Objectives"])
+        s:Section(L["Objectives"], { size = z.small })
         for _, o in ipairs(q.objs) do
-            paintObj(s:Piece("obj", makeObj, Journal.OBJ, 4), o, lk)
+            paintObj(s:Piece("obj", makeObj, z.obj, 4), o, lk, z)
         end
     elseif plain(steps) then
-        s:Section(L["Objectives"])
-        s:Text(steps, { size = Style.SIZE.body })
+        s:Section(L["Objectives"], { size = z.small })
+        s:Text(steps, { size = z.body })
     end
-    paintTime(s, q, lk)
+    paintTime(s, q, lk, z)
     -- A quest picked up far away (a dungeon's) may not be loaded in the client:
     -- its rewards and experience read empty until the server sends them, and
     -- QUEST_DATA_LOAD_RESULT fills the page again.
@@ -631,12 +648,12 @@ function Journal.FillQuest(lift)
     local xp = call(GetQuestLogRewardXP, q.id)
     local given, choices = rewardTiles(q, "reward"), rewardTiles(q, "choice")
     if (type(money) == "number" and money > 0) or (type(xp) == "number" and xp > 0) or #given > 0 or #choices > 0 then
-        s:Section(L["Rewards"])
-        s:Money(money, xp)
-        if #given > 0 then s:Items(given) end
+        s:Section(L["Rewards"], { size = z.small })
+        s:Money(money, xp, { size = z.body })
+        if #given > 0 then s:Items(given, { size = z.body }) end
         if #choices > 0 then
-            s:Text(L["You choose one of these:"], { size = Style.SIZE.small, color = Journal.DIM, gap = 10 })
-            s:Items(choices)
+            s:Text(L["You choose one of these:"], { size = z.small, color = Journal.DIM, gap = 10 })
+            s:Items(choices, { size = z.body })
         end
     end
     s:End()
@@ -1482,6 +1499,33 @@ function Journal.ClearOfClose(qm)
     return (plainNumber(s) and s > 0) and (qt - low) / s or 0
 end
 
+-- The map's corner grip (Skins) sits in the holder while it covers that corner,
+-- so it hears of every change.
+local function showHolder(on)
+    if holder:IsShown() == on then return end
+    holder:SetShown(on)
+    DUI.Fire("QuestJournalCovers", on)
+end
+
+-- The skinned map's own background lies behind the whole quest log, so the log
+-- never got clearer than it. While the journal covers the log, that background
+-- leaves the log's area free (Style.BackHole) and `journalOpacity` alone counts.
+local function clearBehind(qm, on)
+    local map = _G.WorldMapFrame
+    local s = Style.GetShell(map)
+    if not (s and s.bg) then return end
+    local drop = on and (f.dropTop or 0) or nil
+    if drop == (s.hole and s.hole.top) then return end
+    local hole
+    if on then
+        -- What's left of the window past the log, in its own units.
+        local r, b, mr, mb = qm:GetRight(), qm:GetBottom(), map:GetRight(), map:GetBottom()
+        local known = plainNumber(r) and plainNumber(b) and plainNumber(mr) and plainNumber(mb)
+        hole = { region = qm, top = drop, right = known and mr - r or 0, bottom = known and b - mb or 0 }
+    end
+    Style.BackHole(s, hole)
+end
+
 function Journal.Follow()
     local qm = Journal.Panel()
     if not (holder and qm and f) then return end
@@ -1492,8 +1536,10 @@ function Journal.Follow()
         f.dropTop = 0
     end
     if f:GetParent() == qm or not (f:IsShown() and qm:IsVisible()) then
+        -- A closed map keeps it as it was, ready for the next open.
+        if not f:IsShown() or _G.WorldMapFrame:IsVisible() then clearBehind(qm, f:IsShown() and qm:IsVisible()) end
         stepAside(false)
-        if holder:IsShown() then holder:Hide() end
+        showHolder(false)
         return
     end
     local now = GetTime()
@@ -1511,8 +1557,9 @@ function Journal.Follow()
     -- Read every time: picking a tab should swap the panels at once.
     local away = covered or Journal.OtherTab(qm)
     stepAside(away)
+    clearBehind(qm, not away)
     if away then
-        if holder:IsShown() then holder:Hide() end
+        showHolder(false)
         return
     end
     local strata = qm:GetFrameStrata()
@@ -1526,7 +1573,7 @@ function Journal.Follow()
         local alpha = uiAlpha > 0 and math.min(1, mapAlpha / uiAlpha) or 0
         if math.abs(holder:GetAlpha() - alpha) > 0.001 then holder:SetAlpha(alpha) end
     end
-    if not holder:IsShown() then holder:Show() end
+    showHolder(true)
 end
 
 function Journal.Build()
@@ -1580,6 +1627,12 @@ function Journal.Build()
     f.quest:SetAllPoints(f)
     f.quest:Hide()
     f.quest.stack = Parts.Stack(f.quest, { bottom = Journal.FOOT })
+    -- Plugins (DaylightUI.API): the picked quest's reward items, as the NPC window's.
+    Parts.ForPlugins(f.quest.stack, "questitem", function(d)
+        if not d.questID then return nil end
+        return d.questID .. ":" .. d.kind .. ":" .. d.index,
+            { questID = d.questID, type = d.kind, index = d.index, id = d.itemID, link = d.link() }
+    end, function() Journal.FillQuest(false) end)
     f.quest.footer = Parts.Footer(f.quest, { equal = true })
     local warn = Parts.Why(f.quest, { warn = true })
     warn:SetPoint("BOTTOMLEFT", f.quest.footer.frame, "TOPLEFT", 0, Journal.WARN_Y)

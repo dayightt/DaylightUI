@@ -676,6 +676,15 @@ function CB.Middle(h, cfg, T, tall)
     return cut
 end
 
+-- Draws a cast bar or the swing timer at the size of what it's attached to
+-- (h.scaleKey, that piece's mover), or at its own. The movers come through here
+-- too: they used to put the bar's own size back, and a bar under a resized
+-- frame stopped short of the frame's end.
+function CB.PutScale(h)
+    local s = DUI.Movers.Scale(h.scaleKey or h.moverKey)
+    if h:GetScale() ~= s then h:SetScale(s) end
+end
+
 -- Protected, so only call through DUI.AfterCombat.
 function CB.Layout(h, cfg, parentCfg)
     local g = DUI.DB.General()
@@ -722,9 +731,9 @@ function CB.Layout(h, cfg, parentCfg)
     if h.inFrame then
         h:SetScale(1)
     elseif not h.attached then
-        local key = (hang and h.under.moverKey)
+        h.scaleKey = (hang and h.under.moverKey)
             or (at == "middle" and frames and frames.player and frames.player.moverKey) or h.moverKey
-        h:SetScale(key and DUI.Movers.Scale(key) or DUI.Movers.Scale())
+        CB.PutScale(h)
     end
     -- Its own border, corners and shadow (playerCastbar.shell), else General's.
     local own = not h.into and ns.UF.OwnShell(cfg) or nil

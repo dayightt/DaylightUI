@@ -169,6 +169,35 @@ T.test("battle.net logins: moved, it's a toast's size on the spot; a reset gives
     T.eq(f:GetWidth(), 30); T.eq(f:GetHeight(), 10)
 end)
 
+-- ChatAlertFrameMixin hangs the frame on the chat's side buttons, left of the
+-- chat, and the countdown to a world refresh stands 30 right of its left edge
+-- (SocialToast.lua). With the chat panel in the screen's corner the buttons are
+-- past the left edge, and the countdown was cut off with them.
+T.test("world refresh countdown: whole on screen with the chat panel in the corner", function()
+    local DUI = stub.Load({ before = function()
+        local chat = CreateFrame("Frame", "ChatFrame1", UIParent)
+        chat:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 19, 20)
+        local buttons = CreateFrame("Frame", "ChatFrame1ButtonFrame", chat)
+        buttons:SetPoint("TOPRIGHT", chat, "TOPLEFT", -90, 0)
+        local f = CreateFrame("Frame", "ChatAlertFrame", UIParent)
+        f:SetSize(29, 10)
+        f:SetPoint("BOTTOMLEFT", buttons, "TOPLEFT", 0, 27)
+        f.__center = { -56.5, 182 }
+    end })
+    stub.RunTimers()
+    local f = _G.ChatAlertFrame
+    T.truthy(f:IsClampedToScreen(), "the client keeps what the countdown hangs from on the screen")
+    local p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(p, "BOTTOMLEFT"); T.eq(rel, _G.ChatFrame1ButtonFrame, "still where the game hangs it")
+    T.eq(rp, "TOPLEFT"); T.eq(x, 0); T.eq(y, 27)
+    T.eq(f:GetNumPoints(), 1)
+    DUI.DB.Positions()["game.ChatAlertFrame"] = { 300, -100 }
+    DUI.Movers.Get("game.ChatAlertFrame").onMoved("game.ChatAlertFrame")
+    DUI.Movers.Reset("game.ChatAlertFrame")
+    T.truthy(f:IsClampedToScreen(), "and after its handle was moved and reset")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The loot window is an Edit Mode piece on this client, and addon code never moves
 -- it because that taints it. Its spot goes into this profile's Edit Mode layout when
 -- unlock mode ends, and the game places it there after the reload.
@@ -536,9 +565,9 @@ T.test("breath bar: a reset puts the game's own spot back; on a layout of the pl
 end)
 
 -- Controller mode: the game rolls in its own window, put on the left by the
--- game, where the party frames stand.
-local function padRolls(on, features)
-    DaylightUI.DB.General().padFeatures = features ~= false
+-- game, where the party frames stand. No profile flag: the game's controller
+-- mode alone turns it all on, in every profile.
+local function padRolls(on)
     _G.GamepadMode = on and { FrameControlsManager = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end } } or nil
     _G.InputUtil = on and { IsGamepadUIEnabled = function() return true end } or nil
 end
@@ -639,11 +668,7 @@ T.test("loot window: in controller mode it can open in the upper middle, not at 
     T.eq(p, "CENTER"); T.eq(x, -300); T.eq(y, 120, "on the handle")
     f:Hide()
     DUI.DB.Positions()["game.LootFrame"] = nil
-    -- Another profile, or mouse and keyboard: the game's spot.
-    padRolls(true, false)
-    open()
-    T.eq((f:GetPoint(1)), "TOPLEFT", "left at the pointer outside the Gamepad profile")
-    f:Hide()
+    -- Mouse and keyboard: the game's spot.
     padRolls(false)
     open()
     T.eq((f:GetPoint(1)), "TOPLEFT", "and with mouse and keyboard")
@@ -670,20 +695,6 @@ T.test("loot rolls: with mouse and keyboard the game's controller roll window is
     T.isnil(DUI.Movers.Get("game.GamepadGroupLootRollFrame"), "no handle of its own: the Loot Rolls one moves it")
 end)
 
-T.test("loot rolls: in a profile without Controller features the controller roll window stays where the game puts it", function()
-    stub.Load({ before = function()
-        local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)
-        w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 38, -347)
-        w:Hide()
-    end })
-    stub.RunTimers()
-    padRolls(true, false)
-    local w = _G.GamepadGroupLootRollFrame
-    w:Show()
-    T.eq((w:GetPoint(1)), "TOPLEFT")
-    padRolls(false)
-end)
-
 -- Ticket 1358: in a dungeon the game's window, left on the left of the screen,
 -- sat under Daylight UI's party frames (same strata, made later), so no roll showed.
 T.test("loot rolls: in controller mode the game's roll window draws above the party frames and stays on screen, in every profile", function()
@@ -696,15 +707,8 @@ T.test("loot rolls: in controller mode the game's roll window draws above the pa
     end })
     stub.RunTimers()
     local w = _G.GamepadGroupLootRollFrame
-    padRolls(true, false)
-    w:Show()
-    T.eq((w:GetPoint(1)), "TOPLEFT", "outside the Gamepad profile it keeps the game's spot")
-    T.eq(select(4, w:GetPoint(1)), 38)
-    T.eq(w:GetFrameStrata(), "DIALOG", "but draws above Daylight UI's party frames")
-    T.truthy(w:IsClampedToScreen(), "and never leaves the screen")
-    w:Hide()
-    -- The Gamepad profile with the slot moved up to the top: its bottom on the
-    -- slot, it would grow past the screen's top edge.
+    -- The slot moved up to the top: its bottom on the slot, it would grow past
+    -- the screen's top edge.
     padRolls(true)
     DUI.DB.Positions()["game.GroupLootContainer"] = { 0, UIParent:GetHeight() / 2 - 60 }
     w:Show()

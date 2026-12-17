@@ -1,14 +1,12 @@
--- General > Top donators: players who support DaylightUI on Ko-fi, ranked by
--- what they gave (amounts never shown), and how to join them. Opened from the
--- "Top donators" link in the options home page header. The list ships with
--- the addon and is updated by hand before a release.
+-- The Supporters page, Top donators: players who support DaylightUI on Ko-fi
+-- and Patreon, ranked by what they gave (amounts never shown), and how to join
+-- them. The list ships with the addon and is updated by hand before a release.
 --
--- One centered card: a title and thank-you over a small divider, the top
--- three on a podium (first in the middle, raised), each with a softly
--- breathing glow and wisps of light rising off it, the rest of the top ten
--- numbered in a card, everyone after them in a quieter card, and the Ko-fi
--- button under a last thank-you. All in the Daylight gradient regardless of
--- the accent, like the options window.
+-- The top three on a podium (first in the middle, tallest, lit and glowing),
+-- then Monthly supporters in a lit card with a heart by each name, the rest
+-- of the Top 10 numbered, everyone else in one quiet paragraph, and the Ko-fi
+-- button under a thank-you. The cards flow in columns on a wide window. All
+-- in the Daylight gradient regardless of the accent, like the options window.
 
 local _, DUI = ...
 local L = DUI.L
@@ -41,9 +39,11 @@ Donators.LIST = {
     "Jin Rahk",
     "Bryan",
     "DJAWA MAXIM",
+    "Korvaethryn",
     "Vlora",
     "scoobydoomh",
     "Ben",
+    "Zylbar",
     "tanglies",
     "Webster Wyrmcrest",
     "Alcasan",
@@ -70,9 +70,7 @@ Donators.LIST = {
     "SKal",
     "Fabrice",
     "Extra Shmitty",
-    "Korvaethryn",
     "Goodums",
-    "Zylbar",
     "Narnia",
     "amshagar",
     "Stavlor",
@@ -96,6 +94,8 @@ Donators.LIST = {
     "Wozinak",
     "majinkhan",
     "Oakog",
+    "Amazing Vanish",
+    "Laziali",
     "HappyS",
     "ramnokri",
     "Shady",
@@ -146,7 +146,6 @@ Donators.MONTHLY = {
     "FrostByghte",
     "DJAWA MAXIM",
     "Steffen",
-    "Pradeesh",
     "Korvaethryn",
     "Goodums",
     "eterion1234",
@@ -171,82 +170,70 @@ Donators.MONTHLY = {
     "Blazeflurryx",
     "Mik",
     "Johann",
+    "Amazing Vanish",
 }
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local GLOW = DUI.MEDIA .. "glow.png" -- a soft round light
-local HEART = DUI.MEDIA .. "ui-heart.png" -- the heart from Tip Daylight
-local HEART_PX = 13
+local GLOW = DUI.MEDIA .. "glow.png"       -- a soft round light
+local HEART = DUI.MEDIA .. "ui-heart.png"  -- the heart from Tip Daylight
 
 -- Page measurements (px).
-local HERO = 26 -- title size, a hero page title (Style.SIZE stops at 18)
-local CARD_W, CARD_H = 180, 72
-local FIRST_H = 88         -- first place stands taller...
-local FIRST_UP = 12        -- ...and higher
-local CARD_GAP = 14
-local LINE = 24 -- one name's line in the list
-local LIST_PAD = 16
-local LIST_GAP = 14 -- between the top ten card and the rest
-local TOP_N = 10 -- the podium's three plus this card
+local PODIUM_W, PODIUM_GAP = 160, 12
+local PODIUM_H = { 116, 92, 84 }           -- first, second, third
+local PODIUM_RANK = { 20, 14, 14 }         -- the rank's distance from a card's top
+local PODIUM_TOP, PODIUM_UNDER = 18, 6
+local FIRST_GAP = 10                       -- the first card under the podium sits a little further off
+local LIT_INSET = 10                       -- a podium card's lit top line stops short of its sides
+local GLOW_W, GLOW_H, GLOW_UP = 156, 146, 11
+-- A soft pink behind first place, picked to sit between the gradient's ends.
+local GLOW_COLOR, GLOW_ALPHA = { 0.784, 0.424, 0.627 }, 0.22
+local CAPS = 11                            -- a card's spaced-capitals title
+local HEAD_TOP, HEAD_LINE = 9, 18          -- the title line: 9 px over an 18 px line, 9 under
+local HEAD = HEAD_TOP + HEAD_LINE + HEAD_TOP
+local NAMES_TOP, NAMES_UNDER = 2, 10
+local NAME_H, NAME_GAP = 26, 2
+local NAME_MIN = 170                       -- the narrowest a column of names gets
+local RANK_W = 24
+local HEART_PX, HEART_GAP = 8, 8
+local PARA_LINE, PARA_UNDER = 22, 12       -- Also supporting's paragraph
+local FOOT_GAP, FOOT_H, FOOT_UNDER = 12, 24, 16
+local TOP_N = 10                           -- the podium's three plus the Top 10 card
 
-local TOP_TITLE = 6
-local TOP_THANKS = TOP_TITLE + 38
-local TOP_RULE = TOP_THANKS + 30
-local TOP_PODIUM = TOP_RULE + 40 -- room above first place for its wisps
-local TOP_LIST = TOP_PODIUM + FIRST_H + 28
-
--- Places on the podium, left to right: second, first, third.
-local PODIUM = { 2, 1, 3 }
--- Each place's position along the Daylight sweep (its glow and wisps color)
--- and how strong its light is.
+-- The podium's light while the page shows: first place's glow breathes,
+-- wisps rise off each card (their color at the place's spot along the Daylight
+-- sweep, more off first place) and the monthly hearts beat one after another.
 local SPOT = { [1] = 0.5, [2] = 0.15, [3] = 0.85 }
-local LIGHT = { [1] = 1, [2] = 0.6, [3] = 0.6 }
 local WISPS = { [1] = 7, [2] = 4, [3] = 4 }
+local LIGHT = { [1] = 1, [2] = 0.6, [3] = 0.6 }
+local BREATH = 3.2                         -- seconds for one breath and one heartbeat cycle
+local RISE_MIN, RISE_MAX, RISE_PX = 2.4, 3.8, 46
+-- Wisps start behind a card, so first place's stay under the page's top edge.
+local RISE_FROM = 30
+local HEART_BEAT = 0.25                    -- how much a heart grows on its beat
 
--- Animation pace in seconds: the glow's breath, a wisp's rise.
-local BREATH = 3.2
-local RISE_MIN, RISE_MAX = 2.4, 3.8
-local RISE_PX = 46
+Donators.NAME_MIN = NAME_MIN
 
-local function columns(width)
-    return (type(width) == "number" and width < 560) and 2 or 3
+-- How many columns of names fit across a card `width` wide.
+function Donators.NameColumns(width)
+    local W = DUI.Widgets
+    return math.max(1, math.floor((width - 2 * W.PAD) / NAME_MIN))
 end
 
--- Names in the two cards: the top ten after the podium (an empty list keeps
--- this card for "No donators yet."), then everyone else.
 local function topCount() return math.max(0, math.min(#Donators.LIST, TOP_N) - 3) end
 local function restCount() return math.max(0, #Donators.LIST - TOP_N) end
 
-local function cardHeight(n, width)
-    local rows = n == 0 and 1 or math.ceil(n / columns(width))
-    return 40 + rows * LINE + LIST_PAD
-end
-
--- Height of the monthly card plus the gap after it, or 0 when there are none.
-local function monthlyHeight(width)
-    local n = #Donators.MONTHLY
-    return n > 0 and (cardHeight(n, width) + LIST_GAP) or 0
-end
-
--- Height of the cards under the podium plus gaps (no top ten card when there
--- are 1 to 3 names).
-local function listHeight(width)
-    local n = #Donators.LIST
-    local h = monthlyHeight(width)
-    if n == 0 or topCount() > 0 then h = cardHeight(topCount(), width) end
-    if restCount() > 0 then h = h + LIST_GAP + cardHeight(restCount(), width) end
-    return h
-end
-
 local function rowWidth(row)
     local w = row:GetWidth()
-    if type(w) ~= "number" or w <= 0 then w = (DUI.OptionsPanel and DUI.OptionsPanel.CONTENT_WIDTH) or 600 end
+    if type(w) ~= "number" or w <= 0 then
+        local P = DUI.OptionsPanel
+        w = (P.ContentWidth and P.ContentWidth()) or P.CONTENT_WIDTH or 600
+    end
     return w
 end
 
--- A card in the options window's own look (W.Card: rounded fill and outline),
--- with its outline in the Daylight gradient.
-local function roundCard(parent)
+-- A card in the options window's own look: its fill, a 1 px edge and a
+-- lighter line along the top. Lit cards trade both for the Daylight outline.
+local function newCard(parent)
     local W, C = DUI.Widgets, DUI.Widgets.COLORS
     local f = CreateFrame("Frame", nil, parent)
     f.bg = W.Round(f, "BACKGROUND")
@@ -254,10 +241,61 @@ local function roundCard(parent)
     W.Tint(f.bg, C.card)
     f.edge = W.Round(f, "BORDER", 0, true)
     f.edge:SetAllPoints(f)
+    f.top = f:CreateTexture(nil, "BORDER", nil, 1)
+    f.top:SetTexture(WHITE)
+    f.top:SetHeight(1)
     return f
 end
 
--- Restart a wisp somewhere along its card's top, at its own pace.
+local function paintCard(f, lit, inset)
+    local W, C = DUI.Widgets, DUI.Widgets.COLORS
+    f.top:ClearAllPoints()
+    f.top:SetPoint("TOPLEFT", f, "TOPLEFT", inset or 8, 0)
+    f.top:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(inset or 8), 0)
+    if lit then
+        W.TintDaylight(f.edge, 0.9)
+        f.top:Hide()
+    else
+        W.Tint(f.edge, C.cardEdge)
+        f.top:Show()
+        W.Tint(f.top, C.cardLit)
+    end
+end
+
+local function podiumCard(row, place)
+    local W, INK = DUI.Widgets, Style.INK
+    local f = newCard(row)
+    f:SetSize(PODIUM_W, PODIUM_H[place])
+    f.rank = W.Font(f, W.BODY, SIZE.small, INK.VALUE, "CENTER")
+    f.rank:SetPoint("TOP", f, "TOP", 0, -PODIUM_RANK[place])
+    f.name = W.Font(f, W.TITLE, place == 1 and SIZE.title or SIZE.head, INK.TITLE, "CENTER")
+    f.name:SetPoint("TOP", f.rank, "BOTTOM", 0, -6)
+    f.name:SetWidth(PODIUM_W - 2 * LIT_INSET)
+    f.name:SetWordWrap(false)
+    f.name.english = true -- names aren't translated
+    if place == 1 then
+        paintCard(f, true)
+    else
+        -- Second and third keep the plain edge under a lit line along the top.
+        paintCard(f, false, LIT_INSET)
+        W.TintDaylight(f.top)
+    end
+    -- Its wisps, behind it on the page.
+    f.wisps = {}
+    for i = 1, WISPS[place] do
+        local tex = row:CreateTexture(nil, "BORDER")
+        tex:SetTexture(GLOW)
+        tex:SetBlendMode("ADD")
+        tex:SetVertexColor(Style.SweepAt(SPOT[place] + (math.random() - 0.5) * 0.3))
+        tex:SetAlpha(0)
+        tex:Hide()
+        f.wisps[i] = { tex = tex, card = f }
+    end
+    f.place = place
+    return f
+end
+
+-- Restarts a wisp somewhere along its card's top, at its own pace.
 local function respawn(w, now)
     w.born = now
     w.life = RISE_MIN + math.random() * (RISE_MAX - RISE_MIN)
@@ -267,64 +305,22 @@ local function respawn(w, now)
     w.tex:SetSize(w.size, w.size)
 end
 
-local function podiumCard(row, place)
-    local W, C = DUI.Widgets, DUI.Widgets.COLORS
-    local f = roundCard(row)
-    f:SetSize(CARD_W, place == 1 and FIRST_H or CARD_H)
-    f.rank = W.Font(f, W.BODY, SIZE.small, C.value, "CENTER")
-    f.rank:SetPoint("TOP", f, "TOP", 0, place == 1 and -18 or -14)
-    f.name = W.Font(f, W.TITLE, place == 1 and SIZE.title or SIZE.head, C.value, "CENTER")
-    f.name:SetPoint("TOP", f.rank, "BOTTOM", 0, -8)
-    f.name:SetPoint("LEFT", f, "LEFT", 10, 0)
-    f.name:SetPoint("RIGHT", f, "RIGHT", -10, 0)
-    f.name:SetWordWrap(false)
-    f.name.english = true -- names aren't translated
-    -- A thin lit line along the card's top, like Daylight UI's windows have.
-    f.top = f:CreateTexture(nil, "ARTWORK")
-    f.top:SetTexture(WHITE)
-    f.top:SetHeight(1)
-    f.top:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -1)
-    f.top:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -1)
-
-    -- Its light, behind it on the row: a soft halo and the wisps.
-    local r, g, b = Style.SweepAt(SPOT[place])
-    f.halo = row:CreateTexture(nil, "BACKGROUND")
-    f.halo:SetTexture(GLOW)
-    f.halo:SetBlendMode("ADD")
-    f.halo:SetVertexColor(r, g, b, 1)
-    f.halo:SetPoint("CENTER", f, "CENTER", 0, 6)
-    f.halo:SetSize(CARD_W * 1.7, (place == 1 and FIRST_H or CARD_H) * 2.2)
-    f.wisps = {}
-    for i = 1, WISPS[place] do
-        local tex = row:CreateTexture(nil, "BORDER")
-        tex:SetTexture(GLOW)
-        tex:SetBlendMode("ADD")
-        local t = SPOT[place] + (math.random() - 0.5) * 0.3
-        tex:SetVertexColor(Style.SweepAt(t))
-        tex:SetAlpha(0)
-        f.wisps[i] = { tex = tex, card = f }
-    end
-    return f
-end
-
--- Animates the halos and wisps while the page is up (a hidden frame gets no
--- OnUpdate). Stands still with motion off.
+-- One frame of the podium's light. Runs on the page's own frame, so it stops
+-- whenever the page or the window is hidden.
 local function drawLight(row, now)
-    -- Monthly supporters' hearts beat, each slightly after the last.
+    local breath = 0.5 + 0.5 * math.sin((now / BREATH) * 2 * math.pi + 1)
+    row.glow:SetVertexColor(GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3], GLOW_ALPHA * (0.73 + 0.54 * breath))
     for i, line in ipairs(row.monthly.lines) do
         if line.heart and line:IsShown() then
             local t = ((now / BREATH) + i * 0.15) % 1
             local beat = t < 0.12 and math.sin(t / 0.12 * math.pi) or 0
-            line.heart:SetSize(HEART_PX * (1 + 0.25 * beat), HEART_PX * (1 + 0.25 * beat))
+            local px = HEART_PX * (1 + HEART_BEAT * beat)
+            line.heart:SetSize(px, px)
             line.heart:SetAlpha(0.75 + 0.25 * beat)
         end
     end
-    for place, f in pairs(row.cards) do
-        local k = LIGHT[place]
-        local on = f:IsShown()
-        local breath = 0.5 + 0.5 * math.sin((now / BREATH) * 2 * math.pi + place)
-        f.halo:SetShown(on)
-        f.halo:SetAlpha(on and k * (0.16 + 0.12 * breath) or 0)
+    for _, f in ipairs(row.cards) do
+        local on, k = f:IsShown(), LIGHT[f.place]
         for _, w in ipairs(f.wisps) do
             if not on then
                 w.tex:Hide()
@@ -333,7 +329,7 @@ local function drawLight(row, now)
                 local p = (now - w.born) / w.life
                 local x = w.x + math.sin(p * math.pi * 2 + w.size) * w.sway
                 w.tex:ClearAllPoints()
-                w.tex:SetPoint("CENTER", f, "TOP", x, -4 + p * RISE_PX)
+                w.tex:SetPoint("CENTER", f, "TOP", x, -RISE_FROM + p * RISE_PX)
                 w.tex:SetAlpha(k * 0.55 * math.sin(p * math.pi))
                 w.tex:Show()
             end
@@ -341,243 +337,261 @@ local function drawLight(row, now)
     end
 end
 
+-- The light at rest, with motion off.
 local function stillLight(row)
+    row.glow:SetVertexColor(GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3], GLOW_ALPHA)
     for _, line in ipairs(row.monthly.lines) do
-        if line.heart then line.heart:SetSize(HEART_PX, HEART_PX); line.heart:SetAlpha(1) end
+        if line.heart then
+            line.heart:SetSize(HEART_PX, HEART_PX)
+            line.heart:SetAlpha(1)
+        end
     end
-    for place, f in pairs(row.cards) do
-        f.halo:SetShown(f:IsShown())
-        f.halo:SetAlpha(LIGHT[place] * 0.22)
+    for _, f in ipairs(row.cards) do
         for _, w in ipairs(f.wisps) do w.tex:Hide() end
     end
 end
 
+-- A card of names under the podium, its title in spaced capitals.
+local function listCard(row)
+    local W = DUI.Widgets
+    local card = newCard(row)
+    card.head = W.Font(card, W.BODY, CAPS, Style.INK.VALUE)
+    card.head:SetHeight(HEAD_LINE)
+    card.head:SetPoint("TOPLEFT", card, "TOPLEFT", W.PAD, -HEAD_TOP)
+    card.lines = {}
+    return card
+end
+
 local function build(row)
-    local W, C = DUI.Widgets, DUI.Widgets.COLORS
+    local W, INK = DUI.Widgets, Style.INK
+    Donators.row = row
 
-    row.title = W.Font(row, W.TITLE, HERO, C.value, "CENTER")
-    row.title:SetPoint("TOP", row, "TOP", 0, -TOP_TITLE)
-    row.thanks = W.Font(row, W.BODY, SIZE.body, C.text, "CENTER")
-    row.thanks:SetPoint("TOP", row, "TOP", 0, -TOP_THANKS)
-    row.thanks:SetText(L["Thank you to everyone who supports DaylightUI and keeps it growing."])
-
-    -- The divider: two rules fading out from a small diamond between them.
-    row.dot = row:CreateTexture(nil, "ARTWORK")
-    row.dot:SetTexture(WHITE)
-    row.dot:SetSize(5, 5)
-    row.dot:SetRotation(math.pi / 4)
-    row.dot:SetPoint("CENTER", row, "TOP", 0, -TOP_RULE)
-    row.rules = {}
-    for i, side in ipairs({ -1, 1 }) do
-        local r = row:CreateTexture(nil, "ARTWORK")
-        r:SetTexture(WHITE)
-        r:SetSize(150, 1)
-        r:SetPoint(side < 0 and "RIGHT" or "LEFT", row.dot, side < 0 and "LEFT" or "RIGHT", side * 10, 0)
-        r.side = side
-        row.rules[i] = r
-    end
+    -- First place's glow sits behind the cards.
+    row.glow = row:CreateTexture(nil, "BACKGROUND")
+    row.glow:SetTexture(GLOW)
+    row.glow:SetBlendMode("ADD")
+    row.glow:SetSize(GLOW_W, GLOW_H)
+    row.glow:SetVertexColor(GLOW_COLOR[1], GLOW_COLOR[2], GLOW_COLOR[3], GLOW_ALPHA)
 
     row.cards = {}
-    for _, place in ipairs(PODIUM) do row.cards[place] = podiumCard(row, place) end
-    row.cards[1]:SetPoint("TOP", row, "TOP", 0, -TOP_PODIUM)
-    row.cards[2]:SetPoint("TOPRIGHT", row.cards[1], "TOPLEFT", -CARD_GAP, -FIRST_UP)
-    row.cards[3]:SetPoint("TOPLEFT", row.cards[1], "TOPRIGHT", CARD_GAP, -FIRST_UP)
+    for place = 1, 3 do row.cards[place] = podiumCard(row, place) end
+    row.glow:SetPoint("CENTER", row.cards[1], "CENTER", 0, GLOW_UP)
 
-    -- The rest of the top ten, numbered, then everyone else. Most given first,
-    -- read across the columns.
-    local function listCard()
-        local card = roundCard(row)
-        W.Tint(card.edge, C.cardEdge)
-        card.head = W.Font(card, W.BODY, SIZE.small, C.value)
-        card.head:SetPoint("TOPLEFT", card, "TOPLEFT", LIST_PAD, -14)
-        card.lines = {}
-        return card
-    end
-    row.monthly = listCard()
-    row.list = listCard()
-    row.list.empty = W.Font(row.list, W.BODY, SIZE.body, C.dim)
-    row.list.empty:SetPoint("TOPLEFT", row.list, "TOPLEFT", LIST_PAD, -40)
+    row.monthly = listCard(row)
+    row.list = listCard(row)
+    row.list.empty = W.Font(row.list, W.BODY, SIZE.body, INK.LABEL)
+    row.list.empty:SetPoint("TOPLEFT", row.list, "TOPLEFT", W.PAD, -(HEAD + NAMES_TOP))
+    row.list.empty:SetHeight(NAME_H)
     row.list.empty:SetText(L["No donators yet."])
-    row.rest = listCard()
+    row.rest = listCard(row)
+    row.rest.text = W.Font(row.rest, W.BODY, SIZE.body, INK.LABEL)
+    row.rest.text:SetPoint("TOPLEFT", row.rest, "TOPLEFT", W.PAD, -(HEAD + NAMES_TOP))
+    row.rest.text:SetWordWrap(true)
+    row.rest.text:SetJustifyV("TOP")
+    row.rest.text:SetSpacing(PARA_LINE - SIZE.body)
+    row.rest.text.english = true -- names aren't translated
 
-    row.footer = W.Font(row, W.BODY, SIZE.small, C.dim, "CENTER")
+    row.footer = W.Font(row, W.BODY, SIZE.small, INK.LABEL)
     row.footer:SetText(L["Thank you for making DaylightUI possible."])
-    row.kofi = W.Button(row, L["Support on Ko-fi"], 26)
-    row.kofi:SetWidth(170)
-    row.kofi:SetScript("OnClick", function() DUI.OptionsPanel.ShowKofi() end)
+    row.kofi = DUI.OptionsPanel.SupportButton(row, L["Support on Ko-fi"],
+        function() DUI.OptionsPanel.ShowKofi() end, FOOT_H)
 
     -- The light runs on its own frame, only while the page is up.
     row.fx = CreateFrame("Frame", nil, row)
     row.fx:SetScript("OnUpdate", function() drawLight(row, GetTime()) end)
 
-    -- Each time the page opens the podium rises in, first place first.
+    -- Each time the page opens, the podium rises in, first place first, its
+    -- glow blooms, and the cards follow.
     row:HookScript("OnShow", function()
         local M = DUI.Motion
         row.fx:SetShown(M.On())
-        if not M.On() then stillLight(row) end
+        if not M.On() then
+            stillLight(row)
+            return
+        end
         for i, place in ipairs({ 1, 2, 3 }) do
             local c = row.cards[place]
             if c:IsShown() then M.SlideIn(c, 0, -10, M.NORMAL, (i - 1) * 0.08) end
         end
-        if row.monthly:IsShown() then M.Fade(row.monthly, 0, 1, M.SLOW, 0.15) end
-        if row.list:IsShown() then M.Fade(row.list, 0, 1, M.SLOW, 0.2) end
-        if row.rest:IsShown() then M.Fade(row.rest, 0, 1, M.SLOW, 0.3) end
+        if row.glow:IsShown() then M.Fade(row.glow, 0, 1, M.SLOW, 0.1) end
+        for i, c in ipairs({ row.monthly, row.list, row.rest }) do
+            if c:IsShown() then M.Fade(c, 0, 1, M.SLOW, 0.12 + i * 0.06) end
+        end
+        M.Fade(row.footer, 0, 1, M.SLOW, 0.3)
     end)
 end
 
--- A list card across the row, `top` px down, tall enough for n names.
-local function placeCard(card, row, top, width, n)
-    card:ClearAllPoints()
-    card:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -top)
-    card:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -top)
-    card:SetHeight(cardHeight(n, width))
+-- Height of a card holding n names in its grid (an empty Top 10 card keeps
+-- one line for "No donators yet.").
+local function gridHeight(n, width)
+    local rows = math.max(1, math.ceil(n / Donators.NameColumns(width)))
+    return HEAD + NAMES_TOP + rows * NAME_H + (rows - 1) * NAME_GAP + NAMES_UNDER
 end
 
--- Fills a card with n names starting at `first`. Top ten names carry their
--- rank and are white; the rest get a diamond along the sweep and soft white
--- names, quieter. The monthly card (ranked == "monthly") gets a beating heart
--- and names in the Daylight gradient.
-local function fill(card, names, first, n, width, ranked)
-    local W, C = DUI.Widgets, DUI.Widgets.COLORS
-    local cols = columns(width)
-    local colW = (width - 2 * LIST_PAD) / cols
+-- Fills a card's grid with names[first .. first + n - 1], read across the
+-- columns. kind "monthly": a heart and the name in the Daylight gradient;
+-- "top": its rank, then the name.
+local function fill(card, names, first, n, width, kind)
+    local W, INK = DUI.Widgets, Style.INK
+    local cols = Donators.NameColumns(width)
+    local colW = (width - 2 * W.PAD) / cols
     for i = 1, n do
         local line = card.lines[i]
         if not line then
             line = CreateFrame("Frame", nil, card)
-            line:SetHeight(LINE)
-            if ranked == "monthly" then
+            line:SetHeight(NAME_H)
+            if kind == "monthly" then
                 line.heart = line:CreateTexture(nil, "ARTWORK")
                 line.heart:SetTexture(HEART)
                 line.heart:SetSize(HEART_PX, HEART_PX)
-                line.heart:SetPoint("CENTER", line, "LEFT", 8, 0)
-                line.mark = CreateFrame("Frame", nil, line) -- the name's anchor, so the heart grows in place
-                line.mark:SetSize(16, 1)
-                line.mark:SetPoint("LEFT", line, "LEFT", 0, 0)
-            elseif ranked then
-                line.rank = W.Font(line, W.BODY, SIZE.small, C.dim, "RIGHT")
-                line.rank:SetPoint("LEFT", line, "LEFT", 0, 0)
-                line.rank:SetWidth(24)
+                line.heart:SetPoint("LEFT", line, "LEFT", 0, 0)
+                W.TintDaylight(line.heart)
             else
-                line.dot = line:CreateTexture(nil, "ARTWORK")
-                line.dot:SetTexture(WHITE)
-                line.dot:SetSize(5, 5)
-                line.dot:SetRotation(math.pi / 4)
-                line.dot:SetPoint("LEFT", line, "LEFT", 2, 0)
+                line.rank = W.Font(line, W.BODY, SIZE.small, INK.VALUE)
+                line.rank:SetPoint("LEFT", line, "LEFT", 0, 0)
+                line.rank:SetWidth(RANK_W)
             end
-            line.text = W.Font(line, W.BODY, SIZE.body, ranked and C.value or C.text)
-            line.text:SetPoint("LEFT", line.rank or line.mark or line.dot, "RIGHT", line.mark and 6 or 10, 0)
-            line.text:SetPoint("RIGHT", line, "RIGHT", -8, 0)
+            line.text = W.Font(line, W.BODY, SIZE.body, INK.TEXT)
             line.text:SetWordWrap(false)
             line.text.english = true -- names aren't translated
             card.lines[i] = line
         end
-        if ranked == "monthly" then
-            W.TintDaylight(line.heart)
-        elseif ranked then
-            line.rank:SetText(DUI.GradientText("#" .. (first + i - 1))) -- same as the podium's
+        local name = names[first + i - 1]
+        -- Long names are cut by the text's width, a column less a small gap.
+        local lead = line.heart and (HEART_PX + HEART_GAP) or RANK_W
+        line:SetWidth(colW)
+        line.text:ClearAllPoints()
+        line.text:SetPoint("LEFT", line, "LEFT", lead, 0)
+        line.text:SetWidth(math.max(1, colW - lead - 8))
+        if line.heart then
+            line.text:SetText(DUI.GradientText(name))
         else
-            -- Each diamond at its spot along the sweep, first to last.
-            line.dot:SetVertexColor(Style.SweepAt(n > 1 and (i - 1) / (n - 1) or 0))
-        end
-        if ranked == "monthly" then
-            line.text:SetText(DUI.GradientText(names[first + i - 1]))
-        else
-            line.text:SetText(names[first + i - 1])
+            line.rank:SetText(DUI.GradientText("#" .. (first + i - 1)))
+            line.text:SetText(name)
         end
         local col, at = (i - 1) % cols, math.floor((i - 1) / cols)
-        line:SetWidth(colW)
         line:ClearAllPoints()
-        line:SetPoint("TOPLEFT", card, "TOPLEFT", LIST_PAD + col * colW, -40 - at * LINE)
+        line:SetPoint("TOPLEFT", card, "TOPLEFT", W.PAD + col * colW, -(HEAD + NAMES_TOP + at * (NAME_H + NAME_GAP)))
         line:Show()
     end
     for i = n + 1, #card.lines do card.lines[i]:Hide() end
 end
 
+-- Lays Also supporting's paragraph at `width` and returns the card's height.
+local function fillRest(card, width)
+    local W = DUI.Widgets
+    local inner = width - 2 * W.PAD
+    local names = {}
+    for i = TOP_N + 1, #Donators.LIST do names[#names + 1] = Donators.LIST[i] end
+    local fs = card.text
+    fs:SetHeight(0)
+    fs:SetWidth(inner)
+    fs:SetText(table.concat(names, " · "))
+    local h = fs:GetStringHeight()
+    if type(h) ~= "number" or h <= 0 then
+        -- Not measured yet: guess from its length.
+        local w = fs:GetStringWidth()
+        if type(w) ~= "number" then w = 0 end
+        h = math.max(1, math.ceil(w / math.max(1, inner))) * PARA_LINE
+    end
+    h = math.ceil(h)
+    fs:SetHeight(h)
+    return HEAD + NAMES_TOP + h + PARA_UNDER
+end
+
+local function setHead(card, text)
+    card.head:SetText(DUI.GradientText(DUI.InstallerChrome.Spaced(L[text])))
+end
+
 local function update(row)
     local W = DUI.Widgets
     local names = Donators.LIST
+    local width = rowWidth(row)
+    local colW, cols = W.ColumnWidth(width)
+    local blockW = cols * colW + (cols - 1) * W.CARD_GAP
 
-    row.title:SetText(DUI.GradientText(L["Top Donators"]))
-    W.TintDaylight(row.dot)
-    for _, r in ipairs(row.rules) do
-        -- The left rule in the gradient's blue end and the right in its pink, each
-        -- fading out toward the outside.
-        local c = Style.GRADIENT_SHAPE[r.side < 0 and 1 or 2]
-        r:SetVertexColor(1, 1, 1, 1)
-        if r.SetGradient and CreateColor then
-            local inner, outer = CreateColor(c[1], c[2], c[3], 0.5), CreateColor(c[1], c[2], c[3], 0)
-            if r.side < 0 then r:SetGradient("HORIZONTAL", outer, inner) else r:SetGradient("HORIZONTAL", inner, outer) end
-        end
-    end
-
-    for place, c in pairs(row.cards) do
+    -- The podium, centered over the cards: second, first, third, bottoms aligned.
+    local podium = names[1] ~= nil
+    for place, c in ipairs(row.cards) do
         local name = names[place]
         c:SetShown(name ~= nil)
         c.rank:SetText(DUI.GradientText("#" .. place))
-        if place == 1 and name then c.name:SetText(DUI.GradientText(name)) else c.name:SetText(name or "") end
-        W.TintDaylight(c.edge, place == 1 and 0.9 or 0.4)
-        W.TintDaylight(c.top, place == 1 and 1 or 0.6)
+        c.name:SetText(place == 1 and name and DUI.GradientText(name) or name or "")
     end
+    local first = row.cards[1]
+    first:ClearAllPoints()
+    first:SetPoint("TOPLEFT", row, "TOPLEFT", math.floor((blockW - PODIUM_W) / 2), -PODIUM_TOP)
+    row.cards[2]:ClearAllPoints()
+    row.cards[2]:SetPoint("BOTTOMRIGHT", first, "BOTTOMLEFT", -PODIUM_GAP, 0)
+    row.cards[3]:ClearAllPoints()
+    row.cards[3]:SetPoint("BOTTOMLEFT", first, "BOTTOMRIGHT", PODIUM_GAP, 0)
+    row.glow:SetShown(podium)
     if not DUI.Motion.On() then stillLight(row) end
 
-    local width = rowWidth(row)
-    local top = #names > 0 and TOP_LIST or TOP_PODIUM
+    -- The cards under it, in today's order, each into the shortest column.
+    local top = podium and (PODIUM_TOP + PODIUM_H[1] + PODIUM_UNDER + FIRST_GAP) or 0
+    local heights = {}
+    for c = 1, cols do heights[c] = top end
+    local function place(card, h)
+        local c = 1
+        for i = 2, cols do
+            if heights[i] < heights[c] then c = i end
+        end
+        card:ClearAllPoints()
+        card:SetPoint("TOPLEFT", row, "TOPLEFT", (c - 1) * (colW + W.CARD_GAP), -heights[c])
+        card:SetSize(colW, h)
+        heights[c] = heights[c] + h + W.CARD_GAP
+    end
 
-    -- Monthly supporters first, under the podium, their card lit all around like
-    -- first place's.
     local monthly = Donators.MONTHLY
     row.monthly:SetShown(#monthly > 0)
     if #monthly > 0 then
-        placeCard(row.monthly, row, top, width, #monthly)
-        row.monthly.head:SetText(DUI.GradientText(DUI.Style.Upper(L["Monthly supporters"])))
-        W.TintDaylight(row.monthly.edge, 0.9)
-        fill(row.monthly, monthly, 1, #monthly, width, "monthly")
-        top = top + monthlyHeight(width)
+        paintCard(row.monthly, true)
+        setHead(row.monthly, "Monthly supporters")
+        fill(row.monthly, monthly, 1, #monthly, colW, "monthly")
+        place(row.monthly, gridHeight(#monthly, colW))
     end
+    -- No Top 10 card with one to three names; an empty list keeps it to say so.
     local showTop = #names == 0 or topCount() > 0
-    local last = #monthly > 0 and row.monthly or nil
     row.list:SetShown(showTop)
     if showTop then
-        placeCard(row.list, row, top, width, topCount())
-        row.list.head:SetText(DUI.GradientText(DUI.Style.Upper(L["Top 10"])))
+        paintCard(row.list, false)
+        setHead(row.list, "Top 10")
         row.list.empty:SetShown(#names == 0)
-        fill(row.list, names, 4, topCount(), width, true)
-        last = row.list
+        fill(row.list, names, 4, topCount(), colW, "top")
+        place(row.list, gridHeight(topCount(), colW))
     end
     row.rest:SetShown(restCount() > 0)
     if restCount() > 0 then
-        local at = showTop and (top + cardHeight(topCount(), width) + LIST_GAP) or top
-        placeCard(row.rest, row, at, width, restCount())
-        row.rest.head:SetText(DUI.GradientText(DUI.Style.Upper(L["Also supporting"])))
-        fill(row.rest, names, TOP_N + 1, restCount(), width, false)
-        last = row.rest
+        paintCard(row.rest, false)
+        setHead(row.rest, "Also supporting")
+        place(row.rest, fillRest(row.rest, colW))
     end
 
-    row.footer:ClearAllPoints()
-    if last then
-        row.footer:SetPoint("TOP", last, "BOTTOM", 0, -22)
-    else
-        row.footer:SetPoint("TOP", row, "TOP", 0, -(top + 22))
+    local bottom = top
+    for c = 1, cols do
+        if heights[c] > top then bottom = math.max(bottom, heights[c] - W.CARD_GAP) end
     end
+    local foot = bottom + FOOT_GAP
     row.kofi:ClearAllPoints()
-    row.kofi:SetPoint("TOP", row.footer, "BOTTOM", 0, -12)
+    row.kofi:SetPoint("TOPRIGHT", row, "TOPLEFT", blockW, -foot)
+    row.footer:ClearAllPoints()
+    row.footer:SetPoint("LEFT", row, "TOPLEFT", 0, -(foot + FOOT_H / 2))
+    row.footer:SetPoint("RIGHT", row.kofi, "LEFT", -W.PAD, 0)
+    row.total = foot + FOOT_H + FOOT_UNDER
 end
 
 local page = {
     type = "custom", label = "",
     build = build,
     update = update,
-    height = function(row)
-        local top = #Donators.LIST > 0 and TOP_LIST or TOP_PODIUM
-        return top + listHeight(rowWidth(row)) + 22 + 14 + 12 + 26 + 16
-    end,
+    height = function(row) return row.total or 1 end,
 }
 
 DUI.Options.RegisterPage({
-    id = DUI.OptionsPanel.DONATORS, section = "core", label = "Top Donators", scope = "general",
+    id = DUI.OptionsPanel.DONATORS, section = "core", label = "Top donators", scope = "general",
     defaults = DUI.DB.GENERAL_DEFAULTS, order = 950,
-    desc = "The players who keep DaylightUI going. Thank you.",
+    desc = "Thank you to everyone who supports DaylightUI and keeps it growing.",
     groups = {
         { label = "", bare = true, items = { page } },
     },

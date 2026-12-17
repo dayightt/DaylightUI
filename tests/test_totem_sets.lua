@@ -189,8 +189,10 @@ T.test("totem sets: the option sits with the totem bar's rows", function()
     local DUI = login()
     local page = DUI.Options.GetPage("ActionBars.barlayout")
     local found
-    for _, it in ipairs(page.groups[1].items) do
-        if it.key == "bars.totem.sets" then found = it end
+    for _, g in ipairs(page.groups) do
+        for _, it in ipairs(g.items) do
+            if it.key == "bars.totem.sets" then found = it end
+        end
     end
     T.truthy(found, "a row for it")
     T.eq(found.label, "Show every totem set")

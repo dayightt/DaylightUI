@@ -854,12 +854,10 @@ T.test("buffs reminder: the next look's timer is set again only when the crossin
 end)
 
 -- ---------------------------------------------------------------------
--- Controller (the Gamepad profile)
+-- Controller (the game's controller mode, any profile)
 -- ---------------------------------------------------------------------
 
-local function controller(features, BL)
-    DaylightUI.DB.General().padFeatures = features
-    -- The profile as set at login: the row sets itself up for it.
+local function controller(_, BL)
     if BL and BL.ReminderRow then BL.ReminderRow.SetupPad() end
     local m = { shownFrames = {}, isUIFocused = false }
     function m:FrameShown(f)
@@ -880,7 +878,7 @@ local function noController()
     _G.GamepadMode, _G.InputUtil = nil, nil
 end
 
-T.test("buffs reminder: in the Gamepad profile, Select gives the row the D-pad and A clicks the icon's cast button", function()
+T.test("buffs reminder: in controller mode, Select gives the row the D-pad and A clicks the icon's cast button", function()
     local BL = login(PRIESTS, { known = { 1243, 10938 } })
     local m = controller(true, BL)
     stub.SetAuras("player", "HELPFUL", { { name = "Power Word: Fortitude", spellId = 10938 } })
@@ -910,7 +908,7 @@ T.test("buffs reminder: in the Gamepad profile, Select gives the row the D-pad a
     noController()
 end)
 
-T.test("buffs reminder: in the Gamepad profile a buff someone else gives is reachable too: X hides it, A casts nothing", function()
+T.test("buffs reminder: in controller mode a buff someone else gives is reachable too: X hides it, A casts nothing", function()
     local BL = login(PRIESTS, { known = { 1243, 10938 } })
     local m = controller(true, BL)
     local R, Pad = BL.ReminderRow, DaylightUI.Pad
@@ -933,20 +931,19 @@ T.test("buffs reminder: in the Gamepad profile a buff someone else gives is reac
     noController()
 end)
 
-T.test("buffs reminder: without the Gamepad profile, Select stays the game's", function()
+T.test("buffs reminder: with mouse and keyboard, Select stays the game's and placing the row runs nothing of the controller's", function()
     local BL = login(PRIESTS, { known = { 1243, 10938 } })
     local m = controller(false, BL)
+    noController()
     local changed, was = 0, DaylightUI.Pad.HudChanged
     DaylightUI.Pad.HudChanged = function(...) changed = changed + 1; return was(...) end
     BL.Reminder.Refresh()
     BL.ReminderRow.PadBind()
     BL.ReminderRow.PlaceButtons()
     DaylightUI.Pad.HudChanged = was
-    T.isnil(stub.overrides[DaylightUI.Pad.KeyOf("MENU_LEFT")], "another profile in controller mode")
+    T.isnil(stub.overrides[DaylightUI.Pad.KeyOf("MENU_LEFT")], "mouse and keyboard: the game's")
     T.eq(#m.shownFrames, 0)
     T.eq(changed, 0, "placing its buttons runs nothing of the controller's")
-    T.isnil(BL.ReminderRow.holder.padFirst, "the row isn't set up for the D-pad")
-    noController()
 end)
 
 -- ---------------------------------------------------------------------

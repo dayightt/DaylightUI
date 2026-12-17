@@ -51,6 +51,9 @@ T.test("joining a BG: a raid tile's buttons are built with its timers, swipe and
     T.eq(btn:GetWidth(), 20, "its size")
     local parts = btn.__cooldown
     T.eq(parts.__drawSwipe, true, "the swipe")
+    for _, fs in ipairs({ btn.__time, btn.__count }) do
+        T.truthy(fs:GetParent():GetFrameLevel() > parts:GetFrameLevel(), "the time and count are over the sweep")
+    end
     T.eq(btn.__timeOpts and btn.__timeOpts.textFormatter, DUI.Style.DurationFormatter(0), "timers off: writes nothing")
 end)
 

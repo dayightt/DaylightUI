@@ -26,7 +26,7 @@ MapMove.BAR_HEIGHT = 22
 MapMove.BUTTONS = 70 -- room at the bar's right end for maximize and close
 MapMove.MIN, MapMove.MAX = 0.6, 1.4 -- grip scale range
 MapMove.GRIP = 16
-MapMove.GRIP_LEVEL = 700 -- above the quest log's corner; the quest journal covers that side at 500 (Journal.LEVEL)
+MapMove.GRIP_LEVEL = 700 -- above the quest log's corner and the quest journal (MapMove.SeatGrip)
 -- The top in one row. The game reserves 67 px above the map
 -- (TITLE_CANVAS_SPACER_FRAME_HEIGHT: title row, then the zone buttons). The skin's is
 -- SLIM, with the zone buttons NAV_Y down and NAV_H tall (the game's own bar
@@ -162,6 +162,22 @@ function MapMove.Slim(f, on)
     end
 end
 
+-- The game draws the whole map as one picture (frameBuffer in its XML), so
+-- nothing inside it can lie over a frame outside, whatever its level. The quest
+-- journal lies outside, over the grip's corner, so while it shows the grip sits
+-- in the journal's holder, which keeps the map's scale and fade. Otherwise it
+-- sits in the map. A new parent changes strata and level, so both are set again.
+function MapMove.SeatGrip()
+    local f, grip = map(), MapMove.grip
+    if not (f and grip) then return end
+    local holder = _G.DaylightUIQuestJournalHolder
+    local home = holder and holder:IsShown() and holder or f
+    if grip:GetParent() == home then return end
+    grip:SetParent(home)
+    grip:SetFrameStrata("HIGH")
+    grip:SetFrameLevel(grip.level)
+end
+
 function MapMove.Apply()
     local f = map()
     if not f then return end
@@ -234,7 +250,8 @@ local function makeGrip(f)
     grip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
     local border = type(f.BorderFrame) == "table" and f.BorderFrame or f
     grip:SetFrameStrata("HIGH")
-    grip:SetFrameLevel(math.max(border:GetFrameLevel() + 20, MapMove.GRIP_LEVEL))
+    grip.level = math.max(border:GetFrameLevel() + 20, MapMove.GRIP_LEVEL)
+    grip:SetFrameLevel(grip.level)
     grip.icon = grip:CreateTexture(nil, "OVERLAY")
     grip.icon:SetTexture(DUI.MEDIA .. "ui-grip.png")
     grip.icon:SetAllPoints(grip)
@@ -295,6 +312,8 @@ local function hook(f)
     hooked = true
     makeBar(f)
     makeGrip(f)
+    MapMove.SeatGrip()
+    DUI.On("QuestJournalCovers", MapMove.SeatGrip)
     -- The skin may have laid out the top before the strip existed.
     MapMove.Apply()
     -- Some ways of opening skip the panel functions, so apply next frame too.

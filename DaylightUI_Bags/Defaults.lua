@@ -39,6 +39,7 @@ ns.DEFAULTS = {
     autoStack = true,       -- merge partial stacks when the bag opens (Stack.lua)
     sortToEnd = false,      -- Clean Up packs items into the last slots (Keep.ToEnd)
     combineStacks = true,   -- show stacks of one item as one (split again while trading, mailing, at the AH)
+    combineButton = false,  -- a tool row button that turns combineStacks on and off
     stackShards = true,     -- show Soul Shards as one pile with a count (Layout.PILES)
     shardsKeep = 0,         -- warlocks: offer to delete Soul Shards past this many (0 = never)
     shardsKeepRaid = 0,     -- the same while in a raid
