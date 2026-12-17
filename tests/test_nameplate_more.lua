@@ -759,6 +759,86 @@ T.test("nameplates: the mob's target in a PvP match, where an enemy's name and c
     stub.LeaveCombat()
 end)
 
+-- In a dungeon fight the client answers a mob's target (a compound token like
+-- nameplate1target) with a secret name and class, your own group's too, while
+-- UnitIsPlayer stays plain (SecretPredicatesDocumentation.lua,
+-- SecretWhenUnitIdentityRestricted).
+T.test("nameplates: the mob's target keeps its class color when the game hides the class", function()
+    login()
+    stub.units.party1 = { name = "Jaina", class = "MAGE", isPlayer = true, reaction = 5 }
+    DaylightUI:Set("Nameplates", "mobTarget", true)
+    stub.RunTimers()
+    local p = added("nameplate1")
+    local fs = p.mobTarget
+    local function color()
+        local out = { fs:GetTextColor() }
+        for i = 1, 3 do while type(out[i]) == "table" do out[i] = stub.Plain(out[i]) end end
+        return out
+    end
+    -- Out of the fight the class is plain: the softened class color, as ever.
+    mobTargets("nameplate1", "party1")
+    T.rgb(color(), { DaylightUI.Style.ClassTextColor("MAGE") }, "plain class: softened")
+    -- In it the same mage comes back secret.
+    stub.EnterCombat()
+    stub.units.hidden = { name = stub.Secret("Jaina"), class = "MAGE", isPlayer = true, reaction = 5, classHidden = true }
+    mobTargets("nameplate1", "hidden")
+    T.eq(stub.Plain(fs:GetText()), "Jaina")
+    T.rgb(color(), { 0.25, 0.78, 0.92 }, "secret class: the game's class color")
+    -- A setting other than class still wins, and an NPC stays white.
+    stub.units.npc = { name = stub.Secret("Wolf"), class = "MAGE", isPlayer = false, reaction = 5, classHidden = true }
+    mobTargets("nameplate1", "npc")
+    T.near(color()[1], DaylightUI.Style.INK.VALUE[1], 1e-6, "an NPC: white")
+    -- No color from the game: white, no error.
+    local real = _G.C_ClassColor
+    _G.C_ClassColor = { GetClassColor = function() return nil end }
+    mobTargets("nameplate1", "hidden")
+    T.rgb(color(), DaylightUI.Style.INK.VALUE, "no answer: white")
+    _G.C_ClassColor = real
+    -- Painting again and a new palette never read the secret color back.
+    mobTargets("nameplate1", "hidden")
+    DaylightUI.Fire("PaletteChanged")
+    T.rgb(color(), { 0.25, 0.78, 0.92 }, "kept through a palette change")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A color the game makes from a secret class can answer issecretvalue itself and
+-- still hand out its numbers (reported from a dungeon; other addons read it so).
+T.test("nameplates: the cast's target keeps its class color when the color itself counts as secret", function()
+    login()
+    DaylightUI:Set("Nameplates", "castTarget", true)
+    stub.RunTimers()
+    local realColor, realSecret = _G.C_ClassColor, _G.issecretvalue
+    local col = { r = stub.Secret(0.25), g = stub.Secret(0.78), b = stub.Secret(0.92) }
+    local refuse = false
+    _G.issecretvalue = function(v) return rawequal(v, col) or realSecret(v) end
+    _G.UnitSpellTargetName = function() return stub.Secret("Jaina") end
+    _G.UnitSpellTargetClass = function() return stub.Secret("MAGE") end
+    _G.C_ClassColor = { GetClassColor = function()
+        if refuse then error("refused") end
+        return col
+    end }
+    local p = added("nameplate1")
+    stub.EnterCombat()
+    stub.units.nameplate1.cast = { name = "Frostbolt", texture = 1, duration = stub.Duration(2) }
+    local function red()
+        stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
+        local r = p.cast.target:GetTextColor()
+        while type(r) == "table" do r = stub.Plain(r) end
+        return r
+    end
+    local shown = red()
+    refuse = true
+    local refused = red()
+    stub.LeaveCombat()
+    _G.issecretvalue, _G.C_ClassColor = realSecret, realColor
+    _G.UnitSpellTargetName, _G.UnitSpellTargetClass = nil, nil
+    stub.units.nameplate1.cast = nil
+    T.near(shown, 0.25, 1e-6, "the mage's color")
+    T.near(refused, DaylightUI.Style.INK.VALUE[1], 1e-6, "refused: white")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- It's for anyone who wants to see who a mob is on, not only tanks: it sits with
 -- the other texts on Health & Names, with the same color, size and font rows.
 T.test("nameplates: the mob's target lives on Health & Names with its own color, size and font", function()

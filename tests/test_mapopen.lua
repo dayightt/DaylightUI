@@ -164,3 +164,48 @@ T.test("map open: the corner grip lies over the quest journal, and in the map wi
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     _G.UpdateUIPanelPositions = nil
 end)
+
+-- A report: the quest log's background opacity did nothing. The map window's own
+-- background lay behind the whole log, so 50% on top of its 85% still looked solid.
+T.test("map open: the map's background leaves the quest log's area, so its opacity shows", function()
+    stub.Load({ skins = true, quests = true, before = function()
+        QW.world({ quests = { QW.quest(1, "Princess Must Die!", { zone = "Elwynn Forest", level = 10 }) },
+            zone = "Elwynn Forest", map = true })()
+        WorldMapFrame:SetSize(1000, 500)
+        WorldMapFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        WorldMapFrame.QuestLog = QuestMapFrame
+        QuestMapFrame:ClearAllPoints()
+        QuestMapFrame:SetPoint("TOPRIGHT", WorldMapFrame, "TOPRIGHT", -3, -25)
+        QuestMapFrame:SetPoint("BOTTOMRIGHT", WorldMapFrame, "BOTTOMRIGHT", -3, 3)
+        _G.UpdateUIPanelPositions = function() end
+    end })
+    stub.RunTimers()
+    local J, DUI = stub.quests.Journal, DaylightUI
+    local s = DUI.Style.GetShell(WorldMapFrame)
+    local function open() return s.hole ~= nil end
+    QW.ShowLog(true)
+    stub.RunTimers()
+    T.eq(J.frame:IsVisible(), true)
+    T.eq(open(), true, "nothing of the map's behind the log")
+    local to = {}
+    for i = 1, s.bg:GetNumPoints() do to[#to + 1] = (select(2, s.bg:GetPoint(i))) end
+    T.truthy(to[2] == QuestMapFrame and to[3] == QuestMapFrame, "the map's background ends at the log")
+    for _, t in pairs(s.holeParts) do
+        local a, b = { t:GetVertexColor() }, { s.bg:GetVertexColor() }
+        T.deq(a, b, "the strips around it in the same color")
+    end
+    -- The panel folded away, and another addon's tab in it: the window is whole again.
+    QuestMapFrame:Hide(); UpdateUIPanelPositions(WorldMapFrame)
+    T.eq(open(), false, "whole without the log")
+    QuestMapFrame:Show(); UpdateUIPanelPositions(WorldMapFrame)
+    T.eq(open(), true)
+    -- A repaint keeps it, and the journal switched off gives the game's log its back.
+    DUI.Style.LayoutShell(s)
+    T.truthy(select(2, s.bg:GetPoint(2)) == QuestMapFrame, "a repaint keeps the gap")
+    DUI:Set("Quests", "journal", false)
+    stub.RunTimers()
+    T.eq(open(), false, "the game's own log has the map's background")
+    T.eq(select(2, s.bg:GetPoint(2)), s, "laid over the whole window")
+    for _, t in pairs(s.holeParts) do T.eq(t:IsShown(), false) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

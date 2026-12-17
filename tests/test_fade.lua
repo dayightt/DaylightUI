@@ -333,7 +333,7 @@ T.test("fade: the options rows read the same everywhere and dim while Never", fu
     local DUI = stub.Load()
     local items = DUI.Fade.Items("player.fade.")
     T.eq(#items, 8)
-    T.truthy(items[8].groupNote, "last: the line shown instead while it's in a fade group")
+    T.truthy(table.remove(items, 1).groupNote, "first: the line shown instead while it's in a fade group")
     T.eq(items[1].key, "player.fade.opacity"); T.eq(items[1].label, "Opacity")
     T.eq(items[1].min, 0); T.eq(items[1].max, 1); T.eq(items[1].unit, "%")
     T.eq(items[2].key, "player.fade.mode"); T.eq(items[2].label, "Visible")
@@ -357,12 +357,14 @@ T.test("fade: the options rows read the same everywhere and dim while Never", fu
     vals["player.fade.target"] = true
     T.falsy(items[6].disabled(get), "and live once it's on")
     local fixed = DUI.Fade.Items("target.fade.", nil, nil, nil, { noFloat = true })
+    table.remove(fixed, 1)
     T.isnil(fixed[2].values.float, "no float pick where it can't float")
     T.deq(fixed[2].order, { "never", "ooc", "combat", "always" })
     local off = DUI.Fade.Items("x.fade.", { { type = "toggle", key = "x.idle", label = "Idle" } },
                                function() return true end)
     T.eq(#off, 9, "extra rows after the base rows")
-    T.eq(off[8].key, "x.idle"); T.truthy(off[9].groupNote, "the group line last")
+    T.truthy(table.remove(off, 1).groupNote, "the group line first")
+    T.eq(off[8].key, "x.idle")
     T.truthy(off[1].disabled(get), "the page's own disabled applies to every row")
     local card = DUI.Fade.Card("player.fade.")
     T.eq(card.label, "Opacity & fade"); T.eq(#card.items, 8)
@@ -2168,6 +2170,67 @@ T.test("fade groups: a grouped area's own card says where its fade lives; leavin
     T.truthy(O.IsHidden(pg, vis), "its own rows hidden")
     F.LeaveGroup(id, "UnitFrames:player.fade")
     T.falsy(O.IsHidden(pg, vis), "back once it leaves")
+end)
+
+-- Every part with a fade, from the pages of every module: its own rows, its
+-- group line, and where that line sits.
+T.test("fade groups: every part's fade section opens with the group line", function()
+    local DUI = stub.Load(ALL)
+    local F, O = DUI.Fade, DUI.Options
+    local seen = 0
+    local id = F.NewGroup("Frames")
+    for _, section in ipairs(O.Sections()) do
+        for _, page in ipairs(O.FadePages(section.id)) do
+            for _, g in ipairs(page.scope ~= "general" and page.groups or {}) do
+                local first, noteAt, area = {}, {}, {}
+                for i, item in ipairs(g.items) do
+                    local a = item.fadeArea
+                    if a then
+                        area[a.prefix] = a
+                        if item.groupNote then noteAt[a.prefix] = i
+                        elseif item ~= a.own and not first[a.prefix] then first[a.prefix] = i end
+                    end
+                end
+                for prefix, a in pairs(area) do
+                    seen = seen + 1
+                    local at = tostring(page.scope) .. ":" .. prefix
+                    T.truthy(noteAt[prefix] and noteAt[prefix] < first[prefix], at .. ": the line comes before its rows")
+                    if a.own then DUI:Set(page.scope, a.own.key, true) end
+                    F.JoinGroup(id, page.scope .. ":" .. prefix:sub(1, -2))
+                    local base = a.note.inPick and a.note.baseHidden or a.note.hidden
+                    local function get(k) return DUI:Get(page.scope, k) end
+                    T.falsy(a.note.hidden == nil, at)
+                    if not prefix:find("^padBars") and not prefix:find("portraitFade") and not prefix:find("powerFade") then
+                        T.falsy(base(get), at .. ": in a group, the line shows")
+                    end
+                end
+            end
+        end
+    end
+    T.truthy(seen > 25, "only " .. seen .. " parts checked")
+end)
+
+T.test("fade groups: a part following its panel doesn't claim to follow the group", function()
+    local DUI = stub.Load(ALL)
+    local F, O = DUI.Fade, DUI.Options
+    local area
+    for _, section in ipairs(O.Sections()) do
+        for _, page in ipairs(O.FadePages(section.id)) do
+            for _, g in ipairs(page.groups or {}) do
+                for _, item in ipairs(g.items) do
+                    if item.fadeArea and item.fadeArea.prefix == "xp.fade." then area = item.fadeArea end
+                end
+            end
+        end
+    end
+    T.truthy(area, "the experience bar's fade")
+    DUI:Set("InfoPanel", "xp.ownFade", true)
+    local id = F.NewGroup("Frames")
+    F.JoinGroup(id, "InfoPanel:xp.fade")
+    T.falsy(area.note.hidden(area.get), "its own fade on: in the group")
+    DUI:Set("InfoPanel", "xp.ownFade", false)
+    T.truthy(area.note.hidden(area.get), "its own fade off: it fades with the panel, not the group")
+    T.falsy(area.base.opacity.hidden(area.get), "and its rows are back, dimmed")
 end)
 
 T.test("fade groups: the card draws, hides a member whose module isn't loaded, and says when there are none", function()

@@ -15,9 +15,11 @@
 --     that open that page, or close it if it's already showing.
 --   - The close button, the tabs and Escape each get a secure button on top,
 --     so the layer always knows whether the book is open.
+--   - Each section chip gets one too, which scrolls the cast buttons straight
+--     to its section the way the wheel does.
 --
 -- Insecure code can't update secure attributes in combat, so the cast list is
--- frozen when the fight starts: search, filters, folds and the ranks switch
+-- frozen when the fight starts: search, folds, the switches and the More menu
 -- wait (Spells.Freeze), and the window can't move or resize (Win.Held).
 -- Dragging spells to bars needs the game's book; turning the setting off
 -- restores that.
@@ -36,11 +38,12 @@ Fight.KEYS = { { "TOGGLESPELLBOOK", "spells" }, { "TOGGLEPETBOOK", "spells" }, {
 Fight.PAGES = { "spells", "talents", "training" }
 Fight.TOGGLES = { spells = Fight.NAME .. "Spells", talents = Fight.NAME .. "Talents" }
 
--- Shows the close button, tabs and list for the current page, and binds
+-- Shows the close button, tabs, list and chips for the current page, and binds
 -- Escape to close while open.
 Fight.REFRESH = [[
     local open, page = self:GetAttribute("open"), self:GetAttribute("page") or "spells"
     local a, close, list = self:GetFrameRef("anchor"), self:GetFrameRef("close"), self:GetFrameRef("list")
+    local chips = self:GetFrameRef("chips")
     if open then
         close:ClearAllPoints()
         close:SetPoint("TOPLEFT", a, "TOP", close:GetAttribute("x-" .. page) or 0, close:GetAttribute("y") or 0)
@@ -60,7 +63,13 @@ Fight.REFRESH = [[
             t:Hide()
         end
     end
-    if open and page == "spells" then list:Show() else list:Hide() end
+    if open and page == "spells" then
+        list:Show()
+        chips:Show()
+    else
+        list:Hide()
+        chips:Hide()
+    end
 ]]
 
 -- Open on this page, or close if it's already showing.
@@ -111,6 +120,14 @@ Fight.WHEEL = [[
     self:SetAttribute("at", at)
     self:RunAttribute("lay")
     self:CallMethod("Scrolled", at)
+]]
+-- A section chip: straight to its section's offset, worked out before the fight.
+Fight.CHIP = [[
+    local list, at = self:GetFrameRef("list"), self:GetAttribute("to")
+    if not at or at == list:GetAttribute("at") then return end
+    list:SetAttribute("at", at)
+    list:RunAttribute("lay")
+    list:CallMethod("Scrolled", at)
 ]]
 
 -- Off with the controller UI, which always uses the game's windows, and while
@@ -222,6 +239,14 @@ t:SetAttribute("_onclick", Fight.TOGGLE)
     list:Hide()
     h.list = list
     SecureHandlerSetFrameRef(h, "list", list)
+    -- Holds the chips' covers (layChips), so they show and hide together.
+    local chips = CreateFrame("Frame", nil, h, "SecureHandlerBaseTemplate")
+    chips:SetAllPoints(h)
+    chips:EnableMouse(false)
+    chips:Hide()
+    chips.covers = {}
+    h.chips = chips
+    SecureHandlerSetFrameRef(h, "chips", chips)
     f.held = function() return Fight.armed == true end
     -- Safety net: if the window closes behind the layer's back, an open layer
     -- would leave invisible cast buttons on screen, so reopen the window.
@@ -286,6 +311,32 @@ local function put(b, key, value)
     return true
 end
 
+-- Cover every chip that shows at the spells page's size with a button that
+-- jumps to its section. `max` is how far the list scrolls. A section the list
+-- doesn't show right now has no offset, so its chip goes nowhere, as ever.
+local function layChips(page, w, max)
+    local h, S = Fight.h, ns.Spells
+    -- The book may be shut or on a wider page, where other chips fit.
+    S.FitChips(page, w)
+    for i, chip in ipairs(page.chips) do
+        local shown = chip:IsShown()
+        local b = h.chips.covers[i]
+        if shown then
+            if not b then
+                b = cover(h.chips, Fight.NAME .. "Chip" .. i, chip, Fight.CHIP)
+                SecureHandlerSetFrameRef(b, "list", h.list)
+                h.chips.covers[i] = b
+            end
+            b:SetSize(chip:GetWidth(), chip:GetHeight())
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", h.anchor, "TOP", -w / 2 + chip.spotX, -(Win.HEADER + 1) - S.CHIP_Y)
+            local y = S.sectionAt and S.sectionAt[chip.section]
+            put(b, "to", y and math.max(0, math.min(max, y)) or nil)
+        end
+        if b then b:SetShown(shown) end
+    end
+end
+
 -- Set up cast buttons from Spells.Rows at the spells page's size. Only what
 -- changed since the last time is written, so a fight starting on an unchanged
 -- list costs almost nothing on its first frame.
@@ -332,6 +383,7 @@ local function layList(f)
     if put(list, "at", at) then changed = true end
     -- Nothing moved since the last layout: the buttons already sit where it put them.
     if changed then SecureHandlerExecute(list, [[ self:RunAttribute("lay") ]]) end
+    layChips(page, w, max)
     return true
 end
 
@@ -403,6 +455,7 @@ function Fight.Disarm()
     h.close:Hide()
     for _, t in ipairs(h.tabs) do t:Hide() end
     h.list:Hide()
+    h.chips:Hide()
     Fight.point = nil
     if ns.Spells then
         ns.Spells.Freeze(false)

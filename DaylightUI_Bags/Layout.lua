@@ -431,6 +431,32 @@ function Layout.CheckDrop()
     if #ns.Categories.Custom() > 0 then ns.Window.Relayout(f) end
 end
 
+-- Something every window's layout leans on changed (groups, what a plugin says, a
+-- trade). Only open windows do the work now. A closed one is left for the quiet
+-- background work (Prep.lua) or its next open, and one fading out is looked at
+-- again when the fade is over: it may have been opened again, which runs no OnShow.
+local fading = setmetatable({}, { __mode = "k" })
+local function refreshOne(f, refill)
+    if f:IsShown() and not DUI.Motion.Shown(f) then
+        if fading[f] then return end
+        fading[f] = true
+        C_Timer.After(DUI.Motion.CLOSE, function()
+            fading[f] = nil
+            refreshOne(f, true)
+        end)
+    elseif f:IsShown() then
+        ns.Window.Relayout(f)
+        if refill then ns.Window.FillAll(f) end
+    else
+        f.stale = true
+        ns.Window.MarkDirty(f)
+    end
+end
+
+function Layout.Refresh(refill)
+    for _, f in ipairs(ns.windows) do refreshOne(f, refill) end
+end
+
 local registered = false
 function Layout.Register()
     if registered then return end
@@ -442,8 +468,7 @@ function Layout.Register()
         local function set(open)
             if (Layout.apart[show] == true) == open then return end
             Layout.apart[show] = open or nil
-            ns.Relayout()
-            ns.FillAll()
+            Layout.Refresh(true)
         end
         sets[show] = set
         DUI.RegisterEvent(show, function() set(true) end)

@@ -11,9 +11,34 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
-        { "Options", "The dot beside Loot feed and Minimap said they were on when they were off, and switched off far more than that one thing" },
-        { "World map", "You can drag the map's bottom right corner to resize it again while the quest list is open" },
+    { version = "Unreleased", new = {
+        { "Bags", "A button in the bag that shows every stack on its own and combines them again. Turn it on under Bags › Categories" },
+    }, fixed = {
+        { "Action bars", "A bar background shared by several bars no longer darkens the buttons of the bars next to one that fades" },
+    } },
+    { version = "3.0.1", date = "2026-12-16", summary = "A bank button for your equipment sets, plus fixes for bag freezes, the laggy settings search, the quest log and the Cooldown Manager.", new = {
+        { "Character", "At the bank, a button on the equipment sets panel takes a set out or puts it in" },
+        { "Quests", "A text size for the quest you open in the map's quest log (Quests › Map)" },
+        { "Plugins", "Plugins can add their own bar animations, and mark items at the Auction House, in mail, on quest rewards and on recipes" },
+    }, changed = {
+        { "Plugins", "A plugin's settings now all sit in its own section under Plugins" },
+    }, fixed = {
+        { "Bags", "Opening the bags no longer freezes the game for a moment after you've played a while" },
+        { "Bags", "Half stacks no longer stay apart when the server is slow" },
+        { "Options", "Searching the settings no longer freezes the game as you type, and searching \"portrait\" no longer covers the results with icons" },
+        { "Options", "The options window no longer opens behind a portrait or frame set to a high layer" },
+        { "Options", "The dots beside Loot feed and Minimap no longer switch off far more than that one thing" },
+        { "Fade", "Anything in a fade group now says so, and a grouped action bar no longer offers fade choices that did nothing" },
+        { "World map", "You can drag the map's corner to resize it again while the quest list is open" },
+        { "Quests", "Lowering the quest log's background opacity now really lets the world show through" },
+        { "Unit frames", "The spell cost preview shows again after you move the power bar back inside the frame" },
+        { "Nameplates", "The names of who an enemy is targeting or casting at keep their class color in dungeon fights" },
+        { "Tooltip", "The fight pill no longer loses a creature's name after your mouse crosses an object" },
+        { "Spellbook", "The section buttons along the top work in a fight, and jump to folded sections too" },
+        { "Professions", "With a controller, Y on a recipe offers favorite and track again" },
+        { "Cooldown Manager", "The glow stays fitted around an icon or bar that changes size" },
+        { "Look", "With a custom gradient of 3 to 5 colors, the glow around borders shows every color" },
+        { "Little touches", "Compare tooltips no longer flash, \"offhand\" works in the bag search, the quest log's Share button isn't cut off, and the world refresh countdown stays on screen" },
     } },
     { version = "3.0", date = "2026-12-15", summary = "Two big reworks lead 3.0. The options window is rebuilt: everything is grouped by what's on your screen, and you can just type what you want to change. And playing with a controller now feels like Daylight UI: action bars that bloom when you hold a trigger, a whole new menu wheel, and guild, mail, professions and more that work without the mouse. Plus Daylight Special, a new ready-made setup.", new = {
         { "Options", "A whole new options window: find any setting in seconds, with far more in view at once" },

@@ -427,11 +427,19 @@ end
 -- always hands the name and class over secret, so both go whole to the text: the
 -- name to SetText, the class through the game's own class color to SetTextColor.
 -- No answer (an area spell, a self cast) leaves it empty.
+local function classRGB(class)
+    local col = C_ClassColor.GetClassColor(class)
+    if type(col) ~= "table" then return nil end
+    return col.r, col.g, col.b
+end
+
 local function targetColor(fs, class)
     if type(class) ~= "nil" and C_ClassColor and C_ClassColor.GetClassColor then
-        local ok, col = pcall(C_ClassColor.GetClassColor, class)
-        if ok and type(col) == "table" and not isSecret(col) then
-            fs:SetTextColor(col.r, col.g, col.b)
+        -- A secret class gives a color that can count as secret itself. A text still
+        -- takes its numbers, so they go on whole; only a refused read stays white.
+        local ok, r, g, b = pcall(classRGB, class)
+        if ok and type(r) ~= "nil" then
+            fs:SetTextColor(r, g, b)
             return
         end
     end

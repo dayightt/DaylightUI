@@ -12,6 +12,8 @@ ns.Stack = Stack
 
 Stack.DELAY = 0.15      -- seconds between moves (the game locks both slots while one lands)
 Stack.MAX_MOVES = 100   -- cap per opening
+Stack.LAND_WAIT = 2     -- seconds to wait for a move or a split to land before giving up
+Stack.POLL = 0.05
 
 local running = false
 
@@ -30,6 +32,8 @@ local function blocked(force)
     if not force and ns.Setting("autoStack") == false then return true end
     if ns.Items.InCombat() then return true end
     if cursorBusy() then return true end
+    -- The bank's Add to existing stacks moves bag items too: never both at once.
+    if ns.BankStacks and ns.BankStacks.Running() then return true end
     return next(ns.Layout.apart) ~= nil
 end
 
@@ -68,22 +72,60 @@ local function finish()
     if fn then fn() end
 end
 
+-- One move, shared with BankStacks.lua: picks up from and drops on to; whatever
+-- didn't fit goes back where it came from. amount, when less than the stack,
+-- splits off just that many. Returns the move to judge with Landed.
+function Stack.Send(from, to, amount)
+    local info = infoAt(from)
+    -- Read before the move: the info table may be the one the move changes.
+    local m = { from = from, to = to, link = info and info.hyperlink, count = info and info.stackCount }
+    -- Part of a stack: split that many off, as the game's split box does.
+    if amount and info and amount < (info.stackCount or 0) then
+        C_Container.SplitContainerItem(from.bag, from.slot, amount)
+    else
+        C_Container.PickupContainerItem(from.bag, from.slot)
+    end
+    C_Container.PickupContainerItem(to.bag, to.slot)
+    if cursorBusy() and type(ClearCursor) == "function" then ClearCursor() end
+    return m
+end
+
+-- Until the server answers, both slots read as before, locked: nil while either
+-- is (unless giveUp). Then true if it moved, false if the source still holds the
+-- same stack (the game refused it).
+function Stack.Landed(m, giveUp)
+    local now, there = infoAt(m.from), infoAt(m.to)
+    if not giveUp and ((now and now.isLocked) or (there and there.isLocked)) then return nil end
+    return not (now and now.hyperlink == m.link and now.stackCount == m.count)
+end
+
 -- skip collects items the game wouldn't merge (nothing moved), left alone after.
 local function step(moves, skip)
     if blocked(forced) or moves >= Stack.MAX_MOVES then return finish() end
     local m = Stack.Next(nil, skip)
     if not m then return finish() end
-    local info = infoAt(m.from)
-    local link, before = info.hyperlink, info.stackCount
-    C_Container.PickupContainerItem(m.from.bag, m.from.slot)
-    C_Container.PickupContainerItem(m.to.bag, m.to.slot)
-    -- Whatever didn't fit goes back where it came from.
-    if cursorBusy() and type(ClearCursor) == "function" then ClearCursor() end
-    C_Timer.After(Stack.DELAY, function()
-        local now = infoAt(m.from)
-        if now and now.hyperlink == link and now.stackCount == before then skip[link] = true end
+    m = Stack.Send(m.from, m.to)
+    local waited = 0
+    local function landed()
+        local giveUp = waited >= Stack.LAND_WAIT or blocked(forced)
+        local moved = Stack.Landed(m, giveUp)
+        if moved == nil then
+            waited = waited + Stack.POLL
+            C_Timer.After(Stack.POLL, landed)
+            return
+        end
+        if not moved then skip[m.link] = true end
         step(moves + 1, skip)
-    end)
+    end
+    C_Timer.After(Stack.DELAY, landed)
+end
+
+function Stack.Running() return running end
+
+-- Calls done once no tidying run is going: at once, or when the run ends.
+-- Never starts one.
+function Stack.WhenIdle(done)
+    if running then Stack.Run(done) else done() end
 end
 
 -- Starts tidying (a run already going just continues). done is called when it
@@ -113,9 +155,6 @@ end
 -- take from its source slot, so they'd take the whole stack. While one of them
 -- is open, the split is put down in a free bag slot and picked up again, so the
 -- cursor holds a real stack of just that many.
-
-Stack.LAND_WAIT = 2     -- seconds to wait for the split to land before giving up
-Stack.POLL = 0.05
 
 -- First free slot in the regular bags (not the profession bag, which only takes
 -- its own item type).
