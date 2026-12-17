@@ -205,6 +205,8 @@ ns.DEFAULTS = {
     healthColor = "classGradient", -- class (players) and reaction, "classGradient", "gradient" by health, "custom" or "customGradient"
     healthCustom = { 0.75, 0.3, 0.28 },
     healthGradient = DaylightUI.Style.DefaultStops(), -- the colors for "customGradient"
+    -- Players you can attack in one color over Health bar color, instead of their class.
+    enemyPlayerBar = false, enemyPlayerColor = { 0.95, 0.46, 0.12 },
     -- Special mobs get their own bar color over Health bar color (threat and tapped
     -- still win). Off by default.
     bossBar = false, bossColor = { 0.95, 0.66, 0.2 }, -- boss (UnitIsBossMob, or a world boss)

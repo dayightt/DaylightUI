@@ -2507,13 +2507,37 @@ T.test("info panel: faded out, the minimap goes see-through, never hidden (its i
     stub.Advance(3)
     settle()
     T.eq(Minimap:GetAlpha(), 1, "option off: map back")
-    -- Faded only part way, the panel still shows: so does the map.
+    -- Faded only part way, the panel still shows: so does the map, and solid,
+    -- or the game stops drawing it indoors.
     DaylightUI:Set("InfoPanel", "fade.mode", "ooc")
     DaylightUI:Set("InfoPanel", "fade.alpha", 0.3)
     stub.Advance(3)
     settle()
     T.near(P.holder:GetAlpha(), 0.3, 0.01, "panel part faded")
-    T.near(Minimap:GetAlpha(), 0.3, 0.01, "part faded: the map fades with it")
+    T.eq(Minimap:GetAlpha(), 1, "part faded: the map stays solid")
+    -- The whole screen dimmed on top of that still takes the map along.
+    UIParent:SetAlpha(0.5)
+    settle()
+    T.near(Minimap:GetAlpha(), 0.5, 0.01, "screen dimmed: the map with it")
+    UIParent:SetAlpha(1)
+    settle()
+    T.eq(Minimap:GetAlpha(), 1, "screen back: solid again")
+    -- Hushed from part faded to nothing, it eases out, never in one jump.
+    local last, jump = 1, 0
+    F.Hush("part", { "InfoPanel." })
+    F.Step()
+    for _ = 1, 240 do
+        stub.RunOnUpdate(F.driver, 1 / 60)
+        local a = Minimap:GetAlpha()
+        jump = math.max(jump, last - a)
+        last = a
+    end
+    T.eq(last, 0, "hushed while part faded: map gone")
+    T.truthy(jump < 0.5, "eased out, biggest step " .. jump)
+    F.Unhush("part", true)
+    stub.Advance(3)
+    settle()
+    T.eq(Minimap:GetAlpha(), 1, "back at part faded: solid")
     T.eq(icons, 1, "still in sight: the dots stay")
     -- Opacity 0: gone for good, the map's icons too.
     DaylightUI:Set("InfoPanel", "fade.mode", "never")
@@ -2593,7 +2617,7 @@ T.test("info panel: faded out, the minimap's quest areas go with it and come bac
     DaylightUI:Set("InfoPanel", "fade.alpha", 0.3)
     stub.Advance(3)
     settle()
-    T.near(Minimap:GetAlpha(), 0.3, 0.01, "part faded")
+    T.eq(Minimap:GetAlpha(), 1, "part faded: solid")
     -- The see-through mask erases the map's own picture with the areas: part
     -- faded it left a gray box with only the pins on it (a player's screenshot).
     T.truthy(Minimap.__mask ~= Map.ERASE, "part faded: the map still draws, under its own mask")
