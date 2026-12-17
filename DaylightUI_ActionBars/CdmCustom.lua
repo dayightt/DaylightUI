@@ -17,6 +17,7 @@ local slotRanks    -- [any rank id] = { slot, cools } for every totem on the thr
 local order        -- keys in list order
 local learned = {} -- [key] = highest known rank, or false
 local lastShieldIcon -- 324 or 408510, remembered until this UI session ends
+local pendingShieldIcon -- a cast is remembered, then applied after UNIT_AURA
 local entries = {} -- [key] = cached Custom.Entry table
 local auraKeys     -- [spell id] = family key, for families with an aura (built lazily)
 local added = {}   -- [key] = family of a spell or item added by ID
@@ -152,8 +153,8 @@ Custom.TOTEM_ELEMENTS = {
 }
 Custom.ELEMENT_ORDER = { "fire", "earth", "water", "air" }
 
--- Addon-made keys: "seal", "aura", "blessing", "shield", "pet", the weapons, the elements, "s<spell id>" (a
--- list family or a spell added by ID in the editor) and "i<item id>" (an item added by ID).
+-- Addon-made keys: "seal", "aura", "blessing", "shield", "pet", weapons and elements,
+-- "s<spell id>" (a spell added by ID) or "i<item id>" (an item added by ID).
 Custom.NAMED = { seal = true, aura = true, blessing = true, shield = true, pet = true, mainhand = true, offhand = true,
                  fire = true, earth = true, water = true, air = true }
 function Custom.Is(id)
@@ -358,7 +359,6 @@ local function build()
     if class == "SHAMAN" then
         local shield = mergedFamily(S.SHAMAN or {}, { 324, 408510 }, DUI.L["Shield"])
         if shield then
-            shield.hideUnlearned = true
             shield.shieldComposite = true
             index.shield = shield
             order[#order + 1] = "shield"
@@ -630,8 +630,13 @@ end
 
 local totems = CreateFrame("Frame")
 totems:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+totems:RegisterUnitEvent("UNIT_AURA", "player")
 totems:RegisterEvent("PLAYER_TOTEM_UPDATE")
 totems:SetScript("OnEvent", function(_, event, a, _, sid)
+    if event == "UNIT_AURA" then
+        if pendingShieldIcon then Custom.ShieldAuraChanged() end
+        return
+    end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         Custom.NoteShieldSpell(sid)
         local slot, cools = Custom.SlotOf(sid)
@@ -886,15 +891,39 @@ function Custom.Look(id)
     return f and f.name or name, f and f.icon or okT and type(tex) ~= "nil" and tex or nil
 end
 
-local SHIELD_ICON_FOR_SPELL = {
-    [324] = 324, [325] = 324, [905] = 324, [945] = 324,
-    [8134] = 324, [10431] = 324, [10432] = 324,
-    [408510] = 408510,
-}
+local function shieldIconForSpell(sid)
+    -- Read each shield's ranks from CdmSpells rather than maintaining a second
+    -- copy of the rank lists here.
+    for _, base in ipairs({ 324, 408510 }) do
+        if Custom.Ranks("s" .. base)[sid] then return base end
+    end
+end
 
 function Custom.NoteShieldSpell(sid)
-    local icon = type(sid) == "number" and not isSecret(sid) and SHIELD_ICON_FOR_SPELL[sid]
-    if not icon or not Custom.Family("shield") or lastShieldIcon == icon then return false end
+    local icon = type(sid) == "number" and not isSecret(sid) and shieldIconForSpell(sid)
+    if not icon or not Custom.Family("shield") then return false end
+    pendingShieldIcon = icon
+    return true
+end
+
+local applyShieldIconSoon = DUI.Soon(function()
+    local icon = pendingShieldIcon
+    pendingShieldIcon = nil
+    if not icon or lastShieldIcon == icon then return end
+    lastShieldIcon = icon
+    if ns.CdmAuras and ns.CdmAuras.UpdateIcon then ns.CdmAuras.UpdateIcon("shield") end
+    if ns.CdmEditor and ns.CdmEditor.Draw then ns.CdmEditor.Draw() end
+end)
+
+function Custom.ShieldAuraChanged()
+    if pendingShieldIcon then applyShieldIconSoon() end
+end
+
+function Custom.NoteShieldAura(sid)
+    local icon = type(sid) == "number" and not isSecret(sid) and shieldIconForSpell(sid)
+    if not icon or not Custom.Family("shield") then return false end
+    pendingShieldIcon = nil
+    if lastShieldIcon == icon then return false end
     lastShieldIcon = icon
     if ns.CdmAuras and ns.CdmAuras.UpdateIcon then ns.CdmAuras.UpdateIcon("shield") end
     if ns.CdmEditor and ns.CdmEditor.Draw then ns.CdmEditor.Draw() end

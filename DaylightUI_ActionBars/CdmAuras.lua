@@ -735,13 +735,8 @@ local function placeUnder(h)
     Skin.ShapeCdm(h.underShape, h.underBox, s, h.under, { h.underShade }, {})
 end
 
--- Holder for an aura piece. always = Show missing buffs: a dim icon shows while
--- the aura is down. size and text: the look it's about to get (A.Resize). The
--- client makes and lays out its buttons the moment the containers exist, and in a
--- fight they can't be laid out again, so they're made at that size, not a guess.
+-- Refresh every icon view for a piece (the icon holder and any aura-bar holder).
 function A.UpdateIcon(id)
-    local h = holders[id]
-    if not h then return end
     local sid = ns.CdmOwn and ns.CdmOwn.SpellOf(id)
     local C = ns.CdmCustom
     local tex = C and C.Is(id) and select(2, C.Look(id))
@@ -749,11 +744,27 @@ function A.UpdateIcon(id)
         tex = sid and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(sid)
     end
     if type(tex) == "nil" then return end
-    h.sid = sid
-    h.under:SetTexture(tex)
-    if h.face then h.face.icon:SetTexture(tex) end
+    local function update(h)
+        if not h then return end
+        h.sid = sid
+        if h.under and h.under.SetTexture then h.under:SetTexture(tex) end
+        local icon = h.Icon and h.Icon.Icon
+        if icon and icon.SetTexture then icon:SetTexture(tex) end
+        local face = h.face
+        if face then
+            if face.icon and face.icon.SetTexture then face.icon:SetTexture(tex) end
+            local barIcon = face.parts and face.parts.icon
+            if barIcon and barIcon.SetTexture then barIcon:SetTexture(tex) end
+        end
+    end
+    update(holders[id])
+    for h in pairs(others) do if h.id == id then update(h) end end
 end
 
+-- Holder for an aura piece. always = Show missing buffs: a dim icon shows while
+-- the aura is down. size and text: the look it's about to get (A.Resize). The
+-- client makes and lays out its buttons the moment the containers exist, and in a
+-- fight they can't be laid out again, so they're made at that size, not a guess.
 function A.Acquire(id, parent, always, size, text)
     local h = holders[id]
     if not h then
@@ -1166,7 +1177,7 @@ local function found(h)
                 learn(h, a)
                 h.foundID = sid
                 if h.id == "shield" and ns.CdmCustom and ns.CdmCustom.NoteShieldSpell then
-                    ns.CdmCustom.NoteShieldSpell(sid)
+                    ns.CdmCustom.NoteShieldAura(sid)
                 end
                 return true
             end

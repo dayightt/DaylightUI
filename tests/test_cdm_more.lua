@@ -3948,6 +3948,18 @@ local function customWorld(class)
     return AB, AB.CdmCustom, AB.CdmData
 end
 
+T.test("cdm data: a copied Shaman layout drops its combined shield on other classes", function()
+    local _, _, D = customWorld("SHAMAN")
+    local set = D.Current()
+    D.AddPiece(set, "shield", "icon", 0, 0)
+    T.truthy(D.Foreign("shield", "MAGE"), "the named piece belongs to Shamans")
+    T.falsy(D.Foreign("shield", "SHAMAN"), "it stays on a Shaman layout")
+    T.truthy(D.KeepClass(set, "MAGE"), "the layout can be class-filtered")
+    T.isnil(set.pieces.shield, "the copied layout no longer keeps the shield")
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Poised is a passive: the passive never shows as a buff, its buff is 1328826.
 T.test("cdm custom: a passive with a buff of its own is offered and watched by the buff's id", function()
     local AB, C = customWorld("ROGUE")
@@ -4382,7 +4394,7 @@ T.test("cdm custom: a Shaman's Shield lists Water and Lightning Shield together"
     T.falsy(unknownTray.shield, "unknown composite is not offered in the tray")
     local unlearned = {}
     for _, e in ipairs(C.Unlearned()) do unlearned[e.id] = true end
-    T.falsy(unlearned.shield, "unknown composite is not offered as a talent")
+    T.truthy(unlearned.shield, "unknown composite is offered under Other talents")
 
     stub.knownSpells = { [324] = true }
     C.Forget()
@@ -4406,8 +4418,16 @@ T.test("cdm custom: a Shaman's Shield lists Water and Lightning Shield together"
     C.Forget()
     T.eq(select(2, C.Look("shield")), "texture-408510", "Water Shield known: Water default")
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "lightning-shield", 325)
+    T.eq(select(2, C.Look("shield")), "texture-408510", "casting waits for the aura update")
+    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
     T.eq(select(2, C.Look("shield")), "texture-324", "last cast selects Lightning Shield")
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "lightning-shield", 10432)
+    T.eq(select(2, C.Look("shield")), "texture-324", "a later cast keeps the icon until aura update")
+    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
+    T.eq(select(2, C.Look("shield")), "texture-324", "a later Lightning rank selects Lightning Shield")
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "water-shield", 408510)
+    T.eq(select(2, C.Look("shield")), "texture-324", "Water cast waits for the aura update")
+    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
     T.eq(select(2, C.Look("shield")), "texture-408510", "last cast selects Water Shield")
     C.Forget()
     T.eq(select(2, C.Look("shield")), "texture-408510", "kept after a spellbook refresh")
@@ -4570,6 +4590,34 @@ local function customRows()
     return DUI, AB, AB.CdmData, AB.CdmData.Current()
 end
 local function refresh(AB) AB.CdmRows.Refresh(); stub.RunTimers() end
+
+T.test("cdm custom: a Shaman Shield bar updates its icon when the other shield is cast", function()
+    local _, AB, D, set = customRows()
+    plainAuras()
+    stub.SetUnits({ player = { class = "SHAMAN" } })
+    AB.CdmSpells.SHAMAN = {
+        { 324, 325, 905, 945, 8134, 10431, 10432, aura = true },
+        { 408510, aura = true },
+    }
+    stub.knownSpells = { [324] = true, [408510] = true }
+    AB.CdmCustom.Forget()
+    D.AddPiece(set, "shield", "bar", 0, 0)
+    refresh(AB)
+    local h = AB.CdmBars.AuraFrame("shield")
+    T.truthy(h and h.Icon and h.Icon.Icon, "the aura bar has its own icon")
+    T.eq(h.Icon.Icon:GetTexture(), 5000 + 408510, "Water Shield is the default icon")
+
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "lightning-shield", 10432)
+    T.eq(h.Icon.Icon:GetTexture(), 5000 + 408510, "the bar keeps its icon until the aura update")
+    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
+    T.eq(h.Icon.Icon:GetTexture(), 5000 + 324, "the bar changes to Lightning Shield")
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "water-shield", 408510)
+    T.eq(h.Icon.Icon:GetTexture(), 5000 + 324, "the bar keeps its icon until Water Shield lands")
+    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
+    T.eq(h.Icon.Icon:GetTexture(), 5000 + 408510, "the bar changes back to Water Shield")
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 T.test("cdm custom: the Pet piece shows while your pet is out and glows when it isn't, as an icon and as a bar", function()
     local DUI, AB, D, set = customRows()
@@ -5152,8 +5200,14 @@ T.test("cdm custom: the Shaman Shield glow clears for either shield and returns 
     T.truthy(Fx.GlowShown(h), "neither shield: glows")
     T.eq(h.under:GetTexture(), 5000 + 408510, "Water Shield known: Water icon is the fallback")
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "lightning-shield", 325)
+    T.eq(h.under:GetTexture(), 5000 + 408510, "cast doesn't change icon before aura update")
+    stub.SetAuras("player", "HELPFUL", { { spellId = 324 } })
+    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
     T.eq(h.under:GetTexture(), 5000 + 324, "casting Lightning Shield changes the fallback icon")
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "water-shield", 408510)
+    T.eq(h.under:GetTexture(), 5000 + 324, "Water cast waits for its aura update")
+    stub.SetAuras("player", "HELPFUL", { { spellId = 408510 } })
+    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
     T.eq(h.under:GetTexture(), 5000 + 408510, "casting Water Shield changes it back")
 
     for _, id in ipairs({ 324, 408510 }) do
