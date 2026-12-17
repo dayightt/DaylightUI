@@ -57,8 +57,13 @@ end
 -- them all. Only the frame's alpha and size are touched: Questie's own fades are
 -- on the texture, and its frame alpha is only used for a party member's
 -- objective at 0.5 (QuestieFrame.lua's draw), which is `base` here. A world map
--- icon sits CENTER on the map pin, so scale grows it in place and Questie's own
--- zoom rescale stays out of the way. A minimap icon is placed by an offset from
+-- icon is scaled around its own center, but where that center sits depends on the
+-- Questie version. 12.20 and older put each icon CENTER on its own map pin, so a
+-- scale alone grows it in place and Questie never sets the scale. 12.21+ puts every
+-- icon on one pin layer by a single CENTER anchor, its offset in the icon's own
+-- scaled units, and sets scale and offset together on each zoom, so a scale alone
+-- pushes it away: `growInPlace` rescales the offset with it (`rest` is the scale
+-- Questie gave it). A minimap icon is placed by an offset from
 -- the minimap's center (HereBeDragons-Pins: `pin:SetPoint("CENTER", Minimap,
 -- "CENTER", x, y)`), and a frame's scale scales its offset, which would push it
 -- outward, so that one grows by SetSize (its textures fill the frame).
@@ -85,9 +90,9 @@ end
 -- offset again; the scale then differs from the one set here and is the new base.
 local function growInPlace(icon, e, s)
     local cur = icon:GetScale()
-    if e.set and math.abs(cur - e.set) > 1e-4 then e.base = cur end
-    e.base = e.base or cur
-    local new = e.base * s
+    if e.set and math.abs(cur - e.set) > 1e-4 then e.rest = cur end
+    e.rest = e.rest or cur
+    local new = e.rest * s
     if new <= 0 then return end
     local point, rel, relPoint, x, y = icon:GetPoint(1)
     icon:SetScale(new)
@@ -97,11 +102,16 @@ local function growInPlace(icon, e, s)
     e.set = icon:GetScale()
 end
 
--- Questie reused this frame for something else; its draw already reset alpha, size,
--- scale and position, so only the mouse area is left to undo.
+-- Questie reused this frame for something else; its draw already reset alpha, size
+-- and position, so the mouse area is left to undo. Questie 12.21+ also sets the
+-- scale itself, but 12.20 and older never do: a scale still at the one set here is
+-- ours, so it goes back to the one the icon had.
 local function recycled(icon, e)
     if icon.data == e.data then return false end
     icon:SetHitRectInsets(0, 0, 0, 0)
+    if e.set and e.rest and math.abs(icon:GetScale() - e.set) <= 1e-4 then
+        growInPlace(icon, e, 1)
+    end
     lit[icon] = nil
     return true
 end

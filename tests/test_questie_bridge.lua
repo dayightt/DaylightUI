@@ -193,6 +193,41 @@ T.test("bridge: an icon Questie gave to something else keeps what Questie set", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Questie 12.20 and older never set an icon's scale, so a reused frame keeps the grown one.
+T.test("bridge: a reused world map icon gets its scale back when Questie doesn't set one", function()
+    local B = load(function()
+        questie({ QuestieMap = { questIdFrames = { [1] = { DuiOld = "DuiOld" } } } })
+    end)
+    DaylightUI.DB.General().motion = false
+    local old = CreateFrame("Frame", "DuiOld", UIParent)
+    old.data = { Id = 1 }
+    B.FocusIcons(1, 0.2, 1.35)
+    T.eq(old:GetScale(), 1.35, "it grows")
+    -- Questie's draw for another quest: new data, no scale of its own.
+    old.data = { Id = 2 }
+    B.FocusIcons(nil)
+    T.eq(old:GetScale(), 1, "back to the scale it had")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The scale of the grown icon must not be mixed up with its opacity (a party member's is 0.5).
+T.test("bridge: a world map icon of a party member grows from its scale and comes back to 0.5", function()
+    local B = load(function()
+        questie({ QuestieMap = { questIdFrames = { [1] = { DuiParty = "DuiParty" } } } })
+    end)
+    DaylightUI.DB.General().motion = false
+    local icon = CreateFrame("Frame", "DuiParty", UIParent)
+    icon.data = { Id = 1, ObjectiveData = { IsPartyObjective = true } }
+    icon:SetScale(1.4)
+    B.FocusIcons(1, 0.2, 1.35)
+    T.near(icon:GetScale(), 1.4 * 1.35, 1e-6)
+    T.near(icon:GetAlpha(), 0.5, 1e-6)
+    B.FocusIcons(nil)
+    T.near(icon:GetScale(), 1.4, 1e-6)
+    T.near(icon:GetAlpha(), 0.5, 1e-6)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bridge: no Questie, no icons, no error", function()
     local B = load()
     B.FocusIcons(1, 0.2, 1.35)
