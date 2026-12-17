@@ -42,7 +42,7 @@ DUI.LANGUAGE_FILE = { esMX = "esES", enGB = "enUS" }
 
 -- Drafts no native speaker has checked whole: on only once a player picks
 -- one, so a client in that language keeps English on Automatic.
-DUI.LANGUAGE_PICKED_ONLY = { zhTW = true }
+DUI.LANGUAGE_PICKED_ONLY = { zhTW = true, ptBR = true }
 
 local fills = {}
 local later = {}

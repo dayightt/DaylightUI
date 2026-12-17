@@ -16,6 +16,13 @@ DUI.OptionsNav = Nav
 
 Nav.RAIL = 66               -- rail width
 Nav.LIST = 160              -- page list width
+-- Brazilian Portuguese words run long ("Barras de ação", "Informações"), so
+-- its menu columns grow and the labels keep their ends instead of clipping.
+-- Only while Daylight UI's own text is ptBR (picked on Home): a Brazilian
+-- client on Automatic still shows English, so it keeps the narrow menu.
+local function ptBRInUse() return DUI.LOCALE == "ptBR" and rawget(L, "Width") ~= nil end
+function Nav.RailWidth() return ptBRInUse() and 100 or Nav.RAIL end
+function Nav.ListWidth() return ptBRInUse() and 196 or Nav.LIST end
 Nav.RAIL_BUTTON = 44        -- section button height, icon and name
 Nav.ICON = 20
 Nav.PAGE_ROW = 26
@@ -51,7 +58,7 @@ local function sectionButton(nav, section)
     local c = look.color
     local b = CreateFrame("Button", nil, nav.railChild)
     b:SetHeight(Nav.RAIL_BUTTON)
-    b:SetWidth(Nav.RAIL)
+    b:SetWidth(Nav.RailWidth())
     b.section, b.look = section, look
     b.wash = b:CreateTexture(nil, "BACKGROUND")
     b.wash:SetAllPoints(b)
@@ -71,7 +78,7 @@ local function sectionButton(nav, section)
     W.Tint(b.icon, c)
     b.text = W.Font(b, W.BODY, SIZE.small, C.dim, "CENTER")
     b.text:SetPoint("TOP", b.icon, "BOTTOM", 0, -3)
-    b.text:SetWidth(Nav.RAIL - 6)
+    b.text:SetWidth(Nav.RailWidth() - 6)
     b.text:SetText(T(look.short))
     -- Match count while searching.
     b.count = W.Font(b, W.BODY, SIZE.tiny, C.faint, "RIGHT")
@@ -153,7 +160,7 @@ Nav.PLUGINS_HEAD = 26
 local function pluginsHeading(nav)
     if nav.pluginsHead then return nav.pluginsHead end
     local h = CreateFrame("Frame", nil, nav.railChild)
-    h:SetSize(Nav.RAIL, Nav.PLUGINS_HEAD)
+    h:SetSize(Nav.RailWidth(), Nav.PLUGINS_HEAD)
     h.rule = h:CreateTexture(nil, "ARTWORK")
     h.rule:SetColorTexture(1, 1, 1, 0.06)
     h.rule:SetHeight(1)
@@ -161,7 +168,7 @@ local function pluginsHeading(nav)
     h.rule:SetPoint("TOPRIGHT", h, "TOPRIGHT", -10, -4)
     h.text = W.Font(h, W.BODY, SIZE.tiny, C.dim, "CENTER")
     h.text:SetPoint("TOP", h.rule, "BOTTOM", 0, -5)
-    h.text:SetWidth(Nav.RAIL - 4)
+    h.text:SetWidth(Nav.RailWidth() - 4)
     h.text:SetText(L["Plugins"])
     nav.pluginsHead = h
     return h
@@ -260,7 +267,7 @@ end
 local function pageButton(nav, page)
     local b = CreateFrame("Button", nil, nav.pagesChild)
     b:SetHeight(Nav.PAGE_ROW)
-    b:SetWidth(Nav.LIST)
+    b:SetWidth(Nav.ListWidth())
     b.page = page
     b.bg = W.Round(b, "BACKGROUND")
     b.bg:SetPoint("TOPLEFT", b, "TOPLEFT", 8, 0)
@@ -354,7 +361,7 @@ end
 
 local function buildRail(nav, frame)
     local rail = CreateFrame("Frame", nil, frame)
-    rail:SetWidth(Nav.RAIL)
+    rail:SetWidth(Nav.RailWidth())
     rail.bg = rail:CreateTexture(nil, "BACKGROUND")
     rail.bg:SetAllPoints(rail)
     DUI.Palette.Paint(rail.bg, "SetColorTexture", C.sidebar, 1)
@@ -363,12 +370,12 @@ local function buildRail(nav, frame)
     -- so it never covers the current section's band.
     nav.railScroll, nav.railChild = scrollArea(rail, { x = 2, parent = frame })
     nav.railScroll:SetAllPoints(rail)
-    nav.railChild:SetWidth(Nav.RAIL)
+    nav.railChild:SetWidth(Nav.RailWidth())
 end
 
 local function buildList(nav, frame)
     local list = CreateFrame("Frame", nil, frame)
-    list:SetWidth(Nav.LIST)
+    list:SetWidth(Nav.ListWidth())
     list.bg = list:CreateTexture(nil, "BACKGROUND")
     list.bg:SetAllPoints(list)
     DUI.Palette.Paint(list.bg, "SetColorTexture", C.list, 1)
@@ -413,7 +420,7 @@ local function buildList(nav, frame)
     nav.pagesScroll, nav.pagesChild = scrollArea(list)
     nav.pagesScroll:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -Nav.PAGES_TOP)
     nav.pagesScroll:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", 0, 52)
-    nav.pagesChild:SetWidth(Nav.LIST)
+    nav.pagesChild:SetWidth(Nav.ListWidth())
 
     nav.unlock = W.Button(list, L["Unlock frames"], 28)
     nav.unlock:SetPoint("BOTTOMLEFT", list, "BOTTOMLEFT", 12, 12)

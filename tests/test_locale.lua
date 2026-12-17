@@ -219,6 +219,53 @@ T.test("Traditional Chinese shows only once it's picked", function()
     T.eq(DUI.L["Width"], tw["Width"], "and on an English one")
 end)
 
+-- Brazilian Portuguese is a draft too: a Brazilian client on Automatic
+-- keeps English until the player picks it on Home.
+T.test("Brazilian Portuguese shows only once it's picked", function()
+    local br = K.LoadLanguage(K.LanguageFiles().ptBR, "ptBR")
+    local DUI
+    for _, pick in ipairs({ "none", "auto" }) do
+        withLocale("ptBR", function()
+            DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = pick ~= "none" and pick or nil } end }
+        end)
+        T.eq(DUI.L["Width"], "Width", pick .. ": English")
+        T.eq(next(DUI.L), nil, "no lines put on")
+        T.eq((DUI.Options.LanguageChoices()).auto, "Automatic (English)")
+    end
+    withLocale("ptBR", function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "ptBR" } end }
+    end)
+    T.eq(DUI.L["Width"], br["Width"], "picked on a Brazilian client")
+    T.eq(DUI.LOCALE, "ptBR")
+    DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "ptBR" } end }
+    T.eq(DUI.L["Width"], br["Width"], "and on an English one")
+end)
+
+-- Portuguese words run long, so the options menu's rail and page list grow
+-- in ptBR and its labels keep their ends (seen in game as "Barras de...").
+T.test("the options menu is wider in Brazilian Portuguese", function()
+    local DUI
+    withLocale("ptBR", function()
+        DUI = stub.Load{ module = true, before = function() DaylightUIDB = { language = "ptBR" } end }
+    end)
+    T.eq(DUI.LOCALE, "ptBR")
+    T.truthy(DUI.OptionsNav.RailWidth() > DUI.OptionsNav.RAIL, "a wider rail")
+    T.truthy(DUI.OptionsNav.ListWidth() > DUI.OptionsNav.LIST, "a wider page list")
+    DUI.OptionsPanel.Show("home")
+    T.eq(DUI.OptionsPanel.Nav().rail:GetWidth(), DUI.OptionsNav.RailWidth(), "the built rail")
+    T.eq(DUI.OptionsPanel.Nav().list:GetWidth(), DUI.OptionsNav.ListWidth(), "the built page list")
+    DUI = stub.Load{ module = true }
+    T.eq(DUI.OptionsNav.RailWidth(), DUI.OptionsNav.RAIL, "English keeps the narrow rail")
+    T.eq(DUI.OptionsNav.ListWidth(), DUI.OptionsNav.LIST, "English keeps the narrow page list")
+    -- A Brazilian client on Automatic shows English, so it keeps them too:
+    -- the wide menu follows Daylight UI's picked language, not the client's.
+    withLocale("ptBR", function()
+        DUI = stub.Load{ module = true, before = function() DaylightUIDB = { language = "auto" } end }
+    end)
+    T.eq(DUI.OptionsNav.RailWidth(), DUI.OptionsNav.RAIL, "Automatic on a Brazilian client: narrow rail")
+    T.eq(DUI.OptionsNav.ListWidth(), DUI.OptionsNav.LIST, "Automatic on a Brazilian client: narrow page list")
+end)
+
 T.test("every language file loads alone, and only for its own language", function()
     for locale, path in pairs(K.LanguageFiles()) do
         local lines, err = K.LoadLanguage(path, locale)

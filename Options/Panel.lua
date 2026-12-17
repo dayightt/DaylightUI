@@ -25,7 +25,7 @@ Panel.MIN_QUERY = 2          -- letters needed before search results show
 Panel.SLIDE = 12             -- slide-in distance for a page switch, px
 Panel.REDRAW_EVERY = 0.05      -- longest a slider drag redraws the preview, seconds (20 a second)
 -- Page area width. PatchNotesUI reads it; updated on resize.
-Panel.CONTENT_WIDTH = Panel.SIZE[1] - 2 - Nav.RAIL - Nav.LIST - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT
+Panel.CONTENT_WIDTH = Panel.SIZE[1] - 2 - Nav.RailWidth() - Nav.ListWidth() - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT
 
 local frame, nav, topLine, grip
 local header, resetPage, testSwitch, designSwitch, sampleStrip, chips, bugButton, tabRow, results, scroll, scrollBar, emptyText
@@ -48,7 +48,7 @@ local function contentWidth()
     if not frame then return Panel.CONTENT_WIDTH end
     local w = frame:GetWidth()
     if type(w) ~= "number" or w <= 0 then w = Panel.SIZE[1] end
-    return math.floor(w - 2 * border() - Nav.RAIL - Nav.LIST - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT)
+    return math.floor(w - 2 * border() - Nav.RailWidth() - Nav.ListWidth() - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT)
 end
 Panel.ContentWidth = contentWidth
 
@@ -431,7 +431,7 @@ end
 -- Stacks header, live sample (if any) and scroll area down the page area.
 function layoutContent()
     local T = border()
-    local left = T + Nav.RAIL + Nav.LIST + Panel.CONTENT_LEFT
+    local left = T + Nav.RailWidth() + Nav.ListWidth() + Panel.CONTENT_LEFT
     local cw = contentWidth()
     Panel.CONTENT_WIDTH = cw
     local top = Panel.TOP   -- same title offset as every window
