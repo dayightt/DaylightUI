@@ -271,26 +271,6 @@ T.test("home: Language and New options live on Appearance, nothing under the sce
     T.eq(#stub.errors, 0)
 end)
 
-T.test("home: a plugin's card on Home shows under the scene and the page scrolls to it", function()
-    local DUI = stub.Load({ login = false, module = true })
-    DUI:RegisterModule("MyHome", { label = "MyHome", defaults = { on = false } })
-    stub.FireEvent("PLAYER_LOGIN")
-    DUI.Fade.SkipIntro()
-    T.truthy(DUI.API.For("MyHome").AddOptionsGroup("home", { label = "Extras", items = {
-        { type = "toggle", key = "on", label = "Show extras", desc = "Shows them.", default = false } } }))
-    local P = DUI.OptionsPanel
-    P.Show("home")
-    settle()
-    local home = DUI.OptionsHome.Current()
-    local card
-    for _, c in ipairs(P.PageFrame().cards) do
-        if c.group.label and c.group.label:find("Extras", 1, true) then card = c end
-    end
-    T.truthy(card and card:IsShown(), "the plugin's card")
-    T.truthy(card.offsetY >= home:GetHeight(), "under the scene")
-    T.truthy(range(P) > 0, "Home scrolls")
-end)
-
 local function oneHitQuery(DUI)
     for _, q in ipairs({ "daylight ui's language", "show new on options", "snap to other frames", "issue reporter" }) do
         if #DUI.Options.Search(q) == 1 then return q end

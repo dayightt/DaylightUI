@@ -1650,6 +1650,61 @@ T.test("action bars: bars whose backgrounds meet share one panel round them all"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("action bars: a panel shared with a fading bar 1 stays behind the other bars' buttons", function()
+    local DUI = login()
+    local Bars = stub.actionbars.Bars
+    local main, bar2 = Bars.holders.main, Bars.holders.bar2
+    -- Bar 1 drawn to its own buffer: everything in it counts as one picture.
+    main.SetFlattensRenderLayers = function() end
+    main.SetIsFrameBuffer = function(self, on) self.__frameBuffer = on or nil end
+    local _, h = main:GetSize()
+    local s = main:GetEffectiveScale()
+    main.__center, bar2.__center = { 500, 100 }, { 500, 100 + h + 2 }
+    DUI:Set("ActionBars", "bars.main.fade.mode", "ooc")
+    DUI:Set("ActionBars", "bars.main.fade.alpha", 0.4)
+    DUI:Set("ActionBars", "bars.main.fade.delay", 0)
+    DUI:Set("ActionBars", "look.back", true)
+    local function settle()
+        for _ = 1, 30 do stub.Advance(0.1); DUI.Fade.Step(); DUI.Fade.Animate(0.1) end
+    end
+    settle()
+    Bars.PaintBacks()
+    local panel = Bars.backs.main
+    T.truthy(main.__frameBuffer, "bar 1 fades as one picture")
+    T.truthy(panel:IsShown() and not (Bars.backs.bar2 and Bars.backs.bar2:IsShown()), "one panel for both")
+    T.truthy(stub.DrawnOver(bar2, panel), "bar 2 over the panel")
+    T.truthy(stub.DrawnOver(main, panel), "bar 1 too")
+    T.near(panel:GetEffectiveScale(), s, nil, "the same size as in the bar")
+    T.near(panel:GetEffectiveAlpha(), 0.4, nil, "faded with bar 1")
+    -- A fight brings bar 1 back, and the panel with it. Nothing may be refused there.
+    stub.EnterCombat()
+    settle()
+    T.near(panel:GetEffectiveAlpha(), 1, nil, "back with bar 1")
+    -- Apart in the fight and together again: in the bar, then out of it.
+    bar2.__center = { 500, 400 }
+    Bars.PaintBacks()
+    T.eq(panel:GetParent(), main, "alone it fades inside its bar")
+    T.near(panel:GetAlpha(), 1)
+    bar2.__center = { 500, 100 + h + 2 }
+    Bars.PaintBacks()
+    T.truthy(stub.DrawnOver(bar2, panel), "behind again")
+    stub.LeaveCombat()
+    settle()
+    T.near(panel:GetEffectiveAlpha(), 0.4, nil, "fades after the fight")
+    -- Apart while faded: bar 1's alpha counts once, not twice.
+    bar2.__center = { 500, 400 }
+    Bars.PaintBacks()
+    T.near(panel:GetEffectiveAlpha(), 0.4, nil, "its bar's fade only")
+    bar2.__center = { 500, 100 + h + 2 }
+    Bars.PaintBacks()
+    -- Bar 1 hidden: its panel goes, bar 2 gets its own.
+    main:Hide()
+    Bars.PaintBacks()
+    T.falsy(panel:IsShown(), "gone with bar 1")
+    T.truthy(Bars.backs.bar2:IsShown(), "bar 2's own")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("action bars: text nudges, a bar background, lit borders on hover and press", function()
     local DUI = login()
     local Skin, Bars = stub.actionbars.Skin, stub.actionbars.Bars

@@ -457,6 +457,9 @@ ns.OPTIONS = { pages = {
         { label = "Shelf and List views", items = {
             { type = "toggle", key = "combineStacks", label = "Combine stacks", disabled = off,
               desc = "In the Shelf and List views, stacks of the same item show as one, with the total. They show apart while you trade or have the mailbox or auction house open, so you can Shift-click one to split it." },
+            { type = "toggle", key = "combineButton", label = "Combine stacks button in the bag",
+              disabled = function(get) return off(get) or get("view") == "grid" end,
+              desc = "A button next to the bag's search that shows every stack on its own, and combines them again. It shows in the Shelf and List views." },
             { type = "toggle", key = "stackShards", label = "Stack Soul Shards", disabled = off,
               desc = "In the Shelf and List views, your Soul Shards show as one, with how many you have, though each still takes its own slot." },
             { type = "toggle", label = "Recent group", disabled = off,

@@ -1554,7 +1554,8 @@ function Items.Fill(btn, tooltipOwner)
     btn.dluiKey = info and (info.itemID or info.hyperlink) or nil
     -- The game's new flag this fill saw, so a change of flags refills only the
     -- slots it touched (Window.NewFlagsChanged).
-    btn.dluiNewFlag = info ~= nil and Items.IsNew(bag, slot) or nil
+    -- An empty slot can keep its flag, and is noted as it is too.
+    btn.dluiNewFlag = Items.IsNew(bag, slot) or nil
     btn.dluiReadable = readable or nil
     -- Never the button's SetHasItem, SetReadable or UpdateCooldown (it calls
     -- SetHasItem): run from here they leave hasItem and readable tainted on the

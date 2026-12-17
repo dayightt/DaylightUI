@@ -111,7 +111,9 @@ T.test("padhud: an old profile keeps the game's controller HUD and bars: both pi
     -- The saved profile from the last release.
     local data = require("release_data")
     local snap = copyOf(data.saved.profileData["DPS/Tank"])
-    T.eq(snap.modules.ActionBars.barsUpgrade, 2, "the snapshot is from before these steps")
+    -- Since 3.0 it has taken these steps already: put back to how 2.8 saved it.
+    local saved = snap.modules.ActionBars
+    saved.barsUpgrade, saved.padHud, saved.padBars, saved.padOffer = 2, nil, nil, nil
     up.UpgradeBars(snap)
     T.eq(snap.modules.ActionBars.padHud.enabled, false)
     T.eq(snap.modules.ActionBars.padBars.enabled, false)

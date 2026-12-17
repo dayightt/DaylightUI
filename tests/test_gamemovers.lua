@@ -169,6 +169,35 @@ T.test("battle.net logins: moved, it's a toast's size on the spot; a reset gives
     T.eq(f:GetWidth(), 30); T.eq(f:GetHeight(), 10)
 end)
 
+-- ChatAlertFrameMixin hangs the frame on the chat's side buttons, left of the
+-- chat, and the countdown to a world refresh stands 30 right of its left edge
+-- (SocialToast.lua). With the chat panel in the screen's corner the buttons are
+-- past the left edge, and the countdown was cut off with them.
+T.test("world refresh countdown: whole on screen with the chat panel in the corner", function()
+    local DUI = stub.Load({ before = function()
+        local chat = CreateFrame("Frame", "ChatFrame1", UIParent)
+        chat:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 19, 20)
+        local buttons = CreateFrame("Frame", "ChatFrame1ButtonFrame", chat)
+        buttons:SetPoint("TOPRIGHT", chat, "TOPLEFT", -90, 0)
+        local f = CreateFrame("Frame", "ChatAlertFrame", UIParent)
+        f:SetSize(29, 10)
+        f:SetPoint("BOTTOMLEFT", buttons, "TOPLEFT", 0, 27)
+        f.__center = { -56.5, 182 }
+    end })
+    stub.RunTimers()
+    local f = _G.ChatAlertFrame
+    T.truthy(f:IsClampedToScreen(), "the client keeps what the countdown hangs from on the screen")
+    local p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(p, "BOTTOMLEFT"); T.eq(rel, _G.ChatFrame1ButtonFrame, "still where the game hangs it")
+    T.eq(rp, "TOPLEFT"); T.eq(x, 0); T.eq(y, 27)
+    T.eq(f:GetNumPoints(), 1)
+    DUI.DB.Positions()["game.ChatAlertFrame"] = { 300, -100 }
+    DUI.Movers.Get("game.ChatAlertFrame").onMoved("game.ChatAlertFrame")
+    DUI.Movers.Reset("game.ChatAlertFrame")
+    T.truthy(f:IsClampedToScreen(), "and after its handle was moved and reset")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The loot window is an Edit Mode piece on this client, and addon code never moves
 -- it because that taints it. Its spot goes into this profile's Edit Mode layout when
 -- unlock mode ends, and the game places it there after the reload.

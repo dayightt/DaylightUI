@@ -1176,9 +1176,26 @@ T.test("craft: on a controller, as the game's crafting footer: X makes the amoun
     x.hold.run()
     T.deq(PW.Calls("CraftRecipe")[1], { 102, 2 })
     T.isnil(entry("X"), "nothing more while it's making")
+    -- Y on a recipe is the right-click menu: favorite, track and share.
     local row = ns.List.lines[102]
-    T.eq(entry("Y", row).label, CONTEXT_ACTION_LABEL_MORE_ACTIONS or "More", "a recipe's more actions")
-    T.isnil(entry("Y", nil), "not off a recipe")
+    local Pad, Widgets = DaylightUI.Pad, DaylightUI.Widgets
+    local wasOn = Pad.On
+    Pad.On = function() return true end
+    local more
+    for _, e in ipairs(Pad.Entries(f)) do
+        if e.key == "Y" and (not e.when or e.when(row)) then more = e break end
+    end
+    T.truthy(more, "a recipe's more actions")
+    more.run(row)
+    local texts = {}
+    for n = 1, 10 do local r = Widgets.MenuRow(n); if r and r:IsVisible() then texts[#texts + 1] = r.text:GetText() end end
+    T.eq(table.concat(texts, ", "), table.concat({ BATTLE_PET_FAVORITE or "Set Favorite",
+        PROFESSIONS_TRACK_RECIPE or "Track Recipe", SOCIAL_SHARE_TEXT or "Share" }, ", "))
+    Widgets.CloseMenu()
+    Pad.On = wasOn
+    for _, e in ipairs(Pad.Entries(f)) do
+        if e.key == "Y" then T.falsy(not e.when or e.when(nil), "not off a recipe") end
+    end
     local box, focused = ns.List.pane.search, false
     box.SetFocus = function() focused = true end   -- the fake game keeps no focus
     entry("MENU_LEFT", nil).run()

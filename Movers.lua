@@ -1345,7 +1345,13 @@ function Movers.OptionsOf(key)
         elseif bar then o = { "ActionBars.barlayout", "bars." .. bar .. ".visible" } end
     end
     local Options = DUI.Options
-    if o and Options and Options.GetPage(o[1]) then return o[1], o[2], o[3] end
+    if not (o and Options) then return nil end
+    -- A plugin's mover may name the Daylight UI page its row was meant for: the
+    -- row sits in the plugin's own section.
+    local scope, setting = string.match(o[3] or "", "^([^:]+):(.+)$")
+    local row = scope and Options.FindRow(scope, setting)
+    if row and row.page.owner then return row.page.id, o[2], o[3] end
+    if Options.GetPage(o[1]) then return o[1], o[2], o[3] end
 end
 
 -- Done placing it: unlock mode ends and the options window opens at the
