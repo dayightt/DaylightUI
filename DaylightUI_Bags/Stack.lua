@@ -76,10 +76,11 @@ end
 -- didn't fit goes back where it came from. Returns the move to judge with Landed.
 function Stack.Send(from, to)
     local info = infoAt(from)
+    local m = { from = from, to = to, link = info and info.hyperlink, count = info and info.stackCount }
     C_Container.PickupContainerItem(from.bag, from.slot)
     C_Container.PickupContainerItem(to.bag, to.slot)
     if cursorBusy() and type(ClearCursor) == "function" then ClearCursor() end
-    return { from = from, to = to, link = info and info.hyperlink, count = info and info.stackCount }
+    return m
 end
 
 -- Until the server answers, both slots read as before, locked: nil while either
