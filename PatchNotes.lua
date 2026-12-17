@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Bags", "A button in the bag that shows every stack on its own and combines them again. Turn it on under Bags › Categories" },
+        { "Unlock mode", "Hold an arrow key, or a nudge button in the frame editor, to keep a frame moving" },
     }, fixed = {
         { "Action bars", "A bar background shared by several bars no longer darkens the buttons of the bars next to one that fades" },
         { "Unit frames", "The spell cost preview and the druid mana strip show again on a power bar inside the frame after you change the order of the frame's layers" },
