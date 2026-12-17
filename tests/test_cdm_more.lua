@@ -4366,6 +4366,52 @@ T.test("cdm custom: another class gets its own list; no class read yet is surviv
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("cdm custom: a Shaman's Shield lists Water and Lightning Shield together", function()
+    local AB, C = customWorld("SHAMAN")
+    AB.CdmSpells.SHAMAN = {
+        { 324, 325, 905, 945, 8134, 10431, 10432, aura = true },
+        { 408510, aura = true },
+    }
+    stub.knownSpells = {}
+    C.Forget()
+    T.isnil(C.Entry("shield"), "unknown shield family: no entry yet")
+    local unknownTray = {}
+    for _, e in ipairs(C.Tray()) do unknownTray[e.id] = true end
+    T.falsy(unknownTray.shield, "unknown composite is not offered in the tray")
+    local unlearned = {}
+    for _, e in ipairs(C.Unlearned()) do unlearned[e.id] = true end
+    T.falsy(unlearned.shield, "unknown composite is not offered as a talent")
+
+    stub.knownSpells = { [324] = true }
+    local getTexture = C_Spell.GetSpellTexture
+    C_Spell.GetSpellTexture = function(id) return "texture-" .. id end
+    C.Forget()
+
+    T.truthy(C.Is("shield"))
+    local ranks = C.Ranks("shield")
+    for _, id in ipairs({ 324, 325, 905, 945, 8134, 10431, 10432, 408510 }) do
+        T.truthy(ranks[id], "shield family includes " .. id)
+    end
+    T.truthy(C.SelfOnly("shield")); T.eq(C.Track("shield"), "aura")
+    T.truthy(C.Entry("shield") and C.Entry("shield").aura)
+    T.eq((C.Look("shield")), "Shield")
+    T.eq(select(2, C.Look("shield")), "texture-324", "uses the Lightning Shield icon")
+    T.truthy(C.Family("s324")); T.truthy(C.Family("s408510"), "individual entries remain")
+    T.eq(C.KeyOfSpell(324), "s324"); T.eq(C.KeyOfSpell(408510), "s408510")
+    local tray = {}
+    for _, e in ipairs(C.Tray()) do tray[e.id] = true end
+    T.truthy(tray.shield)
+
+    stub.knownSpells = { [408510] = true }
+    C.Forget()
+    T.truthy(C.Entry("shield"), "Water Shield alone makes the composite available")
+    local _, W = customWorld("WARRIOR")
+    T.isnil(W.Family("shield"), "only Shamans")
+    C_Spell.GetSpellTexture = getTexture
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("cdm custom: a paladin's Seal shows any seal, on you only, a buff", function()
     local AB, C = customWorld("PALADIN")
     AB.CdmSpells.PALADIN = {
@@ -5076,6 +5122,39 @@ T.test("cdm custom: Glow when not active lights our aura icon and bar while the 
     D.SetSpellValue(set, "seal", "missingGlow", false)
     refresh(AB)
     T.falsy(Fx.GlowShown(AB.CdmBars.AuraFrame("seal")))
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm custom: the Shaman Shield glow clears for either shield and returns when both are down", function()
+    local DUI, AB, D, set = customRows()
+    plainAuras()
+    stub.SetUnits({ player = { class = "SHAMAN" } })
+    AB.CdmSpells.SHAMAN = {
+        { 324, 325, 905, 945, 8134, 10431, 10432, aura = true },
+        { 408510, aura = true },
+    }
+    stub.knownSpells = { [324] = true }
+    AB.CdmCustom.Forget()
+    D.AddPiece(set, "shield", "icon", 0, 0)
+    T.truthy(D.SetSpellValue(set, "shield", "missing", true))
+    T.truthy(D.SetSpellValue(set, "shield", "missingGlow", true))
+    stub.SetAuras("player", "HELPFUL", {})
+    refresh(AB)
+    local Fx, h = AB.CdmEffects, AB.CdmAuras.Frame("shield")
+    T.truthy(Fx.GlowShown(h), "neither shield: glows")
+
+    for _, id in ipairs({ 324, 408510 }) do
+        stub.SetAuras("player", "HELPFUL", { { spellId = id } })
+        stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
+        refresh(AB)
+        T.falsy(Fx.GlowShown(h), "shield " .. id .. " is up: no glow")
+    end
+
+    stub.SetAuras("player", "HELPFUL", {})
+    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
+    refresh(AB)
+    T.truthy(Fx.GlowShown(h), "both down: glows again")
     stub.knownSpells = {}
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

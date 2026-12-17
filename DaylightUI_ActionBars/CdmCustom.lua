@@ -151,9 +151,9 @@ Custom.TOTEM_ELEMENTS = {
 }
 Custom.ELEMENT_ORDER = { "fire", "earth", "water", "air" }
 
--- Addon-made keys: "seal", "aura", "blessing", "pet", the weapons, the elements, "s<spell id>" (a
+-- Addon-made keys: "seal", "aura", "blessing", "shield", "pet", the weapons, the elements, "s<spell id>" (a
 -- list family or a spell added by ID in the editor) and "i<item id>" (an item added by ID).
-Custom.NAMED = { seal = true, aura = true, blessing = true, pet = true, mainhand = true, offhand = true,
+Custom.NAMED = { seal = true, aura = true, blessing = true, shield = true, pet = true, mainhand = true, offhand = true,
                  fire = true, earth = true, water = true, air = true }
 function Custom.Is(id)
     return type(id) == "string" and (Custom.NAMED[id] == true or id:match("^[si]%d+$") ~= nil)
@@ -355,6 +355,13 @@ local function build()
         end
     end
     if class == "SHAMAN" then
+        local shield = mergedFamily(S.SHAMAN or {}, { 324, 408510 }, DUI.L["Shield"])
+        if shield then
+            shield.iconSpell = 324
+            shield.hideUnlearned = true
+            index.shield = shield
+            order[#order + 1] = "shield"
+        end
         for _, key in ipairs(Custom.ELEMENT_ORDER) do
             local f = elementFamily(S.SHAMAN or {}, key)
             if f then index[key] = f; order[#order + 1] = key end
@@ -942,7 +949,7 @@ function Custom.Unlearned()
     build()
     local out = {}
     for _, k in ipairs(order) do
-        if not (index[k].group or index[k].weapon) and not Custom.Learned(k) then
+        if not (index[k].group or index[k].weapon or index[k].hideUnlearned) and not Custom.Learned(k) then
             out[#out + 1] = { id = k, aura = Custom.Track(k) == "aura", unlearned = true }
         end
     end
