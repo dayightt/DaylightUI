@@ -79,11 +79,28 @@ local function keepReach(icon, s)
     icon:SetHitRectInsets(w * k / 2, w * k / 2, h * k / 2, h * k / 2)
 end
 
--- Questie reused this frame for something else; its draw already reset alpha and
--- size, so only the scale and the mouse area are left to undo.
+-- Scales a world map icon by s around its center. Questie anchors it to the map's
+-- pin layer by an offset in the icon's own scaled units, so the offset is rescaled
+-- with it to keep the icon where it is. A map zoom makes Questie set the scale and
+-- offset again; the scale then differs from the one set here and is the new base.
+local function growInPlace(icon, e, s)
+    local cur = icon:GetScale()
+    if e.set and math.abs(cur - e.set) > 1e-4 then e.base = cur end
+    e.base = e.base or cur
+    local new = e.base * s
+    if new <= 0 then return end
+    local point, rel, relPoint, x, y = icon:GetPoint(1)
+    icon:SetScale(new)
+    if point and type(x) == "number" and type(y) == "number" and cur ~= new then
+        icon:SetPoint(point, rel, relPoint, x * cur / new, y * cur / new)
+    end
+    e.set = icon:GetScale()
+end
+
+-- Questie reused this frame for something else; its draw already reset alpha, size,
+-- scale and position, so only the mouse area is left to undo.
 local function recycled(icon, e)
     if icon.data == e.data then return false end
-    icon:SetScale(1)
     icon:SetHitRectInsets(0, 0, 0, 0)
     lit[icon] = nil
     return true
@@ -99,7 +116,11 @@ local function litStep(t)
             end
             icon:SetAlpha(e.a)
             if e.fromS ~= e.toS then     -- fading icons keep their size
-                if e.w then icon:SetSize(e.w * e.s, e.h * e.s) else icon:SetScale(e.s) end
+                if e.w then
+                    icon:SetSize(e.w * e.s, e.h * e.s)
+                else
+                    growInPlace(icon, e, e.s)
+                end
                 keepReach(icon, e.s)
             end
         end

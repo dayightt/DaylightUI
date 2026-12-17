@@ -138,6 +138,42 @@ T.test("bridge: a grown icon keeps the mouse area it had at rest", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Questie puts a world map icon on the map's pin layer with one CENTER anchor, its offset in the
+-- icon's own scaled units, and sets both again on every zoom. Growing it must not move it.
+T.test("bridge: a world map icon grows where it is, through a zoom, and comes back", function()
+    local B = load(function()
+        questie({ QuestieMap = { questIdFrames = { [1] = { DuiPin = "DuiPin" } } } })
+    end)
+    DaylightUI.DB.General().motion = false
+    local layer = CreateFrame("Frame", nil, UIParent)
+    local pin = CreateFrame("Frame", "DuiPin", UIParent)
+    local function place(scale, x, y)
+        pin:SetScale(scale)
+        pin:SetPoint("CENTER", layer, "TOPLEFT", x, y)
+    end
+    -- Where the icon is on the layer, whatever its scale.
+    local function onLayer()
+        local _, _, _, x, y = pin:GetPoint(1)
+        return x * pin:GetScale(), y * pin:GetScale()
+    end
+    place(1.4, 280, -140)
+    local x0, y0 = onLayer()
+    B.FocusIcons(1, 0.2, 1.35)
+    T.near(pin:GetScale(), 1.4 * 1.35, 1e-6, "it grows from the scale Questie gave it")
+    local x, y = onLayer()
+    T.near(x, x0, 1e-6, "and stays where it was")
+    T.near(y, y0, 1e-6)
+    -- A zoom: Questie sets its scale and offset again while the hover goes on.
+    place(2, 196, -98)
+    x0, y0 = onLayer()
+    B.FocusIcons(nil)
+    T.near(pin:GetScale(), 2, 1e-6, "it comes back to the scale Questie set, not the one before the zoom")
+    x, y = onLayer()
+    T.near(x, x0, 1e-6, "in the same place")
+    T.near(y, y0, 1e-6)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bridge: an icon Questie gave to something else keeps what Questie set", function()
     local mini
     local B = load(function()
