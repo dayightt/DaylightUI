@@ -4,7 +4,8 @@
 -- after a loading screen, on Edit Mode layout changes). There is no hook on
 -- its SetPoint. The game lays some of these out from protected code (loot
 -- rolls sit in its bottom column), and with a hook on the frame that call
--- fails with "attempt to call a nil value". A frame nobody moved isn't touched.
+-- fails with "attempt to call a nil value". A frame nobody moved isn't touched
+-- (only kept on the screen, for one with `onScreen`).
 --
 -- Size: each follows the master Scale and its handle's mouse wheel. Most
 -- scale as a whole, but loot rolls and toasts don't hang from the frame the
@@ -41,8 +42,13 @@ GM.FRAMES = {
     { name = "TicketStatusFrame", label = "Ticket Status", minW = 200, minH = 40 },
     -- Battle.net friend toasts (logins, broadcasts, invites) stack from a corner
     -- of this small frame by the chat, so once moved it's sized to one toast
-    -- (fit) and the toast fills the handle.
-    { name = "ChatAlertFrame", label = "Battle.net Logins", minW = 250, minH = 50, fit = true, toasts = true },
+    -- (fit) and the toast fills the handle. The world refresh countdown hangs
+    -- from it too.
+    -- onScreen: the game hangs it left of the chat, over the side buttons, and
+    -- counts on the chat window being clamped to leave them room. The chat panel
+    -- sits closer to the edge than that, so the frame is clamped itself.
+    { name = "ChatAlertFrame", label = "Battle.net Logins", minW = 250, minH = 50, fit = true, toasts = true,
+      onScreen = true },
 }
 
 function GM.Key(name) return "game." .. name end
@@ -322,6 +328,15 @@ local function place(spec)
     f:SetPoint("CENTER", UIParent, "CENTER", x, y)
 end
 
+local function keepOnScreen(f, name)
+    if not f.SetClampedToScreen then return end
+    if f.IsProtected and f:IsProtected() and InCombatLockdown() then
+        DUI.AfterCombat(function() keepOnScreen(f, name) end, "gamemovers:screen:" .. name)
+        return
+    end
+    f:SetClampedToScreen(true)
+end
+
 -- An unmoved fit frame's handle stands where its toast will show: on the
 -- corner the game hangs it from, left or right depending on the chat's side.
 local function fitHome(spec)
@@ -576,6 +591,7 @@ function GM.Setup()
                     end
                 end })
             if f.HookScript then f:HookScript("OnShow", soon) end
+            if spec.onScreen then DUI.SafeCall(keepOnScreen, f, spec.name) end
             DUI.SafeCall(place, spec)
         end
     end

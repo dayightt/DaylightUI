@@ -260,6 +260,124 @@ T.test("panel taint: the currency transfer never opens a shut game window from D
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- GetUIPanel names the window holding a side of the screen without asking whether
+-- it's shown, and only HideUIPanel (or the next ShowUIPanel) clears it. A mouse look
+-- addon that frees the mouse while GetUIPanel("left") answers couldn't lock it again
+-- after a click on a Daylight UI window's X. Closed by its key, it could: the game's
+-- own code ran. A frame left over the spot where the X was would do the same.
+local function panels(g, broken)
+    P.Watch()
+    local slot = g
+    local hide = _G.HideUIPanel
+    _G.HideUIPanel = function(f) if f == slot then slot = nil end return hide(f) end
+    _G.GetUIPanel = function(key) return key == "left" and slot or nil end
+    stub.onReset[#stub.onReset + 1] = function() _G.GetUIPanel = nil end
+    -- The game's X (UIPanelCloseButton_OnClick).
+    g.CloseButton = g.CloseButton or CreateFrame("Button", nil, g)
+    g.CloseButton:SetScript("OnClick", function(self) if not broken then _G.HideUIPanel(self:GetParent()) end end)
+end
+
+-- The player's mouse goes onto the X and whatever lies over it takes the mouse.
+local function cover() return _G.DaylightUIWindowClose end
+local function onto(x)
+    x.GetLeft = function() return 500 end
+    x.GetBottom = function() return 600 end
+    stub.MouseEnter(x)
+    local b = cover()
+    if b and b:IsShown() then stub.MouseEnter(b) end
+end
+local function press(x)
+    local b = cover()
+    if b and b:IsShown() then stub.SecureClick(b, "LeftButton") else x:Click() end
+end
+
+local function openSocial()
+    local W = require("socialworld")
+    stub.Load({ before = W.world() })
+    W.Toggle()
+    frame(20)
+    return stub.social.Window.frame, _G.SocialUIFrame
+end
+
+T.test("panel taint: after a click on the character window's X the game counts no window as open", function()
+    local ns = charWorld()
+    pressC(ns)
+    T.truthy(open(ns))
+    panels(CharacterFrame)
+    T.eq(GetUIPanel("left"), CharacterFrame, "open: the game says so")
+    local x = ns.window.close
+    onto(x)
+    press(x)
+    settle(ns)
+    T.falsy(CharacterFrame:IsShown(), "the game's window closed")
+    T.falsy(open(ns), "and Daylight UI's")
+    T.isnil(GetUIPanel("left"), "the side of the screen is free again")
+    T.isnil(P.PressM(), "and no Daylight UI code touched the panel manager")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("panel taint: a click on a kit window's X frees the game's side and leaves nothing under a still mouse", function()
+    local f, g = openSocial()
+    panels(g)
+    local x = f.close
+    onto(x)
+    press(x)
+    T.isnil(GetUIPanel("left"), "free at once")
+    T.falsy(DaylightUI.Win.IsOpen(f), "closing")
+    T.falsy(cover():IsShown(), "nothing over the X any more")
+    -- The button went from under the mouse, so the fading X gets the mouse again.
+    stub.MouseEnter(x)
+    T.falsy(cover():IsShown(), "it doesn't come back while the window fades")
+    frame(30)
+    T.falsy(f:IsShown(), "faded out")
+    T.falsy(g:IsShown())
+    T.falsy(cover():IsShown())
+    T.isnil(P.PressM(), "M afterwards")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("panel taint: the button over a window's X covers all of it, and goes with the window, its size or a fight", function()
+    local f, g = openSocial()
+    panels(g)
+    local x, W = f.close, DaylightUI.Widgets
+    onto(x)
+    local b = cover()
+    T.truthy(b and b:IsShown())
+    T.near(b:GetWidth(), W.CLOSE + W.CLOSE_REACH_LEFT + W.CLOSE_REACH, 0.01, "as wide as the X takes clicks")
+    T.near(b:GetHeight(), W.CLOSE + 2 * W.CLOSE_REACH, 0.01)
+    -- A page of another size: the X moved from under the mouse.
+    f:GetScript("OnSizeChanged")(f, 500, 500)
+    T.falsy(b:IsShown(), "resized")
+    onto(x)
+    T.truthy(b:IsShown())
+    stub.EnterCombat()
+    T.falsy(b:IsShown(), "a fight starts")
+    onto(x)
+    T.falsy(b:IsShown(), "and none in it")
+    stub.LeaveCombat()
+    onto(x)
+    T.truthy(b:IsShown())
+    -- Closed by its key with the mouse still on the X.
+    stub.inSecure = stub.inSecure + 1
+    HideUIPanel(g)
+    stub.inSecure = stub.inSecure - 1
+    frame(30)
+    T.falsy(f:IsShown())
+    T.falsy(b:IsShown(), "closed by its key")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("panel taint: a window's X still closes both windows when the game's X does nothing", function()
+    local f, g = openSocial()
+    panels(g, true)
+    onto(f.close)
+    press(f.close)
+    frame(30)
+    T.falsy(f:IsShown())
+    T.falsy(g:IsShown())
+    T.isnil(P.PressM())
+end)
+
 -- The rest of the windows (spellbook, inspect, the settings link) have no world
 -- here that opens them cheaply; this reads every shipped file instead. The game's
 -- toggles end in the panel calls too (ToggleFriendsFrame, ToggleWorldMap and

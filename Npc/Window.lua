@@ -324,6 +324,8 @@ local function tilesFor(list, choosing, best)
             nameColor = bad and ns.Shop.BAD or it.loading and DUI.Style.INK.LABEL or nil,
             tint = bad and ns.Shop.BAD_ICON or nil, picked = choosing and S.choice == (it.index or i),
             mark = best and ns.Data.SaleOf(it) == best and Npc.COIN or nil,
+            questItem = not (it.currency or it.spell or it.extra) and it or nil,
+            questID = S.data and S.data.questID or 0, sample = S.sample == true,
             tooltip = tooltipFor(it), link = not S.sample and function() return linkOf(it) end or nil,
             -- The game compares every quest item with your gear, Shift or not.
             compare = not (it.currency or it.spell or it.extra) and "always" or nil,
@@ -536,15 +538,36 @@ function Npc.Aim()
     end
 end
 
+-- Plugins (DaylightUI.API): a quest page's item tiles. The scene has tiles of
+-- its own, so both pages hand theirs over.
+local function forPlugins(page)
+    Parts.ForPlugins(page.stack, "questitem", function(d)
+        local it = d.questItem
+        if not it then return nil end
+        local link = d.link and d.link()
+        return d.questID .. ":" .. it.kind .. ":" .. it.index,
+            { questID = d.questID, type = it.kind, index = it.index, id = it.itemID,
+              link = type(link) == "string" and link or nil }, d.sample
+    end, function()
+        -- The sample talk has nothing in the game to read again.
+        if not S.sample then return Npc.Refill() end
+        local at = page.stack:Scrolled()
+        Npc.Fill(page)
+        page.stack:ScrollTo(at)
+    end)
+end
+
 local function build(page)
     page.stack = Parts.Stack(page, { top = 12, bottom = Npc.FOOT })
     page.foot = Parts.Footer(page)
+    forPlugins(page)
 end
 Npc.TALK = { Build = build, Fill = Npc.Fill, pieces = function(page) return page.pieces or {} end }
 -- The immersive scene's version: same page with more room (Scene.lua).
 Npc.SCENE_TALK = { Fill = Npc.Fill, pieces = Npc.TALK.pieces, Build = function(page)
     page.stack = Parts.Stack(page, { top = ns.Scene.TOP, bottom = Npc.FOOT, side = ns.Scene.SIDE })
     page.foot = Parts.Footer(page, { equal = true, edge = ns.Scene.SIDE })   -- Accept and Decline share the width
+    forPlugins(page)
 end }
 
 -- Keys (DialogueKey style)
@@ -856,6 +879,15 @@ end
 
 -- Events that reach a merchant's page but change nothing on it.
 Npc.SHOP_QUIET = { QUEST_ITEM_UPDATE = true, TRAINER_UPDATE = true, TRAINER_SERVICE_INFO_NAME_UPDATE = true }
+
+-- The controller turned on or off with the window open: the footer's keys and the
+-- D-pad's marks on the shelf are made on a fill.
+DUI.On("PadChanged", function()
+    if not (S.mode and Win.IsOpen(cur())) then return end
+    if S.mode == "merchant" then ns.Shop.Refresh()
+    elseif S.mode == "trainer" then ns.Train.Refresh()
+    else Npc.RefillSoon() end
+end)
 
 function Npc.RefillSoon()
     if S.mode and Win.IsOpen(cur()) and not Npc.talkSoon then
@@ -1363,5 +1395,5 @@ function Npc.Build(mod)
 end
 
 DUI.RegisterCommand("npc", function()
-    if Npc.frame then Npc.Sample() else DUI.Print(L["The NPC window is switched off (/dui > Talk)."]) end
+    if Npc.frame then Npc.Sample() else DUI.Print(string.format(L["The NPC window is switched off: turn it on in /dui › %s."], DUI.Options.Where("NPC.window") or L["NPC window"])) end
 end, function() return L["/dui npc - try the NPC window with a sample talk"] end)

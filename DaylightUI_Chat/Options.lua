@@ -406,7 +406,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "links", label = "Clickable web links",
               desc = "Web addresses in messages become links; click one to copy it." },
         } },
-        { label = "Link tooltips", items = {
+        { switch = "linkTooltips", label = "Link tooltips", items = {
             { type = "toggle", key = "linkTooltips", label = "Link tooltips on hover",
               desc = "Hovering an item, spell or quest link in chat shows its tooltip. When off, clicking a link still opens it." },
             { type = "dropdown", key = "linkTooltipSpot", label = "Link tooltip position",
@@ -459,7 +459,7 @@ ns.OPTIONS = { pages = {
               desc = "How many of the newest messages per chat tab come back after /reload, and after logging out while Keep chat after logging out is on.",
               disabled = function(get) return get("history") ~= true end },
         } },
-        { label = "Chat bubbles", items = {
+        { switch = "bubbles", label = "Chat bubbles", items = {
             { type = "toggle", key = "bubbles", label = "Chat bubbles",
               desc = "Daylight UI look for speech bubbles (say, yell, emotes, party, raid). Instances keep the game's bubbles, since addons can't change them there." },
             { type = "slider", key = "bubbleSize", label = "Chat bubble text size", min = 6, max = 24, step = 1, unit = "px",
@@ -523,7 +523,7 @@ ns.OPTIONS = { pages = {
               hidden = classicStyle, disabled = function(get) return get("whispersIn") == "chat" end },
             { type = "dropdown", key = "tileArt", label = "Whisper tile picture",
               values = { letter = "Their initial", icon = "Their class icon" }, order = { "letter", "icon" },
-              desc = "Their initial in their class's colors, or their class icon from the set picked in Unit Frames (Daylight UI's own or a Jiberish style).",
+              desc = "Their initial in their class's colors, or their class icon from the set picked on Unit frames › Portrait Icons (Daylight UI's own or a Jiberish style).",
               hidden = classicStyle, disabled = function(get) return get("whispersIn") == "chat" end },
             { type = "slider", key = "tileSize", label = "Whisper tile size", min = 24, max = 56, step = 1, unit = "px",
               desc = "The size of each whisper tile.",

@@ -2432,6 +2432,7 @@ T.test("socket: each frame's Portrait card has the look, for a portrait on its o
         T.eq(DUI:Get("UnitFrames", id .. ".portraitLook"), "socket", id)
     end
     DUI.OptionsPanel.Show("UnitFrames.player")
+    DUI.OptionsPanel.SetTab("Portrait")   -- a tab's cards are made when it first shows
     local item
     for _, card in ipairs(DUI.OptionsPanel.PageFrame().cards) do
         for _, row in ipairs(card.rows) do

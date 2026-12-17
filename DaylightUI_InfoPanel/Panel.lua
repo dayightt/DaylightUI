@@ -1342,7 +1342,7 @@ DUI.Tour.Add("meter", {
     text = function()
         local L, pop = DUI.L, DUI.Tour.Pop
         local text = string.format(L["Damage, healing and more for every fight, beside the minimap: the mode, the fight and its length on top, and its buttons there while the mouse is over it (which fight, what it counts, %s, reset, %s). Hover a name for their spells; click it for everything. More windows: %s."],
-            pop(L["Report"]), pop(L["new window"]), pop(L["Info Panel > Meters"]))
+            pop(L["Report"]), pop(L["new window"]), pop(DUI.Options.Where("InfoPanel.meter") or L["Meters"]))
         if not foldedForTour then return text end
         return text .. " " .. L["It starts folded away: the tab on the panel's edge slides it out."]
     end,

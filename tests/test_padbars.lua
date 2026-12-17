@@ -180,17 +180,17 @@ T.test("padbars: the Controller section comes and goes with the controller mode"
         return s ~= nil and #s.pages > 0
     end
     T.falsy(listed(), "not listed for a mouse player")
-    T.falsy(P.NavButton("Controller") and P.NavButton("Controller"):IsShown(), "no rail button")
+    T.falsy(P.GroupButton("controller") and P.GroupButton("controller"):IsShown(), "no rail row")
     controller(true)
     DUI.Fire("PadChanged"); stub.RunTimers()
     T.truthy(listed(), "listed once the controller is on")
-    T.truthy(P.NavButton("Controller") and P.NavButton("Controller"):IsShown(), "the rail shows it at once")
+    T.truthy(P.GroupButton("controller") and P.GroupButton("controller"):IsShown(), "the rail shows it at once")
     P.Show("ActionBars.controller")
     T.eq(P.Current(), "ActionBars.controller")
     controller(false)
     DUI.Fire("PadChanged"); stub.RunTimers()
     T.falsy(listed(), "unlisted again")
-    T.falsy(P.NavButton("Controller"):IsShown(), "the rail drops it at once")
+    T.falsy(P.GroupButton("controller"):IsShown(), "the rail drops it at once")
     T.eq(P.Current(), "home", "the window leaves the page that went away")
     done()
 end)
@@ -278,7 +278,7 @@ T.test("padbars: a press still lands on the game's own button: no binding, no se
             local f = copy(set, i)
             T.falsy(f.__template, "no secure template")
             T.falsy(stub.ProtectedTree(f), "not protected: free to move in a fight")
-            T.falsy(f:IsMouseEnabled(), "takes no mouse")
+            T.falsy(f:IsMouseClickEnabled(), "takes no clicks")
         end
     end
     done()
@@ -918,5 +918,175 @@ T.test("padbars: with motion off every set setting snaps", function()
     setOpt(DUI, "right", "shape", "row")
     local _, y = xy("right", 2)
     T.near(y, 0, 0.01)
+    done()
+end)
+
+-- Bar backgrounds are the mouse bars' setting. With them on, a bar's background
+-- wears the border glow in place of its buttons, but controller bars have none.
+T.test("padbars: round buttons glow like the square ones, with bar backgrounds on too", function()
+    for _, back in ipairs({ false, true }) do
+        local DUI = setup({ ab = { look = { back = back } } })
+        DUI:Set("general", "glow", "soft")
+        stub.RunTimers()
+        local skin = stub.actionbars.Skin
+        for _, set in ipairs({ "top", "left", "right", "bottom" }) do
+            for i = 1, 8 do
+                local what = set .. " " .. i .. ", bar backgrounds " .. tostring(back)
+                local parts = skin.GetParts(copy(set, i))
+                if i < PB().ROUND_FROM then
+                    T.truthy(DUI.ShellGlow.Of(parts.back), what .. ": the square's glow")
+                else
+                    T.eq(parts.shape, "circle", what)
+                    T.truthy(parts.glowSpec, what .. ": the round one's glow")
+                    T.truthy(parts.shapeShadow:IsShown(), what)
+                end
+            end
+        end
+        done()
+    end
+end)
+
+T.test("padbars: a controller bar setting leaves the other bars' buttons alone", function()
+    local DUI = setup()
+    local skin, n = stub.actionbars.Skin, 0
+    local real = skin.Apply
+    skin.Apply = function(...) n = n + 1; return real(...) end
+    setOpt(DUI, "left", "restSize", 60)
+    stub.RunTimers()
+    T.eq(n, 0, "nothing dressed again for a set's size")
+    DUI:Set("ActionBars", "look.border", 2)
+    stub.RunTimers()
+    T.truthy(n >= 32, "the button look reaches the controller bars: " .. n)
+    skin.Apply = real
+    done()
+end)
+
+-- A tooltip that keeps what it was told to show, as the game's does.
+local function withTip(fn)
+    local keep, keepAnchor, keepCVar = _G.GameTooltip, _G.GameTooltip_SetDefaultAnchor, _G.GetCVar
+    local tip = CreateFrame("GameTooltip", nil, UIParent)
+    tip:Hide()
+    local function own(_, owner, anchor) tip.owner, tip.anchor, tip.shows = owner, anchor, nil; tip:Hide() end
+    tip.SetOwner = own
+    tip.GetOwner = function() return tip.owner end
+    tip.SetAction = function(_, slot)
+        if not HasAction(slot) then return false end
+        tip.shows = "action:" .. slot
+        tip:Show()
+        return true
+    end
+    tip.SetSpellByID = function(_, id) tip.shows = "spell:" .. id; tip:Show() end
+    _G.GameTooltip = tip
+    _G.GameTooltip_SetDefaultAnchor = function(_, owner) own(nil, owner, "default") end
+    local uber = "1"
+    _G.GetCVar = function(k) if k == "UberTooltips" then return uber end return keepCVar and keepCVar(k) end
+    local ok, err = pcall(fn, tip, function(v) uber = v end)
+    _G.GameTooltip, _G.GameTooltip_SetDefaultAnchor, _G.GetCVar = keep, keepAnchor, keepCVar
+    if not ok then error(err, 0) end
+end
+
+T.test("padbars: hovering a button shows its spell's tooltip, and clicks still go to the game", function()
+    setup()
+    withTip(function(tip, uber)
+        local f = copy("left", 1)
+        T.truthy(f:IsMouseMotionEnabled(), "the mouse is noticed")
+        T.falsy(f:IsMouseClickEnabled(), "a click goes through to the game's button")
+        local slot = f:GetAttribute("action")
+        stub.MouseEnter(f)
+        T.eq(tip.shows, "action:" .. slot)
+        T.eq(tip.anchor, "default")
+        T.eq(tip.owner, f)
+        -- The game's tooltip asks its owner again while it's up (a cooldown running down).
+        tip.shows = nil
+        f:UpdateTooltip()
+        T.eq(tip.shows, "action:" .. slot, "kept up to date")
+        stub.MouseLeave(f)
+        T.falsy(tip:IsShown(), "gone with the mouse")
+        uber("0")
+        stub.MouseEnter(f)
+        T.eq(tip.anchor, "ANCHOR_RIGHT", "the game's short tooltips setting")
+        stub.MouseLeave(f)
+        T.deq(stub.errors, {})
+    end)
+    done()
+end)
+
+T.test("padbars: in a fight the hovered button's tooltip follows its slot as the bars change under the mouse", function()
+    setup()
+    withTip(function(tip)
+        stub.EnterCombat()
+        local f = copy("left", 1)
+        local b = f.game
+        local first, other = f:GetAttribute("action"), copy("right", 1):GetAttribute("action")
+        stub.MouseEnter(f)
+        T.eq(tip.shows, "action:" .. first)
+        -- An empty page, then one with a spell: the tooltip goes and comes back.
+        local real = b.GetID
+        b.GetID = function() return 0 end
+        PB().Sync()
+        T.falsy(tip:IsShown(), "nothing on the button, no tooltip")
+        b.GetID = function() return other end
+        PB().Sync()
+        T.eq(tip.shows, "action:" .. other, "the spell that took its place")
+        -- The same button, its slot emptied and then filled.
+        local has = _G.HasAction
+        _G.HasAction = function(slot) if slot == other then return false end return has(slot) end
+        f:UpdateTooltip()
+        T.falsy(tip:IsShown(), "its spell taken off")
+        _G.HasAction = has
+        PB().Sync()
+        T.eq(tip.shows, "action:" .. other, "and put back")
+        b.GetID = real
+        stub.MouseLeave(f)
+        tip.shows = nil
+        PB().Sync()
+        T.isnil(tip.shows, "no tooltip once the mouse has left")
+        stub.LeaveCombat()
+        T.deq(stub.errors, {})
+    end)
+    done()
+end)
+
+T.test("padbars: a flyout with one spell shows that spell, as the game's button does", function()
+    setup()
+    withTip(function(tip)
+        local f = copy("left", 1)
+        f.game.isFlyoutAction, f.game.spellID = true, 1234
+        stub.MouseEnter(f)
+        T.eq(tip.shows, "spell:1234")
+        stub.MouseLeave(f)
+        f.game.isFlyoutAction, f.game.spellID = nil, nil
+    end)
+    done()
+end)
+
+T.test("padbars: the game's unseen buttons show no tooltip over empty space, and do again once they're back", function()
+    local DUI = setup()
+    withTip(function(tip)
+        local b = copy("left", 1).game
+        stub.MouseEnter(b)
+        T.eq(tip:GetAlpha(), 0, "hidden")
+        stub.MouseLeave(b)
+        T.eq(tip:GetAlpha(), 1, "the next tooltip is seen")
+        DUI:Set("ActionBars", "padBars.enabled", false)
+        stub.RunTimers()
+        stub.MouseEnter(b)
+        T.eq(tip:GetAlpha(), 1, "the game's own bars keep theirs")
+        stub.MouseLeave(b)
+    end)
+    done()
+end)
+
+T.test("padbars: Button tooltips set to Never holds for the controller bars too", function()
+    local DUI = setup()
+    DUI:Set("ActionBars", "look.tooltips", "never")
+    stub.RunTimers()
+    withTip(function(tip)
+        local f = copy("left", 5)
+        stub.MouseEnter(f)
+        T.eq(tip:GetAlpha(), 0)
+        stub.MouseLeave(f)
+        T.eq(tip:GetAlpha(), 1)
+    end)
     done()
 end)

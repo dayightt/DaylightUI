@@ -219,13 +219,14 @@ end)
 T.test("tour: Home's Take the tour closes the options and starts it", function()
     local DUI = load()
     DUI.OptionsPanel.Show("home")
-    local item
-    for _, g in ipairs(DUI.Options.GetPage("home").groups) do
-        for _, it in ipairs(g.items or {}) do if it.label == "Take the tour" then item = it end end
+    local button
+    for _, q in ipairs(DUI.OptionsHome.Current().quick) do
+        if q.item.label == "Take the tour" then button = q end
     end
-    T.truthy(item, "the row is on Home")
-    item.func()
+    T.truthy(button, "the quick action is on Home")
+    button:Click()
     settle()
+    T.falsy(DUI.OptionsPanel.IsShown(), "the options closed")
     T.eq(DUI.Tour.Running(), true)
     T.eq(DUI.Tour.StepId(), "unlock")
 end)

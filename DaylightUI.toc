@@ -12,7 +12,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 2.8.6
+## Version: 3.0.1
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -44,6 +44,7 @@ DamageText.lua
 Motion.lua
 Sound.lua
 Pad.lua
+PadInvite.lua
 Media.lua
 Health.lua
 Weapons.lua
@@ -66,6 +67,7 @@ BarFxWave.lua
 BarFxSoft.xml
 BarFxSoft.lua
 BarFxDaybreak.lua
+BarFxPlugin.lua
 Movers.lua
 Fade.lua
 FadeUpgrade.lua
@@ -81,12 +83,14 @@ CombatText/Lines.lua
 CombatText/Feed.lua
 CombatText/Page.lua
 Options\Registry.lua
+Options\Groups.lua
 Options\Theme.lua
 Options\Widgets.lua
 Options\SampleStrip.lua
 Options\Nav.lua
 Options\Results.lua
 Options\Panel.lua
+Options\Home.lua
 GameMenu.lua
 Installer.lua
 InstallerDraft.lua
@@ -102,6 +106,7 @@ InstallerDuel.lua
 Welcome.lua
 Clashes.lua
 Profiles.lua
+Special.lua
 Alts.lua
 Plugins.lua
 API.lua

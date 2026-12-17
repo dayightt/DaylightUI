@@ -128,8 +128,11 @@ function Send.Render(page)
     -- swaps in the one held), a right-click puts it back in the bags.
     for _, it in ipairs(items) do
         local slot = it.slot
+        local function takeBack() ClickSendMailItemButton(slot, true) end
         tiles[#tiles + 1] = { name = it.name, texture = it.texture, count = it.count, quality = it.quality,
-            sub = L["Right-click to take back"],
+            sub = not DUI.Pad.On() and L["Right-click to take back"] or nil,
+            takeBack = takeBack,   -- Y on a controller
+            slot = slot, itemID = it.itemID,
             tooltip = function(b)
                 if not (GameTooltip and GameTooltip.SetSendMailItem) then return end
                 GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
@@ -523,6 +526,11 @@ function Send.Build(page)
     Style.InkText(page.postage, "LABEL")
     y = y + 20
     page.stack = Win.Parts.Stack(page, { top = y, bottom = Send.FOOT + 18 })
+    -- Plugins (DaylightUI.API): the items about to be sent, by the game's send slot.
+    Win.Parts.ForPlugins(page.stack, "senditem", function(d)
+        if not d.slot then return nil end
+        return d.slot, { slot = d.slot, id = d.itemID }
+    end, function() Send.Render(page) end)
     page.said = Style.Text(page, Style.SIZE.small, "LEFT")
     page.said:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Send.EDGE, Send.FOOT)
     page.said:Hide()
@@ -543,6 +551,7 @@ function Send.Build(page)
     -- Tell the game the Send tab is showing (right-clicking bag items then attaches them).
     page:SetScript("OnShow", function() call(SetSendMailShowing, true) end)
     page:SetScript("OnHide", function() call(SetSendMailShowing, false) end)
+    DUI.On("PadChanged", function() if page:IsVisible() then Send.Render(page) end end)
     DUI.RegisterEvent("MAIL_SEND_INFO_UPDATE", function() if page:IsVisible() then Send.Render(page) end end)
     DUI.RegisterEvent("MAIL_SEND_SUCCESS", sent)
     DUI.RegisterEvent("MAIL_FAILED", refused)

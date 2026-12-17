@@ -992,7 +992,7 @@ function Shop.PaintFooter(page)
     local junkN, junkV
     if sample then junkN, junkV = (Shop.sampleJunk or 0), (Shop.sampleJunk or 0) > 0 and 67 or 0 else junkN, junkV = Shop.Junk() end
     local repair = sample and (Shop.sampleRepair or 0) or Shop.Repair()
-    local esc = ns.Setting("keys") ~= false and L["Esc"] or nil
+    local esc = ns.Setting("keys") ~= false and not DUI.Pad.On() and L["Esc"] or nil
     local list = {}
     -- Hidden while the game hides its own (C_MerchantFrame.IsSellAllJunkEnabled).
     local junkOn = sample or not (C_MerchantFrame and fn(C_MerchantFrame.IsSellAllJunkEnabled))

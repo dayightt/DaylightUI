@@ -19,6 +19,14 @@ ns.QuestNeed = Need
 Need.BIND_QUEST = Enum and Enum.ItemBind and Enum.ItemBind.Quest or 4
 Need.TIP_ICON = "|T" .. DUI.MEDIA .. "ui-check.png:12:12|t "
 
+-- Items handed in for reputation over and over. The hand-ins are repeatable and
+-- rarely in the log, so no quest there asking for one doesn't make it a leftover.
+Need.KEEP = {
+    [12840] = true,    -- Minion's Scourgestone
+    [12841] = true,    -- Invader's Scourgestone
+    [12843] = true,    -- Corruptor's Scourgestone
+}
+
 local owned, lines = {}, {}
 local dirty, builtFor = true, nil
 
@@ -94,6 +102,7 @@ end
 function Need.Done(itemID, name, quest, bindType)
     if DUI:Get("Bags", "questDone") == false then return false end
     if type(itemID) ~= "number" or isSecret(itemID) then return false end
+    if Need.KEEP[itemID] then return false end
     local q = type(quest) == "table" and quest or nil
     local starts = q and q.questID
     if type(starts) == "number" and not isSecret(starts) then

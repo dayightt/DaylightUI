@@ -4365,3 +4365,278 @@ T.test("character page: a burst of buff changes redraws only the stats, once", f
     T.eq(stats, 1, "one stats redraw a frame")
     T.eq(slots, 0, "the gear is left alone")
 end)
+
+
+T.test("character on a controller: A on a title in the menu puts it on", function()
+    local _, ns = charPage({ titles = TITLES })
+    local pad = require("padhand").On()
+    openChar(ns)
+    stub.RunTimers()
+    ns.Menus.Titles(ns.window.nameButton)
+    stub.RunTimers()
+    local W, row = DaylightUI.Widgets, nil
+    for i = 1, 20 do
+        local r = W.MenuRow(i)
+        if r and r.key == "3" then row = r end
+    end
+    T.truthy(row, "Sergeant is listed")
+    pad.At(row)
+    T.truthy(stub.overrides.PAD1, "A is taken: addon code can't change a title")
+    local s = _G[stub.overrides.PAD1.click]
+    T.eq(s:GetAttribute("macrotext"), ns.Menus.Macro("3"), "the game's own title command")
+    pad.A()
+    T.isnil(W.menuOwner, "and the menu closes")
+end)
+
+-- At a banker. The bank is one tab (container 6). The game's UseContainerItem
+-- does what a right-click would: between the bags and the bank at a banker,
+-- into the trade window while one is open, and puts the item on anywhere else.
+local TAB = 6
+local function bankWorld(opts)
+    opts = opts or {}
+    local DUI, ns = setsWorld()
+    local size = opts.size or { [0] = 4, [1] = 4, [TAB] = 4 }
+    local bags = opts.bags or { [0] = {}, [1] = { [3] = 201 }, [TAB] = { [1] = 900, [2] = 203 } }
+    local w = { bags = bags, at = false, moved = {}, wrong = {}, locked = {}, inSet = opts.inSet or {} }
+    C_Container.GetContainerNumSlots = function(bag)
+        if bag == TAB and not w.at then return 0 end
+        return size[bag] or 0
+    end
+    C_Container.GetContainerItemID = function(bag, slot) return bags[bag] and bags[bag][slot] end
+    C_Container.GetContainerItemInfo = function(bag, slot)
+        local id = bags[bag] and bags[bag][slot]
+        return id and { itemID = id, isLocked = w.locked[bag .. ":" .. slot] == true, stackCount = 1 } or nil
+    end
+    C_Container.GetContainerNumFreeSlots = function(bag)
+        local n = 0
+        for s = 1, C_Container.GetContainerNumSlots(bag) do if not (bags[bag] and bags[bag][s]) then n = n + 1 end end
+        return n, 0
+    end
+    C_Container.GetContainerItemEquipmentSetInfo = function(bag, slot)
+        local names = w.inSet[bag .. ":" .. slot]
+        return names ~= nil, names or ""
+    end
+    C_Item.GetItemCount = function(item, withBank)
+        local n = 0
+        for bag, list in pairs(bags) do
+            if bag ~= TAB or withBank then for _, id in pairs(list) do if id == item then n = n + 1 end end end
+        end
+        return n
+    end
+    local function put(id, to)
+        for _, bag in ipairs(to) do
+            for s = 1, size[bag] or 0 do
+                if not bags[bag][s] then bags[bag][s] = id; return true end
+            end
+        end
+    end
+    C_Container.UseContainerItem = function(bag, slot, _, bankType)
+        local id = bags[bag] and bags[bag][slot]
+        if not id then return end
+        if not w.at or w.trading then w.wrong[#w.wrong + 1] = id; return end
+        w.moved[#w.moved + 1] = { id, bag == TAB and "bags" or "bank", bankType }
+        if put(id, bag == TAB and { 0, 1 } or { TAB }) then bags[bag][slot] = nil end
+    end
+    local was = { _G.C_Bank, Enum.BankType }
+    Enum.BankType = { Character = 0, Guild = 1, Account = 2 }
+    _G.C_Bank = {
+        CanViewBank = function(t) return w.at and t == 0 and not opts.accountOnly end,
+        FetchPurchasedBankTabData = function(t) return t == 0 and not w.late and { { ID = TAB } } or {} end,
+    }
+    w.Done = function() _G.C_Bank, Enum.BankType = was[1], was[2] end
+    w.Arrive = function() w.at = true; stub.FireEvent("BANKFRAME_OPENED"); stub.RunTimers() end
+    w.Leave = function() w.at = false; stub.FireEvent("BANKFRAME_CLOSED"); stub.RunTimersOnce() end
+    w.Ids = function(bag)
+        local out = {}
+        for s = 1, size[bag] do out[#out + 1] = bags[bag][s] end
+        return out
+    end
+    return DUI, ns, w
+end
+
+local function bankButton(panel)
+    local b = panel.foot.buttons[3]
+    return b and b:IsShown() and b or nil
+end
+local function bankWord(panel)
+    local b = bankButton(panel)
+    return b and (b.spec.text .. (b.spec.key and " " .. b.spec.key or "") .. (b.spec.off and " off" or ""))
+end
+
+T.test("character sets bank: the button is only there at a banker", function()
+    local _, ns, w = bankWorld()
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    T.isnil(bankButton(panel), "nothing away from the bank")
+    w.Arrive()
+    T.eq(bankWord(panel), "Withdraw 1", "with the panel already open")
+    T.truthy(panel.foot.buttons[1].spec.primary, "Equip stays the main button")
+    w.Leave()
+    stub.RunTimers()
+    T.isnil(bankButton(panel))
+    w.at = true
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    T.truthy(bankButton(panel))
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.isnil(bankButton(panel), "a loading screen ends the visit, whatever the game says")
+    w.Done()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character sets bank: an account-only banker shows no button", function()
+    local _, ns, w = bankWorld({ accountOnly = true })
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    w.Arrive()
+    T.isnil(bankButton(panel))
+    w.Done()
+end)
+
+T.test("character sets bank: Withdraw takes only the set's pieces, then it turns into Deposit", function()
+    local _, ns, w = bankWorld()
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    w.Arrive()
+    bankButton(panel):Click()
+    stub.RunTimers()
+    stub.FireEvent("BAG_UPDATE_DELAYED")
+    stub.RunTimers()
+    T.deq(w.moved, { { 203, "bags" } }, "the other item stays")
+    T.eq(bankWord(panel), "Deposit 2")
+    bankButton(panel):Click()
+    stub.RunTimers()
+    stub.FireEvent("BAG_UPDATE_DELAYED")
+    stub.RunTimers()
+    T.deq(w.Ids(TAB), { 900, 201, 203 }, "both pieces in the bank")
+    T.eq(w.moved[2][3], 0, "into the character bank, never the account's")
+    T.eq(bankWord(panel), "Withdraw 2")
+    w.Done()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character sets bank: a double click doesn't send the pieces straight back", function()
+    local _, ns, w = bankWorld()
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    w.Arrive()
+    bankButton(panel):Click()
+    stub.RunTimersOnce()
+    stub.FireEvent("BAG_UPDATE_DELAYED")
+    bankButton(panel):Click()
+    stub.RunTimers()
+    T.deq(w.moved, { { 203, "bags" } })
+    w.Done()
+end)
+
+T.test("character sets bank: worn pieces are never put in the bank", function()
+    local _, ns, w = bankWorld()
+    local panel = openSets(ns)
+    T.eq(ns.Sets.picked, 1, "the set you wear")
+    w.Arrive()
+    T.eq(bankWord(panel), "Deposit off")
+    bankButton(panel):Click()
+    stub.RunTimers()
+    T.deq(w.moved, {})
+    w.Done()
+end)
+
+T.test("character sets bank: a slot left out of the set stays where it is", function()
+    local _, ns, w = bankWorld()
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    w.Arrive()
+    lineOf(panel, "Finger0"):Click()
+    T.eq(bankWord(panel), "Deposit 1", "the ring doesn't count any more")
+    w.Done()
+end)
+
+-- A right-click on an item away from the bank puts it on, and in a trade it
+-- goes to the other player.
+T.test("character sets bank: walking away, a trade or a fight mid-way stops it", function()
+    local three = function() return { [0] = {}, [1] = {}, [TAB] = { 201, 202, 203 } } end
+    for _, how in ipairs({ "leave", "trade", "fight", "enchant" }) do
+        local _, ns, w = bankWorld({ bags = three() })
+        local panel = openSets(ns)
+        ns.Sets.Pick(2)
+        w.Arrive()
+        T.eq(bankWord(panel), "Withdraw 3")
+        bankButton(panel):Click()
+        T.eq(#w.moved, 1, how .. ": one at a time")
+        local targeting = _G.SpellIsTargeting
+        if how == "leave" then w.at = false; stub.FireEvent("BANKFRAME_CLOSED")
+        elseif how == "trade" then w.trading = true; stub.FireEvent("TRADE_SHOW")
+        elseif how == "fight" then stub.EnterCombat()
+        else _G.SpellIsTargeting = function() return true end end
+        stub.RunTimers()
+        _G.SpellIsTargeting = targeting
+        T.eq(#w.moved, 1, how)
+        T.deq(w.wrong, {}, how .. ": nothing put on or traded")
+        if how == "fight" then
+            T.truthy(bankButton(panel).spec.off, "off in a fight")
+            stub.LeaveCombat()
+        elseif how == "trade" then
+            T.truthy(bankButton(panel).spec.off, "off while trading")
+            w.trading = false
+            stub.FireEvent("TRADE_CLOSED")
+            stub.RunTimers()
+            T.falsy(bankButton(panel).spec.off, "and back after it")
+        end
+        w.Done()
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
+T.test("character sets bank: too little room moves what fits and says how many didn't", function()
+    local DUI, ns, w = bankWorld({ size = { [0] = 1, [1] = 0, [TAB] = 4 }, bags = { [0] = {}, [1] = {}, [TAB] = { 201, 202, 203 } } })
+    local said = {}
+    DUI.ShowError = function(text) said[#said + 1] = text end
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    w.Arrive()
+    bankButton(panel):Click()
+    stub.RunTimers()
+    T.eq(#w.moved, 1)
+    T.deq(said, { "2 items didn't fit in your bags." })
+    w.Done()
+end)
+
+T.test("character sets bank: an item moved away by hand meanwhile isn't swapped for what took its place", function()
+    local _, ns, w = bankWorld({ bags = { [0] = {}, [1] = {}, [TAB] = { 201, 202, 203 } } })
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    w.Arrive()
+    bankButton(panel):Click()
+    w.bags[TAB][2] = 900
+    w.locked[TAB .. ":3"] = true
+    stub.RunTimers()
+    T.eq(#w.moved, 1, "not the stranger, not the locked one")
+    w.Done()
+end)
+
+T.test("character sets bank: of two items with the same id, the one the game says is the set's", function()
+    local _, ns, w = bankWorld({ bags = { [0] = {}, [1] = {}, [TAB] = { 203, 203 } }, inSet = { [TAB .. ":2"] = "PvP, Fury" } })
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    w.Arrive()
+    T.eq(bankWord(panel), "Withdraw 1")
+    bankButton(panel):Click()
+    stub.RunTimers()
+    T.eq(w.bags[TAB][1], 203, "the spare stays")
+    T.isnil(w.bags[TAB][2])
+    w.Done()
+end)
+
+T.test("character sets bank: the bank's slots arriving late still light the button", function()
+    local _, ns, w = bankWorld()
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    w.late = true
+    w.Arrive()
+    w.late = false
+    stub.FireEvent("BANK_TABS_CHANGED")
+    stub.RunTimers()
+    T.eq(bankWord(panel), "Withdraw 1")
+    w.Done()
+end)

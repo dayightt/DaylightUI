@@ -1844,8 +1844,9 @@ end
 
 -- Who the mob is attacking (mobTarget, enemy plates with a bar): its target's
 -- name, by default a player's in their class color and anyone else's white, so
--- you see at a glance who each mob is on. In a PvP match the name and class can
--- be secret: the name goes whole to SetText and a secret class reads as unknown.
+-- you see at a glance who each mob is on. In a dungeon fight or a PvP match the
+-- name and class can be secret: the name goes whole to SetText, the class through
+-- the game's own class color.
 -- Redrawn on the mob's own UNIT_TARGET, and asked again after its other events
 -- (Plate.MobTargetSoon), since the client doesn't send UNIT_TARGET for every
 -- plate's mob. Nothing runs while the mob does nothing.
@@ -1865,6 +1866,9 @@ function Plate.PaintMobTarget(fs, unit)
         return DUI.Palette.Paint(fs, "SetTextColor", t, 1)
     end
     if mode == "class" and plain(UnitIsPlayer, unit) == true then
+        -- The game's own color as secret numbers, which can be painted but not softened.
+        local r, g, b = DUI.Gradients.HiddenClassColor(unit)
+        if type(r) ~= "nil" then return fs:SetTextColor(r, g, b) end
         return fs:SetTextColor(Style.ClassTextColor(plain(UnitClassBase, unit)))
     end
     Style.InkText(fs, "VALUE")

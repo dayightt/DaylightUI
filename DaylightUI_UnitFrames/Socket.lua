@@ -536,6 +536,8 @@ function Socket.ShouldAsk()
     local DB = DUI.DB
     if DB.Root().portraitLookAsked or DB.fresh or DB.Unsaved() then return false end
     if not ns.module then return false end
+    -- A ready-made setup with a look of its own has its portraits the way it wants them.
+    if DUI.Profiles.PRESET_WHOLE[DB.ActiveName()] then return false end
     for _, id in ipairs(Socket.ASK_FRAMES) do
         local shows = DUI:Get("UnitFrames", id .. ".portrait")
         if shows ~= nil and shows ~= "none" and DUI:Get("UnitFrames", id .. ".portraitLook") == "classic" then

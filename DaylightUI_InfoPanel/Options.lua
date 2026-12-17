@@ -103,10 +103,10 @@ local function shellGroup(id, label, gate, attached)
     local colors = { DaylightUI.Options.BorderColorRows(k(""), "bar", dis) }
     return { label = label,
         desc = attached and "Attached to the info panel, the bar follows the panel's border. Turn on its own look to give it a border, corners and shadow of its own."
-            or "This bar's own outline, corners and shadow. When off, it follows General > Appearance.",
+            or "This bar's own outline, corners and shadow. When off, it follows Look › Appearance.",
         items = {
             { type = "toggle", key = k("own"), label = "Own border and shadow", disabled = off(gate),
-              desc = "Gives the bar the border, corners and shadow below. When off, it takes the panel's style (attached) or General > Appearance's (separate)." },
+              desc = "Gives the bar the border, corners and shadow below. When off, it takes the panel's style (attached) or Look › Appearance's (separate)." },
             { type = "slider", key = k("borderPx"), label = "Border thickness", min = 0, max = 16, step = 1, unit = "px",
               desc = "0 leaves just the bar, with no outline round it.", disabled = dis },
             { type = "slider", key = k("cornerPx"), label = "Corner rounding", min = 0, max = 24, step = 1, unit = "px",
@@ -146,7 +146,7 @@ ns.OPTIONS = { pages = {
               hidden = function(get) return get("xp.enabled") == true end },
             { type = "toggle", key = "xpGain", label = "XP gain effects",
               disabled = function(get) return get("xp.enabled") ~= true or motionOff() end,
-              desc = "When you gain XP, a ring of orbs bursts out and flies into the bar, filling it as they land. Then the new piece shines and \"+XP\" rises; a sweep on a level up. Needs Motion effects (General > Appearance)." },
+              desc = "When you gain XP, a ring of orbs bursts out and flies into the bar, filling it as they land. Then the new piece shines and \"+XP\" rises; a sweep on a level up. Needs Motion effects (Look › Appearance)." },
             { type = "toggle", key = "xp.showText", label = "Show XP and rested XP as text",
               desc = "The numbers on the bar, e.g. 1,200 / 5,000 (+800), where +800 is your rested XP.",
               disabled = off("xp.enabled") },
@@ -198,7 +198,7 @@ ns.OPTIONS = { pages = {
               disabled = off("xp.enabled") },
             { type = "dropdown", key = "xp.color", label = "Experience bar color",
               values = { accent = "Accent color", class = "Class gradient", blue = "Blue", custom = "Custom gradient" }, order = { "accent", "class", "blue", "custom" },
-              desc = "Accent color follows the accent on General > Appearance. Class gradient uses your class's two colors (set on the Gradients page). Custom gradient runs through two to five colors you pick. Reputation keeps its standing's colors.",
+              desc = "Accent color follows the accent on Look › Appearance. Class gradient uses your class's two colors (set on the Gradients page). Custom gradient runs through two to five colors you pick. Reputation keeps its standing's colors.",
               onPick = function() DaylightUI:Set("InfoPanel", "xp.classColor", nil) end,
               disabled = off("xp.enabled") },
         }, DaylightUI.Options.StopsRows("xp.customGradient", { what = "experience bar", bar = "the experience bar",
@@ -236,7 +236,7 @@ ns.OPTIONS = { pages = {
               desc = "How tall the experience bar is, on the panel or on its own.",
               disabled = off("xp.enabled") },
         } },
-        { tab = "Reputation", label = "Reputation bar", desc = "The reputation you're watching, always, on its own bar. Pick the faction on the Reputation page of the character window. Move it in unlock mode; drag its corner to resize.", items = {
+        { switch = "rep.enabled", tab = "Reputation", label = "Reputation bar", desc = "The reputation you're watching, always, on its own bar. Pick the faction on the Reputation page of the character window. Move it in unlock mode; drag its corner to resize.", items = {
             { type = "toggle", key = "rep.enabled", label = "Show a separate reputation bar",
               desc = "A bar of its own for the faction you're watching. While it's on, the experience bar no longer turns to reputation when you gain some." },
             { type = "dropdown", key = "rep.orientation", label = "Reputation bar orientation",
@@ -277,7 +277,7 @@ ns.OPTIONS = { pages = {
     { id = "map", label = "Minimap",
       desc = "A square minimap in the panel. Scroll to zoom.",
       groups = {
-        { label = "Minimap", items = {
+        { switch = "map.enabled", label = "Minimap", items = {
             { type = "toggle", key = "map.enabled", label = "Show the minimap", reload = true,
               desc = "The square minimap in the panel." },
             { type = "slider", key = "map.size", label = "Minimap size", min = 120, max = 2800, step = 2, unit = "px",
@@ -334,7 +334,7 @@ ns.OPTIONS = { pages = {
               end },
         } },
         { label = "Borders and background", desc = "The box around the minimap, with the damage meter and data texts in it.", items = mapLook },
-        { label = "Clock", desc = "A small time at the bottom of the map. Hover it for both local and server time.", items = {
+        { switch = "map.clock.enabled", label = "Clock", desc = "A small time at the bottom of the map. Hover it for both local and server time.", items = {
             { type = "toggle", key = "map.clock.enabled", label = "Show the clock",
               desc = "The time at the bottom of the minimap.",
               disabled = off("map.enabled") },
@@ -354,7 +354,7 @@ ns.OPTIONS = { pages = {
               desc = "The color of the clock.",
               disabled = noClock },
         } },
-        { label = "Framerate", desc = "Your frames per second beside the clock. Hover it for latency, addon CPU and memory.", items = {
+        { switch = "map.fps.enabled", label = "Framerate", desc = "Your frames per second beside the clock. Hover it for latency, addon CPU and memory.", items = {
             { type = "toggle", key = "map.fps.enabled", label = "Show the framerate",
               desc = "Your frames per second beside the clock.",
               disabled = off("map.enabled") },
@@ -365,7 +365,7 @@ ns.OPTIONS = { pages = {
               desc = "The color of the framerate.",
               disabled = noFps },
         } },
-        { label = "Location", desc = "The zone or area you're in, at the top of the map (above the coordinates).", items = {
+        { switch = "map.location.enabled", label = "Location", desc = "The zone or area you're in, at the top of the map (above the coordinates).", items = {
             { type = "toggle", key = "map.location.enabled", label = "Show the zone name",
               desc = "The zone or area you're in, at the top of the minimap.",
               disabled = off("map.enabled") },
@@ -380,7 +380,7 @@ ns.OPTIONS = { pages = {
               desc = "The zone name's color when Minimap zone name color is One color.",
               disabled = function(get) return noLocation(get) or get("map.location.colorBy") ~= "custom" end },
         } },
-        { label = "Coordinates", desc = "Your x, y position at the top of the map. Blank in dungeons and raids.", items = {
+        { switch = "map.coords.enabled", label = "Coordinates", desc = "Your x, y position at the top of the map. Blank in dungeons and raids.", items = {
             { type = "toggle", key = "map.coords.enabled", label = "Show coordinates",
               desc = "Your x, y position at the top of the minimap. Blank in dungeons and raids.",
               disabled = off("map.enabled") },
@@ -423,7 +423,7 @@ ns.OPTIONS = { pages = {
     { id = "databar", label = "Data bar",
       desc = "A slim angled bar at the bottom of the screen: the clock in the middle, your data texts on both sides.",
       groups = {
-        { label = "Data bar", desc = "Hover a text for details, click it to open its window. Move it in unlock mode (/dui unlock). When it reaches the screen's corners, chat and the damage meters' windows start above it unless you've moved them.", items = {
+        { switch = "databar.enabled", label = "Data bar", desc = "Hover a text for details, click it to open its window. Move it in unlock mode (/dui unlock). When it reaches the screen's corners, chat and the damage meters' windows start above it unless you've moved them.", items = {
             { type = "toggle", key = "databar.enabled", label = "Show the data bar",
               desc = "The bar along the bottom of the screen." },
             { type = "slider", key = "databar.widthPct", label = "Data bar width", min = 30, max = 100, step = 1,

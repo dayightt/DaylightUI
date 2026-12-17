@@ -438,8 +438,9 @@ function Self.Weapons(state, out, class, wantImbue, wantTemp)
     local low, hideNoItem = c.lowRank == true, c.hideNoItem ~= false
     local below = tonumber(c.weaponBelow) or 1
     local warn = below > 0 and below * 60 or nil
-    local mh, oh = L["Main"], L["Off"]
-    if mh == oh then mh, oh = L["Main Hand"], L["Off Hand"] end
+    -- "Off" is the on/off word in other languages, so the short pair is for English only.
+    local mh, oh = L["Main Hand"], L["Off Hand"]
+    if L["Main"] == "Main" and L["Off"] == "Off" then mh, oh = L["Main"], L["Off"] end
     for i, hand in ipairs(HANDS) do
         local wcat = category(hand.slot)
         local ok, imbueLeft, tempLeft

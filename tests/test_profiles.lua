@@ -1429,6 +1429,9 @@ T.test("the Immersive Preset setup is ordinary settings: each one it sets is a r
     stub.RunTimers()
     local O, P = DUI.Options, DUI.Profiles
     local keys = {}
+    -- The controller's pages are listed only while its mode is on.
+    local padOn = DUI.Pad.On
+    DUI.Pad.On = function() return true end
     for _, page in O.Pages() do
         for _, g in ipairs(page.groups or {}) do
             for _, item in ipairs(g.items or {}) do
@@ -1437,6 +1440,7 @@ T.test("the Immersive Preset setup is ordinary settings: each one it sets is a r
             end
         end
     end
+    DUI.Pad.On = padOn
     local n = 0
     local function walk(scope, t, path)
         for k, v in pairs(t) do

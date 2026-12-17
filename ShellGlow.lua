@@ -333,28 +333,54 @@ end
 
 local function hideSet(set)
     if not set then return end
-    for _, t in pairs(set) do t:Hide() end
+    for _, t in pairs(set) do Style.ShowEdge(t, false) end
 end
 
+local NONE = {}
 -- Every texture of a shell's glow (a shell style hiding "shadow" hides them).
 function Glow.Pieces(s, out)
     local g = s.glow
     if not g then return out end
     for _, name in ipairs({ "wide", "tight", "alarm", "alarmTight", "core" }) do
-        for _, t in pairs(g[name] or {}) do out[#out + 1] = t end
+        for _, t in pairs(g[name] or {}) do
+            out[#out + 1] = t
+            for _, piece in ipairs(Style.EdgePieces(t) or NONE) do out[#out + 1] = piece end
+        end
     end
     return out
 end
 
+-- Masks a ring's textures wear (a fuse's copies), for pieces made later.
+local ringMasks = setmetatable({}, { __mode = "k" })
+
+-- A ring's top or bottom through three or more colors, in the same pieces the
+-- border's edges are split into.
+local function paintStops(set, k, stops, a, blend)
+    local pieces, made = Style.PaintEdge(set[k], stops, a, Style.SHELL_ART.HALO.edge, EDGE_COORDS[k])
+    for _, t in ipairs(pieces) do
+        t:SetBlendMode(blend)
+        if made then
+            for _, m in ipairs(ringMasks[set] or NONE) do t:AddMaskTexture(m) end
+        end
+    end
+end
+
 -- Paints one ring: each side its end of the pair, the top and bottom running
--- across. lo == hi paints one color.
-local function paintRing(set, lo, hi, a, blend)
+-- across. lo == hi paints one color. stops: the colors the top and bottom run
+-- through when there are more than the two ends (Style.StopsBetween).
+local function paintRing(set, lo, hi, a, blend, stops)
     for k, t in pairs(set) do
         if k == "TOP" or k == "BOTTOM" then
-            if lo == hi then
-                t:SetVertexColor(lo[1], lo[2], lo[3], a)
+            if stops and lo ~= hi then
+                paintStops(set, k, stops, a, blend)
             else
-                Style.Gradient(t, "HORIZONTAL", lo[1], lo[2], lo[3], a, hi[1], hi[2], hi[3], a)
+                -- Clear under its pieces until now: its own strength back.
+                if Style.JoinEdge(t) then t:SetVertexColor(1, 1, 1, a) end
+                if lo == hi then
+                    t:SetVertexColor(lo[1], lo[2], lo[3], a)
+                else
+                    Style.Gradient(t, "HORIZONTAL", lo[1], lo[2], lo[3], a, hi[1], hi[2], hi[3], a)
+                end
             end
         else
             local c = LEFT_END[k] and lo or hi
@@ -382,8 +408,9 @@ function Glow.Paint(s)
     local spec = Glow.Of(s)
     if not spec then return end
     local lo, hi = Glow.Colors(spec, s, s.opts.glowOver)
-    paintRing(g.wide, lo, hi, spec.a, spec.blend)
-    if g.tight and spec.tight > 0 then paintRing(g.tight, lo, hi, spec.tight, spec.blend) end
+    local stops = Style.StopsBetween(lo, hi)
+    paintRing(g.wide, lo, hi, spec.a, spec.blend, stops)
+    if g.tight and spec.tight > 0 then paintRing(g.tight, lo, hi, spec.tight, spec.blend, stops) end
     if g.core then
         for _, t in pairs(g.core) do
             t:SetVertexColor(1, 1, 1, spec.core)
@@ -531,6 +558,7 @@ local FUSE_RINGS = { "newWide", "newTight", "oldWide", "oldTight", "spark" }
 
 local function maskedRing(s, a, b)
     local set = makeRing(s)
+    ringMasks[set] = { a, b }
     for _, t in pairs(set) do
         t:AddMaskTexture(a)
         if b then t:AddMaskTexture(b) end
@@ -541,7 +569,19 @@ end
 
 -- A copy shows the pieces its ring shows (a cut or angled end hides some).
 local function shownLike(f, set, from, on)
-    for k, t in pairs(set) do t:SetShown(on and from ~= nil and from[k] ~= nil and f.shown[from[k]] == true) end
+    for k, t in pairs(set) do
+        Style.ShowEdge(t, on and from ~= nil and from[k] ~= nil and f.shown[from[k]] == true)
+    end
+end
+
+-- The middle colors of a pair handed to a fuse. The run keeps copies of the
+-- shell's own colors, so they are known by their numbers.
+local function fuseStops(spec, s, lo, hi)
+    local ownLo, ownHi = Glow.Colors(spec, s, nil)
+    for i = 1, 3 do
+        if ownLo[i] ~= lo[i] or ownHi[i] ~= hi[i] then return nil end
+    end
+    return Style.StopsBetween(ownLo, ownHi)
 end
 
 -- Readies a fuse on shell s running toward dir (1 rightward, -1 leftward):
@@ -573,11 +613,12 @@ function Glow.FuseStart(s, dir, bLo, bHi, aLo, aHi)
             Style.PlaceSoftRing(s, f[k], wide and px or Pixel.Px(s, Glow.TightPx(spec)), s.geo, art)
         end
     end
-    paintRing(f.newWide, bLo, bHi, spec.a, spec.blend)
-    paintRing(f.oldWide, aLo, aHi, spec.a, spec.blend)
+    local bStops, aStops = fuseStops(spec, s, bLo, bHi), fuseStops(spec, s, aLo, aHi)
+    paintRing(f.newWide, bLo, bHi, spec.a, spec.blend, bStops)
+    paintRing(f.oldWide, aLo, aHi, spec.a, spec.blend, aStops)
     if tight then
-        paintRing(f.newTight, bLo, bHi, spec.tight, spec.blend)
-        paintRing(f.oldTight, aLo, aHi, spec.tight, spec.blend)
+        paintRing(f.newTight, bLo, bHi, spec.tight, spec.blend, bStops)
+        paintRing(f.oldTight, aLo, aHi, spec.tight, spec.blend, aStops)
     end
     f.shown = f.shown or {}
     for _, set in ipairs({ g.wide, g.tight }) do
@@ -619,7 +660,7 @@ function Glow.FuseAt(s, x, spark)
         for _, t in pairs(set or {}) do
             if t:IsShown() then
                 f.shown[t] = true
-                t:Hide()
+                Style.ShowEdge(t, false)
             end
         end
     end
@@ -642,7 +683,7 @@ function Glow.FuseEnd(s)
     if not (f and f.on) then return end
     f.on, f.x = false, nil
     for _, k in ipairs(FUSE_RINGS) do hideSet(f[k]) end
-    for t in pairs(f.shown or {}) do t:Show() end
+    for t in pairs(f.shown or {}) do Style.ShowEdge(t, true) end
     f.shown = nil
     if g and not g.on then hideSet(g.wide); hideSet(g.tight) end
 end
@@ -666,7 +707,13 @@ end
 local function eachAlpha(set, flag, on, off)
     if not set then return end
     for _, t in pairs(set) do
-        if t.SetAlphaFromBoolean then t:SetAlphaFromBoolean(flag, on, off) end
+        -- An edge in pieces is clear itself; the pieces are what shows.
+        local pieces = Style.SplitPieces(t)
+        if pieces then
+            for _, piece in ipairs(pieces) do piece:SetAlphaFromBoolean(flag, on, off) end
+        elseif t.SetAlphaFromBoolean then
+            t:SetAlphaFromBoolean(flag, on, off)
+        end
     end
 end
 

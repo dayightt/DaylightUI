@@ -12,6 +12,12 @@
 -- bars' holders (unit = the bar's key: "main", "bar2"... "stance", "pet").
 -- 1.6: "meterrow", a damage meter window's row (unit = "<window>:<place>").
 -- 1.13: "rollcard", a loot roll's card (unit = the game's roll id).
+-- 1.31, item rows and tiles in Daylight UI's windows (Report.Shelf):
+-- "auctionrow" (unit = "buy:<price key>" or "mine:<auction id>", see
+-- API.AuctionItem), "mailrow" (unit = the letter's index), "mailitem" (unit =
+-- "<letter>:<attachment>"), "senditem" (unit = the send slot), "questitem"
+-- (unit = "<quest id>:<type>:<index>", see API.QuestItem) and "craftresult"
+-- (the picked recipe's result, unit = the recipe id).
 -- 1.19, painted only (no unit): "window" (the window kit's), "gamewindow"
 -- (the game's windows the Skins module dresses), "aura" (buff and debuff
 -- icons, locked while auras are secret: Report.Lockable), "chat", "infopanel",
@@ -128,6 +134,7 @@ function API.On(event, fn, owner)
         DUI.Print(string.format(L["%s: %s needs a function."], str(owner) or L["an addon"], tostring(event)))
         return nil
     end
+    if FRAME_EVENTS[event] and event ~= "FrameThreat" then Report.Wake() end
     local list = lists[event]
     if not list then list = {}; lists[event] = list end
     local e = { fn = fn, owner = str(owner), event = event }
@@ -405,6 +412,11 @@ function Report.Row(kind, frame, key, info, isPreview)
     if not f then f = { now = {}, was = {}, order = {} }; fills[kind] = f end
     f.now[frame] = isPreview
     f.order[#f.order + 1] = frame
+    return Report.Holds(kind, frame, key, info, isPreview)
+end
+
+-- What a pooled row holds now: made, another unit, or a new occupant.
+function Report.Holds(kind, frame, key, info, isPreview)
     local old = rowInfo[frame]
     rowInfo[frame] = info
     local m = bucket(made, kind)
@@ -447,6 +459,104 @@ end
 
 -- What a frame shows, passed to Paint as its info (a table owned by the caller).
 function Report.SetInfo(frame, info) rowInfo[frame] = info end
+
+-- Item rows and tiles of one list in a window (1.31). Until a plugin asks for
+-- them (a frame event, Paint or API.Frames), nothing is worked out on a fill;
+-- the first one to ask gets what's on show. From then on it stays on.
+--   spec.kind, spec.host (the list's frame: hidden, its rows let go)
+--   spec.frames(put)   put(frame, unit, info, isPreview) for each one on show
+--   spec.parts(frame)  its named pieces; spec.refill() fills the list again
+--   shelf.Tell(fresh)  after each fill; fresh = { [frame] = true } when only
+--                      some were filled (a scroll), nil = all of them
+-- Several lists can share a kind, so each lets go of its own frames only.
+do
+    local awake, awakeAll = {}, false
+    local shelves = {} -- kind -> its lists
+    Report.onlyOnShow = {} -- kinds whose frames are painted only while they hold something
+
+    function Report.Wake(kind)
+        if awakeAll or (kind ~= nil and awake[kind]) then return end
+        if kind ~= nil then awake[kind] = true else awakeAll = true end
+        for k, list in pairs(shelves) do
+            if kind == nil or k == kind then
+                for _, shelf in ipairs(list) do shelf.Tell() end
+            end
+        end
+    end
+
+    local function gone(kind, frame)
+        rowInfo[frame] = nil
+        local m = made[kind]
+        if m and m[frame] ~= nil then Report.Gone(kind, frame, m[frame]) end
+    end
+
+    function Report.Shelf(spec)
+        local kind, host = spec.kind, spec.host
+        local shelf = {}
+        local told, run = {}, 0 -- frame -> whether it's been told what it holds
+
+        function shelf.On() return awakeAll or awake[kind] == true end
+
+        function shelf.Clear()
+            if next(told) == nil then return end
+            run = run + 1
+            local was = told
+            told = {}
+            for frame in pairs(was) do gone(kind, frame) end
+        end
+
+        function shelf.Tell(fresh)
+            if not shelf.On() then return end
+            if not host:IsVisible() then return shelf.Clear() end
+            -- A plugin's handler can make the list fill again. That fill tells
+            -- everything left, so this older one stops.
+            run = run + 1
+            local mine = run
+            local was, now, list, drop = told, {}, {}, {}
+            DUI.SafeCall(spec.frames, function(frame, unit, info, isPreview)
+                local keep = fresh ~= nil and was[frame] == true and not fresh[frame]
+                now[frame] = keep
+                if not keep then list[#list + 1] = { frame, unit, info, isPreview == true } end
+            end)
+            for frame in pairs(was) do
+                if now[frame] == nil then drop[#drop + 1] = frame end
+            end
+            for _, frame in ipairs(drop) do now[frame] = false end
+            told = now
+            for _, frame in ipairs(drop) do
+                now[frame] = nil
+                gone(kind, frame)
+                if run ~= mine then return end
+            end
+            for _, t in ipairs(list) do
+                local frame = t[1]
+                now[frame] = true
+                Report.Holds(kind, frame, t[2], t[3], t[4])
+                if run == mine and (counts.FrameStyled or 0) > 0 then Report.Styled(kind, frame, t[4]) end
+                if run == mine and Report.Painting(kind) then Report.Painted(kind, frame, t[3]) end
+                if run ~= mine then return end
+            end
+        end
+
+        host:HookScript("OnShow", function() shelf.Tell() end)
+        host:HookScript("OnHide", shelf.Clear)
+        local all = shelves[kind]
+        if not all then
+            all = {}
+            shelves[kind] = all
+            Report.onlyOnShow[kind] = true
+            Report.Parts(kind, spec.parts)
+            Report.Repainter(kind, function()
+                for _, s in ipairs(all) do
+                    if s.host:IsVisible() then s.refill() end
+                end
+            end, true)
+        end
+        shelf.host, shelf.refill = host, spec.refill
+        all[#all + 1] = shelf
+        return shelf
+    end
+end
 
 -- The list went away (its window closed), so every row lets go of its key.
 function Report.ListClear(kind)
@@ -605,6 +715,11 @@ end
 openShared("aura")
 Report.Lockable("aura")
 
+-- Holding something now, real or preview.
+function Report.OnShow(kind, frame)
+    return (live[kind] and live[kind][frame] ~= nil) or (previews[kind] and previews[kind][frame] ~= nil) or false
+end
+
 -- Every frame of kind ever made (real first, then previews), once each.
 local function eachMade(kind, fn)
     local m = made[kind]
@@ -612,7 +727,9 @@ local function eachMade(kind, fn)
     local list = {}
     for pass = 1, 2 do
         for frame, isPreview in pairs(m) do
-            if isPreview == (pass == 2) then list[#list + 1] = frame end
+            if isPreview == (pass == 2) and (not Report.onlyOnShow[kind] or Report.OnShow(kind, frame)) then
+                list[#list + 1] = frame
+            end
         end
     end
     for _, frame in ipairs(list) do fn(frame) end
@@ -684,6 +801,7 @@ stopPainterRef = stopPainter
 -- plugin's name sorts first) is kept and painted once its parts are known.
 local function startPainter(owner, kind, fn, opts)
     if type(kind) ~= "string" or kind == "" or type(fn) ~= "function" then return nil end
+    Report.Wake(kind)
     local e = { fn = fn, owner = owner, kind = kind, owns = {}, painter = true }
     if type(opts) == "table" and type(opts.owns) == "table" then
         for _, part in ipairs(opts.owns) do
@@ -1416,6 +1534,31 @@ function API.ShopItem(frame)
     return t.tab, t.index, t.id, t.link
 end
 
+-- What an Auction House row shows (1.31): page ("buy" | "mine"), the game's
+-- item key (a copy), itemID, and on My auctions the auction's ID. Nil for
+-- anything else.
+function API.AuctionItem(frame)
+    local m = made.auctionrow
+    local t = type(frame) == "table" and m and m[frame] ~= nil and rowInfo[frame]
+    if type(t) ~= "table" then return nil end
+    local key
+    if type(t.itemKey) == "table" then
+        key = {}
+        for k, v in pairs(t.itemKey) do key[k] = v end
+    end
+    return t.page, key, t.id, t.auctionID
+end
+
+-- What a quest's item tile shows (1.31): questID, type ("required" | "choice"
+-- | "reward"), the game's index within that type, link (nil until the game
+-- has the item). Nil for anything else.
+function API.QuestItem(frame)
+    local m = made.questitem
+    local t = type(frame) == "table" and m and m[frame] ~= nil and rowInfo[frame]
+    if type(t) ~= "table" then return nil end
+    return t.questID, t.type, t.index, t.link
+end
+
 -- The quest tracker's row for a quest, while visible.
 function API.GetQuestRow(questID)
     if type(questID) ~= "number" then return nil end
@@ -1439,6 +1582,7 @@ end
 
 -- for frame, unit in API.Frames("raid") do ... end
 function API.Frames(kind)
+    if type(kind) == "string" then Report.Wake(kind) end
     local l = type(kind) == "string" and live[kind]
     local frames, units, n, i = {}, {}, 0, 0
     if l then
@@ -1672,19 +1816,64 @@ function API.ClassColor(token) return DUI.Style.ClassColor(token) end
 
 API.Speed = { FAST = DUI.Motion.FAST, NORMAL = DUI.Motion.NORMAL, SLOW = DUI.Motion.SLOW }
 
--- Eases a region of yours to toAlpha. speed is a number or "FAST"/"NORMAL"/"SLOW".
--- Stepped from its current alpha (Motion.AlphaTo, no animation group). A
--- hidden region only gets its alpha set; it is never shown (it may be protected).
-function API.Fade(region, toAlpha, speed)
-    if type(region) ~= "table" or type(toAlpha) ~= "number" then return end
-    local Motion = DUI.Motion
-    -- Only names from API.Speed, since any other key of Motion is a function.
-    local dur = type(speed) == "number" and speed or API.Speed[speed] or Motion.NORMAL
-    if not region:IsShown() then
-        region:SetAlpha(toAlpha)
-        return
+do
+    local function num(v) return type(v) == "number" and not DUI.IsSecret(v) end
+    -- A speed's seconds: a number, or a name from API.Speed (any other key of
+    -- Motion is a function), else NORMAL.
+    local function seconds(speed)
+        if num(speed) then return speed end
+        return type(speed) == "string" and API.Speed[speed] or DUI.Motion.NORMAL
     end
-    Motion.AlphaTo(region, toAlpha, dur)
+
+    -- Eases a region of yours to toAlpha. speed is a number or "FAST"/"NORMAL"/"SLOW".
+    -- Stepped from its current alpha (Motion.AlphaTo, no animation group). A
+    -- hidden region only gets its alpha set; it is never shown (it may be protected).
+    function API.Fade(region, toAlpha, speed)
+        if type(region) ~= "table" or not num(toAlpha) then return end
+        local Motion = DUI.Motion
+        if not region:IsShown() then
+            Motion.HoldAlpha(region, toAlpha)
+            return
+        end
+        Motion.StopEntrance(region)
+        Motion.AlphaTo(region, toAlpha, seconds(speed))
+    end
+
+    -- Entrances for a region of yours (1.32), ending at rest and full alpha. Pop
+    -- grows it from a share of its size; SlideIn glides it in from dx, dy pixels
+    -- away, after delay seconds. Only drawn that way: its anchors and size never
+    -- change. A hidden region only gets its alpha set (false).
+    local function entering(region)
+        if type(region) ~= "table" or not region.CreateAnimationGroup then return false end
+        DUI.Motion.HoldAlpha(region, 1)
+        return region:IsShown() == true
+    end
+    function API.Pop(region, from, speed)
+        if not entering(region) then return false end
+        DUI.Motion.Pop(region, num(from) and math.max(0.01, from) or nil, seconds(speed))
+        return true
+    end
+    function API.SlideIn(region, dx, dy, speed, delay)
+        if not (num(dx) and num(dy)) or not entering(region) then return false end
+        DUI.Motion.SlideIn(region, dx, dy, seconds(speed), num(delay) and math.max(0, delay) or nil)
+        return true
+    end
+
+    -- me.Tween(key, from, to, speed, step, done) (1.32): step(value) each frame on
+    -- the way, then done(). Keys are each addon's own (a name or a frame), and a
+    -- new tween on a key replaces the one running.
+    local tweenKeys = {}   -- addon -> { [key] = its token for Motion.Tween }
+    function Report.Tween(name, key, from, to, speed, step, done)
+        if type(key) == "nil" or not (num(from) and num(to)) or type(step) ~= "function" then return false end
+        local keys = tweenKeys[name]
+        if not keys then keys = setmetatable({}, { __mode = "k" }); tweenKeys[name] = keys end
+        local token = keys[key]
+        if not token then token = {}; keys[key] = token end
+        DUI.Motion.Tween(token, from, to, seconds(speed),
+            function(v) DUI.SafeCallAs(name, step, v) end,
+            type(done) == "function" and function() DUI.SafeCallAs(name, done) end or nil)
+        return true
+    end
 end
 
 -- Named things. API.For(name) returns a view tied to a plugin's (or addon's)
@@ -1692,7 +1881,7 @@ end
 -- its errors carry the name.
 
 local views = {}
-local pending = {} -- pageId -> groups held until the page exists { group, after, name }
+local pending = {} -- groups held until login { pageId, group, after, name }, in order
 
 local function chat(fmt, ...) DUI.Print(string.format(fmt, ...)) end
 
@@ -1744,24 +1933,18 @@ local function pluginRow(src, scope, owner)
     return item
 end
 
--- Puts a plugin's group on its page (once). True when it was placed.
-local function placeGroup(pageId, entry)
-    local page = DUI.Options.GetPage(pageId)
-    if not page then return false end
+-- Puts a plugin's group in the plugin's own section: on the page it names when
+-- that page is the plugin's, else on its Settings page (Options.AddPluginCard).
+local function placeGroup(entry)
     local scope = str(entry.group.scope) or entry.name
     if not DUI:GetModule(scope) then
-        -- Daylight UI's pages are built before a plugin's addon loads (and registers its
-        -- module), so until login it waits. At login it's placed or rejected.
-        if not DUI.loggedIn then return false end
-        entry.done = true
         DUI.Print(string.format(L["%s: its options need a module called %s."], entry.name, scope))
-        return true
+        return
     end
-    entry.done = true
     local card = {}
     for k, v in pairs(entry.group) do card[k] = v end
     card.tab = nil -- never starts a tab of the page
-    card.label = string.format("%s - %s", tostring(entry.group.label or ""), string.format(L["From %s"], entry.name))
+    card.label = str(entry.group.label) or entry.name
     local items = {}
     for i, src in ipairs(entry.group.items or {}) do
         -- Validated like Daylight UI's own pages' rows (Options.Validate). A bad one is left
@@ -1781,6 +1964,11 @@ local function placeGroup(pageId, entry)
         end
     end
     card.items = items
+    local page = DUI.Options.GetPage(entry.pageId)
+    if not (page and page.owner and page.section == DUI.Options.PluginSection(entry.name).id) then
+        DUI.Options.AddPluginCard(entry.name, card, scope)
+        return
+    end
     local at = #page.groups + 1
     if type(entry.after) == "string" then
         for i, g in ipairs(page.groups) do
@@ -1789,37 +1977,15 @@ local function placeGroup(pageId, entry)
     end
     table.insert(page.groups, at, card)
     DUI.Fire("OptionsChanged")
-    return true
 end
 
--- Each page's waiting list is taken out first (placing fires OptionsChanged,
--- which re-enters here), placed in arrival order, and whatever didn't land
--- goes back in front of anything queued meanwhile.
-local function placePending()
-    local ids = {}
-    for pageId in pairs(pending) do ids[#ids + 1] = pageId end
-    for _, pageId in ipairs(ids) do
-        local list = pending[pageId]
-        pending[pageId] = nil
-        local left = {}
-        for _, entry in ipairs(list or {}) do
-            -- Each runs under its plugin's name, so one that errors is reported and
-            -- dropped without taking other plugins' waiting groups with it.
-            if not entry.done then
-                local ok, landed = callAs(entry.name, placeGroup, pageId, entry)
-                if ok and not landed then left[#left + 1] = entry end
-            end
-        end
-        if #left > 0 then
-            local more = pending[pageId]
-            if more then for _, e in ipairs(more) do left[#left + 1] = e end end
-            pending[pageId] = left
-        end
-    end
-end
-
-DUI.On("OptionsChanged", function() if next(pending) then placePending() end end)
-DUI.On("Login", function() if next(pending) then placePending() end end)
+-- Each runs under its plugin's name, so one that errors is reported and dropped
+-- without taking other plugins' waiting groups with it.
+DUI.On("Login", function()
+    local list = pending
+    pending = {}
+    for _, entry in ipairs(list) do callAs(entry.name, placeGroup, entry) end
+end)
 
 local View = {}
 
@@ -2330,6 +2496,26 @@ function View.AddWindowMotion(v, key, spec)
     return true
 end
 
+-- Number tweens (1.32): API.lua's Report.Tween, next to API.Fade.
+function View.Tween(v, ...) return Report.Tween(v.name, ...) end
+
+-- Bar animations (1.32): me.AddBarMotion(key, { label, flow, build, layout,
+-- paint, react }) adds one to every Bar animation menu as "Plugin:key", drawn
+-- with the handle m (BarFxPlugin.lua). Called again, it updates it.
+function View.AddBarMotion(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label)
+        or type(spec.build) ~= "function" or type(spec.paint) ~= "function" then
+        chat(L["%s: a bar animation needs a key, a label, a build and a paint function."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.BarFx.STYLES[full] then Report.Count(v.name, "barmotions") end
+    DUI.BarFx.AddPlugin(full, v.name, { label = spec.label, flow = spec.flow == true, build = spec.build, paint = spec.paint,
+        layout = type(spec.layout) == "function" and spec.layout or nil,
+        react = type(spec.react) == "function" and spec.react or nil })
+    return true
+end
+
 -- The window motions a player can pick (1.20), Glide first: a list of { key, label }.
 function API.WindowMotions()
     local M, out = DUI.Motion, {}
@@ -2728,8 +2914,8 @@ end
 -- (data.spellID); 1.12 adds "world" (data.name) and "compare" (an equipped
 -- item's compare tooltip, as item), and data.style ("rich" or "simple").
 -- lines.Line(label, value, color), lines.Text(text, color), lines.Hint(text),
--- lines.Gap(); 1.12: lines.Row, Bar, Tag, Section, Tiles. Runs after
--- Daylight UI's own lines.
+-- lines.Gap(); 1.12: lines.Row, Bar, Tag, Section, Tiles; 1.31: lines.Chip (a
+-- compare card's "If you swap" row). Runs after Daylight UI's own lines.
 local tooltipLines = { unit = {}, item = {}, spell = {}, world = {}, compare = {} }
 function Report.TooltipLines(kind) return tooltipLines[kind] end
 function View.AddTooltipLines(v, kind, fn)
@@ -3749,34 +3935,26 @@ function View.RegisterCommand(v, word, fn, help)
     return true
 end
 
--- Pages that rebuild their groups from scratch (a plugin's group would vanish).
-local OWN_GROUPS = { plugins = true, profiles = true, gradients = true }
-
 -- group = { label, desc?, items }. Rows with a key store it in the plugin's
--- own settings. A page that doesn't exist yet (module off, not built) gets it
--- when it appears. after is the label of a group on that page to follow.
+-- own settings. It always lands in the plugin's own section: on pageId when
+-- that is one of the plugin's pages (after the group labeled after), else on
+-- the plugin's Settings page. Before login it waits, since the plugin's own
+-- module and pages may still be on their way.
 function View.AddOptionsGroup(v, pageId, group, after)
     if not str(pageId) or type(group) ~= "table" or type(group.items) ~= "table" then return false end
-    if OWN_GROUPS[pageId] then
-        chat(L["%s: the %s page makes its own groups and takes none from plugins."], v.name, pageId)
-        return false
+    local entry = { pageId = pageId, group = group, after = after, name = v.name }
+    if not DUI.loggedIn then
+        pending[#pending + 1] = entry
+        return true
     end
-    local entry = { group = group, after = after, name = v.name }
-    local ok, landed = callAs(v.name, placeGroup, pageId, entry)
-    if not ok then return false end
-    if not landed then
-        local list = pending[pageId]
-        if not list then list = {}; pending[pageId] = list end
-        list[#list + 1] = entry
-    end
-    return true
+    return (callAs(v.name, placeGroup, entry))
 end
 
 -- Skins another addon's window in Daylight UI's look when that addon loads: fn(Kit)
 -- runs once it's there (return false to be called again as more addons
 -- load). This is the Skins engine's third-party kind: an error in fn names
--- the addon once in chat and stops it. The player gets a switch for it beside
--- the built-in addon skins. False when the Skins module isn't present. A plugin the game
+-- the addon once in chat and stops it. The player gets a switch for it in the
+-- plugin's own section. False when the Skins module isn't present. A plugin the game
 -- loads before DaylightUI_Skins (name sorts first) has its skin held until
 -- Skins loads.
 local SKINS_ADDON = "DaylightUI_Skins"
@@ -3813,11 +3991,11 @@ function View.RegisterSkin(v, addon, fn)
     local key = prefixed(v, addon)
     if skinKeys[key] then return true end
     local Skins = skinsReady()
-    -- Its own switch on Extras > Window skins, under Other addons, like the
-    -- skins Daylight UI ships. Saved per profile; no dots in the key (a path).
+    -- Its own switch, on the plugin's Settings page. Saved per profile beside
+    -- the skins Daylight UI ships; no dots in the key (a path).
     local switch = ("plugin_" .. v.name .. "_" .. addon):gsub("[^%w_]", "_")
     local def = { key = key, addon = addon, label = addon, apply = fn, switch = switch,
-        switchSpec = { addon = addon, label = addon,
+        switchSpec = { addon = addon, label = addon, plugin = v.name,
             desc = string.format(L["Its windows in Daylight UI style, dressed by %s."], v.name) } }
     if Skins then
         skinKeys[key] = true

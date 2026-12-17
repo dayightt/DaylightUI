@@ -209,6 +209,7 @@ local function deleteOver(row, key)
             Panel.Paint()
             if #F().Sets() == 0 then W().CloseMenu() else Panel.SetsMenu(Panel.ctl.saved) end
         end, 16, 8)
+        DUI.Pad.KeepStop(setDelete)
     end
     if not key then
         if setDelete.row == row then setDelete:Hide(); setDelete.row = nil end

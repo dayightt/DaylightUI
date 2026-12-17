@@ -333,7 +333,11 @@ function Progress.Render(keep)
     Progress.off = math.min(Progress.off, most)
     for i, row in ipairs(levels) do
         local b = page.cards[i]
-        if not b then b = makeCard(page.clip); page.cards[i] = b end
+        if not b then
+            b = makeCard(page.clip)
+            b.OnSmartNavSelect = function() Progress.Reveal(i) end
+            page.cards[i] = b
+        end
         b:Show()
         local reached = was and was < row.level and earned >= row.level
         paintCard(b, row, earned, reached)
@@ -370,12 +374,22 @@ function Progress.Render(keep)
 end
 
 -- Mouse wheel over the cards moves one card, gliding (only with more than four).
-function Progress.Wheel(delta)
+function Progress.Wheel(delta) Progress.GoTo((Progress.goal or Progress.off or 0) - delta) end
+
+-- Card i under the controller's D-pad: the track moves just far enough to show it.
+function Progress.Reveal(i)
+    local off = Progress.goal or Progress.off or 0
+    if i <= off then Progress.GoTo(i - 1)
+    elseif i > off + Progress.SHOW then Progress.GoTo(i - Progress.SHOW) end
+end
+
+-- Glides until `to` cards are past the left edge.
+function Progress.GoTo(to)
     local data = Progress.data
     local page = Progress.page
     if not (data and page) then return end
     local most = math.max(#data.levels - Progress.SHOW, 0)
-    local to = math.max(0, math.min(most, (Progress.goal or Progress.off or 0) - delta))
+    to = math.max(0, math.min(most, to))
     if to == (Progress.goal or Progress.off) then return end
     Progress.goal = to
     local from = Progress.off or 0

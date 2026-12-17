@@ -630,15 +630,9 @@ function Pages.Later(def)
     end
 end
 
--- Where an options page sits in the window, e.g. "General > Appearance".
+-- Where an options page sits in the window, e.g. "Look › Appearance".
 function Pages.Where(pageId)
-    local Options = DUI.Options
-    local page = Options.GetPage(pageId)
-    if not page then return nil end
-    for _, s in ipairs(Options.Sections()) do
-        if s.id == page.section then return Options.Text(s.label) .. " > " .. Options.Text(page.label) end
-    end
-    return Options.Text(page.label)
+    return DUI.Options.Where(pageId)
 end
 
 function Pages.Module(name)

@@ -179,52 +179,7 @@ Looks.KINDS = {
         box = function(parent) return moduleNs("UnitFrames").Sample.InstantLooks(parent) end,
         apply = function(k, set) set("UnitFrames", "casts.instant", k == "on") end,
     },
-    -- New in 2.8: creature icons on NPC portraits. Profiles from before kept
-    -- NPC faces, so only players whose frames show class icons in Daylight
-    -- UI's or a Jiberish style are asked; with a 2D or 3D face on any frame
-    -- the icons would clash, so those keep faces without a question.
-    npcIcons = {
-        title = "NPC icons",
-        desc = "New: NPCs can show an icon for what they are (beast, undead, demon and more) in your class icon portraits, and friendly NPCs a friendly one, in place of their face. Want them?",
-        rail = "NPC icons",
-        keys = { "on", "off" }, new = "on",
-        ref = { "UnitFrames", "portraits.npc" },
-        shown = function(v) return v == true and "on" or "off" end,
-        available = function() return Looks.NpcIconsFit() end,
-        box = function(parent) return Looks.NpcIcons(parent) end,
-        apply = function(k, set)
-            set("UnitFrames", "portraits.npc", k == "on")
-            if k == "on" and DUI:Get("UnitFrames", "portraits.npcLook") == nil then
-                set("UnitFrames", "portraits.npcLook", "daylight")
-            end
-        end,
-    },
 }
-
--- The frames an NPC can show up in.
-Looks.NPC_FRAMES = { target = true, targettarget = true, focus = true, pet = true }
-
--- Whether the NPC icons question fits the profile in use: icons still off, a
--- frame an NPC shows up in showing class icons in Daylight UI's own or a
--- Jiberish style, and no frame showing 2D or 3D faces.
-function Looks.NpcIconsFit()
-    local ns = moduleNs("UnitFrames")
-    local UF = type(ns) == "table" and ns.UF
-    if type(UF) ~= "table" or type(UF.NPC_ICONS) ~= "table" then return false end
-    if DUI:Get("UnitFrames", "portraits.npc") == true then return false end
-    local style = DUI:Get("UnitFrames", "portraits.icons")
-    if type(style) ~= "string" or not UF.ICON_STYLES[style] then return false end
-    if style ~= "daylight" and UF.ICON_BUILT_IN[style] then return false end
-    local icons = false
-    for _, id in ipairs(Looks.PORTRAIT_FRAMES) do
-        if id ~= "player" then
-            local mode = DUI:Get("UnitFrames", id .. ".portrait")
-            if mode == "2d" or mode == "3d" then return false end
-            if mode == "class" and Looks.NPC_FRAMES[id] then icons = true end
-        end
-    end
-    return icons
-end
 
 -- The nameplates' preview: a few friendly players' names over the world, in
 -- their class colors at the standard name size, with or without the default
@@ -466,43 +421,6 @@ function Looks.Reminders(parent)
     end)
 end
 
--- The NPC icons' preview: an enemy beast (the sheet's first square) and a
--- friendly NPC as icons, or as faces (your own stands in for theirs).
-Looks.NPC_H = 64
-Looks.NPC_TILE, Looks.NPC_GAP = 56, 12
-Looks.NPC_LOOKS = {
-    { key = "on", name = "NPC icons", line = "What each NPC is, in your icon style's place." },
-    { key = "off", name = "Faces", line = "Each NPC's own face, as before." },
-}
-function Looks.NpcIcons(parent)
-    local set = moduleNs("UnitFrames").UF.NPC_ICONS.daylight
-    return pair(parent, Looks.NPC_LOOKS, Looks.NPC_H, function(key, f)
-        local size, gap = Looks.NPC_TILE, Looks.NPC_GAP
-        local row = CreateFrame("Frame", nil, f)
-        row:SetSize(size * 2 + gap, size)
-        row:SetPoint("CENTER", f, "CENTER", 0, 0)
-        for i = 1, 2 do
-            local b = CreateFrame("Frame", nil, row)
-            b:SetSize(size, size)
-            b:SetPoint("LEFT", row, "LEFT", (i - 1) * (size + gap), 0)
-            Style.Shell(b, { lean = true })
-            local tex = b:CreateTexture(nil, "ARTWORK")
-            tex:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
-            tex:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
-            if key == "off" then
-                SetPortraitTexture(tex, "player")
-                Style.CropIcon(tex)
-            elseif i == 1 then
-                tex:SetTexture(set.foes)
-                tex:SetTexCoord(0, 0.25, 0, 0.25)
-            else
-                tex:SetTexture(set.friendly)
-            end
-        end
-        return row
-    end)
-end
-
 -- The border glow's preview: a frame in the standard look with the Soft glow,
 -- and the same frame with its plain shadow.
 Looks.GLOW_H = 64
@@ -549,13 +467,6 @@ end
 
 function Looks.Apply(kind, k, set)
     Looks.KINDS[kind].apply(k, set or function(scope, path, v) DUI:Set(scope, path, v) end)
-end
-
--- The options page that holds the setting, for "Change it later".
-function Looks.Later(kind)
-    local r = Looks.KINDS[kind].ref
-    local page = DUI.InstallerPages.Find(r[1], r[2])
-    return page and page.id or nil
 end
 
 -- One look's pieces in the preview box: its drawing, its name, its line.

@@ -538,6 +538,10 @@ function Chat.OnLink(frame, link, text, button)
             end
             return
         end
+        -- In a chat lockdown the game's insert, run from here, would have the
+        -- game refuse the player's whole line (DUI.InsertLink).
+        if button == "LeftButton" and IsModifiedClick and IsModifiedClick("CHATLINK") and DUI.Pad.Lockdown()
+            and type(text) == "string" and not secret(text) and DUI.InsertLink(text) then return end
         SetItemRef(link, text, button, nil)
         return
     end

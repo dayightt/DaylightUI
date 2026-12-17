@@ -222,11 +222,55 @@ local function paintGlyph(f)
     f.glyph:SetText(text)
 end
 
+-- The tooltip the game's own button shows (ActionBarActionButtonMixin:SetTooltip,
+-- and GamepadActionBarButtonFlyoutMixin's for a flyout with one spell). The game
+-- asks UpdateTooltip again while it's up, so a cooldown counts down in it.
+local overCopy      -- the copy under the mouse
+local function showTip(f)
+    f.UpdateTooltip = nil
+    local tip, slot, b = _G.GameTooltip, f:GetAttribute("action"), f.game
+    if not tip then return end
+    if not slot then
+        if tip:GetOwner() == f then tip:Hide() end
+        return
+    end
+    if GetCVar("UberTooltips") == "1" then
+        GameTooltip_SetDefaultAnchor(tip, f)
+    else
+        tip:SetOwner(f, "ANCHOR_RIGHT")
+    end
+    local single = type(b) == "table" and b.isFlyoutAction and b.spellID or nil
+    if type(single) == "number" and not DUI.IsSecret(single) then
+        tip:SetSpellByID(single)
+    else
+        -- Whether it found anything to show, which may be hidden from addons.
+        local found = tip:SetAction(slot)
+        if DUI.IsSecret(found) or found then f.UpdateTooltip = showTip end
+    end
+end
+
+local function enterCopy(f)
+    overCopy = f
+    DUI.SafeCall(showTip, f)
+end
+
+local function leaveCopy(f)
+    if overCopy == f then overCopy = nil end
+    f.UpdateTooltip = nil
+    local tip = _G.GameTooltip
+    if tip and tip:GetOwner() == f then tip:Hide() end
+end
+
 local function makeCopy(parent, set, i)
     -- A check button with no template: every method the bars' look and painters
-    -- use, and nothing secure, so it can move in a fight. It takes no mouse.
+    -- use, and nothing secure, so it can move in a fight. The mouse only shows its
+    -- tooltip: a click goes through to whatever is under it.
     local f = CreateFrame("CheckButton", nil, parent)
-    f:EnableMouse(false)
+    f:SetMouseClickEnabled(false)
+    f:SetMouseMotionEnabled(true)
+    -- Before the look is put on, which adds its own to these.
+    f:SetScript("OnEnter", enterCopy)
+    f:SetScript("OnLeave", leaveCopy)
     f.padSet, f.padIndex = set, i
     f.at, f.from = {}, {}
     f:SetSize(PadBars.REST.square, PadBars.REST.square)
@@ -365,8 +409,11 @@ function PadBars.Sync(force)
         if f:GetAttribute("action") ~= slot then
             f:SetAttribute("action", slot)
             ns.Buttons.Moved(f)
+            f.UpdateTooltip = nil
         end
         f.game = b
+        -- Another spell came under the mouse, or one landed on an empty button.
+        if f == overCopy and not f.UpdateTooltip then DUI.SafeCall(showTip, f) end
         if force then f.specialKey = 0 end      -- matches nothing: painted again
     end)
     PadBars.Specials()
@@ -529,6 +576,10 @@ local function hush(frame, on)
     frame:SetAlpha(on and 0 or wanted[frame] or 1)
     setting = false
 end
+
+-- Whether this is one of the game's buttons made see-through. It still feels the
+-- mouse, so its tooltip would show over what looks like empty space.
+function PadBars.Unseen(btn) return hushed[btn] == true end
 
 function PadBars.Hush(on)
     local unit = unitOf()
@@ -722,6 +773,19 @@ DUI.On("SettingChanged", function(scope, path)
     end
     PadBars.Refresh()
 end)
+-- The button look changed (its border, glow, text, colors): the copies are dressed
+-- again like every other bar's buttons, then get their own pictures back.
+local restyleSoon = DUI.Soon(function()
+    if not holder then return end
+    for _, set in ipairs(PadBars.SETS) do
+        for _, f in ipairs(copies[set] or {}) do DUI.SafeCall(ns.Skin.Apply, f) end
+    end
+    if PadBars.On() then
+        DUI.SafeCall(PadBars.Sync, true)
+        DUI.SafeCall(PadBars.Place, false)
+    end
+end)
+DUI.On("ActionButtonLookChanged", restyleSoon)
 DUI.On("StyleChanged", function() if PadBars.On() then PadBars.Place(false) end end)
 -- A portrait on a targeting bar is drawn again when its unit changes.
 local portraitsSoon = DUI.Soon(function() if PadBars.On() then DUI.SafeCall(PadBars.Sync, true) end end)

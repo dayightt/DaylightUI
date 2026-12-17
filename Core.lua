@@ -10,9 +10,9 @@ DUI.ADDON_NAME = ADDON_NAME
 
 -- What the core files define. If one is missing at login (an update caught
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
-DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
+DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "PadInvite", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
     "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
-    "OptionsNav", "OptionsResults", "OptionsPanel", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
+    "OptionsNav", "OptionsResults", "OptionsPanel", "OptionsHome", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
     "InstallerUI", "InstallerChrome", "InstallerSteps", "InstallerPlugins", "InstallerLooks", "InstallerDuel", "Welcome", "Clashes", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
 DUI.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "dev"
 DUI.MEDIA = "Interface\\AddOns\\DaylightUI\\Media\\"
@@ -877,6 +877,7 @@ function DUI:RegisterModule(name, def)
     -- An addon that isn't a proper plugin gets its table back and nothing more.
     if DUI.Plugins and DUI.Plugins.Refused() then return def end
     def.name = name
+    def.madeBy = DUI.Plugins and DUI.Plugins.Maker() or nil -- another addon's folder
     modules[name] = def
     moduleOrder[#moduleOrder + 1] = name
     if DUI.loggedIn then DUI.EnableModule(def) end
@@ -1130,7 +1131,7 @@ DUI.RegisterEvent("ADDON_LOADED", function(_, name)
     if name == ADDON_NAME then
         DUI.DB.Init()
         if DUI.Palette then DUI.Palette.Apply() end
-        -- The language picked on Home, before any module file reads its text.
+        -- The language picked on Appearance, before any module file reads its text.
         DUI.UseLanguage(DUI.DB.Root().language)
         -- Before any module builds its text.
         DUI.Style.PickFont()

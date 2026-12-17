@@ -92,3 +92,120 @@ T.test("map open: pins and unexplored areas still draw on every open", function(
     T.eq(reveal, 2, "unexplored areas drawn on each open")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- A report: the map's bottom right corner could not be dragged, and its grip did
+-- not light under the mouse. The map is drawn as one picture, and the quest
+-- journal lies outside it, so the journal covered the grip whatever its level.
+T.test("map open: the corner grip lies over the quest journal, and in the map without it", function()
+    stub.Load({ skins = true, quests = true, before = function()
+        QW.world({ quests = { QW.quest(1, "Princess Must Die!", { zone = "Elwynn Forest", level = 10 }) },
+            zone = "Elwynn Forest", map = true })()
+        _G.UpdateUIPanelPositions = function() end
+    end })
+    stub.RunTimers()
+    local J, M = stub.quests.Journal, stub.skins.MapMove
+    local map, grip, journal = WorldMapFrame, M.grip, J.frame
+    map:SetSize(1000, 500)
+    map.__center = { 600, 500 }
+    QW.ShowLog(true)
+    stub.RunTimers()
+    T.eq(journal:IsVisible(), true)
+    T.eq(grip:IsVisible(), true)
+    T.truthy(stub.DrawnOver(grip, journal), "the grip over the journal")
+    T.truthy(stub.DrawnOver(grip, journal.quest.footer.frame), "and over its footer")
+    T.eq(select(2, grip:GetPoint(1)), map, "still in the map's corner")
+
+    -- A drag still sizes the map.
+    stub.cursorPos = { 1100, 250 }
+    grip:GetScript("OnMouseDown")(grip, "LeftButton")
+    stub.cursorPos = { 1000, 250 }
+    M.SizeStep()
+    T.near(map:GetScale(), 0.9, 0.011)
+    grip:GetScript("OnMouseUp")(grip, "LeftButton")
+    stub.RunOnUpdate(J.holder, 0.02)
+    T.near(grip:GetEffectiveScale(), map:GetEffectiveScale(), 0.001, "as big as the map makes it")
+    map:SetAlpha(0.5)
+    stub.RunOnUpdate(J.holder, 0.02)
+    T.near(grip:GetEffectiveAlpha(), 0.5, 0.001, "fades with the map as you move")
+    map:SetAlpha(1)
+
+    -- The quest list folded away: the grip stays, now in the map itself.
+    QuestMapFrame:Hide(); UpdateUIPanelPositions(map)
+    T.eq(journal:IsVisible(), false)
+    T.eq(grip:IsVisible(), true, "no journal: the grip is still there")
+    T.eq(grip:GetFrameStrata(), "HIGH")
+    T.eq(grip:GetFrameLevel(), M.GRIP_LEVEL)
+
+    -- Opened again in a fight.
+    stub.combat = true
+    QuestMapFrame:Show(); UpdateUIPanelPositions(map)
+    T.truthy(stub.DrawnOver(grip, journal), "over it in a fight too")
+    stub.combat = false
+
+    -- Maximized it's the game's: no grip. Back to small it returns.
+    map.isMaximized = true
+    M.Apply()
+    T.eq(grip:IsVisible(), false)
+    map.isMaximized = false
+    M.Apply()
+    T.eq(grip:IsVisible(), true)
+    T.truthy(stub.DrawnOver(grip, journal))
+
+    QW.ShowLog(false)
+    T.eq(grip:IsVisible(), false, "gone with the map")
+
+    -- The journal switched off with the map open.
+    QW.ShowLog(true)
+    stub.RunTimers()
+    DaylightUI:Set("Quests", "journal", false)
+    stub.RunTimers()
+    T.eq(J.holder:IsShown(), false)
+    T.eq(grip:IsVisible(), true, "the game's own quest list: the grip is in the map")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.UpdateUIPanelPositions = nil
+end)
+
+-- A report: the quest log's background opacity did nothing. The map window's own
+-- background lay behind the whole log, so 50% on top of its 85% still looked solid.
+T.test("map open: the map's background leaves the quest log's area, so its opacity shows", function()
+    stub.Load({ skins = true, quests = true, before = function()
+        QW.world({ quests = { QW.quest(1, "Princess Must Die!", { zone = "Elwynn Forest", level = 10 }) },
+            zone = "Elwynn Forest", map = true })()
+        WorldMapFrame:SetSize(1000, 500)
+        WorldMapFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        WorldMapFrame.QuestLog = QuestMapFrame
+        QuestMapFrame:ClearAllPoints()
+        QuestMapFrame:SetPoint("TOPRIGHT", WorldMapFrame, "TOPRIGHT", -3, -25)
+        QuestMapFrame:SetPoint("BOTTOMRIGHT", WorldMapFrame, "BOTTOMRIGHT", -3, 3)
+        _G.UpdateUIPanelPositions = function() end
+    end })
+    stub.RunTimers()
+    local J, DUI = stub.quests.Journal, DaylightUI
+    local s = DUI.Style.GetShell(WorldMapFrame)
+    local function open() return s.hole ~= nil end
+    QW.ShowLog(true)
+    stub.RunTimers()
+    T.eq(J.frame:IsVisible(), true)
+    T.eq(open(), true, "nothing of the map's behind the log")
+    local to = {}
+    for i = 1, s.bg:GetNumPoints() do to[#to + 1] = (select(2, s.bg:GetPoint(i))) end
+    T.truthy(to[2] == QuestMapFrame and to[3] == QuestMapFrame, "the map's background ends at the log")
+    for _, t in pairs(s.holeParts) do
+        local a, b = { t:GetVertexColor() }, { s.bg:GetVertexColor() }
+        T.deq(a, b, "the strips around it in the same color")
+    end
+    -- The panel folded away, and another addon's tab in it: the window is whole again.
+    QuestMapFrame:Hide(); UpdateUIPanelPositions(WorldMapFrame)
+    T.eq(open(), false, "whole without the log")
+    QuestMapFrame:Show(); UpdateUIPanelPositions(WorldMapFrame)
+    T.eq(open(), true)
+    -- A repaint keeps it, and the journal switched off gives the game's log its back.
+    DUI.Style.LayoutShell(s)
+    T.truthy(select(2, s.bg:GetPoint(2)) == QuestMapFrame, "a repaint keeps the gap")
+    DUI:Set("Quests", "journal", false)
+    stub.RunTimers()
+    T.eq(open(), false, "the game's own log has the map's background")
+    T.eq(select(2, s.bg:GetPoint(2)), s, "laid over the whole window")
+    for _, t in pairs(s.holeParts) do T.eq(t:IsShown(), false) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

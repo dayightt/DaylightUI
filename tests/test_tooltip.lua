@@ -204,6 +204,51 @@ T.test("tooltip: fades in quickly as it shows, at once in combat or with motion 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game shows a compare tooltip more than once as it fills it
+-- (TooltipComparisonManager: ProcessInfo's Show, then SetShown, and an item
+-- button compares twice), and each Show puts the alpha back to 1 after OnShow
+-- set it to 0. Drawn like that it flashed for a frame. The tooltip it hangs on
+-- updates last, so that update must put the fade back.
+T.test("tooltip: the compares never draw at full opacity before their fade, nor a clicked link's popup", function()
+    login(function()
+        GameTooltip.shoppingTooltips = { stub.CompareTooltip("ShoppingTooltip1"), stub.CompareTooltip("ShoppingTooltip2") }
+        ItemRefTooltip.shoppingTooltips = { stub.CompareTooltip("ItemRefShoppingTooltip1"), stub.CompareTooltip("ItemRefShoppingTooltip2") }
+    end)
+    local M = DaylightUI.Motion
+    local function tick(dt)
+        local d = M.Driver()
+        if d then stub.RunOnUpdate(d, dt) end
+    end
+    for _, main in ipairs({ GameTooltip, ItemRefTooltip }) do
+        local name = main:GetName()
+        local all = { main, main.shoppingTooltips[1], main.shoppingTooltips[2] }
+        -- One frame: every fill, then the main tooltip's update, then the draw.
+        local function frame()
+            for _, tip in ipairs(all) do tip:Show(); tip:SetShown(true) end
+            main:GetScript("OnUpdate")(main, 0.01)
+        end
+        main:Hide()
+        tick(1)
+        stub.Advance(1)
+        frame()
+        for i, tip in ipairs(all) do T.eq(tip:GetAlpha(), 0, name .. " " .. i .. ": clear in the frame it appears") end
+        tick(M.NORMAL / 2)
+        local part = {}
+        for i, tip in ipairs(all) do
+            part[i] = tip:GetAlpha()
+            T.truthy(part[i] > 0 and part[i] < 1, name .. " " .. i .. ": partway")
+        end
+        stub.Advance(M.NORMAL / 2)
+        frame()
+        for i, tip in ipairs(all) do T.eq(tip:GetAlpha(), part[i], name .. " " .. i .. ": a refill mid-fade doesn't flash it") end
+        tick(M.NORMAL)
+        stub.Advance(M.NORMAL)
+        frame()
+        for i, tip in ipairs(all) do T.eq(tip:GetAlpha(), 1, name .. " " .. i .. ": there when the fade ends") end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- An owner's UpdateTooltip, every 0.2 s from the game's GameTooltip_OnUpdate:
 -- some hide the tooltip first and fill it again (DialogueUI's reward items
 -- with its Use Blizzard Tooltip option). Hidden and shown in one frame is

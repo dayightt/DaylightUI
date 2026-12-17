@@ -701,3 +701,28 @@ T.test("legacy challenges: opening a challenge lifts its steps in and glides the
     T.eq(row.steps[1]:GetAlpha(), 1)
     clean()
 end)
+
+T.test("legacy on a controller: the D-pad reaching a reward past the edge brings it into view", function()
+    local levels = LW.Levels()
+    levels[5] = { level = 70, rewards = { { itemID = 504, name = "Spectral Crown", icon = 1005, rewardType = 1 } } }
+    levels[6] = { level = 85, rewards = { { itemID = 505, name = "Spectral Throne", icon = 1006, rewardType = 1 } } }
+    local ns = load({ levels = levels })
+    open(ns)
+    local P = ns.Progress
+    T.eq(P.off, 0)
+    local cards = P.page.cards
+    local function land(i)
+        T.truthy(cards[i].OnSmartNavSelect, "the card knows when the D-pad is on it")
+        cards[i]:OnSmartNavSelect()
+        frame(20)
+    end
+    land(2)
+    T.eq(P.off, 0, "a card in view: nothing moves")
+    land(5)
+    T.eq(P.off, 1, "the fifth comes in")
+    land(6)
+    T.eq(P.off, 2)
+    land(1)
+    T.eq(P.off, 0, "and back to the first")
+    clean()
+end)

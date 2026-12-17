@@ -363,6 +363,7 @@ end
 
 function QW.map()
     local map = CreateFrame("Frame", "WorldMapFrame", UIParent)
+    map.__frameBuffer = true   -- Blizzard_WorldMap.xml: frameBuffer="true"
     map:Hide()
     local qm = CreateFrame("Frame", "QuestMapFrame", map)
     qm:SetFrameStrata("HIGH")

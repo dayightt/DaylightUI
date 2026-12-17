@@ -2499,6 +2499,63 @@ T.test("bags: opening the bag merges part stacks of one item into as few slots a
     T.falsy(CursorHasItem(), "nothing left on the cursor")
 end)
 
+-- A server that takes a moment: both slots stay locked and read as before until
+-- the move lands, beats tenths of a second later. Never lands with beats nil.
+local function slowServer(beats)
+    local pickup, from = C_Container.PickupContainerItem, nil
+    C_Container.PickupContainerItem = function(bag, slot)
+        if not from then
+            from = { bag, slot }
+            world.items[bag][slot].isLocked = true
+            return
+        end
+        local a, b = from, { bag, slot }
+        from = nil
+        world.items[b[1]][b[2]].isLocked = true
+        if not beats then return end
+        local left = beats
+        local function land()
+            left = left - 1
+            if left > 0 then C_Timer.After(0.1, land); return end
+            world.items[a[1]][a[2]].isLocked, world.items[b[1]][b[2]].isLocked = nil, nil
+            pickup(a[1], a[2])
+            pickup(b[1], b[2])
+        end
+        C_Timer.After(0.1, land)
+    end
+end
+
+T.test("bags: stacking waits for a slow server instead of giving up on the item", function()
+    local ns = catLogin()
+    cursorWorld()
+    for slot = 3, 5 do
+        world.items[1][slot] = { iconFileID = 108, stackCount = 2, quality = 1, hyperlink = "|Hitem:8|h", itemID = 8 }
+    end
+    slowServer(3)
+    local done = 0
+    ns.Stack.Run(function() done = done + 1 end)
+    for _ = 1, 10 do stub.RunTimers() end
+    T.eq(world.items[0][8].stackCount, 18, "5 + 7 + 2 + 2 + 2 Bread in one stack")
+    for _, slot in ipairs({ 1, 3, 4, 5 }) do T.isnil(world.items[1][slot], "slot " .. slot .. " went in") end
+    T.eq(done, 1, "the run ends once")
+end)
+
+T.test("bags: stacking ends when a move never lands, or a fight starts while it waits", function()
+    local ns = catLogin()
+    cursorWorld()
+    slowServer(nil)
+    local done = 0
+    ns.Stack.Run(function() done = done + 1 end)
+    for _ = 1, 20 do stub.RunTimers() end
+    T.eq(done, 1, "gives up and says it's done")
+    for _, slots in pairs(world.items) do for _, info in pairs(slots) do info.isLocked = nil end end
+    ns.Stack.Run(function() done = done + 1 end)
+    stub.EnterCombat()
+    stub.RunTimersOnce()
+    T.eq(done, 2, "a fight ends the wait at once")
+    stub.LeaveCombat()
+end)
+
 T.test("bags: no stacking in combat, while trading, or with the setting off", function()
     local ns = catLogin()
     cursorWorld()
@@ -2537,6 +2594,70 @@ T.test("bags: stacks show apart while trading, at the mail and auction house, or
     stub.RunTimers()
     T.truthy(other:IsShown(), "combining off")
     T.isnil(full.dluiCount)
+end)
+
+-- The tool row's Combine stacks button (combineButton, off unless turned on).
+T.test("bags: the Combine stacks button is off by default, and nothing in the tool row moves", function()
+    local ns, f = catLogin()
+    T.truthy(f.combineButton, "the tool exists")
+    T.falsy(f.combineButton:IsShown(), "hidden until turned on")
+    T.eq(select(2, f.search:GetPoint(2)), f.viewButton, "the search still ends at the view button")
+    T.truthy(ns.module.db.combineStacks, "stacks still combine")
+end)
+
+T.test("bags: the Combine stacks button splits stacks apart and combines them again, and stays to do it", function()
+    local ns, f = catLogin()
+    DaylightUI:Set("Bags", "combineButton", true); stub.RunTimers()
+    local B = ns.Bags
+    local full, other, b = B.buttons[1][1], B.buttons[0][8], f.combineButton
+    T.truthy(b:IsShown(), "turned on: it shows")
+    T.eq(select(2, f.search:GetPoint(2)), b, "left of the view button, the search ends at it")
+    T.truthy(b.lit, "lit while combined")
+    T.eq(full.dluiCount, 12)
+    b:Click(); stub.RunTimers()
+    T.eq(DaylightUI:Get("Bags", "combineStacks"), false, "the real setting, so it stays after a reload")
+    T.truthy(other:IsShown(), "every stack on its own")
+    T.isnil(full.dluiCount)
+    T.truthy(b:IsShown(), "the button stays to combine them again")
+    T.falsy(b.lit, "no longer lit")
+    b:Click(); stub.RunTimers()
+    T.falsy(other:IsShown(), "combined again")
+    T.eq(full.dluiCount, 12)
+    T.truthy(b.lit)
+    -- Flipped from the options page instead, the button follows.
+    DaylightUI:Set("Bags", "combineStacks", false); stub.RunTimers()
+    T.falsy(b.lit, "follows the options page")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: the Combine stacks button hides in Grid, which never combines, and comes back in List", function()
+    local _, f = catLogin()
+    DaylightUI:Set("Bags", "combineButton", true); stub.RunTimers()
+    DaylightUI:Set("Bags", "view", "grid"); stub.RunTimers()
+    T.falsy(f.combineButton:IsShown(), "Grid")
+    T.eq(select(2, f.search:GetPoint(2)), f.viewButton, "no gap left behind")
+    DaylightUI:Set("Bags", "view", "list"); stub.RunTimers()
+    T.truthy(f.combineButton:IsShown(), "List")
+end)
+
+T.test("bags: the Combine stacks button changes nothing in a fight, or with a trade open, where stacks are apart anyway", function()
+    local ns, f = catLogin()
+    DaylightUI:Set("Bags", "combineButton", true); stub.RunTimers()
+    local b, other = f.combineButton, ns.Bags.buttons[0][8]
+    stub.EnterCombat()
+    b:Click(); stub.RunTimers()
+    T.eq(DaylightUI:Get("Bags", "combineStacks"), true, "refused in a fight")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.falsy(other:IsShown(), "still combined after it")
+    stub.FireEvent("TRADE_SHOW"); stub.RunTimers()
+    T.truthy(other:IsShown(), "apart for the trade")
+    b:Click(); stub.RunTimers()
+    T.eq(DaylightUI:Get("Bags", "combineStacks"), true, "a click that would show nothing changes nothing")
+    stub.FireEvent("TRADE_CLOSED"); stub.RunTimers()
+    T.falsy(other:IsShown(), "combined again after the trade")
+    b:Click(); stub.RunTimers()
+    T.truthy(other:IsShown(), "and the button works again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("bags: a trade opens the bags and closes them again; bags already open stay open", function()
@@ -4404,6 +4525,49 @@ T.test("bags: the game's own type and slot names are search words", function()
     T.falsy(hit("#open", { openable = false }))
     T.truthy(hit("#weapon", { classID = 2 }), "Daylight UI's own keyword still answers")
     T.falsy(hit("#nothing like it", { classID = 7, subClassID = 9 }))
+end)
+
+T.test("bags: a slot or type name is found without its spaces and hyphens", function()
+    local S = catLogin().Search
+    stub.SlotNames()
+    -- Letters of more than one byte stay whole: "\195\160" (a with a grave accent)
+    -- ends in the byte that is a space in older encodings.
+    _G.INVTYPE_2HWEAPON = "\195\160 deux mains"
+    _G.INVTYPE_WEAPON = "한손 장비"
+    local function hit(text, facts) return S.Parse(text, true)(facts) == true end
+    local main = { name = "Cruel Barb", classID = 2, subClassID = 7, equipLoc = "INVTYPE_WEAPONMAINHAND" }
+    local off = { name = "Dirk", classID = 2, subClassID = 15, equipLoc = "INVTYPE_WEAPONOFFHAND" }
+    local held = { name = "Tome", classID = 4, subClassID = 0, equipLoc = "INVTYPE_HOLDABLE" }
+    for _, word in ipairs({ "mainhand", "main-hand", "#mainhand", "MainHand" }) do
+        T.truthy(hit(word, main), word)
+        T.falsy(hit(word, off), word .. " leaves the off hand")
+        T.falsy(hit(word, held), word .. " leaves held items")
+    end
+    for _, word in ipairs({ "offhand", "off-hand", "#offhand" }) do
+        T.truthy(hit(word, off), word .. ": weapons")
+        T.truthy(hit(word, held), word .. ": held items")
+        T.falsy(hit(word, main), word .. " leaves the main hand")
+    end
+    T.falsy(hit("!offhand", held), "and with a not")
+    T.truthy(hit("heldinoffhand", held))
+    T.truthy(hit("firstaid", { classID = 9, subClassID = 7 }), "a recipe kind")
+    T.truthy(hit("\195\160deuxmains", { equipLoc = "INVTYPE_2HWEAPON" }), "French")
+    T.falsy(hit("\195deuxmains", { equipLoc = "INVTYPE_2HWEAPON" }), "no letter loses a byte")
+    T.truthy(hit("한손장비", { equipLoc = "INVTYPE_WEAPON" }), "Korean")
+    -- Words that worked before find what they did.
+    T.truthy(hit("main hand", main))
+    T.truthy(hit("off hand", off))
+    T.falsy(hit("off hand", held), "the slot's full name is that slot alone")
+    T.truthy(hit("held in off-hand", held))
+    T.falsy(hit("held in off-hand", off))
+    T.truthy(hit("offhand", { name = "Offhand Training Dummy" }), "names still match")
+    T.falsy(hit("#cloth-", { classID = 4, subClassID = 1, equipLoc = "INVTYPE_CHEST" }), "a one-word name needs no short form")
+    T.truthy(hit("tradegoods", { classID = 7 }))
+    -- A saved group's search reads the word as it always did, so nothing moves.
+    T.falsy(S.Parse("offhand")(held))
+    T.falsy(S.Parse("mainhand")(main))
+    -- A Baganator import still goes by the exact names, as Baganator does.
+    T.isnil((S.FromSyndicator("#offhand")))
 end)
 
 T.test("bags: a Baganator export with spaces survives the paste box", function()

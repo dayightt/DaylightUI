@@ -43,10 +43,13 @@ local asked = false
 
 local function offer()
     if asked or Pad.On() ~= true or DUI:Get("ActionBars", "padOffer") ~= true then return end
+    -- What's new asks the same thing: one question, not two.
+    if DUI.Welcome.AsksPad() then return end
     asked = true
     DUI.Widgets.Ask({
         key = PadHud.OFFER_KEY,
-        text = L["Daylight UI has new controller bars and a new controller HUD: the menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. Use them? You can change this any time under Controller > Action Bars."],
+        text = string.format(L["Daylight UI has new controller bars and a new controller HUD: the menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. Use them? You can change this any time in /dui › %s."],
+            DUI.Options.Where("ActionBars.controller") or L["Controller"]),
         yes = L["Use them"],
         no = L["Keep the game's"],
         onYes = function()

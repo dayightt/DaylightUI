@@ -1291,18 +1291,104 @@ T.test("rolls options: the page and its sample", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("rolls test mode: no sample rolls, and none in its list", function()
+local function testOn(on)
+    DaylightUI.testMode = on
+    DaylightUI.Fire("TestModeChanged", on)
+    stub.RunTimers()
+end
+
+local function testPart()
+    for _, p in ipairs(DaylightUI.TestBox.parts) do if p.key == "rolls" then return p end end
+end
+
+T.test("rolls test mode: the sample rolls stand in the real stack and leave with test mode", function()
     local S = rollsLogin()
     local St = S.RollStack
-    DaylightUI.testMode = true
-    DaylightUI.Fire("TestModeChanged", true)
-    T.eq(#St.Shown(), 0, "no made-up rolls")
-    T.falsy(St.frame and St.frame:IsShown())
-    for _, p in ipairs(DaylightUI.TestBox.parts) do T.falsy(p.key == "rolls", "not a test mode part") end
-    DaylightUI.testMode = false
-    DaylightUI.Fire("TestModeChanged", false)
+    T.truthy(testPart(), "Loot rolls is a test mode part")
+    T.eq(#St.Shown(), 0)
+    testOn(true)
+    T.eq(#St.Shown(), 3, "the three made-up rolls")
+    T.truthy(St.frame:IsShown(), "the stack is up")
+    for _, card in ipairs(St.Cards()) do T.truthy(card.drop.sample, "every card is a sample") end
+    T.eq(St.Cards()[1].drop.twin[1], 1, "the two rings stand next to each other")
+    T.eq(St.Cards()[2].drop.twin[2], 2)
+    T.eq(next(S.RollData.drops), nil, "no roll data was made")
+    testOn(false)
+    T.eq(#St.Shown(), 0, "gone with test mode")
+    local d = DaylightUI.Motion.Driver()
+    if d then stub.RunOnUpdate(d, 1) end
+    T.falsy(St.frame:IsShown(), "the stack hides once its cards have faded")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("rolls test mode: its box choice, the feature's switch and the controller UI", function()
+    local S = rollsLogin()
+    local St = S.RollStack
+    testOn(true)
+    DaylightUI.SetTestPartShown("rolls", false)
+    stub.RunTimers()
+    T.eq(#St.Shown(), 0, "unticked in the box")
+    DaylightUI.SetTestPartShown("rolls", true)
+    T.eq(#St.Shown(), 3)
+    DaylightUI.testMode = false
+    InputUtil = InputUtil or {}
+    local was = InputUtil.IsGamepadUIEnabled
+    InputUtil.IsGamepadUIEnabled = function() return true end
+    T.falsy(testPart().available(), "no part while the game's own controller window rolls")
+    testOn(true)
+    T.eq(#St.Shown(), 0, "none over the controller UI")
+    InputUtil.IsGamepadUIEnabled = was
+    testOn(false)
+    local off = rollsLogin({ enabled = false })
+    T.falsy(testPart().available(), "no part with the roll window switched off")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("rolls test mode: a sample can't become a real roll, and its timer holds", function()
+    local S = rollsLogin()
+    local St = S.RollStack
+    local rolled = {}
+    S.RollCard.roll = function(id, kind) rolled[#rolled + 1] = { id, kind } end
+    testOn(true)
+    local open = St.Cards()[2]
+    for _, kind in ipairs({ "need", "greed", "pass" }) do
+        local b = open.buttons and open.buttons[kind]
+        if b and b.Click then b:Click() end
+    end
+    T.eq(#rolled, 0, "no button reaches the game")
+    local d = open.drop
+    local t0 = GetTime()
+    St.Tick(t0 + 500)
+    T.truthy(d.start + d.duration > t0 + 500, "the sample's clock stands still")
+    T.eq(next(S.RollData.drops), nil)
+    testOn(false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("rolls test mode: a real roll ends the sample at once, and a fight keeps it away", function()
+    local S, RW = rollsLogin()
+    local St = S.RollStack
+    testOn(true)
+    T.eq(#St.Shown(), 3)
+    local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    stub.RunTimers()
+    local shown = St.Shown()
+    T.eq(#shown, 1, "only the real roll")
+    T.eq(shown[1].rollID, id)
+    T.falsy(shown[1].sample)
+    RW.Pick(id, "Mira Calloway", "need")
+    RollOnLoot(id, 1)
+    S.RollData.Remove(id)
+    stub.RunTimers()
+    T.eq(#St.Shown(), 3, "back once the real roll is gone, test mode still on")
+    stub.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    T.eq(#St.Shown(), 0, "none in a fight")
+    stub.combat = false
+    testOn(false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Fixes from the review.
 T.test("rolls stack: a roll still waiting on your pick always shows", function()
     local S, RW = rollsLogin()

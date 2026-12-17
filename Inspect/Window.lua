@@ -295,6 +295,7 @@ function Insp.Build(mod)
     DUI.RegisterEvent("UNIT_INVENTORY_CHANGED", function(_, unit) Insp.ItemsChanged(unit) end)
     Insp.follow = Win.Follow({ key = "inspect", frames = { inspect = Insp.Game }, aside = { inspect = true },
         changed = Insp.Changed, leave = function() return not Insp.Ours() end, width = function() return (Insp.W + (f.sideW or 0)) * Win.Scale(ns.Setting("scale")) end })
+    Win.GameClose(f, function() return Win.Followers.Open(Insp.follow) end)
     Insp.Apply()
     return f
 end

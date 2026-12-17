@@ -1146,3 +1146,78 @@ T.test("Roll: an alpha set mid-roll (a hover dim) is worn by the roll and kept a
     run(0.5)
     T.eq(fs:GetAlpha(), 0.5, "the dim stays once the roll ends")
 end)
+
+local function runDriver(dt, steps)
+    for _ = 1, steps or 1 do
+        local d = DaylightUI.Motion.Driver()
+        if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, dt) end
+    end
+end
+
+T.test("Hurry: a clock cut into mid-way runs 8 times faster and still ends", function()
+    local DUI = stub.Load()
+    local M = DUI.Motion
+    local key, last, done = {}, nil, false
+    M.Clock(key, 1.2, function(s) last = s end, function() done = true end)
+    runDriver(0.05, 2)
+    T.truthy(last > 0.09 and last < 0.11, "0.1 s in, got " .. tostring(last))
+    T.eq(M.Hurry(key), true, "it was running")
+    T.eq(M.Running(key), true)
+    runDriver(0.01, 14)
+    T.eq(done, true, "landed within 0.15 s of the cut")
+    T.eq(last, 1.2, "at its end")
+    T.eq(M.Running(key), false)
+    T.eq(M.Hurry(key), false, "nothing left to hurry")
+end)
+
+T.test("Hurry: the same clock started again plays at its own speed", function()
+    local DUI = stub.Load()
+    local M = DUI.Motion
+    local key, last = {}, nil
+    M.Clock(key, 1, function(s) last = s end)
+    M.Hurry(key)
+    runDriver(1, 1)
+    M.Clock(key, 1, function(s) last = s end)
+    runDriver(0.1, 1)
+    T.truthy(last < 0.2, "a fresh run is not hurried, got " .. tostring(last))
+end)
+
+T.test("DrawIn: a line drawn from its left, colors kept in place, a head riding its front", function()
+    local DUI = stub.Load()
+    local M = DUI.Motion
+    local f = CreateFrame("Frame", nil, UIParent)
+    local line, head = f:CreateTexture(), f:CreateTexture()
+    line:SetPoint("LEFT", f, "LEFT", 0, 0)
+    local from, to = { 0, 0, 1, 1 }, { 1, 0, 0, 1 }
+    M.DrawAt(line, 0, 200, from, to, head)
+    T.falsy(line:IsShown(), "nothing at the start")
+    T.falsy(head:IsShown(), "no head yet")
+    M.DrawAt(line, 0.5, 200, from, to, head)
+    T.eq(line:GetWidth(), 100, "half drawn")
+    T.truthy(head:IsShown() and head:GetAlpha() == 1, "the head at full mid-way")
+    local _, to2, rel = head:GetPoint(1)
+    T.eq(to2, line); T.eq(rel, "RIGHT")
+    M.DrawAt(line, 0.95, 200, from, to, head)
+    T.truthy(head:GetAlpha() > 0 and head:GetAlpha() < 0.5, "fading out near the end")
+    M.DrawAt(line, 1, 200, from, to, head)
+    T.eq(line:GetWidth(), 200)
+    T.falsy(head:IsShown(), "gone at the end")
+end)
+
+T.test("DrawIn: plays over its time, and lands whole at once with motion off", function()
+    local DUI = stub.Load()
+    local M = DUI.Motion
+    local f = CreateFrame("Frame", nil, UIParent)
+    local line = f:CreateTexture()
+    local done = false
+    M.DrawIn(line, { width = 100, dur = 0.4, done = function() done = true end })
+    T.falsy(line:IsShown(), "starts empty")
+    runDriver(0.2, 1)
+    T.truthy(line:GetWidth() > 30 and line:GetWidth() < 70, "about half way, got " .. line:GetWidth())
+    runDriver(0.3, 1)
+    T.eq(line:GetWidth(), 100); T.eq(done, true)
+    DUI.DB.General().motion = false
+    local other = f:CreateTexture()
+    M.DrawIn(other, { width = 80 })
+    T.eq(other:GetWidth(), 80, "motion off: whole at once")
+end)

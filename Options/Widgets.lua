@@ -12,11 +12,23 @@ DUI.Widgets = W
 
 W.BODY = Theme.BodyFont()
 W.TITLE = Style.FONT
-W.ROW_HEIGHT = 28
+W.ROW_HEIGHT = 30
 W.BESIDE_GAP = 34   -- item.beside's controls from the row's own: the reset arrow sits between
 W.PAD = 14
 W.CONTROL_WIDTH = 150
-W.CARD_GAP = 12
+W.CARD_GAP = 8      -- between cards, and between columns
+-- A page's cards flow into columns at least COLUMN_MIN wide, as many as fit.
+-- A column alone stays COLUMN_MAX wide at most, so a row's label and its
+-- control stay close enough to read across. Wide cards (editors, color
+-- pairs) take the whole width.
+W.COLUMN_MIN = 380
+W.COLUMN_MAX = 620
+-- The card's title line: 9 px over the 18 px title, 4 px to a description,
+-- 9 px under it; a card with no description starts its rows at CARD_HEAD.
+W.CARD_TITLE_TOP, W.CARD_TITLE_H, W.CARD_DESC_GAP, W.CARD_DESC_UNDER = 9, 18, 4, 9
+W.CARD_DESC_LINE = 16
+W.CARD_HEAD = 36
+W.CARD_CLOSED = 38   -- a card closed by its own switch: the title line inside its 1 px edges
 W.SLIDER_BOX = 60     -- a slider's value box: wide enough for "400 px" (an edit box scrolls a longer text to its end)
 W.KNOB, W.KNOB_BIG = 12, 14   -- a slider's knob, and while hovered or dragged
 W.LABEL_GAP = 36      -- between a row's label and its control (the reset arrow sits there)
@@ -1569,9 +1581,10 @@ end
 -- Removes a frame from the gamepad cursor's stops: the X (B already closes)
 -- and scroll bars (the game treats anything with OnMouseDown as a stop and
 -- parked the cursor on the bar). Goes through the game's own call because a
--- hand-written field would taint. Controller UI only, out of combat.
+-- hand-written field would taint. Marked out of combat even while the
+-- controller UI is off, so turning it on later finds the mark in place.
 function W.PadSkip(f)
-    if not (DUI.Pad and DUI.Pad.On()) or type(SmartNavigation_MarkFrameIgnored) ~= "function" then return end
+    if type(SmartNavigation_MarkFrameIgnored) ~= "function" then return end
     DUI.AfterCombat(function() SmartNavigation_MarkFrameIgnored(f) end, f)
 end
 
@@ -1603,7 +1616,7 @@ end
 -- than up to a heading. The game's Settings lists do the same with a custom
 -- cursor anchor.
 function W.PadSpot(f)
-    if not (DUI.Pad and DUI.Pad.On()) or type(SmartNavigation_SetCustomCursorAnchorPointForFrame) ~= "function" then return end
+    if type(SmartNavigation_SetCustomCursorAnchorPointForFrame) ~= "function" then return end
     local spot = f:CreateTexture(nil, "BACKGROUND")
     spot:SetSize(2, 2)
     spot:SetPoint("LEFT", f, "LEFT", 2, 0)
@@ -3267,7 +3280,8 @@ W.SCROLL = { width = 4, track = { 1, 1, 1, 0.04 }, thumb = { 1, 1, 1, 0.22 }, th
 -- handles the wheel and calls bar.Wake() or bar.Wheel(delta)), read() ->
 -- at, max, view (for lists that aren't ScrollFrames, any units), write(v),
 -- onScroll(v), parent, rest (alpha while it overflows but nothing is going
--- on; 0 for a panel on the screen that should stay clean until hovered).
+-- on; 0 for a panel on the screen that should stay clean until hovered),
+-- width (a thinner pill), track = false (the thumb alone).
 -- bar.Update() redraws now after a refill or jump; a slow poll catches the
 -- rest. bar.Lock(on) blocks drag and wheel so only the owner scrolls it.
 function W.Scroll(sf, opts)
@@ -3276,16 +3290,18 @@ function W.Scroll(sf, opts)
     local bar = CreateFrame("Frame", nil, opts.parent or sf:GetParent())
     bar:SetPoint("TOPLEFT", sf, "TOPRIGHT", opts.x or S.gap, 0)
     bar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", opts.x or S.gap, 0)
-    bar:SetWidth(S.width)
+    local width = opts.width or S.width
+    bar:SetWidth(width)
     bar:SetFrameLevel(sf:GetFrameLevel() + 5)
     W.PadSkip(bar)
     bar:SetHitRectInsets(-6, -6, 0, 0)   -- 4 px is hard to catch
     bar.track = W.Round(bar, "BACKGROUND")
     bar.track:SetAllPoints(bar)
     W.Tint(bar.track, S.track)
+    if opts.track == false then bar.track:Hide() end
     bar.thumb = bar:CreateTexture(nil, "ARTWORK")
     bar.thumb:SetTexture(DUI.MEDIA .. "ui-pill.png")
-    bar.thumb:SetWidth(S.width)
+    bar.thumb:SetWidth(width)
     W.Tint(bar.thumb, S.thumb)
     bar:SetAlpha(0)
     bar:EnableMouse(false)
@@ -3297,9 +3313,15 @@ function W.Scroll(sf, opts)
         if type(h) ~= "number" or type(view) ~= "number" then return 0, 0, 0 end
         return sf:GetVerticalScroll() or 0, math.max(0, h - view), view
     end
+    -- The game can still answer with the old spot right after it's set, so a
+    -- listener that updates the bar must not make it write again: that never ends.
+    local writing = false
     local function write(v)
+        if writing then return end
+        writing = true
         if opts.write then opts.write(v) else sf:SetVerticalScroll(opts.whole and DUI.Pixel.Snap(sf, v) or v) end
-        if opts.onScroll then opts.onScroll(v) end
+        if opts.onScroll then DUI.SafeCall(opts.onScroll, v) end
+        writing = false
     end
 
     -- shown: the alpha it's at or heading to (0 hidden, S.rest, 1 lit).
@@ -3371,8 +3393,11 @@ function W.Scroll(sf, opts)
     end
 
     -- The gamepad D-pad scrolls the list itself, bypassing the bar (SmartNavigation HandleScroll).
-    if DUI.Pad and DUI.Pad.On() and not opts.read then
-        sf:HookScript("OnVerticalScroll", function() if not goal then bar.Wake() end end)
+    -- Hooked whatever the mode, as the controller UI can be turned on later.
+    if not opts.read then
+        sf:HookScript("OnVerticalScroll", function()
+            if not goal and DUI.Pad and DUI.Pad.On() then bar.Wake() end
+        end)
     end
 
     if opts.wheel ~= false then
@@ -5120,8 +5145,20 @@ function W.Row(card, page, group, item)
     return row
 end
 
--- A card: rounded panel with a lit top line, a title in its section's
--- color, and its rows.
+-- The toggle item a card's title line carries as its own switch (group.switch
+-- names its key), or nil.
+function W.CardSwitchItem(group)
+    local key = group.switch
+    if type(key) ~= "string" then return nil end
+    for _, item in ipairs(group.items or {}) do
+        if item.key == key and item.type == "toggle" then return item end
+    end
+end
+
+-- A card: a panel with a lit top line, its title line, an optional
+-- description and its rows. A card whose group names a switch (group.switch)
+-- carries that toggle on its title line and closes to the title line while it
+-- is off.
 function W.Card(parent, page, group)
     local card = CreateFrame("Frame", nil, parent)
     card.page, card.group = page, group
@@ -5136,9 +5173,15 @@ function W.Card(parent, page, group)
     card.lit:SetPoint("TOPLEFT", card, "TOPLEFT", 8, 0)
     card.lit:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, 0)
     DUI.Palette.Paint(card.lit, "SetColorTexture", C.cardLit, 1)
-    card.title = W.Font(card, W.TITLE, SIZE.head, C.dim) -- card heading: INK.LABEL
-    card.title:SetPoint("TOPLEFT", card, "TOPLEFT", W.PAD, -12)
-    card.title:SetPoint("TOPRIGHT", card, "TOPRIGHT", -W.PAD, -12)
+    local switchItem = W.CardSwitchItem(group)
+    card.titleInk = Style.INK.TITLE
+    card.title = W.Font(card, W.TITLE, SIZE.head, card.titleInk)
+    card.title:SetHeight(W.CARD_TITLE_H)
+    card.title:SetJustifyV("MIDDLE")
+    card.title:SetPoint("TOPLEFT", card, "TOPLEFT", W.PAD, -W.CARD_TITLE_TOP)
+    -- With a switch on the title line, the title stops short of it.
+    local titleRight = W.PAD + (switchItem and SWITCH_W + 8 or 0)
+    card.title:SetPoint("TOPRIGHT", card, "TOPRIGHT", -titleRight, -W.CARD_TITLE_TOP)
     card.title:SetText(Options.Text(group.label))
     -- A bare card (group.bare) is just its rows: no background or title.
     if group.bare then
@@ -5148,31 +5191,77 @@ function W.Card(parent, page, group)
         card.title:Hide()
     end
     if group.desc then
-        card.desc = W.Font(card, W.BODY, SIZE.small, C.dim)
+        card.desc = W.Font(card, W.BODY, SIZE.small, C.faint)
         -- Width is set in top(), not with a second anchor. Anchored widths aren't
         -- resolved until the next frame, so text measured at the old width (two
         -- lines reserved for three, rows overlapping the last line).
-        card.desc:SetPoint("TOPLEFT", card, "TOPLEFT", W.PAD, -32)
+        card.desc:SetPoint("TOPLEFT", card, "TOPLEFT", W.PAD, -(W.CARD_TITLE_TOP + W.CARD_TITLE_H + W.CARD_DESC_GAP))
+        card.desc:SetSpacing(W.CARD_DESC_LINE - SIZE.small)
         card.desc:SetWordWrap(true)
         card.desc:SetJustifyV("TOP")
         card.desc:SetText(Options.Text(group.desc))
     end
     -- Rows start under the title and the description. The description wraps,
     -- so it's measured once the card has its width.
+    local untitled = not group.bare and not card.desc and (group.label or "") == ""
     local function top()
         if group.bare then return 0 end
         -- No title (Home's greeting): rows start near the top.
-        if not card.desc and (group.label or "") == "" then return 6 end
-        if not card.desc then return 34 end
+        if untitled then return 6 end
+        if not card.desc then return W.CARD_HEAD end
         local w = card:GetWidth()
         if type(w) == "number" and w > 2 * W.PAD then card.desc:SetWidth(w - 2 * W.PAD) end
         card.desc:SetText(Options.Text(group.desc))
         local h = card.desc:GetStringHeight()
-        if type(h) ~= "number" or h <= 0 then h = 14 end
-        return 32 + math.ceil(h) + 8
+        if type(h) ~= "number" then h = 0 end
+        h = math.max(W.CARD_DESC_LINE, math.ceil(h))
+        -- Held at the height measured, so its lines hang down from the title line.
+        card.desc:SetHeight(h)
+        return W.CARD_TITLE_TOP + W.CARD_TITLE_H + W.CARD_DESC_GAP + h + W.CARD_DESC_UNDER
     end
     card.rows = {}
     for _, item in ipairs(group.items) do card.rows[#card.rows + 1] = W.Row(card, page, group, item) end
+
+    -- The card's own switch: its toggle's control moves onto the title line and
+    -- its row is never laid out. The title line is one D-pad stop for it, and
+    -- where a jump to a setting inside the closed card lights up.
+    if switchItem then
+        for _, row in ipairs(card.rows) do
+            if row.item == switchItem then card.switchRow = row end
+        end
+        local head = CreateFrame("Frame", nil, card)
+        head:SetPoint("TOPLEFT", card, "TOPLEFT", 0, 0)
+        head:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, 0)
+        head:SetHeight(W.CARD_HEAD)
+        head:EnableMouse(true)
+        head.page, head.group, head.item = page, group, switchItem
+        head.hl = head:CreateTexture(nil, "BACKGROUND", nil, 1)
+        head.hl:SetAllPoints(head)
+        head.hl:SetColorTexture(1, 1, 1, 0.03)
+        head.hl:Hide()
+        function head.Enter()
+            head.hl:Show()
+            W.Tooltip(head, Options.Label(switchItem), Options.Desc(page, switchItem))
+        end
+        function head.Leave()
+            if head.padOn or head:IsMouseOver() then return end
+            head.hl:Hide()
+            W.HideTooltip()
+        end
+        head:SetScript("OnEnter", head.Enter)
+        head:SetScript("OnLeave", head.Leave)
+        card.head = head
+        local sw = card.switchRow.control
+        sw:SetParent(head)
+        sw:ClearAllPoints()
+        sw:SetPoint("TOPRIGHT", card, "TOPRIGHT", -W.PAD,
+            -(W.CARD_TITLE_TOP + (W.CARD_TITLE_H - SWITCH_H) / 2))
+        sw:HookScript("OnEnter", head.Enter)
+        sw:HookScript("OnLeave", head.Leave)
+        card.switch = sw
+        head.control = sw
+        W.PadRow(head)
+    end
 
     -- Where a row sits, down from the card's top. Its two anchors move together.
     local function placeRow(row, y)
@@ -5202,10 +5291,25 @@ function W.Card(parent, page, group)
         local Feel, M = DUI.Win.Feel, DUI.Motion
         card.top = top()
         ease = ease == true and M.On() and card:IsVisible()
-        local y, count = card.top, 0
+        local y, count, laid = card.top, 0, 0
         local leaving, coming = {}, {}
+        -- The card's own switch off: only its title line shows. Its rows keep
+        -- their settings and come back as they were when it's switched on.
+        local closed = false
+        if card.switch then
+            local hide = Options.IsHidden(page, switchItem)
+            card.switch:SetShown(not hide)
+            closed = not hide and Options.Get(page, switchItem) ~= true
+            if not hide and Options.Matches(group, switchItem, query) then count = count + 1 end
+        end
+        if card.switch then
+            card.closed = closed or nil
+            card.PaintTitle(ease)
+            if card.desc then W.EaseShown(card.desc, not closed, not ease) end
+        end
         for _, row in ipairs(card.rows) do
-            local show = not Options.IsHidden(page, row.item) and Options.Matches(group, row.item, query)
+            local show = not closed and row ~= card.switchRow and not row.item.drawnBy
+                and not Options.IsHidden(page, row.item) and Options.Matches(group, row.item, query)
             local was = row.laid == true
             row.laid = show
             if show then
@@ -5236,9 +5340,13 @@ function W.Card(parent, page, group)
                     row:SetAlpha(row.disabled and 0.35 or 1)
                 end
                 if row.Measure then row.Measure() end
-                row.line:SetShown(count > 0)
+                -- Every row of a card has its line above it, the first one too
+                -- (it parts the rows from the title line); a bare card's first
+                -- row has none.
+                row.line:SetShown(laid > 0 or not (group.bare or untitled))
                 y = y + row:GetHeight()
                 count = count + 1
+                laid = laid + 1
             elseif ease and (was or row.leaving) then
                 leaving[#leaving + 1] = row
             else
@@ -5249,7 +5357,8 @@ function W.Card(parent, page, group)
                 row:Hide()
             end
         end
-        local goal = y + (group.bare and 0 or 6)
+        -- Rows run to the card's bottom edge; Home's untitled card keeps a little room.
+        local goal = closed and W.CARD_CLOSED or y + (untitled and 6 or 0)
         card.goalH = goal
         card.count = count   -- W.Chips skips cards with nothing to show
         local from = card:GetHeight()
@@ -5303,28 +5412,315 @@ function W.Card(parent, page, group)
             function() card:SetClipsChildren(false) end, wait)
         return count
     end
+    -- The title is white, or tan while the card is closed; with ease it blends
+    -- across FAST.
+    card.titleKey = {}
+    function card.PaintTitle(ease)
+        local to = card.closed and Style.INK.LABEL or Style.INK.TITLE
+        local from = card.titleInk
+        card.titleInk = to
+        if from == to then return end
+        local function done() DUI.Palette.Paint(card.title, "SetTextColor", to) end
+        if not ease then
+            DUI.Motion.Tween(card.titleKey, 0, 0, 0)
+            return done()
+        end
+        DUI.Motion.Tween(card.titleKey, 0, 1, DUI.Motion.FAST, function(p)
+            card.title:SetTextColor(from[1] + (to[1] - from[1]) * p, from[2] + (to[2] - from[2]) * p,
+                from[3] + (to[3] - from[3]) * p, 1)
+        end, done)
+    end
     function card.Refresh()
         for _, row in ipairs(card.rows) do row.Refresh() end
+        local sw = card.switchRow
+        if sw then
+            -- The switch dims with its setting, as its row would.
+            card.head.disabled = sw.disabled
+            card.switch:SetAlpha(sw.disabled and 0.35 or 1)
+        end
     end
     return card
 end
 
--- Pages: cards in columns
+-- Pick lists: several alike things (the action bars) as a list card, one row
+-- each: a switch in its own cell on the left (the thing on or off) and the
+-- rest of the row a button picking it. The picked thing's settings sit in
+-- cards beside it, headed by a strip with its name in the accent, the same
+-- fill as its row, so the two read as one. Every thing's rows stay in those
+-- cards with their real keys, hidden unless picked, so a jump, a search and
+-- Reset page reach any of them.
+-- spec: { label, desc (the list card), page (its page id), rowDesc, pickHint,
+--   onHint, offHint (tooltip lines), choices = { { id, label, on(), setOn(on),
+--   note(), cards = { { label, items } } } }, copy = { label, desc, button,
+--   buttonDesc, can(id)?, fn(from, to), row (its menu's label), none (shown
+--   until one is picked) }? }. A card label only one choice uses shows with it alone.
+-- Returns the page's groups: the list, Copy from (under the list), the strip,
+-- then one card per label the choices use, in their first order.
+W.PICK_CELL = 58          -- the switch's own cell at a row's left
+W.PICK_STRIP = 38         -- the picked thing's name strip over its settings
+W.PICK_SLIDE = 3          -- how far a row's arrow moves under the mouse
+W.PICK_FILL = 0.3         -- the picked row's and the strip's accent, its opacity
 
-W.COLUMN_MIN = 330    -- the least width a column of cards gets
-W.COLUMNS_MAX = 3
+function W.PickList(spec)
+    local state = { pick = spec.choices[1].id }
+    local index, byId = {}, {}
+    for i, c in ipairs(spec.choices) do index[c.id], byId[c.id] = i, c end
+    local cards, owner = {}, {}
+    local function refresh()
+        local P = DUI.OptionsPanel
+        if P and P.IsShown and P.IsShown() then P.Refresh() end
+    end
+    -- A pick of another thing: its cards come in from its side, as a tab's do.
+    local function pickTo(id)
+        if state.pick == id or not byId[id] then return end
+        local dir = index[id] > index[state.pick] and 1 or -1
+        state.pick, state.from = id, nil
+        local P = DUI.OptionsPanel
+        if P and P.PickSwap then P.PickSwap(spec.page, cards, dir) else refresh() end
+    end
+    local list = { label = spec.label, desc = spec.desc, items = {} }
+    local groups = { list }
 
--- Number of card columns for a page this wide.
-function W.Columns(width)
-    local n = math.floor((width + W.CARD_GAP) / (W.COLUMN_MIN + W.CARD_GAP))
-    return math.max(1, math.min(W.COLUMNS_MAX, n))
+    -- One row of the list.
+    local function paint(row, c)
+        local b = row.bar
+        local on, picked = c.on() == true, state.pick == c.id
+        b.switch.SetOn(on)
+        b.note:SetText(on and Options.Text(c.note() or "") or L["Hidden"])
+        local lit = picked or b.name.hover
+        DUI.Palette.Paint(b.label, "SetTextColor", lit and Style.INK.TITLE or (on and Style.INK.TEXT or Style.INK.OFF))
+        DUI.Palette.Paint(b.note, "SetTextColor", picked and Style.INK.TEXT or Style.INK.OFF)
+        W.Tint(b.arrow, lit and Style.INK.TITLE or Style.INK.LABEL)
+        -- Read the accent when painting: the player can change it any time.
+        if picked then Style.PaintAccent(b.fill, W.PICK_FILL) end
+        DUI.Win.Parts.PickWash(row, b.fill, picked, c.id, nil, b.name)
+    end
+    local function stop(row, f, item, onA)
+        f.padRow, f.page, f.item, f.padA = true, row.page, item, onA
+        function f.OnSmartNavSelect()
+            f.padOn = true
+            if DUI.OptionsPanel and DUI.OptionsPanel.PadAim then DUI.OptionsPanel.PadAim(f) end
+            f.Enter()
+        end
+        function f.OnSmartNavDeselect()
+            f.padOn = nil
+            f.Leave()
+        end
+        function f.OnSmartNavClick()
+            if f.padA and not row.disabled then f.padA() end
+        end
+        row.padStops[#row.padStops + 1] = f
+        padMarks(f)
+    end
+    local function build(row, c)
+        local b = {}
+        row.bar, row.padStops = b, {}
+        b.cell = CreateFrame("Button", nil, row)
+        b.cell:SetWidth(W.PICK_CELL)
+        b.cell:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+        b.cell:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
+        b.switch = W.Switch(b.cell)
+        b.switch:SetPoint("CENTER", b.cell, "CENTER", 0, 0)
+        b.divider = row:CreateTexture(nil, "BORDER")
+        DUI.Palette.Paint(b.divider, "SetColorTexture", C.line)
+        b.divider:SetWidth(1)
+        b.divider:SetPoint("TOPRIGHT", b.cell, "TOPRIGHT", 0, 0)
+        b.divider:SetPoint("BOTTOMRIGHT", b.cell, "BOTTOMRIGHT", 0, 0)
+        b.name = CreateFrame("Button", nil, row)
+        b.name:SetPoint("TOPLEFT", b.cell, "TOPRIGHT", 0, 0)
+        b.name:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
+        b.fill = b.name:CreateTexture(nil, "BACKGROUND", nil, 2)
+        b.fill:SetAllPoints(b.name)
+        b.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
+        b.fill:Hide()
+        b.wash = b.name:CreateTexture(nil, "BACKGROUND", nil, 1)
+        b.wash:SetAllPoints(b.name)
+        b.wash:SetColorTexture(1, 1, 1, 0.05)
+        b.wash:Hide()
+        b.arrow = W.Icon(b.name, "ui-chevron.png", 10, Style.INK.LABEL)
+        b.arrow:SetRotation(math.pi / 2)   -- the art points down
+        local function placeArrow(x)
+            b.arrowX = x
+            b.arrow:ClearAllPoints()
+            b.arrow:SetPoint("RIGHT", b.name, "RIGHT", -14 + x, 0)
+        end
+        placeArrow(0)
+        b.note = W.Font(b.name, W.BODY, SIZE.small, Style.INK.OFF, "RIGHT")
+        b.note:SetPoint("RIGHT", b.arrow, "LEFT", -10, 0)
+        b.note:SetWordWrap(false)
+        b.label = W.Font(b.name, W.BODY, SIZE.body, Style.INK.TEXT)
+        b.label:SetPoint("LEFT", b.name, "LEFT", 12, 0)
+        b.label:SetPoint("RIGHT", b.note, "LEFT", -8, 0)
+        b.label:SetJustifyH("LEFT")
+        b.label:SetWordWrap(false)
+        b.label:SetText(Options.Text(c.label))
+        local function slide(on)
+            local M = DUI.Motion
+            M.Tween(b.arrow, b.arrowX or 0, on and W.PICK_SLIDE or 0, M.FAST, placeArrow)
+        end
+        function b.name.Enter()
+            b.name.hover = true
+            b.wash:Show()
+            slide(true)
+            paint(row, c)
+            W.Tooltip(b.name, Options.Text(c.label), Options.Text(spec.pickHint))
+        end
+        function b.name.Leave()
+            if b.name.padOn or b.name:IsMouseOver() then return end
+            b.name.hover = nil
+            b.wash:Hide()
+            slide(false)
+            paint(row, c)
+            W.HideTooltip()
+        end
+        b.name:SetScript("OnEnter", b.name.Enter)
+        b.name:SetScript("OnLeave", b.name.Leave)
+        b.name:SetScript("OnClick", function() pickTo(c.id) end)
+        b.name:SetScript("PostClick", function() if DUI.Sound then DUI.Sound.Play("click") end end)
+        function b.cell.Enter()
+            W.Tooltip(b.cell, Options.Text(c.label), Options.Text(c.on() == true and spec.offHint or spec.onHint))
+        end
+        function b.cell.Leave()
+            if b.cell.padOn or b.cell:IsMouseOver() then return end
+            W.HideTooltip()
+        end
+        b.cell:SetScript("OnEnter", b.cell.Enter)
+        b.cell:SetScript("OnLeave", b.cell.Leave)
+        -- Off writes only the switch's own setting; on, a thing that was off
+        -- also opens its settings.
+        local function flip()
+            if row.disabled then return end
+            local on = c.on() ~= true
+            c.setOn(on)
+            if on then pickTo(c.id) end
+            paint(row, c)
+            if b.cell:IsMouseOver() then b.cell.Enter() end
+        end
+        b.switch:SetScript("OnClick", flip)
+        b.cell:SetScript("OnClick", function() b.switch:Click() end)
+        -- The switch is the cell's control before the cell is marked, so the
+        -- marks skip it: the cell is the one stop.
+        b.cell.control = b.switch
+        stop(row, b.cell, { type = "toggle", get = function() return c.on() == true end }, function() b.switch:Click() end)
+        stop(row, b.name, { type = "custom" }, function() b.name:Click() end)
+    end
+    for _, c in ipairs(spec.choices) do
+        list.items[#list.items + 1] = { type = "custom", choice = c.id, label = c.label, desc = spec.rowDesc,
+            search = c.label, fits = true,
+            build = function(row) build(row, c) end,
+            update = function(row) paint(row, c) end,
+            height = function() return W.ROW_HEIGHT end }
+    end
+
+    local copy = spec.copy
+    if copy then
+        local function can(id) return copy.can == nil or copy.can(id) == true end
+        groups[#groups + 1] = { label = copy.label, stack = true, items = {
+            { type = "dropdown", label = copy.row or copy.label, desc = copy.desc, noSearch = true,
+              shownAs = function(v) if v == nil then return copy.none end end,
+              choices = function()
+                  local v, o = {}, {}
+                  for _, c in ipairs(spec.choices) do
+                      if c.id ~= state.pick and can(c.id) then v[c.id] = c.label; o[#o + 1] = c.id end
+                  end
+                  return v, o
+              end,
+              hidden = function() return not can(state.pick) end,
+              get = function() return state.from end,
+              set = function(id) state.from = id; refresh() end },   -- enables the Copy button
+            { type = "button", label = copy.button, text = "Copy", confirm = true, noSearch = true,
+              desc = copy.buttonDesc,
+              hidden = function() return not can(state.pick) end,
+              disabled = function() return state.from == nil end,
+              func = function()
+                  if state.from == nil or state.from == state.pick then return end
+                  copy.fn(state.from, state.pick)
+                  state.from = nil
+              end },
+        } }
+    end
+
+    -- The strip: the picked thing's name in the accent, over its first card.
+    local strip = { label = "", bare = true, items = {
+        { type = "custom", label = "", fits = true,
+          build = function(row)
+              local s = {}
+              row.strip = s
+              s.fill = row:CreateTexture(nil, "BACKGROUND", nil, 2)
+              s.fill:SetAllPoints(row)
+              s.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
+              s.text = W.Font(row, W.BODY, SIZE.head, Style.INK.TITLE)
+              s.text:SetPoint("LEFT", row, "LEFT", W.PAD, 0)
+              s.text:SetPoint("RIGHT", row, "RIGHT", -W.PAD, 0)
+              s.text:SetJustifyH("LEFT")
+              s.text:SetWordWrap(false)
+          end,
+          update = function(row)
+              row.strip.text:SetText(Options.Text(byId[state.pick].label))
+              Style.PaintAccent(row.strip.fill, W.PICK_FILL)
+          end,
+          height = function() return W.PICK_STRIP end },
+    } }
+    groups[#groups + 1] = strip
+
+    -- The settings' cards: one per label, every thing's rows in it.
+    local byLabel = {}
+    for _, c in ipairs(spec.choices) do
+        for _, card in ipairs(c.cards) do
+            local g = byLabel[card.label]
+            if not g then
+                g = { label = card.label, desc = card.desc, stack = card.stack, items = {} }
+                byLabel[card.label] = g
+                cards[#cards + 1] = g
+            end
+            for _, item in ipairs(card.items) do
+                local own = item.hidden
+                -- Keep the original hidden() as baseHidden: the Fade page copies
+                -- these rows, and search finds them by it.
+                item.inPick, item.baseHidden, item.pickSearch, item.pickLabel = true, own, true, c.label
+                item.hidden = function(get) return state.pick ~= c.id or (own ~= nil and own(get) == true) end
+                if item.key then owner[item.key] = c.id end
+                for _, also in ipairs(item.alsoKeys or {}) do owner[also] = c.id end
+                g.items[#g.items + 1] = item
+            end
+        end
+    end
+    if cards[1] then cards[1].stack = true end
+    cards[#cards + 1] = strip   -- comes in with them on a pick
+    for _, g in ipairs(cards) do if g ~= strip then groups[#groups + 1] = g end end
+
+    -- Selects the thing a key belongs to and returns true, else does nothing.
+    local function reveal(key)
+        local id = owner[key]
+        if id == nil then return false end
+        if state.pick ~= id then state.pick = id; state.from = nil end
+        return true
+    end
+    local function picked() return state.pick end
+    for _, g in ipairs(groups) do g.reveal, g.Picked = reveal, picked end
+    return groups
 end
 
--- A card spans every column when it shows a module's own content or a color
--- pair, or when its group sets wide = true. With a page given, currently
--- hidden rows don't count, so a Custom color pair that only shows once
--- Custom is picked leaves its card in a column.
--- A custom row that stretches to any width (item.fits) leaves its card narrow.
+-- Pages: cards in columns
+
+-- Number of columns for a page (or the search results) this wide: as many of
+-- W.COLUMN_MIN as fit, with no upper limit, so a wide window shows more at once.
+function W.Columns(width)
+    return math.max(1, math.floor((width + W.CARD_GAP) / (W.COLUMN_MIN + W.CARD_GAP)))
+end
+
+-- How wide each of those columns is: they share the width equally, one alone
+-- at most W.COLUMN_MAX. Returns the width and the count.
+function W.ColumnWidth(width)
+    local n = W.Columns(width)
+    return math.min(W.COLUMN_MAX, (width - (n - 1) * W.CARD_GAP) / n), n
+end
+
+-- A card takes the page's whole width, past a column, when it shows a
+-- module's own content or a color pair, or when its group sets wide = true.
+-- With a page given, currently hidden rows don't count, so a Custom color pair
+-- that only shows once Custom is picked leaves its card at the cap.
+-- A custom row that stretches to any width (item.fits) leaves its card capped.
 function W.IsWide(group, page)
     if group.wide then return true end
     for _, item in ipairs(group.items) do
@@ -5334,7 +5730,13 @@ function W.IsWide(group, page)
     return false
 end
 
-function W.Page(parent, page, width)
+-- A page's cards are made a tab at a time, the first time that tab shows:
+-- Unit frames' Party page holds over 2000 frames across its tabs, a long
+-- freeze when they were all made on the first click. p.cards holds the cards
+-- made so far, in page order. home(), when given, is where to make them
+-- (Panel.PageHome: off the window in controller mode); p.onBuilt(p) runs after
+-- a later tab's cards are made there and the page is back.
+function W.Page(parent, page, width, home)
     local p = CreateFrame("Frame", nil, parent)
     p:SetWidth(width)
     p.page = page
@@ -5342,45 +5744,101 @@ function W.Page(parent, page, width)
     -- Tabs on long pages: a card's tab is its group's, else the previous card's.
     -- p.tabs lists them in order, nil on pages without tabs. Cards before the
     -- first named one go on the first tab.
+    local slots = {}
     local tab, first
-    for _, group in ipairs(page.groups) do
-        local card = W.Card(p, page, group)
+    for i, group in ipairs(page.groups) do
         if group.tab then tab = group.tab; first = first or tab end
-        card.tab = tab
-        p.cards[#p.cards + 1] = card
+        slots[i] = { group = group, tab = tab }
     end
     if first then
         p.tabs = {}
         local seen = {}
-        for _, card in ipairs(p.cards) do
-            card.tab = card.tab or first
-            if not seen[card.tab] then seen[card.tab] = true; p.tabs[#p.tabs + 1] = card.tab end
+        for _, s in ipairs(slots) do
+            s.tab = s.tab or first
+            if not seen[s.tab] then seen[s.tab] = true; p.tabs[#p.tabs + 1] = s.tab end
         end
         p.tab = p.tabs[1]
     end
-    -- The visible tab, on pages with tabs.
-    function p.SetTab(name) if p.tabs then p.tab = name end end
-    -- A single card at full width (chip picked), or nil for all.
-    function p.SetFocus(card) p.focus = card end
+    local built = {}
+    -- Makes the cards of tab name (every card on a page without tabs) unless
+    -- made before. Returns how many were made.
+    function p.Build(name)
+        local key = p.tabs and name or true
+        if key == nil or built[key] then return 0 end
+        built[key] = true
+        -- The first tab is made with the page, already off the window.
+        local later = p.made == true
+        p.made = true
+        local at = later and home and home()
+        local was = p:GetParent()
+        local away = at and at ~= was
+        if away then p:SetParent(at) end
+        local n = 0
+        for _, s in ipairs(slots) do
+            if not s.card and (not p.tabs or s.tab == name) then
+                local card = W.Card(p, page, s.group)
+                card.tab = s.tab
+                -- Out of view until p.Layout places it, and read then, with
+                -- the settings as they are at that moment.
+                card:Hide()
+                card.stale = true
+                s.card = card
+                n = n + 1
+            end
+        end
+        for i = #p.cards, 1, -1 do p.cards[i] = nil end
+        for _, s in ipairs(slots) do
+            if s.card then p.cards[#p.cards + 1] = s.card end
+        end
+        if away then
+            p:SetParent(was)
+            if p.onBuilt then p.onBuilt(p) end
+        end
+        return n
+    end
+    function p.Built(name) return built[p.tabs and name or true] == true end
+    p.Build(p.tab)
+    -- The visible tab, on pages with tabs. Its cards are made the first time.
+    function p.SetTab(name)
+        if not p.tabs then return end
+        p.tab = name
+        p.Build(name)
+    end
     -- Only these cards ({ [card] = true }, Design mode's selection), or nil.
     function p.SetFilter(set) p.filter = set end
+    -- Whether a tab has a setting to show now, its cards made or not.
+    function p.TabHas(name)
+        for _, s in ipairs(slots) do
+            if s.tab == name then
+                if s.card and s.card.count ~= nil then
+                    if s.card.count > 0 then return true end
+                else
+                    for _, item in ipairs(s.group.items) do
+                        if not Options.IsHidden(page, item) then return true end
+                    end
+                end
+            end
+        end
+        return false
+    end
 
     -- Whether a card has a visible row right now, before layout.
     local function shows(card, query)
         for _, row in ipairs(card.rows) do
-            if not Options.IsHidden(page, row.item) and Options.Matches(card.group, row.item, query) then
+            if not row.item.drawnBy and not Options.IsHidden(page, row.item)
+                and Options.Matches(card.group, row.item, query) then
                 return true
             end
         end
         return false
     end
 
-    -- Places cards in page order, each into the shortest column so far. A wide
-    -- card spans all columns and the columns restart level below it. A run of
-    -- narrow cards shorter than the column count (one card before a wide one)
-    -- shares the full width so no column is left empty. Cards are anchored
-    -- before their rows are laid out so wrapped text knows its width.
-    -- Returns the number of visible rows.
+    -- Places the cards in page order, each into the shortest column so far (the
+    -- leftmost on a tie), right under that column's last card. A wide card goes
+    -- under the tallest column across the whole width, and the columns start
+    -- again under it. A row hiding only moves the cards under it in its column.
+    -- Cards are anchored before their rows are laid out so wrapped text knows
+    -- its width. Returns the number of visible rows.
     -- The first layout after the page shows lands at once.
     p:HookScript("OnHide", function() p.laidFor = nil end)
     function p.Layout(query)
@@ -5388,100 +5846,128 @@ function W.Page(parent, page, width)
         if type(width) ~= "number" or width <= 0 then width = W.COLUMN_MIN end
         -- Eased only when what's asked for is the same as last time (a setting
         -- flipped on the page in view); a search, another tab, the Design filter,
-        -- a chip's focus, a new width or the first layout land at once.
+        -- a new width or the first layout land at once.
         local Feel = DUI.Win.Feel
         local was = p.laidFor
         local ease = was ~= nil and p:IsVisible() and (query or "") == "" and was.query == (query or "")
-            and was.tab == p.tab and was.filter == p.filter and was.focus == p.focus and was.width == width
-        p.laidFor = { query = query or "", tab = p.tab, filter = p.filter, focus = p.focus, width = width }
-        local max = W.Columns(width)
-        local n, colW = max, 0
+            and was.tab == p.tab and was.filter == p.filter and was.width == width
+        p.laidFor = { query = query or "", tab = p.tab, filter = p.filter, width = width }
+        local colW, n = W.ColumnWidth(width)
         local heights = {}
-        for i = 1, max do heights[i] = 0 end
-        local function bottom()
+        for c = 1, n do heights[c] = 0 end
+        local function tallest()
             local m = 0
-            for i = 1, max do m = math.max(m, heights[i]) end
+            for c = 1, n do m = math.max(m, heights[c]) end
             return m
         end
-        local placed = {}
+        local total = 0
+        -- The column of the card placed last: a card with group.stack goes
+        -- right under it (a pick list's strip and the first card it heads).
+        local lastCol
+        -- A card folding above holds the cards below it in its column until
+        -- its rows have faded; a wide card waits for any fold above it.
+        local folding = {}
         for _, card in ipairs(p.cards) do
             card.wide = W.IsWide(card.group, page)
             -- Design mode's filter shows its cards on any tab.
             local onTab = p.tab == nil or p.filter ~= nil or card.tab == p.tab
-            placed[#placed + 1] = onTab and (p.focus == nil or card == p.focus) and (p.filter == nil or p.filter[card] == true)
-                and shows(card, query) and card or false
-        end
-        local total, inRun = 0, false
-        -- A card folding above holds the cards below until its rows have faded.
-        local folding = false
-        for index, card in ipairs(p.cards) do
+            local placed = onTab and (p.filter == nil or p.filter[card] == true) and shows(card, query)
             -- Where it is drawn now (mid-glide too), for the glide to its new spot.
             local shownBefore = card:IsShown()
             local dx0, dy0 = Feel.Stop(card)
             local fromX, fromY = (card.offsetX or 0) - dx0, (card.offsetY or 0) - dy0
             card:ClearAllPoints()
-            if placed[index] then
-                local full = card.wide or p.focus ~= nil or max == 1
-                if full then
-                    inRun = false
-                elseif not inRun then
-                    -- Start of a run of narrow cards: count up to the next wide one.
-                    local count = 0
-                    for j = index, #p.cards do
-                        local other = placed[j]
-                        if other then
-                            if other.wide then break end
-                            count = count + 1
-                        end
-                    end
-                    n = math.max(1, math.min(max, count))
-                    colW = math.floor((width - (n - 1) * W.CARD_GAP) / n)
-                    inRun = true
+            if placed then
+                if card.stale then
+                    card.stale = nil
+                    card.Refresh()
                 end
-                local x, y, col = 0, bottom(), nil
-                if not full then
-                    col = 1
-                    for i = 2, n do
-                        if heights[i] < heights[col] then col = i end
+                local x, y, col = 0, tallest(), nil
+                if not card.wide then
+                    -- A setting flipped on the page in view keeps every card in
+                    -- its column, so only the cards under a change move.
+                    col = ease and shownBefore and card.column and card.column <= n and card.column or nil
+                    if not col and card.group.stack and lastCol then col = lastCol end
+                    if not col then
+                        col = 1
+                        for c = 2, n do
+                            if heights[c] < heights[col] then col = c end
+                        end
                     end
                     x, y = (col - 1) * (colW + W.CARD_GAP), heights[col]
                 end
-                card:SetWidth(full and width or colW)
+                card:SetWidth(card.wide and width or colW)
                 card:SetPoint("TOPLEFT", p, "TOPLEFT", x, -y)
                 card.offsetX, card.offsetY, card.column = x, y, col   -- (Panel.JumpTo)
                 local rows = card.Layout(query, ease)
                 card:SetShown(rows > 0)
                 if rows > 0 then
+                    local held = false
+                    if col then held = folding[col] else for c = 1, n do held = held or folding[c] end end
                     if ease and shownBefore and (math.abs(fromX - x) > 0.5 or math.abs(fromY - y) > 0.5) then
-                        Feel.Glide(card, fromX - x, y - fromY, DUI.Motion.NORMAL, folding and Feel.HEAD or 0)
+                        Feel.Glide(card, fromX - x, y - fromY, DUI.Motion.NORMAL, held and Feel.HEAD or 0)
                     end
-                    if card.folding then folding = true end
                     total = total + rows
+                    lastCol = col
                     local below = y + (card.goalH or card:GetHeight()) + W.CARD_GAP
-                    if full then
-                        for i = 1, max do heights[i] = below end
-                    else
+                    if col then
                         heights[col] = below
+                        if card.folding then folding[col] = true end
+                    else
+                        for c = 1, n do
+                            heights[c] = below
+                            if card.folding then folding[c] = true end
+                        end
                     end
                 end
             else
-                if p.focus == nil or card == p.focus then card.Layout(query) end   -- keeps card.count
+                card.Layout(query)   -- keeps card.count
                 card:Hide()
             end
         end
-        p:SetHeight(math.max(1, bottom()))
+        p:SetHeight(math.max(1, tallest()))
         return total
     end
+    -- Re-reads the cards in view: the tab's, or Design mode's. The others are
+    -- marked stale and read when p.Layout next places them, so a tab picked
+    -- later never shows old values.
     function p.Refresh()
-        for _, card in ipairs(p.cards) do card.Refresh() end
+        for _, card in ipairs(p.cards) do
+            if p.tab == nil or p.filter ~= nil or card.tab == p.tab then
+                card.stale = nil
+                card.Refresh()
+            else
+                card.stale = true
+            end
+        end
     end
-    -- The card and row holding a setting, visible or not (nil if not on this page).
+    local function holds(item, key)
+        if item.key == key then return true end
+        for _, also in ipairs(item.alsoKeys or {}) do
+            if also == key then return true end
+        end
+        return false
+    end
+    -- The card and row holding a setting, visible or not (nil if not on this
+    -- page). A setting on a tab not made yet makes that tab's cards.
     function p.Find(key)
         for _, card in ipairs(p.cards) do
             for _, row in ipairs(card.rows) do
-                if row.item.key == key then return card, row end
-                for _, also in ipairs(row.item.alsoKeys or {}) do
-                    if also == key then return card, row end
+                if holds(row.item, key) then return card, row end
+            end
+        end
+        for _, s in ipairs(slots) do
+            if not s.card then
+                for _, item in ipairs(s.group.items) do
+                    if holds(item, key) then
+                        p.Build(s.tab)
+                        -- Laid out once, so a row hidden by a setting reads hidden
+                        -- before the page next lays out.
+                        s.card.Layout("")
+                        for _, row in ipairs(s.card.rows) do
+                            if row.item == item then return s.card, row end
+                        end
+                    end
                 end
             end
         end
@@ -5836,6 +6322,327 @@ function W.Chips(parent, onPick)
         return h
     end
     return chips
+end
+
+-- The options window's own pieces: a page's slanted tabs, the More line that
+-- closes a card, and a module's on/off dot in the rail. Each reads the accent
+-- when it paints and repaints on a General change through one shared list.
+W.SLANT_TAB_H, W.SLANT_TAB_SLANT, W.SLANT_TAB_PAD, W.SLANT_TAB_GAP = 28, 8, 16, 2
+W.SLANT_TAB_OFF_FILL, W.SLANT_TAB_OFF_TEXT = 0.6, 0.65   -- an off tab's fill and text opacity
+W.MORE_H, W.MORE_PAD, W.MORE_GAP = 30, 14, 8
+W.MORE_WASH = 0.04   -- the white wash under the mouse
+W.DOT, W.DOT_BIG, W.DOT_HIT = 7, 9, 20
+W.DOT_HALO, W.DOT_HALO_ALPHA = 3, 0.22   -- the soft accent ring around a hovered dot
+
+do
+    local M = DUI.Motion
+    local INK = Style.INK
+    local mixFill, mixLo, mixHi, mixText = { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }
+
+    local painted = setmetatable({}, { __mode = "k" })
+    DUI.On("StyleChanged", function()
+        for f in pairs(painted) do f.Paint() end
+    end)
+
+    -- 0 to 1 over FAST from wherever it is, snapping with motion off.
+    local function ease(f, key, field, to)
+        M.Tween(f[key], f[field] or 0, to, M.FAST, function(v) f[field] = v; f.Paint() end)
+    end
+
+    local function playClick() if DUI.Sound then DUI.Sound.Play("click") end end
+
+    -- A slanted page tab, cut like the tags and the header's plaque: one fill
+    -- texture clipped to the angled ends (two masks, no shell). t.Pick(on,
+    -- animate) fills it with the accent, t.SetOff(on) dims it and blocks clicks,
+    -- t.FitWidth() sizes it to its words. The caller places it and sets OnClick.
+    function W.SlantTab(parent, text)
+        local t = CreateFrame("Button", nil, parent)
+        t:SetSize(2 * W.SLANT_TAB_PAD, W.SLANT_TAB_H)
+        t.bg = t:CreateTexture(nil, "BACKGROUND")
+        t.bg:SetTexture(WHITE)
+        t.bg:SetAllPoints(t)
+        Style.Clip(t, t.bg, "outer")
+        Style.Slant(t, "both", W.SLANT_TAB_SLANT, nil, "left")
+        t.text = W.Font(t, W.BODY, SIZE.body, INK.LABEL, "CENTER")
+        t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
+        t.text:SetText(text or "")
+        t.glow, t.lit = 0, 0   -- hover, then the accent fill, each 0 to 1
+        t.glowKey, t.litKey = {}, {}
+        function t.Paint()
+            if t.off then
+                W.Tint(t.bg, C.card, W.SLANT_TAB_OFF_FILL)
+                Style.InkText(t.text, "OFF", W.SLANT_TAB_OFF_TEXT)
+                return
+            end
+            local glow, lit = t.glow, t.lit
+            local base = mix(mixFill, C.card, C.control, glow)
+            if lit >= 1 then Style.PaintAccent(t.bg, 1)
+            elseif lit > 0 then
+                local lo, hi = Style.AccentPair()
+                if lo and t.bg.SetGradient and CreateColor then
+                    mix(mixLo, base, lo, lit)
+                    mix(mixHi, base, hi, lit)
+                    t.bg:SetVertexColor(1, 1, 1, 1)
+                    Style.Gradient(t.bg, "HORIZONTAL", mixLo[1], mixLo[2], mixLo[3], 1, mixHi[1], mixHi[2], mixHi[3], 1)
+                else
+                    local r, g, b = Style.Accent()
+                    mixLo[1], mixLo[2], mixLo[3] = r, g, b
+                    mix(mixLo, base, mixLo, lit)
+                    t.bg:SetVertexColor(mixLo[1], mixLo[2], mixLo[3], 1)
+                end
+            elseif glow <= 0 then W.Tint(t.bg, C.card)
+            elseif glow >= 1 then W.Tint(t.bg, C.control)
+            else t.bg:SetVertexColor(base[1], base[2], base[3], 1) end
+            -- Dark words on a light accent, light on a dark one, as on a picked chip.
+            if lit >= 1 then W.TextColor(t.text, W.OnAccent())
+            elseif lit <= 0 and glow <= 0 then Style.InkText(t.text, "LABEL")
+            elseif lit <= 0 and glow >= 1 then Style.InkText(t.text, "VALUE")
+            else
+                local c = mix(mixText, mix(mixHi, INK.LABEL, INK.VALUE, glow), W.OnAccent(), lit)
+                t.text:SetTextColor(c[1], c[2], c[3], 1)
+            end
+        end
+        local function hover(on)
+            if t.off then return end
+            ease(t, "glowKey", "glow", on and 1 or 0)
+        end
+        -- animate: a player's click, the fill eases in FAST; a refill lands at once.
+        function t.Pick(on, animate)
+            t.picked = on and true or nil
+            local to = on and 1 or 0
+            if animate and t:IsVisible() then ease(t, "litKey", "lit", to)
+            else
+                M.Tween(t.litKey, to, to, 0)
+                t.lit = to
+                t.Paint()
+            end
+        end
+        function t.SetOff(off)
+            t.off = off and true or nil
+            t:SetEnabled(not off)
+            if off then
+                M.Tween(t.glowKey, 0, 0, 0)
+                t.glow = 0
+            end
+            t.Paint()
+        end
+        function t.FitWidth()
+            local w = t.text:GetStringWidth()
+            if type(w) ~= "number" or DUI.IsSecret(w) then w = 40 end
+            t:SetWidth(math.ceil(w) + 2 * W.SLANT_TAB_PAD)
+        end
+        t:SetScript("OnEnter", function() hover(true) end)
+        t:SetScript("OnLeave", function() hover(false) end)
+        t:SetScript("OnHide", function()
+            M.Tween(t.glowKey, 0, 0, 0)
+            t.glow = 0
+            t.Paint()
+        end)
+        t:SetScript("PreClick", function() t.fresh = not t.picked end)
+        t:SetScript("PostClick", function() if t.fresh then playClick() end end)
+        -- On a controller the D-pad landing here lights it as a hover, A clicks it.
+        t.OnSmartNavSelect = function() hover(true) end
+        t.OnSmartNavDeselect = function() hover(false) end
+        t.OnSmartNavClick = function() if not t.off then t:Click() end end
+        painted[t] = true
+        t.Paint()
+        return t
+    end
+
+    -- The last line of a card with rows tucked away: "More: a, b" naming them
+    -- shortest first, as many whole names as fit, the count at the right. A
+    -- click opens it (it then reads "Less") and calls m.onToggle(open);
+    -- m.SetOpen(open) is the card saying so, and calls nothing back.
+    -- m.Set(names, count) fills it; with nothing behind it, it hides.
+    function W.MoreLine(parent)
+        local m = CreateFrame("Button", nil, parent)
+        m:SetHeight(W.MORE_H)
+        m.line = m:CreateTexture(nil, "ARTWORK")
+        m.line:SetTexture(WHITE)
+        m.line:SetHeight(1)
+        m.line:SetPoint("TOPLEFT", m, "TOPLEFT", 0, 0)
+        m.line:SetPoint("TOPRIGHT", m, "TOPRIGHT", 0, 0)
+        W.Tint(m.line, C.line)
+        m.wash = m:CreateTexture(nil, "BACKGROUND")
+        m.wash:SetTexture(WHITE)
+        m.wash:SetAllPoints(m)
+        m.count = W.Font(m, W.BODY, SIZE.small, INK.OFF, "RIGHT")
+        m.count:SetPoint("RIGHT", m, "RIGHT", -W.MORE_PAD, 0)
+        -- One anchor only, so the words measure their full width while fitting.
+        m.text = W.Font(m, W.BODY, SIZE.small, INK.LABEL, "LEFT")
+        m.text:SetPoint("LEFT", m, "LEFT", W.MORE_PAD, 0)
+        m.ruler = W.Font(m, W.BODY, SIZE.small, INK.LABEL, "LEFT")
+        m.ruler:SetPoint("TOPLEFT", m, "TOPLEFT", 0, 0)
+        m.ruler:SetAlpha(0)
+        m.names = {}
+        m.glow, m.glowKey = 0, {}
+        function m.Paint()
+            local g = m.glow
+            W.Tint(m.wash, WHITE_RGB, W.MORE_WASH * g)
+            if g <= 0 then
+                Style.InkText(m.text, "LABEL")
+                Style.InkText(m.count, "OFF")
+            elseif g >= 1 then
+                Style.InkText(m.text, "VALUE")
+                Style.InkText(m.count, "LABEL")
+            else
+                local a = mix(mixLo, INK.LABEL, INK.VALUE, g)
+                m.text:SetTextColor(a[1], a[2], a[3], 1)
+                local b = mix(mixHi, INK.OFF, INK.LABEL, g)
+                m.count:SetTextColor(b[1], b[2], b[3], 1)
+            end
+        end
+        local function words(n)
+            return string.format(L["More: %s"], table.concat(m.names, LIST_DELIMITER or ", ", 1, n))
+        end
+        local function measure(s)
+            m.ruler:SetText(s)
+            local w = m.ruler:GetStringWidth()
+            if type(w) ~= "number" or DUI.IsSecret(w) then return math.huge end
+            return w
+        end
+        -- The words for the line's width as it is now, cut at a whole name.
+        local function fit(animate)
+            local s
+            m.text:SetWidth(0)
+            if m.open then s = L["Less"]
+            else
+                local cw = m.count:GetStringWidth()
+                if type(cw) ~= "number" or DUI.IsSecret(cw) then cw = 0 end
+                local room = (m:GetWidth() or 0) - 2 * W.MORE_PAD - cw - W.MORE_GAP
+                local n = 1
+                while n < #m.names and measure(words(n + 1)) <= room do n = n + 1 end
+                s = words(n)
+                -- Not even one name fits: the client cuts it with "...".
+                if measure(s) > room and room > 0 then m.text:SetWidth(room) end
+            end
+            if animate then M.Swap(m.text, s) else m.text:SetText(s) end
+        end
+        function m.Set(names, count)
+            local list = {}
+            for i, name in ipairs(names or {}) do list[i] = { name = tostring(name), at = i } end
+            local len = strlenutf8 or string.len
+            table.sort(list, function(a, b)
+                local x, y = len(a.name), len(b.name)
+                if x ~= y then return x < y end
+                return a.at < b.at
+            end)
+            m.names = {}
+            for i, e in ipairs(list) do m.names[i] = e.name end
+            count = count or #m.names
+            if count <= 0 or #m.names == 0 then m:Hide(); return end
+            m.count:SetText(tostring(count))
+            m:Show()
+            fit()
+        end
+        function m.SetOpen(open, animate)
+            m.open = open and true or nil
+            if #m.names > 0 then fit(animate) end
+        end
+        local function toggle()
+            playClick()
+            m.SetOpen(not m.open, true)
+            if m.onToggle then m.onToggle(m.open == true) end
+        end
+        local function hover(on) ease(m, "glowKey", "glow", on and 1 or 0) end
+        m:SetScript("OnClick", toggle)
+        m:SetScript("OnEnter", function() hover(true) end)
+        m:SetScript("OnLeave", function() hover(false) end)
+        m:SetScript("OnHide", function()
+            M.Tween(m.glowKey, 0, 0, 0)
+            m.glow = 0
+            m.Paint()
+        end)
+        m:SetScript("OnSizeChanged", function() if #m.names > 0 then fit() end end)
+        m.OnSmartNavSelect = function() hover(true) end
+        m.OnSmartNavDeselect = function() hover(false) end
+        m.OnSmartNavClick = toggle
+        painted[m] = true
+        m.Paint()
+        m:Hide()
+        return m
+    end
+
+    -- A module's dot in the rail: filled in the accent when it's on, a ring when
+    -- it's off, nothing when it isn't installed. It draws 7 px but takes clicks
+    -- over 20, and grows a little under the mouse with a soft accent ring.
+    -- d.Set("on"|"off"|"missing"), d.onClick(), d.name for its tooltip.
+    function W.ModuleDot(parent)
+        local d = CreateFrame("Button", nil, parent)
+        d:SetSize(W.DOT_HIT, W.DOT_HIT)
+        d.halo = d:CreateTexture(nil, "BACKGROUND")
+        d.halo:SetTexture(DUI.MEDIA .. "shape-circle.png")
+        d.halo:SetPoint("CENTER", d, "CENTER", 0, 0)
+        d.fill = d:CreateTexture(nil, "ARTWORK")
+        d.fill:SetTexture(DUI.MEDIA .. "shape-circle.png")
+        d.fill:SetPoint("CENTER", d, "CENTER", 0, 0)
+        -- The crest's ring art: about a pixel of line at this size.
+        d.ring = d:CreateTexture(nil, "ARTWORK", nil, 1)
+        d.ring:SetTexture(DUI.MEDIA .. "crest-ring.png")
+        d.ring:SetPoint("CENTER", d, "CENTER", 0, 0)
+        d.on, d.glow = 0, 0   -- the fill (0 ring .. 1 filled), the hover
+        d.onKey, d.glowKey = {}, {}
+        function d.Paint()
+            local size = W.DOT + (W.DOT_BIG - W.DOT) * d.glow
+            d.fill:SetSize(size, size)
+            d.ring:SetSize(size, size)
+            local halo = size + 2 * W.DOT_HALO
+            d.halo:SetSize(halo, halo)
+            Style.PaintAccent(d.halo, W.DOT_HALO_ALPHA * d.glow)
+            Style.PaintAccent(d.fill, d.on)
+            W.Tint(d.ring, INK.OFF, 1 - d.on)
+        end
+        local function tip()
+            local on = d.state == "on"
+            local title = d.name and string.format(on and L["%s is on"] or L["%s is off"], d.name)
+                or (on and L["On"] or L["Off"])
+            -- Say what a click does only when a click does something.
+            if not d.onClick then return W.NameTip(d, title) end
+            local desc = on and L["Click to turn it off for this character. It asks first, then offers a reload."]
+                or L["Click to turn it on for this character. It asks first, then offers a reload."]
+            W.Tooltip(d, title, desc)
+        end
+        local function hover(on)
+            ease(d, "glowKey", "glow", on and 1 or 0)
+            if on then tip() else W.HideTooltip() end
+        end
+        function d.Set(state)
+            d.state = state
+            if state ~= "on" and state ~= "off" then
+                d:Hide()
+                d:EnableMouse(false)
+                return
+            end
+            d:EnableMouse(true)
+            local to = state == "on" and 1 or 0
+            if d:IsVisible() then ease(d, "onKey", "on", to)
+            else
+                M.Tween(d.onKey, to, to, 0)
+                d.on = to
+                d.Paint()
+            end
+            d:Show()
+        end
+        local function click()
+            if d.state ~= "on" and d.state ~= "off" then return end
+            playClick()
+            if d.onClick then d.onClick(d.state) end
+        end
+        d:SetScript("OnClick", click)
+        d:SetScript("OnEnter", function() hover(true) end)
+        d:SetScript("OnLeave", function() hover(false) end)
+        d:SetScript("OnHide", function()
+            M.Tween(d.glowKey, 0, 0, 0)
+            d.glow = 0
+            d.Paint()
+        end)
+        d.OnSmartNavSelect = function() hover(true) end
+        d.OnSmartNavDeselect = function() hover(false) end
+        d.OnSmartNavClick = click
+        painted[d] = true
+        d.Paint()
+        return d
+    end
 end
 
 -- Role badge in Daylight UI's own art (Media/roles.png, the badges the party frames
@@ -6339,6 +7146,14 @@ local function iconTile(f)
     end
     b:SetScript("OnEnter", function() ease(1) end)
     b:SetScript("OnLeave", function() ease(0) end)
+    -- Only the rows in view have tiles, so the D-pad finds nothing past them:
+    -- a tile picked on the edge row scrolls the grid a row and keeps the D-pad
+    -- on the same icon, one row in from the edge.
+    function b.OnSmartNavSelect()
+        ease(1)
+        if f.padShift then f.padShift(b) end
+    end
+    function b.OnSmartNavDeselect() ease(0) end
     b:SetScript("OnClick", function(self)
         if DUI.Sound then DUI.Sound.Play("click") end
         local spec, icon = f.spec, self.iconValue
@@ -6374,7 +7189,7 @@ local function iconDraw(f)
             end
             local i = (row + r) * I.cols + c + 1
             local icon = i <= count and iconAt(f, i) or nil
-            b.iconValue = icon
+            b.iconValue, b.padR, b.padC = icon, r, c
             b:SetShown(icon ~= nil)
             if icon then
                 b:ClearAllPoints()
@@ -6424,6 +7239,23 @@ local function iconBuild()
     f.bar = W.Scroll(f.grid, { step = I.wheel,
         read = function() return iconRange(f) end,
         write = function(v) f.at = v; iconDraw(f) end })
+    function f.padShift(b)
+        local pitch = iconPitch()
+        local _, max = iconRange(f)
+        local row = math.floor(f.at / pitch)
+        local r = b.padR or 0
+        local to = row
+        if r < 1 and f.at > 0 then to = row + r - 1
+        elseif r > I.rows - 2 then to = row + r - (I.rows - 2) end
+        local at = math.max(0, math.min(to * pitch, max))
+        if at == f.at then return end
+        local icon = row + r   -- the picked icon's row in the whole list
+        f.at = at
+        iconDraw(f)
+        f.bar.Update()
+        local now = f.tiles[(icon - math.floor(f.at / pitch)) * I.cols + (b.padC or 0) + 1]
+        if now and now ~= b and now:IsShown() then DUI.Pad.Aim(now) end
+    end
     Win.Drag(f, {})
     Win.Keys(f, function(key)
         if key == "ESCAPE" then W.CloseIcons(); return true end

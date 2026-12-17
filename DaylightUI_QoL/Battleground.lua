@@ -386,14 +386,15 @@ function Bg.Line(b)
     return string.format(L["%s: nobody holds it"], b.name)
 end
 
--- What a Shift-click on a base says. With a chat box open the line goes into
--- it, like any Shift-clicked link, and the player sends it (nil back).
--- Otherwise the /i macro line that tells the team, at most once per base per
--- Bg.SAY_GAP. Chat lockdown holds for a whole battleground and refuses a send
--- from addon code, so the line only goes out through the secure button below.
+-- What a Shift-click on a base says: the /i macro line that tells the team, at
+-- most once per base per Bg.SAY_GAP. Chat lockdown holds for a whole battleground
+-- and refuses a send from addon code, so the line only goes out through the
+-- secure button below. It goes out with a chat box open too: a line put in the box
+-- then would have the game refuse the player's whole message. Out of a lockdown
+-- an open box takes it like any Shift-clicked link (nil back).
 function Bg.Say(b)
     if not (b and b.name) or sample then return end
-    if DUI.InsertLink(Bg.Line(b)) then return end
+    if not DUI.Pad.Lockdown() and DUI.InsertLink(Bg.Line(b)) then return end
     local now = GetTime()
     if said[b.id] and now - said[b.id] < Bg.SAY_GAP then return end
     said[b.id] = now
@@ -472,11 +473,15 @@ DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
 end)
 
 -- The chip's own click: the secure button takes Shift-clicks outside a fight,
--- so this one is an open chat box's, or a fight's, where it says what to do.
+-- so this one is a fight's, where it fills an open chat box or says what to do.
 local function clicked(self, button)
     if button ~= "LeftButton" or not IsShiftKeyDown() then return end
     local b = self.base
     if not (b and b.name) or sample then return end
+    if InCombatLockdown() and DUI.Pad.Lockdown() then
+        DUI.ShowError(L["Shift-click it after the fight to tell your team."])
+        return
+    end
     if DUI.InsertLink(Bg.Line(b)) then return end
     if InCombatLockdown() then
         DUI.ShowError(L["Open the chat box, then Shift-click to share it in a fight."])
