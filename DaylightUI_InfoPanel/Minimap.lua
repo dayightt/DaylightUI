@@ -1001,9 +1001,9 @@ end
 -- The game stops updating the minimap's picture while it's even slightly
 -- see-through: walk indoors meanwhile and it stays empty, at full alpha
 -- again too, until its zoom changes. So the map ignores the panel's opacity
--- and stays solid at rest. It still fades out and in with the panel, the AFK
--- screen and the NPC scene, and once it's solid again it gets the loading
--- screen's redraw.
+-- and its faded opacity, and stays solid at both. It still fades away and back
+-- with a panel that goes all the way out, the AFK screen and the NPC scene, and
+-- once it's solid again it gets the loading screen's redraw.
 Map.early = false   -- set by the panel while the map skips the login fade-in
 Map.dim = false     -- has been see-through since it was last redrawn
 
@@ -1018,15 +1018,19 @@ function Map.Follow()
         want = 1
     else
         -- How far the panel is through its fade: its alpha now over the
-        -- alpha it rests at (the panel's opacity setting). At full strength,
-        -- the most common case, there's nothing to ask.
+        -- lowest alpha it rests at (its faded opacity, or its opacity when it
+        -- fades to nothing). The whole screen's own alpha counts in full. At
+        -- full strength, the most common case, there's nothing to ask.
         local now = area:GetEffectiveAlpha()
         if type(now) ~= "number" or now > 0.999 then
             want = 1
         else
-            local _, _, _, opacity = DUI.Fade.State("InfoPanel.panel")
-            local rest = type(opacity) == "number" and math.max(opacity, 0.01) or 1
-            want = math.min(1, now / rest)
+            local _, _, faded, opacity = DUI.Fade.State("InfoPanel.panel")
+            local rest = type(faded) == "number" and faded > 0 and faded or opacity
+            rest = type(rest) == "number" and math.max(rest, 0.01) or 1
+            local screen = UIParent:GetEffectiveAlpha()
+            screen = type(screen) == "number" and screen > 0 and screen or 1
+            want = screen * math.min(1, now / screen / rest)
             if want > 0.999 then want = 1 elseif want < 0.001 then want = 0 end
         end
     end
