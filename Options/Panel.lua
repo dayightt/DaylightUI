@@ -1,6 +1,8 @@
--- The options window. Navigation on the left (Nav.lua), the current page on
--- the right: header, optional live sample (SampleStrip.lua) and scrolling cards.
--- Pages come from the registry, so modules show up without window code here.
+-- The options window. The rail on the left (Nav.lua), the current page on
+-- the right: the header (the group's plaque, the page's title, a rule and the
+-- X, then the description beside the page's controls), the optional live
+-- sample (SampleStrip.lua), the page's tabs and its scrolling cards. Pages come
+-- from the registry, so modules show up without window code here.
 
 local _, DUI = ...
 local Style, W, Options, Nav, Theme = DUI.Style, DUI.Widgets, DUI.Options, DUI.OptionsNav, DUI.OptionsTheme
@@ -14,49 +16,62 @@ DUI.OptionsPanel = Panel
 
 Panel.SIZE = { 1000, 680 }   -- default window size
 Panel.MIN = { 860, 560 }     -- minimum resize
-Panel.CONTENT_LEFT, Panel.CONTENT_RIGHT = 20, 26   -- page margins
-Panel.TOP = 12               -- title line offset, matches Win.TITLE_Y
-Panel.HEADER = 56            -- title plus description, matches Win.HEADER
+Panel.CONTENT_LEFT, Panel.CONTENT_RIGHT = 22, 22   -- page margins
+Panel.TOP = 16               -- space over the header
+-- The header: a 34 px row (plaque, title, rule, X), 6 px, then a 24 px row
+-- (description and the page's controls). HEADER - TOP is its height.
+Panel.ROW1, Panel.ROW_GAP, Panel.ROW2 = 34, 6, 24
+Panel.HEADER = Panel.TOP + Panel.ROW1 + Panel.ROW_GAP + Panel.ROW2
+Panel.HEADER_GAP = 12        -- under the header
+Panel.HEADER_SPACE = 14      -- between the plaque, the title, the rule and the X
+Panel.CONTROL_GAP = 16       -- between the header's controls, and from the description
+Panel.TITLE_SIZE = 26        -- the page's title
+Panel.PLAQUE_H, Panel.PLAQUE_SLANT, Panel.PLAQUE_PAD = 26, 10, 22
+Panel.CLOSE = 16
+Panel.SWITCH_LABEL_GAP = 8   -- a header switch's label after it
 Panel.SAMPLE_GAP = 12        -- gap between the live sample and the settings
-Panel.CHIPS_GAP = 10         -- gap between the chips and the cards
-Panel.BUG_ICON = 18          -- the Report a bug icon beside the chips
+Panel.TABS_GAP = 12          -- under the page's tabs
+Panel.TAB_ROW_GAP = 4        -- between rows of tabs when they wrap
+Panel.SCROLL_W, Panel.SCROLL_IN = 2, 6   -- the cards' scroll bar, in from the content's right edge
 Panel.JUMP_MARGIN = 8        -- space kept above a setting we jump to
 Panel.MIN_QUERY = 2          -- letters needed before search results show
-Panel.SLIDE = 12             -- slide-in distance for a page switch, px
+Panel.SLIDE = 12             -- slide-in distance for search results and a tab's cards, px
+Panel.RISE_STEPS = 3         -- cards that lift in one after another; the rest come with the last
 Panel.REDRAW_EVERY = 0.05      -- longest a slider drag redraws the preview, seconds (20 a second)
 -- Page area width. PatchNotesUI reads it; updated on resize.
-Panel.CONTENT_WIDTH = Panel.SIZE[1] - 2 - Nav.RAIL - Nav.LIST - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT
+Panel.CONTENT_WIDTH = Panel.SIZE[1] - 2 - Nav.RAIL_W - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT
 
-local frame, nav, topLine, grip
-local header, resetPage, testSwitch, designSwitch, sampleStrip, chips, bugButton, tabRow, results, scroll, scrollBar, emptyText
+local frame, nav, grip
+local header, resetPage, testSwitch, designSwitch, sampleStrip, tabRow, results, scroll, scrollBar, emptyText
+-- A bleed page's scroll child: as wide as the whole content area, the page
+-- inside it at the usual margin, so a piece of the page can reach past it.
+local holder
 local designPages = {}       -- page id -> true while in Design mode (session only)
 local pageFrames = {}
-local lastPage = {}          -- section id -> last page shown
+local lastPage = {}          -- rail entry (group or plugin) -> last page shown in it
 local current, query = nil, ""
 local pageScroll = 0         -- scroll position when a search began
+local scrollView = 0         -- the list's visible height, from the window's own size
 -- Where the window was when unlocking hid it, so locking can restore it.
 -- Panel.Show clears this.
 local hiddenForUnlock, hiddenPage, hiddenScroll = false, nil, 0
-local hiddenTab, hiddenFocus
+local hiddenTab
 
 local function trim(s) return (string.gsub(s or "", "^%s*(.-)%s*$", "%1")) end
 
-local function border() return DUI.Pixel.Px(frame, DUI.DB.General().borderPx) end
+-- The window's outline is always one pixel, whatever General's border width:
+-- the rail and the page are measured from inside it.
+Panel.OUTLINE = 1
+local function border() return DUI.Pixel.Px(frame, Panel.OUTLINE) end
 
--- Page area width: window minus rail, page list, border and margins.
+-- Page area width: window minus rail, border and margins.
 local function contentWidth()
     if not frame then return Panel.CONTENT_WIDTH end
     local w = frame:GetWidth()
     if type(w) ~= "number" or w <= 0 then w = Panel.SIZE[1] end
-    return math.floor(w - 2 * border() - Nav.RAIL - Nav.LIST - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT)
+    return math.floor(w - 2 * border() - Nav.RAIL_W - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT)
 end
 Panel.ContentWidth = contentWidth
-
-local function sectionOf(page)
-    for _, s in ipairs(Options.Sections()) do
-        if s.id == page.section then return s end
-    end
-end
 
 -- ---------------------------------------------------------------------
 -- Scrolling
@@ -135,47 +150,78 @@ function Panel.SupportButton(parent, text, onClick, h, minW)
     return b
 end
 
-local function buildHeader()
-    local close = W.Close(frame, function() DUI.Motion.Vanish(frame) end)
-    close:SetPoint("TOPRIGHT", frame, "TOPRIGHT", DUI.Win.CLOSE_X, DUI.Win.CloseY())   -- same spot as every window's X
+-- A header switch: the switch, then its label 8 px after it. tip(owner)
+-- shows its tooltip.
+local function headerSwitch(parent, label, spec, tip)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetHeight(Panel.ROW2)
+    f:EnableMouse(true)
+    W.toggle(f, nil, spec)
+    f.control:SetPoint("LEFT", f, "LEFT", 0, 0)
+    f.label = W.Font(f, W.BODY, SIZE.body, Style.INK.TEXT)
+    f.label:SetPoint("LEFT", f.control, "RIGHT", Panel.SWITCH_LABEL_GAP, 0)
+    f.label:SetText(label)
+    function f.Fit()
+        local w = f.label:GetStringWidth()
+        if type(w) ~= "number" or DUI.IsSecret(w) then w = 0 end
+        f:SetWidth(W.SWITCH_W + Panel.SWITCH_LABEL_GAP + math.ceil(w))
+    end
+    f.Fit()
+    for _, x in ipairs({ f, f.control }) do
+        x:HookScript("OnEnter", function() tip(f) end)
+        x:HookScript("OnLeave", W.HideTooltip)
+    end
+    f:Hide()
+    return f
+end
 
+local function buildHeader()
+    local Chrome, INK = DUI.InstallerChrome, Style.INK
     header = CreateFrame("Frame", nil, frame)
-    header:SetHeight(Panel.HEADER)
-    header.title = W.Font(header, W.TITLE, SIZE.title, C.text)   -- same as Win.Header's title
-    header.title:SetPoint("TOPLEFT", header, "TOPLEFT", 0, 0)
-    -- Section name after the page title, in the section color.
-    header.section = W.Font(header, W.BODY, SIZE.small, C.dim)
-    header.section:SetPoint("BOTTOMLEFT", header.title, "BOTTOMRIGHT", 10, 2)
-    -- One-line description, truncated if needed; the full text on hover.
-    header.desc = W.Font(header, W.BODY, SIZE.small, C.dim)
-    -- Home page support buttons (Patreon, Ko-fi, donators page), placed by
-    -- placeHeaderButtons. Plain links blended into the page, so these are
-    -- full buttons.
+    header:SetHeight(Panel.HEADER - Panel.TOP)
+
+    -- Row 1: the group's plaque, the page's title, a rule out to the X.
+    header.plaque = Chrome.Plaque(header, Panel.PLAQUE_H, Panel.PLAQUE_SLANT, Panel.PLAQUE_PAD)
+    Style.SetTextSize(header.plaque.text, Nav.CAPS)
+    header.plaque:SetPoint("LEFT", header, "TOPLEFT", 0, -Panel.ROW1 / 2)
+    header.title = W.Font(header, W.TITLE, Panel.TITLE_SIZE, INK.TITLE)
+    header.title:SetPoint("LEFT", header.plaque, "RIGHT", Panel.HEADER_SPACE, 0)
+    header.close = W.Close(header, function() DUI.Motion.Vanish(frame) end, Panel.CLOSE)
+    header.close:SetPoint("RIGHT", header, "TOPRIGHT", 0, -Panel.ROW1 / 2)
+    header.rule = Chrome.Rule(header, 1, false)
+    header.rule:SetPoint("LEFT", header.title, "RIGHT", Panel.HEADER_SPACE, 0)
+    header.rule:SetPoint("RIGHT", header.close, "LEFT", -Panel.HEADER_SPACE, 0)
+
+    -- Row 2: the description, cut where it meets the page's controls; the
+    -- full text on hover.
+    local row2 = -(Panel.ROW1 + Panel.ROW_GAP)
+    header.controls = CreateFrame("Frame", nil, header)
+    header.controls:SetHeight(Panel.ROW2)
+    header.controls:SetPoint("TOPRIGHT", header, "TOPRIGHT", 0, row2)
+    header.desc = W.Font(header, W.BODY, SIZE.small, INK.LABEL)
+    header.desc:SetMaxLines(1)
+    header.desc:SetWordWrap(false)
+    header.desc:SetPoint("LEFT", header, "TOPLEFT", 0, row2 - Panel.ROW2 / 2)
+    header.desc:SetPoint("RIGHT", header.controls, "LEFT", -Panel.CONTROL_GAP, 0)
+    header.descHit = CreateFrame("Frame", nil, header)
+    header.descHit:SetAllPoints(header.desc)
+    header.descHit:EnableMouse(true)
+    header.descHit:SetScript("OnEnter", function(self)
+        local page = Options.GetPage(current)
+        if page and page.desc then W.Tooltip(self, T(Options.PageLabel(page.id)), T(page.desc)) end
+    end)
+    header.descHit:SetScript("OnLeave", W.HideTooltip)
+
+    -- Home page support buttons (Patreon, Ko-fi, donators page), on a row of
+    -- their own under the description, placed by placeHeaderButtons.
     local function supportButton(text, onClick)
         return Panel.SupportButton(header, text, onClick)
     end
     header.donators = supportButton(L["Top Donators"], function() Panel.Show(Panel.DONATORS) end)
     header.tip = supportButton(L["Tip Daylight"], function() Panel.ShowKofi() end)
     header.vip = supportButton(L["Be a VIP supporter"], function() Panel.ShowPatreon() end)
-    header.desc:SetPoint("TOPLEFT", header.title, "BOTTOMLEFT", 0, -4)
-    header.descHit = CreateFrame("Frame", nil, header)
-    header.descHit:SetAllPoints(header.desc)
-    header.descHit:EnableMouse(true)
-    header.descHit:SetScript("OnEnter", function(self)
-        local page = Options.GetPage(current)
-        if page and page.desc then W.Tooltip(self, T(page.label), T(page.desc)) end
-    end)
-    header.descHit:SetScript("OnLeave", W.HideTooltip)
-    -- Faint rule under the header, like Win.Lines.
-    header.rule = header:CreateTexture(nil, "ARTWORK")
-    header.rule:SetTexture("Interface\\Buttons\\WHITE8X8")
-    header.rule:SetVertexColor(1, 1, 1, 0.06)
-    header.rule:SetHeight(1)
-    header.rule:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 0)
-    header.rule:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 48 - Panel.CONTENT_RIGHT, 0)
 
-    resetPage = W.Button(header, L["Reset page"], 24)
-    resetPage:SetPoint("TOPRIGHT", header, "TOPRIGHT", 0, 0)
+    resetPage = W.Button(header.controls, L["Reset page"], Panel.ROW2)
     resetPage.fit = 96
     W.Confirm(resetPage, L["Reset page"], function()
         local page = Options.GetPage(current)
@@ -189,54 +235,28 @@ local function buildHeader()
 
     -- "Test frame" switch for pages with preview parts. Shows a test sample
     -- of just that frame (DUI.SetTestSolo).
-    testSwitch = CreateFrame("Frame", nil, header)
-    testSwitch:SetSize(124, 24)
-    testSwitch:EnableMouse(true)
-    W.toggle(testSwitch, nil, {
+    testSwitch = headerSwitch(header.controls, L["Test frame"], {
         get = function() return DUI.testSolo ~= nil end,
         set = function(on)
             local page = Options.GetPage(current)
             DUI.SetTestSolo(on and page and page.preview or nil)
             Panel.Refresh()   -- reflect it if combat blocked the change
         end,
-    })
-    testSwitch.control:SetPoint("RIGHT", testSwitch, "RIGHT", 0, 0)
-    testSwitch.label = W.Font(testSwitch, W.BODY, SIZE.body, C.text)
-    testSwitch.label:SetPoint("RIGHT", testSwitch.control, "LEFT", -10, 0)
-    testSwitch.label:SetText(L["Test frame"])
-    local function tip()
-        W.Tooltip(testSwitch, L["Test frame"], L["Shows a sample of just this frame while you edit it, and every change "
+    }, function(owner)
+        W.Tooltip(owner, L["Test frame"], L["Shows a sample of just this frame while you edit it, and every change "
             .. "as you make it. Stays on across pages until you switch it off; combat ends it."])
-    end
-    for _, f in ipairs({ testSwitch, testSwitch.control }) do
-        f:HookScript("OnEnter", tip)
-        f:HookScript("OnLeave", W.HideTooltip)
-    end
-    testSwitch:Hide()
+    end)
 
     -- Design mode, for pages whose preview has movable pieces. The preview
     -- grows into a bigger stage. Remembered per page.
-    designSwitch = CreateFrame("Frame", nil, header)
-    designSwitch:SetSize(134, 24)
-    designSwitch:EnableMouse(true)
-    W.toggle(designSwitch, nil, {
+    designSwitch = headerSwitch(header.controls, L["Design mode"], {
         get = function() return designPages[current] == true end,
         set = function(on) Panel.SetDesign(on) end,
-    })
-    designSwitch.control:SetPoint("RIGHT", designSwitch, "RIGHT", 0, 0)
-    designSwitch.label = W.Font(designSwitch, W.BODY, SIZE.body, C.text)
-    designSwitch.label:SetPoint("RIGHT", designSwitch.control, "LEFT", -10, 0)
-    designSwitch.label:SetText(L["Design mode"])
-    local function designTip()
-        W.Tooltip(designSwitch, L["Design mode"], L["Drag the pieces of the preview to move them: each stays where you let go, "
+    }, function(owner)
+        W.Tooltip(owner, L["Design mode"], L["Drag the pieces of the preview to move them: each stays where you let go, "
             .. "or catches on a dot right beside it. Click one, and the arrow keys nudge it (Shift for bigger steps). "
             .. "Every move changes the same settings as the cards below."])
-    end
-    for _, f in ipairs({ designSwitch, designSwitch.control }) do
-        f:HookScript("OnEnter", designTip)
-        f:HookScript("OnLeave", W.HideTooltip)
-    end
-    designSwitch:Hide()
+    end)
 end
 
 -- Saves a Design mode drag (Strip.New's onMove) the same way a card would.
@@ -303,29 +323,29 @@ local function buildScroll()
         redrawSoon()
         return true
     end
-    -- One chip per card; picking one shows that card alone.
-    chips = W.Chips(frame, function(card) Panel.Focus(card) end)
-    -- Report a bug, at the right end of the home page's chips.
-    bugButton = W.IconButton(frame, "ui-bug.png", L["Report a bug"], function()
-        Panel.Toggle()
-        if DUI.BugReport then DUI.BugReport.Show() end
-    end, W.CHIP_HEIGHT)
-    bugButton.icon:SetSize(Panel.BUG_ICON, Panel.BUG_ICON)
-    bugButton:Hide()
-    -- Tabs for long pages, shown instead of the chips.
+    -- A long page's tabs, wrapping onto more rows when the window is narrow.
     tabRow = CreateFrame("Frame", nil, frame)
-    tabRow:SetHeight(W.TAB_H)
+    tabRow:SetHeight(W.SLANT_TAB_H)
     tabRow.buttons = {}
     tabRow:Hide()
 
     scroll = CreateFrame("ScrollFrame", nil, frame)
     scroll:SetScript("OnSizeChanged", updateScrollBar)
-    scrollBar = W.Scroll(scroll, { x = 12, onWheel = function() W.CloseMenu() end })
+    scrollBar = W.Scroll(scroll, { x = Panel.CONTENT_RIGHT - Panel.SCROLL_IN - Panel.SCROLL_W, width = Panel.SCROLL_W,
+        track = false, onWheel = function() W.CloseMenu() end })
     scrollBar:HookScript("OnMouseDown", function() W.CloseMenu() end)
+    holder = CreateFrame("Frame", nil, scroll)
+    holder:SetSize(1, 1)
+    holder:Hide()
 
     -- Search results (Results.lua).
     results = DUI.OptionsResults.New(scroll, function(pageId, keys) Panel.OpenResult(pageId, keys) end)
     results:Hide()
+    -- A page's heading showed all its rows: the list is longer now.
+    results.onChange = function()
+        updateScrollBar()
+        Panel.PadChanged()
+    end
 
     emptyText = W.Font(frame, W.BODY, SIZE.body, C.dim, "CENTER")
     emptyText:SetPoint("TOP", scroll, "TOP", 0, -60)
@@ -363,7 +383,14 @@ local function savedSize()
     return clamp(Panel.SIZE[1], Panel.SIZE[2])
 end
 
-local layoutContent, fillTabs
+local layoutContent, fillTabs, fitTabs
+
+-- The rail's height inside the window's border.
+local function railHeight()
+    local h = frame:GetHeight()
+    if type(h) ~= "number" or h <= 0 then h = Panel.SIZE[2] end
+    return h - 2 * border()
+end
 
 -- Corner resize grip (Win.Grip). Size is the start size plus mouse travel,
 -- not StartSizing, which could jump to a huge size at the start. Clamped to
@@ -391,30 +418,49 @@ local function build()
     -- a search, another tab), it goes to the first row shown, or to the page in
     -- the list when none shows (Design mode before a piece is picked), instead
     -- of the window's top left, the page list, whose first entry would show Home.
-    frame.padFallback = function() return Panel.FirstStop() or Panel.PageButton(current) end
+    frame.padFallback = function() return Panel.FirstStop() or Panel.RailRow(current) end
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     frame:SetScript("OnHide", function()
         W.CloseMenu()
         W.HideTooltip()
+        DUI.Win.KeysOn(frame, false)
     end)
-    Style.Shell(frame, { bgAlpha = 0.97 })
+    -- Ctrl + F goes to the search: Home's own line when Home is on show,
+    -- else the box at the top of the rail. Other keys pass on to the game.
+    DUI.Win.Keys(frame, function(key)
+        if key ~= "F" or not IsControlKeyDown() then return false end
+        local home = DUI.OptionsHome
+        if home and home.Focus and home.Focus() == true then return true end
+        if nav and nav.searchBox then
+            nav.searchBox:SetFocus()
+            nav.searchBox:HighlightText()
+            return true
+        end
+        return false
+    end)
+    frame:HookScript("OnShow", function() DUI.Win.KeysOn(frame, true) end)
+    Style.Shell(frame, { bgAlpha = 0.97, borderPx = Panel.OUTLINE })
     frame.bg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
-    DUI.Palette.Paint(frame.bg, "SetColorTexture", C.window, 0.97)
-    topLine = frame:CreateTexture(nil, "ARTWORK")
-    topLine:SetColorTexture(1, 1, 1, 1)
-    topLine:SetHeight(2)
+    DUI.Palette.Paint(frame.bg, "SetColorTexture", C.stage, 0.97)
     -- Fade only, no lift: moving a window this full costs fps.
     -- Escape closes it through the motion kit's stand-in so it still fades.
     DUI.Motion.Window(frame)
     nav = Nav.New(frame, {
-        Section = function(id) Panel.ShowSection(id) end,
+        Group = function(key) Panel.ShowGroup(key) end,
         Page = function(id) Panel.Show(id) end,
-        Search = function(text) Panel.Search(text) end,
+        Module = function(name, on)
+            Options.SetModule(name, on, function() DUI.Fire("OptionsChanged") end)
+        end,
+        Search = function(text) Panel.Typed(text) end,
         Unlock = function()
             if DUI.Movers.unlocked then DUI.Movers.Lock() else DUI.Movers.Unlock() end
         end,
         Discord = function() Panel.ShowDiscord() end,
+        Bug = function()
+            Panel.Toggle()
+            if DUI.BugReport then DUI.BugReport.Show() end
+        end,
     })
     buildHeader()
     buildScroll()
@@ -422,134 +468,227 @@ local function build()
     -- Ctrl + mouse wheel scales it, like our other windows.
     DUI.Win.WheelScale(frame, Panel.Scale, function(v) Panel.SetScale(v) end, Panel.SCALE_MIN, Panel.SCALE_MAX)
     Panel.PadKeys()
-    -- Reflow the page live while the corner is dragged.
+    -- Reflow the page and the rail live while the corner is dragged.
     frame:SetScript("OnSizeChanged", function()
-        if current then layoutContent() end
+        if current then
+            nav.SetHeight(railHeight())
+            layoutContent()
+        end
     end)
 end
 
--- Stacks header, live sample (if any) and scroll area down the page area.
-function layoutContent()
+local function bleeding()
+    local page = current and query == "" and Options.GetPage(current)
+    return page and page.bleed == true or false
+end
+
+-- A bleed page's height without the gap a page leaves under its last card, so
+-- a scene as tall as the view has nothing to scroll.
+local function bleedHeight(pf)
+    local h = pf:GetHeight()
+    if type(h) ~= "number" then return 1 end
+    return math.max(1, h - W.CARD_GAP)
+end
+
+-- The page scrolls in its holder on a bleed page, by itself on any other.
+local function seat(pf)
+    if bleeding() then
+        if not pf.holderHooked then
+            -- The holder follows the page's height, so the page still scrolls to its end.
+            pf.holderHooked = true
+            pf:HookScript("OnSizeChanged", function()
+                if holder:IsShown() and pf:GetParent() == holder then holder:SetHeight(bleedHeight(pf)) end
+            end)
+        end
+        if pf:GetParent() ~= holder then pf:SetParent(holder) end
+        pf:ClearAllPoints()
+        pf:SetPoint("TOPLEFT", holder, "TOPLEFT", Panel.CONTENT_LEFT, 0)
+        holder:SetHeight(bleedHeight(pf))
+        holder:Show()
+        if scroll:GetScrollChild() ~= holder then scroll:SetScrollChild(holder) end
+    else
+        holder:Hide()
+        if pf:GetParent() ~= scroll then pf:SetParent(scroll) end
+        if scroll:GetScrollChild() ~= pf then scroll:SetScrollChild(pf) end
+    end
+end
+
+-- Stacks header, live sample (if any), tabs and scroll area down the page area.
+-- A bleed page has none of them: its scroll area fills the content area.
+local function layoutBleed()
     local T = border()
-    local left = T + Nav.RAIL + Nav.LIST + Panel.CONTENT_LEFT
     local cw = contentWidth()
     Panel.CONTENT_WIDTH = cw
-    local top = Panel.TOP   -- same title offset as every window
+    header:Hide()
+    sampleStrip:Hide()
+    tabRow:Hide()
+    scroll:ClearAllPoints()
+    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", T + Nav.RAIL_W, -T)
+    scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -T, T)
+    local fh = frame:GetHeight()
+    scrollView = type(fh) == "number" and math.max(0, fh - 2 * T) or 0
+    local fw = frame:GetWidth()
+    if type(fw) ~= "number" or fw <= 0 then fw = Panel.SIZE[1] end
+    holder:SetWidth(fw - 2 * T - Nav.RAIL_W)
+    local pf = pageFrames[current]
+    if pf then
+        if pf:GetWidth() ~= cw then
+            pf:SetWidth(cw)
+            pf.Layout(query)
+        end
+        seat(pf)
+    end
+    scrollBar:ClearAllPoints()
+    scrollBar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", -(Panel.SCROLL_IN + Panel.SCROLL_W), 0)
+    scrollBar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", -(Panel.SCROLL_IN + Panel.SCROLL_W), 0)
+    updateScrollBar()
+end
+
+function layoutContent()
+    if bleeding() then return layoutBleed() end
+    header:Show()
+    if query ~= "" then holder:Hide() end
+    local barX = Panel.CONTENT_RIGHT - Panel.SCROLL_IN - Panel.SCROLL_W
+    scrollBar:ClearAllPoints()
+    scrollBar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", barX, 0)
+    scrollBar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", barX, 0)
+    local T = border()
+    local left = T + Nav.RAIL_W + Panel.CONTENT_LEFT
+    local cw = contentWidth()
+    Panel.CONTENT_WIDTH = cw
+    local top = T + Panel.TOP
     header:ClearAllPoints()
     header:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
-    header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -(T + 48), -top)
+    header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -(T + Panel.CONTENT_RIGHT), -top)
+    header:SetWidth(cw)
     local tall = Panel.HEADER - Panel.TOP + Panel.HeaderExtra()
     top = top + tall
     header:SetHeight(tall)
-    top = top + 12   -- space under the rule, matches Parts.Stack
+    top = top + Panel.HEADER_GAP
     sampleStrip:ClearAllPoints()
     sampleStrip:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
     sampleStrip:SetWidth(cw)
     if sampleStrip:IsShown() then top = top + sampleStrip:GetHeight() + Panel.SAMPLE_GAP end
-    if chips:IsShown() then
-        chips:ClearAllPoints()
-        chips:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
-        bugButton:ClearAllPoints()
-        bugButton:SetPoint("TOPRIGHT", frame, "TOPLEFT", left + cw, -top)
-        local room = bugButton:IsShown() and bugButton:GetWidth() + W.CHIP_GAP or 0
-        top = top + chips.Layout(cw - room) + Panel.CHIPS_GAP
-    end
     if tabRow:IsShown() then
         tabRow:ClearAllPoints()
         tabRow:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
-        tabRow:SetWidth(cw)
-        top = top + W.TAB_H + Panel.CHIPS_GAP
+        local h = fitTabs(cw)
+        top = top + h + Panel.TABS_GAP
     end
     scroll:ClearAllPoints()
     scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
-    scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(T + Panel.CONTENT_RIGHT), T + 14)
+    scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(T + Panel.CONTENT_RIGHT), T)
+    local fh = frame:GetHeight()
+    scrollView = type(fh) == "number" and math.max(0, fh - top - T) or 0
     local pf = pageFrames[current]
     if pf and pf:GetWidth() ~= cw then
         pf:SetWidth(cw)
         pf.Layout(query)
     end
+    if pf and query == "" and pf:IsShown() then seat(pf) end
     updateScrollBar()
 end
 
--- Places the rail and page list inside the border, whatever its thickness,
--- plus the gradient line on top.
+-- Places the rail inside the border, whatever its thickness, and lights the
+-- window's outline in the Daylight gradient.
 local function layoutFrame()
     local T = border()
     nav.rail:ClearAllPoints()
     nav.rail:SetPoint("TOPLEFT", frame, "TOPLEFT", T, -T)
     nav.rail:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", T, T)
-    nav.list:ClearAllPoints()
-    nav.list:SetPoint("TOPLEFT", nav.rail, "TOPRIGHT", 0, 0)
-    nav.list:SetPoint("BOTTOMLEFT", nav.rail, "BOTTOMRIGHT", 0, 0)
+    nav.SetHeight(railHeight())
     frame.bg:ClearAllPoints()
     frame.bg:SetPoint("TOPLEFT", frame, "TOPLEFT", T, -T)
     frame.bg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -T, T)
-    topLine:ClearAllPoints()
-    topLine:SetPoint("TOPLEFT", frame, "TOPLEFT", T, -T)
-    topLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -T, -T)
-    -- The top line takes the player's accent, read when painting so an
-    -- accent change shows on the next repaint.
-    W.TintAccent(topLine, 1)
+    local s = Style.GetShell(frame)
+    if s then
+        local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+        Style.SetShellColors(s, z, nil, { a, z })
+    end
 end
 
--- State for the nav: current page, and while searching the match counts
--- per section and page. hits is the same Options.Search the results use.
+-- State for the rail: the page on show, and while searching the matches per
+-- page. hits is the same Options.Search the results use.
 local function navState(hits)
-    local page = Options.GetPage(current)
-    local state = { sections = Options.Sections(), section = page and page.section, page = current }
+    local state = { page = current }
     if query ~= "" then
-        local byPage = {}
+        state.pageCounts = {}
         for _, hit in ipairs(hits or Options.Search(query)) do
-            byPage[hit.page.id] = (byPage[hit.page.id] or 0) + 1
-        end
-        state.sectionCounts, state.pageCounts = {}, {}
-        for _, s in ipairs(state.sections) do
-            local total = 0
-            for _, p in ipairs(s.pages) do
-                local n = byPage[p.id] or 0
-                state.pageCounts[p.id] = n
-                total = total + n
-            end
-            state.sectionCounts[s.id] = total
+            state.pageCounts[hit.page.id] = (state.pageCounts[hit.page.id] or 0) + 1
         end
     end
     return state
 end
 
--- Support buttons only show on the home page. The description always gets
--- the full line.
+-- Support buttons only show on the home page, on a row of their own.
 local function placeDonators(on)
+    -- A bleed page (Home) carries them on its own slab.
+    on = on and not bleeding()
     header.supportOn = on
     header.donators:SetShown(on)
     header.tip:SetShown(on)
     header.vip:SetShown(on)
-    header.desc:ClearAllPoints()
-    header.desc:SetPoint("TOPLEFT", header.title, "BOTTOMLEFT", 0, -4)
-    header.desc:SetPoint("RIGHT", header, "RIGHT", 0, 0)
 end
 
-local function fillHeader(page)
+-- animate: a page change in an open window. The group's word, the page's
+-- name and its description each lift through the last ones, and the plaque's
+-- width glides to its new word.
+local function fillHeader(page, animate)
     placeDonators(page.id == "home")
-    local section = sectionOf(page)
-    -- Another page's name lifts through the last one's.
-    DUI.Motion.Swap(header.title, T(page.label))
-    local sectionLabel = section and section.label or ""
-    DUI.Motion.Swap(header.section, sectionLabel ~= page.label and T(sectionLabel) or "")
-    W.TextColor(header.section, Theme.Section(page.section).color)
-    header.desc:SetText(T(page.desc or ""))
+    header.plaque.Set(DUI.InstallerChrome.Spaced(T(Nav.LabelOf(page.id))), animate)
+    DUI.Motion.Swap(header.title, T(Options.PageLabel(page.id) or page.label))
+    if animate then DUI.Motion.Swap(header.desc, T(page.desc or "")) else header.desc:SetText(T(page.desc or "")) end
 end
 
--- Fades in the header text and sample with an incoming page or results.
--- The old ones are removed instantly.
-local function fadeInChrome()
+-- Fades the header's words in where there were none to swap (search, or a
+-- page after Home).
+local function fadeInWords()
     local M = DUI.Motion
+    M.Fade(header.plaque.text, 0, 1, M.NORMAL)
     M.Fade(header.title, 0, 1, M.NORMAL)
-    M.Fade(header.section, 0, 1, M.NORMAL)
     M.Fade(header.desc, 0, 1, M.NORMAL)
+end
+
+-- Fades in the support buttons and sample with an incoming page or results;
+-- the old ones go at once. A page's header words swap themselves (fillHeader).
+local function fadeInExtras()
+    local M = DUI.Motion
     if header.donators:IsShown() then M.Fade(header.donators, 0, 1, M.NORMAL) end
     if header.tip:IsShown() then M.Fade(header.tip, 0, 1, M.NORMAL) end
     if header.vip:IsShown() then M.Fade(header.vip, 0, 1, M.NORMAL) end
     if sampleStrip:IsShown() then M.Fade(sampleStrip, 0, 1, M.NORMAL) end
+end
+
+-- The page's cards in view lift in one after another, at most RISE_STEPS
+-- apart. dx: from that side (a tab's cards), else up from a little low.
+-- only: just the cards of these groups ({ [group] = true }).
+-- Started next frame: the frame that opened the page also built it, and that
+-- long frame's time would otherwise end the motion in its first step.
+local function cardsIn(pf, dx, only)
+    if not DUI.Motion.On() then return end
+    local list = {}
+    for _, c in ipairs(pf.cards) do
+        if c:IsShown() and (only == nil or only[c.group]) then
+            list[#list + 1] = c
+            c:SetAlpha(0)
+        end
+    end
+    pf.riseToken = (pf.riseToken or 0) + 1
+    local token = pf.riseToken
+    C_Timer.After(0, function()
+        local Feel, M = DUI.Win.Feel, DUI.Motion
+        local go = token == pf.riseToken and pf:IsVisible() and M.On()
+        for i, c in ipairs(list) do
+            if not go then
+                -- A newer change took over, or the page went: never left clear.
+                c:SetAlpha(1)
+            else
+                local delay = math.min(i - 1, Panel.RISE_STEPS - 1) * Feel.STEP
+                Feel.Piece(c, delay, M.FAST, dx and 0 or nil)
+                if dx then Feel.Glide(c, dx, 0, M.FAST, delay) end
+            end
+        end
+    end)
 end
 
 -- The empty-results line fades in once; further typing leaves it alone.
@@ -557,6 +696,11 @@ local function showEmpty(on)
     local fresh = on and not emptyText:IsShown()
     emptyText:SetShown(on)
     if fresh then DUI.Motion.Fade(emptyText, 0, 1, DUI.Motion.FAST) end
+end
+
+-- A search shows its results, or is typed and about to (Panel.Typed).
+local function searching()
+    return query ~= "" or (nav ~= nil and (nav.searchBox:GetText() or "") ~= "")
 end
 
 -- Empties the search box, which ends the search (Panel.Search).
@@ -574,36 +718,41 @@ local function dropSearch()
     if nav and (nav.searchBox:GetText() or "") ~= "" then nav.searchBox:SetText("") end
 end
 
--- Header buttons, right to left: Reset page, Test frame, Design mode, all
--- centered on the 24 px button row. The home page's support buttons have a row
--- of their own under the description, from the left edge, so they never crowd
--- the title whatever the window's width; the header grows to hold it.
-Panel.SUPPORT_ROW_GAP = 6   -- between the description and the support buttons' row
+-- The home page's support buttons have a row of their own under the
+-- description, from the left edge, so they never crowd the title whatever the
+-- window's width; the header grows to hold it.
+Panel.SUPPORT_ROW_GAP = 6   -- between the description's row and the support buttons' row
 Panel.SUPPORT_H = 24
-
--- The description's bottom, down from the header's top.
-local function descBottom()
-    local th, dh = header.title:GetStringHeight(), header.desc:GetStringHeight()
-    th = type(th) == "number" and th > 0 and th or SIZE.title
-    dh = type(dh) == "number" and dh > 0 and dh or SIZE.small
-    return th + 4 + dh
-end
 
 -- How much taller the header is while it holds the support buttons' row.
 function Panel.HeaderExtra()
-    if not (header and header.supportOn) then return 0 end
-    return math.max(0, descBottom() + Panel.SUPPORT_ROW_GAP + Panel.SUPPORT_H - (Panel.HEADER - Panel.TOP))
+    if not (header and header.supportOn) or bleeding() then return 0 end
+    return Panel.SUPPORT_ROW_GAP + Panel.SUPPORT_H
+end
+
+-- The page's controls on the description's row, right-aligned, left to right:
+-- Reset page, Test frame, Design mode.
+function Panel.HeaderControls()
+    local out = {}
+    for _, c in ipairs({ resetPage, testSwitch, designSwitch }) do
+        if c:IsShown() then out[#out + 1] = c end
+    end
+    return out
 end
 
 local function placeHeaderButtons()
-    testSwitch:ClearAllPoints()
-    local x = resetPage:IsShown() and -(resetPage:GetWidth() + 16) or 0
-    testSwitch:SetPoint("TOPRIGHT", header, "TOPRIGHT", x, 0)
-    if testSwitch:IsShown() then x = x - testSwitch:GetWidth() - 16 end
-    designSwitch:ClearAllPoints()
-    designSwitch:SetPoint("TOPRIGHT", header, "TOPRIGHT", x, 0)
+    local x = 0
+    local list = Panel.HeaderControls()
+    for i = #list, 1, -1 do
+        local c = list[i]
+        if c.Fit then c.Fit() end
+        c:ClearAllPoints()
+        c:SetPoint("RIGHT", header.controls, "RIGHT", -x, 0)
+        x = x + c:GetWidth() + (i > 1 and Panel.CONTROL_GAP or 0)
+    end
+    header.controls:SetWidth(math.max(1, x))
     header.vip:ClearAllPoints()
-    header.vip:SetPoint("TOPLEFT", header, "TOPLEFT", 0, -(descBottom() + Panel.SUPPORT_ROW_GAP))
+    header.vip:SetPoint("TOPLEFT", header, "TOPLEFT", 0, -(Panel.HEADER - Panel.TOP + Panel.SUPPORT_ROW_GAP))
     header.tip:ClearAllPoints()
     header.tip:SetPoint("LEFT", header.vip, "RIGHT", 10, 0)
     header.donators:ClearAllPoints()
@@ -625,7 +774,6 @@ Panel.PlaceHeaderButtons = placeHeaderButtons
 local function refreshResults(hits)
     local n = results.Fill(query, contentWidth(), Options.GetPage(current), hits)
     header.title:SetText(SEARCH or L["Search"])
-    header.section:SetText("")
     placeDonators(false)
     header.desc:SetText(n == 1 and L["1 setting matches."] or string.format(L["%d settings match."], n))
     emptyText:SetText(string.format(L["No settings match \"%s\"."], query))
@@ -633,32 +781,43 @@ local function refreshResults(hits)
     resetPage:Hide()
     testSwitch:Hide()
     designSwitch:Hide()
-    chips:Hide()
-    bugButton:Hide()
     tabRow:Hide()
+    placeHeaderButtons()
 end
 
 -- Builds the tab row for a page and marks the current tab.
 function fillTabs(pf, live)
-    local gap = DUI.Win and DUI.Win.TAB_GAP or 14
-    local x = 0
     for i, name in ipairs(live) do
         local b = tabRow.buttons[i]
         if not b then
-            b = W.Tab(tabRow, "", { size = SIZE.body })
+            b = W.SlantTab(tabRow, "")
             b:SetScript("OnClick", function(self) Panel.SetTab(self.tab) end)
             tabRow.buttons[i] = b
         end
         b.tab = name
         b.text:SetText(T(name))
-        b.FitWidth(8)
-        b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", tabRow, "TOPLEFT", x, 0)
-        x = x + b:GetWidth() + gap
+        b.FitWidth()
         b.Pick(pf.tab == name, b:IsVisible())
         b:Show()
     end
     for i = #live + 1, #tabRow.buttons do tabRow.buttons[i]:Hide() end
+    tabRow.count = #live
+end
+
+-- Lays the tabs out across width, wrapping, and returns the row's height.
+function fitTabs(width)
+    local x, y = 0, 0
+    for i = 1, tabRow.count or 0 do
+        local b = tabRow.buttons[i]
+        local w = b:GetWidth()
+        if x > 0 and x + w > width then x, y = 0, y + W.SLANT_TAB_H + Panel.TAB_ROW_GAP end
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", tabRow, "TOPLEFT", x, -y)
+        x = x + w + W.SLANT_TAB_GAP
+    end
+    local h = y + W.SLANT_TAB_H
+    tabRow:SetSize(width, h)
+    return h
 end
 
 -- Re-reads every setting on the page (or the results) and updates the
@@ -685,14 +844,11 @@ function Panel.Refresh()
     resetPage:SetShown(Options.HasValues(page))
     testSwitch:SetShown(page.preview ~= nil)
     testSwitch.control.Refresh()
-    chips.Set(pf.cards, pf.focus)
     -- Only tabs with something to show right now.
     local live = {}
     if pf.tabs then
         for _, name in ipairs(pf.tabs) do
-            for _, card in ipairs(pf.cards) do
-                if card.tab == name and (card.count or 0) > 0 then live[#live + 1] = name; break end
-            end
+            if pf.TabHas(name) then live[#live + 1] = name end
         end
         local on = false
         for _, name in ipairs(live) do on = on or name == pf.tab end
@@ -702,8 +858,6 @@ function Panel.Refresh()
         end
     end
     local tabbed = #live >= 2
-    chips:SetShown(chips.count >= 2 and not tabbed and not pf.tabs)
-    bugButton:SetShown(chips:IsShown() and current == "home")
     if tabbed then fillTabs(pf, live) end
     tabRow:SetShown(tabbed)
     local design = designPages[current] == true
@@ -724,8 +878,6 @@ function Panel.Refresh()
                 if card.group.reveal then card.group.reveal(key) end
             end
         end
-        chips:Hide()
-        bugButton:Hide()
         tabRow:Hide()
         emptyText:SetText(DUI.SampleStrip.DESIGN_EMPTY)
         showEmpty(part == nil)
@@ -734,6 +886,25 @@ function Panel.Refresh()
     pf.SetFilter(filter)
     if filter or was then pf.Layout("") end
     layoutContent()
+    Panel.PadKeep()
+end
+
+-- A setting that hides rows (a card's own switch off, a choice that has no
+-- more settings under it) can hide the very row the D-pad is on. It moves to
+-- the card's title line, else the page's first stop, rather than staying on
+-- a row fading away.
+function Panel.PadKeep()
+    if not (frame and frame:IsShown()) or InCombatLockdown() or not DUI.Pad.On() then return end
+    local sn = _G.SmartNavigation
+    local cur = type(sn) == "table" and sn.GetCurrentButton and sn:GetCurrentButton()
+    if type(cur) ~= "table" or not (cur.leaving or not cur:IsVisible()) then return end
+    local up = cur:GetParent()
+    while up and up ~= frame do
+        local head = up.head
+        if type(head) == "table" and head.padRow and head:IsVisible() then return DUI.Pad.Settle(head) end
+        up = up:GetParent()
+    end
+    if up == frame then DUI.Pad.Settle(Panel.FirstStop()) end
 end
 
 -- Gamepad support, modeled on the game's Settings window. Each row is a stop
@@ -751,12 +922,9 @@ function Panel.FirstStop()
     end
     local pf = pageFrames[current]
     if not pf or not pf:IsVisible() then return nil end
-    -- Cards are laid out top left first, so take the first row in view.
-    for _, card in ipairs(pf.cards or {}) do
-        for _, row in ipairs(card.rows or {}) do
-            if row.padRow and not row.leaving and row:IsVisible() then return row end
-        end
-    end
+    -- Cards are laid out top first, so take the first stop in view.
+    local first = Panel.PadRows()[1]
+    if first then return first end
     -- Custom pages (Home, Profiles list) use their top-left button.
     local best, bestTop, bestLeft
     local function consider(f)
@@ -786,8 +954,15 @@ function Panel.PadRows()
     local pf = pageFrames[current]
     if not pf or not pf:IsVisible() then return out end
     for _, card in ipairs(pf.cards or {}) do
+        -- A card's own switch is a stop on its title line, before its rows.
+        local head = card.head
+        if head and head.padRow and head:IsVisible() and card.switch:IsShown() then out[#out + 1] = head end
         for _, row in ipairs(card.rows or {}) do
             if row.padRow and not row.leaving and row:IsVisible() then out[#out + 1] = row end
+            -- A row with more than one stop of its own (a pick list's switch and name).
+            for _, stop in ipairs(row.padStops or {}) do
+                if not row.leaving and stop:IsVisible() then out[#out + 1] = stop end
+            end
         end
     end
     return out
@@ -795,7 +970,7 @@ end
 
 -- Left and right between settings go across to the setting beside this one,
 -- as in the game's Settings window. Left of the first column is the page in
--- the list. Without this the game's guess often jumped up to the tabs.
+-- the rail. Without this the game's guess often jumped up to the tabs.
 -- Set as plain frame targets (the game's jump overrides) when the D-pad lands
 -- on a row, so they follow whatever the page shows now.
 Panel.COLUMN_SLACK = 20
@@ -808,7 +983,8 @@ local function aim(b, dir, target)
     end
 end
 
--- The nearest row by height in the column next to x, on the given side (1 right, -1 left).
+-- The nearest row by height in the column next to this row's, on the given
+-- side (1 right, -1 left), or nil when there is no column that way.
 local function across(rows, row, side)
     local x, top = row:GetLeft(), row:GetTop()
     if type(x) ~= "number" or type(top) ~= "number" then return nil end
@@ -836,33 +1012,60 @@ function Panel.PadAim(row)
     local D = SMART_NAV_INPUT_DIRECTION
     local rows = Panel.PadRows()
     aim(row, D.RIGHT, across(rows, row, 1))
-    aim(row, D.LEFT, across(rows, row, -1) or Panel.PageButton(current))
+    aim(row, D.LEFT, across(rows, row, -1) or Panel.RailRow(current))
 end
 
 -- What the page shows changed in place (a search's results, another tab or
--- card, Design mode): Right from the page in the list aims at what shows now,
+-- card, Design mode): Right from the page in the rail aims at what shows now,
 -- and Pad.Settle lets the game learn the new rows and moves a D-pad left on a
 -- row that just hid to the window's padFallback (else the game moves on from
 -- the hidden row: Up from a row of the old tab landed on the section list).
 function Panel.PadChanged()
     if not (frame and frame:IsShown()) or InCombatLockdown() or not (DUI.Pad and DUI.Pad.On()) then return end
-    local b = Panel.PageButton(current)
+    local b = Panel.RailRow(current)
     if b then Panel.PadAimList(b) end
     DUI.Pad.Settle()
 end
 
--- Right from the page in the list goes into the page, like A.
+-- Right from the page in the rail goes into the page, like A.
 function Panel.PadAimList(b)
     if InCombatLockdown() or type(SmartNavigation_AddJumpNavigationOverride) ~= "function"
         or type(SMART_NAV_INPUT_DIRECTION) ~= "table" then return end
     aim(b, SMART_NAV_INPUT_DIRECTION.RIGHT, Panel.FirstStop())
 end
 
+-- The game picks a named target (Right from the rail, Left and Right across
+-- columns, a version's Up and Down) even when it is scrolled out of view, and
+-- only its own nearest-stop moves scroll. So the page follows whatever the
+-- D-pad lands on.
+Panel.PAD_REVEAL = 12   -- room kept above or below a stop brought into view
+
+function Panel.PadReveal(b)
+    local child = scroll:GetScrollChild()
+    if not (child and b and b.GetTop) then return end
+    local up = b
+    while up and up ~= child do up = up:GetParent() end
+    if not up then return end
+    local top, at, bottom = child:GetTop(), b:GetTop(), b:GetBottom()
+    local sTop, sBottom = scroll:GetTop(), scroll:GetBottom()
+    for _, v in ipairs({ top, at, bottom, sTop, sBottom }) do
+        if type(v) ~= "number" then return end
+    end
+    local y, h, view, cur = top - at, at - bottom, sTop - sBottom, scroll:GetVerticalScroll()
+    local to = cur
+    if y < cur then to = y - Panel.PAD_REVEAL
+    elseif y + h > cur + view then to = y + h + Panel.PAD_REVEAL - view end
+    local range = scrollRange(scroll)
+    to = math.max(0, math.min(to, range))
+    if to ~= cur then scroll:SetVerticalScroll(to) end
+end
+
 function Panel.PadKeys()
     frame.padScroll = scroll
-    -- On open the D-pad starts on the current page in the list, like the game's
+    frame.SmartNavigationOnSelect = function(_, b) Panel.PadReveal(b) end
+    -- On open the D-pad starts on the current page in the rail, like the game's
     -- Settings window (SmartNavPanelInfoAdded).
-    frame.padFirst = function() return Panel.PageButton(current) end
+    frame.padFirst = function() return Panel.RailRow(current) end
     frame.padSelect = function(at)
         if not (at and at.padRow) then return nil end
         if not at.padA or at.disabled then return false end
@@ -881,7 +1084,38 @@ function Panel.PadKeys()
             return at.control.text:GetText()
         end
     end
+    -- What was typed on Home's line, when Home shows.
+    local function homeLine()
+        local home = DUI.OptionsHome and DUI.OptionsHome.Current()
+        if not (home and home:IsVisible() and home.line) then return nil end
+        local text = home.line:GetText()
+        if type(text) == "string" and text ~= "" then return home.line end
+    end
+    -- A module's dot on a row of the rail: the D-pad's Right goes into the page,
+    -- so X switches the module from the row instead.
+    local function dotOf(at)
+        local d = at and at.dot
+        if d and d:IsShown() and (d.state == "on" or d.state == "off") then return d end
+    end
     frame.padKeys = {
+        -- B clears a search before it closes the window, as Escape does.
+        { key = "B", follow = true, label = L["Clear"],
+          when = function() return homeLine() ~= nil or searching() end,
+          run = function()
+              local line = homeLine()
+              if line then
+                  line:SetText("")
+                  line:ClearFocus()
+              else
+                  nav.searchBox:SetText("")
+                  Panel.Search("")
+              end
+          end },
+        { key = "X", label = function(at)
+              return dotOf(at) and dotOf(at).state == "on" and L["Turn off"] or L["Turn on"]
+          end,
+          run = function(at) dotOf(at):Click() end,
+          when = function(at) return dotOf(at) ~= nil end },
         { key = "X", label = L["Light end"], run = function(at) at.padX() end,
           when = function(at) return at ~= nil and at.padX ~= nil and not at.disabled end },
         { key = "Y", label = RESET or L["Reset"], run = function(at)
@@ -905,30 +1139,16 @@ function Panel.PadKeys()
             frame.padTabsLabel = L["Tabs"]
             return list, at
         end
-        local s = sectionOf(Options.GetPage(current) or {})
-        for _, p in ipairs(s and s.pages or {}) do
-            local b = Panel.PageButton(p.id)
-            if b and b:IsShown() then
+        -- Else the open group's pages.
+        for _, b in ipairs(nav.OpenPages()) do
+            if b:IsShown() then
                 list[#list + 1] = b
-                if p.id == current then at = #list end
+                if b.pageId == current then at = #list end
             end
         end
         frame.padTabsLabel = L["Pages"]
         return list, at
     end
-end
-
--- A page's position in the full page list across sections. 0 if unlisted
--- (home).
-local function listIndex(id)
-    local n = 0
-    for _, s in ipairs(Options.Sections()) do
-        for _, p in ipairs(s.pages) do
-            n = n + 1
-            if p.id == id then return n end
-        end
-    end
-    return 0
 end
 
 -- Parent for a page being built. With the controller UI on, build it off to
@@ -951,51 +1171,102 @@ function Panel.Show(id)
     -- Only slide when switching inside an open window. Opening has its own
     -- fade, and leaving search just swaps in place.
     local from = Panel.IsShown() and query == "" and current or nil
-    if query ~= "" then dropSearch() end
+    if searching() then dropSearch() end
     id = id or current or "home"
     if not Options.GetPage(id) then id = "home" end
     local page = Options.GetPage(id)
     if not page then return end
+    Options.Sweep(page)
     W.CloseMenu()
     resetPage.Disarm()   -- don't carry an armed reset over to a new page
     current = id
+    -- However a page is opened, its group shows it unfolded.
+    nav.folded = nil
     -- Page state first, e.g. which raid size the raid pages edit.
     if page.onShow then page.onShow() end
+    -- Coming from Home, which has no header: its words fade in rather than
+    -- swapping out words that were never on show.
+    local headerWas = header:IsVisible()
     layoutFrame()
-    if not pageFrames[id] then pageFrames[id] = W.Page(Panel.PageHome(), page, contentWidth()) end
+    if not pageFrames[id] then
+        local pf = W.Page(Panel.PageHome(), page, contentWidth(), Panel.PageHome)
+        -- A tab's cards made off the window: the page is back, so it scrolls
+        -- in the window again and the game learns its new rows once.
+        pf.onBuilt = function()
+            if pageFrames[current] ~= pf then return end
+            seat(pf)
+            DUI.Pad.Rescan(frame)
+        end
+        pageFrames[id] = pf
+    end
     for pid, pf in pairs(pageFrames) do pf:SetShown(pid == id) end
-    pageFrames[id].SetFocus(nil)
     if pageFrames[id].tabs then pageFrames[id].SetTab(pageFrames[id].tabs[1]) end
     sampleStrip.SetPage(page)
-    if pageFrames[id]:GetParent() ~= scroll then pageFrames[id]:SetParent(scroll) end
-    scroll:SetScrollChild(pageFrames[id])
+    seat(pageFrames[id])
     scroll:SetVerticalScroll(0)
     -- Pages further down the list slide up from below, and vice versa.
     local switched = from and from ~= id
-    if switched then
-        local dir = listIndex(id) > listIndex(from) and 1 or -1
-        DUI.Motion.SlideIn(pageFrames[id], 0, -Panel.SLIDE * dir)
-    end
-    fillHeader(page)
-    lastPage[page.section] = id
+    fillHeader(page, switched and headerWas)
+    lastPage[Nav.KeyOf(id) or page.section] = id
     -- The test preview follows you to the next frame's page.
     if DUI.testSolo and page.preview then DUI.SetTestSolo(page.preview) end
+    -- Above whatever else shares its layer: a unit frame's portrait or the frame
+    -- itself can be put on this one.
+    if not Panel.IsShown() then frame:Raise() end
     frame:Show()
     Panel.Refresh()
     DUI.Pad.Rescan(frame)
-    DUI.Pad.Refresh(frame)   -- LB/RB now cycle this page's tabs or section pages
-    if switched then fadeInChrome() end
+    DUI.Pad.Refresh(frame)   -- LB/RB now cycle this page's tabs or its group's pages
+    if switched then
+        cardsIn(pageFrames[id])
+        if not headerWas then fadeInWords() end
+        fadeInExtras()
+    end
 end
 
--- Opens a section on its last shown page, or its first.
-function Panel.ShowSection(id)
-    local s = Options.Section(id)
-    if not (s and s.pages[1]) then return end
-    local want = lastPage[id]
-    for _, p in ipairs(s.pages) do
-        if p.id == want then return Panel.Show(want) end
+-- Opens a rail entry (a group, or a plugin's section) on the page last shown
+-- in it this session, or its first. A group whose module is off lists no
+-- pages, so it opens nothing. The group of the page on show folds its pages
+-- away instead, or unfolds them again: the page stays, and the rest of the
+-- rail comes back into reach.
+function Panel.ShowGroup(key)
+    local pages = Nav.PagesOf(key)
+    if not pages[1] then return end
+    if frame and nav and current and pages[2] and Nav.KeyOf(current) == key then
+        nav.folded = nav.folded ~= key and key or nil
+        -- Only the rail changes. A full refresh re-read every setting and
+        -- redrew the live sample, a hitch on a big page like Unit frames.
+        nav.Layout(navState())
+        Panel.PadChanged()
+        return
     end
-    return Panel.Show(s.pages[1].id)
+    local want = lastPage[key]
+    for _, id in ipairs(pages) do
+        if id == want then return Panel.Show(want) end
+    end
+    return Panel.Show(pages[1])
+end
+
+-- Opens the window on the results for text, as if typed in the rail's box
+-- (Home's "See all" uses it).
+function Panel.ShowResults(text)
+    if not Panel.IsShown() then Panel.Show() end
+    nav.searchBox:SetText(text or "")
+    Panel.Search(text or "")
+end
+
+-- The rail's box changed. The search waits for a rest in the typing: the first
+-- letters fit hundreds of rows, all drawn for nothing when more follow. An
+-- emptied box ends the search at once.
+Panel.TYPE_REST = 0.12   -- seconds
+local typed = 0
+function Panel.Typed(text)
+    typed = typed + 1
+    local mine = typed
+    if trim(text) == "" then return Panel.Search("") end
+    C_Timer.After(Panel.TYPE_REST, function()
+        if mine == typed then Panel.Search(nav.searchBox:GetText() or "") end
+    end)
 end
 
 -- With MIN_QUERY letters or more, results replace the page. Clearing the
@@ -1006,6 +1277,8 @@ function Panel.Search(text)
     if q == query then return end
     local was = query
     query = q
+    -- B's meaning follows the search (clear it, or close the window).
+    if DUI.Pad.On() then DUI.Pad.Refresh(frame) end
     W.CloseMenu()
     local pf = frame and pageFrames[current]
     if not pf then return end
@@ -1020,7 +1293,8 @@ function Panel.Search(text)
         -- Animate in once; more letters only refill it.
         if was == "" then
             DUI.Motion.SlideIn(results, 0, -Panel.SLIDE)
-            fadeInChrome()
+            fadeInWords()
+            fadeInExtras()
         end
         Panel.PadChanged()
         return
@@ -1028,14 +1302,14 @@ function Panel.Search(text)
     local page = Options.GetPage(current)
     results:Hide()
     pf:Show()
-    scroll:SetScrollChild(pf)
+    seat(pf)
     sampleStrip.SetPage(page)
-    fillHeader(page)
+    fillHeader(page, true)
     Panel.Refresh()
     scroll:SetVerticalScroll(math.min(scrollRange(scroll), pageScroll))
-    -- The page animates back in.
-    DUI.Motion.SlideIn(pf, 0, -Panel.SLIDE)
-    fadeInChrome()
+    -- The page's cards lift back in, the header's words through "Search".
+    cardsIn(pf)
+    fadeInExtras()
     updateScrollBar()
     Panel.PadChanged()
 end
@@ -1044,6 +1318,24 @@ end
 function Panel.OpenResult(pageId, keys)
     Panel.Show(pageId)   -- also ends the search quietly
     Panel.JumpTo(keys)
+end
+
+-- Another thing picked in a pick list (W.PickList): its settings' cards land
+-- at once and slide in from its side, as a tab's do. From a search's rows the
+-- page opens first.
+function Panel.PickSwap(pageId, groups, dir)
+    if not Panel.IsShown() then return end
+    if current ~= pageId or query ~= "" then
+        Panel.Show(pageId)
+        return
+    end
+    local pf = pageFrames[current]
+    if not pf then return end
+    pf.laidFor = nil
+    Panel.Refresh()
+    local only = {}
+    for _, g in ipairs(groups) do only[g] = true end
+    cardsIn(pf, Panel.SLIDE * (dir or 1), only)
 end
 
 -- Switches tabs; the cards slide in from the tab's side.
@@ -1058,28 +1350,13 @@ function Panel.SetTab(name)
     pf.SetTab(name)
     scroll:SetVerticalScroll(0)
     Panel.Refresh()
-    DUI.Motion.SlideIn(pf, Panel.SLIDE * (to > from and 1 or -1), 0)
+    cardsIn(pf, Panel.SLIDE * (to > from and 1 or -1))
     Panel.PadChanged()
 end
 
--- Shows one card on its own, or all of them with nil. Picking the card
--- that's already focused goes back to all.
-function Panel.Focus(card)
-    local pf = pageFrames[current]
-    if not pf then return end
-    if card ~= nil and card == pf.focus then card = nil end
-    local changed = card ~= pf.focus
-    pf.SetFocus(card)
-    scroll:SetVerticalScroll(0)
-    Panel.Refresh()
-    -- Animate the cards in like a page.
-    if changed and pf:IsVisible() then DUI.Motion.SlideIn(pf, 0, -Panel.SLIDE) end
-    if changed then Panel.PadChanged() end
-end
-
--- Jumps to settings, e.g. from a click on the live sample. If they all sit in
--- one card, that card shows alone. Scrolls to the first one and highlights
--- the rows. Clears a search that would hide them. A setting that's currently
+-- Jumps to settings, e.g. from a click on the live sample. Scrolls to the
+-- first one with every card still shown and highlights the rows. Clears a
+-- search that would hide them. A setting that's currently
 -- hidden (it depends on another) scrolls to its card instead.
 -- Returns the highlighted rows.
 -- The page of the same module holding one of these settings, when the one
@@ -1104,7 +1381,7 @@ end
 function Panel.JumpTo(keys)
     local pf = pageFrames[current]
     if not pf then return {} end
-    if query ~= "" then clearSearch() end
+    if searching() then clearSearch() end
     local found = false
     for _, key in ipairs(keys) do
         if pf.Find(key) then found = true break end
@@ -1117,38 +1394,50 @@ function Panel.JumpTo(keys)
             if not pf then return {} end
         end
     end
-    local holder, many = nil, false
+    local holder
     for _, key in ipairs(keys) do
         local card = pf.Find(key)
         -- Picker cards: select the thing the setting belongs to.
         if card and card.group.reveal then card.group.reveal(key) end
-        if card then
-            if holder and card ~= holder then many = true end
-            holder = holder or card
-        end
+        holder = holder or card
     end
     -- On a tabbed page, switch to the first setting's tab with all cards.
     if pf.tabs and holder then pf.SetTab(holder.tab) end
-    pf.SetFocus((chips.count >= 2 and not many and not pf.tabs) and holder or nil)
     Panel.Refresh()
-    local rows, at = {}, nil
+    -- A setting inside a card closed by its own switch, or the switch itself,
+    -- lights the card's title line; the switch stays as the player set it.
+    -- The topmost setting's card title comes into view too when it and every
+    -- lit row still fit, so the rows read under their card's name.
+    local rows, lit, at, cardTop, bottom = {}, {}, nil, nil, 0
     for _, key in ipairs(keys) do
         local card, row = pf.Find(key)
-        if card and card:IsShown() then
+        -- A row its page draws its own way (Home's quick actions) lights there.
+        local own = row and row.item.drawnBy and DUI.OptionsHome and DUI.OptionsHome.LightFor(row.item)
+        if own then
+            lit[#lit + 1] = own
+        elseif card and card:IsShown() then
             local y = card.offsetY or 0
+            local top = y
             if row:IsShown() then
                 y = y + (row.offsetY or 0)
+                bottom = math.max(bottom, y + row:GetHeight())
                 rows[#rows + 1] = row
+                lit[#lit + 1] = row
+            elseif card.head and (card.closed or row == card.switchRow) then
+                local seen = false
+                for _, f in ipairs(lit) do seen = seen or f == card.head end
+                if not seen then lit[#lit + 1] = card.head end
             end
-            if not at or y < at then at = y end
+            if not at or y < at then at, cardTop = y, top end
         end
     end
     if at then
+        if cardTop < at and bottom - cardTop + 2 * Panel.JUMP_MARGIN <= scrollView then at = cardTop end
         local max = scrollRange(scroll)
         scroll:SetVerticalScroll(math.min(max, math.max(0, at - Panel.JUMP_MARGIN)))
         updateScrollBar()
     end
-    W.Flash(rows)
+    W.Flash(lit)
     return rows
 end
 
@@ -1199,6 +1488,7 @@ end
 function Panel.IsShown() return frame ~= nil and DUI.Motion.Shown(frame) end
 function Panel.Current() return current end
 function Panel.Frame() return frame end
+function Panel.Scroll() return scroll end
 function Panel.SearchBox() return nav and nav.searchBox end
 function Panel.PageFrame(id) return pageFrames[id or current] end
 function Panel.ResetButton() return resetPage end
@@ -1213,15 +1503,18 @@ function Panel.SetDesign(on)
     Panel.PadChanged()
 end
 function Panel.Strip() return sampleStrip end
-function Panel.Chips() return chips end
-function Panel.BugButton() return bugButton end
+function Panel.BugButton() return nav and nav.bug end
 function Panel.Tabs() return tabRow end
 function Panel.Results() return results end
 function Panel.EmptyText() return emptyText end
 function Panel.Header() return header end
 function Panel.Nav() return nav end
-function Panel.NavButton(sectionId) return nav and nav.sectionButtons[sectionId] end
+-- A rail entry's row: a group id, or a plugin's section id.
+function Panel.GroupButton(key) return nav and nav.groupButtons[key] end
+-- An unfolded page row (nil or hidden while its group is closed).
 function Panel.PageButton(pageId) return nav and nav.pageButtons[pageId] end
+-- The row a page is picked on: its own, or its one-page group's.
+function Panel.RailRow(pageId) return nav and nav.RowOf(pageId) end
 
 -- Every setting change lays the whole window out again. A slider held down on a page with no preview
 -- changes a setting at every step, many times a frame on a fast machine, so these refreshes keep
@@ -1258,17 +1551,16 @@ DUI.On("UnlockChanged", function(unlocked)
         if Panel.IsShown() then
             local pf = pageFrames[current]
             hiddenForUnlock, hiddenPage, hiddenScroll = true, current, scroll:GetVerticalScroll()
-            hiddenTab, hiddenFocus = pf and pf.tab, pf and pf.focus
+            hiddenTab = pf and pf.tab
             DUI.Motion.Vanish(frame)
         end
     elseif hiddenForUnlock then
         hiddenForUnlock = false
         Panel.Show(hiddenPage)
-        -- Show resets to the first tab with every card, so restore what was open.
+        -- Show resets to the first tab, so restore the one that was open.
         local pf = pageFrames[current]
         if pf and current == hiddenPage then
             if pf.tabs and hiddenTab then pf.SetTab(hiddenTab) end
-            pf.SetFocus(hiddenFocus)
             Panel.Refresh()
         end
         scroll:SetVerticalScroll(hiddenScroll)

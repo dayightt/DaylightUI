@@ -21,7 +21,7 @@ end
 T.test("api: version 1.1 on the same table Plugins reads", function()
     local DUI = load()
     T.eq(DaylightUI.API.major, 1)
-    T.eq(DaylightUI.API.minor, 29)
+    T.eq(DaylightUI.API.minor, 32)
     T.eq(DaylightUI.API, DUI.API)
 end)
 
@@ -521,20 +521,18 @@ local function findGroup(page, name)
     end
 end
 
-T.test("api for: a group lands on our Raid page, its rows in the plugin's scope", function()
+T.test("api for: a group lands on the plugin's own page, its rows in the plugin's scope", function()
     local DUI, v = plugin("MyHeals")
     local Options = DUI.Options
     local fired = 0
     DUI.On("OptionsChanged", function() fired = fired + 1 end)
-    local page = Options.GetPage("UnitFrames.raid")
-    T.truthy(page, "raid page")
-    local before = #page.groups
     v.AddOptionsGroup("UnitFrames.raid", groupFor())
-    T.eq(#page.groups, before + 1)
+    T.isnil(findGroup(Options.GetPage("UnitFrames.raid"), "Heals"), "not on the Raid page")
+    local page = Options.GetPage("MyHeals.added")
+    T.eq(#page.groups, 1)
     T.truthy(fired >= 1)
     local g = findGroup(page, "Heals")
     T.truthy(g)
-    T.truthy(string.find(g.label, "From MyHeals", 1, true), g.label)
     local item = g.items[1]
     T.eq(Options.Get(page, item), false)
     T.truthy(Options.Set(page, item, true))
@@ -543,21 +541,6 @@ T.test("api for: a group lands on our Raid page, its rows in the plugin's scope"
     T.eq(Options.Get(page, item), true)
     T.eq(Options.Default(page, item), false)
     T.falsy(stub.ChatContains("Options ("))
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("api for: a group for a page not there yet arrives when the page does", function()
-    local DUI, v = plugin("MyHeals")
-    local Options = DUI.Options
-    v.AddOptionsGroup("Later.page", groupFor())
-    T.isnil(Options.GetPage("Later.page"))
-    local page = Options.RegisterPage({ id = "Later.page", section = "core", label = "Later", scope = "general",
-        defaults = {}, groups = { { label = "Own", items = {} } } })
-    T.eq(#page.groups, 2)
-    T.truthy(findGroup(page, "Heals"))
-    DUI.Fire("OptionsChanged")
-    DUI.Fire("OptionsChanged")
-    T.eq(#page.groups, 2, "once")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -580,23 +563,6 @@ T.test("api for: On carries the plugin's name to its errors", function()
     for _, e in ipairs(stub.errors) do T.truthy(string.find(e, "MyHeals", 1, true), e) end
 end)
 
-T.test("api for: two plugins' groups for one waiting page both land, in order", function()
-    local DUI, a = plugin("MyHeals")
-    DUI:RegisterModule("MyBars", { label = "MyBars", defaults = {} })
-    local b = DUI.API.For("MyBars")
-    local g2 = groupFor(); g2.label = "Bars"
-    a.AddOptionsGroup("Later.page", groupFor())
-    b.AddOptionsGroup("Later.page", g2)
-    local page = DUI.Options.RegisterPage({ id = "Later.page", section = "core", label = "Later", scope = "general",
-        defaults = {}, groups = { { label = "Own", items = {} } } })
-    T.eq(#page.groups, 3)
-    T.truthy(string.find(page.groups[2].label, "Heals", 1, true))
-    T.truthy(string.find(page.groups[3].label, "Bars", 1, true))
-    DUI.Fire("OptionsChanged")
-    T.eq(#page.groups, 3, "once")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
 T.test("api for: a group with no module of its scope is refused with one line", function()
     local DUI = load()
     local v = DUI.API.For("NoModule")
@@ -611,37 +577,32 @@ end)
 -- module registers. Before login the group waits, and at login it lands.
 T.test("api for: a group asked for before its module registers lands at login", function()
     local DUI = stub.Load({ login = false })
-    local page = DUI.Options.GetPage("appearance")
-    T.truthy(page, "a core page made at file load")
-    local before, n = #page.groups, #stub.chat
+    local n = #stub.chat
     T.eq(DUI.API.For("EarlyHeals").AddOptionsGroup("appearance", groupFor()), true)
-    T.eq(#page.groups, before, "not yet")
+    T.isnil(DUI.Options.GetPage("EarlyHeals.added"), "not yet")
     T.eq(#stub.chat, n, "and not refused")
     DUI:RegisterModule("EarlyHeals", { label = "EarlyHeals", defaults = { on = false } })
     stub.FireEvent("PLAYER_LOGIN")
-    T.eq(#page.groups, before + 1, "placed at login")
-    T.truthy(findGroup(page, "Heals"))
+    T.truthy(findGroup(DUI.Options.GetPage("EarlyHeals.added"), "Heals"), "placed at login")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     -- Still no module by login: refused then, with one line.
     local DUI2 = stub.Load({ login = false })
-    local page2 = DUI2.Options.GetPage("appearance")
-    local b2 = #page2.groups
     DUI2.API.For("NeverHeals").AddOptionsGroup("appearance", groupFor())
     stub.FireEvent("PLAYER_LOGIN")
-    T.eq(#page2.groups, b2)
+    T.isnil(DUI2.Options.GetPage("NeverHeals.added"))
     T.truthy(stub.ChatContains("NeverHeals"), "said once")
 end)
 
 T.test("api for: a bad row is left out with one line, the rest land", function()
     local DUI, v = plugin("MyHeals")
     local Options = DUI.Options
-    local page = Options.GetPage("UnitFrames.raid")
     local g = groupFor()
     g.items[2] = { type = "toggle", key = "on2", label = "Broken", default = false, disabled = true }
     g.items[3] = { type = "whatsit", key = "x", label = "Odd" }
     g.items[4] = { type = "button", label = "Go", func = function() end, hidden = function() return false end }
     local n = #stub.chat
     v.AddOptionsGroup("UnitFrames.raid", g)
+    local page = Options.GetPage("MyHeals.added")
     local card = findGroup(page, "Heals")
     T.truthy(card)
     T.eq(#card.items, 2, "the good rows")
@@ -666,8 +627,8 @@ T.test("api for: group.scope saves into that module, and disabled/hidden read it
     g.items[2] = { type = "toggle", key = "on2", label = "More", default = false,
         disabled = function(get) return get("on") ~= true end }
     local Options = DUI.Options
-    local page = Options.GetPage("UnitFrames.raid")
     o.AddOptionsGroup("UnitFrames.raid", g)
+    local page = Options.GetPage("Other.added")
     local card = page.groups[#page.groups]
     T.truthy(card.items[1].anySize)
     T.truthy(Options.IsDisabled(page, card.items[2]), "off until on")
@@ -680,36 +641,19 @@ T.test("api for: group.scope saves into that module, and disabled/hidden read it
 end)
 
 T.test("api for: a row that isn't a table is left out with one line, and other plugins' waiting groups still land", function()
-    local DUI, a = plugin("MyHeals")
-    DUI:RegisterModule("MyBars", { label = "MyBars", defaults = {} })
-    local b = DUI.API.For("MyBars")
-    local bad = { label = "Oops", items = { "oops" } }
+    local DUI = stub.Load({ login = false })
+    for _, name in ipairs({ "MyHeals", "MyBars" }) do DUI:RegisterModule(name, { label = name, defaults = {} }) end
+    local a, b = DUI.API.For("MyHeals"), DUI.API.For("MyBars")
     local g2 = groupFor(); g2.label = "Bars"
-    -- On a page that exists, no error reaches the plugin.
-    local n = #stub.chat
-    local ok, err = pcall(a.AddOptionsGroup, "UnitFrames.raid", bad)
+    a.AddOptionsGroup("appearance", { label = "Oops", items = { "oops" } })
+    a.AddOptionsGroup("appearance", setmetatable({ label = "Worse", items = {} }, { __index = function() error("worse") end }))
+    b.AddOptionsGroup("appearance", g2)
+    stub.FireEvent("PLAYER_LOGIN")
+    T.truthy(stub.ChatContains("MyHeals: options row 1 left out"), "one line for the bad row")
+    T.truthy(findGroup(DUI.Options.GetPage("MyBars.added"), "Bars"), "the other plugin's group landed")
+    T.eq(#stub.errors, 1, "the broken one is reported")
+    local ok, err = pcall(a.AddOptionsGroup, "appearance", { label = "Oops", items = { "oops" } })
     T.truthy(ok, tostring(err))
-    T.eq(#stub.chat, n + 1, "one line for the bad row")
-    -- Waiting for a page: the bad one first, the good one after it.
-    a.AddOptionsGroup("Later.page", bad)
-    b.AddOptionsGroup("Later.page", g2)
-    local page
-    ok, err = pcall(function()
-        page = DUI.Options.RegisterPage({ id = "Later.page", section = "core", label = "Later", scope = "general",
-            defaults = {}, groups = { { label = "Own", items = {} } } })
-    end)
-    T.truthy(ok, tostring(err))
-    T.truthy(findGroup(page, "Bars"), "the other plugin's group landed")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("api for: pages that rebuild their own groups refuse plugin groups with one line", function()
-    local DUI, v = plugin("MyHeals")
-    for _, id in ipairs({ "plugins", "profiles", "gradients" }) do
-        local n = #stub.chat
-        T.eq(v.AddOptionsGroup(id, groupFor()), false, id)
-        T.eq(#stub.chat, n + 1, id .. ": one line")
-    end
 end)
 
 T.test("api for: a test part whose available errors leaves the /dui test list working", function()

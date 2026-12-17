@@ -111,7 +111,9 @@ T.test("padhud: an old profile keeps the game's controller HUD and bars: both pi
     -- The saved profile from the last release.
     local data = require("release_data")
     local snap = copyOf(data.saved.profileData["DPS/Tank"])
-    T.eq(snap.modules.ActionBars.barsUpgrade, 2, "the snapshot is from before these steps")
+    -- Since 3.0 it has taken these steps already: put back to how 2.8 saved it.
+    local saved = snap.modules.ActionBars
+    saved.barsUpgrade, saved.padHud, saved.padBars, saved.padOffer = 2, nil, nil, nil
     up.UpgradeBars(snap)
     T.eq(snap.modules.ActionBars.padHud.enabled, false)
     T.eq(snap.modules.ActionBars.padBars.enabled, false)
@@ -141,7 +143,7 @@ T.test("padhud: the offer: a controller player in a marked profile is asked once
     local spec = offer()
     T.truthy(spec, "asked")
     T.truthy(string.find(spec.text, "controller HUD", 1, true))
-    T.truthy(string.find(spec.text, "Controller > Action Bars", 1, true), "says where to change it")
+    T.truthy(string.find(spec.text, "/dui › Controller › Action Bars", 1, true), "says where to change it")
     T.eq(spec.yes, "Use them"); T.eq(spec.no, "Keep the game's")
     -- Still up after another loading screen and a controller switch: one question, not a second.
     enterWorld()

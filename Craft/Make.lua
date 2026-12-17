@@ -392,6 +392,9 @@ function Make.PadKeys(f)
         return r ~= nil and not Make.state and (r.count >= n or n == 1) and ns.Data.WhyNot(r) == nil
     end
     f.padKeys = f.padKeys or {}
+    table.insert(f.padKeys, { key = "A", label = STOP or L["Stop"], secure = function(b)
+        if b and Make.row and b == Make.row.stop then return { type = "macro", macrotext = "/stopcasting" } end
+    end })
     table.insert(f.padKeys, { key = "X", label = function() return Make.recipe and verb(Make.recipe) or L["Create"] end,
         run = function() Make.Create() end, when = function() return can(1) end,
         hold = { label = function() return allWords(Make.recipe.count, Make.recipe.enchant, Make.recipe.allVerb) end,

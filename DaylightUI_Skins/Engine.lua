@@ -87,8 +87,8 @@ end
 -- Per-addon switches for third-party skins, shown only while that addon is
 -- installed. spec: key (stored as addonSkins.<key>), label, desc, and either
 -- addon (an addon name) or present() for libraries embedded in other addons.
--- A switch added after the options page is built (a plugin's skin, through
--- DUI.Skins.Register with a switch) joins the page through Engine.OnSwitchAdded.
+-- plugin = the name of the plugin whose skin it is: its switch goes in that
+-- plugin's own section (Options.lua), never on Daylight UI's page.
 Engine.ADDON_SWITCHES = {}
 function Engine.AddonSwitch(spec)
     for _, s in ipairs(Engine.ADDON_SWITCHES) do
@@ -115,13 +115,14 @@ end
 -- Lets plugins register skins for other addons and reuse the Kit.
 DUI.Skins = DUI.Skins or {}
 DUI.Skins.Kit = function() return ns.Kit end
--- def.switchSpec (a plugin's skin): its own switch on the page, like the
--- built-in addon skins', stored as addonSkins.<def.switch>.
+-- def.switchSpec (a plugin's skin): its own switch in the plugin's section,
+-- stored as addonSkins.<def.switch> like the built-in addon skins'.
 function DUI.Skins.Register(def)
     if def.thirdParty == nil then def.thirdParty = true end
     def.pack = def.pack or "addons"
     if def.switch and type(def.switchSpec) == "table" then
         def.switchSpec.key = def.switch
+        def.switchSpec.plugin = def.switchSpec.plugin or DUI.Plugins.Caller() or def.label or def.key
         Engine.AddonSwitch(def.switchSpec)
     end
     return Engine.Register(def)

@@ -72,7 +72,7 @@ end
 -- opts.bags = true installs the bag and gear reads, opts.before = more setup.
 function RW.Login(units, opts)
     opts = opts or {}
-    stub.Load({ buffs = true, before = function()
+    stub.Load({ buffs = true, locale = opts.locale, before = function()
         _G.GameTooltip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
         CreateFrame("Frame", "BuffFrame", UIParent)
         CreateFrame("Frame", "DebuffFrame", UIParent)

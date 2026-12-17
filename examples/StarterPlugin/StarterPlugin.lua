@@ -6,7 +6,7 @@
 --   2. drawing one piece its own way (the XP bar) with StandIn, so neither
 --      Daylight UI's bar nor the game's shows under it
 --   3. a frame style for the unit frames, painted with Paint
---   4. a theme: a card in General > Appearance
+--   4. a theme: a card in the Themes row on Look › Appearance
 --   5. its own setup guide, shown once per character
 --
 -- Copy the folder, rename it and every "StarterPlugin" inside (the folder,
@@ -15,7 +15,7 @@
 
 local DUI = DaylightUI
 local API = DUI and DUI.API
--- Needs the 1.24 calls. An older Daylight UI says so in General > Plugins.
+-- Needs the 1.24 calls. An older Daylight UI says so on its Plugins page.
 if not API or API.major ~= 1 then return end
 
 local NAME = "StarterPlugin"

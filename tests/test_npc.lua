@@ -2932,3 +2932,16 @@ T.test("npc: an option that asks first keeps the talk open under the game's box"
     T.eq(#NW.Calls("CloseGossip"), 0)
     T.eq(DaylightUI.Win.IsOpen(N.frame), true, "the talk is still open")
 end)
+
+T.test("npc: with the controller UI on, the vendor's Goodbye names no keyboard key", function()
+    local N = load()
+    require("padhand").On()
+    NW.Merchant()
+    settle()
+    local said
+    for _, b in ipairs(shop(N).foot.buttons) do
+        if b:IsShown() and b.spec.onClick == N.Goodbye then said = b.spec end
+    end
+    T.truthy(said, "Goodbye is there")
+    T.isnil(said.key, "no Esc on it")
+end)

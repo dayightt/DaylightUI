@@ -216,12 +216,19 @@ function News.Tip(owner, d)
 end
 
 -- The game's news menu (CommunitiesGuildNewsButton_OnClick, right button).
-function News.Menu(owner, d)
+function News.HasMenu(d)
     local n = d and d.info
-    if not n then return end
+    if not n then return false end
+    local kind = n.newsType
+    return call(_G, "CanEditMOTD") == true
+        or not (kind == T.DUNGEON_ENCOUNTER or kind == T.GUILD_LEVEL or kind == T.GUILD_CREATE)
+end
+
+function News.Menu(owner, d)
+    if not News.HasMenu(d) then return end
+    local n = d.info
     local kind = n.newsType
     local canEdit = call(_G, "CanEditMOTD") == true
-    if (kind == T.DUNGEON_ENCOUNTER or kind == T.GUILD_LEVEL or kind == T.GUILD_CREATE) and not canEdit then return end
     local keys, values, titles, hints = {}, {}, {}, {}
     local function add(k, v) keys[#keys + 1] = k; values[k] = v end
     add("title", kind == T.GUILD_CREATE and (GUILD_CREATION or L["Guild created"]) or n.whatText or "")
@@ -343,6 +350,7 @@ function News.Build(page)
         onEnter = function(b, d) return News.Tip(b, d) end,
         onLeave = function(b) if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end end,
         onClick = function(b, d, _, button) if button == "RightButton" then News.Menu(b, d) end end,
+        padMore = function(d) if News.HasMenu(d) then return function(b) News.Menu(b, d) end end end,
     })
     page.table.head:Hide()
     page.empty = Style.Text(page, Style.SIZE.body, "CENTER")

@@ -101,7 +101,7 @@ function Track.Click(r)
     local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
     if mod and mod("CHATLINK") and U and type(U.GetActiveWindow) == "function" and U.GetActiveWindow() then
         local link = call("GetRecipeLink", r.id)
-        if type(link) == "string" and type(U.InsertLink) == "function" then U.InsertLink(link) end
+        if type(link) == "string" then DUI.InsertLink(link) end
         return
     end
     if mod and mod("RECIPEWATCHTOGGLE") then return Track.Set(r.id, false) end

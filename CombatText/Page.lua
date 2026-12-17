@@ -65,7 +65,9 @@ local function streamCard(id, tab, lead)
             desc = "How many lines show at once. Past this the oldest line leaves early, so a big pull never floods the screen." }),
     }
     for i, item in ipairs(lead or {}) do table.insert(items, i, item) end
-    return { label = name, tab = tab, items = items }
+    -- The stream's switch sits on the card's title line, unless a row leads it.
+    local switch = not (lead and lead[1]) and path .. "on" or nil
+    return { label = name, tab = tab, switch = switch, items = items }
 end
 
 local BESIDE_W = 190    -- room for the stream menu and color swatch on each message row
@@ -137,11 +139,11 @@ end
 function CT.Page(Options)
     return {
         id = "combattext", section = "core", label = "Combat text", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
-        desc = "The text scrolling around your character: hits you take, heals, procs and more. Numbers over what you hit: General > Damage numbers.",
+        desc = "The text scrolling around your character: hits you take, heals, procs and more. Numbers over what you hit: Buffs and alerts › Damage numbers.",
         sample = function(parent) return CT.Sample(parent) end,
         resetAll = resetKinds,
         groups = {
-            { label = "Look", tab = "Look", items = {
+            { switch = "sct.enabled", label = "Look", tab = "Look", items = {
                 { type = "toggle", key = "sct.enabled", label = "Show combat text",
                   desc = "The text scrolling around your character. When off, none shows, the game's own included." },
                 presetRow(),

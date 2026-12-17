@@ -432,6 +432,7 @@ end
 function Ed.Remove(id)
     local set = Ed.Set()
     if id == nil or not set.pieces[id] then return end
+    if ui then ui.from = Data.Layout(set) end
     Data.RemovePiece(set, id)
     if selected == id then selected = nil end
     attach = nil
@@ -604,7 +605,12 @@ function Ed.Drop(overTray)
         if not d.gy then y = DUI.Movers.OnGrid(y) end
     end
     p.x, p.y = floor(x + 0.5), floor(y + 0.5)
-    if ui and (p.x ~= x0 or p.y ~= y0) then ui.glide, ui.from = d.id, { x0, y0 } end
+    if ui and (p.x ~= x0 or p.y ~= y0) then
+        ui.from = Data.Layout(set)
+        for q, b in pairs(ui.from) do
+            if d.mine[q] then b.x, b.y = b.x + x0 - p.x, b.y + y0 - p.y end
+        end
+    end
     if DUI.Sound then DUI.Sound.Play("snap") end
     Ed.Changed()
 end
@@ -744,7 +750,7 @@ local build, endLeadHighlight
 function Ed.Open(g)
     -- Switched off (setting `cooldowns`): leave the game's Cooldown Manager alone.
     if not ns.Cooldowns.enabled then
-        DUI.Print(L["DaylightUI's Cooldown Manager is off: switch it on under Cooldown Manager > Layout in /dui."])
+        DUI.Print(string.format(L["Daylight UI's Cooldown Manager is off: switch it on in /dui › %s."], DUI.Options.Where("cdm.layout") or L["Cooldown layout"]))
         return false
     end
     if InCombatLockdown() then
@@ -1432,19 +1438,22 @@ local function drawPieces()
         f:Show()
         if ui.born == id then DUI.Motion.Pop(f) end
     end
-    -- Hooked on a drop: the chain glides the rest of the way.
-    local g = ui.glide
-    if g and ui.from and boxes[g] then
-        local set0, dx, dy = set, ui.from[1] - boxes[g].x, ui.from[2] - boxes[g].y
-        local part = Data.Subtree(set0, g)
-        DUI.Motion.Tween("cdmEditorGlide", 1, 0, DUI.Motion.FAST, function(t)
-            for _, q in ipairs(part) do
-                local qf, qb = ui.pieces[q], boxes[q]
-                if qf and qb then placePiece(qf, { x = qb.x + dx * t, y = qb.y + dy * t, w = qb.w, h = qb.h }) end
+    -- Dropped, or closing the gap a removed piece left: they glide from where they were.
+    local from = ui.from
+    if from then
+        local moved = {}
+        for id, b in pairs(boxes) do
+            local a = from[id]
+            if a and (a.x ~= b.x or a.y ~= b.y) then moved[id] = a end
+        end
+        DUI.Motion.Tween("cdmEditorGlide", 1, next(moved) and 0 or 1, DUI.Motion.FAST, function(t)
+            for id, a in pairs(moved) do
+                local f, b = ui.pieces[id], boxes[id]
+                if f then placePiece(f, { x = b.x + (a.x - b.x) * t, y = b.y + (a.y - b.y) * t, w = b.w, h = b.h }) end
             end
         end)
     end
-    ui.glide, ui.from, ui.born = nil, nil, nil
+    ui.from, ui.born = nil, nil
     drawGroup(set, boxes)
     drawLeadRing(set)
     -- A tray spell on its way up: its icon follows the cursor.

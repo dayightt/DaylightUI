@@ -29,7 +29,7 @@ local function angleRows(o)
     local note = o.note and (" " .. o.note) or ""
     return {
         { type = "toggle", key = o.own, invert = true, label = o.name .. " follows Slant angle", since = o.since,
-          desc = "On, " .. o.what .. " angled ends lean at the Slant angle on Unit Frames > Look. Off, they get their own angle, set below." .. note,
+          desc = "On, " .. o.what .. " angled ends lean at the Slant angle on Unit frames › Shared look. Off, they get their own angle, set below." .. note,
           disabled = dis, hidden = o.hidden },
         { type = "slider", key = o.lean, label = o.name .. " angle", since = o.since, min = 0.01, max = 1, step = 0.01, unit = "%",
           desc = "How far " .. o.what .. " angled ends lean: how far the cut reaches in, as a share of the bar's height. Near 0 is almost square, 100 is 45 degrees. Needs Follows Slant angle off." .. note,
@@ -97,7 +97,7 @@ end
 
 local SIZE = { min = 60, max = 600 }
 
-local NAME_COLORS = { global = "Same as the Look page", white = "White", class = "Class and reaction",
+local NAME_COLORS = { global = "Same as Shared look", white = "White", class = "Class and reaction",
     classGradient = "Class gradient", custom = "One color" }
 local NAME_COLOR_ORDER = { "global", "white", "class", "classGradient", "custom" }
 local TEXT_COLORS = { white = "White", class = "Class color", custom = "One color" }
@@ -300,7 +300,7 @@ local function targetItems(k, gate)
           desc = "Outlines the member you have targeted, so you can find them at a glance.", disabled = off(gate) },
         { type = "dropdown", key = k("targetMarkColor"), label = "Target outline color",
           values = { accent = "Accent color", custom = "One color" }, order = { "accent", "custom" },
-          desc = "Accent color follows your accent (General > Appearance). One color uses the one you pick.",
+          desc = "Accent color follows your accent (Look › Appearance). One color uses the one you pick.",
           disabled = offAny(gate, k("targetMark")) },
         { type = "color", key = k("targetMarkCustom"), label = "Custom target outline color",
           desc = "The outline's color when Target outline color is One color.",
@@ -486,8 +486,8 @@ local function auraListRows(keyOf, what, only, dis, hidden, name, enemy)
         { type = "dropdown", key = keyOf("hide"), label = name .. " hide list", since = LIST_SINCE,
           choices = function() return AL.Choices("hide") end, disabled = dis, hidden = hidden,
           desc = friendlyDebuffs
-              and "Debuffs on this list never show here. The game only lets addons hide a few harmless debuffs on you and your group, like Sated; the Aura Lists page marks which. Make and fill lists on Unit Frames > Aura Lists."
-              or "The " .. what .. " on this list never show here. Make and fill lists on Unit Frames > Aura Lists." },
+              and "Debuffs on this list never show here. The game only lets addons hide a few harmless debuffs on you and your group, like Sated; the Aura Lists page marks which. Make and fill lists on Unit frames › Aura Lists."
+              or "The " .. what .. " on this list never show here. Make and fill lists on Unit frames › Aura Lists." },
     }
     if only then
         items[#items + 1] = { type = "dropdown", key = keyOf("only"), label = name .. " show-only list", since = LIST_SINCE,
@@ -791,7 +791,7 @@ local function indicatorCards(k, gate)
               unit = "px", disabled = sdis, hidden = gone },
         } }
     end
-    return { DaylightUI.Options.PickCard({ label = "Heal indicators",
+    return { DaylightUI.Options.PickCard({ label = "Heal indicators", switch = n("show"),
         desc = "Small colored squares or spell icons on each member for your heals over time and shields, like Renew or Power Word: Shield. Each one shows while your spell is on them.",
         lead = {
             { type = "toggle", key = n("show"), label = "Show heal indicators", disabled = off(gate),
@@ -832,7 +832,7 @@ local function borderCard(key, gate, glow)
         { type = "dropdown", key = k("buff"), label = "Buff border color", since = "2.4.1", disabled = dis,
           values = { plain = "Plain", accent = "Accent color", class = "Class color", custom = "One color" },
           order = { "plain", "accent", "class", "custom" },
-          desc = "Plain is the frame's own dark border. Accent color follows your accent (General > Appearance), Class color is your class's." },
+          desc = "Plain is the frame's own dark border. Accent color follows your accent (Look › Appearance), Class color is your class's." },
         { type = "color", key = k("color"), label = "Custom buff border color", since = "2.4.1", disabled = dis,
           desc = "The buffs' border when Buff border color is One color.",
           hidden = function(get) return get(k("buff")) ~= "custom" end },
@@ -873,7 +873,10 @@ local function auraCards(k, gate)
                 desc = "The boss debuffs addons can't read, drawn by the game: up to two big icons in the middle, with a sweep for the time left. They only appear when a boss uses them.",
                 disabled = off(gate) }
         end
-        cards[#cards + 1] = { label = def.label, desc = def.desc, items = items }
+        -- Crowd control and buffs put their switch on the title line; the debuffs
+        -- card also holds the hidden boss debuffs, which don't follow it.
+        local switch = (def.key == "cc" or def.key == "buffs") and g("show") or nil
+        cards[#cards + 1] = { label = def.label, desc = def.desc, switch = switch, items = items }
         if def.key == "buffs" then
             for _, card in ipairs(indicatorCards(k, gate)) do cards[#cards + 1] = card end
         end
@@ -1164,8 +1167,8 @@ local function unitAuraCards(prefix, own, desc)
     look(buffs, "buff", "buffs")
     for _, it in ipairs(spotItems(prefix, "debuff", k("debuffs"))) do debuffs[#debuffs + 1] = it end
     for _, it in ipairs(spotItems(prefix, "buff", k("buffs"))) do buffs[#buffs + 1] = it end
-    return { { label = "Debuffs", desc = desc.debuffs, items = debuffs },
-             { label = "Buffs", desc = desc.buffs, items = buffs },
+    return { { label = "Debuffs", desc = desc.debuffs, switch = k("debuffs"), items = debuffs },
+             { label = "Buffs", desc = desc.buffs, switch = k("buffs"), items = buffs },
              borderCard(k, nil, not own) }
 end
 
@@ -1214,9 +1217,9 @@ local function mediaRow(kind, key, label, desc, dis)
     item.disabled = dis
     return item
 end
-local GENERAL_BAR = " General uses the bar texture on General > Appearance."
-local GENERAL_BACK = " General uses the bar background on General > Appearance."
-local GENERAL_FONT = " General uses the font on General > Appearance."
+local GENERAL_BAR = " General uses the bar texture on Look › Appearance."
+local GENERAL_BACK = " General uses the bar background on Look › Appearance."
+local GENERAL_FONT = " General uses the font on Look › Appearance."
 -- A bar's two rows as a list, for keys like "player.media.health" (key, key .. "Back").
 local function barRows(key, what, label, dis)
     return { mediaRow("bar", key, label .. " texture", "The fill of " .. what .. "." .. GENERAL_BAR, dis),
@@ -1329,7 +1332,7 @@ end
 
 -- A frame's own bar colors (<frame>.colorHealth / colorPower), each next to its
 -- bar's rows. "global" follows the Look page.
-local HEALTH_COLORS = { global = "Same as the Look page", class = "Class and reaction", classGradient = "Class gradient",
+local HEALTH_COLORS = { global = "Same as Shared look", class = "Class and reaction", classGradient = "Class gradient",
     gradient = "By health (green to red)", custom = "One color", customGradient = "Custom gradient",
     dark = "Dark (missing health colored)" }
 local HEALTH_COLOR_ORDER = { "global", "class", "classGradient", "gradient", "custom", "customGradient", "dark" }
@@ -1338,7 +1341,7 @@ local PLAYER_HEALTH_COLORS = { daylight = "Daylight gradient", accent = "Accent 
 local PLAYER_HEALTH_ORDER = { "global", "daylight", "accent" }
 for k, v in pairs(HEALTH_COLORS) do PLAYER_HEALTH_COLORS[k] = v end
 for i = 2, #HEALTH_COLOR_ORDER do PLAYER_HEALTH_ORDER[#PLAYER_HEALTH_ORDER + 1] = HEALTH_COLOR_ORDER[i] end
-local POWER_COLORS = { global = "Same as the Look page", type = "By power type", gradient = "Power gradient",
+local POWER_COLORS = { global = "Same as Shared look", type = "By power type", gradient = "Power gradient",
     custom = "One color", customGradient = "Custom gradient" }
 local POWER_COLOR_ORDER = { "global", "type", "gradient", "custom", "customGradient" }
 
@@ -1356,8 +1359,8 @@ local function healthColorRows(id, dis)
           values = id == "player" and PLAYER_HEALTH_COLORS or HEALTH_COLORS,
           order = id == "player" and PLAYER_HEALTH_ORDER or HEALTH_COLOR_ORDER, disabled = dis,
           desc = id == "player"
-              and "Your frame's own health color, so it can look unlike the others. Same as the Look page follows the color every frame shares; Daylight gradient is the logo's blue to orange; Accent color follows your accent on General > Appearance, gradient included."
-              or "This frame's own health color, so it can look unlike the others. Same as the Look page follows the color every frame shares." },
+              and "Your frame's own health color, so it can look unlike the others. Same as Shared look follows the color every frame shares; Daylight gradient is the logo's blue to orange; Accent color follows your accent on Look › Appearance, gradient included."
+              or "This frame's own health color, so it can look unlike the others. Same as Shared look follows the color every frame shares." },
         { type = "color", key = k("colorHealthCustom"), label = "Custom health color", disabled = dis,
           desc = "The health bar's color when Health bar color is One color.",
           hidden = notCustom(k("colorHealth")) },
@@ -1369,7 +1372,7 @@ local function powerColorRows(id, dis)
     return DaylightUI.Options.Join({
         { type = "dropdown", key = k("colorPower"), label = "Power bar color", values = POWER_COLORS,
           order = POWER_COLOR_ORDER, disabled = dis,
-          desc = "This frame's own power color. Same as the Look page follows the color every frame shares." },
+          desc = "This frame's own power color. Same as Shared look follows the color every frame shares." },
         { type = "color", key = k("colorPowerCustom"), label = "Custom power color", disabled = dis,
           desc = "The power bar's color when Power bar color is One color.",
           hidden = notCustom(k("colorPower")) },
@@ -1378,7 +1381,7 @@ end
 
 -- The empty part of one bar on this frame (bar "Health" or "Power"): its own
 -- color and opacity, or the Look page's.
-local BACK_COLORS = { global = "Same as the Look page", dim = "Dimmed bar color", custom = "One color" }
+local BACK_COLORS = { global = "Same as Shared look", dim = "Dimmed bar color", custom = "One color" }
 local BACK_COLOR_ORDER = { "global", "dim", "custom" }
 local function backColorRows(id, bar, dis, since)
     local key = id .. ".back" .. bar
@@ -1387,7 +1390,7 @@ local function backColorRows(id, bar, dis, since)
     return {
         { type = "dropdown", key = key, label = bar .. " background color", values = BACK_COLORS,
           order = BACK_COLOR_ORDER, disabled = dis, since = since,
-          desc = "The empty part of this frame's " .. what .. " bar, behind the fill: a darker copy of the bar's color, or one you pick. Same as the Look page follows the look every frame shares." },
+          desc = "The empty part of this frame's " .. what .. " bar, behind the fill: a darker copy of the bar's color, or one you pick. Same as Shared look follows the look every frame shares." },
         { type = "slider", key = key .. "Bright", label = bar .. " background brightness", min = 0, max = 1, step = 0.05,
           unit = "%", disabled = dis, hidden = function(get) return get(key) ~= "dim" end,
           desc = "How much of the bar's color the empty part keeps. Lower is darker." },
@@ -1406,7 +1409,7 @@ local function personalBarRows(bar, dis)
     local key = "personal.media." .. bar
     local slot = ns.UF.MEDIA.player.bars[bar]
     local label = bar == "health" and "Health bar" or "Power bar"
-    local follow = " General uses your player frame's, or the one on General > Appearance when that has none."
+    local follow = " General uses your player frame's, or the one on Look › Appearance when that has none."
     local rows = {
         DaylightUI.Options.MediaPick("bar", key, label .. " texture", "The fill of the bar." .. follow,
             { disabled = dis, follows = { slot = slot, label = "Player frame" } }),
@@ -1420,7 +1423,7 @@ local function personalBarRows(bar, dis)
     end
     local mode = bar == "health" and "personal.colorHealth" or "personal.colorPower"
     rows[3] = { type = "dropdown", key = mode, label = label .. " color", values = values, order = order, disabled = dis,
-                desc = "The bar's own color, so it can look unlike your player frame. Same as the Look page follows the color every frame shares." }
+                desc = "The bar's own color, so it can look unlike your player frame. Same as Shared look follows the color every frame shares." }
     rows[4] = { type = "color", key = mode .. "Custom", label = "Custom " .. bar .. " color", disabled = dis,
                 desc = "The bar's color when it's set to One color.", hidden = notCustom(mode) }
     return DaylightUI.Options.Join(rows, stopsRows(mode .. "Gradient", mode, bar, "the " .. bar .. " bar", dis),
@@ -1434,7 +1437,7 @@ local function personalTextCard()
     local k = function(s) return "personal." .. s end
     local font = function(bar, label, dis)
         return DaylightUI.Options.MediaPick("font", k("media." .. bar .. "Font"), label,
-            "The number on the bar. General uses your player frame's, or the one on General > Appearance when that has none.",
+            "The number on the bar. General uses your player frame's, or the one on Look › Appearance when that has none.",
             { disabled = dis, follows = { slot = ns.UF.MEDIA.player.fonts[bar], label = "Player frame" } })
     end
     local health = offAny("personal.enabled", k("showHealth"), k("showPercent"))
@@ -1481,8 +1484,8 @@ local function shellCard(id, gate, bar)
             or "This frame's own outline, corners and shadow, so it can stand apart from the rest of your UI.",
         items = {
             { type = "toggle", key = k("own"), label = "Own border and shadow", disabled = off(gate),
-              desc = bar and "Gives this bar the border, corners and shadow below. When off, it follows General > Appearance."
-                  or "Gives this frame the border, corners and shadow below. When off, it follows General > Appearance." },
+              desc = bar and "Gives this bar the border, corners and shadow below. When off, it follows Look › Appearance."
+                  or "Gives this frame the border, corners and shadow below. When off, it follows Look › Appearance." },
             { type = "slider", key = k("borderPx"), label = "Border thickness", min = 0, max = 16, step = 1, unit = "px",
               desc = "0 leaves just the bars, with no outline round them.", disabled = dis },
             { type = "slider", key = k("cornerPx"), label = "Corner rounding", min = 0, max = 24, step = 1, unit = "px",
@@ -1564,7 +1567,7 @@ end
 local function petCard()
     local p = function(s) return "partyPet." .. s end
     local petOff = offAny("party.enabled", p("enabled"))
-    return { label = "Pets", desc = "A small bar beside each party member who has a pet out. Your own pet keeps its own frame.", items = {
+    return { label = "Pets", desc = "A small bar beside each party member who has a pet out. Your own pet keeps its own frame.", switch = p("enabled"), items = {
         { type = "toggle", key = p("enabled"), label = "Show pets", disabled = off("party.enabled"),
           desc = "A small pet bar beside each party member whose pet is out." },
         { type = "dropdown", key = p("spot"), label = "Pet position", values = ns.PartyPets.SPOTS, order = ns.PartyPets.SPOT_ORDER,
@@ -1617,7 +1620,7 @@ end
 local function raidPetCard()
     local k = function(s) return "raid.pets." .. s end
     local petsOff = offAny("raid.enabled", k("show"))
-    return { label = "Pets", desc = "Hunter and warlock pets as tiles of their own beside the raid, built like the raid tiles and colored like their owner.", items = {
+    return { label = "Pets", desc = "Hunter and warlock pets as tiles of their own beside the raid, built like the raid tiles and colored like their owner.", switch = k("show"), items = {
         { type = "toggle", key = k("show"), label = "Show pets", disabled = off("raid.enabled"),
           desc = "Each pet out in the raid gets a tile you can click to target or heal, click-casting included." },
         { type = "dropdown", key = k("at"), label = "Pet position", values = ns.RaidPets.AT, order = ns.RaidPets.AT_ORDER,
@@ -1665,7 +1668,7 @@ local function fillStyleRow(row)
         end
     end
     row.desc = styleDesc(frame) .. (row.ownPick
-        and " Default uses the style set for every frame on Unit Frames > Look. Each style keeps its own heights."
+        and " Default uses the style set for every frame on Unit frames › Shared look. Each style keeps its own heights."
         or " Each frame can pick its own on its page.")
 end
 function ns.StyleRowsChanged()
@@ -1781,7 +1784,10 @@ local function splitFrame(prefix, items, power)
         elseif ring or (field and PORTRAIT_FIELDS[field]) then portrait[#portrait + 1] = it
         else bars[#bars + 1] = it end
     end
-    return { label = "Frame", items = basic },
+    -- The frame's own on/off sits on the Frame card's title line.
+    local first = basic[1]
+    local switch = first and first.type == "toggle" and first.key == prefix .. ".enabled" and first.key or nil
+    return { label = "Frame", switch = switch, items = basic },
            { label = power and "Health and power" or "Health bar", items = ordered(bars, BAR_ORDER) },
            #portrait > 0 and { label = "Portrait", desc = "The picture at the frame's outer end: what it shows, its shape, size and ring.",
                                items = portrait } or nil
@@ -2082,7 +2088,7 @@ local function framePage(id, label, desc, opts)
           disabled = shown, hidden = noTabStyle },
         lastNames(id),
         { type = "dropdown", key = k("nameColor"), label = "Name color", values = NAME_COLORS, order = NAME_COLOR_ORDER,
-          desc = "This frame's own name color. Same as the Look page follows the name color every frame shares.",
+          desc = "This frame's own name color. Same as Shared look follows the name color every frame shares.",
           disabled = nameOff },
         { type = "color", key = k("nameCustom"), label = "Custom name color", hidden = notCustom(k("nameColor")),
           desc = "The name's color when Name color is One color.", disabled = nameOff },
@@ -2278,13 +2284,13 @@ local function framePage(id, label, desc, opts)
     end
     if opts.portraitFree then
         ownFadeCard("portrait", "portrait", "Portrait fade", "Portrait has its own fade",
-            "When off, the portrait fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way.",
+            "When off, the portrait fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (Look › Fade), it fades with the group either way.",
             function(get) return shown(get) or get(k("portrait")) == "none" or get(k("portraitAt")) ~= "free" end,
             function(get) return get(k("portraitAt")) ~= "free" end)
     end
     if opts.powerFree then
         ownFadeCard("power", "power bar", "Power bar fade", "Power bar has its own fade",
-            "When off, the power bar fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way.",
+            "When off, the power bar fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (Look › Fade), it fades with the group either way.",
             function(get) return powerOff(get) or get(k("powerAt")) ~= "free" end,
             function(get) return get(k("showPower")) == false or get(k("powerAt")) ~= "free" end,
             { { type = "toggle", key = k("powerFade.empty"), label = "Fade power bar when empty",
@@ -2416,7 +2422,7 @@ local function framePage(id, label, desc, opts)
             disabled = shown }
         extras[#extras + 1] = { type = "toggle", key = k("threatGlow"), label = "Red frame glow in combat", since = "2.8",
             search = "border glow aggro",
-            desc = "Your frame's border glow, and its name tab's, turns red while you're in combat, whatever its Glow color. Needs a Border glow on the frame (here or on General).",
+            desc = "Your frame's border glow, and its name tab's, turns red while you're in combat, whatever its Glow color. Needs a Border glow on the frame (here or on Look › Appearance).",
             disabled = shown }
         extras[#extras + 1] = { type = "toggle", key = k("threatRingGlow"), label = "Red portrait glow in combat", since = "2.8",
             search = "border glow aggro ring",
@@ -2504,7 +2510,7 @@ local function framePage(id, label, desc, opts)
         for _, item in ipairs(targetItems(k, k("enabled"))) do extras[#extras + 1] = item end
     end
     if #extras > 0 then groups[#groups + 1] = { label = "Extras", items = extras } end
-    if #tagRows > 0 then groups[#groups + 1] = { label = "Threat % tag", items = tagRows } end
+    if #tagRows > 0 then groups[#groups + 1] = { label = "Threat % tag", switch = k("threatTag"), items = tagRows } end
     if opts.auraGroups then
         for _, card in ipairs(auraCards(k, k("enabled"))) do groups[#groups + 1] = card end
     end
@@ -2517,11 +2523,11 @@ local function framePage(id, label, desc, opts)
             items = dispelItems(k, k("enabled"), 32, "frame", icons.dispel) }
         local function row(key) for _, item in ipairs(iconRows) do if item.key == k(key) then return item end end end
         local home = " It rides with the name tab or portrait until you pick a spot for it."
-        groups[#groups + 1] = { label = "Role icon", desc = "Tank, healer or damage on each party frame." .. home,
+        groups[#groups + 1] = { label = "Role icon", desc = "Tank, healer or damage on each party frame." .. home, switch = k("showRole"),
             items = cat({ row("showRole") }, icons.role) }
-        groups[#groups + 1] = { label = "Raid marker", desc = "Skull, cross and the rest on a marked member's frame." .. home,
+        groups[#groups + 1] = { label = "Raid marker", desc = "Skull, cross and the rest on a marked member's frame." .. home, switch = k("showMarker"),
             items = cat({ row("showMarker"), row("markerSize") }, icons.marker) }
-        groups[#groups + 1] = { label = "Leader crown", desc = "A crown on the party leader's frame." .. home,
+        groups[#groups + 1] = { label = "Leader crown", desc = "A crown on the party leader's frame." .. home, switch = k("showLeader"),
             items = cat({ row("showLeader"), row("leaderSize") }, icons.leader) }
         groups[#groups + 1] = { label = "Ready check, summon and rez", desc = "Answers to a ready check, who's being summoned, and who's being rezzed, on each party frame.",
             items = cat(icons.ready, icons.summon, icons.rez) }
@@ -2869,7 +2875,7 @@ local function raidPage(size)
               desc = "Each member's name on their tile.", disabled = off("raid.enabled") },
             lastNames("raid"),
             { type = "dropdown", key = "raid.nameColor", label = "Name color", values = NAME_COLORS, order = NAME_COLOR_ORDER,
-              desc = "The raid tiles' own name color. Same as the Look page follows the name color every frame shares.",
+              desc = "The raid tiles' own name color. Same as Shared look follows the name color every frame shares.",
               disabled = offAny("raid.enabled", "raid.showName") },
             { type = "color", key = "raid.nameCustom", label = "Custom name color", hidden = notCustom("raid.nameColor"),
               desc = "The names' color when Name color is One color.", disabled = offAny("raid.enabled", "raid.showName") },
@@ -2952,13 +2958,13 @@ local function castShell(bar, notOwn)
     return card
 end
 local PLAYER_CAST = {
-    { label = "Player cast bar", items = {
+    { label = "Player cast bar", switch = "playerCastbar.enabled", items = {
         { type = "toggle", key = "playerCastbar.enabled", label = "Show your cast bar",
           desc = "Replaces the game's own cast bar." },
         atChoice("player", "Under the frame it continues the frame's angle and slides out as you cast. Between your frame and the target's it fills the gap, both ends angled like the frames beside it, with the swing timers fanning out under it. Above the frame or on its own it has its own size."),
         { type = "dropdown", key = "playerCastbar.from", label = "Your cast bar slides out from",
           values = { frame = "The player frame", power = "The power bar" }, order = { "frame", "power" },
-          desc = "With the power bar on its own (Player > Power bar), the cast bar and the swing timer under it can slide out from under the power bar instead of the frame. Under a flipped end of the power bar they lean back in.",
+          desc = "With the power bar on its own (Unit frames › Player), the cast bar and the swing timer under it can slide out from under the power bar instead of the frame. Under a flipped end of the power bar they lean back in.",
           disabled = function(get)
               return get("playerCastbar.enabled") ~= true or get("playerCastbar.at") ~= "below" or get("player.powerAt") ~= "free"
           end },
@@ -2992,7 +2998,7 @@ local PLAYER_CAST = {
     castTextCard("player", "Player", "your"),
 }
 local TARGET_CAST = {
-    { label = "Target cast bar", items = {
+    { label = "Target cast bar", switch = "targetCastbar.enabled", items = {
         { type = "toggle", key = "targetCastbar.enabled", label = "Show the target cast bar",
           desc = "Your target's casts, while they last." },
         atChoice("target", "Inside the frame it covers the power bar, as wide as it (in the Ribbon style it sits below the frame instead). Above, below or on its own it's a bar you size here; on its own you move it in unlock mode. Under the frame it slides out during a cast, and the buffs below keep room for it."),
@@ -3025,7 +3031,7 @@ local TARGET_CAST = {
     castTextCard("target", "Target", "your target's", true),
 }
 local FOCUS_CAST = {
-    { label = "Focus cast bar", items = {
+    { label = "Focus cast bar", switch = "focusCastbar.enabled", items = {
         { type = "toggle", key = "focusCastbar.enabled", label = "Show the focus cast bar",
           desc = "Your focus's casts, while they last. It uses the target cast bar's colors." },
         atChoice("focus", "Inside the frame it covers the power bar, as wide as it (in the Ribbon style it sits below the frame instead). Above, below or on its own it's a bar you size here; on its own you move it in unlock mode. Under the frame it slides out during a cast, and the buffs below keep room for it."),
@@ -3058,7 +3064,7 @@ local FOCUS_CAST = {
     castTextCard("focus", "Focus", "your focus's"),
 }
 local PARTY_CAST = {
-    { label = "Party cast bars", items = {
+    { label = "Party cast bars", switch = "partyCastbar.enabled", items = {
         { type = "toggle", key = "partyCastbar.enabled", label = "Show party cast bars",
           desc = "Each party member's casts on their own frame, while they last. They use the target cast bar's colors." },
         atChoice("party", "Inside the frame it covers the power bar (in the Ribbon style, or with power bars off, it slides out under the frame instead). Under the frame it slides out during a cast: give it room with the party's spacing. Detached, it's a bar you size here, beside each frame."),
@@ -3114,7 +3120,7 @@ ns.OPTIONS = { pages = {
         { castCards = PARTY_CAST, power = true, powerPos = true, tab = true, healthText = true, textPos = true, big = true, marker = true, portrait = true, groupThreat = true,
           spacing = true, auraGroups = true, role = true, targetMark = true, pets = true,
           layout = true, tile = true, powerToggle = true, minWidth = 20, maxHeight = 120, strataWhat = "The layer the party frames draw in.",
-          showDesc = "Turn the party frames on or off. While Use raid frames in a party (Unit Frames > Raid 10) is on, the raid frames show in a party instead and the rows on this page do nothing." }),
+          showDesc = "Turn the party frames on or off. While Use raid frames in a party (Unit frames › Raid 10) is on, the raid frames show in a party instead and the rows on this page do nothing." }),
     raidPage(10), raidPage(20), raidPage(40), leaderPage(),
     framePage("arena", "PvP Frames", "Enemy players carrying a flag in a battleground, one frame each. Right-click one to set it as your focus.",
         { power = true, powerToggle = true, powerPos = true, tab = true, healthText = true, textPos = true, marker = true, portrait = true, spacing = true,
@@ -3173,7 +3179,7 @@ ns.OPTIONS = { pages = {
               order = { "white", "class", "classGradient" },
               desc = "The names on every unit frame, unless a frame picks its own. Class and reaction: players by class color, others by friendly, neutral or hostile." },
         }) },
-        { label = "Dead, offline and NPCs", desc = "The bar's color for dead and offline players and tapped NPCs, and for NPCs by how they feel about you. The NPC colors show with Class and reaction or Dark; Class gradient uses the pairs on General > Gradients.", items = {
+        { label = "Dead, offline and NPCs", desc = "The bar's color for dead and offline players and tapped NPCs, and for NPCs by how they feel about you. The NPC colors show with Class and reaction or Dark; Class gradient uses the pairs on Look › Gradients.", items = {
             { type = "color", key = "colors.dead", label = "Dead", desc = "The health bar's color for a dead unit." },
             { type = "color", key = "colors.offline", label = "Offline", desc = "The health bar's color for a player who went offline." },
             { type = "color", key = "colors.tapped", label = "Tapped by someone else",
@@ -3362,7 +3368,7 @@ ns.OPTIONS = { pages = {
     } },
 
     { id = "swing", label = "Swing Timer", preview = { "swing" }, desc = "When your next auto-attack lands: a bar for each hand you swing with.", groups = {
-        { label = "Swing timer", items = {
+        { label = "Swing timer", switch = "swing.enabled", items = {
             { type = "toggle", key = "swing.enabled", label = "Show the swing timer",
               desc = "Replaces the game's own swing timer. A bar fills over each swing; when your target is out of range it dims and its time turns red." },
             { type = "dropdown", key = "swing.visibility", label = "Swing timer visibility",
@@ -3475,7 +3481,7 @@ ns.OPTIONS = { pages = {
         local dis = off("druid.enabled")
         local function moved(get) return get("druid.enabled") ~= true or get("druid.attach") == true end
         return {
-        { label = "Druid form bars", items = {
+        { label = "Druid form bars", switch = "druid.enabled", items = {
             { type = "toggle", key = "druid.enabled", label = "Show the druid form bars",
               desc = "A bar for each form you're not in: the rage Bear Form will start with and the energy Cat Form will start with, Furor included. In Bear or Cat Form, your mana too. Only druids see them." },
             { type = "dropdown", key = "druid.layout", label = "Druid form bars layout",
@@ -3560,7 +3566,7 @@ ns.OPTIONS = { pages = {
 
     { id = "personal", label = "Personal Display", preview = { "personal" },
       sample = function(parent) return ns.PageSample.New("personal", parent) end, desc = "Your health and power just under your character, the way Legion's personal display sat at your feet.", groups = {
-        { label = "Personal display", items = {
+        { label = "Personal display", switch = "personal.enabled", items = {
             { type = "toggle", key = "personal.enabled", label = "Show the personal display",
               desc = "Your health bar, your power under it and, for rogues and druids, your combo points, just under your character. It follows the camera as you zoom." },
             { type = "dropdown", key = "personal.follow", label = "Personal display position",
@@ -3616,7 +3622,7 @@ ns.OPTIONS = { pages = {
         }) },
         { label = "Combo points", desc = "Rogues and druids: your combo points under the personal display's bars.", items = {
             { type = "toggle", key = "personal.combo", label = "Combo points on the personal display",
-              desc = "Rogues and druids: your combo points under the bars, in the colors from Unit Frames > Combo Points & Range.", disabled = off("personal.enabled") },
+              desc = "Rogues and druids: your combo points under the bars, in the colors from Unit frames › Combo Points & Range.", disabled = off("personal.enabled") },
             { type = "toggle", key = "personal.comboStretch", label = "Personal combo points match the width",
               desc = "Spreads the combo point pips across the personal display. Turn it off to set the pips' own width.",
               disabled = offAny("personal.enabled", "personal.combo") },
@@ -3726,7 +3732,7 @@ ns.OPTIONS = { pages = {
               desc = "How bright the pips you haven't filled are, as a share of their color. Lower makes the filled ones stand out more.",
               disabled = off("combo.enabled") },
         }) },
-        { label = "Range fade", desc = "Dims units that are out of reach: target, focus, their targets, party, party targets, raid and PvP frames. Your group by your heal, anyone else by the spell you pick.", items = {
+        { switch = "range.enabled", label = "Range fade", desc = "Dims units that are out of reach: target, focus, their targets, party, party targets, raid and PvP frames. Your group by your heal, anyone else by the spell you pick.", items = {
             { type = "toggle", key = "range.enabled", label = "Fade when out of range",
               desc = "Your group fades by your heal's range, or the game's own check without one. Anyone else fades only with a range spell picked below." },
             { type = "dropdown", key = "range.spell", label = "Range spell", since = "1.8.0", fallback = "none",

@@ -342,11 +342,19 @@ end
 -- The page
 -- ---------------------------------------------------------------------
 
-local PAGE = "UnitFrames.portraits"
-
 local function refresh()
-    local panel = DUI.OptionsPanel
-    if panel.IsShown() and panel.Current() == PAGE then panel.Refresh() end
+    if G.row and G.row:IsVisible() then DUI.OptionsPanel.Refresh() end
+end
+
+-- The page and the search results each have a gallery of their own. G holds
+-- the pieces of the one on show.
+local PIECES = { "tiles", "cards", "cells", "heads", "search", "chips", "body", "empty" }
+
+local function wear(row)
+    if G.row == row then return end
+    G.row = row
+    for _, k in ipairs(PIECES) do G[k] = row.gallery[k] end
+    if string.lower(G.search:GetText() or "") ~= G.query then G.search:SetText(G.query) end
 end
 
 local function newTile(row, view, name, token)
@@ -377,14 +385,14 @@ local function buildTiles(row)
     newTile(row, "npc", L["NPCs"])
 end
 
-local function paintTiles(width)
+local function paintTiles(width, pad)
     local icons, picks = get("icons"), get("classIcons")
     local step = (width + TILE_GAP) / #G.tiles
     for i, b in ipairs(G.tiles) do
         b:SetSize(math.floor(step - TILE_GAP), TILE_H)
         b.name:SetWidth(math.floor(step - TILE_GAP) - 2)
         b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", G.row, "TOPLEFT", math.floor((i - 1) * step), 0)
+        b:SetPoint("TOPLEFT", G.row, "TOPLEFT", pad + math.floor((i - 1) * step), 0)
         b.SetOn(b.view == G.view)
         if b.four then
             for n, tex in ipairs(b.four) do classArt(tex, b.fourOf[n], icons, picks) end
@@ -507,7 +515,6 @@ G.Row = {
             refresh()
         end })
         G.search:SetWidth(SEARCH_W)
-        G.search:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -(TILE_H + GAP))
         G.chips = W.Chips(row, function(card)
             G.source = card and card.source or nil
             refresh()
@@ -517,19 +524,26 @@ G.Row = {
         G.empty = W.Font(G.body, W.BODY, SIZE.body, C.dim)
         G.empty:SetPoint("TOPLEFT", G.body, "TOPLEFT", 0, -8)
         G.empty:SetText(L["No sets match."])
+        row.gallery = {}
+        for _, k in ipairs(PIECES) do row.gallery[k] = G[k] end
     end,
-    update = function()
-        local width = DUI.OptionsPanel.ContentWidth()
+    update = function(row)
+        wear(row)
+        -- In the results it sits in a card, clear of its edges.
+        local pad = row.inResults and W.PAD or 0
+        local width = DUI.OptionsPanel.ContentWidth() - 2 * pad
         local list = sections()
-        paintTiles(width)
+        paintTiles(width, pad)
+        G.search:ClearAllPoints()
+        G.search:SetPoint("TOPLEFT", row, "TOPLEFT", pad, -(TILE_H + GAP))
         local top = TILE_H + GAP + math.max(W.INPUT_H, layChips(list, width)) + GAP
         G.body:ClearAllPoints()
-        G.body:SetPoint("TOPLEFT", G.row, "TOPLEFT", 0, -top)
+        G.body:SetPoint("TOPLEFT", row, "TOPLEFT", pad, -top)
         local h = fill(list, width)
         G.body:SetSize(width, h)
-        G.total = top + h
+        row.total = top + h
     end,
-    height = function() return G.total or TILE_H end,
+    height = function(row) return row.total or TILE_H end,
 }
 
 DUI.On("StyleChanged", function()

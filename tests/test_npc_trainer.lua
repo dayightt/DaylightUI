@@ -492,3 +492,16 @@ T.test("trainer: opening the known spells lifts them in under the fold", functio
     end
     T.eq(lifting, 2, "both known spells lift in")
 end)
+
+T.test("trainer: with the controller UI on, Goodbye names no keyboard key", function()
+    local N = load()
+    require("padhand").On()
+    NW.Trainer()
+    frame()
+    local said
+    for _, b in ipairs(page(N).foot.buttons) do
+        if b:IsShown() and b.spec.onClick == N.Goodbye then said = b.spec end
+    end
+    T.truthy(said, "Goodbye is there")
+    T.isnil(said.key, "no Esc on it")
+end)

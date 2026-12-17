@@ -593,6 +593,7 @@ function Win.WheelScale(f, get, set, lo, hi)
         local v = (tonumber(get()) or 1) + (delta > 0 and Win.WHEEL_STEP or -Win.WHEEL_STEP)
         v = math.floor(math.max(lo or 0.7, math.min(hi or 1.3, v)) / Win.WHEEL_STEP + 0.5) * Win.WHEEL_STEP
         set(v)
+        if f.dropGameClose then f.dropGameClose() end
     end
     f:SetScript("OnMouseWheel", function(_, delta)
         if IsControlKeyDown and IsControlKeyDown() then f.wheelScale(delta) end
@@ -721,8 +722,16 @@ end
 -- the page has on top of the saved one right now (a side card that is open): it is
 -- left out of what is saved and added back when it is read.
 -- Returns R with R.Size(id), R.Saved(id) (nil if unsaved) and R.Reset().
+-- With follow, a click on the window's X closes the game's window behind it
+-- through the game's own X (Win.GameClose).
 function Win.Resizable(f, opts)
     local R = {}
+    if opts.follow then
+        Win.GameClose(f, function()
+            local def = opts.follow()
+            return def and Win.Followers.Open(def)
+        end)
+    end
     local function key(id) return opts.shared and "all" or (id or "all") end
     local function base(id) return opts.base(id) end
     local function minH(id)

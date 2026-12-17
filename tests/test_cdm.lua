@@ -392,7 +392,7 @@ T.test("cdm data: the chain look, a piece's own look, and own icon size", functi
     T.truthy(D.Native(b, "icon")); T.falsy(D.Native(b, "bar"))
 end)
 
-T.test("cdm data: unhooking keeps the chain's settings; removing frees what hung off", function()
+T.test("cdm data: unhooking keeps the chain's settings, and so does removing its first piece", function()
     local D = data()
     local set = filled(D)
     D.Chain(set, 11).look.size = 30
@@ -403,9 +403,140 @@ T.test("cdm data: unhooking keeps the chain's settings; removing frees what hung
     T.eq(D.Root(set, 13), 12)
     D.RemovePiece(set, 12)
     T.isnil(set.pieces[12])
-    T.isnil(set.pieces[13].parent, "13 is free now")
-    T.eq(set.pieces[13].x, 234, "where it was (30 px icons)")
+    T.isnil(set.pieces[13].parent, "13 is first now")
+    T.eq(set.pieces[13].x, 200, "on the removed one's spot")
     T.eq(set.chains[13].look.size, 30)
+end)
+
+-- Removing a piece closes its gap: the group stays one, and what's left stands on
+-- the spots the group already had.
+local function removeWorld(build)
+    local D = data()
+    local set = D.Current()
+    build(D, set)
+    return D, set
+end
+local function oneGroup(D, set, why)
+    T.eq(#D.Index(set).roots, 1, why .. ": still one group")
+    T.eq(#D.Subtree(set, D.Index(set).roots[1]), (function() local n = 0; for _ in pairs(set.pieces) do n = n + 1 end; return n end)(),
+        why .. ": every piece in it")
+end
+local function spot(boxes, id) return boxes[id].x .. "," .. boxes[id].y end
+
+T.test("cdm data: removing any icon of a row moves the rest over", function()
+    for _, side in ipairs({ "right", "left", "down", "up" }) do
+        for _, shape in ipairs({ "icon", "bar" }) do
+            for gone = 11, 14 do
+                local why = shape .. " " .. side .. " without " .. gone
+                local D, set = removeWorld(function(D, set)
+                    D.AddChain(set, { 11, 12, 13, 14 }, shape, 100, 50, side)
+                    D.Chain(set, 11).look.text = 12
+                end)
+                local before = D.Layout(set)
+                D.RemovePiece(set, gone)
+                oneGroup(D, set, why)
+                local after, n = D.Layout(set), 10
+                for id = 11, 14 do
+                    if id ~= gone then
+                        n = n + 1
+                        T.eq(spot(after, id), spot(before, n), why .. ": " .. id)
+                    end
+                end
+                T.eq(D.Chain(set, D.Index(set).roots[1]).look.text, 12, why .. ": settings kept")
+            end
+        end
+    end
+end)
+
+T.test("cdm data: removing the first of a row that grows left keeps the right edge with mixed sizes", function()
+    local D, set = removeWorld(function(D, set)
+        D.AddChain(set, { 11, 12, 13 }, "icon", 100, 50, "left")
+        set.pieces[11].size = 50; set.pieces[12].size = 30
+    end)
+    D.RemovePiece(set, 11)
+    local b = D.Layout(set)[12]
+    T.eq(b.x + b.w, 150)
+end)
+
+T.test("cdm data: removing from a grid closes that row and leaves the other rows alone", function()
+    -- Two ways to build the same 3 x 2: rows hung off the first column, and every
+    -- column hung off the first row.
+    local builds = {
+        rows = function(D, set)
+            D.AddChain(set, { 11, 12, 13 }, "icon", 0, 0)
+            D.AddChain(set, { 14, 21, 22 }, "icon", 0, 0)
+            D.Hook(set, 14, 11, "down")
+        end,
+        columns = function(D, set)
+            D.AddChain(set, { 11, 12, 13 }, "icon", 0, 0)
+            for i, id in ipairs({ 14, 21, 22 }) do D.AddPiece(set, id, "icon", 0, 0); D.Hook(set, id, 10 + i, "down") end
+        end,
+    }
+    local rows = { { 11, 12, 13 }, { 14, 21, 22 } }
+    for how, build in pairs(builds) do
+        for r, row in ipairs(rows) do
+            for i, gone in ipairs(row) do
+                local why = how .. " without " .. gone
+                local D, set = removeWorld(build)
+                local before = D.Layout(set)
+                D.RemovePiece(set, gone)
+                oneGroup(D, set, why)
+                local after = D.Layout(set)
+                for _, id in ipairs(rows[3 - r]) do T.eq(spot(after, id), spot(before, id), why .. ": other row, " .. id) end
+                for j, id in ipairs(row) do
+                    if how == "rows" or r == 1 then
+                        if j ~= i then T.eq(spot(after, id), spot(before, row[j > i and j - 1 or j]), why .. ": its row, " .. id) end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+T.test("cdm data: removing from a grid made as one snaking line moves the line up", function()
+    local line = { 11, 12, 13, 14, 21, 22 }
+    for i, gone in ipairs(line) do
+        local D, set = removeWorld(function(D, set)
+            D.AddChain(set, { 11, 12, 13 }, "icon", 0, 0)
+            D.AddChain(set, { 14, 21, 22 }, "icon", 0, 0, "left")
+            D.Hook(set, 14, 13, "down")
+        end)
+        local before = D.Layout(set)
+        D.RemovePiece(set, gone)
+        oneGroup(D, set, "snake without " .. gone)
+        local after = D.Layout(set)
+        for j, id in ipairs(line) do
+            if j ~= i then T.eq(spot(after, id), spot(before, line[j > i and j - 1 or j]), "snake without " .. gone .. ": " .. id) end
+        end
+    end
+end)
+
+T.test("cdm data: removing the only piece between two rows moves the lower row up whole", function()
+    local D, set = removeWorld(function(D, set)
+        D.AddChain(set, { 11, 12, 13 }, "icon", 0, 0)
+        D.AddPiece(set, 14, "icon", 0, 0); D.Hook(set, 14, 11, "down")
+        D.AddChain(set, { 21, 22 }, "icon", 0, 0); D.Hook(set, 21, 14, "down")
+    end)
+    local before = D.Layout(set)
+    D.RemovePiece(set, 14)
+    oneGroup(D, set, "lower row")
+    local after = D.Layout(set)
+    T.eq(spot(after, 21), spot(before, 14))
+    T.eq(after[22].y, after[21].y, "its row still a row")
+end)
+
+T.test("cdm data: a bar under the last icon stays under the row when an icon goes", function()
+    for gone = 11, 13 do
+        local D, set = removeWorld(function(D, set)
+            D.AddChain(set, { 11, 12, 13 }, "icon", 0, 0)
+            D.AddPiece(set, 21, "bar", 0, 0); D.Hook(set, 21, 13, "down", "end")
+        end)
+        local before = D.Layout(set)
+        D.RemovePiece(set, gone)
+        oneGroup(D, set, "bar without " .. gone)
+        T.eq(D.Layout(set)[21].y, before[21].y, "still right under the icons")
+        T.eq(set.pieces[21].align, "end")
+    end
 end)
 
 T.test("cdm data: AddPiece on a placed spell keeps its options", function()
@@ -874,7 +1005,8 @@ T.test("cdm rows: the layout is a fade area, so the campfire's hush reaches it; 
     R.Refresh(); stub.RunTimers()
     local viewer = _G.EssentialCooldownViewer
     _G.Enum = _G.Enum or {}
-    Enum.EditModeCooldownViewerSetting = Enum.EditModeCooldownViewerSetting or { Opacity = 5 }
+    local settingWas = Enum.EditModeCooldownViewerSetting
+    Enum.EditModeCooldownViewerSetting = settingWas or { Opacity = 5 }
     function viewer:GetSettingValue(k) return k == Enum.EditModeCooldownViewerSetting.Opacity and 50 or nil end
     local F = DUI.Fade
     local list = R.FadeFrames()
@@ -891,6 +1023,7 @@ T.test("cdm rows: the layout is a fade area, so the campfire's hush reaches it; 
     T.eq(layoutFrame(1):GetAlpha(), 1)
     T.near(viewer:GetAlpha(), 0.5, 1e-6)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    Enum.EditModeCooldownViewerSetting = settingWas   -- test_cdm_game needs the whole list
 end)
 
 T.test("cdm rows: unplaced items stay hidden while the layout is on", function()

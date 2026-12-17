@@ -227,7 +227,10 @@ local function grow(b, on)
     end)
 end
 
+local hovered -- the pin under the mouse
+
 local function onEnter(b)
+    hovered = b
     grow(b, true)
     local p = b.pin
     if not p then return end
@@ -247,8 +250,30 @@ local function onEnter(b)
 end
 
 local function onLeave(b)
+    if hovered ~= b then return end
+    hovered = nil
     grow(b, false)
     GameTooltip:Hide()
+end
+
+-- The map shows its waypoint marker only while the mouse is on the map itself
+-- or on one of its own pins, so these pins let go of the mouse while a waypoint
+-- is being placed: Ctrl held, or the map's waypoint button switched on. The game
+-- places the waypoint itself; one set from here with the map open would taint
+-- its pin and block sharing it.
+local letThrough = false
+local function placing()
+    if IsControlKeyDown() then return true end
+    local f = map()
+    local b = f and f.WorldMapTrackingPinButton
+    return type(b) == "table" and b.isActive == true
+end
+local function followPlacing()
+    local on = placing()
+    if on == letThrough then return end
+    letThrough = on
+    if on and hovered then onLeave(hovered) end
+    for _, b in ipairs(pool) do b:SetMouseMotionEnabled(not on) end
 end
 
 local function button()
@@ -266,6 +291,7 @@ local function button()
         if b.SetMouseClickEnabled then b:SetMouseClickEnabled(false) end
         b:SetScript("OnEnter", onEnter)
         b:SetScript("OnLeave", onLeave)
+        b:SetMouseMotionEnabled(not letThrough)
         pool[used] = b
     end
     return b
@@ -334,8 +360,9 @@ local function build()
     local reg = _G.EventRegistry
     if reg and reg.RegisterCallback then reg:RegisterCallback("MapCanvas.MapSet", Pins.MapSet, Pins) end
     -- A zoom or canvas resize has no callback, so its scale and width are
-    -- watched while the map is shown.
+    -- watched while the map is shown, and so is a waypoint being placed.
     frame:SetScript("OnUpdate", function()
+        followPlacing()
         if child:GetWidth() ~= drawnW or child:GetScale() ~= drawnScale then Pins.Place() end
     end)
     return true

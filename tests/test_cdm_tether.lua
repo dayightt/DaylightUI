@@ -1391,8 +1391,8 @@ test("cdm tether: unhooking, removing or swapping pieces of an attached group ke
     expectGlidesOnScreen(AB, pieceFrame(1, 11), spotOf[11], spotOf[11], "the group it left")
     T.eq(D.ChainValue(set, 11, "tether"), "test.lead", "the group it left stays attached")
     Ed.Remove(11)
-    T.eq(D.ChainValue(set, 12, "tether"), "test.lead", "the freed piece keeps the attachment")
-    expectGlidesOnScreen(AB, pieceFrame(1, 12), spotOf[12], spotOf[12], "first piece removed")
+    T.eq(D.ChainValue(set, 12, "tether"), "test.lead", "the piece that takes its spot keeps the attachment")
+    expectGlidesOnScreen(AB, pieceFrame(1, 12), spotOf[11], spotOf[11], "first piece removed")
     expectGlidesOnScreen(AB, pieceFrame(1, 13), spotOf[13], spotOf[13], "the other group")
 
     world = tetherWorld({ editorLead = "test.lead" })

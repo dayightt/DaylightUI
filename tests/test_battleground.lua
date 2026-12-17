@@ -694,12 +694,63 @@ T.test("in a fight Shift-click puts nothing protected over the chip and says why
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("Shift-click with the chat box open puts the line in it", function()
+-- Players' reports from Alterac Valley: the line went into their open chat box and
+-- Enter was refused ("ADDON_ACTION_BLOCKED UNKNOWN()"), since a line an addon wrote
+-- in never goes out in a chat lockdown. The /i macro still does.
+T.test("in chat lockdown Shift-click tells the team with the chat box open, and leaves the box alone", function()
     login(function() stub.secure = true end)
     local chat = stub.GameChat()
     enterAB()
     stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
     stub.chatLocked = true
+    chat.Open()
+    chat.Type("inc farm")
+    local chip = shownChips()[1]
+    shiftOver(chip)
+    stub.SecureClick(sayButton(), "LeftButton", false)
+    stub.shift = false
+    T.eq(chat.box:GetText(), "inc farm", "nothing written in the game's box")
+    T.eq(#sent, 1, "the line went out on its own")
+    T.eq(sent[1].kind, "INSTANCE_CHAT")
+    T.truthy(sent[1].text:find("^Farm: Horde takes it in %d:%d%d$"), sent[1].text)
+    chat.Enter()
+    T.deq(chat.blocked, {}, "the player's own line isn't refused")
+    T.deq(chat.sent, { "inc farm" })
+    chat.done()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("in a fight in chat lockdown the open chat box is left alone and the player told what works", function()
+    local DUI = login(function() stub.secure = true end)
+    local chat = stub.GameChat()
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    stub.chatLocked = true
+    chat.Open()
+    chat.Type("inc farm")
+    local chip = shownChips()[1]
+    fight()
+    local said, showError = {}, DUI.ShowError
+    DUI.ShowError = function(text) said[#said + 1] = text end
+    stub.shift = true
+    chip:GetScript("OnMouseUp")(chip, "LeftButton")
+    stub.shift = false
+    DUI.ShowError = showError
+    T.eq(chat.box:GetText(), "inc farm", "nothing written in the game's box")
+    T.eq(#sent, 0)
+    T.deq(said, { DUI.L["Shift-click it after the fight to tell your team."] }, "one line, and it's true here")
+    chat.Enter()
+    T.deq(chat.blocked, {}, "the player's own line isn't refused")
+    T.deq(chat.sent, { "inc farm" })
+    chat.done()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("with no chat lockdown an open chat box takes the line, in a fight too", function()
+    login(function() stub.secure = true end)
+    local chat = stub.GameChat()
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
     chat.Open()
     local chip = shownChips()[1]
     shiftOver(chip)
@@ -707,38 +758,15 @@ T.test("Shift-click with the chat box open puts the line in it", function()
     local text = chat.box:GetText()
     T.eq(#sent, 0, "the player sends it with Enter")
     T.truthy(text:find("^Farm: Horde takes it in %d:%d%d$"), text)
-    -- In a fight the chip's own click still fills an open box.
     chat.box:SetText("")
     fight()
     chip:GetScript("OnMouseUp")(chip, "LeftButton")
     T.truthy(chat.box:GetText():find("^Farm: Horde takes it in"), chat.box:GetText())
     stub.shift = false
+    chat.Enter()
+    T.deq(chat.blocked, {})
+    T.eq(#chat.sent, 1)
     chat.done()
-    T.eq(#sent, 0)
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("in chat lockdown the line still goes in the open chat box", function()
-    -- Alterac Valley: the chat box's focus read back secret and comparing it
-    -- errored, so no timer line went in.
-    login(function() stub.secure = true end)
-    local chat = stub.GameChat()
-    enterAB()
-    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
-    stub.chatLocked = true
-    chat.Open()
-    local U = _G.ChatFrameUtil
-    local gameInsert, used = U.InsertLink, 0
-    U.InsertLink = function(text) used = used + 1; return gameInsert(text) end
-    local chip = shownChips()[1]
-    fight()
-    stub.shift = true
-    chip:GetScript("OnMouseUp")(chip, "LeftButton")
-    T.truthy(chat.box:GetText():find("^Farm: Horde takes it in"), chat.box:GetText())
-    T.eq(used, 1, "focus can't be read: the game's own insert takes the line")
-    stub.shift = false
-    chat.done()
-    T.eq(#sent, 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

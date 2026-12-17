@@ -375,16 +375,15 @@ end)
 
 T.test("combat text: a page switch shows its new state the moment it's clicked", function()
     local DUI = load()
-    DUI.OptionsPanel.Show("combattext")
-    local found
-    local function walk(f)
-        if type(f) ~= "table" or found then return end
-        if f.item and f.item.key == "sct.streams.hits.on" then found = f; return end
-        for _, c in ipairs({ f:GetChildren() }) do walk(c) end
-    end
-    walk(UIParent)
+    local P = DUI.OptionsPanel
+    P.Show("combattext")
+    -- Its tab opened as a player would; it may be its card's title-line switch.
+    local pf = P.PageFrame()
+    local card, found = pf.Find("sct.streams.hits.on")
     T.truthy(found, "the left stream's row")
+    if card.tab and pf.tab ~= card.tab then P.SetTab(card.tab) end
     local switch = found.control
+    T.truthy(switch:IsVisible(), "the switch a player clicks is on show")
     T.eq(switch.on, true, "starts on")
     switch:Click()
     T.eq(DUI:Get("general", "sct.streams.hits.on"), false, "saved off")

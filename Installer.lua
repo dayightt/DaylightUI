@@ -35,6 +35,7 @@ DUI.WithLanguage(function()
         ["DPS/Tank"] = L["Party on the left, you and your target low in the middle."],
         Healer = L["Your party and raid as square tiles under you, dispels easy to spot."],
         ["Immersive Preset"] = L["Calm for questing: bars and your frame fade after a fight, the micro menu waits for the mouse. All shown in dungeons."],
+        ["Daylight Special"] = L["Your portrait between the bars, you and your target over it. Your frame and bars fade between fights."],
         Gamepad = L["For the game's controller mode: your frames above its controller bars, what you wear beside an item without Shift."],
     }
 end)
@@ -43,7 +44,7 @@ end)
 Installer.OPENING_BANNER = { height = 190, crop = { 0.286, 0.750 }, shift = 27 }
 Installer.FINISH_BANNER = { height = 170, crop = { 0.293, 0.742 }, shift = 1 }
 -- The ready-made setups the welcome and the role page offer, in order.
-Installer.READY = { "DPS/Tank", "Healer", "Immersive Preset", "Gamepad" }
+Installer.READY = { "DPS/Tank", "Healer", "Daylight Special", "Gamepad" }
 -- Offered only with the game's controller mode on.
 Installer.PAD_ONLY = { Gamepad = true }
 
@@ -192,6 +193,13 @@ end
 -- { r, g, b }). The last name is left off when the client doesn't provide
 -- one (or hides it).
 function Installer.GreetingText(color)
+    local words, name = Installer.GreetingParts(color)
+    return string.format(words, name)
+end
+
+-- The greeting's words for this hour ("Good evening, %s") and the name in its
+-- color, apart, for a page that lays the two out itself.
+function Installer.GreetingParts(color)
     local name = UnitName("player") or ""
     if type(UnitFullName) == "function" then
         local first, last = UnitFullName("player")
@@ -208,7 +216,7 @@ function Installer.GreetingText(color)
             math.floor(b * 255 + 0.5), name)
     end
     local hour = date and tonumber(date("%H"))
-    return string.format(Installer.Greeting(hour), name)
+    return Installer.Greeting(hour), name
 end
 
 -- The talent sets a choice is made for: both with dual spec, otherwise the
@@ -228,7 +236,7 @@ end
 -- How a profile is labeled in the summary and on the role page's cards.
 function Installer.RoleLabel(name)
     if name == "DPS/Tank" then return L["DPS / Tank"] end
-    if name == "Healer" or name == "Immersive Preset" or name == "Gamepad" then return L[name] end -- the ready-made ones, saved under their English names
+    if name == "Healer" or name == "Immersive Preset" or name == "Daylight Special" or name == "Gamepad" then return L[name] end -- the ready-made ones, saved under their English names
     return tostring(name)
 end
 
@@ -293,7 +301,7 @@ function Installer.PresetShare(p, key)
 end
 
 -- The drawing for a profile: a ready-made one's own (a pack's uses the role
--- it declares), else Healer or Immersive Preset when it still has at least
+-- it declares), else Healer, Immersive Preset or Daylight Special when it still has at least
 -- half of that setup's settings (for a pack not created yet, its own settings).
 function Installer.RoleShape(name)
     if Installer.ROLE_TEXT[name] then return name end
@@ -302,7 +310,7 @@ function Installer.RoleShape(name)
     if entry and entry.role then return entry.role end
     local p = DUI.DB.Root().profileData[name]
     if type(p) ~= "table" and entry then p = P.PackProfile(entry) end
-    for _, key in ipairs({ "Healer", "Immersive Preset" }) do
+    for _, key in ipairs({ "Healer", "Immersive Preset", "Daylight Special" }) do
         if Installer.PresetShare(p, key) >= 0.5 then return key end
     end
     return "DPS/Tank"
@@ -1350,7 +1358,7 @@ end
 -- Without the window
 
 -- For scripts and tests. preset is a ready-made profile ("DPS/Tank" by
--- default, "Healer" or "Immersive Preset"), or Installer.EXISTING with
+-- default, "Healer" or "Daylight Special"), or Installer.EXISTING with
 -- existing naming a profile to use as is. Ends with the reload popup.
 function Installer.Install(preset, existing)
     if InCombatLockdown() then

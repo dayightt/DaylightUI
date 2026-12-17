@@ -69,10 +69,21 @@ function Chrome.Plaque(parent, height, slant, pad)
         local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
         Style.SetShellColors(p.shell, z, nil, { a, z })
     end
-    function p.Set(text)
-        p.text:SetText(text or "")
+    -- animate: the new word lifts through the old one and the plaque's width
+    -- glides to it, so whatever hangs off its edge glides along.
+    function p.Set(text, animate)
+        text = text or ""
+        if animate then DUI.Motion.Swap(p.text, text) else p.text:SetText(text) end
         local w = p.text:GetStringWidth()
-        if type(w) == "number" and w > 0 then p:SetWidth(math.ceil(w) + 2 * pad) end
+        if type(w) ~= "number" or w <= 0 then return end
+        local to, from = math.ceil(w) + 2 * pad, p:GetWidth()
+        local Feel = DUI.Win.Feel
+        if animate and p:IsVisible() and math.abs((from or to) - to) > 0.5 then
+            Feel.Run(p, "width", from, to, DUI.Motion.NORMAL, "cubic", function(v) p:SetWidth(v) end)
+        else
+            Feel.Cancel(p, "width")
+            p:SetWidth(to)
+        end
     end
     p.Paint()
     return p
