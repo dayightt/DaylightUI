@@ -660,6 +660,10 @@ local hudGroups = {
         { type = "toggle", key = "padHud.enabled", label = "Daylight UI controller HUD", since = "2.9.0",
           desc = "Daylight UI draws the controller's menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. When off, they keep the game's look.",
           search = "controller gamepad radial wheel legend reticle" },
+        { type = "toggle", key = "padHud.wheelNames", label = "Menu wheel names", since = "3.1",
+          search = "controller gamepad radial wheel label name text",
+          desc = "Every entry on the menu wheel shows its name under it, not only the one you point at.",
+          hidden = function(get) return get("padHud.enabled") == false end },
     } },
 }
 -- A bar's single Visible row combines its fade choices (bars.<bar>.fade.mode) and its
