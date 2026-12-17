@@ -583,3 +583,30 @@ T.test("layers: a frame the game has locked inside a part is left out, and the p
     stub.RunTimers()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("layers: the cost shade and druid mana strip stay over the power bar inside the frame", function()
+    local DUI, ns = stub.Load({ module = true, before = function()
+        stub.units.player = { name = "Daylight", isPlayer = true, class = "DRUID", powerToken = "MANA", powerType = 0,
+                              power = 900, maxPower = 1000, health = 50, maxHealth = 50 }
+    end })
+    stub.RunTimers()
+    local f = ns.frames.player
+    local function over(where)
+        T.truthy(f.costHolder:GetFrameLevel() > f.power:GetFrameLevel(), where .. ": the cost shade")
+        T.truthy(f.cost:GetFrameLevel() > f.power:GetFrameLevel(), where .. ": the shade's bar")
+        T.truthy(f.altMana:GetFrameLevel() > f.power:GetFrameLevel(), where .. ": the mana strip")
+    end
+    over("untouched")
+    -- Any part moved gives every part a new place, the power bar too.
+    place(ns, "player", "portrait", "name", true)
+    over("another part moved")
+    place(ns, "player", "power")
+    over("power on top")
+    set("player.powerAt", "free")
+    over("on its own")
+    set("player.powerAt", "inside")
+    over("back inside")
+    ns.Layers.Reset("player")
+    stub.RunTimers()
+    over("reset")
+end)
