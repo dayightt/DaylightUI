@@ -1,6 +1,6 @@
 # Shaman Combined Shield
 
-**Status:** Approved design; awaiting spec review  
+**Status:** Approved; implementation complete
 **Date:** 2026-12-17
 
 ## Goal
