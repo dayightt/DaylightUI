@@ -2425,7 +2425,7 @@ local function cursorWorld()
         end
         local id = tonumber(string.match(from.hyperlink, "item:(%d+)"))
         local room = (world.maxStack[id] or 1) - here.stackCount
-        local n = math.min(room, from.stackCount)
+        local n = math.min(room, held.n or from.stackCount)   -- a split drops only what it holds
         here.stackCount = here.stackCount + n
         from.stackCount = from.stackCount - n
         if from.stackCount == 0 then world.items[held.bag][held.slot] = nil end
@@ -5537,6 +5537,225 @@ T.test("bank: Add to existing stacks goes to the bank being looked at", function
     T.eq(world.items[12][1].itemID, 121, "the account bank holds one: in it goes")
     T.isnil(world.items[1][9])
     T.eq(world.items[1][6].stackCount, 15, "the character bank's Mythril stays in the bags")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Move an amount: at the bank, a Shift-click on a stack asks how many of that
+-- item to move (up to every stack of it in that window) and sends them to the
+-- other window, whole stacks first, splitting only the last.
+
+-- The game's Shift-click on a bag item opens its split box for that slot
+-- (ContainerFrameItemButtonMixin:OnModifiedClick), then our hook runs.
+local function shiftClick(btn)
+    stub.shift = true
+    StackSplitFrame.owner = btn
+    StackSplitFrame:Show()
+    btn:GetScript("OnClick")(btn, "LeftButton")
+    stub.shift = false
+end
+
+local function countOf(id, bags)
+    local n = 0
+    for _, bag in ipairs(bags) do
+        for _, it in pairs(world.items[bag] or {}) do
+            if it.itemID == id then
+                T.truthy(it.stackCount <= 20, "no stack over its size: " .. it.stackCount)
+                n = n + it.stackCount
+            end
+        end
+    end
+    return n
+end
+local BAGS, BANK = { 0, 1 }, { 6, 7 }
+
+-- slowServer, and a split lands as late as a move.
+local function slowSplits()
+    slowServer()
+    local split, pickup = C_Container.SplitContainerItem, C_Container.PickupContainerItem
+    local pending
+    C_Container.SplitContainerItem = function(bag, slot, n)
+        pending = { bag = bag, slot = slot, n = n }
+        world.items[bag][slot].isLocked = true
+    end
+    C_Container.PickupContainerItem = function(bag, slot)
+        if not pending then return pickup(bag, slot) end
+        local a = pending
+        pending = nil
+        if world.items[bag][slot] then world.items[bag][slot].isLocked = true end
+        local wait = 3
+        local function land()
+            wait = wait - 1
+            if wait > 0 then C_Timer.After(0.1, land); return end
+            world.items[a.bag][a.slot].isLocked = nil
+            if world.items[bag][slot] then world.items[bag][slot].isLocked = nil end
+            local real = C_Container.PickupContainerItem
+            C_Container.PickupContainerItem = pickup
+            split(a.bag, a.slot, a.n)
+            C_Container.PickupContainerItem = real
+            -- cursorWorld's put down, under slowServer's.
+            local held = world.held
+            world.held = nil
+            local here, from = world.items[bag][slot], world.items[held.bag][held.slot]
+            if not here then
+                local copy = {}
+                for k, v in pairs(from) do copy[k] = v end
+                copy.stackCount, copy.isLocked = held.n, nil
+                world.items[bag][slot] = copy
+            else
+                here.stackCount = here.stackCount + held.n
+            end
+            from.stackCount = from.stackCount - held.n
+            if from.stackCount == 0 then world.items[held.bag][held.slot] = nil end
+        end
+        C_Timer.After(0.1, land)
+    end
+end
+
+T.test("bank: Shift-click a stack at the bank and type how many to move: that many go in", function()
+    local ns = stacksLogin()
+    world.items[1][9] = ore(MYTHRIL, 20)
+    world.items[1][10] = ore(MYTHRIL, 20)              -- 55 Mythril in the bags, 10 in the bank
+    local btn = ns.Bags.buttons[1][6]
+    shiftClick(btn)
+    T.falsy(StackSplitFrame:IsShown(), "the game's box, which stops at one stack, goes")
+    T.eq(stub.Asked(), ns.BankStacks.ASK_KEY, "Daylight UI's own box asks instead")
+    T.truthy(string.find(stub.AskText(), "55", 1, true), "saying how many there are: " .. stub.AskText())
+    stub.Reply("45")
+    settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(countOf(MYTHRIL, BANK), 55, "45 more in the bank")
+    T.eq(countOf(MYTHRIL, BAGS), 10, "10 left in the bags")
+    T.eq(world.items[6][1].stackCount, 20, "the bank's part stack filled first")
+    T.falsy(CursorHasItem(), "nothing left on the cursor")
+    T.eq(countOf(IRON, BAGS), 5, "nothing else moves")
+end)
+
+T.test("bank: moving an amount takes whole stacks and splits only the last", function()
+    local ns = stacksLogin()
+    world.items[6][1] = nil                            -- no part stack to top up
+    world.items[1][9] = ore(MYTHRIL, 20)
+    world.items[1][10] = ore(MYTHRIL, 5)               -- 15, 20 and 5
+    local splits = {}
+    local split = C_Container.SplitContainerItem
+    C_Container.SplitContainerItem = function(bag, slot, n)
+        splits[#splits + 1] = n
+        split(bag, slot, n)
+    end
+    shiftClick(ns.Bags.buttons[1][9])
+    stub.Reply("27")
+    settle()
+    T.eq(countOf(MYTHRIL, BANK), 27)
+    T.eq(countOf(MYTHRIL, BAGS), 13)
+    T.eq(table.concat(splits, " "), "2", "20 and 5 whole, then 2 split off the 15")
+    T.eq(world.items[1][6].stackCount, 13)
+end)
+
+T.test("bank: Shift-click a bank stack moves that many to the bags", function()
+    local ns = stacksLogin()
+    world.items[7][2] = ore(MAGEWEAVE, 20)
+    world.items[7][3] = ore(MAGEWEAVE, 5)              -- 45 in the bank, 7 in the bags
+    shiftClick(ns.Bank.set.buttons[7][1])
+    T.eq(stub.Asked(), ns.BankStacks.ASK_KEY)
+    stub.Reply("30")
+    settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(countOf(MAGEWEAVE, BAGS), 37)
+    T.eq(countOf(MAGEWEAVE, BANK), 15)
+    T.eq(world.items[1][8].stackCount, 20, "the bags' part stack filled first")
+end)
+
+T.test("bank: moving an amount with a slow server still moves exactly that many", function()
+    local ns = stacksLogin()
+    world.items[1][9] = ore(MYTHRIL, 20)
+    world.items[1][10] = ore(MYTHRIL, 20)
+    world.items[1][11] = ore(MYTHRIL, 20)              -- 75 in the bags
+    slowSplits()
+    shiftClick(ns.Bags.buttons[1][9])
+    stub.Reply("63")
+    settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(countOf(MYTHRIL, BANK), 73)
+    T.eq(countOf(MYTHRIL, BAGS), 12)
+    T.falsy(CursorHasItem(), "nothing left on the cursor")
+end)
+
+T.test("bank: more than there is moves them all; nothing or not a number moves none", function()
+    local ns = stacksLogin()
+    shiftClick(ns.Bags.buttons[1][6])
+    stub.Reply("500")
+    settle()
+    T.eq(countOf(MYTHRIL, BAGS), 0, "all 15")
+    T.eq(countOf(MYTHRIL, BANK), 25)
+    shiftClick(ns.Bags.buttons[1][8])
+    stub.Reply("0")
+    shiftClick(ns.Bags.buttons[1][8])
+    stub.Reply("lots")
+    settle()
+    T.eq(world.items[1][8].stackCount, 7, "the Mageweave stays")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: the amount box's Split puts up to one stack on the cursor, as the game's box did", function()
+    local ns = stacksLogin()
+    world.items[1][9] = ore(MYTHRIL, 20)
+    shiftClick(ns.Bags.buttons[1][9])
+    _G.DaylightUIAsk.input:SetText("5")
+    stub.Answer(false)
+    T.deq(world.held, { bag = 1, slot = 9, n = 5 }, "5 off that stack")
+    ClearCursor()
+    shiftClick(ns.Bags.buttons[1][9])
+    _G.DaylightUIAsk.input:SetText("30")
+    stub.Answer(false)
+    T.deq(world.held, { bag = 1, slot = 9, n = 20 }, "never more than the stack")
+    ClearCursor()
+    shiftClick(ns.Bags.buttons[1][9])
+    DaylightUI.Widgets.CloseAsk()
+    T.falsy(CursorHasItem(), "Escape or the X does nothing")
+    T.eq(world.items[1][9].stackCount, 20)
+end)
+
+T.test("bank: away from the bank, or on a controller, Shift-click keeps the game's split box", function()
+    local ns = stacksLogin()
+    gameClosesBank()
+    stub.RunTimers()
+    shiftClick(ns.Bags.buttons[1][6])
+    T.truthy(StackSplitFrame:IsShown(), "the game's box stays")
+    T.isnil(stub.Asked())
+    StackSplitFrame:Hide()
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    shiftClick(ns.Bags.buttons[1][6])
+    _G.InputUtil = nil
+    T.truthy(StackSplitFrame:IsShown(), "the controller keeps it too")
+    T.isnil(stub.Asked())
+    StackSplitFrame:Hide()
+    -- A Shift-click the game spent elsewhere (a link into chat) opens no box.
+    stub.shift = true
+    ns.Bags.buttons[1][6]:GetScript("OnClick")(ns.Bags.buttons[1][6], "LeftButton")
+    stub.shift = false
+    T.isnil(stub.Asked())
+end)
+
+T.test("bank: leaving the bank closes the amount box, and a fight stops the moves", function()
+    local ns = stacksLogin()
+    shiftClick(ns.Bags.buttons[1][6])
+    T.truthy(stub.Asked())
+    gameClosesBank()
+    stub.RunTimers()
+    T.isnil(stub.Asked(), "gone with the bank")
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    world.items[1][9] = ore(MYTHRIL, 20)
+    slowSplits()
+    shiftClick(ns.Bags.buttons[1][6])
+    stub.Reply("35")
+    stub.EnterCombat()
+    settle()
+    stub.LeaveCombat()
+    T.truthy(countOf(MYTHRIL, BAGS) > 0, "a fight stops the rest")
+    T.eq(countOf(MYTHRIL, BAGS) + countOf(MYTHRIL, BANK), 45, "nothing lost")
+    T.falsy(CursorHasItem(), "nothing left on the cursor")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

@@ -11,6 +11,7 @@
 
 local _, ns = ...
 local DUI = DaylightUI
+local L = DUI.L
 
 local BankStacks = {}
 ns.BankStacks = BankStacks
@@ -117,6 +118,7 @@ local function settle(run)
         m.waited = m.waited + BankStacks.DELAY
         if not locked or m.waited >= BankStacks.LAND_WAIT then
             if not locked and now and now.hyperlink == m.link and now.stackCount == m.count then
+                if run.left then run.left = run.left + m.amount end
                 run.refused[m.itemID] = (run.refused[m.itemID] or 0) + 1
                 if run.refused[m.itemID] >= BankStacks.TRIES then run.skip[m.itemID] = true end
             end
@@ -129,13 +131,20 @@ end
 local function send(run, m)
     local before = infoAt(m.from.bag, m.from.slot)
     m.link, m.count, m.waited = before.hyperlink, before.stackCount, 0
-    C_Container.PickupContainerItem(m.from.bag, m.from.slot)
+    m.amount = m.amount or m.count
+    -- Part of a stack: split that many off, as the game's split box does.
+    if m.amount < m.count then
+        C_Container.SplitContainerItem(m.from.bag, m.from.slot, m.amount)
+    else
+        C_Container.PickupContainerItem(m.from.bag, m.from.slot)
+    end
     C_Container.PickupContainerItem(m.to.bag, m.to.slot)
     -- Whatever didn't fit goes back where it came from.
     if cursorBusy() and type(ClearCursor) == "function" then ClearCursor() end
     run.busy[key(m.from.bag, m.from.slot)], run.busy[key(m.to.bag, m.to.slot)] = true, true
     run.flying[#run.flying + 1] = m
     run.moves = run.moves + 1
+    if run.left then run.left = run.left - m.amount end
 end
 
 local step
@@ -154,7 +163,7 @@ step = function(run)
     settle(run)
     local m
     while #run.flying < BankStacks.IN_FLIGHT and run.moves < BankStacks.MAX_MOVES do
-        m = BankStacks.Next(run.skip, run.busy)
+        m = run.next(run)
         if not m or m.wait then break end
         send(run, m)
     end
@@ -168,13 +177,173 @@ step = function(run)
     C_Timer.After(BankStacks.DELAY, function() beat(run) end)
 end
 
--- The button's click. A run already going just carries on.
-function BankStacks.Run()
+-- Starts a run that takes its moves from next(run). A run already going just
+-- carries on. extra: more fields for the run.
+local function start(next, extra)
     if running then return end
     local bankType = ns.Bank.bankType
     if bankType == nil or stopped(bankType) or cursorBusy() then return end
     if type(C_Container.PickupContainerItem) ~= "function" then return end
     running = true
-    beat({ bankType = bankType, moves = 0, beats = 0, idle = 0, flying = {}, busy = {}, skip = {}, refused = {},
-           maxBeats = math.ceil(30 / BankStacks.DELAY) })
+    local run = { bankType = bankType, moves = 0, beats = 0, idle = 0, flying = {}, busy = {}, skip = {}, refused = {},
+                  maxBeats = math.ceil(30 / BankStacks.DELAY), next = next }
+    for k, v in pairs(extra or {}) do run[k] = v end
+    beat(run)
+end
+
+-- The button's click.
+function BankStacks.Run()
+    start(function(run) return BankStacks.Next(run.skip, run.busy) end)
+end
+
+-- Move an amount: at the bank, a Shift-click on a stack asks how many of that
+-- item to move, up to all of it in that window, and sends that many to the
+-- other window (the bags' to the bank being looked at, the bank's to the bags).
+-- Whole stacks go as they are and only the last is split; each tops up a part
+-- stack there first, then takes a free slot its bag type can hold. Same runs
+-- as Add to existing stacks. The game's split box, which stops at one stack,
+-- closes for it; the box's Split still puts up to one stack on the cursor.
+
+BankStacks.ASK_KEY = "bankMoveAmount"
+
+-- The bags' slots in order, as bankSlots gives the bank's (no keyring).
+local function bagSlots()
+    local out, families = {}, {}
+    for _, s in ipairs(ns.Bags.Slots()) do
+        if s.section ~= "keyring" then
+            local family = families[s.bag]
+            if family == nil then
+                local _, f = C_Container.GetContainerNumFreeSlots(s.bag)
+                family = type(f) == "number" and f or 0
+                families[s.bag] = family
+            end
+            local slot = s.button:GetID()
+            out[#out + 1] = { bag = s.bag, slot = slot, info = infoAt(s.bag, slot), family = family }
+        end
+    end
+    return out
+end
+
+local function total(slots, itemID)
+    local n = 0
+    for _, s in ipairs(slots) do
+        if s.info and s.info.itemID == itemID then n = n + (s.info.stackCount or 0) end
+    end
+    return n
+end
+
+-- The next move of run.left more of run.itemID, from run.toBank's side to the
+-- other. The stack moved: the biggest that fits in what's left whole, else the
+-- smallest one bigger, split. nil when done or nothing can go.
+function BankStacks.NextAmount(run)
+    if (run.left or 0) <= 0 or run.skip[run.itemID] then return nil end
+    local from = run.toBank and bagSlots() or bankSlots()
+    local to = run.toBank and bankSlots() or bagSlots()
+    local whole, split, waiting
+    for _, s in ipairs(from) do
+        local info = s.info
+        if info and info.itemID == run.itemID
+            and not (run.toBank and ns.Bank.Refuses(s.bag, s.slot)) then
+            local n = info.stackCount or 0
+            if info.isLocked or run.busy[key(s.bag, s.slot)] then
+                waiting = true
+            elseif n <= run.left then
+                if not whole or n > whole.info.stackCount then whole = s end
+            elseif not split or n < split.info.stackCount then
+                split = s
+            end
+        end
+    end
+    local s = whole or split
+    if not s then return waiting and { wait = true } or nil end
+    local there, wait = target(to, run.itemID, run.busy)
+    if not there then return (wait or waiting) and { wait = true } or nil end
+    local amount = math.min(s.info.stackCount, run.left)
+    if there.info then
+        local size = ns.Stack.MaxStack(there.info.hyperlink) or 0
+        amount = math.min(amount, size - (there.info.stackCount or 0))
+    end
+    return { from = { bag = s.bag, slot = s.slot }, to = { bag = there.bag, slot = there.slot },
+             itemID = run.itemID, amount = amount }
+end
+
+-- Starts moving n of itemID: to the bank (toBank) or out of it.
+function BankStacks.Move(itemID, n, toBank)
+    if type(n) ~= "number" or n < 1 then return end
+    start(BankStacks.NextAmount, { itemID = itemID, left = math.floor(n), toBank = toBank == true })
+end
+
+-- Which side a slot button is on: true for the bags, false for the shown bank,
+-- nil for neither.
+local function side(btn)
+    local holder = btn:GetParent()
+    local bag = holder and holder:GetID()
+    if type(bag) ~= "number" then return nil end
+    for _, c in ipairs(ns.Bank.List()) do
+        if c.id == bag then return false, bag end
+    end
+    for _, s in ipairs(ns.Bags.Slots()) do
+        if s.button == btn then
+            if s.section == "keyring" then return nil end
+            return true, bag
+        end
+    end
+end
+
+local function padUI()
+    return type(InputUtil) == "table" and type(InputUtil.IsGamepadUIEnabled) == "function"
+        and InputUtil.IsGamepadUIEnabled() == true
+end
+
+-- The slot's Shift-click, after the game's: when the game opened its split box
+-- for this slot and the bank is open, ask in Daylight UI's box instead. True
+-- when it took the click. Not on the controller UI, whose bag splits from its
+-- own menu (Window.PadSplit), and whose frame manager the game's box tells
+-- when it hides.
+function BankStacks.ShiftClick(btn)
+    local box = _G.StackSplitFrame
+    if not (box and box:IsShown() and box.owner == btn) then return false end
+    if not ns.Bank.open or ns.Items.InCombat() or padUI() then return false end
+    local toBank, bag = side(btn)
+    if toBank == nil then return false end
+    local slot = btn:GetID()
+    local info = infoAt(bag, slot)
+    local itemID = info and info.itemID
+    if type(itemID) ~= "number" or info.isLocked then return false end
+    local size = info.hyperlink and ns.Stack.MaxStack(info.hyperlink)
+    if not size or size < 2 then return false end
+    box:Hide()
+    BankStacks.Ask(bag, slot, itemID, toBank, btn)
+    return true
+end
+
+function BankStacks.Ask(bag, slot, itemID, toBank, owner)
+    local W = DUI.Widgets
+    local info = infoAt(bag, slot)
+    local have = total(toBank and bagSlots() or bankSlots(), itemID)
+    local name = info.hyperlink or tostring(itemID)
+    W.Ask({ key = BankStacks.ASK_KEY,
+        text = string.format(toBank and L["Move how many %s into the bank? You have %d."]
+            or L["Move how many %s to your bags? The bank has %d."], name, have),
+        yes = toBank and L["Move to bank"] or L["Move to bags"], no = L["Split"],
+        input = { initial = tostring(have), numeric = true }, owner = owner,
+        onYes = function(text)
+            local n = tonumber(text)
+            if not n or n < 1 then return end
+            BankStacks.Move(itemID, math.min(n, have), toBank)
+        end,
+        -- Split: up to one stack on the cursor, as the game's box would.
+        onNo = function(text)
+            local n = tonumber(text)
+            local now = infoAt(bag, slot)
+            if not n or n < 1 or cursorBusy() or not now or now.itemID ~= itemID or now.isLocked then return end
+            C_Container.SplitContainerItem(bag, slot, math.min(math.floor(n), now.stackCount or 0))
+        end,
+        onClose = function() end })
+end
+
+-- Leaving the bank closes the question.
+function BankStacks.CloseAsk()
+    local asking = DUI.Widgets.Asking()
+    if asking and asking.key == BankStacks.ASK_KEY then DUI.Widgets.CloseAsk() end
 end

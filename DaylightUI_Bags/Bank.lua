@@ -521,6 +521,7 @@ function Bank.Build()
     function Bank.Left()
         Bank.open = false
         closeGold()
+        ns.BankStacks.CloseAsk()
         Bank.Close()
         rematchBags()
         if Bank.openedBags then ns.OpenClose.CloseAll() end
