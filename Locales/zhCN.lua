@@ -10874,4 +10874,8 @@ L["A button next to the bag's search that shows every stack on its own, and comb
 L["Stacks show on their own while you trade or have the mailbox or auction house open."] = "交易时或打开邮箱、拍卖行时，堆叠会分开显示。"
 L["On: stacks of one item show as one. Click to show each stack."] = "已开启：相同物品的堆叠显示为一个。点击可分开显示每个堆叠。"
 L["Off: each stack shows on its own. Click to combine them."] = "已关闭：每个堆叠分开显示。点击可合并。"
+
+L["%s: a bar animation needs a key, a label, a build and a paint function."] = "%s：计量条动画需要键名、标签、构建函数和绘制函数。"
+L["%s: its bar animation stopped working, so bars wearing it stand still."] = "%s：其计量条动画已失效，因此使用它的计量条会静止不动。"
+
 end)
