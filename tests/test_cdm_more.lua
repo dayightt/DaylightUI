@@ -4368,6 +4368,8 @@ end)
 
 T.test("cdm custom: a Shaman's Shield lists Water and Lightning Shield together", function()
     local AB, C = customWorld("SHAMAN")
+    local getTexture = C_Spell.GetSpellTexture
+    C_Spell.GetSpellTexture = function(id) return "texture-" .. id end
     AB.CdmSpells.SHAMAN = {
         { 324, 325, 905, 945, 8134, 10431, 10432, aura = true },
         { 408510, aura = true },
@@ -4393,19 +4395,27 @@ T.test("cdm custom: a Shaman's Shield lists Water and Lightning Shield together"
     T.truthy(C.SelfOnly("shield")); T.eq(C.Track("shield"), "aura")
     T.truthy(C.Entry("shield") and C.Entry("shield").aura)
     T.eq((C.Look("shield")), "Shield")
-    T.eq(select(2, C.Look("shield")), "Interface/Icons/INV_Shield_06", "uses the generic shield icon")
+    T.eq(select(2, C.Look("shield")), "texture-324", "unknown last cast: Lightning Shield default")
     T.truthy(C.Family("s324")); T.truthy(C.Family("s408510"), "individual entries remain")
     T.eq(C.KeyOfSpell(324), "s324"); T.eq(C.KeyOfSpell(408510), "s408510")
     local tray = {}
     for _, e in ipairs(C.Tray()) do tray[e.id] = true end
     T.truthy(tray.shield)
 
-    stub.knownSpells = { [408510] = true }
+    stub.knownSpells = { [324] = true, [408510] = true }
     C.Forget()
+    T.eq(select(2, C.Look("shield")), "texture-408510", "Water Shield known: Water default")
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "lightning-shield", 325)
+    T.eq(select(2, C.Look("shield")), "texture-324", "last cast selects Lightning Shield")
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "water-shield", 408510)
+    T.eq(select(2, C.Look("shield")), "texture-408510", "last cast selects Water Shield")
+    C.Forget()
+    T.eq(select(2, C.Look("shield")), "texture-408510", "kept after a spellbook refresh")
     T.truthy(C.Entry("shield"), "Water Shield alone makes the composite available")
     local _, W = customWorld("WARRIOR")
     T.isnil(W.Family("shield"), "only Shamans")
     stub.knownSpells = {}
+    C_Spell.GetSpellTexture = getTexture
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -5131,7 +5141,7 @@ T.test("cdm custom: the Shaman Shield glow clears for either shield and returns 
         { 324, 325, 905, 945, 8134, 10431, 10432, aura = true },
         { 408510, aura = true },
     }
-    stub.knownSpells = { [324] = true }
+    stub.knownSpells = { [324] = true, [408510] = true }
     AB.CdmCustom.Forget()
     D.AddPiece(set, "shield", "icon", 0, 0)
     T.truthy(D.SetSpellValue(set, "shield", "missing", true))
@@ -5140,6 +5150,11 @@ T.test("cdm custom: the Shaman Shield glow clears for either shield and returns 
     refresh(AB)
     local Fx, h = AB.CdmEffects, AB.CdmAuras.Frame("shield")
     T.truthy(Fx.GlowShown(h), "neither shield: glows")
+    T.eq(h.under:GetTexture(), 5000 + 408510, "Water Shield known: Water icon is the fallback")
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "lightning-shield", 325)
+    T.eq(h.under:GetTexture(), 5000 + 324, "casting Lightning Shield changes the fallback icon")
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "water-shield", 408510)
+    T.eq(h.under:GetTexture(), 5000 + 408510, "casting Water Shield changes it back")
 
     for _, id in ipairs({ 324, 408510 }) do
         stub.SetAuras("player", "HELPFUL", { { spellId = id } })

@@ -16,6 +16,7 @@ local totemRanks   -- [any rank id] = { slot, key, noBuff } for TOTEMS and TOTEM
 local slotRanks    -- [any rank id] = { slot, cools } for every totem on the three lists (build)
 local order        -- keys in list order
 local learned = {} -- [key] = highest known rank, or false
+local lastShieldIcon -- 324 or 408510, remembered until this UI session ends
 local entries = {} -- [key] = cached Custom.Entry table
 local auraKeys     -- [spell id] = family key, for families with an aura (built lazily)
 local added = {}   -- [key] = family of a spell or item added by ID
@@ -355,10 +356,10 @@ local function build()
         end
     end
     if class == "SHAMAN" then
-        local shield = mergedFamily(S.SHAMAN or {}, { 324, 408510 }, DUI.L["Shield"],
-            "Interface/Icons/INV_Shield_06")
+        local shield = mergedFamily(S.SHAMAN or {}, { 324, 408510 }, DUI.L["Shield"])
         if shield then
             shield.hideUnlearned = true
+            shield.shieldComposite = true
             index.shield = shield
             order[#order + 1] = "shield"
         end
@@ -632,6 +633,7 @@ totems:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 totems:RegisterEvent("PLAYER_TOTEM_UPDATE")
 totems:SetScript("OnEvent", function(_, event, a, _, sid)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        Custom.NoteShieldSpell(sid)
         local slot, cools = Custom.SlotOf(sid)
         if not slot then return end
         -- A cooldown totem stands as none of the timed ones.
@@ -848,6 +850,10 @@ end
 
 -- Name and icon. The seal piece uses a generic name because which seal is up
 -- can't be read in combat. The client draws the active seal's icon over this one.
+local function shieldIconSpell()
+    return lastShieldIcon or (Custom.Learned("s408510") and 408510) or 324
+end
+
 function Custom.Look(id)
     local e = Custom.Element(id)
     if e then return e.name, e.icon end
@@ -862,17 +868,37 @@ function Custom.Look(id)
         name = okN and type(name) == "string" and plain(name) or nil
         return name, okT and type(tex) ~= "nil" and tex or nil
     end
-    local sid = Custom.SpellOf(id)
+    local f = Custom.Family(id)
+    local sid = f and f.shieldComposite and shieldIconSpell() or Custom.SpellOf(id)
     if not sid or type(C_Spell) ~= "table" then return nil, nil end
     local okN, name = pcall(C_Spell.GetSpellName, sid)
     local okT, tex = pcall(C_Spell.GetSpellTexture, sid)
     name = okN and type(name) == "string" and plain(name) or nil
-    local f = Custom.Family(id)
+    if f and f.shieldComposite then
+        local fallback = sid == 408510 and "Interface/Icons/Ability_Shaman_WaterShield"
+            or "Interface/Icons/Spell_Nature_LightningShield"
+        return f.name or name, okT and type(tex) ~= "nil" and tex or fallback
+    end
     if f and f.iconSpell then
         local okI, icon = pcall(C_Spell.GetSpellTexture, f.iconSpell)
         if okI and type(icon) ~= "nil" then return f.name or name, icon end
     end
     return f and f.name or name, f and f.icon or okT and type(tex) ~= "nil" and tex or nil
+end
+
+local SHIELD_ICON_FOR_SPELL = {
+    [324] = 324, [325] = 324, [905] = 324, [945] = 324,
+    [8134] = 324, [10431] = 324, [10432] = 324,
+    [408510] = 408510,
+}
+
+function Custom.NoteShieldSpell(sid)
+    local icon = type(sid) == "number" and not isSecret(sid) and SHIELD_ICON_FOR_SPELL[sid]
+    if not icon or not Custom.Family("shield") or lastShieldIcon == icon then return false end
+    lastShieldIcon = icon
+    if ns.CdmAuras and ns.CdmAuras.UpdateIcon then ns.CdmAuras.UpdateIcon("shield") end
+    if ns.CdmEditor and ns.CdmEditor.Draw then ns.CdmEditor.Draw() end
+    return true
 end
 
 -- The enchant's icon while one is on, else the weapon's, else a whetstone.
