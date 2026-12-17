@@ -5691,6 +5691,56 @@ T.test("bank: Add to existing stacks skips free slots in a bank bag that can't h
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("bank: Add to existing stacks says in chat when it stops early or finds nothing", function()
+    local ns = stacksLogin()
+    local print, said = DaylightUI.Print, {}
+    DaylightUI.Print = function(msg) said[#said + 1] = msg end
+    local function last() return said[#said] or "" end
+    stub.EnterCombat()
+    addToStacks(ns); settle()
+    T.truthy(last():find("combat"), "a fight: " .. last())
+    stub.LeaveCombat()
+    world.held = { bag = 0, slot = 1 }
+    addToStacks(ns); settle()
+    T.truthy(last():find("cursor"), "a busy cursor: " .. last())
+    world.held = nil
+    local n = #said
+    addToStacks(ns); settle()
+    T.eq(#said, n, "a run that moves everything says nothing")
+    addToStacks(ns); settle()
+    T.truthy(last():find("Nothing to add"), "nothing left to move: " .. last())
+    world.items[1][9] = ore(MAGEWEAVE, 3)
+    for bag, size in pairs({ [6] = 8, [7] = 4 }) do
+        for slot = 1, size do world.items[bag][slot] = world.items[bag][slot] or ore(IRON, 20) end
+    end
+    addToStacks(ns); settle()
+    T.truthy(last():find("no room"), "a full bank: " .. last())
+    DaylightUI.Print = print
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: Add to existing stacks waits for the bag's own stacking to finish", function()
+    local ns = stacksLogin()
+    world.items[1][10] = ore(SILK, 3)                  -- two part stacks of Silk to merge
+    slowServer()
+    local sent = {}
+    local pickup = C_Container.PickupContainerItem
+    C_Container.PickupContainerItem = function(bag, slot)
+        sent[#sent + 1] = bag .. ":" .. slot
+        pickup(bag, slot)
+    end
+    ns.Stack.Run()
+    T.truthy(ns.Stack.Running(), "the bag is stacking")
+    addToStacks(ns)
+    T.eq(table.concat(sent, " "), "1:10 1:7", "only the bag's own move so far")
+    settle()
+    T.falsy(ns.Stack.Running())
+    T.eq(world.items[1][7].stackCount, 11, "the Silk merged")
+    T.isnil(world.items[1][6], "then the Mythril went to the bank")
+    T.isnil(world.items[1][8])
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bank: Add to existing stacks goes to the bank being looked at", function()
     local ns = stacksLogin()
     local f = ns.bank
