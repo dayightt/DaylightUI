@@ -16,6 +16,7 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Action bars", "A bar background shared by several bars no longer darkens the buttons of the bars next to one that fades" },
         { "Unit frames", "The spell cost preview and the druid mana strip show again on a power bar inside the frame after you change the order of the frame's layers" },
+        { "Controller", "In the loot roll list, the item's quality color shows all around its icon and the roll buttons no longer overlap" },
     } },
     { version = "3.0.1", date = "2026-12-16", summary = "A bank button for your equipment sets, plus fixes for bag freezes, the laggy settings search, the quest log and the Cooldown Manager.", new = {
         { "Character", "At the bank, a button on the equipment sets panel takes a set out or puts it in" },
