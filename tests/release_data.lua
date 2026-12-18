@@ -1853,7 +1853,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "3.0.1",
+    ["notesSeen"] = "3.0.2",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -3046,6 +3046,7 @@ return {
     ["Bags.bank.spacing"] = 2,
     ["Bags.bank.view"] = "categories",
     ["Bags.columns"] = 10,
+    ["Bags.combineButton"] = false,
     ["Bags.combineStacks"] = true,
     ["Bags.emptyGroups"] = false,
     ["Bags.emptySlots"] = "all",
@@ -11724,5 +11725,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "3.0.1",
+  ["version"] = "3.0.2",
 }

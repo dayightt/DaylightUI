@@ -2203,6 +2203,89 @@ T.test("nameplates: Group mark marks your group's friendly plates beside the nam
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplates: enemy players' bars in their own color, off by default", function()
+    local ns = login()
+    local DUI, P = DaylightUI, ns.Plate
+    local S = DUI.Style
+    stub.units.nameplate3 = { name = "Enemy", isPlayer = true, class = "ROGUE", hostile = true,
+        reaction = 2, health = 50, maxHealth = 100, powerType = 0, powerToken = "MANA" }
+    local foe, friend, mob = added("nameplate3"), added("nameplate2"), added("nameplate1")
+    DUI:Set("Nameplates", "healthColor", "class")
+    DUI:Set("Nameplates", "friendly.healthColor", "class")
+    stub.RunTimers()
+    local friendWas = { unpack(friend.health.__barColor) }
+    local mobWas = { unpack(mob.health.__barColor) }
+    T.rgb(foe.health.__barColor, { S.ClassColor("ROGUE") }, "off: the class color")
+    DUI:Set("Nameplates", "casterBar", true)
+    stub.RunTimers()
+    T.eq(foe.kind, nil, "a player is no caster")
+    DUI:Set("Nameplates", "casterBar", false)
+    DUI:Set("Nameplates", "enemyPlayerColor", { 1, 0.5, 0 })
+    DUI:Set("Nameplates", "enemyPlayerBar", true)
+    stub.RunTimers()
+    T.rgb(foe.health.__barColor, { S.Soften(1, 0.5, 0) }, "on: their own color")
+    T.rgb(mob.health.__barColor, mobWas, "mobs keep theirs")
+    T.rgb(friend.health.__barColor, friendWas, "friends keep theirs")
+    -- Whatever Health bar color is, and health changing doesn't paint over it.
+    local orange
+    for _, mode in ipairs({ "classGradient", "gradient", "customGradient" }) do
+        DUI:Set("Nameplates", "healthColor", mode); stub.RunTimers()
+        local g = foe.health:GetStatusBarTexture().__gradient
+        T.truthy(g, mode .. ": a gradient made from the color")
+        local lo = { g[2].r, g[2].g, g[2].b }
+        orange = orange or lo
+        T.rgb(lo, orange, mode .. ": the same orange")
+        T.truthy(lo[1] > lo[3], mode .. ": orange")
+        stub.units.nameplate3.health = 20
+        stub.FireEvent("UNIT_HEALTH", "nameplate3"); stub.RunTimers()
+        g = foe.health:GetStatusBarTexture().__gradient[2]
+        T.rgb({ g.r, g.g, g.b }, orange, mode .. ": still orange after a hit")
+    end
+    DUI:Set("Nameplates", "healthColor", "custom"); stub.RunTimers()
+    T.rgb(foe.health.__barColor, { S.Soften(1, 0.5, 0) }, "over One color")
+    -- Threat on the bar wins, as for a boss.
+    DUI:Set("Nameplates", "healthColor", "class")
+    DUI:Set("Nameplates", "threat", true)
+    DUI:Set("Nameplates", "threatBar", true)
+    stub.RunTimers()
+    local old = P.ThreatColor
+    P.ThreatColor = function() return { 1, 1, 0 } end
+    P.UpdateColor(foe)
+    T.rgb(foe.health.__barColor, { S.Soften(1, 1, 0) }, "threat over it")
+    P.ThreatColor = old
+    P.UpdateColor(foe)
+    -- A duel ends: friendly again, then attackable again.
+    local u = stub.units.nameplate3
+    u.hostile, u.reaction = false, 4
+    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
+    T.truthy(foe.friendly, "can't be attacked")
+    T.rgb(foe.health.__barColor, { S.ClassColor("ROGUE") }, "a friendly plate's color")
+    u.hostile, u.reaction = true, 2
+    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
+    T.rgb(foe.health.__barColor, { S.Soften(1, 0.5, 0) }, "an enemy again")
+    DUI:Set("Nameplates", "enemyPlayerBar", false); stub.RunTimers()
+    T.rgb(foe.health.__barColor, { S.ClassColor("ROGUE") }, "off again: the class color")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplates: enemy players' own bar color covers a class the game hides", function()
+    local ns = login()
+    local DUI = DaylightUI
+    stub.units.nameplate3 = { name = "Rival", isPlayer = true, class = "MAGE", classHidden = true,
+        reaction = 2, hostile = true, health = 80, maxHealth = 100 }
+    local foe = added("nameplate3")
+    for _, mode in ipairs({ "class", "classGradient" }) do
+        DUI:Set("Nameplates", "enemyPlayerBar", false)
+        DUI:Set("Nameplates", "healthColor", mode); stub.RunTimers()
+        T.truthy(foe.classLayers.MAGE:IsShown(), mode .. ": class layers while off")
+        DUI:Set("Nameplates", "enemyPlayerBar", true); stub.RunTimers()
+        for token, tex in pairs(foe.classLayers) do T.falsy(tex:IsShown(), mode .. ": no " .. token .. " layer over it") end
+    end
+    DUI:Set("Nameplates", "enemyPlayerBar", false); stub.RunTimers()
+    T.truthy(foe.classLayers.MAGE:IsShown(), "off again: the class is back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: Blizzard red overrides enemy player names and leaves friends alone", function()
     local ns = login()
     local DUI, P = DaylightUI, ns.Plate

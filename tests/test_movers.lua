@@ -934,6 +934,204 @@ T.test("the arrow keys nudge the clicked frame, Shift a grid step, and others pa
     DUI.Movers.Nudge = nudge
 end)
 
+-- Steps the shared hold-to-repeat driver (DUI.Repeat) by dt seconds.
+local function tick(DUI, dt)
+    stub.RunOnUpdate(DUI.RepeatDriver(), dt)
+end
+
+local function holding(DUI)
+    local d = DUI.RepeatDriver()
+    return d ~= nil and d:IsShown()
+end
+
+T.test("a held arrow key keeps nudging after a wait, and stops when let go", function()
+    local DUI = stub.Load()
+    local a = demo(DUI)
+    a.__center = { UIParent:GetWidth() / 2, UIParent:GetHeight() / 2 }
+    DUI.Movers.Unlock()
+    DUI.Movers.OpenEditor("demo")
+    local editor = DUI.Movers.Editor()
+    local seen = 0
+    local nudge = DUI.Movers.Nudge
+    DUI.Movers.Nudge = function() seen = seen + 1 end
+    stub.keysDown.LEFT = true
+    editor:GetScript("OnKeyDown")(editor, "LEFT")
+    T.eq(seen, 1, "one step at once")
+    T.truthy(holding(DUI), "the driver runs while held")
+    tick(DUI, DUI.Movers.HOLD_WAIT / 2)
+    T.eq(seen, 1, "nothing more before the wait")
+    tick(DUI, DUI.Movers.HOLD_WAIT)
+    T.eq(seen, 2, "then it repeats")
+    tick(DUI, DUI.Movers.HOLD_BEAT)
+    T.eq(seen, 3, "each beat")
+    stub.keysDown.LEFT = nil
+    editor:GetScript("OnKeyUp")(editor, "LEFT")
+    T.falsy(holding(DUI), "let go: nothing runs while idle")
+    tick(DUI, 1)
+    T.eq(seen, 3)
+    -- A release the editor never hears (over a typing box) still ends it.
+    stub.keysDown.UP = true
+    editor:GetScript("OnKeyDown")(editor, "UP")
+    stub.keysDown.UP = nil
+    tick(DUI, 1)
+    T.eq(seen, 4)
+    T.falsy(holding(DUI))
+    DUI.Movers.Nudge = nudge
+end)
+
+T.test("a held nudge button keeps nudging, and its click isn't counted twice", function()
+    local DUI = stub.Load()
+    local a = demo(DUI)
+    a.__center = { UIParent:GetWidth() / 2, UIParent:GetHeight() / 2 }
+    DUI.Movers.Unlock()
+    DUI.Movers.OpenEditor("demo")
+    local editor = DUI.Movers.Editor()
+    local seen = {}
+    local nudge = DUI.Movers.Nudge
+    DUI.Movers.Nudge = function(_, dx, dy) seen[#seen + 1] = dx .. "," .. dy end
+    local wasDown = _G.IsMouseButtonDown
+    local down = true
+    _G.IsMouseButtonDown = function() return down end
+    stub.MouseEnter(editor.right)
+    editor.right:GetScript("OnMouseDown")(editor.right, "LeftButton")
+    T.eq(#seen, 1, "one step on the press")
+    tick(DUI, DUI.Movers.HOLD_WAIT + 0.01)
+    T.eq(#seen, 2)
+    T.eq(seen[2], "1,0", "buttons step one pixel, Shift or not")
+    down = false
+    editor.right:GetScript("OnMouseUp")(editor.right, "LeftButton")
+    editor.right:Click()
+    T.eq(#seen, 2, "the click that ends a press is already counted")
+    T.falsy(holding(DUI))
+    editor.right:Click()
+    T.eq(#seen, 3, "a click with no press (the gamepad's) nudges once")
+    _G.IsMouseButtonDown = wasDown
+    DUI.Movers.Nudge = nudge
+end)
+
+-- The fake game's frames don't follow their points, so the real Nudge (which
+-- moves a frame from its center) gets the frame's new center here. moved()
+-- then says how far the saved spot went since it last looked.
+local function follow(DUI, f)
+    local set, last = f.SetPoint, nil
+    f.SetPoint = function(self, p, rel, rp, x, y, ...)
+        if p == "CENTER" and rel == UIParent and rp == "BOTTOMLEFT" then self.__center = { x, y } end
+        return set(self, p, rel, rp, x, y, ...)
+    end
+    return function()
+        local at = DUI.DB.Positions().demo
+        local x, y = at and at[1] or 0, at and at[2] or 0
+        local dx, dy = x - (last and last[1] or x), y - (last and last[2] or y)
+        last = { x, y }
+        return dx, dy
+    end
+end
+
+-- Holds an arrow key on the demo frame with the real Nudge, past the wait.
+local function heldReal(DUI, key)
+    local a = demo(DUI)
+    a.__center = { UIParent:GetWidth() / 2, UIParent:GetHeight() / 2 }
+    local moved = follow(DUI, a)
+    DUI.Movers.Unlock()
+    DUI.Movers.OpenEditor("demo")
+    local editor = DUI.Movers.Editor()
+    stub.keysDown[key] = true
+    editor:GetScript("OnKeyDown")(editor, key)
+    moved()
+    tick(DUI, DUI.Movers.HOLD_WAIT + 0.01)
+    return moved, editor
+end
+
+T.test("a held nudge moves the frame for real, and a fight starting ends it", function()
+    local DUI = stub.Load()
+    local moved = heldReal(DUI, "RIGHT")
+    T.truthy(moved() > 0, "the repeat moved it right")
+    tick(DUI, DUI.Movers.HOLD_BEAT)
+    T.truthy(moved() > 0, "and again each beat")
+    stub.EnterCombat()
+    tick(DUI, 1)
+    T.eq(moved(), 0, "no step after the fight starts")
+    T.falsy(holding(DUI), "and nothing left running")
+    stub.LeaveCombat()
+    tick(DUI, 1)
+    T.eq(moved(), 0, "the fight ending doesn't start it again")
+end)
+
+T.test("a held nudge ends when the editor moves to another frame", function()
+    local DUI = stub.Load()
+    local b = CreateFrame("Frame", nil, UIParent)
+    DUI.Movers.Register(b, "demo2", "Demo 2", { "CENTER", nil, "CENTER", 0, 0 })
+    b.__center = { UIParent:GetWidth() / 2 + 300, UIParent:GetHeight() / 2 }
+    local moved = heldReal(DUI, "RIGHT")
+    moved()
+    DUI.Movers.OpenEditor("demo2")
+    tick(DUI, 1)
+    tick(DUI, 1)
+    T.eq(moved(), 0, "the first frame stops")
+    T.isnil(DUI.DB.Positions().demo2, "and the held key doesn't move the new one")
+    T.falsy(holding(DUI))
+end)
+
+T.test("a held nudge ends when the editor closes", function()
+    local DUI = stub.Load()
+    local moved = heldReal(DUI, "UP")
+    local _, dy = moved()
+    T.truthy(dy > 0, "moving up while held")
+    DUI.Movers.CloseEditor()
+    T.falsy(holding(DUI), "closing ends it at once, before the fade")
+    tick(DUI, 1)
+    _, dy = moved()
+    T.eq(dy, 0)
+end)
+
+T.test("a held nudge button pauses while the cursor is off it", function()
+    local DUI = stub.Load()
+    local a = demo(DUI)
+    a.__center = { UIParent:GetWidth() / 2, UIParent:GetHeight() / 2 }
+    local moved = follow(DUI, a)
+    DUI.Movers.Unlock()
+    DUI.Movers.OpenEditor("demo")
+    local editor = DUI.Movers.Editor()
+    local wasDown = _G.IsMouseButtonDown
+    _G.IsMouseButtonDown = function() return true end
+    stub.MouseEnter(editor.right)
+    editor.right:GetScript("OnMouseDown")(editor.right, "LeftButton")
+    moved()
+    tick(DUI, DUI.Movers.HOLD_WAIT + 0.01)
+    T.truthy(moved() > 0, "held on the button: moving")
+    stub.MouseLeave(editor.right)
+    tick(DUI, DUI.Movers.HOLD_BEAT)
+    tick(DUI, DUI.Movers.HOLD_BEAT)
+    T.eq(moved(), 0, "off the button: no steps")
+    T.truthy(holding(DUI), "but still held")
+    stub.MouseEnter(editor.right)
+    tick(DUI, DUI.Movers.HOLD_BEAT)
+    T.truthy(moved() > 0, "back on it: moving again")
+    _G.IsMouseButtonDown = wasDown
+end)
+
+T.test("a held nudge button clears its press when the editor closes, so a controller click still works", function()
+    local DUI = stub.Load()
+    local a = demo(DUI)
+    a.__center = { UIParent:GetWidth() / 2, UIParent:GetHeight() / 2 }
+    local moved = follow(DUI, a)
+    DUI.Movers.Unlock()
+    DUI.Movers.OpenEditor("demo")
+    local editor = DUI.Movers.Editor()
+    local wasDown = _G.IsMouseButtonDown
+    _G.IsMouseButtonDown = function() return true end
+    stub.MouseEnter(editor.right)
+    editor.right:GetScript("OnMouseDown")(editor.right, "LeftButton")
+    moved()
+    DUI.Movers.CloseEditor()
+    T.falsy(editor.right.pressed, "closing clears pressed")
+    _G.IsMouseButtonDown = wasDown
+    -- A later controller click (OnClick with no OnMouseDown) still nudges.
+    DUI.Movers.OpenEditor("demo")
+    editor.right:Click()
+    T.truthy(moved() > 0, "the next controller click nudges")
+end)
+
 T.test("Options leaves unlock mode for the frame's settings", function()
     local DUI = stub.Load()
     demo(DUI)

@@ -175,6 +175,46 @@ T.test("padrolls: the Loot Rolls handle still moves it", function()
     done()
 end)
 
+-- A roll button's sides in its box, from the one point the game gives it. The
+-- box runs from 3 past the name (60 + 125) to the card's right edge.
+local function sides(b)
+    local W, H = 277 - 188, 67
+    local p, _, _, x, y = b:GetPoint(1)
+    local w, h = b:GetSize()
+    local left = p == "LEFT" and x or p == "RIGHT" and W + x - w or (W - w) / 2 + x
+    local bottom = p == "BOTTOM" and y or (H - h) / 2 + y
+    return left, left + w, bottom, bottom + h
+end
+
+T.test("padrolls: the quality edge shows round the icon, and the roll buttons keep clear of each other", function()
+    local DUI = world(true)
+    roll()
+    local card = PR.CardOf(11)
+    local px = DUI.Pixel.Px(card.IconFrame, 1)
+    local p1, rel1, _, x1, y1 = card.IconFrame.Icon:GetPoint(1)
+    local p2, rel2, _, x2, y2 = card.IconFrame.Icon:GetPoint(2)
+    T.deq({ p1, p2 }, { "TOPLEFT", "BOTTOMRIGHT" }, "the icon follows its frame")
+    T.truthy(rel1 == card.IconFrame and rel2 == card.IconFrame)
+    T.near(x1, px, 1e-6, "the edge's width inside, left"); T.near(y1, -px, 1e-6, "top")
+    T.near(x2, -px, 1e-6, "right"); T.near(y2, px, 1e-6, "bottom")
+    local box = card.LootButtonContainer
+    for _, key in ipairs({ "GreedButton", "TransmogButton", "PassButton" }) do
+        local l, r, b, t = sides(box[key])
+        local nl, nr, nb, nt = sides(box.NeedButton)
+        T.truthy(r <= nl or l >= nr or b >= nt or t <= nb, "Need clear of " .. key)
+    end
+    DUI:Set("ActionBars", "padHud.enabled", false)
+    stub.RunTimers()
+    T.eq(card.IconFrame.Icon:GetNumPoints(), 1, "HUD off: the game's icon spot")
+    T.eq(card.IconFrame.Icon:GetWidth(), 34, "and size")
+    T.eq(box.NeedButton:GetWidth(), 32, "the game's button size")
+    DUI:Set("ActionBars", "padHud.enabled", true)
+    stub.RunTimers()
+    T.eq(card.IconFrame.Icon:GetNumPoints(), 2, "on again: inside the edge again")
+    T.truthy(box.NeedButton:GetWidth() < 32, "and the smaller buttons")
+    done()
+end)
+
 T.test("padrolls: with the controller HUD off the list is untouched", function()
     local DUI = world(false)
     T.falsy(DUI.Pad.HudOn())

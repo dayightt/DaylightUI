@@ -5138,4 +5138,8 @@ L["A button next to the bag's search that shows every stack on its own, and comb
 L["Stacks show on their own while you trade or have the mailbox or auction house open."] = "Стопки показываются отдельно, пока вы торгуете или открыт почтовый ящик либо аукционный дом."
 L["On: stacks of one item show as one. Click to show each stack."] = "Вкл.: стопки одного предмета показываются как одна. Щёлкните, чтобы увидеть каждую стопку."
 L["Off: each stack shows on its own. Click to combine them."] = "Выкл.: каждая стопка показывается отдельно. Щёлкните, чтобы объединить их."
+L["Enemy players in their own color"] = "Враждебные игроки своим цветом"
+L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "Шкалы здоровья игроков, которых вы можете атаковать, окрашены цветом ниже вместо цвета класса, чтобы они выделялись среди мобов. Цвета угрозы по-прежнему показываются поверх."
+L["Enemy player color"] = "Цвет враждебных игроков"
+L["The health bar's color on a player you can attack."] = "Цвет шкалы здоровья игрока, которого вы можете атаковать."
 end)

@@ -10341,4 +10341,8 @@ L["A button next to the bag's search that shows every stack on its own, and comb
 L["Stacks show on their own while you trade or have the mailbox or auction house open."] = "Las pilas se muestran por separado durante un intercambio o con el buzón o la casa de subastas abiertos."
 L["On: stacks of one item show as one. Click to show each stack."] = "Activado: las pilas de un mismo objeto se muestran como una sola. Haz clic para ver cada pila."
 L["Off: each stack shows on its own. Click to combine them."] = "Desactivado: cada pila se muestra por separado. Haz clic para combinarlas."
+L["Enemy players in their own color"] = "Jugadores enemigos en su propio color"
+L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "Las barras de salud de los jugadores a los que puedes atacar en el color de abajo en vez de su color de clase, para que se distingan de los enemigos normales. Los colores de amenaza se siguen viendo por encima."
+L["Enemy player color"] = "Color de jugador enemigo"
+L["The health bar's color on a player you can attack."] = "El color de la barra de salud de un jugador al que puedes atacar."
 end)

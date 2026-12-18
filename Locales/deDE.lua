@@ -7458,4 +7458,8 @@ L["A button next to the bag's search that shows every stack on its own, and comb
 L["Stacks show on their own while you trade or have the mailbox or auction house open."] = "Beim Handeln und bei offenem Briefkasten oder Auktionshaus stehen Stapel einzeln."
 L["On: stacks of one item show as one. Click to show each stack."] = "An: Stapel desselben Gegenstands erscheinen als einer. Klicke, um jeden Stapel einzeln zu zeigen."
 L["Off: each stack shows on its own. Click to combine them."] = "Aus: Jeder Stapel steht einzeln. Klicke, um sie zusammenzufassen."
+L["Enemy players in their own color"] = "Feindliche Spieler in eigener Farbe"
+L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "Gesundheitsleisten von angreifbaren Spielern in der Farbe darunter statt in ihrer Klassenfarbe, damit sie sich von Mobs abheben. Bedrohungsfarben haben Vorrang."
+L["Enemy player color"] = "Farbe feindlicher Spieler"
+L["The health bar's color on a player you can attack."] = "Farbe der Gesundheitsleiste bei Spielern, die du angreifen kannst."
 end)
