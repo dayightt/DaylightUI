@@ -406,7 +406,7 @@ local function amountBox()
     box:EnableMouseWheel(true)
     box:Hide()
     Style.Shell(box)
-    -- ‹ number › ∞, centred: ∞ fits in the box's own width.
+    -- ‹ number › ∞, centered: ∞ fits in the box's own width.
     local rowW = 24 + 4 + BankStacks.BOX_NUM + 4 + 24 + 4 + 24
     box.less = boxButton(box, "‹")
     box.less:SetWidth(24)
