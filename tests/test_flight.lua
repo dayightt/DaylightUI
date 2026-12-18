@@ -818,14 +818,18 @@ end)
 local function mapTip()
     local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
     _G.GameTooltip = tip
-    tip.rows = {}
-    function tip:AddLine(text) self.rows[#self.rows + 1] = text end
+    tip.rows, tip.colors = {}, {}
+    -- Each row's words without their color codes; its colors kept apart.
+    function tip:AddLine(text, r, g, b)
+        self.rows[#self.rows + 1] = (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+        self.colors[#self.rows] = { raw = text, r, g, b }
+    end
     return tip
 end
 
 -- The game's own handler: the name, then the price or "You are here".
 local function gameEnter(button)
-    GameTooltip.rows = { TaxiNodeName(button:GetID()) }
+    GameTooltip.rows, GameTooltip.colors = { TaxiNodeName(button:GetID()) }, {}
     GameTooltip:Show()
 end
 
@@ -879,4 +883,16 @@ T.test("flight map: no time where you are, on a route nothing knows, or with the
     DaylightUI:Set("QoL", "flightMapTime", true)
     DaylightUI:Set("QoL", "flightTimer", false)
     T.eq(hover(2)[2], "Flight time: 1:00", "on its own, with the flight timer off")
+end)
+
+T.test("flight map: the line is in Daylight UI's label ink, the time in the accent", function()
+    withMap()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    local rows = hover(2)
+    local c = GameTooltip.colors[#rows]
+    local ink = DaylightUI.Style.INK.LABEL
+    T.eq(c[1], ink[1]); T.eq(c[2], ink[2]); T.eq(c[3], ink[3])
+    local pop = DaylightUI.Win.Parts.Hex({ DaylightUI.Style.Pop() })
+    T.truthy(c.raw:find(pop .. "1:00|r", 1, true), "the time in the accent: " .. c.raw)
+    T.truthy(c.raw:find("^Flight time: "), "the words in the line's own ink")
 end)

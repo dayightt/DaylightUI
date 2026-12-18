@@ -978,7 +978,8 @@ function Flight.TimeTo(slot)
 end
 
 -- The flight map's tooltip over a point you can fly to: its flight time
--- under the game's own lines (the name and the price).
+-- under the game's own lines (the name and the price), in Daylight UI's
+-- label ink with the time itself in the accent.
 function Flight.OnNodeEnter(button)
     if not (mod and mod.db and mod.db.flightMapTime ~= false) then return end
     if not (button and button.GetID and GameTooltip and GameTooltip.AddLine) then return end
@@ -986,7 +987,9 @@ function Flight.OnNodeEnter(button)
     if type(TaxiNodeGetType) == "function" and TaxiNodeGetType(slot) ~= "REACHABLE" then return end
     local t = Flight.TimeTo(slot)
     if not t then return end
-    GameTooltip:AddLine(L["Flight time: %s"]:format(Flight.FormatTime(t)), 1, 1, 1)
+    local took = DUI.Win.Parts.Hex({ Style.Pop() }) .. Flight.FormatTime(t) .. "|r"
+    local ink = Style.INK.LABEL
+    GameTooltip:AddLine(L["Flight time: %s"]:format(took), ink[1], ink[2], ink[3])
     GameTooltip:Show()
 end
 
