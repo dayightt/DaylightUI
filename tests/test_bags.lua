@@ -5937,6 +5937,49 @@ T.test("bank: the box looks like the game's: arrows step by 1 between 1 and the 
     T.eq(countOf(MYTHRIL, BAGS), 35, "nothing moved")
 end)
 
+T.test("bank: Shift-click on an arrow steps by 10, and ∞ sets the item's total", function()
+    local ns = stacksLogin()
+    world.items[1][9] = ore(MYTHRIL, 20)              -- 35 in the bags
+    shiftClick(ns.Bags.buttons[1][6])
+    local box = amountBox()
+    local function press(b, shift)
+        local was = _G.IsShiftKeyDown
+        _G.IsShiftKeyDown = function() return shift == true end
+        b:GetScript("OnClick")(b, "LeftButton")
+        _G.IsShiftKeyDown = was
+    end
+    press(box.more, true)
+    T.eq(box.num:GetText(), "11", "1 and 10 more")
+    press(box.more, true)
+    press(box.more, true)
+    T.eq(box.num:GetText(), "31")
+    press(box.more, true)
+    T.eq(box.num:GetText(), "35", "never above the total")
+    press(box.less, true)
+    T.eq(box.num:GetText(), "25", "10 less")
+    press(box.less, false)
+    T.eq(box.num:GetText(), "24", "a plain click is still 1")
+    press(box.less, true); press(box.less, true); press(box.less, true)
+    T.eq(box.num:GetText(), "1", "never below 1")
+    press(box.all, false)
+    T.eq(box.num:GetText(), "35", "∞: all of it")
+    T.eq(box.okay.text:GetText(), "Move to bank")
+    T.eq(box.all.text:GetText(), "∞")
+    -- The default font has no ∞ (nor some fonts ‹ ›): the three use one that does,
+    -- even after the look is repainted.
+    DaylightUI.Fire("RepaintCore")
+    for _, b in ipairs({ box.less, box.more, box.all }) do
+        T.truthy(string.find(tostring((b.text:GetFont())), "Inter", 1, true), "drawn in Inter: " .. tostring((b.text:GetFont())))
+    end
+    -- In the row, the same size as the arrows, and the box no wider.
+    T.eq(box.all:GetWidth(), box.more:GetWidth())
+    T.eq(box:GetWidth(), ns.BankStacks.BOX_W)
+    okay()
+    settle()
+    T.eq(countOf(MYTHRIL, BAGS), 0, "all 35 moved")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bank: up to one stack, Okay splits it onto the cursor, as the game's box did", function()
     local ns = stacksLogin()
     world.items[1][9] = ore(MYTHRIL, 20)

@@ -352,10 +352,19 @@ end
 BankStacks.BOX_NUM = 56       -- width of the number
 BankStacks.BOX_W = 176
 BankStacks.BOX_H = 70
+BankStacks.BIG_STEP = 10      -- Shift-click on an arrow
 
 local ask                     -- { bag, slot, itemID, toBank, owner, total, n }
 
 local function boxButton(box, text) return DUI.Widgets.Button(box, text, 24) end
+
+-- The default font (Expressway) has no ∞, and a few have no ‹ ›: those three
+-- buttons are drawn in Inter, which has all of them, whatever font is picked.
+-- Set again after the look is repainted, which puts the picked font back.
+local function glyphFont(b)
+    local _, size = b.text:GetFont()
+    DUI.Style.SetFace(b.text, DUI.Style.FONTS.inter.file, size or 13, "")
+end
 
 -- Whether Okay splits (n up to the clicked stack) rather than moves.
 local function splits(n)
@@ -397,7 +406,8 @@ local function amountBox()
     box:EnableMouseWheel(true)
     box:Hide()
     Style.Shell(box)
-    local rowW = 24 + 4 + BankStacks.BOX_NUM + 4 + 24
+    -- ‹ number › ∞, centred: ∞ fits in the box's own width.
+    local rowW = 24 + 4 + BankStacks.BOX_NUM + 4 + 24 + 4 + 24
     box.less = boxButton(box, "‹")
     box.less:SetWidth(24)
     box.less:SetPoint("TOPLEFT", box, "TOP", -rowW / 2, -8)
@@ -411,6 +421,11 @@ local function amountBox()
     box.more = boxButton(box, "›")
     box.more:SetWidth(24)
     box.more:SetPoint("LEFT", num, "RIGHT", 4, 0)
+    box.all = boxButton(box, "∞")
+    box.all:SetWidth(24)
+    box.all:SetPoint("LEFT", box.more, "RIGHT", 4, 0)
+    glyphFont(box.less); glyphFont(box.more); glyphFont(box.all)
+    DUI.On("RepaintCore", function() glyphFont(box.less); glyphFont(box.more); glyphFont(box.all) end)
     box.cancel = boxButton(box, CANCEL or L["Cancel"])
     box.cancel:SetWidth(64)
     box.cancel:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -8, 8)
@@ -418,9 +433,15 @@ local function amountBox()
     box.okay:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 8, 8)
     box.okay:SetPoint("RIGHT", box.cancel, "LEFT", -4, 0)
     DUI.Palette.Paint(box.okay.text, "SetTextColor", DUI.Win.Parts.YES, 1)
-    local function step(d) if ask then setN(ask.n + d) end end
+    -- Shift steps by 10, as a bigger stride than the game's box offers.
+    local function step(d)
+        if not ask then return end
+        if IsShiftKeyDown and IsShiftKeyDown() then d = d * BankStacks.BIG_STEP end
+        setN(ask.n + d)
+    end
     box.less:SetScript("OnClick", function() step(-1) end)
     box.more:SetScript("OnClick", function() step(1) end)
+    box.all:SetScript("OnClick", function() if ask then setN(ask.total) end end)
     box:SetScript("OnMouseWheel", function(_, d) step(d > 0 and 1 or -1) end)
     num:SetScript("OnMouseWheel", function(_, d) step(d > 0 and 1 or -1) end)
     box.okay:SetScript("OnClick", function() BankStacks.Okay() end)
