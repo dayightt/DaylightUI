@@ -2151,3 +2151,32 @@ T.test("pad: A on a reload question's Yes clicks the secure Reload, in any profi
     DUI.DB.General().padFeatures = false
     clearAll()
 end)
+
+T.test("a held D-pad side steps at once, repeats after a wait, and stops when let go", function()
+    local DUI = stub.Load()
+    controller(true)
+    local seen = {}
+    local fn = function(dir) seen[#seen + 1] = dir end
+    DUI.Pad.HoldSides(fn)
+    local right = _G[DUI.Pad.SIDE_RIGHT]
+    local function tick(dt) stub.RunOnUpdate(DUI.RepeatDriver(), dt) end
+    right:GetScript("OnClick")(right, "LeftButton", true)
+    T.eq(#seen, 1, "one step at once")
+    tick(DUI.Pad.REPEAT_WAIT / 2)
+    T.eq(#seen, 1, "nothing more before the wait")
+    tick(DUI.Pad.REPEAT_WAIT)
+    tick(DUI.Pad.REPEAT_EVERY)
+    T.eq(#seen, 3, "then once each beat")
+    T.eq(seen[3], 1)
+    right:GetScript("OnClick")(right, "LeftButton", false)
+    T.falsy(DUI.RepeatDriver():IsShown(), "let go: nothing runs while idle")
+    tick(1)
+    T.eq(#seen, 3)
+    -- Giving the sides back mid-hold ends it too.
+    right:GetScript("OnClick")(right, "LeftButton", true)
+    DUI.Pad.FreeSides(fn)
+    tick(1)
+    T.eq(#seen, 4)
+    T.falsy(DUI.RepeatDriver():IsShown())
+    clear()
+end)

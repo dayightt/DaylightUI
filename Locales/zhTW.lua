@@ -10674,4 +10674,8 @@ L["A button next to the bag's search that shows every stack on its own, and comb
 L["Stacks show on their own while you trade or have the mailbox or auction house open."] = "交易時或開啟信箱、拍賣場時，堆疊會分開顯示。"
 L["On: stacks of one item show as one. Click to show each stack."] = "已開啟：相同物品的堆疊顯示為一個。點擊可分開顯示每個堆疊。"
 L["Off: each stack shows on its own. Click to combine them."] = "已關閉：每個堆疊分開顯示。點擊可合併。"
+L["Enemy players in their own color"] = "敵方玩家使用獨立顏色"
+L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "可攻擊玩家的生命條使用下方顏色，而不是職業顏色，使其與怪物區分開來。仇恨顏色仍會覆蓋顯示。"
+L["Enemy player color"] = "敵方玩家顏色"
+L["The health bar's color on a player you can attack."] = "可攻擊玩家的生命條顏色。"
 end)

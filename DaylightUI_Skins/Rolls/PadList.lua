@@ -22,6 +22,8 @@ local PadRolls = {
     -- when the HUD is switched off.
     GAME_TIMER = { file = "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar", w = 190, h = 8, x = 3, y = 2,
         color = { 1, 1, 0 } },
+    GAME_ICON = 34,
+    GAME_BUTTON = 32,
 }
 ns.PadRolls = PadRolls
 
@@ -140,6 +142,30 @@ local function make(card, c, list)
     for _, b in ipairs(buttonsOf(card)) do Kit.ArtButton(b, pad, list) end
 end
 
+-- The shell draws its edge behind what's on the icon's frame, and the game's icon
+-- covers that whole frame, so the icon moves in by the edge's width. The game
+-- stands the roll buttons close together, with only empty art overlapping; the
+-- boxes made that show, so they take the mouse popups' smaller size.
+local function fit(card, c, on)
+    local frame = card.IconFrame
+    local px = on and Pixel.Px(frame, 1) or 0   -- changes with the UI scale
+    if (c.fit or 0) == px then return end
+    c.fit = px
+    local icon = frame.Icon
+    if type(icon) == "table" then
+        icon:ClearAllPoints()
+        if on then
+            icon:SetPoint("TOPLEFT", frame, "TOPLEFT", px, -px)
+            icon:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -px, px)
+        else
+            icon:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+            icon:SetSize(PadRolls.GAME_ICON, PadRolls.GAME_ICON)
+        end
+    end
+    local size = on and ns.LootRoll and ns.LootRoll.BUTTON or PadRolls.GAME_BUTTON
+    for _, b in pairs(buttonsOf(card)) do b:SetSize(size, size) end
+end
+
 -- One card, every time the list fills it. full: the list's pass the frame after
 -- (allowed to make the card's pieces); otherwise the game is filling it now.
 function PadRolls.Card(card, list, full)
@@ -156,6 +182,7 @@ function PadRolls.Card(card, list, full)
     end
     if full then
         make(card, c, list)
+        if c.shell then fit(card, c, true) end
         if not c.shell and InCombatLockdown and InCombatLockdown() then
             DUI.AfterCombat(PadRolls.Refresh, "skins:padrolls")
         end
@@ -198,6 +225,7 @@ function PadRolls.Undress(card, c)
         if type(icon.Icon) == "table" then icon.Icon:SetTexCoord(0, 1, 0, 1) end
     end
     Style.HideShell(c.shell, true)
+    if c.shell then fit(card, c, false) end
     if type(card.Name) == "table" then gameFont(card.Name, false) end
     if type(card.Timer) == "table" then gameTimer(card, card.Timer) end
 end

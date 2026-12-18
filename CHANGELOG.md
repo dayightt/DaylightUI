@@ -1,3 +1,17 @@
+# DaylightUI 3.0.2
+
+A small update: a Combine stacks button for the bag, hold to nudge in unlock mode, and fixes for the minimap going empty indoors and the spell cost preview.
+
+## New
+- Bags: A Combine stacks button in the bag. Turn it on under Bags › Categories
+- Unlock mode: Hold an arrow key, or a nudge button in the frame editor, to keep a frame moving
+
+## Fixed
+- Action bars: A bar background shared by several bars no longer darkens the buttons of the bars next to one that fades
+- Unit frames: The spell cost preview and the druid mana strip show again on a power bar inside the frame after you change the order of the frame's layers
+- Controller: In the loot roll list, the item's quality color shows all around its icon and the roll buttons no longer overlap
+- Minimap: The minimap no longer goes empty in caves and indoors when its panel fades only partly: it stays solid while the rest fades
+
 # DaylightUI 3.0.1
 
 A bank button for your equipment sets, plus fixes for bag freezes, the laggy settings search, the quest log and the Cooldown Manager.

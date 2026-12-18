@@ -78,11 +78,13 @@ local HEALTH = part("health", "Health bar", function(f) return f.health end,
     end })
 local function power(unit)
     return part("power", "Power bar", function(f) return f.freePower and powerFree(unit) and f.freePower or f.power end,
-        { -- The cast bar inside the frame covers the power bar, so it moves with it
-          -- and stays on top. With the power bar on its own the cast sits below.
+        { -- The spell cost shade, the druid mana strip and the cast bar inside the
+          -- frame lie over the power bar without being inside it, so they move with
+          -- it. A power bar on its own holds its own shade and strip, and the cast
+          -- sits below.
           glue = function(f)
-              if f.insideCast and not (f.freePower and powerFree(unit)) then return { f.insideCast } end
-              return {}
+              if f.freePower and powerFree(unit) then return {} end
+              return { f.costHolder, f.altMana, f.insideCast }
           end,
           free = function(f) return f.freePower ~= nil and powerFree(unit) end,
           mover = function() return ns.PowerBar.KeyFor(unit) end })
