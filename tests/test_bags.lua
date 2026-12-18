@@ -776,6 +776,34 @@ T.test("bags: a slot's hover ring settles after a shine and when the bag closes"
     T.near(Items.Parts(rare).shell.opts.borderColor[1], 0.3, nil, "reopened: no stuck accent ring")
 end)
 
+-- Issue 408: reaching into the bag just after Sort ends the hold, and the slots
+-- glide under the pointer, so a slot can get its leave before the enter's ease
+-- has moved at all. That leave still has to turn the ring back.
+T.test("bags: a slot left before its hover eases in doesn't stay lit (sort)", function()
+    local ns = login()
+    local f = open(ns)
+    local Items, B = ns.Items, ns.Bags
+    local function drive() stub.RunOnUpdate(DaylightUI.Motion.Driver(), 2) end
+    local rare, empty = B.buttons[0][1], B.buttons[0][3]
+    local function border(b) return Items.Parts(b).shell.opts.borderColor[1] end
+    local rareBase, emptyBase = border(rare), border(empty)
+    T.truthy(ns.Window.BeginSort(f, false), "Sort clicked: the window holds")
+    rare:GetScript("OnEnter")(rare)
+    T.falsy(f.sorting, "reaching in ends the hold")
+    rare:GetScript("OnLeave")(rare)
+    empty:GetScript("OnEnter")(empty)
+    empty:GetScript("OnLeave")(empty)
+    drive()
+    T.near(border(rare), rareBase, nil, "left at once: its own color, not the accent")
+    T.near(border(empty), emptyBase, nil, "an empty slot too")
+    -- Hidden under the pointer before the ease moved: no leave comes, OnHide lets go.
+    rare:GetScript("OnEnter")(rare)
+    rare:Hide(); rare:Show()
+    drive()
+    T.near(border(rare), rareBase, nil, "hidden at once: not lit when it shows again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bags: a slot is a ring between two black lines, with no shadow", function()
     local ns = login()
     open(ns)
