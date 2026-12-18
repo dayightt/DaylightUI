@@ -6697,7 +6697,6 @@ end
 --   text and isn't called when it's empty unless `empty`; `locked` keeps the
 --   text as given, selected, for copying.
 --   `links`: a Shift-clicked item, quest or spell goes into it (a whisper).
---   `numeric`: digits only (an amount).
 -- money = { initial, empty }: gold, silver and copper boxes (W.Coins) instead.
 --   onYes gets the copper and isn't called for none unless `empty`.
 -- owner: the box sits over this region (the money it asks about) instead of
@@ -6715,7 +6714,6 @@ end
 --   click can.
 -- onClose: Escape and the X run this instead of onNo, for a question whose No
 --   button means more than "not now" (the clash box's Keep both).
--- onNo gets the same value as onYes would (what was typed), for a No that acts.
 -- onYes and onNo run inside the click, since the game refuses some calls from
 -- a timer. Asked while another question is up, it waits its turn.
 W.ASK_W = 380
@@ -6807,7 +6805,7 @@ local function askAnswer(yes)
             if macro then DUI.Print(string.format(L["Type %s to finish."], macro)) end
         end
     elseif spec.onNo then
-        DUI.SafeCall(spec.onNo, value)
+        DUI.SafeCall(spec.onNo)
     end
     if not f.spec then askNext() end
 end
@@ -6960,7 +6958,6 @@ askShow = function(spec)
     f.input:SetPoint("RIGHT", f, "RIGHT", -Win.EDGE, 0)
     if input then
         f.input.Lock(nil)
-        if f.input.SetNumeric then f.input:SetNumeric(input.numeric == true) end
         f.input:SetText(input.initial or "")
         f.input.hint:SetText(input.hint or "")
         if input.locked then f.input.Lock(input.initial or "") end

@@ -214,10 +214,8 @@ end
 -- other window (the bags' to the bank being looked at, the bank's to the bags).
 -- Whole stacks go as they are and only the last is split; each tops up a part
 -- stack there first, then takes a free slot its bag type can hold. Same runs
--- as Add to existing stacks. The game's split box, which stops at one stack,
--- closes for it; the box's Split still puts up to one stack on the cursor.
-
-BankStacks.ASK_KEY = "bankMoveAmount"
+-- as Add to existing stacks. Shift with either button opens it, in place of
+-- the game's split box, which stops at one stack (Okay splits up to that).
 
 -- What a move of an amount says when it ends early. Moving all of it says nothing.
 local amountSays = {
@@ -345,33 +343,135 @@ function BankStacks.ShiftClick(btn)
     return true
 end
 
-function BankStacks.Ask(bag, slot, itemID, toBank, owner)
-    local W = DUI.Widgets
-    local info = infoAt(bag, slot)
-    local have = total(toBank and bagSlots() or bankSlots(), itemID)
-    local name = info.hyperlink or tostring(itemID)
-    W.Ask({ key = BankStacks.ASK_KEY,
-        text = string.format(toBank and L["Move how many %s into the bank? You have %d."]
-            or L["Move how many %s to your bags? The bank has %d."], name, have),
-        yes = toBank and L["Move to bank"] or L["Move to bags"], no = L["Split"],
-        input = { initial = tostring(have), numeric = true }, owner = owner,
-        onYes = function(text)
-            local n = tonumber(text)
-            if not n or n < 1 then return end
-            BankStacks.Move(itemID, math.min(n, have), toBank)
-        end,
-        -- Split: up to one stack on the cursor, as the game's box would.
-        onNo = function(text)
-            local n = tonumber(text)
-            local now = infoAt(bag, slot)
-            if not n or n < 1 or cursorBusy() or not now or now.itemID ~= itemID or now.isLocked then return end
-            C_Container.SplitContainerItem(bag, slot, math.min(math.floor(n), now.stackCount or 0))
-        end,
-        onClose = function() end })
+-- The amount box, laid out like the game's split box (‹ number › over Okay and
+-- Cancel) but Daylight UI's own frame: the game's StackSplitFrame is shared
+-- with the merchant and the guild bank, so it's never changed. It goes up to
+-- the item's total in that window. Okay says what it does: up to the clicked
+-- stack it splits that many onto the cursor, as the game's box does; more than
+-- that it moves them to the other window.
+BankStacks.BOX_NUM = 56       -- width of the number
+BankStacks.BOX_W = 176
+BankStacks.BOX_H = 70
+
+local ask                     -- { bag, slot, itemID, toBank, owner, total, n }
+
+local function boxButton(box, text) return DUI.Widgets.Button(box, text, 24) end
+
+-- Whether Okay splits (n up to the clicked stack) rather than moves.
+local function splits(n)
+    local now = ask and infoAt(ask.bag, ask.slot)
+    return now ~= nil and now.itemID == ask.itemID and n <= (now.stackCount or 0)
 end
 
--- Leaving the bank closes the question.
-function BankStacks.CloseAsk()
-    local asking = DUI.Widgets.Asking()
-    if asking and asking.key == BankStacks.ASK_KEY then DUI.Widgets.CloseAsk() end
+local function setN(v, typing)
+    local box = BankStacks.box
+    if not (ask and box) then return end
+    ask.n = math.max(1, math.min(ask.total, math.floor(tonumber(v) or ask.n)))
+    if not typing then box.num:SetText(tostring(ask.n)) end
+    box.less:SetAlpha(ask.n > 1 and 1 or 0.45)
+    box.more:SetAlpha(ask.n < ask.total and 1 or 0.45)
+    box.okay.text:SetText(splits(ask.n) and L["Split"] or (ask.toBank and L["Move to bank"] or L["Move to bags"]))
 end
+BankStacks.SetAmount = setN
+
+function BankStacks.Okay()
+    local a = ask
+    if not a then return end
+    setN(BankStacks.box.num:GetText())
+    local n, split = a.n, splits(a.n)
+    BankStacks.CloseAsk()
+    if not split then return BankStacks.Move(a.itemID, n, a.toBank) end
+    local now = infoAt(a.bag, a.slot)
+    if cursorBusy() or not now or now.itemID ~= a.itemID or now.isLocked then return end
+    C_Container.SplitContainerItem(a.bag, a.slot, n)
+end
+
+local function amountBox()
+    if BankStacks.box then return BankStacks.box end
+    local Style = DUI.Style
+    local box = CreateFrame("Frame", "DaylightUIBankAmount", UIParent)
+    box:SetFrameStrata("DIALOG")
+    box:SetSize(BankStacks.BOX_W, BankStacks.BOX_H)
+    box:SetClampedToScreen(true)
+    box:EnableMouse(true)
+    box:EnableMouseWheel(true)
+    box:Hide()
+    Style.Shell(box)
+    local rowW = 24 + 4 + BankStacks.BOX_NUM + 4 + 24
+    box.less = boxButton(box, "‹")
+    box.less:SetWidth(24)
+    box.less:SetPoint("TOPLEFT", box, "TOP", -rowW / 2, -8)
+    local num = DUI.Widgets.Input(box, { height = 24, size = Style.SIZE.body, justify = "CENTER", numeric = true,
+        maxLetters = 6, onChange = function(text, user)
+            if user and ask then setN(tonumber(text) or 1, true) end
+        end })
+    num:SetWidth(BankStacks.BOX_NUM)
+    num:SetPoint("LEFT", box.less, "RIGHT", 4, 0)
+    box.num = num
+    box.more = boxButton(box, "›")
+    box.more:SetWidth(24)
+    box.more:SetPoint("LEFT", num, "RIGHT", 4, 0)
+    box.cancel = boxButton(box, CANCEL or L["Cancel"])
+    box.cancel:SetWidth(64)
+    box.cancel:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -8, 8)
+    box.okay = boxButton(box, "")
+    box.okay:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 8, 8)
+    box.okay:SetPoint("RIGHT", box.cancel, "LEFT", -4, 0)
+    DUI.Palette.Paint(box.okay.text, "SetTextColor", DUI.Win.Parts.YES, 1)
+    local function step(d) if ask then setN(ask.n + d) end end
+    box.less:SetScript("OnClick", function() step(-1) end)
+    box.more:SetScript("OnClick", function() step(1) end)
+    box:SetScript("OnMouseWheel", function(_, d) step(d > 0 and 1 or -1) end)
+    num:SetScript("OnMouseWheel", function(_, d) step(d > 0 and 1 or -1) end)
+    box.okay:SetScript("OnClick", function() BankStacks.Okay() end)
+    box.cancel:SetScript("OnClick", function() BankStacks.CloseAsk() end)
+    num:SetScript("OnEnterPressed", function() BankStacks.Okay() end)
+    num:SetScript("OnEscapePressed", function() BankStacks.CloseAsk() end)
+    num:HookScript("OnEditFocusLost", function(self) if ask then self:SetText(tostring(ask.n)) end end)
+    BankStacks.box = box
+    return box
+end
+
+-- While ours is up, the game's split box stays shut: left up under ours it
+-- would take the digits (StackSplitMixin:OnChar) and refuse any number over
+-- one stack.
+local hookedGameBox = false
+local function keepGameBoxShut()
+    local box = _G.StackSplitFrame
+    if hookedGameBox or not (box and box.HookScript) then return end
+    hookedGameBox = true
+    box:HookScript("OnShow", function(self)
+        if ask and self.owner == ask.owner then self:Hide() end
+    end)
+end
+
+function BankStacks.Asking() return ask ~= nil end
+
+function BankStacks.Ask(bag, slot, itemID, toBank, owner)
+    local box = amountBox()
+    keepGameBoxShut()
+    local have = total(toBank and bagSlots() or bankSlots(), itemID)
+    ask = { bag = bag, slot = slot, itemID = itemID, toBank = toBank, owner = owner, total = math.max(1, have), n = 1 }
+    box:ClearAllPoints()
+    box:SetPoint("BOTTOMRIGHT", owner, "TOPRIGHT", 0, 0)
+    setN(1)
+    box:Show()
+    box:Raise()
+    box.num:SetFocus()
+    box.num:HighlightText()
+    -- The click that opened it may still hand the keyboard elsewhere: take it
+    -- back a frame later.
+    C_Timer.After(0, function()
+        if ask and box:IsShown() and not box.num:HasFocus() then box.num:SetFocus() end
+    end)
+end
+
+-- Cancel, Escape, leaving the bank or a fight: closes the box, nothing moved.
+function BankStacks.CloseAsk()
+    ask = nil
+    local box = BankStacks.box
+    if not box then return end
+    box.num:ClearFocus()
+    box:Hide()
+end
+DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() if ask then BankStacks.CloseAsk() end end)

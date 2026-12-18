@@ -653,8 +653,10 @@ function Items.Dress(btn)
     -- Auction House puts the item on the Sell tab of Daylight UI's auction
     -- window; the auction addon decides which of the two its setting takes.
     btn:HookScript("OnClick", function(self, button)
-        -- At the bank, a Shift-click asks how many to move (BankStacks.ShiftClick).
-        if button == "LeftButton" and ns.BankStacks and ns.BankStacks.ShiftClick(self) then return end
+        -- At the bank, a Shift-click with either button asks how many to split or
+        -- move (BankStacks.ShiftClick): the game splits on both.
+        if (button == "LeftButton" or button == "RightButton") and ns.BankStacks
+            and ns.BankStacks.ShiftClick(self) then return end
         local alt = IsAltKeyDown and IsAltKeyDown()
         local other = (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown())
         if button == "RightButton" and alt then

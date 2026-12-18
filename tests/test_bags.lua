@@ -5782,6 +5782,15 @@ local function countOf(id, bags)
 end
 local BAGS, BANK = { 0, 1 }, { 6, 7 }
 
+-- The amount box: whether it's up, and typing a number then Okay.
+local function amountBox() return stub.bags.BankStacks.box end
+local function asked() return stub.bags.BankStacks.Asking() and amountBox():IsShown() end
+local function okay() local b = amountBox().okay; b:GetScript("OnClick")(b, "LeftButton") end
+local function reply(text)
+    amountBox().num:SetText(text)
+    okay()
+end
+
 -- slowServer, and a split lands as late as a move.
 local function slowSplits()
     slowServer()
@@ -5832,9 +5841,8 @@ T.test("bank: Shift-click a stack at the bank and type how many to move: that ma
     local btn = ns.Bags.buttons[1][6]
     shiftClick(btn)
     T.falsy(StackSplitFrame:IsShown(), "the game's box, which stops at one stack, goes")
-    T.eq(stub.Asked(), ns.BankStacks.ASK_KEY, "Daylight UI's own box asks instead")
-    T.truthy(string.find(stub.AskText(), "55", 1, true), "saying how many there are: " .. stub.AskText())
-    stub.Reply("45")
+    T.truthy(asked(), "Daylight UI's own box asks instead")
+    reply("45")
     settle()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     T.eq(countOf(MYTHRIL, BANK), 55, "45 more in the bank")
@@ -5856,7 +5864,7 @@ T.test("bank: moving an amount takes whole stacks and splits only the last", fun
         split(bag, slot, n)
     end
     shiftClick(ns.Bags.buttons[1][9])
-    stub.Reply("27")
+    reply("27")
     settle()
     T.eq(countOf(MYTHRIL, BANK), 27)
     T.eq(countOf(MYTHRIL, BAGS), 13)
@@ -5869,8 +5877,8 @@ T.test("bank: Shift-click a bank stack moves that many to the bags", function()
     world.items[7][2] = ore(MAGEWEAVE, 20)
     world.items[7][3] = ore(MAGEWEAVE, 5)              -- 45 in the bank, 7 in the bags
     shiftClick(ns.Bank.set.buttons[7][1])
-    T.eq(stub.Asked(), ns.BankStacks.ASK_KEY)
-    stub.Reply("30")
+    T.truthy(asked())
+    reply("30")
     settle()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     T.eq(countOf(MAGEWEAVE, BAGS), 37)
@@ -5885,7 +5893,7 @@ T.test("bank: moving an amount with a slow server still moves exactly that many"
     world.items[1][11] = ore(MYTHRIL, 20)              -- 75 in the bags
     slowSplits()
     shiftClick(ns.Bags.buttons[1][9])
-    stub.Reply("63")
+    reply("63")
     settle()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     T.eq(countOf(MYTHRIL, BANK), 73)
@@ -5893,39 +5901,76 @@ T.test("bank: moving an amount with a slow server still moves exactly that many"
     T.falsy(CursorHasItem(), "nothing left on the cursor")
 end)
 
-T.test("bank: more than there is moves them all; nothing or not a number moves none", function()
+T.test("bank: the box goes up to the item's total; more than that moves them all", function()
     local ns = stacksLogin()
+    world.items[1][9] = ore(MYTHRIL, 5)               -- 20 Mythril in the bags
     shiftClick(ns.Bags.buttons[1][6])
-    stub.Reply("500")
+    reply("500")
+    T.falsy(asked())
     settle()
-    T.eq(countOf(MYTHRIL, BAGS), 0, "all 15")
-    T.eq(countOf(MYTHRIL, BANK), 25)
-    shiftClick(ns.Bags.buttons[1][8])
-    stub.Reply("0")
-    shiftClick(ns.Bags.buttons[1][8])
-    stub.Reply("lots")
-    settle()
-    T.eq(world.items[1][8].stackCount, 7, "the Mageweave stays")
+    T.eq(countOf(MYTHRIL, BAGS), 0, "all 20")
+    T.eq(countOf(MYTHRIL, BANK), 30)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("bank: the amount box's Split puts up to one stack on the cursor, as the game's box did", function()
+T.test("bank: the box looks like the game's: arrows step by 1 between 1 and the total, Okay says what it does", function()
+    local ns = stacksLogin()
+    world.items[1][9] = ore(MYTHRIL, 20)              -- 35 in the bags; the clicked stack holds 15
+    shiftClick(ns.Bags.buttons[1][6])
+    local box = amountBox()
+    T.eq(box.num:GetText(), "1", "starts at 1, as the game's box does")
+    T.truthy(box.num:HasFocus(), "ready to type")
+    box.less:GetScript("OnClick")(box.less)
+    T.eq(box.num:GetText(), "1", "never below 1")
+    box.more:GetScript("OnClick")(box.more)
+    T.eq(box.num:GetText(), "2", "› adds 1")
+    T.eq(box.okay.text:GetText(), "Split", "up to the stack: Okay splits")
+    ns.BankStacks.SetAmount(16)
+    T.eq(box.okay.text:GetText(), "Move to bank", "more than the stack: Okay moves")
+    ns.BankStacks.SetAmount(999)
+    T.eq(box.num:GetText(), "35", "never above the total")
+    box.more:GetScript("OnClick")(box.more)
+    T.eq(box.num:GetText(), "35")
+    box.cancel:GetScript("OnClick")(box.cancel)
+    T.falsy(asked(), "Cancel closes it")
+    T.falsy(CursorHasItem(), "nothing split")
+    T.eq(countOf(MYTHRIL, BAGS), 35, "nothing moved")
+end)
+
+T.test("bank: up to one stack, Okay splits it onto the cursor, as the game's box did", function()
     local ns = stacksLogin()
     world.items[1][9] = ore(MYTHRIL, 20)
     shiftClick(ns.Bags.buttons[1][9])
-    _G.DaylightUIAsk.input:SetText("5")
-    stub.Answer(false)
+    reply("5")
     T.deq(world.held, { bag = 1, slot = 9, n = 5 }, "5 off that stack")
     ClearCursor()
     shiftClick(ns.Bags.buttons[1][9])
-    _G.DaylightUIAsk.input:SetText("30")
-    stub.Answer(false)
-    T.deq(world.held, { bag = 1, slot = 9, n = 20 }, "never more than the stack")
+    reply("20")
+    T.deq(world.held, { bag = 1, slot = 9, n = 20 }, "the whole stack still goes on the cursor")
     ClearCursor()
     shiftClick(ns.Bags.buttons[1][9])
-    DaylightUI.Widgets.CloseAsk()
-    T.falsy(CursorHasItem(), "Escape or the X does nothing")
-    T.eq(world.items[1][9].stackCount, 20)
+    reply("0")
+    T.deq(world.held, { bag = 1, slot = 9, n = 1 }, "0 reads as 1, as in the game's box")
+    ClearCursor()
+    settle()
+    T.eq(countOf(MYTHRIL, BANK), 10, "a split moves nothing on its own")
+end)
+
+T.test("bank: Shift-right-click opens the box too, as it opens the game's", function()
+    local ns = stacksLogin()
+    world.items[1][9] = ore(MYTHRIL, 20)
+    local btn = ns.Bags.buttons[1][9]
+    stub.shift = true
+    StackSplitFrame.owner = btn
+    StackSplitFrame:Show()
+    btn:GetScript("OnClick")(btn, "RightButton")
+    stub.shift = false
+    T.falsy(StackSplitFrame:IsShown(), "the game's box goes")
+    T.truthy(asked(), "ours asks")
+    reply("30")
+    settle()
+    T.eq(countOf(MYTHRIL, BANK), 40)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("bank: away from the bank, or on a controller, Shift-click keeps the game's split box", function()
@@ -5934,7 +5979,7 @@ T.test("bank: away from the bank, or on a controller, Shift-click keeps the game
     stub.RunTimers()
     shiftClick(ns.Bags.buttons[1][6])
     T.truthy(StackSplitFrame:IsShown(), "the game's box stays")
-    T.isnil(stub.Asked())
+    T.falsy(asked())
     StackSplitFrame:Hide()
     stub.FireEvent("BANKFRAME_OPENED")
     stub.RunTimers()
@@ -5942,23 +5987,62 @@ T.test("bank: away from the bank, or on a controller, Shift-click keeps the game
     shiftClick(ns.Bags.buttons[1][6])
     _G.InputUtil = nil
     T.truthy(StackSplitFrame:IsShown(), "the controller keeps it too")
-    T.isnil(stub.Asked())
+    T.falsy(asked())
     StackSplitFrame:Hide()
     -- A Shift-click the game spent elsewhere (a link into chat) opens no box.
     stub.shift = true
     ns.Bags.buttons[1][6]:GetScript("OnClick")(ns.Bags.buttons[1][6], "LeftButton")
     stub.shift = false
-    T.isnil(stub.Asked())
+    T.falsy(asked())
+end)
+
+-- Left up under ours, the game's split box would take the digits and refuse
+-- anything over one stack (20).
+T.test("bank: the amount box keeps the keys: the game's box stays shut and ours keeps focus", function()
+    local ns = stacksLogin()
+    world.items[1][9] = ore(MYTHRIL, 20)
+    world.items[1][10] = ore(MYTHRIL, 20)
+    local btn = ns.Bags.buttons[1][9]
+    shiftClick(btn)
+    local box = amountBox()
+    -- The game opens its box again for the same slot (a second click event).
+    StackSplitFrame.owner = btn
+    StackSplitFrame:Show()
+    T.falsy(StackSplitFrame:IsShown(), "shut again while ours asks")
+    -- Something took the keyboard right after: ours gets it back a frame later.
+    box.num:ClearFocus()
+    stub.RunTimers()
+    T.truthy(box.num:HasFocus(), "focus back in our box")
+    reply("22")
+    settle()
+    T.eq(countOf(MYTHRIL, BANK), 32, "22 went in")
+    -- Once ours is answered, the game's box works as ever.
+    StackSplitFrame.owner = btn
+    StackSplitFrame:Show()
+    T.truthy(StackSplitFrame:IsShown())
+    StackSplitFrame:Hide()
+    -- Escape closes ours: no split on the cursor.
+    shiftClick(btn)
+    box.num:GetScript("OnEscapePressed")(box.num)
+    T.falsy(asked(), "closed")
+    T.falsy(CursorHasItem(), "Escape doesn't split")
+    -- A fight closes it too.
+    shiftClick(btn)
+    stub.EnterCombat()
+    T.falsy(asked(), "closed by the fight")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("bank: moving an amount says nothing when all of it went, and why when some didn't", function()
     local ns = stacksLogin()
     local print, said = DaylightUI.Print, {}
     DaylightUI.Print = function(msg) said[#said + 1] = msg end
+    world.items[1][10] = ore(MYTHRIL, 5)
     shiftClick(ns.Bags.buttons[1][6])
-    stub.Reply("15")
+    reply("20")
     settle()
-    T.eq(#said, 0, "all 15 went: nothing to say")
+    T.eq(#said, 0, "all 20 went: nothing to say")
     -- Every bank slot full but the Mageweave's: only that part of the cloth fits.
     world.items[1][9] = ore(MAGEWEAVE, 20)
     for bag, size in pairs({ [6] = 8, [7] = 4 }) do
@@ -5966,7 +6050,7 @@ T.test("bank: moving an amount says nothing when all of it went, and why when so
     end
     world.items[7][1].stackCount = 15
     shiftClick(ns.Bags.buttons[1][9])
-    stub.Reply("27")
+    reply("27")
     settle()
     DaylightUI.Print = print
     T.eq(countOf(MAGEWEAVE, BANK), 20, "5 fit")
@@ -5977,16 +6061,16 @@ end)
 T.test("bank: leaving the bank closes the amount box, and a fight stops the moves", function()
     local ns = stacksLogin()
     shiftClick(ns.Bags.buttons[1][6])
-    T.truthy(stub.Asked())
+    T.truthy(asked())
     gameClosesBank()
     stub.RunTimers()
-    T.isnil(stub.Asked(), "gone with the bank")
+    T.falsy(asked(), "gone with the bank")
     stub.FireEvent("BANKFRAME_OPENED")
     stub.RunTimers()
     world.items[1][9] = ore(MYTHRIL, 20)
     slowSplits()
     shiftClick(ns.Bags.buttons[1][6])
-    stub.Reply("35")
+    reply("35")
     stub.EnterCombat()
     settle()
     stub.LeaveCombat()
