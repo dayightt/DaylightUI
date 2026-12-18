@@ -420,6 +420,10 @@ ns.OPTIONS = { pages = {
               desc = "The health bar's color when Health bar color is One color.",
               disabled = function(get) return get("healthColor") ~= "custom" end },
         }, with(stopsRows("healthGradient", "healthColor", "nameplate health", "the nameplates' health bars"), {
+            { type = "toggle", key = "enemyPlayerBar", label = "Enemy players in their own color", since = "3.0.3",
+              desc = "Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it." },
+            { type = "color", key = "enemyPlayerColor", label = "Enemy player color", since = "3.0.3", disabled = off("enemyPlayerBar"),
+              desc = "The health bar's color on a player you can attack." },
             { type = "toggle", key = "eliteDragon", label = "Elite dragon",
               desc = "A dragon wrapped around the end of an elite's or boss's bar, in gold, or silver for a rare." },
             { type = "toggle", key = "predictHeals", label = "Incoming heals",

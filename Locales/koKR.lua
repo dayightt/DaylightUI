@@ -5137,4 +5137,8 @@ L["A button next to the bag's search that shows every stack on its own, and comb
 L["Stacks show on their own while you trade or have the mailbox or auction house open."] = "거래 중이거나 우체통이나 경매장이 열려 있으면 묶음이 따로 보입니다."
 L["On: stacks of one item show as one. Click to show each stack."] = "켜짐: 같은 아이템 묶음이 하나로 보입니다. 클릭하면 묶음을 따로 봅니다."
 L["Off: each stack shows on its own. Click to combine them."] = "꺼짐: 묶음이 각각 따로 보입니다. 클릭하면 합칩니다."
+L["Enemy players in their own color"] = "적 플레이어를 고유 색상으로"
+L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "공격할 수 있는 플레이어의 생명력 막대를 직업 색상 대신 아래 색상으로 표시하여 몬스터와 구분되게 합니다. 위협 색상은 여전히 그 위에 표시됩니다."
+L["Enemy player color"] = "적 플레이어 색상"
+L["The health bar's color on a player you can attack."] = "공격할 수 있는 플레이어의 생명력 막대 색상입니다."
 end)

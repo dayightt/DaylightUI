@@ -1475,13 +1475,72 @@ end
 
 Movers.ARROWS = { UP = { 0, 1 }, DOWN = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 } }
 
+-- One nudge of the editor's frame. An arrow key reads Shift each step, so
+-- pressing it mid-hold switches to grid steps.
+local function nudgeOnce(dx, dy, keyboard)
+    if not editor.key then return end
+    local step = keyboard and shiftDown() and Movers.GRID or 1
+    Movers.Nudge(editor.key, dx * step, dy * step)
+    Movers.RefreshEditor()
+end
+
+-- Holding an arrow key or a nudge button keeps nudging, faster than the
+-- controller's repeat (see DUI.Repeat). The hold ends when the key or mouse
+-- button comes up, even if the editor never hears it (let go over a typing
+-- box), when the editor moves to another frame or closes, and when a fight
+-- starts. A held button stops nudging while the cursor is off it, and starts
+-- again when the cursor comes back.
+Movers.HOLD_WAIT = 0.35 -- seconds held before it starts repeating
+Movers.HOLD_BEAT = 0.04 -- seconds between repeats after that
+-- The running hold, and the key or button it's for.
+local hold, holdKey, holdButton
+
+-- Pass keepPressed when the mouse comes up on the button: the click that
+-- follows still needs pressed, so it doesn't nudge a second time.
+local function stopHold(keepPressed)
+    DUI.StopRepeat(hold)
+    if holdButton and not keepPressed then holdButton.pressed = nil end
+    hold, holdKey, holdButton = nil, nil, nil
+end
+
+-- One step at once, then the repeat. button: the nudge button held, else key is.
+local function startHold(dx, dy, key, button)
+    stopHold()
+    local mover = editor.key
+    local function held()
+        if editor.key ~= mover or not editor:IsShown() or InCombatLockdown() then return false end
+        if key then return type(IsKeyDown) ~= "function" or IsKeyDown(key) == true end
+        return type(IsMouseButtonDown) ~= "function" or IsMouseButtonDown("LeftButton") == true
+    end
+    local function step()
+        if button and not button:IsMouseOver() then return end
+        nudgeOnce(dx, dy, key ~= nil)
+    end
+    hold = DUI.Repeat(step, held, Movers.HOLD_WAIT, Movers.HOLD_BEAT)
+    holdKey, holdButton = key, button
+end
+
 local function nudgeButton(parent, dx, dy, text)
     local b = DUI.Widgets.Button(parent, text, Movers.EDITOR_ROW)
     b:SetWidth(Movers.EDITOR_BUTTON)
+    -- A mouse press nudges at once and keeps going while held, so the click
+    -- that ends it is already counted. A click with no press (the gamepad's)
+    -- nudges once.
+    b:HookScript("OnMouseDown", function(_, button)
+        if button ~= "LeftButton" or not editor.key then return end
+        startHold(dx, dy, nil, b)
+        b.pressed = true
+    end)
+    b:HookScript("OnMouseUp", function()
+        if hold and not holdKey then stopHold(true) end
+        -- Let go off the button: no click follows to clear it.
+        if not b:IsMouseOver() then b.pressed = nil end
+    end)
     b:SetScript("OnClick", function()
-        if editor.key then
-            Movers.Nudge(editor.key, dx, dy)
-            Movers.RefreshEditor()
+        if b.pressed then
+            b.pressed = nil
+        else
+            nudgeOnce(dx, dy)
         end
     end)
     return b
@@ -1671,8 +1730,9 @@ local function buildEditor()
         GameTooltip:Show()
     end)
     editor.under:HookScript("OnLeave", W.HideTooltip)
-    -- Arrow keys nudge it while this is open (Shift moves a grid step). Every
-    -- other key passes through to the game, and a box being typed in keeps them.
+    -- Arrow keys nudge it while this is open (Shift moves a grid step), and keep
+    -- nudging while held. Every other key passes through to the game, and a box
+    -- being typed in keeps them.
     editor:EnableKeyboard(true)
     editor:SetPropagateKeyboardInput(true)
     editor:SetScript("OnKeyDown", function(self, key)
@@ -1680,11 +1740,13 @@ local function buildEditor()
         local arrow = editor.key and Movers.ARROWS[key]
         self:SetPropagateKeyboardInput(not arrow)
         if arrow then
-            local step = shiftDown() and Movers.GRID or 1
-            Movers.Nudge(editor.key, arrow[1] * step, arrow[2] * step)
-            Movers.RefreshEditor()
+            startHold(arrow[1], arrow[2], key)
         end
     end)
+    editor:SetScript("OnKeyUp", function(_, key)
+        if hold and holdKey == key then stopHold() end
+    end)
+    editor:HookScript("OnHide", function() stopHold() end)
     editor:Hide()
     DUI.Motion.Window(editor, 6)
 end
@@ -1723,6 +1785,7 @@ function Movers.RefreshEditor()
 end
 
 function Movers.CloseEditor()
+    stopHold()
     if editor then DUI.Motion.Vanish(editor) end
 end
 

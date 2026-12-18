@@ -619,6 +619,39 @@ T.test("nameplate sample: a boss, rare or caster chip while its color is on", fu
     s.SetView("rare", false)
 end)
 
+T.test("nameplate sample: a Player chip while enemy players have their own color", function()
+    local DUI, ns = load()
+    local s = sample(ns, "bars")
+    local function has(key)
+        for _, v in ipairs(s.Views()) do if v.key == key then return true end end
+        return false
+    end
+    T.falsy(has("enemyPlayer"), "no chip while it's off")
+    DUI:Set("Nameplates", "enemyPlayerBar", true)
+    DUI:Set("Nameplates", "enemyPlayerColor", { 1, 0.5, 0 })
+    T.truthy(has("enemyPlayer"), "a chip once on")
+    local friendView = ns.Sample.friendView
+    s.SetView("enemyPlayer", true)
+    T.eq(ns.Sample.friendView, friendView, "the Friendly page's own Player chip is left alone")
+    for _, mode in ipairs({ "class", "gradient" }) do
+        DUI:Set("Nameplates", "healthColor", mode)
+        s.Refresh(600, 200)
+        if mode == "class" then
+            T.rgb(s.p.health.__barColor, { DUI.Style.Soften(1, 0.5, 0) }, "the enemy player's color")
+        else
+            local bar = DUI.Style.Bar(UIParent)
+            DUI.Gradients.PaintFrom(bar, { 1, 0.5, 0 })
+            local want = bar:GetStatusBarTexture().__gradient[2]
+            local g = s.p.health:GetStatusBarTexture().__gradient[2]
+            T.rgb({ g.r, g.g, g.b }, { want.r, want.g, want.b }, "a gradient made from it")
+        end
+    end
+    T.falsy(s.p.dragon:IsShown(), "no elite dragon on a player")
+    s.SetView("enemyPlayer", false)
+    s.Refresh(600, 200)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplate sample: the Friendly page's chips show a player's guild or an NPC's job", function()
     local DUI, ns = load()
     local s = sample(ns, "friendly")
