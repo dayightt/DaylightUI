@@ -101,9 +101,55 @@ local function ask(kind, bag, on)
     end)
 end
 
--- The game's answer: reads agree now, so the ticks are drawn from them.
+-- The game's answer: reads agree now, so the ticks are drawn from them. A bank
+-- tab's settings answer with their own events.
 function Keep.Register()
-    DUI.RegisterEvent("BAG_SLOT_FLAGS_UPDATED", refresh)
+    for _, e in ipairs({ "BAG_SLOT_FLAGS_UPDATED", "BANK_TAB_SETTINGS_UPDATED", "BANK_BAG_SLOT_FLAGS_UPDATED" }) do
+        DUI.RegisterEvent(e, refresh)
+    end
+end
+
+-- A bank bag: past the player's own bags (the bank window's strip).
+function Keep.InBank(bag)
+    local Bags = ns.Bags
+    return type(bag) == "number" and bag > Bags.NumBags() + Bags.NumProfession()
+end
+
+-- A bank bag's switches. Forever's bank is tabs (Bank.TabOf): a bought
+-- character tab past the first is a bank bag, and the game keeps that bag's
+-- switches (what it holds, whether Clean Up skips it) in the tab's settings,
+-- depositFlags, the same Enum.BagSlotFlags. The game's own tab settings write
+-- them with C_Bank.UpdateBankTabSettings, and the bank's Clean Up
+-- (C_Container.SortBank) reads them. A tab without settings falls back to the
+-- bag's own flag, as for the player's bags.
+local function tabFlags(bag)
+    if not (Keep.InBank(bag) and ns.Bank) then return nil end
+    local tab, bankType = ns.Bank.TabOf(bag)
+    if tab and type(tab.depositFlags) == "number" and bit then return tab, bankType end
+end
+
+local function flagOn(bag, name)
+    local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags[name]
+    if flag == nil then return false end
+    local tab = tabFlags(bag)
+    if tab then return bit.band(tab.depositFlags, flag) ~= 0 end
+    local get = C_Container.GetBagSlotFlag
+    return type(get) == "function" and get(bag, flag) == true
+end
+
+local function setFlag(bag, name, on)
+    local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags[name]
+    if flag == nil then return end
+    local tab, bankType = tabFlags(bag)
+    local update = C_Bank and C_Bank.UpdateBankTabSettings
+    if tab and type(update) == "function" then
+        local flags = bit.band(tab.depositFlags, bit.bnot(flag))
+        if on then flags = bit.bor(flags, flag) end
+        DUI.SafeCall(update, bankType, tab.ID, tab.name or "", tab.icon or "", flags)
+        return
+    end
+    local set = C_Container.SetBagSlotFlag
+    if type(set) == "function" then DUI.SafeCall(set, bag, flag, on) end
 end
 
 function Keep.Skipped(bag)
@@ -112,8 +158,7 @@ function Keep.Skipped(bag)
     if bag == 0 then
         real = type(C.GetBackpackAutosortDisabled) == "function" and C.GetBackpackAutosortDisabled() == true
     else
-        local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags.DisableAutoSort
-        real = flag ~= nil and type(C.GetBagSlotFlag) == "function" and C.GetBagSlotFlag(bag, flag) == true
+        real = flagOn(bag, "DisableAutoSort")
     end
     return Keep.Held("clean", bag, real)
 end
@@ -127,8 +172,7 @@ function Keep.SetSkipped(bag, on)
         if type(C.SetBackpackAutosortDisabled) == "function" then DUI.SafeCall(C.SetBackpackAutosortDisabled, on) end
         return
     end
-    local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags.DisableAutoSort
-    if flag ~= nil and type(C.SetBagSlotFlag) == "function" then DUI.SafeCall(C.SetBagSlotFlag, bag, flag, on) end
+    setFlag(bag, "DisableAutoSort", on)
 end
 
 -- Clean up toward the end (Bags > Layout). Daylight UI keeps it as its own
@@ -206,10 +250,14 @@ Keep.HOLDS_FALLBACK = { ClassEquipment = L["Equipment"], ClassConsumables = L["C
 function Keep.HoldsWord(name) return _G[Keep.HOLDS_WORD[name]] or Keep.HOLDS_FALLBACK[name] end
 
 -- Only an equipped plain bag holds what the player picks: not the backpack, nor
--- a profession bag (the game's ContainerFrame_CanContainerUseFilterMenu).
+-- a profession bag (the game's ContainerFrame_CanContainerUseFilterMenu). A
+-- bank bag does too: the bank's Clean Up and deposit put those kinds in it first.
 function Keep.CanHold(bag)
     local Bags = ns.Bags
-    if type(bag) ~= "number" or bag < 1 or bag > Bags.NumBags() or Bags.NumSlots(bag) <= 0 then return false end
+    if type(bag) ~= "number" or bag < 1 or Bags.NumSlots(bag) <= 0 then return false end
+    -- A bank tab's settings offer every kind, as the game's own do.
+    if Keep.InBank(bag) then return true end
+    if bag > Bags.NumBags() then return false end
     local inv = C_Container.ContainerIDToInventoryID and C_Container.ContainerIDToInventoryID(bag)
     if inv and type(IsInventoryItemProfessionBag) == "function" and IsInventoryItemProfessionBag("player", inv) then
         return false
@@ -218,16 +266,12 @@ function Keep.CanHold(bag)
 end
 
 function Keep.Holds(bag, name)
-    local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags[name]
-    local get = C_Container.GetBagSlotFlag
-    return Keep.Held(name, bag, flag ~= nil and type(get) == "function" and get(bag, flag) == true)
+    return Keep.Held(name, bag, flagOn(bag, name))
 end
 
 function Keep.SetHolds(bag, name, on)
-    local flag = Enum and Enum.BagSlotFlags and Enum.BagSlotFlags[name]
-    local set = C_Container.SetBagSlotFlag
     ask(name, bag, on == true)
-    if flag ~= nil and type(set) == "function" then DUI.SafeCall(set, bag, flag, on == true) end
+    setFlag(bag, name, on == true)
 end
 
 -- "Equipment, Junk", or nil when the bag holds anything.
@@ -276,6 +320,7 @@ end
 
 -- One bag's menu (a right-click on it in the strip), as the game's per-bag menu:
 -- what it holds (a plain bag only), then whether Clean Up and Sell junk skip it.
+-- A bank bag has no Sell junk row: selling only reads your own bags.
 function Keep.BagMenu(owner, bag)
     if ns.Bags.NumSlots(bag) <= 0 then return end
     shownMenu = { owner = owner, draw = function() Keep.BagMenu(owner, bag) end }
@@ -291,7 +336,7 @@ function Keep.BagMenu(owner, bag)
     keys[#keys + 1] = "skips"
     values.skips = string.format(L["%s is skipped by"], name)
     keys[#keys + 1], values.clean = "clean", BAG_FILTER_CLEANUP or L["Clean Up"]
-    keys[#keys + 1], values.sell = "sell", L["Sell junk"]
+    if not Keep.InBank(bag) then keys[#keys + 1], values.sell = "sell", L["Sell junk"] end
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
         if k == "clean" then Keep.SetSkipped(bag, not skipped(bag))
         elseif k == "sell" then Keep.SetSellSkipped(bag, not ns.Junk.BagSkipped(bag))
