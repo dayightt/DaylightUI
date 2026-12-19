@@ -417,6 +417,17 @@ T.test("padwheel: Menu wheel names shows every entry's name under it, off by def
     DUI:Set("ActionBars", "padHud.wheelNames", false)
     look(); settle()
     T.falsy(btn(3).st.name:IsShown(), "off again")
+    -- A page change eases the names over, as it does the middle's.
+    DUI:Set("ActionBars", "padHud.wheelNames", true)
+    look(); settle()
+    local M = DaylightUI.Motion
+    local swapped, real = {}, M.Swap
+    M.Swap = function(fs, text) swapped[fs] = text; return real(fs, text) end
+    WF.Page(1); look(); settle()
+    M.Swap = real
+    local n3 = btn(3).st.name
+    T.truthy(swapped[n3] ~= nil, "eased, not set")
+    T.eq(n3:GetText(), swapped[n3])
     T.deq(stub.errors, {}, "nothing errored")
     done()
 end)

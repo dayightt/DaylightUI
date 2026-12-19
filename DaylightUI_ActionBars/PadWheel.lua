@@ -527,11 +527,13 @@ function PadWheel.Look(fresh)
                 paintIcon(b)
             end
             if s.index == i then name = seg.label end
+            -- Its own name eases over on a page change, as the middle's does.
             local own = names and seg.label or ""
-            if st.nameText ~= own then
-                st.nameText = own
+            if st.name:IsShown() ~= names then st.name:SetShown(names) end
+            if not names or fresh or not paged then
                 st.name:SetText(own)
-                st.name:SetShown(own ~= "")
+            else
+                Motion.Swap(st.name, own)
             end
         elseif b:IsShown() then
             Motion.Tween(st.key, 0, 0, 0)
