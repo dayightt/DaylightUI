@@ -504,10 +504,8 @@ function Items.Ring(p, color)
 end
 
 -- Eases a slot's ring toward the accent while the pointer is on it.
--- p.hoverTo is where the ease is headed, p.hoverT where it is now. A leave can
--- come before the enter's ease has moved at all (slots gliding under the
--- pointer as a cleanup ends, issue 408): hoverT is still 0 then, so only the
--- target tells that the ease has to be turned back.
+-- hoverTo is where the ease is headed: a leave or hide can come before it has
+-- moved, so that decides whether to turn it back.
 function Items.Hover(btn, on, snap)
     local p = dressed[btn]
     if not p then return end

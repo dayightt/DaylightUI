@@ -776,9 +776,7 @@ T.test("bags: a slot's hover ring settles after a shine and when the bag closes"
     T.near(Items.Parts(rare).shell.opts.borderColor[1], 0.3, nil, "reopened: no stuck accent ring")
 end)
 
--- Issue 408: reaching into the bag just after Sort ends the hold, and the slots
--- glide under the pointer, so a slot can get its leave before the enter's ease
--- has moved at all. That leave still has to turn the ring back.
+-- A slot left or hidden just after Sort, before its ease has moved, lets its ring go.
 T.test("bags: a slot left before its hover eases in doesn't stay lit (sort)", function()
     local ns = login()
     local f = open(ns)
