@@ -56,12 +56,13 @@ end
 -- minimap (while a quest name or one of its icons is hovered). id nil restores
 -- them all. Only the frame's alpha and size are touched: Questie's own fades are
 -- on the texture, and its frame alpha is only used for a party member's
--- objective at 0.5 (QuestieFrame.lua's draw), which is `base` here. A world map
--- icon sits CENTER on the map pin, so scale grows it in place and Questie's own
--- zoom rescale stays out of the way. A minimap icon is placed by an offset from
--- the minimap's center (HereBeDragons-Pins: `pin:SetPoint("CENTER", Minimap,
--- "CENTER", x, y)`), and a frame's scale scales its offset, which would push it
--- outward, so that one grows by SetSize (its textures fill the frame).
+-- objective at 0.5 (QuestieFrame.lua's draw), which is `base` here.
+-- An icon grows by SetSize (its textures fill the frame), never by scale: each
+-- one is placed by a CENTER offset in its own scaled units, from the minimap's
+-- middle or (Questie 12.21's HereBeDragons) from one layer spanning the world
+-- map, whose zoom sets every icon's scale and divides the offset by it. A scale
+-- of ours pushed the icon away from its spot and undid the zoom's size, so it
+-- shrank and jumped as the mouse or the zoom moved.
 -- A grown icon keeps the mouse area it had at rest (hit rect insets): grown
 -- under a still mouse, it took the mouse from the icon or the bare map it was
 -- over (where Questie hovers a patrol path), that hover ended, all shrank back,
@@ -73,17 +74,27 @@ local LIT_KEY = {}
 local function keepReach(icon, s)
     local w, h = icon:GetSize()
     if type(w) ~= "number" or type(h) ~= "number" or s <= 0 then return end
-    -- The same cut either way: a minimap icon's size is already grown, and a
-    -- map icon's insets are in its own scaled units.
     local k = 1 - 1 / s
     icon:SetHitRectInsets(w * k / 2, w * k / 2, h * k / 2, h * k / 2)
 end
 
+-- Questie resized the icon itself meanwhile (a map change, its icon size
+-- setting): that size is the icon's resting size now, so a later restore doesn't
+-- put back the old one.
+local function rebase(icon, e)
+    local w, h = icon:GetSize()
+    if type(w) ~= "number" or type(h) ~= "number" then return end
+    if math.abs(w - e.setW) > 0.01 or math.abs(h - e.setH) > 0.01 then
+        e.w, e.h, e.setW, e.setH = w, h, w, h
+        e.s, e.fromS = 1, 1
+        icon:SetHitRectInsets(0, 0, 0, 0)
+    end
+end
+
 -- Questie reused this frame for something else; its draw already reset alpha and
--- size, so only the scale and the mouse area are left to undo.
+-- size, so only the mouse area is left to undo.
 local function recycled(icon, e)
     if icon.data == e.data then return false end
-    icon:SetScale(1)
     icon:SetHitRectInsets(0, 0, 0, 0)
     lit[icon] = nil
     return true
@@ -92,6 +103,7 @@ end
 local function litStep(t)
     for icon, e in pairs(lit) do
         if not recycled(icon, e) then
+            rebase(icon, e)
             if t >= 1 then
                 e.a, e.s = e.toA, e.toS
             else
@@ -99,7 +111,8 @@ local function litStep(t)
             end
             icon:SetAlpha(e.a)
             if e.fromS ~= e.toS then     -- fading icons keep their size
-                if e.w then icon:SetSize(e.w * e.s, e.h * e.s) else icon:SetScale(e.s) end
+                e.setW, e.setH = e.w * e.s, e.h * e.s
+                icon:SetSize(e.setW, e.setH)
                 keepReach(icon, e.s)
             end
         end
@@ -116,7 +129,10 @@ function Bridge.FocusIcons(id, dim, grow)
     if not id and next(lit) == nil then return end
     safe(function()
         for icon, e in pairs(lit) do
-            if not recycled(icon, e) then e.fromA, e.fromS, e.toA, e.toS = e.a, e.s, e.base, 1 end
+            if not recycled(icon, e) then
+                rebase(icon, e)
+                e.fromA, e.fromS, e.toA, e.toS = e.a, e.s, e.base, 1
+            end
         end
         local map = id and Bridge.Loaded() and module("QuestieMap")
         local byQuest = map and map.questIdFrames
@@ -125,16 +141,19 @@ function Bridge.FocusIcons(id, dim, grow)
                 local icon = _G[name]
                 if type(icon) == "table" and icon:IsVisible() then
                     local e = lit[icon]
-                    if not e then
+                    local w, h = icon:GetSize()
+                    if not e and type(w) == "number" and type(h) == "number" then
                         local data = icon.data
                         local o = type(data) == "table" and data.ObjectiveData
                         local base = type(o) == "table" and o.IsPartyObjective and 0.5 or 1
-                        e = { base = base, a = base, s = 1, fromA = base, fromS = 1, data = data }
-                        if icon.miniMapIcon then e.w, e.h = icon:GetSize() end
+                        e = { base = base, a = base, s = 1, fromA = base, fromS = 1, data = data,
+                            w = w, h = h, setW = w, setH = h }
                         lit[icon] = e
                     end
-                    e.toA = quest == id and e.base or e.base * dim
-                    e.toS = quest == id and grow or 1
+                    if e then
+                        e.toA = quest == id and e.base or e.base * dim
+                        e.toS = quest == id and grow or 1
+                    end
                 end
             end
         end
