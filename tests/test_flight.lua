@@ -896,3 +896,19 @@ T.test("flight map: the line is in Daylight UI's label ink, the time in the acce
     T.truthy(c.raw:find(pop .. "1:00|r", 1, true), "the time in the accent: " .. c.raw)
     T.truthy(c.raw:find("^Flight time: "), "the words in the line's own ink")
 end)
+
+T.test("flight map: its option has a card of its own, open with the flight timer off", function()
+    login()
+    local page = DaylightUI.Options.GetPage("QoL.flight")
+    local card, item
+    for _, g in ipairs(page.groups) do
+        for _, it in ipairs(g.items) do if it.key == "flightMapTime" then card, item = g, it end end
+    end
+    T.truthy(card, "the toggle is on the flight page")
+    T.falsy(card.switch, "no switch closes its card")
+    for _, it in ipairs(card.items) do
+        T.falsy(it.key == "flightTimer", "not in the flight timer's card")
+    end
+    T.falsy(item.disabled, "never greyed out with the timer off")
+    T.eq(item.since, "3.0.3", "marked new")
+end)
