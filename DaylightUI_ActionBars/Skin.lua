@@ -93,8 +93,9 @@ end
 
 -- Whether a bar's buttons sit on a background with a border. Controller bars
 -- have no background, so their round buttons keep their own glow.
+local NO_PANEL = { cdm = true, pad = true, padRound = true, padWheel = true }
 function Skin.OnPanel(key, L)
-    return key ~= nil and key ~= "cdm" and key ~= "padRound" and L.back == true and L.backBorder ~= false
+    return key ~= nil and not NO_PANEL[key] and L.back == true and L.backBorder ~= false
 end
 
 -- Shapes a button. st keeps its pieces (a button's parts, a CDM item's), host makes
@@ -353,12 +354,23 @@ function Skin.LookFor(key)
     if key == nil then return shared end
     local L = looks[key]
     if L then return L end
-    if key == "padRound" then
+    -- The controller's D-pad sides ("pad"), face buttons ("padRound") and wheel ("padWheel"):
+    -- Mixed (padShape) keeps All bars' shape, else round faces and wheel, square sides;
+    -- any other pick shapes every bar button that way, and the wheel stays round.
+    if key == "pad" or key == "padRound" or key == "padWheel" then
+        local db = ns.Settings()
+        local mode = key ~= "padWheel" and db and db.padShape or "mixed"
+        local shape
+        if mode == "square" or Skin.SHAPES[mode] then
+            shape = mode
+        else
+            shape = Skin.ShapeOf(shared) or (key ~= "pad" and "circle" or nil)
+        end
         L = shared
-        if not Skin.ShapeOf(shared) then
+        if shape and shared.shape ~= shape then
             L = {}
             for k, v in pairs(shared) do L[k] = v end
-            L.shape = "circle"
+            L.shape = shape
         end
         looks[key] = L
         return L
@@ -577,10 +589,11 @@ function Skin.SetBar(btn, key) barOf[btn] = key end
 local ownButtons = setmetatable({}, { __mode = "k" })
 function Skin.SetOwn(btn) ownButtons[btn] = true end
 -- A controller button gets the bars' shared look, round where the game's is (the
--- face buttons) unless every button already has a shape.
+-- face buttons) unless every button already has a shape, or the shape Button
+-- shapes (padShape) picks for all of them.
 function Skin.SetPad(btn, round)
     padButtons[btn] = true
-    barOf[btn] = round and "padRound" or nil
+    barOf[btn] = round and "padRound" or "pad"
 end
 
 -- a = the button's slot when the caller already has it.
