@@ -13,6 +13,8 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Nameplates", "Give the health bars of enemy players a color of your own, so they stand out from mobs (Nameplates › Health & Names)" },
+    }, fixed = {
+        { "Quests", "On game versions that don't let addons draw the quest marker, the game's own marker shows instead of none, with no errors" },
     } },
     { version = "3.0.2", date = "2026-12-17", summary = "A small update: a Combine stacks button for the bag, hold to nudge in unlock mode, and fixes for the minimap going empty indoors and the spell cost preview.", new = {
         { "Bags", "A Combine stacks button in the bag. Turn it on under Bags › Categories" },
