@@ -710,6 +710,38 @@ T.test("chat: the input box and its \"Say:\" follow the text size, and go back a
     T.eq(select(3, ChatFrame1EditBox:GetFont()), "")
 end)
 
+-- Once a whisper's hidden sender name becomes the typing box's tell target, the
+-- box reads its own font and shadow back secret. A player's error from a chat
+-- refresh: "Chat.lua:127: attempt to compare local 'file' (a secret string value)".
+T.test("chat: a typing box that reads its font back secret still follows the text size", function()
+    local DUI = login()
+    DUI:Set("Chat", "textSize", 18)
+    stub.RunTimers()
+    local eb = ChatFrame1EditBox
+    local getFont, getOffset, getColor = eb.GetFont, eb.GetShadowOffset, eb.GetShadowColor
+    local function secretAll(...)
+        local out = { ... }
+        for i = 1, select("#", ...) do out[i] = stub.Secret(out[i]) end
+        return unpack(out, 1, select("#", ...))
+    end
+    function eb:GetFont() return secretAll(getFont(self)) end
+    function eb:GetShadowOffset() return secretAll(getOffset(self)) end
+    function eb:GetShadowColor() return secretAll(getColor(self)) end
+    local sets = 0
+    local setFont = eb.SetFont
+    function eb:SetFont(...) sets = sets + 1 return setFont(self, ...) end
+    stub.chatModule.Chat.Refresh(DUI:GetModule("Chat"))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(sets, 0, "nothing set again when nothing changed")
+    DUI:Set("Chat", "textSize", 16)
+    DUI:Set("Chat", "outline", true)
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(select(2, getFont(eb)), 16, "the new size still reaches the box")
+    T.eq(select(3, getFont(eb)), "OUTLINE")
+    eb.GetFont, eb.GetShadowOffset, eb.GetShadowColor, eb.SetFont = nil, nil, nil, nil
+end)
+
 T.test("chat: the typing box can open at the bottom", function()
     local DUI = login()
     DUI:Set("Chat", "inputAt", "bottom")

@@ -221,7 +221,7 @@ return {
         ["DaylightUI_Quests/GiverTips.lua"] = 2,
         ["DaylightUI_Quests/Items.lua"] = 3,
         ["DaylightUI_Quests/Journal.lua"] = 5,
-        ["DaylightUI_Quests/Nav.lua"] = 4,
+        ["DaylightUI_Quests/Nav.lua"] = 5,   -- + IsForbidden on the game marker's pieces (newer clients forbid them)
         ["DaylightUI_Quests/QuestieBridge.lua"] = 1,
         ["DaylightUI_Quests/Route.lua"] = 1,
         ["DaylightUI_Quests/Spots.lua"] = 5,
