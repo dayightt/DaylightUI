@@ -81,7 +81,7 @@ function Clicks.Focus(q)
     if not (ST and ST.SetSuperTrackedQuestID) then return end
     local on = ST.GetSuperTrackedQuestID and ST.GetSuperTrackedQuestID() == q.id
     if DUI.Sound then DUI.Sound.Play("click") end   -- same click as the journal's Focus
-    ST.SetSuperTrackedQuestID(on and 0 or q.id)
+    DUI.SafeCall(ST.SetSuperTrackedQuestID, on and 0 or q.id)
 end
 
 -- Inserts the quest's link into an open chat box (DUI.InsertLink, which never

@@ -178,3 +178,72 @@ T.test("no Cooldown Manager at all: no button", function()
     T.isnil(cdmButton(active), "nothing to open")
     T.eq(#active(), 4, "Daylight UI's alone")
 end)
+
+-- A player's report, with the controller UI on: "the game blocked
+-- SetPreferredGamepadInteractTarget()", then Back and interact refused until a
+-- reload. The game menu's own AddButton (GameMenuFrame.lua) also puts each button
+-- in its `buttons` list, and its OnHide walks that list with the controller UI on
+-- (ResetGamepadButtons). A button put there from addon code is read as the menu
+-- closes, so the close runs tainted, the controller's binding stack is rebuilt
+-- tainted, and its interact icon's call is refused for the session. Faked line
+-- for line: the shared template's AddButton (MainMenuFrameTemplates.lua) makes
+-- the button, the game menu's adds it to the list.
+T.test("controller UI: closing the game menu after Daylight UI's buttons were added runs clean", function()
+    local DUI = stub.Load({ login = false })
+    _G.ADDONS = "AddOns"
+    local blocked = {}
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local active = {}
+    local mixin = {}
+    function mixin.AddButton(self, text, fn, isDisabled, disabledText)
+        local b = CreateFrame("Button", nil, self)
+        b:SetText(text)
+        b:SetScript("OnClick", fn)
+        b:SetEnabled(not isDisabled)
+        b.layoutIndex = #active + 1
+        active[#active + 1] = b
+        return b
+    end
+    _G.MainMenuFrameMixin = mixin
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() _G.MainMenuFrameMixin, _G.InputUtil = nil, nil end
+    local menu = CreateFrame("Frame", "GameMenuFrame", UIParent)
+    menu.buttonPool = { EnumerateActive = function() local i = 0 return function() i = i + 1 return active[i] end end }
+    local listedBy = {}
+    function menu:AddButton(...)
+        local b = mixin.AddButton(self, ...)
+        table.insert(self.buttons, b)
+        listedBy[b] = stub.AddonOnStack() or false
+        return b
+    end
+    function menu:MarkDirty() end
+    function menu:InitButtons()
+        self.buttons = {}
+        active = {}
+        self:AddButton("Options"); self:AddButton("AddOns"); self:AddButton("Macros")
+        active[2].topPadding = 20
+    end
+    menu:Hide()
+    menu:SetScript("OnShow", function(self) self:InitButtons() end)
+    menu:SetScript("OnHide", function(self)
+        if not InputUtil.IsGamepadUIEnabled() then return end
+        for _, b in ipairs(self.buttons) do
+            local by = listedBy[b]
+            if by then
+                blocked[#blocked + 1] = by
+                stub.FireEvent("ADDON_ACTION_FORBIDDEN", by, "SetPreferredGamepadInteractTarget()")
+            end
+        end
+    end)
+    stub.FireEvent("PLAYER_LOGIN")
+    menu:Show()
+    T.truthy(#active >= 4, "Daylight UI's buttons are in the menu")
+    T.eq(active[4].layoutIndex, 1.5, "Daylight UI's right above AddOns")
+    menu:Hide()
+    T.eq(#blocked, 0, "the menu's close read a button added by " .. tostring(blocked[1]))
+    menu:Show()
+    active[4]:Click()
+    T.falsy(menu:IsShown(), "a click closes the menu")
+    T.truthy(DUI.OptionsPanel.IsShown(), "and opens the options")
+    T.eq(#blocked, 0, "the menu's close read a button added by " .. tostring(blocked[1]))
+end)

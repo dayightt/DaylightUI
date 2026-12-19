@@ -238,6 +238,41 @@ T.test("ah window: with DaylightMogul loaded nothing is built or parked", functi
     if page then T.eq(page.hidden(), true, "no options page") end
 end)
 
+-- DaylightMogul parks the game's frame with the window kit (Win.Follow, aside)
+-- and its "Game's Auction House" link lends it back. A player saw the AH close
+-- at that click and no window at all on the next visit.
+T.test("ah window: a frame lent to the game shows, and the next visit parks it again", function()
+    local A = load({ mogul = true })
+    local seen = {}
+    local def = DaylightUI.Win.Follow({ key = "mogul-ah", frames = { ah = game }, aside = { ah = true },
+        changed = function(_, shown, away) seen[#seen + 1] = { shown = shown, away = away } end })
+    local F = DaylightUI.Win.Followers
+    AHW.Open()
+    frame(A, 3)
+    T.eq(game():GetParent(), aside(), "held aside as it loaded")
+    T.truthy(F.Parked(def, "ah") and F.Shown(def, "ah"), "the follower saw it open")
+    T.truthy(seen[1] and seen[1].shown, "Mogul's window is told to open")
+    -- the link: the game's own window for this visit
+    T.eq(F.Lend(def, "ah"), true)
+    frame(A, 3)
+    T.truthy(AHW.IsOpen(), "the AH stays open")
+    T.eq(game():GetParent(), UIParent, "the game's window is back on screen")
+    T.truthy(game():IsVisible(), "and seen")
+    T.eq(game():GetWidth(), 800)
+    -- closed, then the next visit
+    AHW.Close()
+    frame(A, 3)
+    T.falsy(game():IsShown())
+    T.eq(game():GetParent(), aside(), "parked again once closed")
+    local before = #seen
+    AHW.Open()
+    frame(A, 3)
+    T.truthy(AHW.IsOpen())
+    T.truthy(game():IsShown(), "the game's frame shows again, held aside")
+    T.truthy(seen[before + 1] and seen[before + 1].shown, "Mogul's window is told to open again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("ah window: the sub line says how fresh the prices are, with the Full scan link", function()
     local A = load()
     AHW.Open()

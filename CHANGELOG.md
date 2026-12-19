@@ -1,3 +1,20 @@
+# DaylightUI 3.0.3
+
+A health bar color of your own for enemy players' nameplates, better Korean, and fixes for the quest marker, Questie's map icons and the controller after the game menu.
+
+## New
+- Nameplates: Give the health bars of enemy players a color of your own, so they stand out from mobs (Nameplates › Health & Names)
+
+## Changed
+- Translations: Korean now uses the Korean client's own words throughout (thanks jSeunge)
+
+## Fixed
+- Quests: On game versions that don't let addons draw the quest marker, the game's own marker shows instead of none, with no errors
+- Quests: With Questie, hovering a quest or its map icon no longer makes Questie's map icons shrink and jump away, and zooming the map no longer shakes them
+- Chat: Fixed a chat error that could fill BugSack when the chat refreshed its look, like when you switched chat tabs
+- Character: Changing an equipment set's icon no longer shows an error as the icon window closes
+- Controller: With the controller UI on, closing the game menu no longer leaves Back, interact and other controller buttons blocked until a reload
+
 # DaylightUI 3.0.2
 
 A small update: a Combine stacks button for the bag, hold to nudge in unlock mode, and fixes for the minimap going empty indoors and the spell cost preview.
