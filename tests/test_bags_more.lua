@@ -4968,7 +4968,7 @@ T.test("bags: the bank and the alts viewer have rows of their own", function()
         for i, e in ipairs(API.Icons(row)) do out[i] = e.key end
         return table.concat(out, " ")
     end
-    T.eq(keys("bank"), "view slots deposit sort")
+    T.eq(keys("bank"), "view slots stack deposit sort")
     local me = API.For("Neon")
     local f = ns.Bank.window
     local h = me.HideIcon("bank", "slots")
