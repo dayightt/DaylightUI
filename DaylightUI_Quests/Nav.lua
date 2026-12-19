@@ -16,6 +16,11 @@
 -- The game's marker is hidden by setting its own pieces (Icon, Arrow,
 -- DistanceText, IconBorder) to alpha 0. The game sets the frame's alpha every
 -- frame but never the pieces'. No hook. Restored when this marker is off.
+--
+-- Newer clients refuse addons all of this: the navigation calls, measuring its
+-- frame, the game marker's pieces. Whichever way a refusal shows (an error, a
+-- secret spot, no C_Navigation, a forbidden piece), this marker gives way to the
+-- game's for the rest of the session, so the player always has one.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -60,7 +65,7 @@ local Nav = {
 }
 ns.Nav = Nav
 
-local mod, f, trail, gameHidden, listening
+local mod, f, trail, gameHidden, listening, refused
 local cur = { alpha = 0, x = nil, y = nil }
 local glide          -- { fx, fy, t } while gliding to a new spot
 
@@ -75,20 +80,42 @@ local function api(name)
     return type(t) == "table" and type(t[name]) == "function" and t[name] or nil
 end
 
+-- The client refused something: hand the player back the game's marker.
+local function giveWay()
+    if refused then return end
+    refused = true
+    Nav.Refresh()
+end
+
+-- Whether this marker can run on this client.
+function Nav.Usable()
+    return not refused and api("GetFrame") ~= nil
+end
+
 local function navCall(name)
     local fn = api(name)
     if not fn then return nil end
     local ok, v = pcall(fn)
     if ok then return v end
+    giveWay()
 end
 
 -- Hides the game's marker pieces while this marker is on, restores them when off.
+-- A forbidden piece can't be touched: the marker gives way instead.
 local function hideGame(on)
     local g = _G.SuperTrackedFrame
     if type(g) ~= "table" then return end
     for _, key in ipairs(Nav.GAME_PIECES) do
         local p = g[key]
-        if type(p) == "table" and type(p.SetAlpha) == "function" then p:SetAlpha(on and 0 or 1) end
+        if type(p) == "table" and type(p.SetAlpha) == "function" then
+            local asked, forbidden = true, false
+            if type(p.IsForbidden) == "function" then asked, forbidden = pcall(p.IsForbidden, p) end
+            -- Pieces already hidden come back when giving way.
+            if not asked or forbidden == true or not DUI.SafeCall(p.SetAlpha, p, on and 0 or 1) then
+                if on then gameHidden = true; giveWay() end
+                return
+            end
+        end
     end
     gameHidden = on
 end
@@ -204,7 +231,8 @@ end
 -- Where the client's frame is, in this frame's units (nil = nowhere).
 local function navSpot(nav)
     local ok, x, y = pcall(nav.GetCenter, nav)
-    if not ok or type(x) ~= "number" or type(y) ~= "number" or secret(x) then return nil end
+    if not ok or secret(x) or secret(y) then giveWay(); return nil end
+    if type(x) ~= "number" or type(y) ~= "number" then return nil end
     local k = nav:GetEffectiveScale() / f:GetEffectiveScale()
     return x * k, y * k
 end
@@ -376,6 +404,7 @@ local function onUpdate(_, dt)
     local x, y = navSpot(nav)
     if not x then return end
     local clamped = navCall("WasClampedToScreen") == true
+    if refused then return end
     local turn
     if clamped then x, y, turn = edge(x, y) end
 
@@ -469,7 +498,7 @@ end
 -- Applies on/off, style and scale from the settings.
 function Nav.Refresh()
     if not mod then return end
-    if not enabled() then
+    if not enabled() or not Nav.Usable() then
         if f then
             f:SetScript("OnUpdate", nil)
             f:Hide()
@@ -482,6 +511,7 @@ function Nav.Refresh()
     useLook()
     buildTrail():Show()
     hideGame(true)
+    if refused then return end
     f:SetScript("OnUpdate", onUpdate)
     f:Show()
 end
@@ -513,7 +543,7 @@ function Nav.Enable(m)
         DUI.RegisterEvent("SUPER_TRACKING_CHANGED", Nav.ForgetZone)
         -- The game's marker loads with its own addon; hide it once it's there.
         DUI.RegisterEvent("ADDON_LOADED", function(_, name)
-            if name == "Blizzard_QuestNavigation" and enabled() then hideGame(true) end
+            if name == "Blizzard_QuestNavigation" and enabled() and Nav.Usable() then hideGame(true) end
         end)
     end
     Nav.Refresh()

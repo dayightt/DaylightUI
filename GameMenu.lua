@@ -1,5 +1,5 @@
 -- Adds a "DaylightUI" entry to the Escape menu that opens the options, and a
--- Cooldown Manager entry under it. Both go through the menu's own AddButton list,
+-- Cooldown Manager entry under it. Both are made by the menu's own button pool,
 -- so they match the other buttons even unskinned. The Skins module dresses the whole menu when it's on.
 --
 -- No protected calls: GameMenuFrame and its buttons aren't secure, and this
@@ -85,18 +85,29 @@ local function fitLabel(btn)
     fs:SetWidth(w - LABEL_INSET * 2)
 end
 
+-- The game menu's own AddButton also puts the button in its `buttons` list, and
+-- with the controller UI on the menu walks that list as it closes. A button
+-- added from addon code there runs the close tainted, and the game then refuses
+-- the controller's interact, Back and bindings for the rest of the session. The
+-- shared menu template's AddButton makes the same button without the list.
+local function addButton(menu, ...)
+    local base = type(_G.MainMenuFrameMixin) == "table" and _G.MainMenuFrameMixin.AddButton
+    if type(base) == "function" then return base(menu, ...) end
+    return menu:AddButton(...)
+end
+
 -- The menu builds its buttons from a list (InitButtons/AddButton) with gaps
 -- between sections. Daylight UI's goes right above AddOns, taking the gap above it so
 -- it heads that section, and the menu lays itself out to fit.
 local function addToMenu(menu)
-    local b = menu:AddButton(LABEL, function()
+    local b = addButton(menu, LABEL, function()
         closeMenu()
         DUI.OptionsPanel.Show()
     end)
     local cd
     if hasCooldowns() then
         local ok, why = cooldownsAvailable()
-        cd = menu:AddButton(inGradient("DUI " .. L["Cooldown Manager"]), function()
+        cd = addButton(menu, inGradient("DUI " .. L["Cooldown Manager"]), function()
             closeMenu()
             openCooldowns()
         end, not ok, why)
