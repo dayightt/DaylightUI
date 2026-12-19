@@ -112,9 +112,18 @@ end
 -- Sets the Daylight font on a FontString or chat frame, keeping the game's size, and only
 -- touches what differs. On a chat frame every font or shadow call rebuilds all its
 -- lines and their links, so setting it repeatedly would swallow link clicks.
+-- Once the game's typing box has gone secret (a whisper's hidden sender name as its
+-- tell target) it reads its own font and shadow back secret, which can't be
+-- compared: what Daylight UI last set on it stands in for them.
+local applied = setmetatable({}, { __mode = "k" })
 local function font(obj, size, flags)
     if type(obj) ~= "table" or not obj.GetFont then return end
     local file, current, currentFlags = obj:GetFont()
+    local last = applied[obj]
+    if secret(file) or secret(current) or secret(currentFlags) then
+        file, current, currentFlags = last and last[1], last and last[2], last and last[3]
+    end
+    if secret(size) then size = nil end
     size = size or current
     flags = flags or ""
     if type(size) ~= "number" then return end
@@ -127,13 +136,26 @@ local function font(obj, size, flags)
     if file ~= want or size ~= current or (currentFlags or "") ~= flags or familyMissing then
         Style.SetFace(obj, want, size, flags, 0.9)
     end
+    if not last then
+        last = {}
+        applied[obj] = last
+    end
+    last[1], last[2], last[3] = want, size, flags
     if obj.SetShadowOffset and obj.GetShadowOffset then
         local x, y = obj:GetShadowOffset()
-        if x ~= 1 or y ~= -1 then obj:SetShadowOffset(1, -1) end
+        if secret(x) or secret(y) then
+            if not last.offset then obj:SetShadowOffset(1, -1) end
+        elseif x ~= 1 or y ~= -1 then
+            obj:SetShadowOffset(1, -1)
+        end
+        last.offset = true
         local r, g, b, a = obj:GetShadowColor()
-        if r ~= 0 or g ~= 0 or b ~= 0 or type(a) ~= "number" or math.abs(a - 0.9) > 0.01 then
+        if secret(r) or secret(g) or secret(b) or secret(a) then
+            if not last.shadow then obj:SetShadowColor(0, 0, 0, 0.9) end
+        elseif r ~= 0 or g ~= 0 or b ~= 0 or type(a) ~= "number" or math.abs(a - 0.9) > 0.01 then
             obj:SetShadowColor(0, 0, 0, 0.9)
         end
+        last.shadow = true
     end
 end
 
@@ -144,7 +166,7 @@ function Chat.TextSize()
     if cfg and (cfg.textSize or 0) > 0 then return cfg.textSize end
     local cf = _G.ChatFrame1
     local size = type(cf) == "table" and cf.GetFont and select(2, cf:GetFont())
-    return type(size) == "number" and math.floor(size + 0.5) or 14
+    return type(size) == "number" and not secret(size) and math.floor(size + 0.5) or 14
 end
 
 -- Tab label size (tabSize). In Classic it's also set on the game's labels under
@@ -186,7 +208,10 @@ end
 
 local function inputFont(obj)
     if type(obj) ~= "table" or not obj.GetFont then return end
-    if not ownSize[obj] then ownSize[obj] = select(2, obj:GetFont()) end
+    if not ownSize[obj] then
+        local own = select(2, obj:GetFont())
+        if not secret(own) then ownSize[obj] = own end
+    end
     local size = Chat.InputSize() or ownSize[obj]
     font(obj, size, (cfg and cfg.outline) and "OUTLINE" or "")
 end

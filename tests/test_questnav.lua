@@ -868,3 +868,68 @@ T.test("plate kind: many plates read the quest log once per change, and not at a
     T.eq(walks, 2, "QuestieDB not asked when Questie answered")
     ns.Bridge.PlateKind = plateKind
 end)
+
+-- 1.60.2 (PTR) refuses addons the client's navigation frame: every C_Navigation
+-- call, measuring the frame, and the game marker's icon, arrow, distance and
+-- border. However the refusal shows (an error, a secret spot, a missing table,
+-- a forbidden piece), the player must keep a marker: Daylight UI's gives way to
+-- the game's, quietly.
+local function gaveWay(ns, what)
+    T.eq(#stub.errors, 0, what .. ": " .. tostring(stub.errors[1]))
+    T.eq(SuperTrackedFrame.Icon:GetAlpha(), 1, what .. ": the game's icon is left showing")
+    T.eq(SuperTrackedFrame.DistanceText:GetAlpha(), 1, what .. ": the game's distance is left showing")
+    local f = ns.Nav.Frame()
+    T.falsy(f and f:IsShown(), what .. ": Daylight UI's marker is gone")
+end
+
+T.test("quest marker: a client that refuses its navigation calls gets the game's marker back", function()
+    local ns = load({})
+    for k in pairs(C_Navigation) do C_Navigation[k] = function() error("blocked") end end
+    for _ = 1, 3 do stub.RunOnUpdate(ns.Nav.Frame(), 0.1) end
+    gaveWay(ns, "refused calls")
+    DaylightUI:Set("Quests", "nav.style", "pillar"); stub.RunTimers()
+    gaveWay(ns, "a setting change after")
+end)
+
+T.test("quest marker: a client without C_Navigation never hides the game's marker", function()
+    local ns = load({ before = function() C_Navigation = nil end })
+    gaveWay(ns, "no C_Navigation")
+end)
+
+T.test("quest marker: a frame that can't be measured gives the game's marker back", function()
+    local ns, nav = load({})
+    nav.frame.GetCenter = function() error("blocked") end
+    stub.RunOnUpdate(ns.Nav.Frame(), 0.1)
+    gaveWay(ns, "GetCenter refused")
+end)
+
+T.test("quest marker: a secret spot gives the game's marker back", function()
+    local ns, nav = load({})
+    nav.frame.GetCenter = function() return stub.Secret(400), stub.Secret(300) end
+    stub.RunOnUpdate(ns.Nav.Frame(), 0.1)
+    gaveWay(ns, "secret spot")
+end)
+
+T.test("quest marker: forbidden game marker pieces are left alone", function()
+    local ns = load({ settings = {}, before = function() end })
+    for _, k in ipairs({ "Icon", "Arrow", "IconBorder", "DistanceText" }) do
+        local p = SuperTrackedFrame[k]
+        p.IsForbidden = function() return true end
+        p.SetAlpha = function() error("forbidden") end
+    end
+    DaylightUI:Set("Quests", "nav.marker", true); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.falsy(ns.Nav.Frame() and ns.Nav.Frame():IsShown(), "Daylight UI's marker is gone")
+end)
+
+T.test("quest focus: a refused priority quest call doesn't break the click", function()
+    local ns = load({ settings = {} })
+    local set = C_SuperTrack.SetSuperTrackedQuestID
+    C_SuperTrack.SetSuperTrackedQuestID = function() error("blocked") end
+    local ok, err = pcall(ns.Clicks.Focus, { id = 100 })
+    T.truthy(ok, tostring(err))
+    ok, err = pcall(ns.Journal.Do, "focus", { id = 100 })
+    T.truthy(ok, tostring(err))
+    C_SuperTrack.SetSuperTrackedQuestID = set
+    stub.errors = {}
+end)

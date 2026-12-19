@@ -7097,8 +7097,11 @@ local function iconLists(first)
     return lists
 end
 
+-- No lists means the picker has closed and let them go. Its scroll bar polls
+-- on its own clock and can still ask in the moment the window hides.
 local function iconCount(f)
     local l, n = f.lists, 0
+    if not l then return 0 end
     if f.kind ~= "spell" then n = n + #l.own + #l.item end
     if f.kind ~= "item" then n = n + #l.spell end
     return n
