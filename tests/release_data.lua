@@ -1853,7 +1853,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "3.0.2",
+    ["notesSeen"] = "3.0.3",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -4544,6 +4544,10 @@ return {
     ["Nameplates.dotTint"] = true,
     ["Nameplates.dotsDoesItDie"] = true,
     ["Nameplates.eliteDragon"] = true,
+    ["Nameplates.enemyPlayerBar"] = false,
+    ["Nameplates.enemyPlayerColor.1"] = 0.95,
+    ["Nameplates.enemyPlayerColor.2"] = 0.46,
+    ["Nameplates.enemyPlayerColor.3"] = 0.12,
     ["Nameplates.execute"] = "off",
     ["Nameplates.executeAccent"] = true,
     ["Nameplates.executeColor.1"] = 0.9,
@@ -11725,5 +11729,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "3.0.2",
+  ["version"] = "3.0.3",
 }
