@@ -390,6 +390,48 @@ T.test("padwheel: its name shows in the middle", function()
     done()
 end)
 
+T.test("padwheel: Menu wheel names shows every entry's name under it, off by default", function()
+    local DUI = setup()
+    open()
+    T.falsy(DUI:Get("ActionBars", "padHud.wheelNames"), "off by default")
+    T.falsy(btn(3).st.name:IsShown(), "only the middle's name")
+    DUI:Set("ActionBars", "padHud.wheelNames", true)
+    look(); settle()
+    local n = btn(3).st.name
+    T.truthy(n:IsShown())
+    T.eq(n:GetText(), "Character")
+    local _, rel, rp = n:GetPoint(1)
+    T.eq(rel, btn(3), "on its button, so it moves and fades with it"); T.eq(rp, "BOTTOM")
+    T.truthy(same({ n:GetTextColor() }, ink("TEXT")))
+    -- Pointing keeps it, and the middle still names the pointed one.
+    WF.Point(3)
+    look(); settle()
+    T.truthy(n:IsShown()); T.eq(PW().holder.name:GetText(), "Character")
+    -- The next page's entries name themselves.
+    WF.Point(0)
+    WF.Open(2); look(); settle()
+    for i = 1, 8 do
+        local b = btn(i)
+        if b:IsShown() then T.truthy(b.st.name:IsShown() and (b.st.name:GetText() or "") ~= "", "button " .. i) end
+    end
+    DUI:Set("ActionBars", "padHud.wheelNames", false)
+    look(); settle()
+    T.falsy(btn(3).st.name:IsShown(), "off again")
+    -- A page change eases the names over, as it does the middle's.
+    DUI:Set("ActionBars", "padHud.wheelNames", true)
+    look(); settle()
+    local M = DaylightUI.Motion
+    local swapped, real = {}, M.Swap
+    M.Swap = function(fs, text) swapped[fs] = text; return real(fs, text) end
+    WF.Page(1); look(); settle()
+    M.Swap = real
+    local n3 = btn(3).st.name
+    T.truthy(swapped[n3] ~= nil, "eased, not set")
+    T.eq(n3:GetText(), swapped[n3])
+    T.deq(stub.errors, {}, "nothing errored")
+    done()
+end)
+
 T.test("padwheel: an empty spot on page 3 has no button", function()
     setup()
     open(3)
