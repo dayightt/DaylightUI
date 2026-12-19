@@ -181,6 +181,9 @@ function F.Install()
     stance.BackgroundWatermark:SetAtlas("gamepad-actionbar-stance-backing")
     main.PageUnit.LeftClassAction = makeButton(main.PageUnit, "PadFakeLeftClass")
     main.PageUnit.RightClassAction = makeButton(main.PageUnit, "PadFakeRightClass")
+    -- Hung below both triggers' bar, as the game has them (MainActionBarFrame.xml).
+    main.PageUnit.LeftClassAction:SetPoint("TOPRIGHT", bottom, "BOTTOMLEFT", 30, -4)
+    main.PageUnit.RightClassAction:SetPoint("TOPLEFT", bottom, "BOTTOMRIGHT", -30, -4)
     -- The green L and red R targeting markers above the bars (MainActionBarFrame.xml):
     -- the game only changes their atlas and shows or hides the pressed highlight.
     local unit = main.PageUnit
@@ -212,6 +215,8 @@ function F.Install()
     -- class button (ClassActionFlyout.lua).
     unit.LeftInputPrompt = CreateFrame("Frame", nil, unit)
     unit.RightInputPrompt = CreateFrame("Frame", nil, unit)
+    unit.LeftInputPrompt:SetPoint("TOP", unit.LeftClassAction, "BOTTOM", 0, -6)
+    unit.RightInputPrompt:SetPoint("TOP", unit.RightClassAction, "BOTTOM", 0, -6)
     unit.LeftInputPrompt:Hide()
     unit.RightInputPrompt:Hide()
     -- Each button's slot, as seen in game: the top bar's D-pad side holds the
