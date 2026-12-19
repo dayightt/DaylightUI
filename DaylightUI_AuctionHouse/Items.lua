@@ -39,22 +39,27 @@ local LINK_SUFFIX = "^item:([^:|]*):[^:|]*:[^:|]*:[^:|]*:[^:|]*:[^:|]*:([^:|]*)"
 local LINK_ID = "^item:([^:|]*)"
 local OWN_KEY = "^(%d+):(%-?%d+)$"   -- a price key of ours: "7429:-15"
 
--- Keep Chinese prefixes out of the shared, suffix-only saved cache.
+-- A suffix ID can have different words in each language on the same account.
 local locale = GetLocale and GetLocale()
-local chineseWords = (locale == "zhCN" or locale == "zhTW") and {} or nil
+local prefixField = (locale == "zhCN" or locale == "zhTW" or locale == "koKR")
+    and ("suffixPrefixes_" .. locale)
+-- An untranslated name can still have a trailing modifier. Keep it local to this session.
+local fallback = prefixField and {}
 local function suffixWords()
-    return chineseWords or ns.DB.Suffixes()
+    return fallback or ns.DB.Suffixes()
 end
 
+-- Returns plain text and whether it precedes the base name, or nil for no match.
 local function modifierWords(whole, id)
     local base = whole and Items.Name(id)
     if not base or base == "" or #whole <= #base then return nil end
-    if chineseWords and string.sub(whole, -#base) == base then
+    if prefixField and string.sub(whole, -#base) == base then
         local prefix = string.sub(whole, 1, #whole - #base)
-        if string.find(prefix, "%S") then return { prefix = prefix } end
+        if string.find(prefix, "%S") then return prefix, true end
+        return nil
     end
     if #whole <= #base + 1 then return nil end
-    if string.sub(whole, 1, #base + 1) == base .. " " then return string.sub(whole, #base + 2) end
+    if string.sub(whole, 1, #base + 1) == base .. " " then return string.sub(whole, #base + 2), false end
     return nil
 end
 
@@ -76,9 +81,10 @@ end
 
 -- Keeps a suffix's words for showing its name ("of the Defender"), once. Words
 -- only ever name a suffix: they never decide which price an item gets.
-local function learn(suffix, words)
-    local all = suffixWords()
-    if not words or all[suffix] then return end
+local function learn(suffix, words, prefix)
+    if not words then return end
+    local all = prefix and ns.DB.Table(prefixField) or suffixWords()
+    if all[suffix] then return end
     all[suffix] = words
     tell()
 end
@@ -248,6 +254,7 @@ function Items.LearnKey(itemKey, link)
         pair(link, suffix)
         learn(suffix, wordsIn(link, id))
     end
+    if prefixField and ns.DB.Table(prefixField)[suffix] then return end
     if suffixWords()[suffix] or not (C_AuctionHouse and C_AuctionHouse.GetItemKeyInfo) then return end
     local info = C_AuctionHouse.GetItemKeyInfo(itemKey)
     if type(info) == "table" and type(info.itemName) == "string"
@@ -434,8 +441,10 @@ function Items.KeyName(key, base)
     local id = tonumber(idText)
     base = base or Items.Name(id)
     if not base then return nil end
-    local words = suffixWords()[tonumber(suffixText)]
-    if chineseWords and type(words) == "table" then return words.prefix .. base end
+    local suffix = tonumber(suffixText)
+    local prefix = prefixField and ns.DB.Table(prefixField)[suffix]
+    if prefix then return prefix .. base end
+    local words = suffixWords()[suffix]
     if words then return base .. " " .. words end
     return string.format(ns.L["%s (unknown suffix)"], base)
 end
