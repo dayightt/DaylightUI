@@ -354,12 +354,9 @@ function Skin.LookFor(key)
     if key == nil then return shared end
     local L = looks[key]
     if L then return L end
-    -- The controller's buttons: the bars' D-pad sides ("pad"), their face buttons
-    -- ("padRound") and the menu wheel ("padWheel"). Mixed Button shapes (padShape,
-    -- the default) is what they always had: the shape picked for All bars, and
-    -- with none picked the game's round face buttons and wheel and square sides.
-    -- Any other pick gives every button on the bars that one shape; the wheel
-    -- stays round.
+    -- The controller's D-pad sides ("pad"), face buttons ("padRound") and wheel ("padWheel"):
+    -- Mixed (padShape) keeps All bars' shape, else round faces and wheel, square sides;
+    -- any other pick shapes every bar button that way, and the wheel stays round.
     if key == "pad" or key == "padRound" or key == "padWheel" then
         local db = ns.Settings()
         local mode = key ~= "padWheel" and db and db.padShape or "mixed"
