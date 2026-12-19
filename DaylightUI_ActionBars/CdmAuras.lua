@@ -747,8 +747,7 @@ function A.UpdateIcon(id)
     local function update(h)
         if not h then return end
         h.sid = sid
-        if h.under then h.under:SetTexture(tex) end
-        local icon = h.Icon and h.Icon.Icon
+        local icon = h.ownBar == "aura" and h.Icon.Icon or h.under
         if icon then icon:SetTexture(tex) end
         local face = h.face
         if face then
