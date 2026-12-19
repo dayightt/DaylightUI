@@ -11,8 +11,11 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
+    { version = "Unreleased" },
+    { version = "3.0.3", date = "2026-12-18", summary = "A health bar color of your own for enemy players' nameplates, better Korean, and fixes for the quest marker, Questie's map icons and the controller after the game menu.", new = {
         { "Nameplates", "Give the health bars of enemy players a color of your own, so they stand out from mobs (Nameplates › Health & Names)" },
+    }, changed = {
+        { "Translations", "Korean now uses the Korean client's own words throughout (thanks jSeunge)" },
     }, fixed = {
         { "Quests", "On game versions that don't let addons draw the quest marker, the game's own marker shows instead of none, with no errors" },
         { "Quests", "With Questie, hovering a quest or its map icon no longer makes Questie's map icons shrink and jump away, and zooming the map no longer shakes them" },
