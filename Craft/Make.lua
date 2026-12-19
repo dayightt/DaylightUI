@@ -265,23 +265,25 @@ local function makeRoom(row, room)
     DUI.Motion.Tween(row.roomKey, row.roomAt, room, DUI.Motion.NORMAL, row.placeBar)
 end
 
--- The time the rest of the run will take ("3:54 left"), set only when the
--- shown second changes. Hidden, and the bar full width, until the first cast
--- says how long one takes; then it fades in and the bar eases aside for it.
--- The room follows the text, so a longer "%s left" gets more, and only grows
--- during a run (10:00 to 9:59 doesn't move the bar back).
+-- The time the rest of the run will take ("3:54 left"), the time in the
+-- accent like the counts beside it. Built only when the whole second shown
+-- changes, not every frame. Hidden, and the bar full width, until the first
+-- cast says how long one takes; then it fades in and the bar eases aside for
+-- it. The room follows the text, so a longer "%s left" gets more, and only
+-- grows during a run (10:00 to 9:59 doesn't move the bar back).
 local function paintTime(row, now)
     local left = Make.TimeLeft(Make.state, now)
-    local text = left and string.format(L["%s left"], DUI.FormatClock(math.ceil(left - 1e-6))) or nil
-    if text == row.timeText then return end
+    local sec = left and math.ceil(left - 1e-6) or false
+    if sec == row.timeSec then return end
+    row.timeSec = sec
     local M = DUI.Motion
-    row.timeText = text
-    if not text then
+    if not sec then
         M.AlphaTo(row.time, 0, M.FAST, true)
         makeRoom(row, 0)
         return
     end
-    row.time:SetText(text)
+    local pop = Win.Parts.Hex({ Style.Pop() })
+    row.time:SetText(string.format(L["%s left"], pop .. DUI.FormatClock(sec) .. "|r"))
     M.AlphaTo(row.time, 1, M.NORMAL)
     local w = row.time:GetStringWidth()
     if not DUI.IsSecret(w) then makeRoom(row, math.max(row.room, math.ceil(w) + 8)) end
@@ -305,7 +307,7 @@ function Make.ShowProgress(on)
         row.bar:SetMinMaxValues(0, 1)
         row.bar:SetValue(0)
         -- A new run starts full width with no time, at once (the row fades in whole).
-        row.timeText = nil
+        row.timeSec = nil
         M.HoldAlpha(row.time, 0)
         row.time:Hide()
         row.room = 0
