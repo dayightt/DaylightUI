@@ -55,7 +55,6 @@ CB.LAG_SANE = 2        -- seconds: a send older than this isn't this cast's
 CB.LAG_SAMPLE = 0.12   -- the sample bar's zone
 CB.PING_FALLBACK = 0.12 -- seconds, until the game reports latency
 CB.LAG_MIN_PX = 3      -- the thinnest zone drawn, so a tiny delay still shows
-CB.LATENCY_COLOR = { 0.8, 0.15, 0.15, 0.5 } -- when casts.latencyColor is unset
 
 -- Where each bar may sit (setting "at"), default first. The player's hangs
 -- under its frame ("below", sliding out), the target's and focus's cover the
@@ -1994,7 +1993,8 @@ function CB.PlaceTicks(h, n)
     if not lines then
         h.tickFrame = CreateFrame("Frame", nil, h)
         h.tickFrame:SetAllPoints(h.bar)
-        h.tickFrame:SetFrameLevel(h.bar:GetFrameLevel() + 1)
+        -- One over the latency zone (CB.ShowLag), so a tick in it stays seen.
+        h.tickFrame:SetFrameLevel(h.bar:GetFrameLevel() + 2)
         -- A new width (a layout mid-channel) moves the lines with it.
         h.tickFrame:SetScript("OnSizeChanged", function() CB.PlaceTicks(h, h.tickCount or 0) end)
         lines = {}
@@ -2095,7 +2095,7 @@ function CB.ShowLag(h, share, channel)
     local value, side, cut, under = CB.LagEdge(h, right, share)
     z:SetValue(value)
     Style.AngleFill(z, side, cut, under)
-    DUI.Palette.Paint(z:GetStatusBarTexture(), "SetVertexColor", CB.cfg.latencyColor or CB.LATENCY_COLOR)
+    DUI.Palette.Paint(z:GetStatusBarTexture(), "SetVertexColor", CB.cfg.latencyColor)
     z:Show()
 end
 

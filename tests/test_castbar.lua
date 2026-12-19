@@ -2526,16 +2526,55 @@ T.test("latency zone: an option on the Cast Bars page, off, with a color", funct
     local row = DUI.Options.FindRow("UnitFrames", "casts.latency")
     T.truthy(row, "a row on the Cast Bars page")
     T.eq(row.item.label, "Latency zone")
-    T.eq(row.item.since, "2.8.4")
+    T.eq(row.item.since, "3.0.3", "NEW in the release it ships in")
     T.eq(DUI:Get("UnitFrames", "casts.latency"), false)
     local color = DUI.Options.FindRow("UnitFrames", "casts.latencyColor")
     T.truthy(color and color.item.alpha, "a color with its opacity")
+    T.eq(color.item.since, "3.0.3")
     local c = DUI:Get("UnitFrames", "casts.latencyColor")
     T.eq(#c, 4)
     local get = function(k) return DUI:Get("UnitFrames", k) end
     T.truthy(color.item.disabled(get), "the color waits for the zone")
     DUI:Set("UnitFrames", "casts.latency", true)
     T.falsy(color.item.disabled(get))
+end)
+
+T.test("latency zone: its color is the interrupted red, kept only in the settings", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.RunTimers()
+    local CB = ns.CastBar
+    local d = ns.DEFAULTS.casts
+    for i = 1, 3 do T.eq(d.latencyColor[i], d.interrupted[i], "the interrupted cast's red") end
+    T.eq(d.latencyColor[4], 0.5, "half see-through")
+    T.isnil(CB.LATENCY_COLOR, "no copy of the default in CastBar.lua")
+    T.eq(CB.cfg.latencyColor, DUI:Get("UnitFrames", "casts.latencyColor"), "the settings fill it in")
+    -- A picked color is what the zone wears.
+    DUI:Set("UnitFrames", "casts.latency", true)
+    DUI:Set("UnitFrames", "casts.latencyColor", { 0.1, 0.2, 0.3, 0.4 })
+    local h = CB.Create("player")
+    CB.Layout(h, ns.DEFAULTS.playerCastbar)
+    local now = GetTime() * 1000
+    stub.units.player = { cast = { name = "Frostbolt", from = now, to = now + 2000, duration = stub.Duration(2) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "guid", 116)
+    T.truthy(h.lagZone and h.lagZone:IsShown(), "drawn")
+    local r, g, b, a = h.lagZone:GetStatusBarTexture():GetVertexColor()
+    T.near(r, 0.1, 1e-6); T.near(g, 0.2, 1e-6); T.near(b, 0.3, 1e-6); T.near(a, 0.4, 1e-6)
+end)
+
+T.test("latency zone: a channel's tick lines draw one level over it", function()
+    local w = lagWorld()
+    w.CB.cfg.latency, w.CB.cfg.channelTicks = true, true
+    w.h.bar:SetSize(285, 27)   -- the fake game doesn't size a bar from its anchors
+    stub.units.player = {}
+    stub.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "guid", 11700)
+    stub.Advance(0.3)
+    local now = GetTime() * 1000
+    stub.units.player = { channel = { name = "Drain Life", spellID = 11700, from = now, to = now + 5000, duration = stub.Duration(5) } }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "guid", 11700)
+    T.truthy(w.zone(), "the zone shows")
+    T.truthy(w.h.tickLines and w.h.tickLines[1]:IsShown(), "the ticks show")
+    T.eq(w.h.tickFrame:GetFrameLevel(), w.h.lagZone:GetFrameLevel() + 1, "a tick near the end stays seen")
+    w.restore()
 end)
 
 -- The zone is cut to the bar's angled ends like the empty part it lies over,
