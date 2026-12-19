@@ -16,3 +16,4 @@ Languages.lua
 ..\DaylightUI\Locales\frFR.lua
 ..\DaylightUI\Locales\esES.lua
 ..\DaylightUI\Locales\deDE.lua
+..\DaylightUI\Locales\ptBR.lua

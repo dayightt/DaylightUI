@@ -35,14 +35,14 @@ DUI.L = setmetatable({}, { __index = english })
 -- The languages there are, in the menu's order, each named in its own words.
 DUI.LANGUAGES = {
     { "enUS", "English" }, { "deDE", "Deutsch" }, { "esES", "Español" }, { "frFR", "Français" },
-    { "ruRU", "Русский" }, { "koKR", "한국어" }, { "zhCN", "简体中文" }, { "zhTW", "傳統中文" },
+    { "ptBR", "Português do Brasil" }, { "ruRU", "Русский" }, { "koKR", "한국어" }, { "zhCN", "简体中文" }, { "zhTW", "傳統中文" },
 }
 -- Clients whose language shares another's file.
 DUI.LANGUAGE_FILE = { esMX = "esES", enGB = "enUS" }
 
 -- Drafts no native speaker has checked whole: on only once a player picks
 -- one, so a client in that language keeps English on Automatic.
-DUI.LANGUAGE_PICKED_ONLY = { zhTW = true }
+DUI.LANGUAGE_PICKED_ONLY = { zhTW = true, ptBR = true }
 
 local fills = {}
 local later = {}
