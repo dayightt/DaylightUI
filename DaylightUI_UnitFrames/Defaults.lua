@@ -115,6 +115,9 @@ ns.DEFAULTS = {
               -- instant: your bar also shows spells with no cast time, over
               -- the global cooldown: "drain" from full, or "fill" up like a cast.
               instant = false, instantFill = "drain",
+              -- latency: the end of your own bar tinted by your delay to the
+              -- server, in latencyColor (its alpha too).
+              latency = false, latencyColor = { 0.8, 0.15, 0.15, 0.5 },
               -- spellColors: your own spells in a color of their own, a list
               -- of { name, icon, color }, matched by name (every rank).
               spellColors = {} },
