@@ -747,14 +747,14 @@ function A.UpdateIcon(id)
     local function update(h)
         if not h then return end
         h.sid = sid
-        if h.under and h.under.SetTexture then h.under:SetTexture(tex) end
+        if h.under then h.under:SetTexture(tex) end
         local icon = h.Icon and h.Icon.Icon
-        if icon and icon.SetTexture then icon:SetTexture(tex) end
+        if icon then icon:SetTexture(tex) end
         local face = h.face
         if face then
-            if face.icon and face.icon.SetTexture then face.icon:SetTexture(tex) end
+            if face.icon then face.icon:SetTexture(tex) end
             local barIcon = face.parts and face.parts.icon
-            if barIcon and barIcon.SetTexture then barIcon:SetTexture(tex) end
+            if barIcon then barIcon:SetTexture(tex) end
         end
     end
     update(holders[id])
@@ -1176,7 +1176,7 @@ local function found(h)
             if ok and type(a) == "table" and not otherDebuff and (k.unit == "player" or not fromOther or h.unique) then
                 learn(h, a)
                 h.foundID = sid
-                if h.id == "shield" and ns.CdmCustom and ns.CdmCustom.NoteShieldSpell then
+                if h.id == "shield" and ns.CdmCustom and ns.CdmCustom.NoteShieldAura then
                     ns.CdmCustom.NoteShieldAura(sid)
                 end
                 return true

@@ -16,8 +16,7 @@ local totemRanks   -- [any rank id] = { slot, key, noBuff } for TOTEMS and TOTEM
 local slotRanks    -- [any rank id] = { slot, cools } for every totem on the three lists (build)
 local order        -- keys in list order
 local learned = {} -- [key] = highest known rank, or false
-local lastShieldIcon -- 324 or 408510, remembered until this UI session ends
-local pendingShieldIcon -- a cast is remembered, then applied after UNIT_AURA
+local lastShieldIcon -- most recently observed active shield, remembered this UI session
 local entries = {} -- [key] = cached Custom.Entry table
 local auraKeys     -- [spell id] = family key, for families with an aura (built lazily)
 local added = {}   -- [key] = family of a spell or item added by ID
@@ -74,6 +73,10 @@ Custom.SEALS = { 20375, 1311649, 20164, 20165, 20166, 21082, 20154 }
 -- A later expansion's seal icon that no Forever spell uses, so the empty slot
 -- isn't mistaken for Righteousness.
 Custom.SEAL_ICON = "Interface/Icons/Spell_Holy_SealOfVengeance"
+
+-- Shaman's combined Shield uses the active spell's icon, in Lightning/Water order.
+Custom.SHIELDS = { lightning = 324, water = 408510 }
+local LIGHTNING_SHIELD, WATER_SHIELD = Custom.SHIELDS.lightning, Custom.SHIELDS.water
 
 -- Paladin "aura" piece, same idea as the seal. With Buff missing it glows when no
 -- aura is up, which is easy to forget after a rez. The generated list skips auras
@@ -154,7 +157,7 @@ Custom.TOTEM_ELEMENTS = {
 Custom.ELEMENT_ORDER = { "fire", "earth", "water", "air" }
 
 -- Addon-made keys: "seal", "aura", "blessing", "shield", "pet", weapons and elements,
--- "s<spell id>" (a spell added by ID) or "i<item id>" (an item added by ID).
+-- "s<spell id>" (a list family or a spell added by ID in the editor) and "i<item id>".
 Custom.NAMED = { seal = true, aura = true, blessing = true, shield = true, pet = true, mainhand = true, offhand = true,
                  fire = true, earth = true, water = true, air = true }
 function Custom.Is(id)
@@ -357,7 +360,7 @@ local function build()
         end
     end
     if class == "SHAMAN" then
-        local shield = mergedFamily(S.SHAMAN or {}, { 324, 408510 }, DUI.L["Shield"])
+        local shield = mergedFamily(S.SHAMAN or {}, { LIGHTNING_SHIELD, WATER_SHIELD }, DUI.L["Shield"])
         if shield then
             shield.shieldComposite = true
             index.shield = shield
@@ -630,15 +633,9 @@ end
 
 local totems = CreateFrame("Frame")
 totems:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-totems:RegisterUnitEvent("UNIT_AURA", "player")
 totems:RegisterEvent("PLAYER_TOTEM_UPDATE")
 totems:SetScript("OnEvent", function(_, event, a, _, sid)
-    if event == "UNIT_AURA" then
-        if pendingShieldIcon then Custom.ShieldAuraChanged() end
-        return
-    end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
-        Custom.NoteShieldSpell(sid)
         local slot, cools = Custom.SlotOf(sid)
         if not slot then return end
         -- A cooldown totem stands as none of the timed ones.
@@ -853,12 +850,13 @@ function Custom.OnPet(id)
     return f ~= nil and f.onPet == true
 end
 
--- Name and icon. The seal piece uses a generic name because which seal is up
--- can't be read in combat. The client draws the active seal's icon over this one.
+-- The last shield aura we actually found, or the learned/default choice.
 local function shieldIconSpell()
-    return lastShieldIcon or (Custom.Learned("s408510") and 408510) or 324
+    return lastShieldIcon or (Custom.Learned("s" .. WATER_SHIELD) and WATER_SHIELD) or LIGHTNING_SHIELD
 end
 
+-- Name and icon. The seal piece uses a generic name because which seal is up
+-- can't be read in combat. The client draws the active seal's icon over this one.
 function Custom.Look(id)
     local e = Custom.Element(id)
     if e then return e.name, e.icon end
@@ -880,7 +878,7 @@ function Custom.Look(id)
     local okT, tex = pcall(C_Spell.GetSpellTexture, sid)
     name = okN and type(name) == "string" and plain(name) or nil
     if f and f.shieldComposite then
-        local fallback = sid == 408510 and "Interface/Icons/Ability_Shaman_WaterShield"
+        local fallback = sid == WATER_SHIELD and "Interface/Icons/Ability_Shaman_WaterShield"
             or "Interface/Icons/Spell_Nature_LightningShield"
         return f.name or name, okT and type(tex) ~= "nil" and tex or fallback
     end
@@ -892,37 +890,14 @@ function Custom.Look(id)
 end
 
 local function shieldIconForSpell(sid)
-    -- Read each shield's ranks from CdmSpells rather than maintaining a second
-    -- copy of the rank lists here.
-    for _, base in ipairs({ 324, 408510 }) do
-        if Custom.Ranks("s" .. base)[sid] then return base end
+    for _, id in pairs(Custom.SHIELDS) do
+        if Custom.Ranks("s" .. id)[sid] then return id end
     end
-end
-
-function Custom.NoteShieldSpell(sid)
-    local icon = type(sid) == "number" and not isSecret(sid) and shieldIconForSpell(sid)
-    if not icon or not Custom.Family("shield") then return false end
-    pendingShieldIcon = icon
-    return true
-end
-
-local applyShieldIconSoon = DUI.Soon(function()
-    local icon = pendingShieldIcon
-    pendingShieldIcon = nil
-    if not icon or lastShieldIcon == icon then return end
-    lastShieldIcon = icon
-    if ns.CdmAuras and ns.CdmAuras.UpdateIcon then ns.CdmAuras.UpdateIcon("shield") end
-    if ns.CdmEditor and ns.CdmEditor.Draw then ns.CdmEditor.Draw() end
-end)
-
-function Custom.ShieldAuraChanged()
-    if pendingShieldIcon then applyShieldIconSoon() end
 end
 
 function Custom.NoteShieldAura(sid)
     local icon = type(sid) == "number" and not isSecret(sid) and shieldIconForSpell(sid)
     if not icon or not Custom.Family("shield") then return false end
-    pendingShieldIcon = nil
     if lastShieldIcon == icon then return false end
     lastShieldIcon = icon
     if ns.CdmAuras and ns.CdmAuras.UpdateIcon then ns.CdmAuras.UpdateIcon("shield") end
@@ -1004,7 +979,7 @@ function Custom.Unlearned()
     build()
     local out = {}
     for _, k in ipairs(order) do
-        if not (index[k].group or index[k].weapon or index[k].hideUnlearned) and not Custom.Learned(k) then
+        if not (index[k].group or index[k].weapon) and not Custom.Learned(k) then
             out[#out + 1] = { id = k, aura = Custom.Track(k) == "aura", unlearned = true }
         end
     end
