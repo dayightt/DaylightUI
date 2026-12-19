@@ -2015,6 +2015,32 @@ T.test("character sets: Change its icon opens every game icon, the set's own fir
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player changing two sets' icons got "attempt to index local 'l'" from the
+-- picker's scroll bar: its poll ran as the window hid, after the picker had let
+-- its icon lists go. Calling the poll by hand here stands in for one landing on
+-- the very frame the close finishes (a guess at the client's order).
+T.test("character sets: the icon picker's scroll bar polling as it closes asks nothing of the lists it let go", function()
+    local _, ns = setsWorld()
+    local panel = openSets(ns)
+    local W = DaylightUI.Widgets
+    local box
+    for _, id in ipairs({ 2, 1 }) do
+        ns.Sets.Pick(id)
+        panel.edit:Click()
+        clickRow("icon")
+        box = _G.DaylightUIIcons
+        T.truthy(W.PickingIcon(), "open for set " .. id)
+        box.tiles[2]:Click()
+        stub.FinishFade(box)
+        T.falsy(box:IsShown(), "closed")
+        T.isnil(box.lists, "the lists are let go with the window")
+        local ok, err = pcall(stub.RunOnUpdate, box.bar, 10)
+        T.truthy(ok, tostring(err))
+    end
+    T.eq(#CW.Calls("ModifyEquipmentSet"), 2, "both sets got their icon")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("character sets: the slots a picked set will change light up on the sheet", function()
     local _, ns = setsWorld()
     local panel = openSets(ns)

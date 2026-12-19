@@ -61,6 +61,7 @@ end)
 T.test("bridge: one quest's icons grow, the others fade, on both maps, all come back", function()
     local function icon(name, extra)
         local f = CreateFrame("Frame", name, UIParent)
+        f:SetSize(16, 16)
         for k, v in pairs(extra or {}) do f[k] = v end
         return f
     end
@@ -78,28 +79,93 @@ T.test("bridge: one quest's icons grow, the others fade, on both maps, all come 
     mini = icon("DuiMini", { miniMapIcon = true })
     mini:SetSize(10, 12)
     B.FocusIcons(1, 0.2, 1.35)
-    T.eq(mine:GetScale(), 1.35, "the quest's icon grows")
+    T.eq(mine:GetWidth(), 16 * 1.35, "the quest's icon grows")
+    T.eq(mine:GetScale(), 1, "by size, never by scale")
     T.eq(mine:GetAlpha(), 1)
     T.eq(other:GetAlpha(), 0.2, "another quest's fades")
-    T.eq(other:GetScale(), 1)
+    T.eq(other:GetWidth(), 16)
     T.eq(party:GetAlpha(), 0.1, "a party member's stays dimmer")
-    -- HereBeDragons places a minimap icon by an offset from the minimap's middle,
-    -- and a frame's scale scales its offset too: it grows by size, or it would run.
     T.eq(mini:GetScale(), 1, "a minimap icon never scales")
     T.eq(mini:GetWidth(), 13.5, "it grows by size")
     T.eq(mini:GetHeight(), 12 * 1.35)
     -- Straight to the other quest, then back to rest.
     B.FocusIcons(2, 0.2, 1.35)
-    T.eq(mine:GetScale(), 1)
+    T.eq(mine:GetWidth(), 16)
     T.eq(mine:GetAlpha(), 0.2)
     T.eq(other:GetAlpha(), 1)
-    T.eq(other:GetScale(), 1.35)
+    T.eq(other:GetWidth(), 16 * 1.35)
     B.FocusIcons(nil)
     T.eq(mine:GetAlpha(), 1)
-    T.eq(other:GetScale(), 1)
+    T.eq(other:GetWidth(), 16)
     T.eq(party:GetAlpha(), 0.5, "the party dim comes back")
     T.eq(mini:GetWidth(), 10, "the minimap's comes back to its size")
     T.eq(mini:GetHeight(), 12)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Players' videos (Questie 12.21): hovering a quest's icon or name on the world
+-- map, its icons shrank and jumped an inch away, back and forth, and zooming
+-- shook them. Questie 12.21's HereBeDragons hangs every world map icon on one
+-- layer: the zoom sets the icon's scale and its CENTER offset is divided by that
+-- scale (HereBeDragons-Pins-2.0 _LayoutIcons, _PositionIcon). Any scale of ours
+-- moves the icon off its spot and undoes the zoom's.
+T.test("bridge: a world map icon on Questie 12.21's shared layer grows in place and keeps the zoom's scale", function()
+    local B = load(function()
+        questie({ QuestieMap = { questIdFrames = { [1] = { DuiLayerIcon = "DuiLayerIcon" } } } })
+    end)
+    DaylightUI.DB.General().motion = false
+    local layer = CreateFrame("Frame", nil, UIParent)
+    local icon = CreateFrame("Button", "DuiLayerIcon", layer)
+    icon.data = { Id = 1 }
+    icon:SetSize(11.2, 11.2)
+    -- HereBeDragons: the zoom's scale, the spot's offset in the icon's scaled units.
+    local function place(scale)
+        icon:SetScale(scale)
+        icon:ClearAllPoints()
+        icon:SetPoint("CENTER", layer, "TOPLEFT", 300 / scale, -200 / scale)
+    end
+    place(0.8)
+    local function spot()
+        local _, _, _, x, y = icon:GetPoint(1)
+        return x * icon:GetScale(), y * icon:GetScale()
+    end
+    B.FocusIcons(1, 0.2, 1.35)
+    T.eq(icon:GetScale(), 0.8, "the zoom's scale stays")
+    local x, y = spot()
+    T.near(x, 300, 1e-6, "the icon stays on its spot")
+    T.near(y, -200, 1e-6)
+    T.near(icon:GetWidth(), 11.2 * 1.35, 1e-6, "it grows")
+    -- Zoomed in while it's lit: HereBeDragons rescales and re-places it.
+    place(1.1)
+    B.FocusIcons(nil)
+    T.eq(icon:GetScale(), 1.1, "the new zoom's scale stays")
+    x, y = spot()
+    T.near(x, 300, 1e-6)
+    T.near(y, -200, 1e-6)
+    T.near(icon:GetWidth(), 11.2, 1e-6, "back to its size")
+    T.deq(icon.__hitRect or { 0, 0, 0, 0 }, { 0, 0, 0, 0 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bridge: an icon Questie resized while lit keeps Questie's size when it's left", function()
+    local B = load(function()
+        questie({ QuestieMap = { questIdFrames = { [1] = { DuiResized = "DuiResized" } } } })
+    end)
+    DaylightUI.DB.General().motion = false
+    local icon = CreateFrame("Button", "DuiResized", UIParent)
+    icon.data = { Id = 1 }
+    icon:SetSize(16, 16)
+    B.FocusIcons(1, 0.2, 1.35)
+    T.eq(icon:GetWidth(), 16 * 1.35)
+    -- Questie's RescaleIcon (a map change, its icon size setting).
+    icon:SetSize(20, 20)
+    B.FocusIcons(nil)
+    T.eq(icon:GetWidth(), 20, "Questie's new size, not the old one")
+    T.deq(icon.__hitRect or { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, "the whole icon takes the mouse")
+    B.FocusIcons(1, 0.2, 1.35)
+    T.eq(icon:GetWidth(), 27, "it grows from its new size")
+    B.FocusIcons(nil)
+    T.eq(icon:GetWidth(), 20)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -117,14 +183,13 @@ T.test("bridge: a grown icon keeps the mouse area it had at rest", function()
     local mini = CreateFrame("Frame", "DuiHitMini", UIParent)
     mini.miniMapIcon = true
     mini:SetSize(10, 10)
-    -- How wide the mouse area is on screen, in the parent's units.
+    -- How wide the mouse area is, in the icon's own units.
     local function reach(f)
         local hit = f.__hitRect or { 0, 0, 0, 0 }
-        local s = f:GetScale()
-        return (f:GetWidth() - hit[1] - hit[2]) * s, (f:GetHeight() - hit[3] - hit[4]) * s
+        return f:GetWidth() - hit[1] - hit[2], f:GetHeight() - hit[3] - hit[4]
     end
     B.FocusIcons(1, 0.2, 1.35)
-    T.eq(map:GetScale(), 1.35, "it still grows")
+    T.near(map:GetWidth(), 16 * 1.35, 1e-6, "it still grows")
     local w, h = reach(map)
     T.near(w, 16, 1e-6, "the map icon's mouse area stays its resting width")
     T.near(h, 16, 1e-6)
