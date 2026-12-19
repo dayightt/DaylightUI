@@ -39,7 +39,7 @@ Panel.SLIDE = 12             -- slide-in distance for search results and a tab's
 Panel.RISE_STEPS = 3         -- cards that lift in one after another; the rest come with the last
 Panel.REDRAW_EVERY = 0.05      -- longest a slider drag redraws the preview, seconds (20 a second)
 -- Page area width. PatchNotesUI reads it; updated on resize.
-Panel.CONTENT_WIDTH = Panel.SIZE[1] - 2 - Nav.RailWidth() - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT
+Panel.CONTENT_WIDTH = Panel.SIZE[1] - 2 - Nav.RAIL_W - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT
 
 local frame, nav, grip
 local header, resetPage, testSwitch, designSwitch, sampleStrip, tabRow, results, scroll, scrollBar, emptyText
@@ -69,7 +69,7 @@ local function contentWidth()
     if not frame then return Panel.CONTENT_WIDTH end
     local w = frame:GetWidth()
     if type(w) ~= "number" or w <= 0 then w = Panel.SIZE[1] end
-    return math.floor(w - 2 * border() - Nav.RailWidth() - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT)
+    return math.floor(w - 2 * border() - Nav.RAIL_W - Panel.CONTENT_LEFT - Panel.CONTENT_RIGHT)
 end
 Panel.ContentWidth = contentWidth
 
@@ -523,13 +523,13 @@ local function layoutBleed()
     sampleStrip:Hide()
     tabRow:Hide()
     scroll:ClearAllPoints()
-    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", T + Nav.RailWidth(), -T)
+    scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", T + Nav.RAIL_W, -T)
     scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -T, T)
     local fh = frame:GetHeight()
     scrollView = type(fh) == "number" and math.max(0, fh - 2 * T) or 0
     local fw = frame:GetWidth()
     if type(fw) ~= "number" or fw <= 0 then fw = Panel.SIZE[1] end
-    holder:SetWidth(fw - 2 * T - Nav.RailWidth())
+    holder:SetWidth(fw - 2 * T - Nav.RAIL_W)
     local pf = pageFrames[current]
     if pf then
         if pf:GetWidth() ~= cw then
@@ -553,7 +553,7 @@ function layoutContent()
     scrollBar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", barX, 0)
     scrollBar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", barX, 0)
     local T = border()
-    local left = T + Nav.RailWidth() + Panel.CONTENT_LEFT
+    local left = T + Nav.RAIL_W + Panel.CONTENT_LEFT
     local cw = contentWidth()
     Panel.CONTENT_WIDTH = cw
     local top = T + Panel.TOP

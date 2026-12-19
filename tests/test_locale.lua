@@ -241,27 +241,6 @@ T.test("Brazilian Portuguese shows only once it's picked", function()
     T.eq(DUI.L["Width"], br["Width"], "and on an English one")
 end)
 
--- Portuguese words run long, so the options rail grows in ptBR and its
--- labels keep their ends (seen in game as "Barras de...").
-T.test("the options menu is wider in Brazilian Portuguese", function()
-    local DUI
-    withLocale("ptBR", function()
-        DUI = stub.Load{ module = true, before = function() DaylightUIDB = { language = "ptBR" } end }
-    end)
-    T.eq(DUI.LOCALE, "ptBR")
-    T.truthy(DUI.OptionsNav.RailWidth() > DUI.OptionsNav.RAIL_W, "a wider rail")
-    DUI.OptionsPanel.Show("home")
-    T.eq(DUI.OptionsPanel.Nav().rail:GetWidth(), DUI.OptionsNav.RailWidth(), "the built rail")
-    DUI = stub.Load{ module = true }
-    T.eq(DUI.OptionsNav.RailWidth(), DUI.OptionsNav.RAIL_W, "English keeps the narrow rail")
-    -- A Brazilian client on Automatic shows English, so it keeps it too:
-    -- the wide menu follows Daylight UI's picked language, not the client's.
-    withLocale("ptBR", function()
-        DUI = stub.Load{ module = true, before = function() DaylightUIDB = { language = "auto" } end }
-    end)
-    T.eq(DUI.OptionsNav.RailWidth(), DUI.OptionsNav.RAIL_W, "Automatic on a Brazilian client: narrow rail")
-end)
-
 T.test("every language file loads alone, and only for its own language", function()
     for locale, path in pairs(K.LanguageFiles()) do
         local lines, err = K.LoadLanguage(path, locale)

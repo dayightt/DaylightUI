@@ -21,13 +21,6 @@ DUI.OptionsNav = Nav
 
 Nav.RAIL_W = 158            -- the rail's width, its 1 px edge included
 Nav.ROW_W = Nav.RAIL_W - 1  -- rows stop at the edge line
--- Brazilian Portuguese words run long, so its rail grows and the labels keep
--- their ends instead of clipping. Only while Daylight UI's own text is ptBR
--- (picked on Home): a Brazilian client on Automatic still shows English, so
--- it keeps the narrow rail.
-local function ptBRInUse() return DUI.LOCALE == "ptBR" and rawget(L, "Width") ~= nil end
-function Nav.RailWidth() return ptBRInUse() and 208 or Nav.RAIL_W end
-function Nav.RowWidth() return Nav.RailWidth() - 1 end
 Nav.TOP = 16                -- space over the wordmark
 Nav.WORDMARK = 16           -- the wordmark's text size
 Nav.VERSION_Y = 36          -- the version line's top
@@ -310,7 +303,7 @@ local function nameCut(b)
     if b.text:IsTruncated() == true then return true end
     local full = b.text.GetUnboundedStringWidth and b.text:GetUnboundedStringWidth()
     if type(full) ~= "number" then full = b.text:GetStringWidth() end
-    local room = Nav.RowWidth() - (b.textX or Nav.SIDE) - (b.textRight or Nav.SIDE)
+    local room = Nav.ROW_W - (b.textX or Nav.SIDE) - (b.textRight or Nav.SIDE)
     return type(full) == "number" and full > room + 0.5
 end
 
@@ -330,7 +323,7 @@ end
 -- open group's pages (PAGE_H, words PAGE_IN in). b.key is who it is.
 local function row(nav, parent, key, height, textX)
     local b = CreateFrame("Button", nil, parent)
-    b:SetSize(Nav.RowWidth(), height)
+    b:SetSize(Nav.ROW_W, height)
     b.key, b.nav = key, nav
     b.washKey = {}
     b.wash = b:CreateTexture(nil, "BACKGROUND")
@@ -467,7 +460,7 @@ local function heading(nav, name)
     local h = nav.headings[name]
     if h then return h end
     h = CreateFrame("Frame", nil, nav.railChild)
-    h:SetSize(Nav.RowWidth(), Nav.HEAD_H)
+    h:SetSize(Nav.ROW_W, Nav.HEAD_H)
     h.text = W.Font(h, W.BODY, Nav.CAPS, INK.OFF)
     h.text:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT", Nav.SIDE, Nav.HEAD_UNDER)
     h.text:SetText(DUI.InstallerChrome.Spaced(T(name)))
@@ -499,7 +492,7 @@ end
 -- and a chevron saying there is more that way.
 local function hint(nav, below)
     local f = CreateFrame("Frame", nil, nav.rail)
-    f:SetSize(Nav.RowWidth(), below and Nav.FADE_BELOW or Nav.FADE_ABOVE)
+    f:SetSize(Nav.ROW_W, below and Nav.FADE_BELOW or Nav.FADE_ABOVE)
     f:SetFrameLevel(nav.railScroll:GetFrameLevel() + 10)
     local h = f:GetHeight()
     local solid = math.floor(h * (1 - Nav.FADE_SOLID) + 0.5)
@@ -630,7 +623,7 @@ local function buildBottom(nav, rail)
 
     -- The pinned cluster sits on the buttons, with a line over it.
     local pinned = CreateFrame("Frame", nil, rail)
-    pinned:SetWidth(Nav.RowWidth())
+    pinned:SetWidth(Nav.ROW_W)
     pinned.line = pinned:CreateTexture(nil, "ARTWORK")
     pinned.line:SetTexture(WHITE8)
     pinned.line:SetHeight(1)
@@ -642,7 +635,7 @@ end
 
 local function buildRail(nav, frame)
     local rail = CreateFrame("Frame", nil, frame)
-    rail:SetWidth(Nav.RailWidth())
+    rail:SetWidth(Nav.RAIL_W)
     rail.bg = rail:CreateTexture(nil, "BACKGROUND")
     rail.bg:SetAllPoints(rail)
     DUI.Palette.Paint(rail.bg, "SetColorTexture", C.window, 1)
@@ -657,9 +650,9 @@ local function buildRail(nav, frame)
 
     local sf = CreateFrame("ScrollFrame", nil, rail)
     sf:SetPoint("TOPLEFT", rail, "TOPLEFT", 0, -Nav.LIST_Y)
-    sf:SetWidth(Nav.RowWidth())
+    sf:SetWidth(Nav.ROW_W)
     local child = CreateFrame("Frame", nil, sf)
-    child:SetSize(Nav.RowWidth(), 1)
+    child:SetSize(Nav.ROW_W, 1)
     sf:SetScrollChild(child)
     nav.railScroll, nav.railChild = sf, child
     -- The thumb rides just inside the rail's edge, no track.
