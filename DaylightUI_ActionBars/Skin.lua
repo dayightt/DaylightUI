@@ -483,7 +483,7 @@ end
 -- events that change it, and by the watcher. An unbound button gets the game's range
 -- dot instead, which Daylight UI's font has no glyph for (it draws a box), so it's blanked.
 function Skin.UpdateKey(btn)
-    if Skin.IsPad(btn) then return end     -- the game's button picture shows it
+    if Skin.IsPad(btn) then return end     -- the game's button prompt shows it
     local parts, hk = Skin.GetParts(btn), btn.HotKey
     if not (parts and parts.key and type(hk) == "table" and hk.GetText) then return end
     local raw = hk:GetText() or ""

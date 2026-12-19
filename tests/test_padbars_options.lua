@@ -84,7 +84,7 @@ T.test("padbars options: Controller > Action Bars has its cards in order", funct
     local DUI = setup()
     local labels = {}
     for _, g in ipairs(page(DUI).groups) do labels[#labels + 1] = g.label end
-    T.deq(labels, { "Daylight UI controller bars", CARD, "Controller bars", "Controller bars fade" })
+    T.deq(labels, { "Daylight UI controller bars", CARD, "The game's controller bars", "The game's controller bars fade" })
     T.deq(DUI.Options.ValidatePage(page(DUI)), {}, "every row has a good default")
     T.deq(stub.errors, {}, "nothing errored")
     done()

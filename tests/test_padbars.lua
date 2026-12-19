@@ -118,7 +118,7 @@ T.test("padbars: General's Fade page keeps the controller bars under Action Bars
         T.isnil(own, "no Controller card")
         controller(true)
         local found
-        for _, text in pairs((ab.items[1].choices())) do if text == "Controller bars" then found = true end end
+        for _, text in pairs((ab.items[1].choices())) do if text == "The game's controller bars" then found = true end end
         T.truthy(found, "listed in the Action Bars card, pad at login " .. tostring(pad))
         done()
     end
@@ -153,7 +153,7 @@ T.test("padbars: with the controller, the Controller section holds every control
         T.isnil(g.tab, "no tabs on it")
         for _, item in ipairs(g.items or {}) do if item.key then keys[item.key] = true end end
     end
-    T.eq(table.concat(cards, ","), "Daylight UI controller bars,Controller bar sets,Controller bars,Controller bars fade")
+    T.eq(table.concat(cards, ","), "Daylight UI controller bars,Controller bar sets,The game's controller bars,The game's controller bars fade")
     T.truthy(keys["padBars.enabled"])
     T.truthy(keys.padTargetMarks)
     T.truthy(keys["padBarsFade.mode"], "the fade rows")
@@ -391,7 +391,7 @@ T.test("padbars: motion off snaps", function()
     done()
 end)
 
-T.test("padbars: the button pictures show on the held set only", function()
+T.test("padbars: the button prompts show on the held set only", function()
     local _, main = setup()
     T.truthy(copy("top", 5).glyph:IsShown())
     T.falsy(copy("left", 5).glyph:IsShown())
@@ -722,7 +722,7 @@ T.test("padbars: the Row shape puts a set's eight in one line, the others stay a
     done()
 end)
 
-T.test("padbars: a set's button pictures: when, how big and which corner, on that set only", function()
+T.test("padbars: a set's button prompts: when, how big and which corner, on that set only", function()
     local DUI, main = setup()
     setOpt(DUI, "right", "glyphs", "all")
     setOpt(DUI, "right", "glyphSize", 20)
