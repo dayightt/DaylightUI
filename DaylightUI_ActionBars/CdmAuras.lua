@@ -735,6 +735,32 @@ local function placeUnder(h)
     Skin.ShapeCdm(h.underShape, h.underBox, s, h.under, { h.underShade }, {})
 end
 
+-- Refresh every icon view for a piece (the icon holder and any aura-bar holder).
+function A.UpdateIcon(id)
+    local sid = ns.CdmOwn and ns.CdmOwn.SpellOf(id)
+    local C = ns.CdmCustom
+    local tex = C and C.Is(id) and select(2, C.Look(id))
+    if type(tex) == "nil" or tex == false then
+        tex = sid and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(sid)
+    end
+    if type(tex) == "nil" then return end
+    local function update(h)
+        if not h then return end
+        h.sid = sid
+        if h.under and h.under.SetTexture then h.under:SetTexture(tex) end
+        local icon = h.Icon and h.Icon.Icon
+        if icon and icon.SetTexture then icon:SetTexture(tex) end
+        local face = h.face
+        if face then
+            if face.icon and face.icon.SetTexture then face.icon:SetTexture(tex) end
+            local barIcon = face.parts and face.parts.icon
+            if barIcon and barIcon.SetTexture then barIcon:SetTexture(tex) end
+        end
+    end
+    update(holders[id])
+    for h in pairs(others) do if h.id == id then update(h) end end
+end
+
 -- Holder for an aura piece. always = Show missing buffs: a dim icon shows while
 -- the aura is down. size and text: the look it's about to get (A.Resize). The
 -- client makes and lays out its buttons the moment the containers exist, and in a
@@ -762,20 +788,7 @@ function A.Acquire(id, parent, always, size, text)
     elseif h:GetParent() ~= parent then
         h:SetParent(parent)
     end
-    if not h.sid then
-        local sid = ns.CdmOwn and ns.CdmOwn.SpellOf(id)
-        -- Custom pieces may have their own icon (the seal), else the spell's.
-        local C = ns.CdmCustom
-        local tex = C and C.Is(id) and select(2, C.Look(id))
-        if type(tex) == "nil" or tex == false then
-            tex = sid and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(sid)
-        end
-        if type(tex) ~= "nil" then
-            h.sid = sid
-            h.under:SetTexture(tex)
-            if h.face then h.face.icon:SetTexture(tex) end
-        end
-    end
+    if not h.sid then A.UpdateIcon(id) end
     -- The grayed icon only shows with Show missing buffs. While the aura is up
     -- the client's button covers it.
     h.under:SetShown(always == true)
@@ -1163,6 +1176,9 @@ local function found(h)
             if ok and type(a) == "table" and not otherDebuff and (k.unit == "player" or not fromOther or h.unique) then
                 learn(h, a)
                 h.foundID = sid
+                if h.id == "shield" and ns.CdmCustom and ns.CdmCustom.NoteShieldSpell then
+                    ns.CdmCustom.NoteShieldAura(sid)
+                end
                 return true
             end
         end
