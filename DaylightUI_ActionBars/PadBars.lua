@@ -44,7 +44,7 @@ PadBars.STEP = 0            -- every button of a set springs open together
 PadBars.BACK = 2.6          -- how far a button springs past its size before it settles
 PadBars.RIPPLE = { from = 10, to = 180, alpha = 0.12 }
 PadBars.FLASH = { grow = 1.35, alpha = 0.3 }
--- The button picture's middle from the button's corner, given for the bottom
+-- The button prompt's middle from the button's corner, given for the bottom
 -- right one; the other corners mirror it.
 PadBars.GLYPH = { x = -1, y = 2 }
 PadBars.CORNERS = { TOPRIGHT = true, TOPLEFT = true, BOTTOMRIGHT = true, BOTTOMLEFT = true }

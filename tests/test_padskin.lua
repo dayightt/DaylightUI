@@ -113,7 +113,7 @@ T.test("padskin: an empty slot still shows where it is, a special one is full", 
     done()
 end)
 
-T.test("padskin: buttons keep no keybind text of ours: the game's button picture says it", function()
+T.test("padskin: buttons keep no keybind text of ours: the game's button prompt says it", function()
     local DUI, main = setup(true)
     local b = main.PageUnit.actionBars.topBar.actionButtons[1]
     b.HotKey:SetText("LT")
