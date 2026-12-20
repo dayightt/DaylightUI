@@ -466,6 +466,8 @@ T.test("nameplate sample: the PvP flag crest shows by the enemy while it's on", 
     DUI:Set("Nameplates", "factionIconScale", 2)
     s.Refresh(600, 200)
     T.truthy(s.p.factionIcon:GetWidth() > size, "at its size")
+    T.deq(partOf(s.Parts(), "Faction crest").keys, { "factionIcon", "pvpIcon", "factionIconScale" },
+        "a click leads to both switches and the size")
     T.falsy(sample(ns, "friendly").p.factionOn, "never by a friend, as on the real plates")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

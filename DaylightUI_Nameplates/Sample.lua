@@ -188,7 +188,7 @@ Sample.PARTS = {
       move = { spot = MOBTARGET("Pos"), x = MOBTARGET("X"), y = MOBTARGET("Y") },
       size = { s = { "mobTargetSize" } } },
     { label = "Name", at = at("name"),
-      keys = { "nameSize", "nameColor", "redEnemyPlayers", "factionIcon", "factionIconScale", "media.nameFont", "lastNames.nameplates", "namePos", "nameX", "nameY",
+      keys = { "nameSize", "nameColor", "redEnemyPlayers", "factionIcon", "media.nameFont", "lastNames.nameplates", "namePos", "nameX", "nameY",
                "friendly.nameSize", "friendly.nameColor", "friendly.namePlayer", "friendly.nameNpc", "friendly.nameOther", "friendly.partyName", "friendly.partyCustom", "friendly.partyMark", "friendly.namePos", "friendly.nameX", "friendly.nameY" },
       move = NAME_MOVE,
       size = { s = { "nameSize", "friendly.nameSize" } } },
@@ -199,6 +199,8 @@ Sample.PARTS = {
       move = NAME_MOVE }, -- hangs off the name, so they move together
     { label = "Class icon", at = at("classIcon"), keys = { "friendly.classIcon", "friendly.classIconScale" },
       move = NAME_MOVE },
+    { label = "Faction crest", at = at("factionIcon"), keys = { "factionIcon", "pvpIcon", "factionIconScale" },
+      move = NAME_MOVE }, -- either switch puts it up
     { label = "Quest mark", at = function(p) return { p.quest, p.questCount } end,
       keys = { "quest", "questCount", "questPos", "questX", "questY" },
       move = { spot = QUEST("Pos"), x = QUEST("X"), y = QUEST("Y") } },
