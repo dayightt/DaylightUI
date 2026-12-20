@@ -7462,4 +7462,6 @@ L["Enemy players in their own color"] = "Feindliche Spieler in eigener Farbe"
 L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "Gesundheitsleisten von angreifbaren Spielern in der Farbe darunter statt in ihrer Klassenfarbe, damit sie sich von Mobs abheben. Bedrohungsfarben haben Vorrang."
 L["Enemy player color"] = "Farbe feindlicher Spieler"
 L["The health bar's color on a player you can attack."] = "Farbe der Gesundheitsleiste bei Spielern, die du angreifen kannst."
+L["Crest size"] = "Wappengröße"
+L["How big both crests are next to the name. They grow and shrink with the name size."] = "Wie groß beide Wappen neben dem Namen sind. Sie wachsen und schrumpfen mit der Namensgröße."
 end)

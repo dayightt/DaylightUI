@@ -437,6 +437,22 @@ T.test("nameplate sample: the fit makes room for a moved skull and cast bar", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplate sample: the fit makes room for a big faction crest", function()
+    local DUI, ns = load()
+    for _, k in ipairs({ "debuffs", "buffs", "threatPct" }) do DUI:Set("Nameplates", k, false) end
+    local s = sample(ns, "bars")
+    s.SetView("guild", true)
+    s.Refresh(600, 200)
+    T.truthy(s.p.factionOn, "an enemy player's crest")
+    local up, size = s.p.spotReach.up, s.p.factionIcon:GetWidth()
+    DUI:Set("Nameplates", "factionIconScale", 2.5)
+    s.Refresh(600, 200)
+    T.truthy(s.p.factionIcon:GetWidth() > size, "bigger at once")
+    T.eq(s.p.spotReach.up, up + s.p.factionIcon:GetWidth() - size, "and inside the preview")
+    s.SetView("guild", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Presses on hotspot b, moves the cursor to the owner's px x, y, lets go.
 local function drag(P, b, x, y)
     local owner = b.part.move.owner
