@@ -437,6 +437,21 @@ T.test("nameplate sample: the fit makes room for a moved skull and cast bar", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplate sample: the Player chip's enemy player is of the other faction, so it has the crest", function()
+    local DUI, ns = load()
+    DUI:Set("Nameplates", "enemyPlayerBar", true)
+    stub.RunTimers()
+    local s = sample(ns, "bars")
+    T.falsy(s.p.factionOn, "the mob has none")
+    s.SetView("enemyPlayer", true)
+    s.Refresh(600, 200)
+    T.truthy(s.p.factionOn and s.p.factionIcon:IsShown(), "the enemy player has Other faction's crest")
+    s.SetView("enemyPlayer", false)
+    s.Refresh(600, 200)
+    T.falsy(s.p.factionOn, "the mob again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Presses on hotspot b, moves the cursor to the owner's px x, y, lets go.
 local function drag(P, b, x, y)
     local owner = b.part.move.owner

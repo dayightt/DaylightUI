@@ -61,7 +61,7 @@ Sample.ENEMY_KINDS = {
 -- What each choice makes the enemy: its kind (as Plate.MobKind returns) and how
 -- the game would show it.
 Sample.KIND_AS = {
-    enemyPlayer = { kind = "player", class = "MAGE", key = "MAGE", classification = "normal" },
+    enemyPlayer = { kind = "player", class = "MAGE", key = "MAGE", classification = "normal", otherFaction = true },
     boss = { kind = "boss", classification = "worldboss", level = -1 },
     rare = { kind = "rare", classification = "rare" },
     quest = { kind = "quest" },
