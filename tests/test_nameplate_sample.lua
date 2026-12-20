@@ -73,16 +73,24 @@ T.test("nameplate sample: reverse health follows live settings", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("nameplate sample: every piece showing leads to settings on its page", function()
+T.test("nameplate sample: every piece showing leads to settings on its page, or the page holding them", function()
     local DUI, ns = load()
+    local function holding(key)
+        for _, other in ipairs(PAGES) do
+            local keys = pageKeys(DUI, other)
+            if keys[key] then return keys end
+        end
+        return {}
+    end
     for _, id in ipairs(PAGES) do
         local s = sample(ns, id)
         local parts, keys = s.Parts(), pageKeys(DUI, id)
         T.eq(#s.missing, 0, id .. ": " .. table.concat(s.missing, ", "))
         for _, p in ipairs(parts) do
-            T.truthy(#p.keys > 0 or p.move or p.size, id .. " " .. p.label .. ": settings here, or it moves or resizes")
+            T.truthy(#p.keys > 0 or p.move or p.size, id .. " " .. p.label .. ": settings, or it moves or resizes")
             T.truthy(p.region:IsVisible(), id .. " " .. p.label .. " shows")
-            for _, k in ipairs(p.keys) do T.truthy(keys[k], id .. " " .. p.label .. ": " .. k) end
+            local on = (#p.keys == 0 or keys[p.keys[1]]) and keys or holding(p.keys[1])
+            for _, k in ipairs(p.keys) do T.truthy(on[k], id .. " " .. p.label .. ": " .. k .. ", all on one page") end
         end
     end
 end)
@@ -434,6 +442,22 @@ T.test("nameplate sample: the fit makes room for a moved skull and cast bar", fu
     stub.RunTimers()
     p = sample(ns, "bars").p
     T.truthy((p.spotReach.left or 0) >= 3 + p.dotSkull:GetWidth(), "moved left: on the left")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplate sample: in the options window, a click on a piece whose settings are on another page opens it", function()
+    local DUI = load()
+    local P = DUI.OptionsPanel
+    P.Show("Nameplates.threat")
+    local b
+    for _, h in ipairs(P.Strip().Hotspots()) do
+        if h:IsShown() and h.part.label == "Level" then b = h end
+    end
+    T.truthy(b, "the level has a hotspot on Threat")
+    b:Click()
+    T.eq(P.Current(), "Nameplates.bars", "Health & Names, which holds its settings")
+    local _, row = P.PageFrame().Find("levelColor")
+    T.truthy(row.flash and row.flash:IsShown(), "lit up")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

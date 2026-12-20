@@ -264,6 +264,23 @@ end
 
 local function anyPage(key) return itemOf(key) ~= nil end
 
+-- Of keys, those on the first nameplate page holding one of them.
+local function elsewhere(keys)
+    for _, key in ipairs(keys) do
+        for _, page in ipairs(ns.OPTIONS.pages) do
+            local on = keysOn(page.id)
+            if on[key] then
+                local out = {}
+                for _, k in ipairs(keys) do
+                    if on[k] then out[#out + 1] = k end
+                end
+                return out
+            end
+        end
+    end
+    return {}
+end
+
 -- Which of keys a drag or grip writes: the page's own first, else the first on
 -- any page (every page shows the same plate, so each piece moves and resizes on
 -- all of them), or the friendly plate's own on a friendly plate. Returns key, row.
@@ -348,8 +365,9 @@ local function collect(out, missing, part, p, id, scale)
         known = known or anyPage(key)
     end
     if not known then missing[#missing + 1] = part.label end
-    -- A piece whose settings live on another page has nothing to jump to here, but in
-    -- Design mode it still moves and resizes.
+    -- A piece whose settings live on another page leads there (Panel.JumpTo opens
+    -- the page holding them). In Design mode it still moves and resizes here.
+    if #keys == 0 then keys = elsewhere(part.keys) end
     local size, move = sizeOf(part, have, p), moveOf(part, have, p)
     if #keys == 0 and not (size or move) then return end
     for _, r in ipairs(regions) do
