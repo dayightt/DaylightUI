@@ -10347,4 +10347,5 @@ L["Enemy player color"] = "Color de jugador enemigo"
 L["The health bar's color on a player you can attack."] = "El color de la barra de salud de un jugador al que puedes atacar."
 L["Crest size"] = "Tamaño del emblema"
 L["How big both crests are next to the name. They grow and shrink with the name size."] = "El tamaño de ambos emblemas junto al nombre. Crecen y se encogen con el tamaño del nombre."
+L["Faction crest"] = "Emblema de facción"
 end)

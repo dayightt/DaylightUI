@@ -10884,4 +10884,5 @@ L["Enemy player color"] = "敌方玩家颜色"
 L["The health bar's color on a player you can attack."] = "可攻击玩家的生命条颜色。"
 L["Crest size"] = "徽记大小"
 L["How big both crests are next to the name. They grow and shrink with the name size."] = "名字旁两种徽记的大小。它们会随名字大小一同缩放。"
+L["Faction crest"] = "阵营徽记"
 end)

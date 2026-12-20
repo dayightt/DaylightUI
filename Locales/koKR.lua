@@ -5142,4 +5142,5 @@ L["Enemy player color"] = "적 플레이어 색상"
 L["The health bar's color on a player you can attack."] = "공격할 수 있는 플레이어의 생명력 막대 색상입니다."
 L["Crest size"] = "문장 크기"
 L["How big both crests are next to the name. They grow and shrink with the name size."] = "이름 옆 두 문장의 크기입니다. 이름 크기에 따라 커지고 작아집니다."
+L["Faction crest"] = "진영 문장"
 end)

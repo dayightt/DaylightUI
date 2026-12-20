@@ -5144,4 +5144,5 @@ L["Enemy player color"] = "Цвет враждебных игроков"
 L["The health bar's color on a player you can attack."] = "Цвет шкалы здоровья игрока, которого вы можете атаковать."
 L["Crest size"] = "Размер герба"
 L["How big both crests are next to the name. They grow and shrink with the name size."] = "Размер обоих гербов рядом с именем. Они растут и уменьшаются вместе с размером имени."
+L["Faction crest"] = "Герб фракции"
 end)
