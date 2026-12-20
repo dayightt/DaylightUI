@@ -1349,9 +1349,10 @@ T.test("a page switch swaps the header words and fades the sample in; the first 
     end
     local strip = P.Strip()
     T.truthy(strip:IsShown(), "the frame page has a sample")
-    T.truthy(fading(strip), "the sample fades in too")
-    T.eq(strip:GetAlpha(), 1)
-    stop(strip)
+    T.truthy(DUI.Motion.FadingIn(strip), "the sample fades in too")
+    T.falsy(fading(strip), "stepped by hand, never an alpha animation over its pieces")
+    for _ = 1, 30 do stub.RunOnUpdate(DUI.Motion.Driver(), 0.05) end
+    T.eq(strip:GetAlpha(), 1, "and rests at full")
     -- Search: the results come in once, as the search starts.
     local res = P.Results()
     local function sliding() local m = res.__duiMotion; return m and m.slideIn and m.slideIn:IsPlaying() == true end

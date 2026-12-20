@@ -656,7 +656,9 @@ local function fadeInExtras()
     if header.donators:IsShown() then M.Fade(header.donators, 0, 1, M.NORMAL) end
     if header.tip:IsShown() then M.Fade(header.tip, 0, 1, M.NORMAL) end
     if header.vip:IsShown() then M.Fade(header.vip, 0, 1, M.NORMAL) end
-    if sampleStrip:IsShown() then M.Fade(sampleStrip, 0, 1, M.NORMAL) end
+    -- Stepped by hand: under an alpha animation, a piece of the sample fading in
+    -- on its own (a nameplate's faction crest) was left fully clear in game.
+    if sampleStrip:IsShown() then M.FadeIn(sampleStrip) end
 end
 
 -- The page's cards in view lift in one after another, at most RISE_STEPS
