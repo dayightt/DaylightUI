@@ -146,6 +146,7 @@ ns.DEFAULTS = {
     flightStops = true,
     flightFrom = true,
     flightTime = true,
+    flightMapTime = true,   -- the flight time under the price on the flight map's tooltip
     flightWidth = 320,      -- the banner's width
     flightFont = DaylightUI.Media.GENERAL, -- its own font, or General's (Media slot qol.flight.font)
     flightNameSize = 22,    -- the destination
