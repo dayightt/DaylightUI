@@ -560,6 +560,12 @@ local function levelOf(id)
     return 0
 end
 
+local function modifiedName(a)
+    local base = nameOf(a.itemID)
+    if a.prefix then return a.words .. base end
+    return base .. " " .. a.words
+end
+
 local function linkOf(a)
     if not cached(a.itemID) then return nil end
     if a.link then return a.link end
@@ -568,7 +574,7 @@ local function linkOf(a)
         -- the bonus is the suffix, a number apart from the AH's (seen in play:
         -- "of the Bandit" is bonus 12751, AH 14330).
         local bonus = a.bonus or (a.suffix - 1580)
-        return "|cnIQ2:|Hitem:" .. a.itemID .. "::::::::19:1491:::1:" .. bonus .. "::::::|h[" .. nameOf(a.itemID) .. " " .. a.words .. "]|h|r"
+        return "|cnIQ2:|Hitem:" .. a.itemID .. "::::::::19:1491:::1:" .. bonus .. "::::::|h[" .. modifiedName(a) .. "]|h|r"
     end
     local suffix = a.suffix and tostring(a.suffix) or ""
     return "|cffffffff|Hitem:" .. a.itemID .. "::::::" .. suffix .. ":::60::::::::|h[" .. nameOf(a.itemID) .. "]|h|r"
@@ -955,7 +961,7 @@ local function install()
                 if a.quality then quality = a.quality end
                 -- ammo (classID 6) goes in the ammo slot, so the game may call it equipment (a guess)
                 if a.suffix or a.classID == 2 or a.classID == 4 or a.classID == 6 then equipment = true end
-                if a.words and key.itemSuffix == a.suffix and not S().plainKeyNames then name = name .. " " .. a.words end
+                if a.words and key.itemSuffix == a.suffix and not S().plainKeyNames then name = modifiedName(a) end
             end
         end
         return { itemID = id, battlePetSpeciesID = 0, itemName = name, quality = quality, iconFileID = 134400,
