@@ -10889,4 +10889,6 @@ L["Friendly cast bar"] = "友方施法条"
 L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "在生命条下方显示其施法和引导，和敌方姓名板一样：便于看出谁在治疗。尺寸、颜色和文字遵循“姓名板 › 施法条”。"
 L["Show the cast bar"] = "显示施法条"
 L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "友方姓名板显示施法条的时机：总是、仅在你战斗中（看副本里谁在治疗），或仅在脱离战斗时（看城里谁在开传送门）。"
+L["Short buffs on enemy players"] = "敌方玩家的短时增益"
+L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "敌方玩家身上持续20秒以内且无法驱散的增益，例如圣盾术和闪避。疾跑等类似增益也会显示：游戏不会告诉插件哪些是防御技能。关闭后，敌方玩家身上很少会显示大型防御技能。"
 end)

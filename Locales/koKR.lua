@@ -5335,4 +5335,6 @@ L["Friendly cast bar"] = "아군 시전바"
 L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "적 이름표처럼 생명력 바 아래에 시전과 정신 집중을 표시해 누가 치유 중인지 볼 수 있습니다. 크기, 색상, 글자는 이름표 › 시전바 설정을 따릅니다."
 L["Show the cast bar"] = "시전바 표시"
 L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "아군 이름표가 시전바를 보여주는 때: 항상, 내가 전투 중일 때만(던전에서 누가 치유하는지), 또는 전투 밖일 때만(도시에서 누가 차원문을 여는지)."
+L["Short buffs on enemy players"] = "적 플레이어의 짧은 강화 효과"
+L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "천상의 보호막, 회피처럼 해제할 수 없는 20초 이하의 적 플레이어 강화 효과입니다. 전력 질주 같은 효과도 함께 표시됩니다. 게임이 어떤 효과가 방어 기술인지 애드온에 알려 주지 않기 때문입니다. 끄면 적 플레이어에게 주요 방어 기술이 거의 표시되지 않습니다."
 end)

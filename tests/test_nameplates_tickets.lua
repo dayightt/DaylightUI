@@ -325,6 +325,52 @@ T.test("nameplates: an enemy player's long buffs never take the big defensive sp
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The client can't match an enemy player's buff by spell, so a switch of its own,
+-- off until picked, shows their short buffs nobody can dispel, as on a mob.
+T.test("nameplates: Short buffs on enemy players fills the big defensive spot with the short ones only", function()
+    login()
+    local shows = require("aura_rules")
+    stub.units.nameplate2 = { name = "Final Mercy", isPlayer = true, class = "PALADIN", reaction = 2, hostile = true,
+        faction = "Horde", pvp = true, health = 100, maxHealth = 100 }
+    stub.units.nameplate6 = { name = "Hogger", reaction = 2, hostile = true, health = 100, maxHealth = 100 }
+    local enemy = { canAssist = false, groupMember = false }
+    local p = added("nameplate2")
+    local c = p.auras.defensives
+    local function showing(aura, on)
+        local g = (on or c).__groups.big
+        return (g.max or 0) > 0 and shows({ filter = g.filter, opts = g.opts }, enemy, aura)
+    end
+    local bubble = { spellId = 1020, duration = 12 }
+    T.eq(DaylightUI:Get("Nameplates", "defensivesShort"), false, "off for everyone")
+    T.falsy(showing(bubble), "off: only what the client lets the list match")
+    DaylightUI:Set("Nameplates", "defensivesShort", true)
+    stub.RunTimers()
+    T.eq(c.__unit, "nameplate2", "the plate already up follows the switch")
+    T.truthy(showing(bubble), "Divine Shield")
+    T.truthy(showing({ spellId = 5277, duration = 15 }), "Evasion")
+    T.truthy(showing({ spellId = 12976, duration = 20 }), "Last Stand")
+    T.falsy(showing({ spellId = 20217, duration = 300 }), "a blessing stays out")
+    T.falsy(showing({ spellId = 139, duration = 15, dispellable = true }), "Renew stays out")
+    T.falsy(showing({ spellId = 1784, duration = 0 }), "a permanent buff stays out")
+    T.falsy(showing({ spellId = 6229, duration = 30 }), "half a minute is too long for a player")
+    -- The same plate goes to a mob and back, mid-fight.
+    stub.EnterCombat()
+    stub.RunTimers()
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+    local mob = added("nameplate6")
+    T.truthy(showing({ spellId = 871, duration = 50 }, mob.auras.defensives), "a mob keeps its own minute")
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate6")
+    p = added("nameplate2")
+    c = p.auras.defensives
+    T.falsy(showing({ spellId = 871, duration = 50 }), "and a player theirs")
+    T.truthy(showing(bubble))
+    stub.LeaveCombat()
+    DaylightUI:Set("Nameplates", "defensivesShort", false)
+    stub.RunTimers()
+    T.falsy(showing(bubble), "off again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Players' report: with an outline light on, each pass showed the plate's
 -- square corners outside its rounded outline before fading. The lights' strips
 -- ran into the corners. Every style, a whole turn, must stay inside the curve.

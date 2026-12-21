@@ -696,6 +696,9 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "defensiveSize", label = "Big defensive size", since = "1.8.0", min = 16, max = 48, step = 1, unit = "px",
               desc = "How big the big defensive icon is.",
               disabled = off("defensives") },
+            { type = "toggle", key = "defensivesShort", label = "Short buffs on enemy players", since = "3.0.4", search = "pvp bubble evasion divine shield",
+              desc = "Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player.",
+              disabled = off("defensives") },
         }, spotItems("Big defensive", { spot = "defensiveSpot", x = "defensiveX", y = "defensiveY" }, true, off("defensives"),
             "Over, under or beside the health bar. In Design mode on the preview, drag it there.")) },
         { switch = "buffs", label = "Buffs", items = with({

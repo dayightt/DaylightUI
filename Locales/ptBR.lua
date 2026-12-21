@@ -10828,4 +10828,6 @@ L["Your portrait between the bars, the fight right above it."] = "O seu retrato 
 L["Your portrait between the bars, you and your target over it. Your frame and bars fade between fights."] = "O seu retrato entre as barras, você e o seu alvo sobre ele. O seu quadro e as suas barras somem entre as lutas."
 L["modules on"] = "módulos ligados"
 L["combat lockdown: %s. Called from:\n%s"] = "bloqueio de combate: %s. Chamado de:\n%s"
+L["Short buffs on enemy players"] = "Bônus curtos em jogadores inimigos"
+L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "Bônus de jogadores inimigos de 20 segundos ou menos que não podem ser dissipados, como Escudo Divino e Evasão. Disparada e outros parecidos também aparecem ali: o jogo não diz aos addons quais são defensivos. Quando desligado, uma grande defensiva raramente aparece em um jogador inimigo."
 end)

@@ -230,7 +230,7 @@ Sample.PARTS = {
     { label = "Crowd control", at = rowIcons("cc"), keys = { "cc", "ccSize", "ccSpot", "ccX", "ccY" },
       move = { spot = CC("Spot"), x = CC("X"), y = CC("Y"), outside = true }, size = { s = { "ccSize" } } },
     { label = "Big defensives", at = rowIcons("defensives"),
-      keys = { "defensives", "defensiveSize", "defensiveSpot", "defensiveX", "defensiveY" },
+      keys = { "defensives", "defensiveSize", "defensivesShort", "defensiveSpot", "defensiveX", "defensiveY" },
       move = { spot = DEFENSIVE("Spot"), x = DEFENSIVE("X"), y = DEFENSIVE("Y"), outside = true },
       size = { s = { "defensiveSize" } } },
     { label = "Buffs", at = rowIcons("buffs"), keys = { "buffs", "buffSize", "maxBuffs", "buffSpot", "buffGrow", "buffX", "buffY" },

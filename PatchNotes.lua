@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Flight map", "Pointing at a flight point shows how long the flight takes (thanks matthttam)" },
         { "Professions", "Making several of something shows how much time is left (thanks matthttam)" },
         { "Nameplates", "Friendly players' health bars can show what they're casting: always, only in a fight or only out of one. Turn it on under Nameplates › Friendly (thanks johannjahng)" },
+        { "Nameplates", "Enemy players' short buffs, like Divine Shield and Evasion, can show by their health bar. Turn it on under Nameplates › Auras" },
         { "Nameplates", "A size slider for the faction crest, up to 250% (thanks johannjahng)" },
         { "Controller", "The menu wheel can show every entry's name under it. Turn it on under Controller (thanks lethevimlet)" },
         { "Translations", "Daylight UI in Brazilian Portuguese: pick it under Look › Appearance (thanks paulovnas)" },

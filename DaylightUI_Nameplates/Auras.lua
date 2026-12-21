@@ -73,10 +73,14 @@ for _, id in ipairs({
 -- Guardsman's thorns), so only buffs up to a minute count: the client's
 -- duration limit also drops permanent ones. In a fight the mob's aura data is
 -- secret and the client may refuse to read its duration (not yet seen on a mob).
--- Enemy players keep the list (their blessings are many and not all dispellable).
+-- Enemy players keep the list (their blessings are many and not all dispellable),
+-- unless the player picked Short buffs on enemy players: then theirs are taken the
+-- same way under a shorter limit, enough for Last Stand and under a half-minute
+-- buff. Sprint and the like pass too: the client says nothing of what a buff does.
 Auras.MOB_DEFENSIVES = "HELPFUL|!DISPELLABLE"
 Auras.MOB_DEFENSIVE_SECONDS = 60
 Auras.MOB_CANDIDATES = { maxDuration = Auras.MOB_DEFENSIVE_SECONDS }
+Auras.PLAYER_CANDIDATES = { maxDuration = 20 }
 
 Auras.KINDS = {
     debuffs = { key = "mine", filter = "HARMFUL|PLAYER|!CROWD_CONTROL" },
@@ -521,17 +525,23 @@ function Auras.MobSlot(p, unit)
 end
 
 -- The slot's group follows the unit a pooled plate shows now: a mob's buffs
--- nobody can dispel, or the named list. Only a change is handed to the client.
+-- nobody can dispel, an enemy player's when picked, or the named list. Only a
+-- change is handed to the client.
 local function defensivesFor(p, unit)
     local c = p.auras and p.auras.defensives
     if not c then return end
-    local mob = Auras.MobSlot(p, unit)
-    if c.mob == mob then return end
     local k = Auras.KINDS.defensives
-    local filter = mob and Auras.MOB_DEFENSIVES or k.filter
+    local cand = k.candidateFilters
+    if Auras.MobSlot(p, unit) then
+        cand = Auras.MOB_CANDIDATES
+    elseif unit and not p.friendly and ns.cfg.defensivesShort == true then
+        cand = Auras.PLAYER_CANDIDATES
+    end
+    if (c.candidates or k.candidateFilters) == cand then return end
+    local filter = cand == k.candidateFilters and k.filter or Auras.MOB_DEFENSIVES
     if DUI.SafeCall(c.SetAuraGroupFilterString, c, k.key, filter)
-        and DUI.SafeCall(c.SetAuraGroupCandidateFilters, c, k.key, mob and Auras.MOB_CANDIDATES or k.candidateFilters) then
-        c.mob = mob
+        and DUI.SafeCall(c.SetAuraGroupCandidateFilters, c, k.key, cand) then
+        c.candidates = cand
     end
 end
 

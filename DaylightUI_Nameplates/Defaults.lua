@@ -147,6 +147,7 @@ ns.DEFAULTS = {
     ccSize = 36,
     defensives = true, -- an enemy's big defensive (Divine Shield, Ice Block...) as a larger icon past it
     defensiveSize = 30,
+    defensivesShort = false, -- an enemy player's short buffs nobody can dispel in the same spot
     buffs = true, -- enemy buffs you can purge or steal
     buffSize = 18,
     maxBuffs = 3,
