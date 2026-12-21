@@ -172,6 +172,35 @@ T.test("book fight: open as the fight starts, it's covered at once and the game'
     stub.LeaveCombat()
 end)
 
+-- Seen in game: every ability used in a fight gave "SetCooldown ... Secret values
+-- are only allowed during untainted execution" from the game's own spellbook.
+for _, how in ipairs({ "its X", "its key", "Escape" }) do
+    T.test("book fight: closed in a fight by " .. how .. ", the game's book opens clean from the menu afterwards", function()
+        local ns = load()
+        BW.MenuClick()
+        settle()
+        T.truthy(open(ns) and PlayerSpellsFrame:IsShown(), "both open before the fight")
+        stub.EnterCombat()
+        settle()
+        T.isnil(BW.CastInFight(), "opened by the game: no error")
+        T.noerror(function()
+            if how == "its X" then layer(ns).close:Click() elseif how == "its key" then BW.Key("P") else BW.Escape() end
+            settle()
+        end)
+        T.eq(open(ns), false)
+        T.eq(PlayerSpellsFrame:IsShown(), false, "the game's went with it, in the fight")
+        stub.LeaveCombat()
+        settle()
+        BW.MenuClick()
+        settle()
+        T.truthy(open(ns), "opens again")
+        stub.EnterCombat()
+        T.isnil(BW.CastInFight(), "a spell in the next fight")
+        stub.LeaveCombat()
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
 T.test("book fight: closed by something else anyway, ours comes straight back", function()
     local ns = load({ loaded = true })
     stub.EnterCombat()

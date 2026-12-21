@@ -72,12 +72,23 @@ Fight.REFRESH = [[
     end
 ]]
 
+-- Closing takes the game's own book along (h's "shut"), if it was open under
+-- this one as the fight started. It has to go from here, in secure code: hidden
+-- from Daylight UI's own after the fight, its OnHide left the addon's taint on the
+-- game's spellbook menu button, whose next click then opened a tainted book, and
+-- every cooldown update on its spell slots errored in a fight.
+Fight.SHUT = [[
+    self:SetAttribute("open", false)
+    local game = self:GetFrameRef("game")
+    if game and game:IsShown() then game:Hide() end
+]]
+
 -- Open on this page, or close if it's already showing.
 Fight.TOGGLE = [[
     local h = self:GetFrameRef("h")
     local want = self:GetAttribute("page")
     if h:GetAttribute("open") and h:GetAttribute("page") == want then
-        h:SetAttribute("open", false)
+        h:RunAttribute("shut")
     else
         h:SetAttribute("open", true)
         h:SetAttribute("page", want)
@@ -86,7 +97,7 @@ Fight.TOGGLE = [[
 ]]
 Fight.CLOSE = [[
     local h = self:GetFrameRef("h")
-    h:SetAttribute("open", false)
+    h:RunAttribute("shut")
     h:RunAttribute("refresh")
 ]]
 Fight.TAB = [[
@@ -202,6 +213,7 @@ function Fight.Build(f)
     h:EnableMouse(false)
     h:SetFrameStrata(above(f))
     h:SetAttribute("refresh", Fight.REFRESH)
+    h:SetAttribute("shut", Fight.SHUT)
     h:SetAttribute("open", false)
     h.anchor = CreateFrame("Frame", nil, h, "SecureHandlerBaseTemplate")
     h.anchor:SetSize(1, 1)
@@ -435,6 +447,11 @@ function Fight.Arm()
     if not layList(f) then return false end
     layHeader(f)
     local h = Fight.h
+    local g = W.Game()
+    if g and h.game ~= g then
+        h.game = g
+        SecureHandlerSetFrameRef(h, "game", g)
+    end
     h:SetAttribute("open", open)
     h:SetAttribute("page", f.current or "spells")
     SecureHandlerExecute(h, [[ self:RunAttribute("refresh") ]])

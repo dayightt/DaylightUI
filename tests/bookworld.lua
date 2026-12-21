@@ -115,6 +115,9 @@ local function bookFrame()
         displayed()
     end)
     f:SetScript("OnHide", function()
+        -- EvaluateAlertVisibility on the spellbook and talents menu buttons writes
+        -- their jumpToSpellID and suggestedTab, in the taint of whoever hid the book.
+        S().menuTaint = (stub.inSecure or 0) == 0
         f.inspectUnit = nil   -- ClearInspectUnit
         f:UnregisterEvent("PLAYER_LEAVING_WORLD")
         EventRegistry:TriggerEvent("PlayerSpellsFrame.CloseFrame")
@@ -258,6 +261,23 @@ function BW.ToggleSpellBook(category)
             ShowUIPanel(f)
         end
     end)
+end
+
+-- The menu's spellbook button (PlayerSpellsMicroButtonMixin:OnClick) reads its
+-- jumpToSpellID before opening the book, so with an addon's taint on that the book
+-- fills its spell slots tainted.
+function BW.MenuClick()
+    S().slotTaint = S().menuTaint == true
+    BW.Toggle(BW.SPELLBOOK)
+end
+
+-- A spell cast in a fight: each shown slot's UpdateCooldown hands SetCooldown a
+-- secret, refused in tainted code. Returns the game's error, or nil.
+function BW.CastInFight()
+    local f = _G.PlayerSpellsFrame
+    if stub.combat and f and f:IsShown() and S().slotTaint then
+        return "bad argument #1 to 'SetCooldown' (Secret values are only allowed during untainted execution for this argument.)"
+    end
 end
 
 function BW.Escape() stub.PressKey("ESCAPE") end
