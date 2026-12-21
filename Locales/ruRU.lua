@@ -5145,4 +5145,8 @@ L["The health bar's color on a player you can attack."] = "Цвет шкалы �
 L["Crest size"] = "Размер герба"
 L["How big both crests are next to the name. They grow and shrink with the name size."] = "Размер обоих гербов рядом с именем. Они растут и уменьшаются вместе с размером имени."
 L["Faction crest"] = "Герб фракции"
+L["Friendly cast bar"] = "Индикатор заклинаний союзников"
+L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "Их заклинания и потоковые заклинания под полосой здоровья, как у противников: видно, кто лечит. Размер, цвета и текст как в разделе Индикаторы здоровья › Индикатор заклинаний."
+L["Show the cast bar"] = "Показывать индикатор заклинаний"
+L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "Когда дружественные индикаторы показывают индикатор заклинаний: всегда, только когда вы в бою (кто лечит в подземелье) или только вне боя (кто открывает портал в городе)."
 end)

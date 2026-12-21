@@ -7465,4 +7465,8 @@ L["The health bar's color on a player you can attack."] = "Farbe der Gesundheits
 L["Crest size"] = "Wappengröße"
 L["How big both crests are next to the name. They grow and shrink with the name size."] = "Wie groß beide Wappen neben dem Namen sind. Sie wachsen und schrumpfen mit der Namensgröße."
 L["Faction crest"] = "Fraktionswappen"
+L["Friendly cast bar"] = "Freundliche Zauberleiste"
+L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "Ihre Zauber und Kanalisierungen unter der Gesundheitsleiste, wie auf feindlichen Plaketten: So siehst du, wer gerade heilt. Größe, Farben und Texte richten sich nach Namensplaketten › Zauberleiste."
+L["Show the cast bar"] = "Zauberleiste anzeigen"
+L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "Wann freundliche Namensplaketten ihre Zauberleiste zeigen: immer, nur während du im Kampf bist (wer im Dungeon heilt) oder nur außerhalb des Kampfes (wer in der Stadt ein Portal öffnet)."
 end)

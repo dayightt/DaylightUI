@@ -30,6 +30,7 @@ DaylightUI:RegisterModule("Nameplates", {
             ns.Manager.Refresh()
         end
         if type(path) ~= "string" or string.find(path, "barFx", 1, true) then DaylightUI.BarFx.Refresh() end
+        if path == "friendly.cast" or path == "friendly.castWhen" or path == "friendly.enabled" then ns.Cast.FriendlyChanged() end
     end,
     OnStyleChanged = function(mod) ns.cfg = mod.db; ns.Manager.StyleChanged() end,
 })
