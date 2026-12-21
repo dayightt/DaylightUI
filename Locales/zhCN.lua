@@ -10891,4 +10891,23 @@ L["Show the cast bar"] = "显示施法条"
 L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "友方姓名板显示施法条的时机：总是、仅在你战斗中（看副本里谁在治疗），或仅在脱离战斗时（看城里谁在开传送门）。"
 L["Short buffs on enemy players"] = "敌方玩家的短时增益"
 L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "敌方玩家身上持续20秒以内且无法驱散的增益，例如圣盾术和闪避。疾跑等类似增益也会显示：游戏不会告诉插件哪些是防御技能。关闭后，敌方玩家身上很少会显示大型防御技能。"
+
+L["Button picture position"] = "按键图标位置"
+L["Button picture size"] = "按键图标尺寸"
+L["Button pictures"] = "按键图标"
+L["Controller bars"] = "手柄动作条"
+L["Controller bars fade"] = "手柄动作条淡出"
+L["How big the controller button pictures on this set are."] = "这一组的手柄按键图标有多大。"
+L["The small picture of the controller button on each slot of this set: only while you hold the set, always, or never."] = "这一组每个栏位上的手柄按键小图标：仅在按住这一组时、总是或从不显示。"
+L["Which corner of each slot the controller button picture sits in."] = "手柄按键图标位于每个栏位的哪个角落。"
+
+L["Color and opacity of the latency zone."] = "延迟区域的颜色和不透明度。"
+L["Flight time on the flight map"] = "飞行地图上的飞行时间"
+L["Flight time: %s"] = "飞行时间：%s"
+L["Latency zone"] = "延迟区域"
+L["Latency zone color"] = "延迟区域颜色"
+L["Pointing at a flight point on the flight master's map shows how long the flight takes, under the price: your own last flight of that route, else the game's path lengths. Works with the flight timer off, but only the flight timer learns your own times."] = "将鼠标指向飞行管理员地图上的飞行点时，会在价格下方显示该段飞行所需的时间：优先显示你上次飞该路线的时间，否则显示游戏自带的路径时长。关闭飞行计时器时仍可用，但只有飞行计时器会记录你自己的飞行时间。"
+L["Português do Brasil"] = "巴西葡萄牙语"
+L["Tints the end of your cast bar by your delay to the server, so you know when you can move or start your next spell."] = "根据你与服务器之间的延迟为施法条末端着色，让你知道何时可以移动或施放下一个法术。"
+
 end)
