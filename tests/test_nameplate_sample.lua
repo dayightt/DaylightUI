@@ -476,6 +476,41 @@ T.test("nameplate sample: in the options window, a click on a piece whose settin
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplate sample: the fit makes room for a big faction crest", function()
+    local DUI, ns = load()
+    for _, k in ipairs({ "debuffs", "buffs", "threatPct" }) do DUI:Set("Nameplates", k, false) end
+    local s = sample(ns, "bars")
+    s.SetView("guild", true)
+    s.Refresh(600, 200)
+    T.truthy(s.p.factionOn, "an enemy player's crest")
+    local up, size = s.p.spotReach.up, s.p.factionIcon:GetWidth()
+    DUI:Set("Nameplates", "factionIconScale", 2.5)
+    s.Refresh(600, 200)
+    T.truthy(s.p.factionIcon:GetWidth() > size, "bigger at once")
+    T.eq(s.p.spotReach.up, up + s.p.factionIcon:GetWidth() - size, "and inside the preview")
+    s.SetView("guild", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplate sample: the PvP flag crest shows by the enemy while it's on", function()
+    local DUI, ns = load()
+    stub.units.player.faction = "Alliance"
+    local s = sample(ns, "bars")
+    T.falsy(s.p.factionOn, "off by default")
+    DUI:Set("Nameplates", "pvpIcon", true)
+    s.Refresh(600, 200)
+    T.truthy(s.p.factionOn and s.p.factionIcon:IsShown(), "switched on")
+    T.eq(s.p.factionIcon.__atlas, ns.Plate.FACTION_ATLAS.Horde, "the other side's")
+    local size = s.p.factionIcon:GetWidth()
+    DUI:Set("Nameplates", "factionIconScale", 2)
+    s.Refresh(600, 200)
+    T.truthy(s.p.factionIcon:GetWidth() > size, "at its size")
+    T.deq(partOf(s.Parts(), "Faction crest").keys, { "factionIcon", "pvpIcon", "factionIconScale" },
+        "a click leads to both switches and the size")
+    T.falsy(sample(ns, "friendly").p.factionOn, "never by a friend, as on the real plates")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Presses on hotspot b, moves the cursor to the owner's px x, y, lets go.
 local function drag(P, b, x, y)
     local owner = b.part.move.owner

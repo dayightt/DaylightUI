@@ -5328,4 +5328,7 @@ L["Enemy players in their own color"] = "적 플레이어를 고유 색상으로
 L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "공격할 수 있는 플레이어의 생명력 막대를 직업 색상 대신 아래 색상으로 표시하여 몬스터와 구분되게 합니다. 위협 색상은 여전히 그 위에 표시됩니다."
 L["Enemy player color"] = "적 플레이어 색상"
 L["The health bar's color on a player you can attack."] = "공격할 수 있는 플레이어의 생명력 막대 색상입니다."
+L["Crest size"] = "문장 크기"
+L["How big both crests are next to the name. They grow and shrink with the name size."] = "이름 옆 두 문장의 크기입니다. 이름 크기에 따라 커지고 작아집니다."
+L["Faction crest"] = "진영 문장"
 end)

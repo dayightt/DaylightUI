@@ -308,6 +308,9 @@ ns.OPTIONS = { pages = {
               desc = "An Alliance or Horde crest by the names of players of the other faction, on enemy and friendly plates alike." },
             { type = "toggle", key = "pvpIcon", label = "PvP flag crest",
               desc = "The same Alliance or Horde crest by the name of anyone you could attack who's flagged for PvP, players and NPCs alike, so you can tell before you attack that it would flag you." },
+            { type = "slider", key = "factionIconScale", label = "Crest size", since = "3.0.4", min = 0.5, max = 2.5, step = 0.05, unit = "%",
+              desc = "How big both crests are next to the name. They grow and shrink with the name size.",
+              disabled = function(get) return not (get("factionIcon") or get("pvpIcon")) end },
         }, spotItems("Name", { spot = "namePos", x = "nameX", y = "nameY" })) },
         { switch = "percent", label = "Health text", items = with({
             { type = "toggle", key = "percent", label = "Health text",

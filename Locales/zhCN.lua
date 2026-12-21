@@ -10882,4 +10882,7 @@ L["Enemy players in their own color"] = "敌方玩家使用独立颜色"
 L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "可攻击玩家的生命条使用下方颜色，而不是职业颜色，使其与怪物区分开来。仇恨颜色仍会覆盖显示。"
 L["Enemy player color"] = "敌方玩家颜色"
 L["The health bar's color on a player you can attack."] = "可攻击玩家的生命条颜色。"
+L["Crest size"] = "徽记大小"
+L["How big both crests are next to the name. They grow and shrink with the name size."] = "名字旁两种徽记的大小。它们会随名字大小一同缩放。"
+L["Faction crest"] = "阵营徽记"
 end)

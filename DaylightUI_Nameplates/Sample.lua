@@ -199,6 +199,8 @@ Sample.PARTS = {
       move = NAME_MOVE }, -- hangs off the name, so they move together
     { label = "Class icon", at = at("classIcon"), keys = { "friendly.classIcon", "friendly.classIconScale" },
       move = NAME_MOVE },
+    { label = "Faction crest", at = at("factionIcon"), keys = { "factionIcon", "pvpIcon", "factionIconScale" },
+      move = NAME_MOVE }, -- either switch puts it up
     { label = "Quest mark", at = function(p) return { p.quest, p.questCount } end,
       keys = { "quest", "questCount", "questPos", "questX", "questY" },
       move = { spot = QUEST("Pos"), x = QUEST("X"), y = QUEST("Y") } },
@@ -456,9 +458,9 @@ local function paintNames(p, c, u)
     p.name:SetText(name)
     Plate.ShowGroupMark(p, u.party == true and (c.partyMark or "none") ~= "none")
     Plate.ShowClassIcon(p, u.class)
-    -- An enemy player represents the other faction (factionIcon).
+    -- An enemy player represents the other faction (factionIcon), any enemy a flagged one (pvpIcon).
     local other
-    if u.otherFaction and c.factionIcon == true then
+    if (u.otherFaction and c.factionIcon == true) or (c.pvpIcon == true and not p.friendly) then
         other = Plate.Plain(UnitFactionGroup, "player") == "Alliance" and "Horde" or "Alliance"
     end
     Plate.ShowFaction(p, other)
