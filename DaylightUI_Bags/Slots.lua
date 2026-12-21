@@ -192,15 +192,16 @@ end
 
 -- Under a bag's tooltip: what it holds, as the game's bag slot says; whether
 -- Clean Up or Sell junk skips it, or Clean Up skips the backpack (which has no
--- button here); and where to change that.
-function Slots.CleanupTip(bag)
+-- button here); and where to change that. A bank bag (bank true) only has the
+-- bank's Clean Up.
+function Slots.CleanupTip(bag, bank)
     local Tips, Keep = DUI.Tips, ns.Keep
     Tips.Clear()
     local holds = Keep.HoldsText(bag)
     if holds then Tips.Text(string.format(BAG_FILTER_ASSIGNED_TO or L["Holds %s"], holds)) end
     if bag and Keep.Skipped(bag) then Tips.Text(L["Clean Up skips this bag."], Style.INK.WARN) end
-    if bag ~= 0 and Keep.Skipped(0) then Tips.Text(L["Clean Up skips your backpack."], Style.INK.WARN) end
-    if bag and ns.Junk.BagSkipped(bag) then Tips.Text(L["Sell junk skips this bag."], Style.INK.WARN) end
+    if not bank and bag ~= 0 and Keep.Skipped(0) then Tips.Text(L["Clean Up skips your backpack."], Style.INK.WARN) end
+    if not bank and bag and ns.Junk.BagSkipped(bag) then Tips.Text(L["Sell junk skips this bag."], Style.INK.WARN) end
     Tips.Hint(L["Right-click: what this bag holds and what skips it"])
     Tips.Flush(GameTooltip)
 end

@@ -52,6 +52,17 @@ end
 
 Bank.set = ns.Bags.NewSet(Bank.List)
 
+-- The bought tab that is this container, and its bank type (Keep's bank bag
+-- switches live in its settings).
+function Bank.TabOf(id)
+    for _, bankType in ipairs({ enum("Character"), enum("Account") }) do
+        local tabs = call(bankFn("FetchPurchasedBankTabData"), bankType)
+        for _, tab in ipairs(type(tabs) == "table" and tabs or {}) do
+            if tab.ID == id then return tab, bankType end
+        end
+    end
+end
+
 -- Character and Account tabs
 
 local function paintTabs(f)
@@ -330,6 +341,13 @@ local function tabContainer(i)
     return idx and idx.CharacterBankTab_1 and (idx.CharacterBankTab_1 + i - 1)
 end
 
+-- A bought bank bag slot holding a bag: its menu sets what it holds and whether
+-- the bank's Clean Up skips it.
+function Bank.BagHasMenu(b)
+    local bag = tabContainer(b.index)
+    return b.bought == true and bag ~= nil and ns.Bags.NumSlots(bag) > 0
+end
+
 -- Built from the bag strip's pieces (Slots.lua).
 function Bank.CreateStrip(f)
     local Slots = ns.Slots
@@ -342,12 +360,18 @@ function Bank.CreateStrip(f)
         local b = Slots.NewButton(strip, { pick = pick, put = pick,
             slots = function() return f.set.Slots() end,
             lit = function() return tabContainer(i) end,
+            -- A bought slot with a bag in it: the bag strip's own menu, for the
+            -- bank's Clean Up (Bank.BagHasMenu).
+            menu = function(self)
+                if Bank.BagHasMenu(self) then ns.Keep.BagMenu(self, tabContainer(i)) end
+            end,
             tip = function(self)
                 local c, s = bagSlot(i)
                 local ok = c and pcall(GameTooltip.SetBagItem, GameTooltip, c, s)
                 if not (ok and GameTooltip:NumLines() and GameTooltip:NumLines() > 0) then
                     GameTooltip:SetText(self.bought and (BANK_BAG or L["Bank bag"]) or (BANK_BAG_PURCHASE or L["Buy this bank slot"]), 1, 1, 1)
                 end
+                if Bank.BagHasMenu(self) then Slots.CleanupTip(tabContainer(i), true) end
             end })
         b.index = i
         strip.slots[#strip.slots + 1] = b
