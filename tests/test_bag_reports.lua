@@ -169,6 +169,9 @@ local function setup(opts)
             -- while C_Container.IsBattlePayItem says so.
             f.BattlepayItemTexture = f:CreateTexture()
             f.BattlepayItemTexture:SetSize(64, 64)
+            f.BagIndicator = f:CreateTexture()
+            f.BagIndicator:SetSize(64, 64)
+            f.BagIndicator:Hide()
             local rec = f.UpdateNewItem
             f.UpdateNewItem = function(self, ...)
                 rec(self, ...)
@@ -445,4 +448,23 @@ T.test("bags: the game's blue store glow never shows on a slot, filled or emptie
     stub.RunTimers()
     T.falsy(glowing(b), "the emptied slot keeps no glow")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The slot's second blue square (BagIndicator, the same art): the game marks every
+-- slot of one bag with it. Still seen on empty and filled slots after the store
+-- glow was hidden on every fill, so nothing that shows either one may bring it back.
+T.test("bags: no blue square shows on any slot, even when something turns it on between fills", function()
+    local ns = login()
+    local f = open(ns)
+    ns.FillAll(); stub.RunTimers()
+    local n = 0
+    for _, s in ipairs(f.set.Slots()) do
+        for _, key in ipairs({ "BagIndicator", "BattlepayItemTexture" }) do
+            local t = s.button[key]
+            t:SetShown(true)
+            n = n + 1
+            T.eq(t:GetAlpha(), 0, key .. " in bag " .. s.bag .. " slot " .. s.button:GetID())
+        end
+    end
+    T.truthy(n > 20, "every slot of the bag was looked at")
 end)
