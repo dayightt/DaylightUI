@@ -10678,4 +10678,6 @@ L["Enemy players in their own color"] = "敵方玩家使用獨立顏色"
 L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "可攻擊玩家的生命條使用下方顏色，而不是職業顏色，使其與怪物區分開來。仇恨顏色仍會覆蓋顯示。"
 L["Enemy player color"] = "敵方玩家顏色"
 L["The health bar's color on a player you can attack."] = "可攻擊玩家的生命條顏色。"
+L["Friendly cast bar"] = "友方施法條"
+L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "在生命條下方顯示其施法和引導，和敵方名條一樣：方便看出誰在治療。尺寸、顏色和文字遵循「名條 › 施法條」。"
 end)

@@ -3752,8 +3752,20 @@ local function listen(p, unit)
             DUI.SafeCall(p.RegisterUnitEvent, p, event, unit)
         end
     end
-    if not p.friendly then
-        for event in pairs(ns.Cast.EVENTS) do DUI.SafeCall(p.RegisterUnitEvent, p, event, unit) end
+    Plate.ListenCasts(p)
+end
+
+-- Casts: always on an enemy plate, on a friendly one only with Friendly cast bar
+-- on (a city full of players casts all the time).
+function Plate.ListenCasts(p)
+    local c = Plate.Cfg(p)
+    local on = not p.friendly or (c.cast == true and c.enabled == true)
+    for event in pairs(ns.Cast.EVENTS) do
+        if on then
+            DUI.SafeCall(p.RegisterUnitEvent, p, event, p.unit)
+        else
+            DUI.SafeCall(p.UnregisterEvent, p, event)
+        end
     end
 end
 

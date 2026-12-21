@@ -10345,4 +10345,6 @@ L["Enemy players in their own color"] = "Jugadores enemigos en su propio color"
 L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "Las barras de salud de los jugadores a los que puedes atacar en el color de abajo en vez de su color de clase, para que se distingan de los enemigos normales. Los colores de amenaza se siguen viendo por encima."
 L["Enemy player color"] = "Color de jugador enemigo"
 L["The health bar's color on a player you can attack."] = "El color de la barra de salud de un jugador al que puedes atacar."
+L["Friendly cast bar"] = "Barra de lanzamiento aliada"
+L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "Sus lanzamientos y canalizaciones bajo la barra de salud, como en las placas enemigas: ves quién está sanando. Su tamaño, colores y textos siguen Placas de nombre › Barra de lanzamiento."
 end)

@@ -5140,4 +5140,6 @@ L["Enemy players in their own color"] = "적 플레이어를 고유 색상으로
 L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "공격할 수 있는 플레이어의 생명력 막대를 직업 색상 대신 아래 색상으로 표시하여 몬스터와 구분되게 합니다. 위협 색상은 여전히 그 위에 표시됩니다."
 L["Enemy player color"] = "적 플레이어 색상"
 L["The health bar's color on a player you can attack."] = "공격할 수 있는 플레이어의 생명력 막대 색상입니다."
+L["Friendly cast bar"] = "아군 시전바"
+L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "적 이름표처럼 생명력 바 아래에 시전과 정신 집중을 표시해 누가 치유 중인지 볼 수 있습니다. 크기, 색상, 글자는 이름표 › 시전바 설정을 따릅니다."
 end)

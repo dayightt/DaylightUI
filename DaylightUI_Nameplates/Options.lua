@@ -774,6 +774,8 @@ ns.OPTIONS = { pages = {
               end },
             { type = "toggle", key = "friendly.power", label = "Friendly power bar", since = "1.6.6", disabled = off("friendly.enabled"),
               desc = "Their mana, rage or energy as a thin bar under the health bar: see a healer running low. Who gets one, its size and color follow Nameplates › Health & Names · Power bar." },
+            { type = "toggle", key = "friendly.cast", label = "Friendly cast bar", since = "3.0.4", disabled = off("friendly.enabled"),
+              desc = "Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar." },
             { type = "dropdown", key = "friendly.healthColor", label = "Friendly health bar color",
               desc = "Friendly health bars in their class or reaction color, a class gradient, green to red by health, one color, or a gradient in colors you pick.",
               values = { class = "Class and reaction", classGradient = "Class gradient", gradient = "By health (green to red)",

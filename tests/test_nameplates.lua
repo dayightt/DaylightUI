@@ -289,6 +289,33 @@ T.test("nameplates: friendly plates are just the name by default, no casts or au
     T.truthy(2 * p.body.T < p.hp:GetHeight(), "room left for the fill")
 end)
 
+T.test("nameplates: Friendly cast bar shows a friend's cast under the bar, with no kick mark", function()
+    login()
+    local DUI = DaylightUI
+    local set = function(k, v) DUI:Set("Nameplates", k, v); stub.RunTimers() end
+    local p = added("nameplate2")
+    stub.units.nameplate2.cast = { name = "Flash Heal", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
+    set("castKickMark", true)
+    set("friendly.enabled", true)
+    T.falsy(p:IsEventRegistered("UNIT_SPELLCAST_START"), "off by default: no casts")
+    T.falsy(p.cast:IsShown())
+    local marks, show = 0, DUI.Interrupt.ShowMark
+    DUI.Interrupt.ShowMark = function(...) marks = marks + 1; return show(...) end
+    set("friendly.cast", true)
+    T.truthy(p:IsEventRegistered("UNIT_SPELLCAST_START"), "switched on: listened to")
+    T.truthy(p.cast:IsShown(), "the cast going on shows at once")
+    T.eq(p.cast.text.__text, "Flash Heal")
+    local _, rel = p.cast:GetPoint(1)
+    T.eq(rel, p.hp, "under the health bar")
+    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate2")
+    T.eq(marks, 0, "never a mark for your interrupt on a friend")
+    DUI.Interrupt.ShowMark = show
+    set("friendly.enabled", false)
+    T.falsy(p:IsEventRegistered("UNIT_SPELLCAST_START"), "just the name again: no casts")
+    T.falsy(p.cast.duration, "the bar let go")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: friendly plates have their own width, health text, level, name size and buffs", function()
     login()
     local set = function(k, v) DaylightUI:Set("Nameplates", k, v) end

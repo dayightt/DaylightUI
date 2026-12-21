@@ -5142,4 +5142,6 @@ L["Enemy players in their own color"] = "Враждебные игроки св�
 L["Health bars of players you can attack in the color below instead of their class color, so they stand out from mobs. Threat colors still show over it."] = "Шкалы здоровья игроков, которых вы можете атаковать, окрашены цветом ниже вместо цвета класса, чтобы они выделялись среди мобов. Цвета угрозы по-прежнему показываются поверх."
 L["Enemy player color"] = "Цвет враждебных игроков"
 L["The health bar's color on a player you can attack."] = "Цвет шкалы здоровья игрока, которого вы можете атаковать."
+L["Friendly cast bar"] = "Индикатор заклинаний союзников"
+L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "Их заклинания и потоковые заклинания под полосой здоровья, как у противников: видно, кто лечит. Размер, цвета и текст как в разделе Индикаторы здоровья › Индикатор заклинаний."
 end)
