@@ -5142,4 +5142,6 @@ L["Enemy player color"] = "적 플레이어 색상"
 L["The health bar's color on a player you can attack."] = "공격할 수 있는 플레이어의 생명력 막대 색상입니다."
 L["Friendly cast bar"] = "아군 시전바"
 L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "적 이름표처럼 생명력 바 아래에 시전과 정신 집중을 표시해 누가 치유 중인지 볼 수 있습니다. 크기, 색상, 글자는 이름표 › 시전바 설정을 따릅니다."
+L["Show the cast bar"] = "시전바 표시"
+L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "아군 이름표가 시전바를 보여주는 때: 항상, 내가 전투 중일 때만(던전에서 누가 치유하는지), 또는 전투 밖일 때만(도시에서 누가 차원문을 여는지)."
 end)

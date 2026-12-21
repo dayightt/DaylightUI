@@ -181,6 +181,7 @@ ns.DEFAULTS = {
         levelCustom = { INK.VALUE[1], INK.VALUE[2], INK.VALUE[3] }, -- ...color for "custom"
         power = false, -- power bar under friendly health bars (who: shared powerShow)
         cast = false, -- cast bar under friendly health bars, as on enemy plates (Cast.Wanted)
+        castWhen = "always", -- ...when: "always", "combat" (only in your fights), "nocombat" (only out of them)
         showName = true, -- names on friendly plates (name-only plates keep theirs)
         nameSize = 13, nameColor = "class", guild = true, role = true,
         -- Name color "custom": a color per kind of friendly name.

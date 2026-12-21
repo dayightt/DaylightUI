@@ -316,6 +316,45 @@ T.test("nameplates: Friendly cast bar shows a friend's cast under the bar, with 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplates: Friendly cast bar can show only in a fight, or only out of one", function()
+    login()
+    local DUI = DaylightUI
+    local set = function(k, v) DUI:Set("Nameplates", k, v); stub.RunTimers() end
+    local items = {}
+    for _, page in ipairs(stub.nameplates.OPTIONS.pages) do
+        for _, g in ipairs(page.groups or {}) do
+            for _, it in ipairs(g.items or {}) do if it.key then items[it.key] = it end end
+        end
+    end
+    local get = function(k) return DUI:Get("Nameplates", k) end
+    local p = added("nameplate2")
+    stub.units.nameplate2.cast = { name = "Flash Heal", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
+    set("friendly.enabled", true)
+    T.eq(get("friendly.castWhen"), "always", "always by default")
+    T.truthy(items["friendly.castWhen"].disabled(get), "not usable with Friendly cast bar off")
+    set("friendly.cast", true)
+    T.falsy(items["friendly.castWhen"].disabled(get), "usable with it on")
+    set("friendly.castWhen", "combat")
+    T.falsy(p:IsEventRegistered("UNIT_SPELLCAST_START"), "in a fight only: none out of one")
+    T.falsy(p.cast.duration, "the bar let go")
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    T.truthy(p:IsEventRegistered("UNIT_SPELLCAST_START"), "a fight: listened to")
+    T.truthy(p.cast.duration and p.cast:IsShown(), "the cast going on shows at once")
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    T.falsy(p:IsEventRegistered("UNIT_SPELLCAST_START"), "after it: none again")
+    T.falsy(p.cast.duration, "the bar let go")
+    set("friendly.castWhen", "nocombat")
+    T.truthy(p.cast.duration and p.cast:IsShown(), "out of a fight only: shows now")
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    T.falsy(p:IsEventRegistered("UNIT_SPELLCAST_START"), "but not in a fight")
+    T.falsy(p.cast.duration, "the bar let go")
+    set("friendly.castWhen", "always")
+    T.truthy(p.cast.duration and p.cast:IsShown(), "always: in a fight too")
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    T.truthy(p.cast.duration, "and out of one")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: friendly plates have their own width, health text, level, name size and buffs", function()
     login()
     local set = function(k, v) DaylightUI:Set("Nameplates", k, v) end

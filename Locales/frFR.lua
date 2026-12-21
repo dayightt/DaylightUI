@@ -5262,4 +5262,6 @@ L["Enemy player color"] = "Couleur des joueurs ennemis"
 L["The health bar's color on a player you can attack."] = "La couleur de la barre de vie d'un joueur que vous pouvez attaquer."
 L["Friendly cast bar"] = "Barre de sorts alliée"
 L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "Leurs incantations et canalisations sous la barre de vie, comme sur les barres ennemies : voyez qui soigne. Sa taille, ses couleurs et ses textes suivent Barres d'info › Barre de sorts."
+L["Show the cast bar"] = "Afficher la barre de sorts"
+L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "Quand les barres de nom alliées affichent leur barre de sorts : toujours, seulement quand vous êtes en combat (qui soigne en donjon) ou seulement hors combat (qui ouvre un portail en ville)."
 end)

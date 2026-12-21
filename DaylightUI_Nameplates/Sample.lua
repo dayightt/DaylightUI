@@ -210,7 +210,7 @@ Sample.PARTS = {
       move = { spot = SKULL("Pos"), x = SKULL("X"), y = SKULL("Y") } },
     { label = "Cast bar", at = at("cast"),
       keys = { "castHeight", "castFill", "castColor", "media.cast", "media.castFont",
-               "castX", "castY", "friendly.cast" },
+               "castX", "castY", "friendly.cast", "friendly.castWhen" },
       move = { home = castHome, x = { "castX" }, y = { "castY" } },
       size = { h = { "castHeight" } } },
     { label = "Power bar", at = at("power"),

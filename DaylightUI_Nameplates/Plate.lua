@@ -313,7 +313,10 @@ end
 function Plate.FightChanged(inFight)
     Plate.inFight = inFight
     if not (ns.Manager and ns.cfg.friendly and ns.cfg.friendly.enabled) then return end
-    local when = ns.cfg.friendly.barWhen
+    local f = ns.cfg.friendly
+    -- Friendly cast bars shown only in or out of a fight (friendly.castWhen).
+    if f.cast == true and (f.castWhen == "combat" or f.castWhen == "nocombat") then ns.Cast.FriendlyChanged() end
+    local when = f.barWhen
     if when ~= "combat" and when ~= "hurt" then return end
     ns.Manager.Each(function(p)
         if not (p.unit and p.friendly) then return end
@@ -3756,10 +3759,10 @@ local function listen(p, unit)
 end
 
 -- Casts: always on an enemy plate, on a friendly one only with Friendly cast bar
--- on (a city full of players casts all the time).
+-- on and at its time (a city full of players casts all the time).
 function Plate.ListenCasts(p)
     local c = Plate.Cfg(p)
-    local on = not p.friendly or (c.cast == true and c.enabled == true)
+    local on = not p.friendly or (c.cast == true and c.enabled == true and ns.Cast.RightTime(p, c))
     for event in pairs(ns.Cast.EVENTS) do
         if on then
             DUI.SafeCall(p.RegisterUnitEvent, p, event, p.unit)

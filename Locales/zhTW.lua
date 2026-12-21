@@ -10680,4 +10680,6 @@ L["Enemy player color"] = "敵方玩家顏色"
 L["The health bar's color on a player you can attack."] = "可攻擊玩家的生命條顏色。"
 L["Friendly cast bar"] = "友方施法條"
 L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "在生命條下方顯示其施法和引導，和敵方名條一樣：方便看出誰在治療。尺寸、顏色和文字遵循「名條 › 施法條」。"
+L["Show the cast bar"] = "顯示施法條"
+L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "友方名條顯示施法條的時機：總是、只在你戰鬥中（看副本裡誰在治療），或只在脫離戰鬥時（看城裡誰在開傳送門）。"
 end)
