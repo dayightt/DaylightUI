@@ -1640,6 +1640,39 @@ T.test("nameplates: a mark showing or hiding moves only what lines up with it, o
     p.name.SetPoint = setPoint
 end)
 
+-- The Design preview always shows a skull, so a player who puts it over the bar
+-- nudges the debuffs down into the gap it leaves. With no mark on the mob that
+-- nudge laid them over the name.
+T.test("nameplates: debuffs nudged for a raid marker over the bar stay off the name when there's no marker", function()
+    local ns = login()
+    local p = added("nameplate1")
+    local names = { [p.hp] = "hp" }
+    local free = pointOf(p.auras.debuffs, names)
+    local function set(k, v) DaylightUI:Set("Nameplates", k, v); stub.RunTimers() end
+    local function mark(i)
+        stub.units.nameplate1.raidTarget = i
+        stub.FireEvent("RAID_TARGET_UPDATE")
+        stub.RunTimers()
+    end
+    set("markerPos", "above")
+    set("markerSize", 24)
+    T.eq(pointOf(p.auras.debuffs, names), free, "no nudge: right over the name, as ever")
+    set("debuffY", -26)
+    T.eq(pointOf(p.auras.debuffs, names), free, "no marker: no lower than that")
+    mark(8)
+    T.eq(pointOf(p.auras.debuffs, names), free, "the marker up: its 24 and the gap, less the nudge")
+    mark(nil)
+    T.eq(pointOf(p.auras.debuffs, names), free, "and the same once it's gone")
+    set("debuffY", 10)
+    local up = pointOf(p.auras.debuffs, names)
+    T.truthy(up ~= free, "a nudge away from the bar still counts in full")
+    set("markerPos", "outleft")
+    T.eq(pointOf(p.auras.debuffs, names), up, "the same nudge with the marker elsewhere")
+    set("debuffY", -5)
+    T.truthy(pointOf(p.auras.debuffs, names) ~= free, "with the marker elsewhere a nudge down is the player's own")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: your debuffs, crowd control and purgeable buffs have their containers", function()
     login()
     local p = added("nameplate1")

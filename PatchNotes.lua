@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Action bars", "With hexagon or other shaped Cooldown Manager icons, the red out-of-range tint takes the icon's shape instead of a square" },
         { "Controller", "A mouse click on a controller bar button uses it, and you can drag spells on and off those bars, wherever you've moved them" },
         { "Info panel", "Gold on the data bar is no longer cut off when it grows past what you logged in with" },
+        { "Nameplates", "Debuffs you moved down to make room for a raid marker no longer cover the name when there's no marker" },
     } },
     { version = "3.0.3", date = "2026-12-18", summary = "A health bar color of your own for enemy players' nameplates, better Korean, and fixes for the quest marker, Questie's map icons and the controller after the game menu.", new = {
         { "Nameplates", "Give the health bars of enemy players a color of your own, so they stand out from mobs (Nameplates › Health & Names)" },

@@ -2841,6 +2841,36 @@ local function placeQuest(p, L, rel)
     end
 end
 
+-- The preview always shows the quest mark and the raid marker, so a row sharing
+-- their spot is nudged back toward the bar to close the gap they leave there. On
+-- a mob with no mark that gap is gone, and the same nudge laid the row over the
+-- name. The room of each mark that's away is noted here...
+local function noteMissing(p, x, piece, spot, lead)
+    local size
+    if piece == "marker" then size = x.c.markerSize or Plate.MARKER
+    elseif piece == "quest" and x.c.quest ~= false and not BESIDE[spot] then
+        size = math.max(10, math.floor(x.h * 1.1 + 0.5))
+    end
+    if size and Plate.OUTSIDE[spot] then x.missing[spot] = (x.missing[spot] or 0) + lead + size end
+end
+
+-- ...and taken off the row's nudge toward the bar, down to none of it. A nudge
+-- away from the bar, or with every mark up, stays as set.
+local function unmarked(x, spot, nx, ny)
+    local gone = x.missing[spot]
+    if not gone then return nx, ny end
+    if spot == "outleft" then
+        if nx > 0 then nx = math.max(0, nx - gone) end
+    elseif spot == "outright" then
+        if nx < 0 then nx = math.min(0, nx + gone) end
+    elseif Plate.ABOVE[spot] then
+        if ny < 0 then ny = math.min(0, ny + gone) end
+    elseif ny > 0 then
+        ny = math.max(0, ny - gone)
+    end
+    return nx, ny
+end
+
 local function place(p, x, piece)
     local spot, grow, nx, ny = Plate.SpotOf(p, piece)
     -- A name-only plate has no bar to place the name around, so it stays centered,
@@ -2851,6 +2881,7 @@ local function place(p, x, piece)
         if not p.friendly then nx, ny = 0, 0 end
     end
     local on, across, up = room(p, piece, x.c, x.w, x.h)
+    if Plate.ROWS[piece] then nx, ny = unmarked(x, spot, nx, ny) end
     local box = x.box
     box.above, box.below, box.outL, box.outR = 0, 0, 0, 0
     local rel, lead = p.hp, piece == "name" and Plate.NAME_GAP or Plate.CHAIN_GAP
@@ -2896,7 +2927,10 @@ local function place(p, x, piece)
         f = p.sampleAuras and p.sampleAuras[piece]
         if f then ns.Auras.Place(f, piece, at, p) end
     end
-    if not on then return end
+    if not on then
+        noteMissing(p, x, piece, spot, lead)
+        return
+    end
     local r = x.reach
     if b then
         if Plate.ROWS[piece] then
@@ -2962,7 +2996,7 @@ function Plate.PlaceSpots(p)
 
     local x = p.spotCtx
     if not x then
-        x = { used = {}, side = { outleft = {}, outright = {} }, box = {} }
+        x = { used = {}, side = { outleft = {}, outright = {} }, box = {}, missing = {} }
         p.spotCtx = x
     end
     local hp = p.hp
@@ -2971,6 +3005,7 @@ function Plate.PlaceSpots(p)
     local u = x.used
     u.above, u.below = lift, ns.Cast.GAP + drop + c.castHeight
     u.outtopleft, u.outtopright, u.outbottomleft, u.outbottomright = 0, 0, 0, 0
+    for k in pairs(x.missing) do x.missing[k] = nil end
     for _, b in pairs(x.side) do b.rel, b.px, b.dist = hp, 0, 0 end
     Plate.SpotBox(p, x.box)
     x.reach = nil
