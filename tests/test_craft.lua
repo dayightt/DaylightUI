@@ -1247,6 +1247,214 @@ T.test("craft: Create all makes every one; a failed cast ends it", function()
     T.falsy(ns.Make.Busy())
 end)
 
+-- One cast of the craft under way at times of the test's own, in seconds.
+local function castFrom(id, from, to, ok)
+    PW.state.castInfo = { name = "Craft", from = from * 1000, to = to * 1000 }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-x", id)
+    PW.state.castInfo = nil
+    if ok then stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-x", id) end
+end
+
+-- The time left as read, without its color codes.
+local function shownTime(row)
+    return (row.time:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+end
+
+T.test("craft: the progress row says how long the rest will take", function()
+    local ns = load()
+    open(ns)
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    local row = ns.Make.row
+    castFrom(102, 1000, 1003)
+    T.truthy(row.time:IsShown())
+    T.eq(shownTime(row), "0:06 left", "this cast's 3 s and one more like it")
+    stub.Advance(1)
+    stub.RunOnUpdate(row, 1)
+    T.eq(shownTime(row), "0:05 left", "counts down with the cast")
+    stub.SetTime(nil, 1003)
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-x", 102)
+    stub.SetTime(nil, 1003.5)
+    castFrom(102, 1003.5, 1006.5)
+    T.eq(shownTime(row), "0:03 left", "the last one: its own cast")
+end)
+
+T.test("craft: the time left counts the pause between casts once it's seen one", function()
+    local profs = PW.Sample()
+    local ns = load({ profs = profs })
+    open(ns)
+    stub.SetTime(nil, 1000)
+    ns.Make.Start(ns.Make.recipe, 4)
+    local row = ns.Make.row
+    castFrom(102, 1000, 1002, true)
+    stub.SetTime(nil, 1003)
+    castFrom(102, 1003, 1005)
+    T.eq(shownTime(row), "0:08 left", "2 s left of this one, then two more 3 s apart")
+end)
+
+T.test("craft: a run's own pace counts down the next run from its first cast", function()
+    local ns = load()
+    open(ns)
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    castFrom(102, 1000, 1003, true)
+    stub.SetTime(nil, 1003.5)
+    castFrom(102, 1003.5, 1006.5, true)
+    frame(3)
+    T.falsy(ns.Make.Busy(), "done")
+    stub.SetTime(nil, 1100)
+    footer(ns).buttons[2]:Click()
+    castFrom(102, 1100, 1103)
+    T.eq(shownTime(ns.Make.row), "0:07 left", "3 s of this cast, then one more 3.5 s apart")
+end)
+
+-- How far in from the Stop button the bar ends, px (12 is the full width).
+local function barIn(row)
+    for i = 1, 2 do
+        local p, rel, _, x = row.bar:GetPoint(i)
+        if p == "RIGHT" then T.eq(rel, row.stop); return -x end
+    end
+end
+
+T.test("craft: the bar keeps the full width until a time shows, then eases aside for it", function()
+    local ns = load()
+    open(ns)
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    local row = ns.Make.row
+    frame(10)
+    T.eq(barIn(row), 12, "no time yet: the bar runs to Stop")
+    castFrom(102, 1000, 1003)
+    local room = row.time:GetStringWidth() + 8
+    T.eq(barIn(row), 12, "the move starts where the bar was")
+    frame(2)
+    local mid = barIn(row)
+    T.truthy(mid > 12 and mid < 12 + room, "on its way: " .. mid)
+    frame(10)
+    T.eq(barIn(row), 12 + room, "settled beside the time")
+    -- The next run starts full width again.
+    ns.Make.Finish()
+    stub.SetTime(nil, 1100)
+    footer(ns).buttons[2]:Click()
+    T.eq(barIn(ns.Make.row), 12)
+    T.falsy(ns.Make.row.time:IsShown())
+end)
+
+T.test("craft: the time left fades in with Motion", function()
+    local ns = load()
+    open(ns)
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    local row = ns.Make.row
+    castFrom(102, 1000, 1003)
+    T.truthy(row.time:IsShown())
+    T.eq(row.time:GetAlpha(), 0, "starts clear")
+    frame(2)
+    T.truthy(row.time:GetAlpha() > 0 and row.time:GetAlpha() < 1, "fading in")
+    frame(10)
+    T.eq(row.time:GetAlpha(), 1)
+end)
+
+T.test("craft: the time's room is sized from its text, so a longer language fits", function()
+    local ns = load()
+    open(ns)
+    DaylightUI.L["%s left"] = "Осталось: %s"
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    local row = ns.Make.row
+    castFrom(102, 1000, 1003)
+    frame(12)
+    T.eq(shownTime(row), "Осталось: 0:06")
+    T.eq(barIn(row), 12 + row.time:GetStringWidth() + 8, "room for all of it")
+end)
+
+T.test("craft: the room only grows during a run, so the bar holds still as the minutes drop", function()
+    local profs = PW.Sample()
+    local ns = load({ profs = profs })
+    open(ns)
+    stub.SetTime(nil, 1000)
+    ns.Make.Start(ns.Make.recipe, 200)
+    local row = ns.Make.row
+    castFrom(102, 1000, 1003)
+    frame(12)
+    T.eq(shownTime(row), "10:00 left")
+    local wide = barIn(row)
+    stub.Advance(1)
+    stub.RunOnUpdate(row, 1)
+    frame(12)
+    T.eq(shownTime(row), "9:59 left")
+    T.eq(barIn(row), wide, "kept the room of the longer text")
+end)
+
+T.test("craft: a long pause between casts is left out of the pace", function()
+    local profs = PW.Sample()
+    local ns = load({ profs = profs })
+    open(ns)
+    stub.SetTime(nil, 1000)
+    ns.Make.Start(ns.Make.recipe, 4)
+    local row = ns.Make.row
+    castFrom(102, 1000, 1002, true)
+    stub.SetTime(nil, 1003)
+    castFrom(102, 1003, 1005, true)
+    -- A prompt left open for a minute before the next cast.
+    stub.SetTime(nil, 1063)
+    castFrom(102, 1063, 1065)
+    T.eq(shownTime(row), "0:05 left", "2 s of this one, then one more 3 s on: the minute doesn't count")
+    T.eq(ns.Make.periods[102], 3)
+end)
+
+T.test("craft: the time itself is in the accent, the rest of the line in the plain ink", function()
+    local ns = load()
+    open(ns)
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    local row = ns.Make.row
+    castFrom(102, 1000, 1003)
+    local pop = DaylightUI.Win.Parts.Hex({ DaylightUI.Style.Pop() })
+    T.eq(row.time:GetText(), pop .. "0:06|r left")
+end)
+
+T.test("craft: a translation with the time at its end keeps only the time in the accent", function()
+    local ns = load()
+    open(ns)
+    DaylightUI.L["%s left"] = "Осталось: %s"
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    castFrom(102, 1000, 1003)
+    local pop = DaylightUI.Win.Parts.Hex({ DaylightUI.Style.Pop() })
+    T.eq(ns.Make.row.time:GetText(), "Осталось: " .. pop .. "0:06|r")
+end)
+
+T.test("craft: the time's text is built only when the whole second changes", function()
+    local ns = load()
+    open(ns)
+    stub.SetTime(nil, 1000)
+    footer(ns).buttons[2]:Click()
+    local row = ns.Make.row
+    castFrom(102, 1000, 1003)
+    local formats, real = 0, string.format
+    string.format = function(f, ...)
+        if f == DaylightUI.L["%s left"] then formats = formats + 1 end
+        return real(f, ...)
+    end
+    local sets = 0
+    local set = row.time.SetText
+    row.time.SetText = function(self, ...) sets = sets + 1; return set(self, ...) end
+    for _ = 1, 9 do
+        stub.Advance(0.1)
+        stub.RunOnUpdate(row, 0.1)
+    end
+    local within = formats
+    stub.Advance(0.2)
+    stub.RunOnUpdate(row, 0.2)
+    string.format = real
+    row.time.SetText = set
+    T.eq(within, 0, "nothing built within the same second")
+    T.eq(formats, 1, "built once the second changed")
+    T.eq(sets, 1)
+    T.eq(shownTime(row), "0:05 left")
+end)
+
 T.test("craft: Stop is the secure /stopcasting over our button, out of combat", function()
     local ns = load()
     open(ns)

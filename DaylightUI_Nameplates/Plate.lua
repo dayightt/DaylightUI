@@ -2548,7 +2548,7 @@ Plate.FACTION_ATLAS = {
     Alliance = "UI-HUD-UnitFrame-Player-PVP-AllianceIcon",
     Horde = "UI-HUD-UnitFrame-Player-PVP-HordeIcon",
 }
-Plate.FACTION_SCALE = 1.15 -- size, as a fraction of the name's
+Plate.FACTION_SCALE = 1.15 -- usual size, as a fraction of the name's
 Plate.FACTION_GAP = 3
 
 -- Name color "custom" (friendly plates): the chosen color for a player, an NPC or
@@ -2585,25 +2585,43 @@ function Plate.ShowFaction(p, faction)
     else
         p.factionOn = false
     end
+    -- A big one takes room from what stacks past the name (your debuffs).
+    if p.spotSig and p.spotSig.crest ~= Plate.FactionRoom(p, Plate.Cfg(p)) then Plate.PlaceSpots(p) end
     if p.factionOn or icon:IsShown() then
         local M = DUI.Motion
         M.AlphaTo(icon, p.factionOn and 1 or 0, M.FAST, true)
     end
 end
 
--- Left of the name (past the group mark when that sits before it).
+-- The crest's size (factionIconScale), and how much bigger than usual that is.
+function Plate.FactionSize(p, c)
+    local nameSize = Plate.NameSize(p, c)
+    local usual = math.max(8, math.floor(nameSize * Plate.FACTION_SCALE + 0.5))
+    local size = math.max(8, math.floor(nameSize * (c.factionIconScale or Plate.FACTION_SCALE) + 0.5))
+    return size, math.max(0, size - usual)
+end
+
+-- The room a big crest takes past the name.
+function Plate.FactionRoom(p, c)
+    return p.factionOn and select(2, Plate.FactionSize(p, c)) or 0
+end
+
+-- Left of the name (past the group mark when that sits before it). Over or under
+-- the bar, a big one grows away from it, so it never covers the health.
 function Plate.PlaceFaction(p)
     local icon = p.factionIcon
     local edge = icon and Plate.PlaceNameEdge(p)
     if not edge then return false end
     local c = Plate.Cfg(p)
-    local nameSize = Plate.NameSize(p, c)
-    local size = math.max(8, math.floor(nameSize * Plate.FACTION_SCALE + 0.5))
+    local size, extra = Plate.FactionSize(p, c)
     local gap = Plate.FACTION_GAP
     gap = gap + Plate.GroupMarkRoom(p, c, "before") + Plate.ClassIconRoom(p, c, "before")
+    local spot = Plate.NameOnly(p, c) and "above" or (Plate.SpotOf(p, "name"))
+    local y = 0
+    if Plate.ABOVE[spot] then y = extra / 2 elseif Plate.OUTSIDE[spot] and not BESIDE[spot] then y = -extra / 2 end
     icon:SetSize(size, size)
     icon:ClearAllPoints()
-    icon:SetPoint("RIGHT", edge, "LEFT", -gap, 0)
+    icon:SetPoint("RIGHT", edge, "LEFT", -gap, y)
     return true
 end
 
@@ -2720,7 +2738,7 @@ local function room(p, piece, c, w, h)
     if piece == "name" then
         if not p.name:IsShown() then return false end
         -- One pixel above the name too, where the rows have always started.
-        local up = Plate.NameSize(p, c) + 1 + Plate.ClassIconRoom(p, c, "above")
+        local up = Plate.NameSize(p, c) + 1 + math.max(Plate.ClassIconRoom(p, c, "above"), Plate.FactionRoom(p, c))
         if p.sub:IsShown() then up = up + 1 + p.subPx end
         return true, p.isSample and math.min(w + 20, textWidth(p.name, w)) or w + 20, up
     elseif piece == "quest" then
@@ -2979,7 +2997,7 @@ function Plate.PlaceSpots(p)
     local lift = Combo and Combo.Lift(p) or 0
     local drop = (Combo and Combo.Drop(p) or 0) + ns.Power.Drop(p)
     local sub, quest, count, marker = p.sub:IsShown(), p.quest:IsShown(), p.questCount:IsShown(), p.marker:IsShown()
-    local classUp = Plate.ClassIconRoom(p, c, "above")
+    local classUp, crest = Plate.ClassIconRoom(p, c, "above"), Plate.FactionRoom(p, c)
     local s = p.spotSig
     if not s then
         s = {}
@@ -2987,12 +3005,12 @@ function Plate.PlaceSpots(p)
         p.spotsStale = true
     end
     if not p.spotsStale and s.sub == sub and s.subPx == p.subPx and s.quest == quest and s.count == count and s.marker == marker
-        and s.lift == lift and s.drop == drop and s.classUp == classUp then
+        and s.lift == lift and s.drop == drop and s.classUp == classUp and s.crest == crest then
         return
     end
     p.spotsStale = nil
     s.sub, s.subPx, s.quest, s.count, s.marker, s.lift, s.drop = sub, p.subPx, quest, count, marker, lift, drop
-    s.classUp = classUp
+    s.classUp, s.crest = classUp, crest
 
     local x = p.spotCtx
     if not x then

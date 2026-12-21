@@ -813,3 +813,102 @@ T.test("flight: unlock mode shows the welcome too, standing still", function()
     F.Update()
     T.falsy(welcomed())
 end)
+
+-- The flight map's tooltip: a reachable point's flight time under its price.
+local function mapTip()
+    local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    _G.GameTooltip = tip
+    tip.rows, tip.colors = {}, {}
+    -- Each row's words without their color codes; its colors kept apart.
+    function tip:AddLine(text, r, g, b)
+        self.rows[#self.rows + 1] = (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+        self.colors[#self.rows] = { raw = text, r, g, b }
+    end
+    return tip
+end
+
+-- The game's own handler: the name, then the price or "You are here".
+local function gameEnter(button)
+    GameTooltip.rows, GameTooltip.colors = { TaxiNodeName(button:GetID()) }, {}
+    GameTooltip:Show()
+end
+
+local function hover(slot)
+    local b = CreateFrame("Button", nil, UIParent)
+    b:SetID(slot)
+    TaxiNodeOnButtonEnter(b)
+    return GameTooltip.rows
+end
+
+local function withMap(ids)
+    local was = world
+    world = function(...)
+        was(...)
+        _G.TaxiNodeOnButtonEnter = gameEnter
+    end
+    local F = login(ids)
+    world = was
+    mapTip()
+    stub.FireEvent("TAXIMAP_OPENED", 1)
+    return F
+end
+
+T.test("flight map: a reachable point's tooltip says how long the flight takes", function()
+    withMap()
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["7>6"] = 40 }
+    local rows = hover(2)
+    T.eq(rows[1], "Ironforge, Dun Morogh", "the game's own lines first")
+    T.eq(rows[#rows], "Flight time: 1:00")
+    rows = hover(3)
+    T.eq(rows[#rows], "Flight time: 1:40", "over every hop the flight makes")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("flight map: your own flight of the route wins over the path length", function()
+    local F = withMap()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    F.Routes()["2>6"] = 70
+    T.eq(hover(2)[2], "Flight time: 1:10")
+end)
+
+T.test("flight map: no time where you are, on a route nothing knows, or with the option off", function()
+    withMap()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    T.eq(#hover(1), 1, "you are here")
+    noPaths()
+    T.eq(#hover(2), 1, "no time known")
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    DaylightUI:Set("QoL", "flightMapTime", false)
+    T.eq(#hover(2), 1, "switched off")
+    DaylightUI:Set("QoL", "flightMapTime", true)
+    DaylightUI:Set("QoL", "flightTimer", false)
+    T.eq(hover(2)[2], "Flight time: 1:00", "on its own, with the flight timer off")
+end)
+
+T.test("flight map: the line is in Daylight UI's label ink, the time in the accent", function()
+    withMap()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    local rows = hover(2)
+    local c = GameTooltip.colors[#rows]
+    local ink = DaylightUI.Style.INK.LABEL
+    T.eq(c[1], ink[1]); T.eq(c[2], ink[2]); T.eq(c[3], ink[3])
+    local pop = DaylightUI.Win.Parts.Hex({ DaylightUI.Style.Pop() })
+    T.truthy(c.raw:find(pop .. "1:00|r", 1, true), "the time in the accent: " .. c.raw)
+    T.truthy(c.raw:find("^Flight time: "), "the words in the line's own ink")
+end)
+
+T.test("flight map: its option has a card of its own, open with the flight timer off", function()
+    login()
+    local page = DaylightUI.Options.GetPage("QoL.flight")
+    local card, item
+    for _, g in ipairs(page.groups) do
+        for _, it in ipairs(g.items) do if it.key == "flightMapTime" then card, item = g, it end end
+    end
+    T.truthy(card, "the toggle is on the flight page")
+    T.falsy(card.switch, "no switch closes its card")
+    for _, it in ipairs(card.items) do
+        T.falsy(it.key == "flightTimer", "not in the flight timer's card")
+    end
+    T.falsy(item.disabled, "never greyed out with the timer off")
+    T.eq(item.since, "3.0.4", "marked new")
+end)

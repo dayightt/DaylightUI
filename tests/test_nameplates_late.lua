@@ -2360,6 +2360,49 @@ T.test("nameplates: a player of the other faction gets the faction crest by the 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplates: Crest size scales the faction crest with the name, away from the bar", function()
+    login()
+    local DUI = DaylightUI
+    local Plate = stub.nameplates.Plate
+    local set = function(k, v) DUI:Set("Nameplates", k, v); stub.RunTimers() end
+    stub.units.player.faction = "Horde"
+    stub.units.nameplate3 = { name = "Stabitha", isPlayer = true, class = "ROGUE", hostile = true, reaction = 2,
+        faction = "Alliance", health = 50, maxHealth = 100 }
+    stub.units.nameplate4 = { name = "Kobold", reaction = 2, hostile = true, health = 50, maxHealth = 100 }
+    local foe, mob = added("nameplate3"), added("nameplate4")
+    local function crestY() return (select(5, foe.factionIcon:GetPoint(1))) or 0 end
+    local function debuffsY(p) return (select(5, p.auras.debuffs:GetPoint(1))) end
+    local usual, row = foe.factionIcon:GetWidth(), debuffsY(foe)
+    T.eq(usual, 15, "the size it always had by a 13 px name")
+    T.eq(crestY(), 0, "level with the name")
+    T.eq(row, debuffsY(mob), "taking no room from the debuffs")
+    set("factionIconScale", 2)
+    T.eq(foe.factionIcon:GetWidth(), 26, "twice the name's size")
+    T.eq(foe.factionIcon:GetHeight(), 26)
+    T.eq(crestY() - 26 / 2, -usual / 2, "its bottom edge stays put, off the health bar")
+    T.eq(debuffsY(foe), row + 26 - usual, "your debuffs move up past it")
+    T.eq(debuffsY(mob), row, "not on a plate with no crest")
+    set("nameSize", 20)
+    T.eq(foe.factionIcon:GetWidth(), 40, "it follows the name's size")
+    set("nameSize", 13)
+    set("namePos", "below")
+    T.eq(crestY() + 26 / 2, usual / 2, "under the bar it grows down")
+    set("namePos", "left")
+    T.eq(crestY(), 0, "on the bar it stays level with the name")
+    set("namePos", "above")
+    -- The plate goes to a unit with no crest, then back.
+    stub.units.nameplate3.faction = "Horde"
+    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
+    T.eq(debuffsY(foe), row, "no crest, no room taken")
+    stub.units.nameplate3.faction = "Alliance"
+    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
+    T.eq(debuffsY(foe), row + 26 - usual, "and back with it")
+    set("factionIconScale", 0.5)
+    T.eq(foe.factionIcon:GetWidth(), 8, "never too small to read")
+    T.eq(crestY(), 0); T.eq(debuffsY(foe), row)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: the PvP flag crest shows by anyone flagged, NPCs too, when switched on", function()
     login()
     local DUI = DaylightUI

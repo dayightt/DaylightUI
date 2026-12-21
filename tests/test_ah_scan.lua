@@ -839,13 +839,88 @@ local function girdles()
         { itemID = GIRDLE, count = 1, buyout = 5095, suffix = 14333, words = "of the Defender" },
     }
 end
+-- The Defender girdle in the bags, as the game links it (bonus 12753).
+local DEFENDER = "|cnIQ2:|Hitem:7418::::::::27:1491:::1:12753::::::|h[Phalanx Girdle of the Defender]|h|r"
+
+-- Reuse the girdle's IDs for every locale so a shared cache would leak between them.
+local function localized(locale, base, words, prices)
+    local previous = _G.GetLocale
+    local rows = girdles()
+    for _, row in ipairs(rows) do
+        row.prefix = locale ~= "enUS"
+        if row.suffix == 14333 then row.words = words end
+    end
+    local M = AHW.Mog({
+        prices = prices,
+        ah = { auctions = rows, items = { [GIRDLE] = { name = base, classID = 4 } } },
+        before = function() _G.GetLocale = function() return locale end end,
+    })
+    _G.GetLocale = previous
+    M.Replicate.SETTLE, M.Replicate.EMPTY_WAIT = 0, 0
+    return M
+end
+
+local function defenderKey()
+    return { itemID = GIRDLE, itemLevel = 0, itemSuffix = 14333, battlePetSpeciesID = 0 }
+end
+
+T.test("a Chinese prefix names the row but cannot price an unpaired link", function()
+    local M = localized("zhCN", "方阵束带", "防御者之")
+    local key = defenderKey()
+    M.Items.LearnKey(key)
+    T.eq(M.Items.KeyName("7418:14333"), "防御者之方阵束带")
+    local link = C_AuctionHouse.GetItemKeySampleLink(key)
+    AHW.Open()
+    T.eq(M.Scan.Full(), true)
+    AHW.Settle()
+    T.eq(M.Store.Min(RKEY, "7418"), 1695)
+    local _, _, unplaced = M.Items.Key(link)
+    T.eq(unplaced, true)
+    T.isnil(M.Tooltip.Lines(link, false, 1))
+end)
+
+T.test("saved prefixes survive reloads without changing another client's names", function()
+    local M = localized("zhCN", "方阵束带", "防御者之")
+    M.Items.LearnKey(defenderKey())
+    local saved = DaylightUIAuctionDB
+    M = localized("zhCN", "方阵束带", "防御者之", saved)
+    T.eq(M.Items.KeyName("7418:14333"), "防御者之方阵束带")
+    M = localized("enUS", "Phalanx Girdle", "of the Defender", saved)
+    M.Items.LearnKey(defenderKey())
+    T.eq(M.Items.KeyName("7418:14333"), "Phalanx Girdle of the Defender")
+    M = localized("zhCN", "方阵束带", "防御者之", saved)
+    T.eq(M.Items.KeyName("7418:14333"), "防御者之方阵束带")
+end)
+
+T.test("an untranslated trailing modifier on zhCN stays out of the English cache", function()
+    local M = localized("zhCN", "Phalanx Girdle", "防御者之")
+    M.Items.LearnKey(defenderKey(), DEFENDER)
+    T.eq(M.Items.KeyName("7418:14333"), "Phalanx Girdle of the Defender")
+    T.isnil(M.DB.Suffixes()[14333])
+end)
+
+T.test("links preserve the separator and keep each prefix locale separate", function()
+    local saved = {}
+    for _, example in ipairs({
+        { "zhTW", "綠紋樹枝", "長者之" },
+        { "koKR", "피매듭 복면", "독수리의 " },
+    }) do
+        local locale, base, words = unpack(example)
+        local M = localized(locale, base, words, saved)
+        AHW.state.plainKeyNames = true -- only the link can teach the prefix
+        local key = defenderKey()
+        M.Items.LearnKey(key, C_AuctionHouse.GetItemKeySampleLink(key))
+        T.eq(M.Items.KeyName("7418:14333"), words .. base)
+        M = localized(locale, base, words, saved)
+        T.eq(M.Items.KeyName("7418:14333"), words .. base)
+    end
+end)
+
 local function girdleLoad()
     local M = AHW.Mog({ ah = { auctions = girdles(), items = { [GIRDLE] = { name = "Phalanx Girdle", classID = 4 } } } })
     M.Replicate.SETTLE, M.Replicate.EMPTY_WAIT = 0, 0
     return M
 end
--- The Defender girdle in the bags, as the game links it (bonus 12753).
-local DEFENDER = "|cnIQ2:|Hitem:7418::::::::27:1491:::1:12753::::::|h[Phalanx Girdle of the Defender]|h|r"
 
 T.test("a suffix never paired gets no price, not the cheapest of every suffix", function()
     local M = girdleLoad()

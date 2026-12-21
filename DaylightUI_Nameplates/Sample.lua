@@ -61,7 +61,7 @@ Sample.ENEMY_KINDS = {
 -- What each choice makes the enemy: its kind (as Plate.MobKind returns) and how
 -- the game would show it.
 Sample.KIND_AS = {
-    enemyPlayer = { kind = "player", class = "MAGE", key = "MAGE", classification = "normal" },
+    enemyPlayer = { kind = "player", class = "MAGE", key = "MAGE", classification = "normal", otherFaction = true },
     boss = { kind = "boss", classification = "worldboss", level = -1 },
     rare = { kind = "rare", classification = "rare" },
     quest = { kind = "quest" },
@@ -199,6 +199,8 @@ Sample.PARTS = {
       move = NAME_MOVE }, -- hangs off the name, so they move together
     { label = "Class icon", at = at("classIcon"), keys = { "friendly.classIcon", "friendly.classIconScale" },
       move = NAME_MOVE },
+    { label = "Faction crest", at = at("factionIcon"), keys = { "factionIcon", "pvpIcon", "factionIconScale" },
+      move = NAME_MOVE }, -- either switch puts it up
     { label = "Quest mark", at = function(p) return { p.quest, p.questCount } end,
       keys = { "quest", "questCount", "questPos", "questX", "questY" },
       move = { spot = QUEST("Pos"), x = QUEST("X"), y = QUEST("Y") } },
@@ -263,6 +265,23 @@ local function itemOf(key)
 end
 
 local function anyPage(key) return itemOf(key) ~= nil end
+
+-- Of keys, those on the first nameplate page holding one of them.
+local function elsewhere(keys)
+    for _, key in ipairs(keys) do
+        for _, page in ipairs(ns.OPTIONS.pages) do
+            local on = keysOn(page.id)
+            if on[key] then
+                local out = {}
+                for _, k in ipairs(keys) do
+                    if on[k] then out[#out + 1] = k end
+                end
+                return out
+            end
+        end
+    end
+    return {}
+end
 
 -- Which of keys a drag or grip writes: the page's own first, else the first on
 -- any page (every page shows the same plate, so each piece moves and resizes on
@@ -348,8 +367,9 @@ local function collect(out, missing, part, p, id, scale)
         known = known or anyPage(key)
     end
     if not known then missing[#missing + 1] = part.label end
-    -- A piece whose settings live on another page has nothing to jump to here, but in
-    -- Design mode it still moves and resizes.
+    -- A piece whose settings live on another page leads there (Panel.JumpTo opens
+    -- the page holding them). In Design mode it still moves and resizes here.
+    if #keys == 0 then keys = elsewhere(part.keys) end
     local size, move = sizeOf(part, have, p), moveOf(part, have, p)
     if #keys == 0 and not (size or move) then return end
     for _, r in ipairs(regions) do
@@ -438,9 +458,9 @@ local function paintNames(p, c, u)
     p.name:SetText(name)
     Plate.ShowGroupMark(p, u.party == true and (c.partyMark or "none") ~= "none")
     Plate.ShowClassIcon(p, u.class)
-    -- An enemy player represents the other faction (factionIcon).
+    -- An enemy player represents the other faction (factionIcon), any enemy a flagged one (pvpIcon).
     local other
-    if u.otherFaction and c.factionIcon == true then
+    if (u.otherFaction and c.factionIcon == true) or (c.pvpIcon == true and not p.friendly) then
         other = Plate.Plain(UnitFactionGroup, "player") == "Alliance" and "Horde" or "Alliance"
     end
     Plate.ShowFaction(p, other)

@@ -520,7 +520,7 @@ local PAD_SHAPE = { cross = "Cross", row = "One row" }
 local PAD_SHAPE_ORDER = { "cross", "row" }
 local PAD_GLYPHS = { held = "While held", all = "Always", none = "Off" }
 local PAD_GLYPHS_ORDER = { "held", "all", "none" }
--- The button picture's corner is saved as the game's anchor point name.
+-- The button prompt's corner is saved as the game's anchor point name.
 local PAD_CORNERS = { TOPRIGHT = "Top right", TOPLEFT = "Top left", BOTTOMRIGHT = "Bottom right", BOTTOMLEFT = "Bottom left" }
 local PAD_CORNER_ORDER = { "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT" }
 
@@ -563,17 +563,17 @@ local function padSetItems(set)
           search = "controller crossbar empty slots",
           desc = "Slots with nothing on them show as empty frames. When off, they're left out and the rest keep their places.",
           disabled = gone },
-        { type = "dropdown", key = k("glyphs"), label = "Button pictures", since = "2.9.0",
-          values = PAD_GLYPHS, order = PAD_GLYPHS_ORDER, search = "controller glyph button icon prompt",
-          desc = "The small picture of the controller button on each slot of this set: only while you hold the set, always, or never.",
+        { type = "dropdown", key = k("glyphs"), label = "Button prompts", since = "2.9.0",
+          values = PAD_GLYPHS, order = PAD_GLYPHS_ORDER, search = "controller glyph button icon prompt picture",
+          desc = "The small prompt of the controller button on each slot of this set: only while you hold the set, always, or never.",
           disabled = gone },
-        { type = "slider", key = k("glyphSize"), label = "Button picture size", min = 8, max = 24, step = 1, unit = "px", since = "2.9.0",
-          search = "controller glyph button icon prompt",
-          desc = "How big the controller button pictures on this set are.",
+        { type = "slider", key = k("glyphSize"), label = "Button prompt size", min = 8, max = 24, step = 1, unit = "px", since = "2.9.0",
+          search = "controller glyph button icon prompt picture",
+          desc = "How big the controller button prompts on this set are.",
           disabled = unlessOn("glyphs", "none") },
-        { type = "dropdown", key = k("glyphCorner"), label = "Button picture position", since = "2.9.0",
-          values = PAD_CORNERS, order = PAD_CORNER_ORDER, search = "controller glyph button icon prompt corner",
-          desc = "Which corner of each slot the controller button picture sits in.",
+        { type = "dropdown", key = k("glyphCorner"), label = "Button prompt position", since = "2.9.0",
+          values = PAD_CORNERS, order = PAD_CORNER_ORDER, search = "controller glyph button icon prompt corner picture",
+          desc = "Which corner of each slot the controller button prompt sits in.",
           disabled = unlessOn("glyphs", "none") },
     }
     if set == "top" then
@@ -632,7 +632,7 @@ local padGroups = {
                  -- Nothing to copy while Daylight UI's controller bars are off, so the rows go with the rest.
                  can = function() return DUI:Get("ActionBars", "padBars.enabled") ~= false end,
                  fn = function(from, to) ns.PadBars.CopySet(from, to) end } }),
-    { label = "Controller bars", desc = "The game's own controller bars.", items = {
+    { label = "The game's controller bars", desc = "The game's own controller bars.", items = {
         { type = "toggle", key = "padTargetMarks", label = "Targeting markers",
           desc = "The green L and red R above the controller bars, which show which shoulder button targets friends and which targets enemies. When off, they're hidden for a cleaner look; the buttons work the same.",
           hidden = function() return not DaylightUI.Pad.On() end },
@@ -643,10 +643,10 @@ local padGroups = {
           desc = "The LB+LT and RB+RT under the round class buttons beside the bottom bar: paladin, druid and warrior spells, hunter and warlock pets. When off, they're hidden for a cleaner look; the buttons work the same.",
           hidden = function() return not DaylightUI.Pad.On() end },
     } },
-    { label = "Controller bars fade", desc = "When the game's controller bars fade and how far, with its controller mode on.",
+    { label = "The game's controller bars fade", desc = "When the game's controller bars fade and how far, with its controller mode on.",
       items = (function()
           -- Off for a mouse player, so General's Fade page leaves it out too.
-          local items = DaylightUI.Fade.Items("padBarsFade.", nil, noPad, "Controller bars")
+          local items = DaylightUI.Fade.Items("padBarsFade.", nil, noPad, "The game's controller bars")
           for _, item in ipairs(items) do
               item.since = "2.2.4"
               local own = item.hidden   -- kept: a bar in a fade group shows a line instead of its rows
@@ -660,6 +660,10 @@ local hudGroups = {
         { type = "toggle", key = "padHud.enabled", label = "Daylight UI controller HUD", since = "2.9.0",
           desc = "Daylight UI draws the controller's menu wheel, spell wheels, button legend, swing ring, page marks and loot rolls in its own look. When off, they keep the game's look.",
           search = "controller gamepad radial wheel legend reticle" },
+        { type = "toggle", key = "padHud.wheelNames", label = "Menu wheel names", since = "3.0.4",
+          search = "controller gamepad radial wheel label name text",
+          desc = "Every entry on the menu wheel shows its name under it. When off, only the entry you point at is named, in the middle.",
+          hidden = function(get) return get("padHud.enabled") == false end },
     } },
 }
 -- A bar's single Visible row combines its fade choices (bars.<bar>.fade.mode) and its

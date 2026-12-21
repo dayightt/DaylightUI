@@ -35,6 +35,19 @@ Make.STEP_W = 24     -- - and + buttons
 Make.TARGETS = 12    -- items remembered as enchant targets, per character
 Make.GAP = 2         -- s a run can pause between two enchants before it counts as done
 Make.laid = {}       -- item GUID -> the enchant applied to it this session
+Make.periods = {}    -- recipe id -> s from one cast's start to the next, seen this session
+Make.STALL = 2       -- s past a cast's own length the gap to the next may run and still count toward the pace
+
+-- The time left of a run under way, in seconds, or nil before its first cast
+-- starts: the rest of this cast, then each craft still to come.
+function Make.TimeLeft(s, now)
+    if not (s and s.from and s.to) then return nil end
+    now = now or GetTime() * 1000
+    local seen = Make.periods[s.id]
+    local each = s.period or (type(seen) == "number" and seen * 1000) or (s.to - s.from)
+    local rest = math.max(0, s.total - s.done - (s.casting and 1 or 0))
+    return (math.max(0, s.to - now) + rest * each) / 1000
+end
 
 local function TS() return type(C_TradeSkillUI) == "table" and C_TradeSkillUI or nil end
 local secret = DUI.IsSecret
@@ -244,12 +257,45 @@ local function progressText()
     DUI.Motion.Roll(row.text, string.format(L["Making %s of %s"], pop .. math.min(s.done + 1, s.total) .. "|r", pop .. s.total .. "|r"))
 end
 
+-- Eases the bar's right end in from the Stop button to make room px for the
+-- time, from wherever it is now. 0 is the full width.
+local function makeRoom(row, room)
+    if room == row.room then return end
+    row.room = room
+    DUI.Motion.Tween(row.roomKey, row.roomAt, room, DUI.Motion.NORMAL, row.placeBar)
+end
+
+-- The time the rest of the run will take ("3:54 left"), the time in the
+-- accent like the counts beside it. Built only when the whole second shown
+-- changes, not every frame. Hidden, and the bar full width, until the first
+-- cast says how long one takes; then it fades in and the bar eases aside for
+-- it. The room follows the text, so a longer "%s left" gets more, and only
+-- grows during a run (10:00 to 9:59 doesn't move the bar back).
+local function paintTime(row, now)
+    local left = Make.TimeLeft(Make.state, now)
+    local sec = left and math.ceil(left - 1e-6) or false
+    if sec == row.timeSec then return end
+    row.timeSec = sec
+    local M = DUI.Motion
+    if not sec then
+        M.AlphaTo(row.time, 0, M.FAST, true)
+        makeRoom(row, 0)
+        return
+    end
+    local pop = Win.Parts.Hex({ Style.Pop() })
+    row.time:SetText(string.format(L["%s left"], pop .. DUI.FormatClock(sec) .. "|r"))
+    M.AlphaTo(row.time, 1, M.NORMAL)
+    local w = row.time:GetStringWidth()
+    if not DUI.IsSecret(w) then makeRoom(row, math.max(row.room, math.ceil(w) + 8)) end
+end
+
 -- The bar follows the current cast (UnitCastingInfo start and end, in ms).
 local function drive(row)
     local s = Make.state
     if not (s and s.from and s.to) then return end
     local now = GetTime() * 1000
     row.bar:SetValue(math.max(s.from, math.min(s.to, now)))
+    paintTime(row, now)
 end
 
 function Make.ShowProgress(on)
@@ -260,6 +306,12 @@ function Make.ShowProgress(on)
         progressText()
         row.bar:SetMinMaxValues(0, 1)
         row.bar:SetValue(0)
+        -- A new run starts full width with no time, at once (the row fades in whole).
+        row.timeSec = nil
+        M.HoldAlpha(row.time, 0)
+        row.time:Hide()
+        row.room = 0
+        M.Tween(row.roomKey, 0, 0, 0, row.placeBar)
         DUI.Widgets.BarAccent(row.bar)
         row:Show()
         foot.frame:Hide()
@@ -301,9 +353,21 @@ function Make.OnCast(event, unit, _, spellID)
         local _, _, _, from, to = UnitCastingInfo("player")
         if DUI.IsSecret(from) or DUI.IsSecret(to) then from, to = nil, nil end
         if type(from) == "number" and type(to) == "number" and to > from then
+            -- One cast's start to the next: the cast and the game's short pause
+            -- after it. A gap much longer than that (a prompt left open, the
+            -- player stepping away) says nothing about the pace, so it's left out.
+            if s.from and s.to then
+                local gap = from - s.from
+                if gap > 0 and gap <= (s.to - s.from) + Make.STALL * 1000 then
+                    s.spent, s.gaps = (s.spent or 0) + gap, (s.gaps or 0) + 1
+                    s.period = s.spent / s.gaps
+                    Make.periods[s.id] = s.period / 1000
+                end
+            end
             s.from, s.to = from, to
             row.bar:SetMinMaxValues(from, to)
             row:SetScript("OnUpdate", drive)
+            paintTime(row)
         end
         progressText()
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -340,7 +404,18 @@ local function progressRow(pane, foot)
     row.stop:SetPoint("RIGHT", row, "RIGHT", 0, 0)
     row.bar = W.Bar(row)
     row.bar:SetPoint("LEFT", row, "LEFT", 130, 0)
-    row.bar:SetPoint("RIGHT", row.stop, "LEFT", -12, 0)
+    -- The bar runs to the Stop button, less the room the time left takes (paintTime).
+    row.room, row.roomAt, row.roomKey = 0, 0, {}
+    row.placeBar = function(x)
+        row.roomAt = x
+        row.bar:SetPoint("RIGHT", row.stop, "LEFT", -12 - x, 0)
+    end
+    row.placeBar(0)
+    -- The time left, in the room at the bar's end.
+    row.time = Style.Text(row, Style.SIZE.body, "RIGHT")
+    row.time:SetPoint("RIGHT", row.stop, "LEFT", -12, 0)
+    Style.InkText(row.time, "TEXT")
+    row.time:Hide()
     -- Stop: the secure /stopcasting over this button (see the top of the file).
     row.stop:HookScript("OnEnter", function(self)
         if Make.caster then Make.caster.Over(self, { type1 = "macro", macrotext1 = "/stopcasting" }) end

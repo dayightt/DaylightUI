@@ -78,7 +78,7 @@ ns.DEFAULTS = {
     } },
     -- Daylight UI's look on the rest of the controller HUD (PadHud.lua, PadWheel.lua):
     -- the menu wheel, spell wheels, legend, swing ring, page marks and loot rolls.
-    padHud = { enabled = true },
+    padHud = { enabled = true, wheelNames = false },   -- wheelNames: every menu wheel entry's name under it
     -- The totem timers above the player frame (Totems.lua): shown, and how they fade.
     totemTimers = true,
     totemTimersFade = DaylightUI.Fade.Defaults(),

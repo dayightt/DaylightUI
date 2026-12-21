@@ -504,20 +504,23 @@ function Items.Ring(p, color)
 end
 
 -- Eases a slot's ring toward the accent while the pointer is on it.
+-- hoverTo is where the ease is headed: a leave or hide can come before it has
+-- moved, so that decides whether to turn it back.
 function Items.Hover(btn, on, snap)
     local p = dressed[btn]
     if not p then return end
     p.hover = on or nil
     if snap then
-        if not on and (p.hoverT or 0) == 0 then return end
-        p.hoverT = 0
+        if not on and (p.hoverT or 0) == 0 and (p.hoverTo or 0) == 0 then return end
+        p.hoverT, p.hoverTo = 0, 0
         if p.hoverState then DUI.Motion.Tween(p.hoverState, 0, 0, 0) end
         Items.Ring(p)
         return
     end
-    local from = p.hoverT or 0
     local to = on and 1 or 0
-    if from == to then return end
+    if (p.hoverTo or 0) == to then return end
+    p.hoverTo = to
+    local from = p.hoverT or 0
     p.hoverState = p.hoverState or {}
     DUI.Motion.Tween(p.hoverState, from, to, DUI.Motion.FAST, function(t)
         p.hoverT = t

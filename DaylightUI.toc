@@ -30,6 +30,7 @@ Locales\koKR.lua [AllowLoadTextLocale koKR]
 Locales\frFR.lua [AllowLoadTextLocale frFR]
 Locales\esES.lua [AllowLoadTextLocale esES, esMX]
 Locales\deDE.lua [AllowLoadTextLocale deDE]
+Locales\ptBR.lua [AllowLoadTextLocale ptBR]
 
 Core.lua
 DB.lua

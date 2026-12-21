@@ -776,6 +776,32 @@ T.test("bags: a slot's hover ring settles after a shine and when the bag closes"
     T.near(Items.Parts(rare).shell.opts.borderColor[1], 0.3, nil, "reopened: no stuck accent ring")
 end)
 
+-- A slot left or hidden just after Sort, before its ease has moved, lets its ring go.
+T.test("bags: a slot left before its hover eases in doesn't stay lit (sort)", function()
+    local ns = login()
+    local f = open(ns)
+    local Items, B = ns.Items, ns.Bags
+    local function drive() stub.RunOnUpdate(DaylightUI.Motion.Driver(), 2) end
+    local rare, empty = B.buttons[0][1], B.buttons[0][3]
+    local function border(b) return Items.Parts(b).shell.opts.borderColor[1] end
+    local rareBase, emptyBase = border(rare), border(empty)
+    T.truthy(ns.Window.BeginSort(f, false), "Sort clicked: the window holds")
+    rare:GetScript("OnEnter")(rare)
+    T.falsy(f.sorting, "reaching in ends the hold")
+    rare:GetScript("OnLeave")(rare)
+    empty:GetScript("OnEnter")(empty)
+    empty:GetScript("OnLeave")(empty)
+    drive()
+    T.near(border(rare), rareBase, nil, "left at once: its own color, not the accent")
+    T.near(border(empty), emptyBase, nil, "an empty slot too")
+    -- Hidden under the pointer before the ease moved: no leave comes, OnHide lets go.
+    rare:GetScript("OnEnter")(rare)
+    rare:Hide(); rare:Show()
+    drive()
+    T.near(border(rare), rareBase, nil, "hidden at once: not lit when it shows again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bags: a slot is a ring between two black lines, with no shadow", function()
     local ns = login()
     open(ns)
@@ -5265,6 +5291,81 @@ T.test("bank: its own settings, search, sort and deposit; closing ours closes th
     T.eq(bank.calls.deposit, 0, "reagents into it")
     f.close:GetScript("OnClick")(f.close)
     T.eq(bank.calls.close, 1, "our X closes the game's bank")
+end)
+
+-- In game: a bank bag's right-click did nothing, so the bank's Clean Up couldn't
+-- be told to leave a bank bag alone. It gets the bag strip's menu now, with the
+-- game's own switches: Forever keeps a bank bag's in its tab's settings
+-- (depositFlags, written by C_Bank.UpdateBankTabSettings, read by SortBank).
+T.test("bank: a bank bag's right-click sets what it holds and whether the bank's Clean Up skips it", function()
+    local ns, bank = bankLogin()
+    _G.Enum.BagSlotFlags = { DisableAutoSort = 1, ClassEquipment = 2, ClassConsumables = 4, ClassProfessionGoods = 8,
+        ClassJunk = 16, ClassQuestItems = 32, ExcludeJunkSell = 64, ClassReagents = 128 }
+    local tab = bank.tabs[0][2]
+    tab.name, tab.icon, tab.depositFlags = "Spare", 134400, 4   -- holds Consumables
+    local updates = {}
+    C_Bank.UpdateBankTabSettings = function(t, id, name, icon, flags)
+        updates[#updates + 1] = { t, id, name, icon, flags }
+        for _, it in ipairs(bank.tabs[t]) do if it.ID == id then it.depositFlags = flags end end
+    end
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    ns.bank.Set("showSlots", true); stub.RunTimers()
+    ns.Bank.RefreshStrip()
+    local menu = {}
+    local openMenu = DaylightUI.Widgets.OpenMenu
+    DaylightUI.Widgets.OpenMenu = function(owner, keys, values, current, onPick, width, opts)
+        menu.owner, menu.keys, menu.values, menu.pick, menu.opts = owner, keys, values, onPick, opts
+    end
+    local b = ns.Bank.strip.slots[1]   -- the second tab: the first bank bag (container 7)
+    T.truthy(b.bought, "a bought slot")
+    b:GetScript("OnClick")(b, "RightButton")
+    T.eq(menu.owner, b, "a menu opens on the bank bag")
+    T.deq(menu.keys, { "holds", "ClassEquipment", "ClassConsumables", "ClassProfessionGoods", "ClassJunk",
+        "ClassQuestItems", "ClassReagents", "skips", "clean" }, "what it holds, then Clean Up; no Sell junk at the bank")
+    T.truthy(menu.opts.checked("ClassConsumables"), "read from the tab's settings")
+    T.falsy(menu.opts.checked("clean"))
+    menu.pick("clean")
+    T.deq(updates[1], { 0, 7, "Spare", 134400, 5 }, "the tab's own settings, its name and icon kept")
+    T.truthy(menu.opts.checked("clean"), "ticked at once")
+    T.truthy(ns.Keep.Skipped(7), "the bank's Clean Up skips it")
+    menu.pick("ClassConsumables")
+    T.eq(updates[2][5], 1, "holds nothing now, still skipped")
+    T.falsy(menu.opts.checked("ClassConsumables"))
+    -- Its tooltip says so, without the bags' backpack and Sell junk lines.
+    local lines = {}
+    local tip = GameTooltip
+    _G.GameTooltip = { Hide = function() end, SetOwner = function() end, Show = function() end,
+        SetBagItem = function() end, NumLines = function() return #lines end,
+        SetText = function(_, t) lines[#lines + 1] = t end,
+        AddLine = function(_, t) lines[#lines + 1] = t end, AddDoubleLine = function(_, t) lines[#lines + 1] = t end,
+        GetOwner = function() end, IsShown = function() return false end }
+    C_Container.GetBackpackAutosortDisabled = function() return true end   -- the bags would say so
+    b:GetScript("OnEnter")(b)
+    b:GetScript("OnLeave")(b)
+    _G.GameTooltip = tip
+    local said = table.concat(lines, " / ")
+    T.truthy(said:find("Clean Up skips this bag.", 1, true), said)
+    T.falsy(said:find("backpack", 1, true), said)
+    -- A slot not bought yet has nothing to set.
+    menu.owner = nil
+    local last = ns.Bank.strip.slots[#ns.Bank.strip.slots]
+    T.falsy(last.bought)
+    last:GetScript("OnClick")(last, "RightButton")
+    T.isnil(menu.owner, "no menu on an empty slot")
+    -- A tab without settings: the bag's own flag, as for the player's bags.
+    tab.depositFlags = nil
+    local flags = {}
+    C_Container.GetBagSlotFlag = function(bag, flag) return flags[bag .. ":" .. flag] == true end
+    C_Container.SetBagSlotFlag = function(bag, flag, on) flags[bag .. ":" .. flag] = on end
+    stub.RunTimers()
+    b:GetScript("OnClick")(b, "RightButton")
+    T.falsy(menu.opts.checked("clean"), "read from the bag")
+    menu.pick("clean")
+    T.truthy(flags["7:1"], "set on the bag")
+    T.eq(#updates, 2, "not the tab's settings")
+    DaylightUI.Widgets.OpenMenu = openMenu
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("bank: sorting the bank glides the bank, the open bag stays put", function()

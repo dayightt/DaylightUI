@@ -110,7 +110,7 @@ T.test("only the client's own language file is compiled", function()
     T.eq((localeFilesCompiled("deDE")), "Locales.lua deDE.lua")
     T.eq((localeFilesCompiled("esMX")), "Locales.lua esES.lua", "Mexican Spanish reads the Spanish file")
     T.eq((localeFilesCompiled("zhTW", { language = "auto" })), "Locales.lua zhTW.lua")
-    T.eq((localeFilesCompiled("ptBR")), "Locales.lua", "a language with no file: none")
+    T.eq((localeFilesCompiled("ptBR")), "Locales.lua ptBR.lua", "Brazilian Portuguese reads its own file")
     local files, DUI = localeFilesCompiled("deDE", { language = "deDE" })
     T.eq(files, "Locales.lua deDE.lua", "picking the client's own language loads nothing more")
     T.falsy(C_AddOns.IsAddOnLoaded("DaylightUI_Languages"))
@@ -217,6 +217,28 @@ T.test("Traditional Chinese shows only once it's picked", function()
     T.eq(DUI.LOCALE, "zhTW")
     DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "zhTW" } end }
     T.eq(DUI.L["Width"], tw["Width"], "and on an English one")
+end)
+
+-- Brazilian Portuguese is a draft too: a Brazilian client on Automatic
+-- keeps English until the player picks it on Home.
+T.test("Brazilian Portuguese shows only once it's picked", function()
+    local br = K.LoadLanguage(K.LanguageFiles().ptBR, "ptBR")
+    local DUI
+    for _, pick in ipairs({ "none", "auto" }) do
+        withLocale("ptBR", function()
+            DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = pick ~= "none" and pick or nil } end }
+        end)
+        T.eq(DUI.L["Width"], "Width", pick .. ": English")
+        T.eq(next(DUI.L), nil, "no lines put on")
+        T.eq((DUI.Options.LanguageChoices()).auto, "Automatic (English)")
+    end
+    withLocale("ptBR", function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "ptBR" } end }
+    end)
+    T.eq(DUI.L["Width"], br["Width"], "picked on a Brazilian client")
+    T.eq(DUI.LOCALE, "ptBR")
+    DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "ptBR" } end }
+    T.eq(DUI.L["Width"], br["Width"], "and on an English one")
 end)
 
 T.test("every language file loads alone, and only for its own language", function()
