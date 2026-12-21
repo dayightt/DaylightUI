@@ -11,7 +11,22 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Cooldown Manager", "One Shield piece for shamans: it shows Lightning Shield or Water Shield, whichever is up (thanks BazordWhite)" },
+        { "Unit frames", "A latency zone at the end of your cast bar shows when you can already move or press your next spell. Turn it on under Unit frames › Cast Bars (thanks matthttam)" },
+        { "Flight map", "Pointing at a flight point shows how long the flight takes (thanks matthttam)" },
+        { "Professions", "Making several of something shows how much time is left (thanks matthttam)" },
+        { "Controller", "The menu wheel can show every entry's name under it. Turn it on under Controller (thanks lethevimlet)" },
+        { "Translations", "Daylight UI in Brazilian Portuguese: pick it under Look › Appearance (thanks paulovnas)" },
+    }, changed = {
+        { "Controller", "The controller options now say \"Button prompts\", the game's own word, and make clear which cards are for the game's bars (thanks lethevimlet)" },
+        { "Translations", "185 more texts in Korean (thanks jSeunge)" },
+    }, fixed = {
+        { "Bags", "Right-clicking a bag at the bank sets what it holds and whether Clean Up skips it, as in the game's own bank (thanks matthttam)" },
+        { "Bags", "A bag slot no longer stays lit after you sort and move the mouse away (thanks matthttam)" },
+        { "Auction House", "On Chinese clients, items with a random bonus show their full name and no longer get another version's price (thanks zt2317)" },
+        { "Options", "Clicking a part of the nameplate preview opens its settings when they're on another page too (thanks johannjahng)" },
+    } },
     { version = "3.0.3", date = "2026-12-18", summary = "A health bar color of your own for enemy players' nameplates, better Korean, and fixes for the quest marker, Questie's map icons and the controller after the game menu.", new = {
         { "Nameplates", "Give the health bars of enemy players a color of your own, so they stand out from mobs (Nameplates › Health & Names)" },
     }, changed = {

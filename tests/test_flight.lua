@@ -910,5 +910,5 @@ T.test("flight map: its option has a card of its own, open with the flight timer
         T.falsy(it.key == "flightTimer", "not in the flight timer's card")
     end
     T.falsy(item.disabled, "never greyed out with the timer off")
-    T.eq(item.since, "3.0.3", "marked new")
+    T.eq(item.since, "3.0.4", "marked new")
 end)

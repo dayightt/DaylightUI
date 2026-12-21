@@ -2526,11 +2526,11 @@ T.test("latency zone: an option on the Cast Bars page, off, with a color", funct
     local row = DUI.Options.FindRow("UnitFrames", "casts.latency")
     T.truthy(row, "a row on the Cast Bars page")
     T.eq(row.item.label, "Latency zone")
-    T.eq(row.item.since, "3.0.3", "NEW in the release it ships in")
+    T.eq(row.item.since, "3.0.4", "NEW in the release it ships in")
     T.eq(DUI:Get("UnitFrames", "casts.latency"), false)
     local color = DUI.Options.FindRow("UnitFrames", "casts.latencyColor")
     T.truthy(color and color.item.alpha, "a color with its opacity")
-    T.eq(color.item.since, "3.0.3")
+    T.eq(color.item.since, "3.0.4")
     local c = DUI:Get("UnitFrames", "casts.latencyColor")
     T.eq(#c, 4)
     local get = function(k) return DUI:Get("UnitFrames", k) end
