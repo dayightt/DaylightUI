@@ -10684,9 +10684,6 @@ L["Friendly cast bar"] = "友方施法條"
 L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "在生命條下方顯示其施法和引導，和敵方名條一樣：方便看出誰在治療。尺寸、顏色和文字遵循「名條 › 施法條」。"
 L["Show the cast bar"] = "顯示施法條"
 L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "友方名條顯示施法條的時機：總是、只在你戰鬥中（看副本裡誰在治療），或只在脫離戰鬥時（看城裡誰在開傳送門）。"
-L["Short buffs on enemy players"] = "敵方玩家的短時增益"
-L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "敵方玩家身上持續20秒以內且無法驅散的增益，例如聖盾術和閃避。疾跑等類似增益也會顯示：遊戲不會告訴插件哪些是防禦技能。關閉後，敵方玩家身上很少會顯示大型防禦技能。"
--- Machine draft below this line: not yet checked by a native speaker.
 L["%s tried to change or remove a saved profile. A plugin can add a profile, never replace or delete one, so nothing was changed."] = "%s試圖變更或刪除已儲存的設定檔。插件只能新增設定檔，不能取代或刪除，因此沒有做任何變更。"
 L["%s: a bar animation needs a key, a label, a build and a paint function."] = "%s：計量條動畫需要鍵名、標籤、建構函式和繪製函式。"
 L["%s: a frame style can be for player, target, focus, party or arena, not %s."] = "%s：框架樣式只能用於玩家、目標、專注目標、隊伍或競技場，不能用於%s。"
@@ -10802,4 +10799,7 @@ L["With other counts: your bags show only when some are also in a bank or on ano
 L["World map window"] = "世界地圖視窗"
 L["XP/h"] = "經驗/小時"
 L["a plugin can add a profile, never replace or delete one"] = "插件只能新增設定檔，不能取代或刪除"
+-- Machine draft below this line: not yet checked by a native speaker.
+L["Short buffs on enemy players"] = "敵方玩家的短時增益"
+L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "敵方玩家身上持續20秒以內且無法驅散的增益，例如聖盾術和閃避。疾跑等類似增益也會顯示：遊戲不會告訴插件哪些是防禦技能。關閉後，敵方玩家身上很少會顯示大型防禦技能。"
 end)
