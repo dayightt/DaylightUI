@@ -2218,3 +2218,32 @@ T.test("data texts: the speed read gives back the same table while nothing chang
     T.eq(a.run, 100, "the old one is never written again")
     _G.GetUnitSpeed, _G.IsSwimming, _G.IsFlying = nil, nil, nil
 end)
+
+-- The client's GetStringWidth stops at the text's own set width; only
+-- GetUnboundedStringWidth gives the whole of it. Money reads 0 as the bar is
+-- first laid out, so "0" set the width and "662" came out as "662|...".
+T.test("data bar: gold that grows after login gets the room it needs", function()
+    local DUI = login({ money = 0 })
+    DUI:Set("general", "motion", false)
+    barOn(DUI)
+    stub.RunTimers()
+    local s
+    for _, strip in ipairs({ bar().left, bar().right }) do
+        for _, slot in ipairs(strip.slots) do
+            slot.text.GetUnboundedStringWidth = function(self) return #plain(self:GetText() or "") * 5 end
+            slot.text.GetStringWidth = function(self)
+                local full, set = #plain(self:GetText() or "") * 5, self:GetWidth() or 0
+                return set > 0 and math.min(full, set) or full
+            end
+            if slot.key == "gold" then s = slot end
+        end
+        strip.Layout()
+    end
+    T.truthy(s, "gold is on the bar")
+    stub.money = 6620000
+    stub.FireEvent("PLAYER_MONEY")
+    stub.RunTimers()
+    T.truthy(plain(s.text:GetText()):find("662", 1, true), plain(s.text:GetText()))
+    T.truthy(s.text:GetWidth() >= #plain(s.text:GetText()) * 5 or s.text:GetWidth() == 0,
+        "room for all of it: " .. tostring(s.text:GetWidth()))
+end)

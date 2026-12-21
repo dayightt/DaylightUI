@@ -2072,6 +2072,12 @@ function DT.New(S, opts)
     -- draw a 1 narrower, so a framerate going 58 to 61 changed its width and
     -- slid every text after it a pixel back and forth. Now a slot only moves
     -- when the number gains or loses a digit. Icons keep their own numbers.
+    -- The text's full width. A slot's text has a set width, and the plain
+    -- GetStringWidth stops there: measured with it, a text could never grow
+    -- past its first width ("0" at login, then a cut off "662...").
+    local function fullWidth(fs)
+        return fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0
+    end
     local widest = {}
     local function wideDigit(fs)
         local font, size = fs:GetFont()
@@ -2080,7 +2086,7 @@ function DT.New(S, opts)
         local best, bw = "0", -1
         for d = 0, 9 do
             fs:SetText(tostring(d))
-            local w = fs:GetStringWidth() or 0
+            local w = fullWidth(fs)
             if type(w) == "number" and w > bw then best, bw = tostring(d), w end
         end
         widest[key] = best
@@ -2100,7 +2106,7 @@ function DT.New(S, opts)
         local n = 0
         wide = wide:gsub("", function() n = n + 1; return icons[n] end)
         fs:SetText(wide)
-        local w = fs:GetStringWidth() or 0
+        local w = fullWidth(fs)
         fs:SetText(text)
         return w
     end
