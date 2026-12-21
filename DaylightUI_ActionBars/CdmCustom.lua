@@ -16,6 +16,7 @@ local totemRanks   -- [any rank id] = { slot, key, noBuff } for TOTEMS and TOTEM
 local slotRanks    -- [any rank id] = { slot, cools } for every totem on the three lists (build)
 local order        -- keys in list order
 local learned = {} -- [key] = highest known rank, or false
+local lastShieldIcon -- most recently observed active shield, remembered this UI session
 local entries = {} -- [key] = cached Custom.Entry table
 local auraKeys     -- [spell id] = family key, for families with an aura (built lazily)
 local added = {}   -- [key] = family of a spell or item added by ID
@@ -72,6 +73,10 @@ Custom.SEALS = { 20375, 1311649, 20164, 20165, 20166, 21082, 20154 }
 -- A later expansion's seal icon that no Forever spell uses, so the empty slot
 -- isn't mistaken for Righteousness.
 Custom.SEAL_ICON = "Interface/Icons/Spell_Holy_SealOfVengeance"
+
+-- Shaman's combined Shield uses the active spell's icon, in Lightning/Water order.
+Custom.SHIELDS = { lightning = 324, water = 408510 }
+local LIGHTNING_SHIELD, WATER_SHIELD = Custom.SHIELDS.lightning, Custom.SHIELDS.water
 
 -- Paladin "aura" piece, same idea as the seal. With Buff missing it glows when no
 -- aura is up, which is easy to forget after a rez. The generated list skips auras
@@ -151,9 +156,9 @@ Custom.TOTEM_ELEMENTS = {
 }
 Custom.ELEMENT_ORDER = { "fire", "earth", "water", "air" }
 
--- Addon-made keys: "seal", "aura", "blessing", "pet", the weapons, the elements, "s<spell id>" (a
--- list family or a spell added by ID in the editor) and "i<item id>" (an item added by ID).
-Custom.NAMED = { seal = true, aura = true, blessing = true, pet = true, mainhand = true, offhand = true,
+-- Addon-made keys: "seal", "aura", "blessing", "shield", "pet", weapons and elements,
+-- "s<spell id>" (a list family or a spell added by ID in the editor) and "i<item id>".
+Custom.NAMED = { seal = true, aura = true, blessing = true, shield = true, pet = true, mainhand = true, offhand = true,
                  fire = true, earth = true, water = true, air = true }
 function Custom.Is(id)
     return type(id) == "string" and (Custom.NAMED[id] == true or id:match("^[si]%d+$") ~= nil)
@@ -355,6 +360,12 @@ local function build()
         end
     end
     if class == "SHAMAN" then
+        local shield = mergedFamily(S.SHAMAN or {}, { LIGHTNING_SHIELD, WATER_SHIELD }, DUI.L["Shield"])
+        if shield then
+            shield.shieldComposite = true
+            index.shield = shield
+            order[#order + 1] = "shield"
+        end
         for _, key in ipairs(Custom.ELEMENT_ORDER) do
             local f = elementFamily(S.SHAMAN or {}, key)
             if f then index[key] = f; order[#order + 1] = key end
@@ -839,6 +850,11 @@ function Custom.OnPet(id)
     return f ~= nil and f.onPet == true
 end
 
+-- The last shield aura we actually found, or the learned/default choice.
+local function shieldIconSpell()
+    return lastShieldIcon or (Custom.Learned("s" .. WATER_SHIELD) and WATER_SHIELD) or LIGHTNING_SHIELD
+end
+
 -- Name and icon. The seal piece uses a generic name because which seal is up
 -- can't be read in combat. The client draws the active seal's icon over this one.
 function Custom.Look(id)
@@ -855,17 +871,38 @@ function Custom.Look(id)
         name = okN and type(name) == "string" and plain(name) or nil
         return name, okT and type(tex) ~= "nil" and tex or nil
     end
-    local sid = Custom.SpellOf(id)
+    local f = Custom.Family(id)
+    local sid = f and f.shieldComposite and shieldIconSpell() or Custom.SpellOf(id)
     if not sid or type(C_Spell) ~= "table" then return nil, nil end
     local okN, name = pcall(C_Spell.GetSpellName, sid)
     local okT, tex = pcall(C_Spell.GetSpellTexture, sid)
     name = okN and type(name) == "string" and plain(name) or nil
-    local f = Custom.Family(id)
+    if f and f.shieldComposite then
+        local fallback = sid == WATER_SHIELD and "Interface/Icons/Ability_Shaman_WaterShield"
+            or "Interface/Icons/Spell_Nature_LightningShield"
+        return f.name or name, okT and type(tex) ~= "nil" and tex or fallback
+    end
     if f and f.iconSpell then
         local okI, icon = pcall(C_Spell.GetSpellTexture, f.iconSpell)
         if okI and type(icon) ~= "nil" then return f.name or name, icon end
     end
     return f and f.name or name, f and f.icon or okT and type(tex) ~= "nil" and tex or nil
+end
+
+local function shieldIconForSpell(sid)
+    for _, id in pairs(Custom.SHIELDS) do
+        if Custom.Ranks("s" .. id)[sid] then return id end
+    end
+end
+
+function Custom.NoteShieldAura(sid)
+    local icon = type(sid) == "number" and not isSecret(sid) and shieldIconForSpell(sid)
+    if not icon or not Custom.Family("shield") then return false end
+    if lastShieldIcon == icon then return false end
+    lastShieldIcon = icon
+    if ns.CdmAuras and ns.CdmAuras.UpdateIcon then ns.CdmAuras.UpdateIcon("shield") end
+    if ns.CdmEditor and ns.CdmEditor.Draw then ns.CdmEditor.Draw() end
+    return true
 end
 
 -- The enchant's icon while one is on, else the weapon's, else a whetstone.

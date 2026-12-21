@@ -439,7 +439,7 @@ local function classesOf(sid)
 end
 
 -- Pieces only one class has, by key.
-local NAMED_CLASS = { seal = "PALADIN", aura = "PALADIN", blessing = "PALADIN",
+local NAMED_CLASS = { seal = "PALADIN", aura = "PALADIN", blessing = "PALADIN", shield = "SHAMAN",
     fire = "SHAMAN", earth = "SHAMAN", water = "SHAMAN", air = "SHAMAN" }
 
 -- Whether a piece is plainly another class's: its spell is on other classes' lists
