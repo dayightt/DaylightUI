@@ -1,7 +1,8 @@
 -- Daylight UI's own controller bars. The game's buttons keep the keys, the slots
 -- and every press; they are made see-through, and a plain picture of each one is
 -- drawn where the layout puts it. A picture takes no click, so it can move, grow
--- and light up in a fight, which a real action button never can.
+-- and light up in a fight, which a real action button never can. Mouse clicks and
+-- drags are PadClicks.lua's.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -138,6 +139,20 @@ function PadBars.BarOf(set)
     return unit and barOf(unit, set) or nil
 end
 
+-- Every bar the game can show in a set's spot, the set itself last.
+function PadBars.BarsAt(set)
+    local unit, out = unitOf(), {}
+    if not unit then return out end
+    local normal, anchor = unit.actionBars[PadBars.BARS[set]], unit[PadBars.ANCHORS[set]]
+    for _, bar in pairs(unit.actionBars) do
+        if type(bar) == "table" and bar ~= normal and bar:GetParent() == anchor and type(bar.actionButtons) == "table" then
+            out[#out + 1] = bar
+        end
+    end
+    if type(normal) == "table" and type(normal.actionButtons) == "table" then out[#out + 1] = normal end
+    return out
+end
+
 local function sizeOf(L, i, k) return (i >= PadBars.ROUND_FROM and L.round or L.square) * k end
 
 -- The Row shape: all eight in one line through the set's middle, 1 to 8 left
@@ -152,9 +167,10 @@ local function rowX(L, i, k, spacing, on)
 end
 
 -- What a button of this set looks like at rest: the game's grown layout while
--- its set is the held one, its small one, dimmed, while another is.
-function PadBars.Goal(set, i)
-    local on = set == held
+-- its set is the held one, its small one, dimmed, while another is. as: the set
+-- to take as held instead of the one that is.
+function PadBars.Goal(set, i, as)
+    local on = set == (as or held)
     local L = on and PadBars.HELD or PadBars.REST
     local k = on and opt(set, "heldSize") / 125 or opt(set, "restSize") / 100
     local spacing = opt(set, "spacing") / 100
@@ -261,10 +277,24 @@ local function leaveCopy(f)
     if tip and tip:GetOwner() == f then tip:Hide() end
 end
 
+-- The mouse on a copy, told by the unseen button over it (PadClicks.lua).
+function PadBars.Enter(f)
+    f:LockHighlight()
+    enterCopy(f)
+end
+function PadBars.Leave(f)
+    f:UnlockHighlight()
+    leaveCopy(f)
+end
+function PadBars.Press(f, down)
+    f.mouseDown = down or nil
+    if not down then ns.Skin.SetKeyDown(f, false) end
+end
+
 local function makeCopy(parent, set, i)
     -- A check button with no template: every method the bars' look and painters
     -- use, and nothing secure, so it can move in a fight. The mouse only shows its
-    -- tooltip: a click goes through to whatever is under it.
+    -- tooltip.
     local f = CreateFrame("CheckButton", nil, parent)
     f:SetMouseClickEnabled(false)
     f:SetMouseMotionEnabled(true)
@@ -531,7 +561,10 @@ function PadBars.Specials()
             if opt(set, "empty") == false then changed = true end
         end
     end)
-    if changed and placed then PadBars.Place(true) end
+    if changed and placed then
+        PadBars.Place(true)
+        ns.PadClicks.Soon()
+    end
 end
 
 local function hasAction(slot)
@@ -693,7 +726,7 @@ local function presses()
     end
     for _, set in ipairs(PadBars.SETS) do
         for i, f in ipairs(copies[set]) do
-            ns.Skin.SetKeyDown(f, set == held and Pad.Down(Pad.BAR_BUTTONS[i]))
+            ns.Skin.SetKeyDown(f, f.mouseDown or (set == held and Pad.Down(Pad.BAR_BUTTONS[i])))
         end
     end
 end
@@ -713,6 +746,7 @@ local function look(_, dt)
         for _, set in ipairs(PadBars.SETS) do
             if barOf(unit, set) ~= showing[set] then
                 PadBars.Sync(true)
+                ns.PadClicks.Soon()
                 break
             end
         end
@@ -736,6 +770,7 @@ function PadBars.Refresh()
         poller:SetScript("OnUpdate", nil)
         PadBars.Hush(false)
         DUI.SafeCall(ns.PadSkin.Apply)      -- the game's markers and hints back
+        ns.PadClicks.Refresh()
         return
     end
     build()
@@ -752,6 +787,7 @@ function PadBars.Refresh()
     PadBars.Sync()
     PadBars.Place(false)
     poller:SetScript("OnUpdate", lookSafe)
+    ns.PadClicks.Refresh()
 end
 
 local syncSoon = DUI.Soon(function() if PadBars.On() then DUI.SafeCall(PadBars.Sync) end end)
@@ -764,6 +800,7 @@ local setsSoon = DUI.Soon(function()
     if not (holder and PadBars.On()) then return end
     for _, set in ipairs(PadBars.SETS) do DUI.Movers.Recheck(PadBars.MOVERS[set]) end
     DUI.SafeCall(PadBars.Place, true)
+    ns.PadClicks.Refresh()
 end)
 DUI.On("SettingChanged", function(scope, path)
     if scope ~= "ActionBars" or type(path) ~= "string" or not string.find(path, "^padBars%.") then return end

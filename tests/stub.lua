@@ -3008,6 +3008,7 @@ end
 -- fails the test.
 stub.RESTRICTED_GLOBALS = { tonumber = tonumber, tostring = tostring, type = type, math = math,
                             string = string, format = string.format, select = select }
+stub.RESTRICTED_GLOBALS.IsModifiedClick = function(action) return IsModifiedClick(action) end
 -- RestrictedEnvironment.lua gives snippets GetShapeshiftForm directly: the form
 -- you're in by its place on the stance bar, 0 for none ([form:N] here).
 stub.RESTRICTED_GLOBALS.GetShapeshiftForm = function()
@@ -3086,6 +3087,9 @@ function stub.SecureClick(b, button, down)
     down = down == true
     local pre = b:GetScript("PreClick")
     if pre then pre(b, button, down) end
+    -- The template's own OnClick does the secure part, so a snippet wrapped round
+    -- it (Wrapped_Click) runs first and can still change the attributes.
+    for _, run in ipairs(b.__wrappedClick or {}) do run(b, button, down) end
     local keyDown = b:GetAttribute("useOnKeyDown")
     if keyDown == nil then keyDown = stub.keyDownCVar ~= false end
     local acts = (down and keyDown) or (not down and not keyDown)
@@ -3176,7 +3180,10 @@ function stub.SecureClick(b, button, down)
     stub.inSecure = stub.inSecure - 1
     if not ok then error(err, 0) end
     local fn = b:GetScript("OnClick")
-    if fn then fn(b, button, down) end
+    b.__wrapsRan = true
+    local okc, errc = pcall(function() if fn then fn(b, button, down) end end)
+    b.__wrapsRan = nil
+    if not okc then error(errc, 0) end
     local post = b:GetScript("PostClick")
     if post then post(b, button, down) end
 end
@@ -3264,9 +3271,10 @@ function stub.RunSnippet(f, code, args)
     local chunk = assert(loadstring(code, "snippet"))
     setfenv(chunk, env)
     stub.inSecure = (stub.inSecure or 0) + 1
-    local ok, err = pcall(chunk)
+    local ok, a, c = pcall(chunk)
     stub.inSecure = stub.inSecure - 1
-    if not ok then error(err, 0) end
+    if not ok then error(a, 0) end
+    return a, c
 end
 
 local Blizz = require("blizzard")
@@ -3808,8 +3816,29 @@ _G.SecureHandlerWrapScript = function(frame, script, header, preBody)
     blockedInCombat("SecureHandlerWrapScript")
     assert(type(header) == "table" and header.__protected, "SecureHandlerWrapScript: a secure header")
     local old = frame.__scripts[script]
+    if script == "OnClick" and type(preBody) == "string" then
+        frame.__wrappedClick = frame.__wrappedClick or {}
+        table.insert(frame.__wrappedClick, 1, function(self, button, down)
+            if not stub.combat or self.__protected then
+                stub.RunSnippet(self, preBody, { owner = handle(header), button = button, down = down })
+            end
+        end)
+    end
     frame.__scripts[script] = function(self, ...)
-        if script == "OnAttributeChanged" then
+        -- Wrapped_Drag: false stops there, "action" and a slot picks that slot up
+        -- (or puts down what's on the mouse) from the game's own code.
+        if script == "OnDragStart" or script == "OnReceiveDrag" then
+            if stub.combat and not self.__protected then return end
+            local kind, target = stub.RunSnippet(self, preBody, { owner = handle(header), button = (...) })
+            if kind == false then return end
+            if kind == "action" then
+                stub.inSecure = (stub.inSecure or 0) + 1
+                local ok, err = pcall(PickupAction, target)
+                stub.inSecure = stub.inSecure - 1
+                if not ok then error(err, 0) end
+                return
+            end
+        elseif script == "OnAttributeChanged" then
             local name, value = ...
             if type(preBody) == "string" and not tostring(name):match("^_") then
                 stub.RunSnippet(self, preBody, { name = name, value = value })
@@ -3818,7 +3847,7 @@ _G.SecureHandlerWrapScript = function(frame, script, header, preBody)
             -- Wrapped_Click: the snippet gets self, button, down and owner (the
             -- header's handle), only while out of combat or on a protected frame.
             local button, down = ...
-            if type(preBody) == "string" and (not stub.combat or self.__protected) then
+            if type(preBody) == "string" and not self.__wrapsRan and (not stub.combat or self.__protected) then
                 stub.RunSnippet(self, preBody, { owner = handle(header), button = button, down = down })
             end
         elseif type(preBody) == "string" then
@@ -5531,7 +5560,7 @@ stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Men
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
-stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
+stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
 stub.MODULE_FILES = { "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
