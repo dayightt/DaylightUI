@@ -511,6 +511,28 @@ T.test("nameplate sample: the PvP flag crest shows by the enemy while it's on", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplate sample: the friend casts while Friendly cast bar is on", function()
+    local DUI, ns = load()
+    local s = sample(ns, "friendly")
+    T.falsy(s.p.cast:IsShown(), "off by default")
+    DUI:Set("Nameplates", "friendly.enabled", true)
+    DUI:Set("Nameplates", "friendly.cast", true)
+    stub.RunTimers()
+    s.Refresh(600, 200)
+    T.truthy(s.p.cast:IsShown(), "a cast under the friend's bar")
+    T.eq(stub.Text(s.p.cast.text), DUI.L["Flash Heal"])
+    T.truthy(partOf(s.Parts(), "Cast bar"), "and it leads to its settings")
+    DUI:Set("Nameplates", "friendly.castWhen", "combat")
+    stub.RunTimers()
+    s.Refresh(600, 200)
+    T.truthy(s.p.cast:IsShown(), "in a fight only: the preview shows it out of one too")
+    DUI:Set("Nameplates", "friendly.enabled", false)
+    stub.RunTimers()
+    s.Refresh(600, 200)
+    T.falsy(s.p.cast:IsShown(), "none on a name-only plate")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Presses on hotspot b, moves the cursor to the owner's px x, y, lets go.
 local function drag(P, b, x, y)
     local owner = b.part.move.owner

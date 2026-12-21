@@ -10348,4 +10348,8 @@ L["The health bar's color on a player you can attack."] = "El color de la barra 
 L["Crest size"] = "Tamaño del emblema"
 L["How big both crests are next to the name. They grow and shrink with the name size."] = "El tamaño de ambos emblemas junto al nombre. Crecen y se encogen con el tamaño del nombre."
 L["Faction crest"] = "Emblema de facción"
+L["Friendly cast bar"] = "Barra de lanzamiento aliada"
+L["Their casts and channels under the health bar, as on enemy plates: see who's healing. Its size, colors and texts follow Nameplates › Cast Bar."] = "Sus lanzamientos y canalizaciones bajo la barra de salud, como en las placas enemigas: ves quién está sanando. Su tamaño, colores y textos siguen Placas de nombre › Barra de lanzamiento."
+L["Show the cast bar"] = "Mostrar la barra de lanzamiento"
+L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town)."] = "Cuándo muestran las placas de nombre aliadas su barra de lanzamiento: siempre, solo mientras estás en combate (quién cura en una mazmorra) o solo fuera de combate (quién abre un portal en la ciudad)."
 end)

@@ -378,10 +378,38 @@ function Cast.Relayout(p)
     if p.cast:IsShown() then Cast.Layout(p) else p.castStale = true end
 end
 
+-- friendly.castWhen: "always", "combat" (only in your fights) or "nocombat"
+-- (only out of them). The preview shows the bar either way.
+function Cast.RightTime(p, c)
+    local when = c.castWhen
+    if p.isSample or (when ~= "combat" and when ~= "nocombat") then return true end
+    return (when == "combat") == (ns.Plate.inFight == true)
+end
+
+-- Enemy plates always show casts. A friendly one only with Friendly cast bar on,
+-- only while it has its bar (not just the name), and only at the time picked.
+function Cast.Wanted(p)
+    if not p.friendly then return true end
+    local c = ns.Plate.Cfg(p)
+    return c.cast == true and not ns.Plate.NameOnly(p, c) and Cast.RightTime(p, c)
+end
+
+-- Friendly cast bar, its time or friendly plates switched, or a fight started or
+-- ended: friendly plates start or stop listening for casts, and show or drop the
+-- one going on.
+function Cast.FriendlyChanged()
+    ns.Manager.Each(function(p)
+        if p.unit and p.friendly then
+            ns.Plate.ListenCasts(p)
+            Cast.Update(p)
+        end
+    end)
+end
+
 -- Reads the unit's cast (or channel) and shows it, or hides the bar.
 function Cast.Update(p)
     local c, u = p.cast, p.unit
-    if not u or p.friendly then return Cast.Stop(p) end
+    if not u or not Cast.Wanted(p) then return Cast.Stop(p) end
     -- displayName, as the game's own bar uses: the first value can be an untranslated name.
     -- Whether there is a cast is the first value, as the game's bar asks: a mob's channel
     -- can come without a display name, and then the spell's own name stands in.
@@ -405,6 +433,7 @@ function Cast.Update(p)
     c.token = (c.token or 0) + 1
     c.duration, c.channel = duration, channel
     c.spellID, c.notInterruptible, c.interrupted = spellID, ni, nil
+    c.friendly = p.friendly == true -- yours to interrupt only on an enemy
     local dir = Enum.StatusBarTimerDirection
     c.bar:SetTimerDuration(duration, Enum.StatusBarInterpolation.Immediate,
         channel and dir.RemainingTime or dir.ElapsedTime)
@@ -468,7 +497,7 @@ end
 -- Your interrupt's ready mark on a running cast (castKickMark).
 -- fade: the cooldown changed mid-cast.
 function Cast.UpdateKickMark(c, fade)
-    if ns.cfg.castKickMark == false or not c.duration then
+    if ns.cfg.castKickMark == false or not c.duration or c.friendly then
         DUI.Interrupt.HideMark(c.kickMark)
         return
     end

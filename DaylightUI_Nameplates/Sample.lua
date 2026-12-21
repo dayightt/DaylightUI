@@ -89,6 +89,8 @@ Sample.ENEMY = {
 Sample.FRIEND = {
     name = "Navani", class = "PRIEST", key = "PRIEST", reaction = 5, guild = "Bridge Four", level = 25, health = 90, healthValue = 1840,
     party = true, -- in your group, so Group names applies to her
+    cast = { text = L["Flash Heal"], icon = I .. "Spell_Holy_FlashHeal", value = 0.55, time = "0.9",
+             target = "Kaladin", targetClass = "WARRIOR" }, -- with Friendly cast bar on
     heals = 6, absorbs = 0, power = 55, powerValue = 1650, powerToken = "MANA",
     helps = {
         { icon = I .. "Spell_Holy_Renew", time = "12s" },
@@ -210,7 +212,7 @@ Sample.PARTS = {
       move = { spot = SKULL("Pos"), x = SKULL("X"), y = SKULL("Y") } },
     { label = "Cast bar", at = at("cast"),
       keys = { "castHeight", "castFill", "castColor", "media.cast", "media.castFont",
-               "castX", "castY" },
+               "castX", "castY", "friendly.cast", "friendly.castWhen" },
       move = { home = castHome, x = { "castX" }, y = { "castY" } },
       size = { h = { "castHeight" } } },
     { label = "Power bar", at = at("power"),
@@ -644,7 +646,7 @@ local function refresh(s, width, maxH)
     Plate.UpdateTarget(p)
     Plate.ShowFocus(p, s.id == "target" and not friendly and c.groupFocus == true)
 
-    Cast.ShowSample(p, not friendly and u.cast or nil)
+    Cast.ShowSample(p, Cast.Wanted(p) and u.cast or nil)
     Auras.ShowSample(p, "debuffs", (not friendly and c.debuffs) and first(u.debuffs, c.maxDebuffs) or NONE)
     Auras.ShowSample(p, "cc", (not friendly and c.cc) and u.cc or NONE)
     Auras.ShowSample(p, "defensives", (not friendly and c.defensives) and u.defensives or NONE)
