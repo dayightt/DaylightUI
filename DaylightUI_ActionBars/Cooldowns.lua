@@ -115,7 +115,9 @@ function CD.Place(item)
     Skin.PaintCdmShell(p.shell)
     -- Icons take the look's shape; a bar's icon stays square.
     if kind(item.Bar) ~= "StatusBar" then
-        Skin.ShapeCdm(p, host, p.shell, icon, { p.shade }, kind(item.Cooldown) == "Cooldown" and { item.Cooldown } or {})
+        local overlays = { p.shade }
+        if kind(item.OutOfRange) == "Texture" then overlays[2] = item.OutOfRange end
+        Skin.ShapeCdm(p, host, p.shell, icon, overlays, kind(item.Cooldown) == "Cooldown" and { item.Cooldown } or {})
     end
     if kind(item.Cooldown) == "Cooldown" then
         Skin.StyleSwipe(item.Cooldown)

@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Action bars", "With hexagon or other shaped Cooldown Manager icons, the red out-of-range tint takes the icon's shape instead of a square" },
+    } },
     { version = "3.0.3", date = "2026-12-18", summary = "A health bar color of your own for enemy players' nameplates, better Korean, and fixes for the quest marker, Questie's map icons and the controller after the game menu.", new = {
         { "Nameplates", "Give the health bars of enemy players a color of your own, so they stand out from mobs (Nameplates › Health & Names)" },
     }, changed = {

@@ -1890,3 +1890,20 @@ T.test("cdm game: Devotion Aura put in the game's buff row mid-session still goe
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 end
+
+-- The game's out-of-range tint is a square of its own over the icon.
+T.test("cdm game: the out-of-range tint takes the icon's shape", function()
+    local DUI, AB, D = world()
+    local id = CW.ID(REND, ESSENTIAL)
+    D.AddPiece(D.Current(), id, "icon", 0, 0)
+    DUI:Set("ActionBars", "barLooks.cdm.shape", "hexagon")
+    pass(AB)
+    local item = CW.Item(id)
+    local tint = item:GetOutOfRangeTexture()
+    T.eq(#(tint.__masks or {}), 1, "cut to the hexagon")
+    T.eq(tint.__masks[1], item.Icon.__masks[1], "by the icon's own mask")
+    DUI:Set("ActionBars", "barLooks.cdm.shape", "square")
+    pass(AB)
+    T.eq(#tint.__masks, 0, "square again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
