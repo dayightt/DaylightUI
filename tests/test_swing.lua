@@ -2099,3 +2099,27 @@ T.test("swing timer options: inside the cast bar grays the rows it replaces; Sho
     end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The latency zone with the swing timer inside the cast bar: the cast takes the
+-- bar's spot and carries the zone at its far end; the swing bars never do.
+T.test("swing in the cast bar: your cast still shows its latency zone", function()
+    local _, ns = merged()
+    DaylightUI:Set("UnitFrames", "casts.latency", true)
+    stub.RunTimers()
+    local cb = ns.playerCastbar
+    stub.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "Cast-1", 133)
+    stub.Advance(0.25)
+    local now = GetTime() * 1000
+    stub.units.player.cast = { name = "Fireball", from = now, to = now + 2500, duration = stub.Duration(2.5) }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 133)
+    local z = cb.lagZone
+    T.truthy(z and z:IsShown(), "on the cast")
+    T.near(z:GetValue(), 0.1, 1e-6)
+    T.eq(z:GetParent(), cb.bar, "on the cast bar, not the swing bars")
+    stub.units.player.cast = nil
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "Cast-1", 133)
+    T.truthy(z:IsVisible(), "it slides back under with the bar")
+    stub.RunOnUpdate(cb.slide.driver, 1)
+    T.falsy(z:IsVisible(), "gone with the bar, so the swings come back clean")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
