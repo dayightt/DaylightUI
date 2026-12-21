@@ -26,6 +26,7 @@ PadWheel.PULSE_FLOOR = 0.35 -- a pulsing entry breathes down to this, never out
 PadWheel.HALO = { grow = 1.5, alpha = 0.45 }
 PadWheel.GUIDE = { size = 300, alpha = 0.16 }
 PadWheel.PIP = { size = 6, wide = 24, gap = 5, alpha = 0.45 }
+PadWheel.NAME_GAP = 3       -- an entry's own name (padHud.wheelNames) this far under its button
 PadWheel.RING = DUI.MEDIA .. "ui-ring.png"
 PadWheel.PILL = DUI.MEDIA .. "ui-pill.png"
 PadWheel.GLOW = DUI.MEDIA .. "glow.png"
@@ -313,6 +314,12 @@ local function makeButton(i)
     st.icon:SetPoint("CENTER")
     st.icon:SetSize(PadWheel.ICON, PadWheel.ICON)
     st.icon:SetDesaturated(true)
+    -- The entry's name under it, with Names always on. On the button, so it moves,
+    -- grows away and fades with it.
+    st.name = Style.Text(b, Style.SIZE.small, "CENTER")
+    st.name:SetPoint("TOP", b, "BOTTOM", 0, -PadWheel.NAME_GAP)
+    Style.InkText(st.name, "TEXT")
+    st.name:Hide()
     st.halo = holder:CreateTexture(nil, "BACKGROUND", nil, 1)
     st.halo:SetTexture(PadWheel.GLOW)
     st.halo:SetBlendMode("ADD")
@@ -499,6 +506,7 @@ function PadWheel.Look(fresh)
     local paged = not fresh and lastPage ~= s.page
     lastPage = s.page
     local name = ""
+    local names = DUI:Get("ActionBars", "padHud.wheelNames") == true
     for i, b in ipairs(buttons) do
         local seg = ownAt(s, i) or s.segs[i]
         local st = b.st
@@ -519,6 +527,14 @@ function PadWheel.Look(fresh)
                 paintIcon(b)
             end
             if s.index == i then name = seg.label end
+            -- Its own name eases over on a page change, as the middle's does.
+            local own = names and seg.label or ""
+            if st.name:IsShown() ~= names then st.name:SetShown(names) end
+            if not names or fresh or not paged then
+                st.name:SetText(own)
+            else
+                Motion.Swap(st.name, own)
+            end
         elseif b:IsShown() then
             Motion.Tween(st.key, 0, 0, 0)
             b:Hide()
