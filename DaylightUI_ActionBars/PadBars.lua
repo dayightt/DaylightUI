@@ -153,7 +153,26 @@ function PadBars.BarsAt(set)
     return out
 end
 
-local function sizeOf(L, i, k) return (i >= PadBars.ROUND_FROM and L.round or L.square) * k end
+-- With one shape for every button (Button shapes other than Mixed) the face
+-- buttons take the D-pad's size and spacing, so both halves match: each sits
+-- where its mirror on the D-pad side does (MIRROR: face button -> D-pad button).
+PadBars.MIRROR = { [5] = 3, [6] = 2, [7] = 1, [8] = 4 }
+function PadBars.Even()
+    local db = ns.Settings()
+    local shape = db and db.padShape
+    return shape ~= nil and shape ~= "mixed"
+end
+
+local function sizeOf(L, i, k)
+    return ((i >= PadBars.ROUND_FROM and not PadBars.Even()) and L.round or L.square) * k
+end
+
+-- Where button i of layout L sits (before size and spacing).
+local function spotIn(L, i)
+    local m = PadBars.Even() and PadBars.MIRROR[i]
+    if m then return -L[m][1], L[m][2] end
+    return L[i][1], L[i][2]
+end
 
 -- The Row shape: all eight in one line through the set's middle, 1 to 8 left
 -- to right, each at its own size.
@@ -178,7 +197,8 @@ function PadBars.Goal(set, i, as)
     if opt(set, "shape") == "row" then
         x, y = rowX(L, i, k, spacing, on), 0
     else
-        x, y = L[i][1] * k * spacing, L[i][2] * k * spacing
+        local sx, sy = spotIn(L, i)
+        x, y = sx * k * spacing, sy * k * spacing
     end
     local alpha = on and 1 or opt(set, "restAlpha") / 100
     -- An empty slot set not to show fades out with the rest of the move.

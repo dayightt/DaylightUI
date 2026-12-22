@@ -1262,6 +1262,37 @@ T.test("padbars: Button shapes gives every button on the bars one shape, live, a
     done()
 end)
 
+T.test("padbars: with one shape for all, the face buttons take the D-pad's size and spacing; Mixed keeps the game's", function()
+    local DUI = setup()
+    local function half(set, on)
+        local as = on and set or (set == "top" and "left" or "top")
+        local out = {}
+        for i = 1, 8 do out[i] = { PB().Goal(set, i, as) } end
+        return out
+    end
+    local mixed = half("top", false)
+    T.truthy(mixed[5][3] < mixed[1][3], "Mixed: face buttons smaller, like the game's")
+    DUI:Set("ActionBars", "padShape", "hexagon")
+    stub.RunTimers()
+    for _, on in ipairs({ false, true }) do
+        local g = half("top", on)
+        for i = 5, 8 do
+            local m = PB().MIRROR[i]
+            T.near(g[i][3], g[m][3], 0.01, "size of " .. i)
+            T.near(g[i][1], -g[m][1], 0.01, "side spot of " .. i)
+            T.near(g[i][2], g[m][2], 0.01, "height of " .. i)
+        end
+    end
+    -- The copies on screen are laid out again for it.
+    local f = copy("top", 5)
+    T.near(f:GetWidth(), copy("top", 1):GetWidth(), 0.5, "the face copy grows to the D-pad's size")
+    DUI:Set("ActionBars", "padShape", "mixed")
+    stub.RunTimers()
+    T.truthy(copy("top", 5):GetWidth() < copy("top", 1):GetWidth() - 1, "Mixed brings the game's size back")
+    T.deq(stub.errors, {})
+    done()
+end)
+
 T.test("padbars: Mixed follows the shape picked for all bars; Button shapes leaves the other bars alone", function()
     local DUI = setup({ ab = { look = { shape = "hexagon" } } })
     for _, shape in ipairs(shapes()) do T.eq(shape, "hexagon", "Mixed takes the bars' shape") end
