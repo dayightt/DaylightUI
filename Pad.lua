@@ -1032,6 +1032,146 @@ function Pad.BindAction(spec)
     return true
 end
 
+-- ---------------------------------------------------------------- the game's collections
+-- The game's mount, toy and pet journals have no Bind on the controller. Y on a
+-- collected mount, toy or pet there brings up the bind prompt, as the Bind on Y
+-- does in the bags and the spellbook.
+Pad.COLLECTION_BIND = "DaylightUIPadCollectionBind"
+Pad.COLLECTION_POLL = 0.1   -- seconds between two looks at the stop
+
+local function inCollections(b)
+    local journal = _G.CollectionsJournal
+    local f = b
+    while journal and type(f) == "table" and type(f.GetParent) == "function" do
+        if f == journal then return true end
+        f = f:GetParent()
+    end
+    return false
+end
+
+-- What the bind prompt puts on for a stop in the game's collections, or nil.
+function Pad.CollectionSpec(b)
+    if type(b) ~= "table" or not inCollections(b) then return nil end
+    local row = b
+    -- A mount row's icon is a button of its own, under the row.
+    if row.index == nil and row.itemID == nil and row.petID == nil then row = row:GetParent() end
+    local J, T, P = C_MountJournal, C_ToyBox, C_PetJournal
+    if type(row.index) == "number" and type(row.spellID) == "number" and row.spellID > 0
+        and type(J) == "table" and type(J.GetDisplayedMountInfo) == "function" then
+        local name, _, icon, _, _, _, _, _, _, _, collected = J.GetDisplayedMountInfo(row.index)
+        if not collected then return nil end
+        local index = row.index
+        return { icon = icon, name = name, pickup = function() J.Pickup(index) end }
+    end
+    if type(row.itemID) == "number" and type(T) == "table" and type(T.PickupToyBoxItem) == "function" then
+        local id = row.itemID
+        if type(PlayerHasToy) == "function" and not PlayerHasToy(id) then return nil end
+        local _, name, icon
+        if type(T.GetToyInfo) == "function" then _, name, icon = T.GetToyInfo(id) end
+        return { icon = icon, name = name, pickup = function() T.PickupToyBoxItem(id) end }
+    end
+    if type(row.petID) == "string" and type(P) == "table" and type(P.PickupPet) == "function" then
+        local id = row.petID
+        local custom, petName, icon
+        if type(P.GetPetInfoByPetID) == "function" then
+            local _
+            _, custom, _, _, _, _, _, petName, icon = P.GetPetInfoByPetID(id)
+        end
+        return { icon = icon, name = custom or petName, pickup = function() P.PickupPet(id) end }
+    end
+    return nil
+end
+
+local collOwner, collBound
+-- The hint bar's owner while Y is ours there: says Y binds, under the journal, as
+-- the bags' and the spellbook's hints say it.
+local collHints = {
+    padHints = function()
+        return { { { keyOf("Y") }, CONTEXT_ACTION_LABEL_BIND_TO_GAMEPAD_ACTION_BAR or L["Bind"] } }
+    end,
+    padHintsPlace = function(h)
+        local journal = _G.CollectionsJournal
+        if journal then h:SetPoint("TOP", journal, "BOTTOM", 0, -Pad.HINT_GAP) end
+    end,
+}
+Pad.CollectionHints = collHints
+local function collHintsShown(on)
+    if on then
+        if not Pad.focused then Pad.ShowHints(collHints) end
+    elseif Pad.hints and Pad.hints.owner == collHints then
+        Pad.HideHints()
+    end
+end
+-- Y is ours while the stop is something the prompt can put on, else the game's.
+-- force: set again, after the game set its own keys for the window.
+local function collectionKey(force)
+    if not collOwner or InCombatLockdown() then return end
+    local journal = _G.CollectionsJournal
+    local want = Pad.On() and not Pad.prompt and type(journal) == "table" and journal:IsShown()
+        and Pad.CollectionSpec(stop()) ~= nil or false
+    if want == collBound and not (force and want) then return end
+    collBound = want
+    ClearOverrideBindings(collOwner)
+    if want then SetOverrideBindingClick(collOwner, true, keyOf("Y"), Pad.COLLECTION_BIND) end
+    collHintsShown(want)
+end
+Pad.CollectionKey = collectionKey
+
+local function buildCollections()
+    if collOwner then return end
+    collOwner = CreateFrame("Frame", nil, UIParent)
+    Pad.CollectionPoll = collOwner
+    local b = CreateFrame("Button", Pad.COLLECTION_BIND, UIParent)
+    b:RegisterForClicks("AnyDown")
+    b:SetScript("OnClick", function()
+        local spec = Pad.CollectionSpec(stop())
+        if not spec or InCombatLockdown() then return end
+        collBound = false
+        ClearOverrideBindings(collOwner)
+        collHintsShown(false)
+        Pad.BindAction(spec)
+    end)
+    -- The poll runs only while the journal is open: hidden otherwise, it costs
+    -- nothing. It looks once more after the journal closes, to give Y back.
+    collOwner:Hide()
+    local waited = 0
+    collOwner:SetScript("OnUpdate", function(self, dt)
+        waited = waited + (dt or 0)
+        if waited < Pad.COLLECTION_POLL then return end
+        waited = 0
+        DUI.SafeCall(collectionKey)
+        local journal = _G.CollectionsJournal
+        if not (type(journal) == "table" and journal:IsShown()) then self:Hide() end
+    end)
+    -- The journal is loaded on demand: watch it once it exists.
+    local watched
+    local function watchJournal()
+        local journal = _G.CollectionsJournal
+        if type(journal) ~= "table" then return end
+        if not watched and type(journal.HookScript) == "function" then
+            watched = true
+            journal:HookScript("OnShow", function() collOwner:Show() end)
+            journal:HookScript("OnHide", function() collOwner:Show() end)
+            -- When the journal gets the D-pad the game sets its own keys after
+            -- ours: Y goes back on top, since the keys set last win.
+            if type(EventRegistry) == "table" and EventRegistry.RegisterCallback then
+                DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", function()
+                    DUI.SafeCall(collectionKey, true)
+                end, collOwner)
+            end
+        end
+        if journal:IsShown() then collOwner:Show() end
+    end
+    Pad.WatchCollections = watchJournal
+    watchJournal()
+    DUI.RegisterEvent("ADDON_LOADED", function() DUI.SafeCall(watchJournal) end)
+    -- A fight: give Y back while that is still allowed.
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+        if collBound then collBound = false; ClearOverrideBindings(collOwner); collHintsShown(false) end
+    end)
+end
+DUI.On("Login", function() DUI.SafeCall(buildCollections) end)
+
 -- Closes the prompt; placed says it put the action on a slot, which stays in
 -- view a moment so the player sees where it went.
 function Pad.EndBind(placed)
