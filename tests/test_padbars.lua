@@ -35,7 +35,8 @@ local function setup(opts)
     local main
     local DUI = stub.Load({ actionbars = true, before = function()
         -- Most tests look at the others dimmed, which is a setting now.
-        ABW.newWorld({ ab = opts.ab or { padBars = { sets = allSets({ restAlpha = 45 }) } }, slots = opts.slots or freshSlots() })
+        local ab = opts.ab or { padBars = { sets = allSets({ restAlpha = 45 }) } }
+        ABW.newWorld({ ab = ab, slots = opts.slots or freshSlots() })
         DaylightUIDB.general = { padFeatures = opts.features ~= false }
         if opts.motion == false then DaylightUIDB.general.motion = false end
         main = Fake.Install()
@@ -1396,6 +1397,54 @@ T.test("padbars: what starts above the controller bars clears the Tight layout's
     done()
 end)
 
+
+T.test("padbars: Bars height and sideways move the whole group (sets, class buttons, the lift's box); by default nothing moves", function()
+    local DUI, main = setup()
+    local w = UIParent:GetWidth()
+    function main:GetLeft() return w / 2 - 328 end
+    function main:GetRight() return w / 2 + 328 end
+    function main:GetBottom() return 70 end
+    function main:GetTop() return 272 end
+    main:Show()
+    T.deq({ PB().Shift() }, { 0, 0 }, "where the game puts its bars by default: an update moves no one's screen")
+    local unit = _G.GamepadMainActionBarFrame.PageUnit
+    local lb, lh = unit.LeftClassAction, unit.LeftInputPrompt
+    local lp = { lb:GetPoint(1) }
+    T.deq({ lp[4], lp[5] }, { 30, -4 }, "the class buttons where the game has them")
+    local tx, ty = setMiddle("top")
+    DUI:Set("ActionBars", "padBars.groupY", -24)
+    stub.RunTimers()
+    local _, ly0 = setMiddle("top")
+    T.near(ly0, ty - 24, 0.01, "24 px lower")
+    ty = ly0
+    lp = { lb:GetPoint(1) }
+    T.near(lp[5], -4 - 24, 0.01, "the class button lower too")
+    local hint = { lh:GetPoint(1) }
+    T.eq(hint[2], lb, "its hint still hangs off it"); T.near(hint[5], -6, 0.01, "not moved twice")
+    local box = DUI.Movers.PadBars()
+    T.near(box.b, 70 - UIParent:GetHeight() / 2 - 24, 0.01, "what starts above the bars starts lower too")
+    -- Moved further: everything follows.
+    DUI.Movers.MoveTo(PB().MOVERS.left, -500, 100)     -- a set placed by hand stays
+    DUI:Set("ActionBars", "padBars.groupY", -60)
+    DUI:Set("ActionBars", "padBars.groupX", 20)
+    stub.RunTimers()
+    local x, y = setMiddle("top")
+    T.near(x, tx + 20, 0.01); T.near(y, ty - 36, 0.01)
+    lp = { lb:GetPoint(1) }
+    T.near(lp[4], 30 + 20, 0.01); T.near(lp[5], -4 - 60, 0.01)
+    T.near(DUI.Movers.PadBars().b, 70 - UIParent:GetHeight() / 2 - 60, 0.01)
+    local lx, ly = spot(PB().Set("left"))
+    T.near(lx, -500, 0.5); T.near(ly, 100, 0.5)
+    -- Back to the game's spot: the class buttons are the game's again.
+    DUI:Set("ActionBars", "padBars.groupY", 0)
+    DUI:Set("ActionBars", "padBars.groupX", 0)
+    stub.RunTimers()
+    lp = { lb:GetPoint(1) }
+    T.deq({ lp[4], lp[5] }, { 30, -4 })
+    T.isnil(PB().TightBox())
+    T.near(DUI.Movers.PadBars().b, 70 - UIParent:GetHeight() / 2, 0.01)
+    done()
+end)
 
 -- A frame's first point is the one it had (frames compared as themselves).
 local function samePoint(f, was, msg)
