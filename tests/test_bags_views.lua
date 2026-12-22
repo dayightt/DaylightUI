@@ -3346,6 +3346,23 @@ T.test("bags: a layout that fails while the search box switches leaves later lay
     stub.errors = {}
 end)
 
+T.test("bags: a window whose layout fails is skipped, and the refresh goes on to the others", function()
+    local ns = bankLogin()
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    open(ns)
+    runMotion(30, 0.05)
+    ns.window.chips[1].ClearAllPoints = function() error("layout boom") end
+    DaylightUI:Set("Bags", "showSearch", false)
+    stub.RunTimers()
+    runMotion(30, 0.05)
+    T.truthy(tostring(stub.errors[1]):find("layout boom"), "the layout's error is still reported")
+    T.falsy(ns.bank.search:IsShown(), "the bank still refreshes")
+    stub.errors = {}
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+end)
+
 T.test("bags: switching the search box off and on eases the open bag's tool row", function()
     local _, f = searchWorld({})
     DaylightUI:Set("Bags", "showSearch", false)
