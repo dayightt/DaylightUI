@@ -212,7 +212,10 @@ function OC.ShowItem(name)
     if type(name) ~= "string" or not ns.window then return end
     local function search()
         local f = ns.window
-        if f:IsShown() and f.search then f.search:SetText(name) end
+        if not (f:IsShown() and f.search) then return end
+        -- The game runs no OnTextChanged for a hidden edit box.
+        f.search:Show()
+        f.search:SetText(name)
     end
     if ns.window:IsShown() then return search() end
     OC.Hold()
