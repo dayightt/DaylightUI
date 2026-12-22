@@ -619,9 +619,9 @@ local PAD_ALL_DESC = {
     spacing = "How far apart every set's buttons sit, as a percent of the game's own spacing: 100 is the game's.",
     shape = "Cross lays out every set's buttons like the controller: the D-pad on the left, the face buttons on the right. One row puts all eight side by side.",
     empty = "Slots with nothing on them show as empty frames on every set. When off, they're left out and the rest keep their places.",
-    glyphs = "The small picture of the controller button on each slot of every set: only while you hold the set, always, or never.",
-    glyphSize = "How big the controller button pictures on every set are.",
-    glyphCorner = "Which corner of each slot the controller button picture sits in, on every set.",
+    glyphs = "The small prompt of the controller button on each slot of every set: only while you hold the set, always, or never.",
+    glyphSize = "How big the controller button prompts on every set are.",
+    glyphCorner = "Which corner of each slot the controller button prompt sits in, on every set.",
     hint = "The name of the trigger that brings each trigger's set up, like L2 or LT, shown with the set. When off, they're hidden; the triggers work the same.",
     hintSize = "Text size of the trigger's name shown with each trigger's set.",
 }
@@ -642,7 +642,7 @@ local function padAllItems()
                 end
             end
             local function own(set) return ns.DEFAULTS.padBars.sets[set][s] end
-            local row = { type = src.type, label = src.label, desc = PAD_ALL_DESC[s], since = "3.0.3",
+            local row = { type = src.type, label = src.label, desc = PAD_ALL_DESC[s], since = "3.0.5",
                 values = src.values, order = src.order, min = src.min, max = src.max, step = src.step, unit = src.unit,
                 noSearch = true, hidden = padOff, reset = true,
                 get = function()
@@ -668,9 +668,8 @@ local function padAllItems()
                         end
                     end)
                 end }
-            if src.type == "dropdown" then
-                row.shownAs = function(v) if v == nil then return "Varies" end end
-            end
+            -- Sets that disagree: the row says so, whatever control it is.
+            row.shownAs = function(v) if v == nil then return "Varies" end end
             if src.disabled then
                 row.disabled = function(get)
                     for _, r in ipairs(rows) do

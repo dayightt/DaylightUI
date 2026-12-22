@@ -349,7 +349,7 @@ T.test("padbars options: All sets changes every set at once, only those with the
             if item.label == label and item.inPick and item.key == nil and not O.IsHidden(pg, item) then return item end
         end
     end
-    local pics, hint = allRow("Button pictures"), allRow("Trigger label")
+    local pics, hint = allRow("Button prompts"), allRow("Trigger label")
     T.truthy(pics and hint, "the rows")
     T.truthy(pics.noSearch, "search finds each set's own row")
     T.isnil(allRow("Reset position"), "where each set sits stays its own")
@@ -378,10 +378,10 @@ T.test("padbars options: All sets changes every set at once, only those with the
     O.ResetItem(pg, pics)
     T.eq(AB().PadBars.Opt("left", "glyphs"), AB().DEFAULTS.padBars.sets.left.glyphs)
     -- Grayed out only when it would be on every set.
-    local glyphSize = allRow("Button picture size")
+    local glyphSize = allRow("Button prompt size")
     local function off(item) return item.disabled(function(k) return DUI:Get("ActionBars", k) end) end
     DUI:Set("ActionBars", key("top", "glyphs"), "none")
-    T.falsy(off(glyphSize), "the other sets still show their pictures")
+    T.falsy(off(glyphSize), "the other sets still show their prompts")
     O.Set(pg, pics, "none")
     T.truthy(off(glyphSize), "no set shows them")
     O.ResetItem(pg, pics)
@@ -402,7 +402,7 @@ T.test("padbars options: All sets changes every set at once, only those with the
     T.truthy(O.IsHidden(pg, itemBy(DUI, "label", "Copy from")[1]))
     -- Picking one set shows its own rows again.
     p.set("left")
-    T.isnil(allRow("Button pictures"))
+    T.isnil(allRow("Button prompts"))
     T.falsy(O.IsHidden(pg, row(DUI, key("left", "glyphs"))))
     T.deq(stub.errors, {}, "nothing errored")
     done()
@@ -429,6 +429,36 @@ T.test("padbars options: the window draws All sets while the sets disagree", fun
     end
     walk(UIParent, 0)
     T.truthy(found, "Varies shows")
+    -- The slider (Size while held) and the switch (Show empty buttons) say so too:
+    -- the slider's box reads Varies with no knob, the switch's knob waits midway.
+    local rows = {}
+    local function label(f)
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r.GetText and r:IsVisible() then
+                local t = stub.Text(r)
+                if t == "Size while held" or t == "Show empty buttons" then return t end
+            end
+        end
+    end
+    local function find(f, depth)
+        if depth > 14 then return end
+        if f.control and f:IsVisible() then
+            local t = label(f)
+            if t then rows[t] = f end
+        end
+        for _, c in ipairs({ f:GetChildren() }) do find(c, depth + 1) end
+    end
+    find(UIParent, 0)
+    local slider, switch = rows["Size while held"], rows["Show empty buttons"]
+    T.truthy(slider and switch, "both rows drawn")
+    T.eq(slider.control.box:GetText(), "Varies", "the slider's box")
+    T.truthy(slider.control.varies, "no knob")
+    T.truthy(switch.control.varies, "the switch between on and off")
+    -- Picking a value shows it on every set's behalf again.
+    DUI:Set("ActionBars", key("left", "heldSize"), AB().PadBars.Opt("top", "heldSize"))
+    stub.RunTimers()
+    T.eq(slider.control.box:GetText() ~= "Varies", true, "a value again")
+    T.falsy(slider.control.varies, "the knob back")
     T.deq(stub.errors, {}, "nothing errored")
     done()
 end)
