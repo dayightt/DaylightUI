@@ -685,7 +685,7 @@ local function padAllItems()
     return items
 end
 
--- The top set first, so the card opens on it as before; All sets last.
+-- The sets in order, All sets last; the card opens on All sets.
 local padSetChoices = {}
 for _, set in ipairs(ns.PadBars.SETS) do
     padSetChoices[#padSetChoices + 1] = { id = set, label = ns.PadBars.LABELS[set], items = padSetItems(set) }
@@ -708,6 +708,7 @@ local padGroups = {
         pickDesc = "Which controller bar set the rows below change. All sets changes every set at once.",
         pickHidden = padOff,
         choices = padSetChoices,
+        start = "all",
         copy = { label = "Copy from", desc = "Another controller bar set whose settings to copy onto the one picked in Settings for.",
                  button = "Copy the set", buttonDesc = "Replaces the picked set's settings with the one above's. Where it sits stays.",
                  -- Nothing to copy while Daylight UI's controller bars are off, so the rows go with the rest.

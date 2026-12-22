@@ -341,7 +341,7 @@ T.test("padbars options: All sets changes every set at once, only those with the
     local DUI = setup()
     local O, pg = DUI.Options, page(DUI)
     local p = picker(DUI)
-    T.eq(p.get(), "top", "the card opens on the top set, as before")
+    T.eq(p.get(), "all", "the card opens on All sets")
     p.set("all")
     -- The All sets rows: shown now, not the sets' own, and left out of search.
     local function allRow(label)
