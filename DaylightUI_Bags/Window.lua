@@ -369,7 +369,8 @@ function Window.Create(spec)
         f.dropShards:HookScript("OnHide", function() Window.EndShards(f) end)
         f.dropShards:Hide()
     end
-    ns.Move.Build(f)
+    -- The viewer only shows saved bags, where nothing can be moved.
+    if spec.kind ~= "viewer" then ns.Move.Build(f) end
     if spec.footer then spec.footer(f) end
     Window.Grip(f)
 

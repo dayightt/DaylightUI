@@ -2509,6 +2509,7 @@ local function bankSearch()
     world.items[6][1].itemName = "Iron Ore"
     world.items[6][2] = bankItem(62, "Gold Ore")
     local used = bankRightClicks(ns)
+    DaylightUI:Set("Bags", "groupMove", true)
     stub.FireEvent("BANKFRAME_OPENED")
     stub.RunTimers()
     local f = ns.bank
@@ -2529,6 +2530,17 @@ T.test("bank: Move what you searched for sends the bank's matches to the bags", 
     runMoves()
     T.eq(table.concat(used, ","), "6:1,7:1", "one at a time, and the item picked up since is skipped")
     T.eq(world.items[0][3].hyperlink, "|Hitem:61|h", "in the bags now")
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: with group moves off, searching in the bank window offers no move", function()
+    local ns, f = bankSearch()
+    DaylightUI:Set("Bags", "groupMove", false)
+    stub.FireEvent("BAG_UPDATE_DELAYED")
+    stub.RunTimers()
+    T.falsy(moveButton(f))
     stub.FireEvent("BANKFRAME_CLOSED")
     stub.RunTimers()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -2627,6 +2639,7 @@ T.test("bags: moving a group by its heading is a bag switch, off by default, und
     T.truthy(item, "on the Bags page")
     T.eq(above and above.key, "showHeader", "right after Show the bag's header")
     T.truthy(item.desc:find("heading") and item.desc:find("bank"), "the description says a heading's right-click at the bank moves the group")
+    T.truthy(item.desc:find("Move button"), "and that the bank window gets a Move button")
     T.falsy(O.Get(page, item), "off to start")
     T.truthy(O.Set(page, item, true))
     T.eq(DaylightUI:Get("Bags", "groupMove"), true)
@@ -2665,7 +2678,7 @@ end
 local function catchMenu()
     local menu = {}
     local openMenu = DaylightUI.Widgets.OpenMenu
-    DaylightUI.Widgets.OpenMenu = function(_, keys) menu.keys = keys end
+    DaylightUI.Widgets.OpenMenu = function(_, keys, labels, _, pick) menu.keys, menu.labels, menu.pick = keys, labels, pick end
     return menu, function() DaylightUI.Widgets.OpenMenu = openMenu end
 end
 
@@ -2682,7 +2695,7 @@ T.test("bags: a right-click on a group's heading at the bank sends the whole gro
     rightClickHeading(f, "consumable")
     runMoves()
     T.eq(table.concat(used, ","), "0:8,1:1,1:2", "every item of the group, the combined stack too, one at a time")
-    T.eq(table.concat(bankTypes, ","), "0,0,0", "every use names the Character bank the window shows")
+    T.eq(table.concat(bankTypes, ","), "none,none,none", "no use names a bank, as the game's right-click")
     T.eq(linkAt(6, 2), "|Hitem:8|h", "in the bank now")
     T.eq(linkAt(6, 4), "|Hitem:9|h")
     T.eq(linkAt(0, 1), "|Hitem:1|h", "other groups stay in the bags")
@@ -2727,19 +2740,19 @@ end)
 
 -- The client's choice of bank for a use that names none is undocumented, so a
 -- move to the bank names the bank the window shows.
-T.test("bags: a group move to the Account bank names the Account bank to the client", function()
+T.test("bags: a group move with the Account bank showing names no bank", function()
     local ns, f, used, bankTypes = groupWorld(true)
     ns.Bank.Select(Enum.BankType.Account)
     stub.RunTimers()
     rightClickHeading(f, "consumable")
     runMoves()
     T.eq(table.concat(used, ","), "0:8,1:1,1:2")
-    T.eq(table.concat(bankTypes, ","), "2,2,2", "every use names the Account bank")
+    T.eq(table.concat(bankTypes, ","), "none,none,none", "no use names a bank")
     gameClosesBank()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("bags: Move what you searched for names the Account bank to the client when it shows", function()
+T.test("bags: Move what you searched for names no bank to the client, the Account bank showing or not", function()
     local ns, f = moveWorld({ bank = true })
     local used, bankTypes = bankRightClicks(ns)
     stub.FireEvent("BANKFRAME_OPENED")
@@ -2751,7 +2764,7 @@ T.test("bags: Move what you searched for names the Account bank to the client wh
     b:GetScript("OnClick")(b)
     runMoves()
     T.eq(table.concat(used, ","), "0:1,0:4")
-    T.eq(table.concat(bankTypes, ","), "2,2", "every use names the Account bank")
+    T.eq(table.concat(bankTypes, ","), "none,none", "no use names a bank")
     stub.FireEvent("BANKFRAME_CLOSED")
     stub.RunTimers()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -3048,14 +3061,23 @@ T.test("bags: a right-click on the keyring's heading at the bank leaves the keys
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("bags: at the bank with group moves on, Recent's heading moves its new items instead of opening its menu", function()
-    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
-    local ns, f, used = groupWorld(true)
+-- Right-clicks Recent's heading and returns the menu it opened.
+local function recentMenu(f)
     local menu, restore = catchMenu()
     rightClickHeading(f, "recent")
     restore()
+    return menu
+end
+
+T.test("bags: at the bank with group moves on, Recent's menu offers to move its new items, next to emptying it", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local ns, f, used = groupWorld(true)
+    local menu = recentMenu(f)
+    T.deq(menu.keys, { "move", "clear", "off" })
+    T.eq(menu.labels.move, "Move 1 to bank")
+    T.eq(#used, 0, "opening the menu moves nothing")
+    menu.pick("move")
     runMoves()
-    T.isnil(menu.keys, "no menu")
     T.eq(table.concat(used, ","), "0:1", "the new item went to the bank")
     _G.C_NewItems = nil
     gameClosesBank()
@@ -3118,7 +3140,9 @@ T.test("bags: under a filter, Recent's heading moves only the new items the filt
     f.chips[3]:Click()
     T.eq(f.chip, "use")
     stub.RunTimers()
-    rightClickHeading(f, "recent")
+    local menu = recentMenu(f)
+    T.eq(menu.labels.move, "Move 1 to bank", "the menu counts only what the filter shows")
+    menu.pick("move")
     runMoves()
     T.eq(table.concat(used, ","), "1:2", "the new weapon stays: Use hides it")
     _G.C_NewItems = nil
@@ -3174,15 +3198,13 @@ T.test("bags: at the bank, Recent's heading with nothing it could move opens its
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("bags: a heading right-clicked while a move runs takes the click silently instead of opening a menu", function()
+T.test("bags: a heading right-clicked while a move runs Recent's menu offers no second move", function()
     _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
     local ns, f, used = groupWorld(true)
     local printed = catchPrints()
     rightClickHeading(f, "consumable")
-    local menu, restore = catchMenu()
-    rightClickHeading(f, "recent")
-    restore()
-    T.isnil(menu.keys, "no menu")
+    local menu = recentMenu(f)
+    T.deq(menu.keys, { "clear", "off" }, "Recent's menu, without a move to add to the running one")
     T.deq(printed, {}, "nothing is said in chat")
     runMoves()
     T.eq(table.concat(used, ","), "0:8,1:1,1:2", "the first move goes on alone")
@@ -3282,6 +3304,8 @@ T.test("viewer: at the bank, a group's heading in the saved bank's window moves 
     ns.Viewer.Open(DaylightUI.DB.CharKey(), "bank")
     stub.RunTimers()
     local viewer = ns.Viewer.window
+    T.isnil(viewer.move, "no Move button where nothing can be moved")
+    T.isnil(viewer.moveSell)
     viewer.Set("view", "categories")
     stub.RunTimers()
     ns.Window.Relayout(viewer)

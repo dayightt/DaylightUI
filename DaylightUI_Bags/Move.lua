@@ -1,8 +1,8 @@
 -- Move what you searched for. While the bag's search or a filter picks out some
 -- items and a trade, the mail's send page, a vendor or the bank is open, a
 -- button at the end of the filter row sends every match there, one at a time,
--- the same way a right-click would. Selling asks for a second click. In the bank
--- window the same button sends the bank's matches to the bags.
+-- the same way a right-click would. Selling asks for a second click. With group
+-- moves on, the bank window has the same button, sending its matches to the bags.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -47,12 +47,10 @@ end
 
 -- What each place Move.Where names offers: the button's text, read as it shows
 -- since the picked language comes on after this file loads, whether a heading's
--- right-click sends its group there (only between bags and bank), its free
--- slots (none given: no limit) and how an item is sent there (none given: a
--- plain right-click).
--- The bank counts only the bank type its window shows, and a use names that
--- bank: which bank the client fills for a use that names none is undocumented.
--- The bags count only plain bags: a profession bag refuses most items, so its
+-- right-click sends its group there (only between bags and bank) and its free
+-- slots (none given: no limit). Items are sent with a plain right-click, naming
+-- no bank, as the game's own does. The bank counts only the bank type its window
+-- shows. The bags count only plain bags: a profession bag refuses most items, so its
 -- free slots would keep the move stepping while the client turns each item away.
 local DESTINATIONS = {
     vendor = { label = function() return L["Sell %d"] end },
@@ -67,7 +65,6 @@ local DESTINATIONS = {
         label = function() return L["Move %d to bank"] end,
         takesGroups = true,
         free = function() return (ns.Bank.set.Free()) end,
-        use = function(item) C_Container.UseContainerItem(item.bag, item.slot, nil, ns.Bank.bankType) end,
     },
 }
 
@@ -108,8 +105,14 @@ function Move.Matches(f, where)
     end)
 end
 
--- What the button would move now: the list (cut to what fits) and where.
+local function groupMovesOn()
+    return ns.Setting("groupMove") == true
+end
+
+-- What the button would move now: the list (cut to what fits) and where. The
+-- bank window's button came with group moves, so it stays behind their switch.
 local function plan(f)
+    if f == ns.bank and not groupMovesOn() then return {} end
     local where, room = Move.Where(f)
     if not where or busy or not Move.Searching(f) then return {}, where end
     local list = Move.Matches(f, where)
@@ -148,15 +151,6 @@ local function roomFor(where, moved)
     end
     if freeSlots(where) - coming > 0 then return "room" end
     return coming > 0 and "wait" or "full"
-end
-
-local function useItem(item, where)
-    local use = DESTINATIONS[where].use
-    if use then
-        use(item)
-        return
-    end
-    C_Container.UseContainerItem(item.bag, item.slot)
 end
 
 -- Moves the list ({ bag, slot, link } from window f) to where, one item a step.
@@ -200,7 +194,7 @@ function Move.Start(f, list, where, halted)
         -- Still the same item in that slot, not picked up since?
         local ok, info = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
         if ok and info and not info.isLocked and info.hyperlink == item.link then
-            if DUI.SafeCall(useItem, item, where) then moved[#moved + 1] = item end
+            if DUI.SafeCall(C_Container.UseContainerItem, item.bag, item.slot) then moved[#moved + 1] = item end
         end
         C_Timer.After(ns.Junk.STEP, step)
         return false
@@ -239,16 +233,32 @@ function Move.GroupItems(f, key)
     end)
 end
 
--- A right-click on group key's heading in window f. With group moves on and the
--- bank open, it sends the group to the other side and returns true; otherwise
--- (or in combat, or with nothing in the group to move) the heading does what it
--- always did. Combat is left out because how the client takes a run of item uses
--- from addon code in a fight is untried in game.
--- While a move runs it takes the click and adds nothing, since the player meant a move.
-function Move.Group(f, key)
-    if ns.Setting("groupMove") ~= true or ns.Items.InCombat() then return false end
+-- Where a group move from window f goes now, or nil when group moves are off,
+-- nothing open takes a group, or in combat. Combat is left out because how the
+-- client takes a run of item uses from addon code in a fight is untried in game.
+local function groupDestination(f)
+    if not groupMovesOn() or ns.Items.InCombat() then return nil end
     local where = Move.Where(f)
-    if not (where and DESTINATIONS[where].takesGroups) then return false end
+    if where and DESTINATIONS[where].takesGroups then return where end
+    return nil
+end
+
+-- The label offering to move group key from window f, or nil when there is
+-- nothing to move or a move is already running.
+function Move.GroupLabel(f, key)
+    local where = groupDestination(f)
+    if not where or busy then return nil end
+    local count = #Move.GroupItems(f, key)
+    if count == 0 then return nil end
+    return string.format(DESTINATIONS[where].label(), count)
+end
+
+-- Sends group key from window f to the other side and returns true, or returns
+-- false when it can't, so the heading does what it always did. While a move runs
+-- it takes the click and adds nothing, since the player meant a move.
+function Move.Group(f, key)
+    local where = groupDestination(f)
+    if not where then return false end
     if busy then return true end
     return Move.Start(f, Move.GroupItems(f, key), where, ns.Items.InCombat)
 end

@@ -257,8 +257,23 @@ end
 -- Group heading: upper case name and count over the group's first slot, a line
 -- under them the width of the group, and the chevron hanging in the margin to
 -- the left of the name. A click folds or unfolds it, a right-click at the bank moves
--- the group when group moves are on (Move.Group), else a right-click on Recent clears it,
+-- the group when group moves are on (Move.Group), a right-click on Recent opens its menu,
 -- and an item dropped or clicked onto it from the cursor gets pinned to the group.
+-- Recent's right-click: a menu to empty it now instead of waiting for its timer.
+-- At the bank with group moves on it also offers the move, which the other
+-- headings make right on the click.
+local function openRecentMenu(window, heading)
+    local keys = { "clear", "off" }
+    local labels = { clear = L["Clear recent items"], off = L["Turn off Recent"] }
+    labels.move = ns.Move.GroupLabel(window, "recent")
+    if labels.move then table.insert(keys, 1, "move") end
+    DUI.Widgets.OpenMenu(heading, keys, labels, nil, function(key)
+        if key == "move" then ns.Move.Group(window, "recent")
+        elseif key == "off" then ns.Categories.SetRecentShown(false)
+        else ns.Categories.ClearRecent() end
+    end, nil, { atCursor = true })
+end
+
 local function heading(window, i)
     window.headings = window.headings or {}
     local h = window.headings[i]
@@ -290,17 +305,10 @@ local function heading(window, i)
     h:SetScript("OnClick", function(self, button)
         if pinFromCursor(self) then return end
         if button == "RightButton" then
-            -- With group moves on, the player turned the right-click into a move at
-            -- the bank, so Recent's items move too instead of its menu opening there.
-            if ns.Move.Group(window, self.key) then return end
             if self.key == "recent" then
-                -- Recent's right-click: a menu to empty it now instead of waiting for its timer.
-                DUI.Widgets.OpenMenu(self, { "clear", "off" },
-                    { clear = L["Clear recent items"], off = L["Turn off Recent"] }, nil,
-                    function(key)
-                        if key == "off" then ns.Categories.SetRecentShown(false)
-                        else ns.Categories.ClearRecent() end
-                    end, nil, { atCursor = true })
+                openRecentMenu(window, self)
+            else
+                ns.Move.Group(window, self.key)
             end
             return
         end
