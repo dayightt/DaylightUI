@@ -311,6 +311,8 @@ ns.OPTIONS = { pages = {
               desc = "The search box at the top of your bags and bank. When off, you can't start a search yourself, as there is no box to type in. The filters and buttons use its room, and the box only shows while something else runs a search, such as when another window shows an item in your bag." },
             { type = "toggle", key = "showHeader", label = "Show the bag's header", disabled = off,
               desc = "The bag's picture, name and free slots above the search box. When off, the search box sits at the top with a small bank button next to the close button, and you drag the window by any empty spot." },
+            { type = "toggle", key = "groupMove", label = "Move groups by right-click", disabled = off,
+              desc = "While the bank is open, right-clicking a group's heading in your bags moves every item in that group to the bank, and right-clicking one in the bank moves the group to your bags. Items go one at a time, and the move stops when the other side is full. The bank window also gets a Move button for searched items. Not in combat: a move by heading still running stops when a fight starts." },
             { type = "toggle", key = "autoStack", label = "Stack items when the bag opens", disabled = off,
               desc = "Opening your bag fills up part stacks of the same item (15 and 5 Linen Cloth become 20), so no slot is wasted. Not in combat, or while you trade or have the mailbox or auction house open." },
             { type = "toggle", key = "sortToEnd", label = "Clean up toward the end", disabled = off,
