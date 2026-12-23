@@ -2356,10 +2356,12 @@ end
 local LEVEL_PATTERNS
 local function levelPatterns()
     local out = {}
-    for _, tpl in ipairs({ UNIT_TYPE_LEVEL_TEMPLATE, UNIT_LEVEL_TEMPLATE }) do
-        if type(tpl) == "string" then out[#out + 1] = "^" .. string.gsub(tpl, "%%.", ".+") .. "$" end
+    -- The line comes from the unit's tooltip, so match the tooltip's own level wording.
+    for _, key in ipairs({ "TOOLTIP_UNIT_LEVEL", "TOOLTIP_UNIT_LEVEL_TYPE", "TOOLTIP_UNIT_LEVEL_RACE",
+        "TOOLTIP_UNIT_LEVEL_RACE_TYPE" }) do
+        local pattern = DUI.GamePattern(_G[key])
+        if pattern then out[#out + 1] = "^" .. pattern .. "$" end
     end
-    out[#out + 1] = "^Level "
     return out
 end
 
