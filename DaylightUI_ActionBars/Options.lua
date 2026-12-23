@@ -764,7 +764,8 @@ local hudGroups = {
 -- hiding ones (bars.<bar>.visible; a hidden bar can't be clicked, unlike a faded
 -- one) in one list. It's keyed on the visible setting so a search jump finds it, and
 -- it reads and writes both. In a fade group the group's fade wins, so the row
--- only shows or hides the bar and leaves the bar's own fade as it was.
+-- only shows or hides the bar and leaves the bar's own fade as it was, but for
+-- "Always": that takes the bar out of its group and keeps it on screen.
 local visibleRow, pagingItems
 local HIDES = { hidden = "Hidden", nocombat = "Hidden in combat", combat = "Hidden out of combat" }
 local HIDE_ORDER = { "nocombat", "combat", "hidden" }
@@ -780,16 +781,21 @@ visibleRow = function(def, k)
     for _, v in ipairs(HIDE_ORDER) do
         if show.values[v] then values["hide:" .. v] = HIDES[v]; order[#order + 1] = "hide:" .. v end
     end
-    local function grouped() return Fade.GroupOf("ActionBars", "bars." .. def.key .. ".fade") ~= nil end
-    local groupValues, groupOrder = {}, {}
+    local fadePath = "bars." .. def.key .. ".fade"
+    local function grouped() return Fade.GroupOf("ActionBars", fadePath) ~= nil end
+    local groupValues, groupOrder = { never = values.never }, { "never" }
+    -- "Always" would be wrong for a bar that fades with its group: that's "Shown",
+    -- and Always is the way out of the group.
+    if caps.show == "action" then
+        groupValues.never, groupValues.leave = "Shown", values.never
+        groupOrder[2] = "leave"
+    end
     for _, v in ipairs(order) do
-        if v == "never" or string.find(v, "^hide:") then
+        if string.find(v, "^hide:") then
             groupValues[v] = values[v]
             groupOrder[#groupOrder + 1] = v
         end
     end
-    -- "Always" would be wrong for a bar that fades with its group.
-    if caps.show == "action" then groupValues.never = "Shown" end
     local function pick(visible, mode)
         if visible ~= nil and visible ~= "always" and values["hide:" .. visible] then return "hide:" .. visible end
         if grouped() then return "never" end
@@ -803,6 +809,15 @@ visibleRow = function(def, k)
         desc = Fade.MODE_DESC .. " Hidden (in combat, out of combat or always): gone, and its buttons can't be clicked.",
         get = function() return pick(DUI:Get("ActionBars", k("visible")), DUI:Get("ActionBars", k("fade.mode"))) end,
         set = function(v)
+            if v == "leave" then
+                local g = Fade.GroupOf("ActionBars", fadePath)
+                DUI.Batch(function()
+                    DUI:Set("ActionBars", k("visible"), "always")
+                    DUI:Set("ActionBars", k("fade.mode"), "never")
+                    if g then Fade.LeaveGroup(g.id, "ActionBars:" .. fadePath) end
+                end)
+                return
+            end
             local hide = string.match(v, "^hide:(.+)$")
             DUI:Set("ActionBars", k("visible"), hide or "always")
             if not grouped() then DUI:Set("ActionBars", k("fade.mode"), hide and "never" or v) end

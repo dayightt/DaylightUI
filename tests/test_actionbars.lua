@@ -3582,6 +3582,42 @@ T.test("action bars: spell costs show on the buttons, red while you're short", f
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Ticket: "Set Visible to Shown. The bar is still invisible/faded out": a bar in a
+-- fade group had no choice that kept it on screen.
+T.test("fade groups: Always on a bar's Visible takes it out of its group and it stays", function()
+    local DUI = login()
+    local Fade = DUI.Fade
+    local id = "ActionBars:bars.main.fade"
+    DUI:Set("ActionBars", "bars.main.fade.mode", "ooc")
+    DUI:Set("general", "fadeGroups", { { id = 1, name = "bars", members = { [id] = true, ["ActionBars:bars.bar2.fade"] = true },
+        fade = { mode = "always", alpha = 0, delay = 1, mouseover = true, opacity = 1 } } })
+    local row
+    for _, p in ipairs(stub.actionbars.OPTIONS.pages) do
+        for _, g in ipairs(p.groups or {}) do
+            for _, it in ipairs(g.items or {}) do if it.key == "bars.main.visible" then row = it end end
+        end
+    end
+    T.truthy(row, "bar 1's Visible row")
+    local values, order = row.choices()
+    T.eq(row.get(), "never", "nothing changes until it's picked")
+    T.eq(values.never, "Shown"); T.eq(values.leave, "Always")
+    T.eq(order[1], "never"); T.eq(order[2], "leave")
+    row.set("hide:hidden")
+    T.truthy(Fade.GroupOf("ActionBars", "bars.main.fade"), "hiding it leaves it in the group")
+    row.set("leave")
+    stub.RunTimers()
+    T.isnil(Fade.GroupOf("ActionBars", "bars.main.fade"), "out of the group")
+    T.truthy(Fade.GroupOf("ActionBars", "bars.bar2.fade"), "the other bar stays in it")
+    T.eq(row.get(), "never"); T.eq(row.choices().never, "Always", "and it reads Always now")
+    T.isnil(row.choices().leave)
+    DaylightUIBar1.IsMouseOver = function() return false end
+    stub.now = (stub.now or 0) + 2
+    Fade.Step()
+    for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    T.eq(DaylightUIBar1:GetAlpha(), 1, "on screen for good")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("fade groups: three action bars, mouse on bar 2, bars 1 and 3 come back", function()
     local DUI = login()
     local Fade = DUI.Fade

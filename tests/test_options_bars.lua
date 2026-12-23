@@ -215,7 +215,7 @@ test("options bars: a bar in a fade group says so first, and Visible only shows 
     T.deq(shown, { "Fades with the My bars group. Set its fade on Look › Fade.", "Visible" })
     local _, vis = find("bars.bar2.visible")
     local values, order = vis.item.choices()
-    T.deq(order, { "never", "hide:nocombat", "hide:combat", "hide:hidden" }, "no fade picks: the group's fade wins")
+    T.deq(order, { "never", "leave", "hide:nocombat", "hide:combat", "hide:hidden" }, "no fade picks: the group's fade wins")
     T.eq(values.never, "Shown")
     T.eq(O.Get(page(), vis.item), "never")
     T.eq(listRow("bar2").bar.note:GetText(), "Shown", "the list says the same")
