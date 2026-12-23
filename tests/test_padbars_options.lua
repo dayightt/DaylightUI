@@ -356,3 +356,25 @@ T.test("padbars options: Tight layout is one switch on the first card, off by de
     T.deq(stub.errors, {}, "nothing errored")
     done()
 end)
+
+T.test("padbars options: Button shapes is one dropdown on the game's bars' card, Mixed by default, shown with Daylight UI's bars off too", function()
+    local DUI = setup()
+    local O, pg = DUI.Options, page(DUI)
+    local r, n = row(DUI, "padShape")
+    T.eq(n, 1)
+    T.eq(r.type, "dropdown")
+    T.eq(r.label, "Button shapes")
+    T.deq(r.order, { "mixed", "square", "circle", "diamond", "hexagon", "octagon", "shield" })
+    local on = false
+    for _, item in ipairs(page(DUI).groups[3].items) do if item == r then on = true end end
+    T.truthy(on, "on the game's controller bars card")
+    T.eq(DUI:Get("ActionBars", "padShape"), "mixed")
+    T.falsy(O.IsHidden(pg, r))
+    -- It shapes the game's own bars then, so it stays to be changed back.
+    DUI:Set("ActionBars", "padBars.enabled", false)
+    T.falsy(O.IsHidden(pg, r), "still there with Daylight UI's bars off")
+    DUI:Set("ActionBars", "padShape", "diamond")
+    T.eq(O.Get(pg, r), "diamond")
+    T.deq(stub.errors, {}, "nothing errored")
+    done()
+end)

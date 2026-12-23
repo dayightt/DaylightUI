@@ -1523,3 +1523,95 @@ T.test("padbars: turning the Tight layout on or off glides the shown sets to the
     T.deq(stub.errors, {}, "nothing errored")
     done()
 end)
+
+-- Button shapes (padShape): one shape for every button on the controller bars,
+-- or Mixed, the game's round face buttons and square D-pad sides.
+local function shapes()
+    local skin, out = stub.actionbars.Skin, {}
+    for _, set in ipairs(PB().SETS) do
+        for i = 1, 8 do out[#out + 1] = skin.GetParts(copy(set, i)).shape or "square" end
+    end
+    return out
+end
+
+T.test("padbars: Button shapes is Mixed by default: round face buttons, square D-pad sides", function()
+    local DUI = setup()
+    T.eq(DUI:Get("ActionBars", "padShape"), "mixed")
+    local s = shapes()
+    for n, shape in ipairs(s) do
+        local i = (n - 1) % 8 + 1
+        T.eq(shape, i >= PB().ROUND_FROM and "circle" or "square", "button " .. n)
+    end
+    done()
+end)
+
+T.test("padbars: Button shapes gives every button on the bars one shape, live, and Mixed brings the game's back", function()
+    local DUI = setup()
+    for _, pick in ipairs({ "square", "circle", "diamond", "hexagon", "octagon", "shield" }) do
+        DUI:Set("ActionBars", "padShape", pick)
+        stub.RunTimers()
+        for n, shape in ipairs(shapes()) do T.eq(shape, pick, pick .. " button " .. n) end
+    end
+    DUI:Set("ActionBars", "padShape", "mixed")
+    stub.RunTimers()
+    local s = shapes()
+    T.eq(s[1], "square"); T.eq(s[5], "circle")
+    T.deq(stub.errors, {}, "nothing errored")
+    done()
+end)
+
+T.test("padbars: with one shape for all, the face buttons take the D-pad's size and spacing; Mixed keeps the game's", function()
+    local DUI = setup()
+    local function half(set, on)
+        local as = on and set or (set == "top" and "left" or "top")
+        local out = {}
+        for i = 1, 8 do out[i] = { PB().Goal(set, i, as) } end
+        return out
+    end
+    local mixed = half("top", false)
+    T.truthy(mixed[5][3] < mixed[1][3], "Mixed: face buttons smaller, like the game's")
+    DUI:Set("ActionBars", "padShape", "hexagon")
+    stub.RunTimers()
+    for _, on in ipairs({ false, true }) do
+        local g = half("top", on)
+        for i = 5, 8 do
+            local m = PB().MIRROR[i]
+            T.near(g[i][3], g[m][3], 0.01, "size of " .. i)
+            T.near(g[i][1], -g[m][1], 0.01, "side spot of " .. i)
+            T.near(g[i][2], g[m][2], 0.01, "height of " .. i)
+        end
+    end
+    -- The copies on screen are laid out again for it.
+    local f = copy("top", 5)
+    T.near(f:GetWidth(), copy("top", 1):GetWidth(), 0.5, "the face copy grows to the D-pad's size")
+    DUI:Set("ActionBars", "padShape", "mixed")
+    stub.RunTimers()
+    T.truthy(copy("top", 5):GetWidth() < copy("top", 1):GetWidth() - 1, "Mixed brings the game's size back")
+    T.deq(stub.errors, {})
+    done()
+end)
+
+T.test("padbars: Mixed follows the shape picked for all bars; Button shapes leaves the other bars alone", function()
+    local DUI = setup({ ab = { look = { shape = "hexagon" } } })
+    for _, shape in ipairs(shapes()) do T.eq(shape, "hexagon", "Mixed takes the bars' shape") end
+    DUI:Set("ActionBars", "padShape", "diamond")
+    stub.RunTimers()
+    T.eq(stub.actionbars.Skin.LookFor(nil).shape, "hexagon", "the other bars keep theirs")
+    T.eq(DUI:Get("ActionBars", "look.shape"), "hexagon")
+    done()
+end)
+
+T.test("padbars: one shape for all widens a Row set, and the Tight layout makes room for it", function()
+    local DUI = setup()
+    DUI:Set("ActionBars", "padBars.tight", true)
+    setOpt(DUI, "left", "shape", "row")
+    stub.RunTimers()
+    -- Held: 4 at 40 and 4 at 38 with 7 gaps of 6, 354 across.
+    T.near(setMiddle("left"), -(108 + 177 + 6), 0.01)
+    DUI:Set("ActionBars", "padShape", "square")
+    stub.RunTimers()
+    -- All at 40: 362 across.
+    T.near(setMiddle("left"), -(108 + 181 + 6), 0.01)
+    T.deq(stub.errors, {})
+    done()
+end)

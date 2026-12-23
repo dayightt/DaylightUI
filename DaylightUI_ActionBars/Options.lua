@@ -646,6 +646,14 @@ local padGroups = {
         { type = "toggle", key = "padClassHints", label = "Class button hints",
           desc = "The LB+LT and RB+RT under the round class buttons beside the bottom bar: paladin, druid and warrior spells, hunter and warlock pets. When off, they're hidden for a cleaner look; the buttons work the same.",
           hidden = function() return not DaylightUI.Pad.On() end },
+        -- With Daylight UI's controller bars or the game's: it shapes both.
+        { type = "dropdown", key = "padShape", label = "Button shapes", since = "3.0.5",
+          values = { mixed = "Mixed", square = "All square", circle = "All round", diamond = "All diamond",
+                     hexagon = "All hexagon", octagon = "All octagon", shield = "All shield" },
+          order = { "mixed", "square", "circle", "diamond", "hexagon", "octagon", "shield" },
+          search = "controller crossbar button shape square round circle diamond hexagon octagon shield",
+          desc = "The outline the controller buttons are cut to, on Daylight UI's controller bars and the game's own. Mixed follows the shape picked for all bars, and with none picked is the game's: round face buttons, square D-pad buttons. Or one shape for every button, with the face buttons then the same size and spacing as the D-pad's. The menu wheel stays round.",
+          hidden = function() return not DaylightUI.Pad.On() end },
     } },
     { label = "The game's controller bars fade", desc = "When the game's controller bars fade and how far, with its controller mode on.",
       items = (function()
