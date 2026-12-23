@@ -1175,6 +1175,34 @@ T.test("journal on a controller: X tracks or untracks the quest on the row or pa
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game points the right stick at its own quest list, which the journal
+-- covers: on a quest's page the stick didn't scroll its text.
+T.test("journal on a controller: the right stick scrolls the journal's page in view, also after the game set its own", function()
+    local function padOn()
+        _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+        _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    end
+    local J = load(nil, { before = padOn })
+    local map, gameList = CreateFrame("Frame"), CreateFrame("ScrollFrame")
+    local nav = { activeInfo = { frame = map, currentScrollFrame = gameList } }
+    function nav:GetCurrentButton() return nil end
+    function nav:SetScrollFrameForFrame(frame, scroll)
+        if frame == self.activeInfo.frame then self.activeInfo.currentScrollFrame = scroll end
+    end
+    _G.SmartNavigation = nav
+    local f = open(J)
+    stub.RunTimers()
+    T.eq(nav.activeInfo.currentScrollFrame, f.list.stack.scroll, "the list")
+    row(f, 1):Click()   -- its page
+    nav.activeInfo.currentScrollFrame = gameList   -- the game's own, set again
+    stub.RunTimers()
+    T.eq(nav.activeInfo.currentScrollFrame, f.quest.stack.scroll, "the quest's page")
+    QW.ShowLog(false)
+    stub.RunTimers()
+    _G.GamepadMode, _G.InputUtil, _G.SmartNavigation = nil, nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The map's own Y in its quest log opens its header menu on whatever button the
 -- D-pad stands on (WorldMapMixin:OpenQuestOptions), and on Daylight UI's zone
 -- heading that menu had no zone: Track all and Untrack all did nothing.

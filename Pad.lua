@@ -655,6 +655,7 @@ end
 -- way to know when the D-pad moves short of hooking the game.
 Pad.HINT_EVERY = 0.15
 local watching
+local takenScroll -- below
 local function watchHints()
     local f = Pad.focused or Pad.taken
     if not f then watching = nil; return end
@@ -674,6 +675,7 @@ local function watchHints()
         end
     end
     Pad.ShowHints(f)
+    takenScroll()
     C_Timer.After(Pad.HINT_EVERY, watchHints)
 end
 
@@ -1071,6 +1073,21 @@ function Pad.FindScroll(f)
     return best
 end
 
+-- A taken box (the quest journal over the map): the game's window around it
+-- has the D-pad, and the game points the right stick at its own list, which the
+-- box covers. The stick goes to the box's page in view instead, set again
+-- whenever the game set its own (it does on every focus and page).
+takenScroll = function()
+    local t, nav = Pad.taken, _G.SmartNavigation
+    if not t or Pad.focused or fight or InCombatLockdown() or not t:IsVisible() then return end
+    if type(nav) ~= "table" or not nav.SetScrollFrameForFrame then return end
+    local active = type(nav.activeInfo) == "table" and nav.activeInfo or nil
+    if not (active and active.frame) then return end
+    local want = t.padScroll or Pad.FindScroll(t)
+    if want and active.currentScrollFrame ~= want then nav:SetScrollFrameForFrame(active.frame, want) end
+end
+Pad.TakenScroll = takenScroll
+
 -- After a window shows another page, the stick follows its list.
 function Pad.Scrolls(f)
     if Pad.focused == f then f.padSearch, f.padFoot = Pad.FindParts(f) end
@@ -1132,6 +1149,7 @@ function Pad.Take(f)
     if Pad.focused then return end   -- a Daylight UI window with the D-pad wins; it's bound on focus lost
     bind(f)
     Pad.ShowHints(f)
+    takenScroll()
 end
 
 function Pad.Release(f)
