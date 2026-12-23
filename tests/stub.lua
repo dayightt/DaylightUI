@@ -1188,6 +1188,8 @@ function Widget:SetText(t)
     -- text again: its text and width read secret (and its inline icons don't
     -- draw, seen in game) until SetToDefaults. Pooled texts keep it on reuse.
     if isSecret(t) and rawget(self, "__type") == "FontString" then self.__secretAspect = true end
+    -- Seen in game: a hidden edit box takes the text but runs no OnTextChanged.
+    if rawget(self, "__type") == "EditBox" and not self:IsShown() then return end
     local fn = self.__scripts and self.__scripts.OnTextChanged
     if fn then fn(self, false) end
 end

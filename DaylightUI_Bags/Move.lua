@@ -169,21 +169,23 @@ function Move.Queue()
 end
 
 -- Places the shown button at the right end of the filter row's last line, or on
--- a line of its own when the filters leave no room. Returns the lines it adds.
+-- a line of its own when the filters leave no room (lines: Window.FilterLines,
+-- whose endX and endLine say where the filters end). Returns the lines it adds.
 -- It fades in dropping a little like the filters and fades out where it was.
-function Move.Place(f, on, x, line, top, width, eases)
+function Move.Place(f, on, lines, eases)
     if not f.move then return 0 end
     local M, Wd, Feel = DUI.Motion, DUI.Widgets, DUI.Win.Feel
+    local x, line = lines.endX, lines.endLine
     local added = 0
     for _, b in ipairs({ f.move, f.moveSell }) do
         local show = on and f.moveShown == b
         if show then
             local bw = b:GetWidth()
-            if x > 0 and x + bw > width then
+            if lines.Wraps(x, bw, line) then
                 line, added = line + 1, 1
             end
             b:ClearAllPoints()
-            b:SetPoint("TOPRIGHT", f, "TOPLEFT", ns.Window.EDGE + width, top - line * Wd.TAB_H - (Wd.TAB_H - b:GetHeight()) / 2)
+            b:SetPoint("TOPRIGHT", f, "TOPLEFT", ns.Window.EDGE + lines.Width(line), lines.Y(line) - (Wd.TAB_H - b:GetHeight()) / 2)
             if not b.laid and eases then
                 b:SetAlpha(0)
                 M.AlphaTo(b, 1, M.NORMAL)

@@ -307,6 +307,8 @@ ns.OPTIONS = { pages = {
               desc = "Gap between slots." },
             { type = "slider", key = "scale", label = "Bag scale", min = 0.5, max = 1.5, step = 0.05, unit = "x", disabled = off,
               desc = "The whole bag window, slots, text and buttons together." },
+            { type = "toggle", key = "showSearch", label = "Show the search box", disabled = off,
+              desc = "The search box at the top of your bags and bank. When off, you can't start a search yourself, as there is no box to type in. The filters and buttons use its room, and the box only shows while something else runs a search, such as when another window shows an item in your bag." },
             { type = "toggle", key = "showHeader", label = "Show the bag's header", disabled = off,
               desc = "The bag's picture, name and free slots above the search box. When off, the search box sits at the top with a small bank button next to the close button, and you drag the window by any empty spot." },
             { type = "toggle", key = "autoStack", label = "Stack items when the bag opens", disabled = off,
