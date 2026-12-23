@@ -455,6 +455,10 @@ local function paintFilter(f, b, look)
         local w = words[i]
         Style.SetTextSize(w.link.text, size)
         Style.SetTextSize(w.tab.text, size)
+        local picked = b.filter == w.id
+        w.link:SetShown(not picked)
+        w.tab:SetShown(picked)
+        w.on = picked and w.tab or w.link
         w.link.SetLabel(w.text)
         w.tab.FitWidth(0, 1)
         for _, h in ipairs({ w.link, w.tab }) do
@@ -463,14 +467,12 @@ local function paintFilter(f, b, look)
             if i == #words then h:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Rows.FILTER_PAD, -y)
             else h:SetPoint("RIGHT", f.sep, "LEFT", 0, 0) end
         end
-        local picked = b.filter == w.id
-        w.link:SetShown(not picked)
-        w.tab:SetShown(picked)
         -- The line grows in when the player picks it, not when a row is repainted.
         w.tab.Pick(picked, picked and f.painted == true and w.shown == false)
         w.shown = picked
     end
-    f.sep:SetPoint("RIGHT", words[#words].link, "LEFT", 0, 0)
+    -- From the copy that shows: a hidden one's width can't be relied on.
+    f.sep:SetPoint("RIGHT", words[#words].on, "LEFT", 0, 0)
 end
 
 local function paintHeader(f, b, look)
