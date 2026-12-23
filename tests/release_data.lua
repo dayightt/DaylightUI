@@ -1853,7 +1853,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "3.0.4",
+    ["notesSeen"] = "3.0.5",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -3000,6 +3000,7 @@ return {
     ["ActionBars.padBars.sets.top.shape"] = "cross",
     ["ActionBars.padBars.sets.top.spacing"] = 100,
     ["ActionBars.padBars.sets.top.visible"] = "always",
+    ["ActionBars.padBars.tight"] = false,
     ["ActionBars.padBarsFade.alpha"] = 0,
     ["ActionBars.padBarsFade.delay"] = 3,
     ["ActionBars.padBarsFade.mode"] = "never",
@@ -3010,6 +3011,7 @@ return {
     ["ActionBars.padClassHints"] = true,
     ["ActionBars.padHud.enabled"] = true,
     ["ActionBars.padHud.wheelNames"] = false,
+    ["ActionBars.padShape"] = "mixed",
     ["ActionBars.padTargetMarks"] = true,
     ["ActionBars.padTriggerHints"] = true,
     ["ActionBars.rankUp"] = true,
@@ -3090,6 +3092,7 @@ return {
     ["Bags.frameStyle.windowTintColor.2"] = 0.078,
     ["Bags.frameStyle.windowTintColor.3"] = 0.09,
     ["Bags.greyPoor"] = true,
+    ["Bags.groupMove"] = false,
     ["Bags.iconSize"] = 35,
     ["Bags.itemTreeKeep"] = true,
     ["Bags.itemTreeMarks"] = true,
@@ -3114,6 +3117,7 @@ return {
     ["Bags.showJunk"] = false,
     ["Bags.showKeyring"] = false,
     ["Bags.showLevel"] = false,
+    ["Bags.showSearch"] = true,
     ["Bags.showSet"] = true,
     ["Bags.showSlots"] = false,
     ["Bags.sortToEnd"] = false,
@@ -11740,5 +11744,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "3.0.4",
+  ["version"] = "3.0.5",
 }
