@@ -751,6 +751,27 @@ T.test("social: Add friend and a broadcast reach the game inside the prompt's cl
     clean()
 end)
 
+-- Ticket: Add friend in the friends list, "tried to call the protected function
+-- 'UNKNOWN()'". With animations off the question box hid the pressed button before
+-- the answer ran, and the game no longer counted the click.
+T.test("social: Add friend's box sends the invite before its button hides (animations off)", function()
+    local ns = load()
+    open(ns)
+    DaylightUI:Set("general", "motion", false)
+    stub.RunTimers()
+    stub.errors = {}
+    stub.Key(function() ns.Friends.page.add:Click() end)
+    local box = DaylightUIAsk
+    box.input:SetText("Odessa Reed")
+    SW.Press(box.foot.buttons[1])
+    T.eq(#stub.errors, 0, "the game refused it: " .. tostring(stub.errors[1]))
+    local sent = SW.Calls("SendTitleFriendInviteByName")[1]
+    T.eq(sent and sent[1], "Odessa Reed")
+    T.falsy(box:IsVisible(), "and the box closes")
+    T.isnil(DaylightUI.Widgets.Asking(), "nothing is being asked anymore")
+    clean()
+end)
+
 -- In game, Add friend from an ally's right-click menu was refused ("the game blocked
 -- UNKNOWN()"): the menu hid the pressed row before the pick ran, and the click was lost.
 T.test("social: Add friend and a status picked from a menu reach the game inside the row's click", function()

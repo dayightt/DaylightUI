@@ -6772,7 +6772,8 @@ local function askNext()
     askShow(spec)
 end
 
-local function askLetGo(f)
+-- keep: the box stays on screen, for the answer to run first.
+local function askLetGo(f, keep)
     if f.shownPreview and f.shownPreview.hide then DUI.SafeCall(f.shownPreview.hide, f.preview) end
     f.shownPreview = nil
     f.spec = nil
@@ -6780,18 +6781,19 @@ local function askLetGo(f)
     f.coins.Unfocus()
     askHideReload()
     DUI.Win.KeysOn(f, false)
-    DUI.Win.Close(f)
+    if not keep then DUI.Win.Close(f) end
 end
 
 -- The box is free again as soon as it's answered: a question asked from the
--- answer, or one waiting, takes it over while it fades (Feel.Open turns a
--- closing window around).
+-- answer, or one waiting, takes it over. It closes after the answer: with
+-- animations off closing hides the pressed button at once, and then the game
+-- no longer counts the click (a friend invite was refused).
 local function askAnswer(yes)
     local f = askBox
     local spec = f and f.spec
     if not spec then return end
     local value = askValue(f, spec)
-    askLetGo(f)
+    askLetGo(f, true)
     if yes then
         local none = askNone(spec, value)
         if not none and spec.onYes then
@@ -6807,7 +6809,9 @@ local function askAnswer(yes)
     elseif spec.onNo then
         DUI.SafeCall(spec.onNo)
     end
-    if not f.spec then askNext() end
+    if f.spec then return end
+    askNext()
+    if not f.spec then DUI.Win.Close(f) end
 end
 
 -- Escape or the X: onNo, unless the question has its own onClose.
