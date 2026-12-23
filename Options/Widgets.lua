@@ -3923,7 +3923,7 @@ function W.Slider(parent, spec)
             show(item.min)
             look.Fill(0)
             knobShown(false)
-            if not box:HasFocus() then box:SetText(none) end
+            if not box:HasFocus() then box:SetText(Options.Text(none)) end
             return
         end
         knobShown(true)

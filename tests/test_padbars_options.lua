@@ -498,6 +498,10 @@ T.test("padbars options: the window draws All sets while the sets disagree", fun
     local slider, switch = rows["Size while held"], rows["Show empty buttons"]
     T.truthy(slider and switch, "both rows drawn")
     T.eq(slider.control.box:GetText(), "Varies", "the slider's box")
+    DUI.L["Varies"] = "Verschieden"
+    slider.control.Refresh()
+    T.eq(slider.control.box:GetText(), "Verschieden", "in the player's language")
+    DUI.L["Varies"] = nil
     T.truthy(slider.control.varies, "no knob")
     T.truthy(switch.control.varies, "the switch between on and off")
     -- Picking a value shows it on every set's behalf again.
