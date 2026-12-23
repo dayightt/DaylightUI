@@ -287,10 +287,11 @@ local function button()
         b.icon:SetSize(Pins.SIZE, Pins.SIZE)
         b.fade = {} -- tween key for its fade (the grow uses the button)
         b:EnableMouse(true)
-        -- Hover only, so clicks still reach the map (zoom, pick a zone).
-        if b.SetMouseClickEnabled then b:SetMouseClickEnabled(false) end
         b:SetScript("OnEnter", onEnter)
         b:SetScript("OnLeave", onLeave)
+        -- Hover only, so clicks still reach the map (zoom, pick a zone, place a
+        -- waypoint). After the scripts: setting them turns clicks back on.
+        if b.SetMouseClickEnabled then b:SetMouseClickEnabled(false) end
         b:SetMouseMotionEnabled(not letThrough)
         pool[used] = b
     end
