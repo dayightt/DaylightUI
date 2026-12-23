@@ -204,6 +204,7 @@ T.test("loot feed: pointing at a ribbon shows the item and keeps the feed up", f
     r:GetScript("OnEnter")(r)
     T.eq(linked, SILK, "the item's own tooltip")
     T.eq(GameTooltip:GetOwner(), r)
+    T.eq(r:IsMouseClickEnabled(), false, "a click goes through to the world")
     stub.Advance(F.HOLD + 10)
     F.Tick()
     T.eq(#live(F), 1, "nothing leaves while pointed at")

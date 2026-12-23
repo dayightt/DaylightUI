@@ -155,6 +155,7 @@ T.test("flight: pointing at a stop's dot names it", function()
     local Tips, title = DaylightUI.Tips
     local was = Tips.Title
     Tips.Title = function(text, ...) title = text return was(text, ...) end
+    T.eq(hit:IsMouseClickEnabled(), false, "a click goes through to the world")
     hit:GetScript("OnEnter")(hit)
     Tips.Title = was
     T.truthy(GameTooltip:IsShown() and GameTooltip:IsOwned(hit), "a tooltip at once, over the dot")

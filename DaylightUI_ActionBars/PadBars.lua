@@ -293,11 +293,8 @@ end
 
 local function makeCopy(parent, set, i)
     -- A check button with no template: every method the bars' look and painters
-    -- use, and nothing secure, so it can move in a fight. The mouse only shows its
-    -- tooltip.
+    -- use, and nothing secure, so it can move in a fight.
     local f = CreateFrame("CheckButton", nil, parent)
-    f:SetMouseClickEnabled(false)
-    f:SetMouseMotionEnabled(true)
     -- Before the look is put on, which adds its own to these.
     f:SetScript("OnEnter", enterCopy)
     f:SetScript("OnLeave", leaveCopy)
@@ -354,6 +351,10 @@ local function makeCopy(parent, set, i)
             ns.Buttons.Queue(self)
         end
     end)
+    -- The mouse only shows its tooltip. After every hover script, the look's
+    -- included: setting them turns clicks back on.
+    f:SetMouseClickEnabled(false)
+    f:SetMouseMotionEnabled(true)
     return f
 end
 

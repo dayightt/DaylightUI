@@ -441,8 +441,6 @@ local function stopHover(d)
     hit:SetSize(Flight.STOP_HIT, Flight.STOP_HIT)
     hit:SetPoint("CENTER", d, "CENTER", 0, 0)
     hit:EnableMouse(true)
-    -- Only the hover: a click still reaches the world, to turn the camera.
-    if hit.SetMouseClickEnabled then hit:SetMouseClickEnabled(false) end
     d.size = Flight.DOT - 1
     local function grow(big)
         Motion.Tween(d, d.size, big and Flight.DOT + 2 or Flight.DOT - 1, Motion.FAST, function(v)
@@ -464,6 +462,9 @@ local function stopHover(d)
         grow(false)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
+    -- Only the hover: a click still reaches the world, to turn the camera. After
+    -- the scripts: setting them turns clicks back on.
+    if hit.SetMouseClickEnabled then hit:SetMouseClickEnabled(false) end
     d.hit = hit
 end
 

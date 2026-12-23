@@ -629,6 +629,9 @@ function Widget:SetScript(h, fn)
     local w = h == "OnDragStop" and rawget(self, "__dragStop")
     if w and fn == w.call then fn = w.fn end
     self.__scripts[h] = fn
+    -- A hover script turns a frame's clicks back on (seen in game on the map pins),
+    -- so SetMouseClickEnabled(false) has to come after it.
+    if fn and (h == "OnEnter" or h == "OnLeave") and self.__clicks == false then self.__clicks = true end
 end
 function Widget:GetScript(h)
     local fn = self.__scripts[h]
