@@ -599,6 +599,67 @@ T.test("cdm drawer: no buff option moves a spell off the game's item, and each w
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Ticket: Drain Soul put the recast ring on Immolate and Corruption "regardless
+-- what time it is". Its 14 s counted as time you can't cast in, but a channel can be
+-- dropped for the next cast at any moment.
+T.test("cdm drawer: a long channel doesn't light Glow to recast early (icon and bar), a cast still counts", function()
+    local DUI, AB, set, ess, bars = fxWorld()
+    local D, Fx = AB.CdmData, AB.CdmEffects
+    DUI.DB.General().motion = false
+    withCategories({ [0] = { 11 }, [3] = { 21 } }, { [0] = { 11 }, [3] = { 21 } })
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id)
+        return { spellID = 100 + id, selfAura = false, hasAura = true }
+    end
+    _G.GetSpellBaseCooldown = function(sid) return sid == 111 and 6000 or 0 end
+    C_Spell.GetSpellInfo = function(sid) return { name = "Spell " .. sid, castTime = 2000 } end
+    C_Spell.GetSpellName = function(sid) return "Spell " .. sid end
+    AB.CdmSpells.FACTS[111], AB.CdmSpells.FACTS[121] = { cd = 6, lasts = 18 }, { lasts = 18 }
+    AB.CdmOwn.Forget()
+    local me = stub.units.player or {}
+    stub.units.player = me
+    for _, case in ipairs({ { 11, ess[1], "icon" }, { 21, bars[1], "bar" } }) do
+        local id, item, shape = case[1], case[2], case[3]
+        local function up(on)
+            if shape == "bar" then item:SetIsActive(on) else item:SetAura(on) end
+            stub.RunTimers()
+        end
+        up(true)
+        pass(AB)
+        stub.EnterCombat()
+        D.SetSpellValue(set, id, "clipGlow", true)
+        pass(AB)
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "dot-" .. shape, 100 + id)
+        up(true)
+        stub.Advance(5); stub.RunTimers()
+        local now = GetTime() * 1000
+        me.channel = { name = "Drain Soul", from = now, to = now + 15000, spellID = 1120 }
+        stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "drain-" .. shape, 1120)
+        stub.RunTimers(); stub.RunTimers()
+        T.falsy(Fx.GlowShown(item), shape .. ": 13 s left as the 15 s channel starts, no glow")
+        stub.Advance(11.2); stub.RunTimers(); stub.RunTimers()
+        T.truthy(Fx.GlowShown(item), shape .. ": glows while channeling once it's time to break off")
+        me.channel = nil
+        stub.FireEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player", "drain-" .. shape, 1120)
+        -- A real cast can't be used twice: its end still counts.
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "again-" .. shape, 100 + id)
+        up(true)
+        stub.Advance(14); stub.RunTimers(); stub.RunTimers()
+        T.falsy(Fx.GlowShown(item), shape .. ": 4 s left, no glow")
+        now = GetTime() * 1000
+        me.cast = { name = "Shadow Bolt", from = now, to = now + 3000, spellID = 686 }
+        stub.FireEvent("UNIT_SPELLCAST_START", "player", "bolt-" .. shape, 686)
+        stub.RunTimers(); stub.RunTimers()
+        T.truthy(Fx.GlowShown(item), shape .. ": the next cast after this 3 s one lands as it ends")
+        me.cast = nil
+        stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "bolt-" .. shape, 686)
+        up(false)
+        stub.LeaveCombat()
+    end
+    _G.GetSpellBaseCooldown = nil
+    noCategories()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("cdm own icons: a spell the game files as a buff but with a real cooldown gets our cooldown icon, its buff over it", function()
     local DUI, AB, E, D = editorWorld()
     withCategories({ [2] = { 41, 42 } }, { [2] = { 41, 42 } })

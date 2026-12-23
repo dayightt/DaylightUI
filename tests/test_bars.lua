@@ -317,6 +317,47 @@ T.test("park: the game's hidden twins of every bar come off its button events li
     T.eq(list[1], "game1"); T.eq(list[2], "game2"); T.eq(list[3], "game3")
 end)
 
+-- Ticket: "Blizzard_ActionBar/Shared/ActionButton.lua:891: bad argument #1 to
+-- 'SetCooldown' ... Secret values are only allowed during untainted execution",
+-- OverrideActionBarButton2, in a dungeon. The game hands every cooldown change to
+-- each button on its list, on screen or not, and the list carries an addon's taint
+-- once the addon's own buttons have been on it.
+T.test("park: buttons no one sees get no cooldown updates, and get them again as they show", function()
+    login()
+    local events, got = ActionBarButtonEventsFrame, 0
+    local bar = CreateFrame("Frame", "OverrideActionBar", UIParent)
+    bar:Hide()
+    local b = CreateFrame("Button", "OverrideActionBarButton2", bar)
+    b:Show()
+    events.frames = { b }
+    events:RegisterEvent("ACTIONBAR_UPDATE_COOLDOWN")
+    -- The game's ActionBarButtonEventsFrameMixin:OnEvent.
+    events:SetScript("OnEvent", function(self, event)
+        for _ in pairs(self.frames) do if event == "ACTIONBAR_UPDATE_COOLDOWN" then got = got + 1 end end
+    end)
+    stub.actionbars.Park.Apply()
+    stub.FireEvent("ACTIONBAR_UPDATE_COOLDOWN")
+    T.eq(got, 0, "hidden: the game's cooldown code never runs on it")
+    T.truthy(events.__events.ACTIONBAR_SLOT_CHANGED, "its other events stay")
+    stub.EnterCombat()
+    bar:Show()
+    stub.FireEvent("ACTIONBAR_UPDATE_COOLDOWN")
+    T.eq(got, 1, "a vehicle's bar on screen has its cooldowns")
+    bar:Hide()
+    stub.FireEvent("ACTIONBAR_UPDATE_COOLDOWN")
+    T.eq(got, 1, "and quiet again once it's gone")
+    stub.LeaveCombat()
+    -- The controller's bars are the game's own and use the same list.
+    local on = DaylightUI.Pad.On
+    DaylightUI.Pad.On = function() return true end
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    stub.FireEvent("ACTIONBAR_UPDATE_COOLDOWN")
+    T.eq(got, 2, "controller bars: left to the game")
+    DaylightUI.Pad.On = on
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A /reload mid-swing: the template's first Update runs for slot 1 (its guess),
 -- finds Attack on and starts the game's blink on every button. Park silences the
 -- events that would stop it, so it ran until the next reload.

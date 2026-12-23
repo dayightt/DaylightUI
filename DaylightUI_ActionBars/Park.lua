@@ -55,6 +55,31 @@ function Park.UnlistTwins()
     end
 end
 
+-- What's left on that list (the vehicle bar's buttons and such) is mostly hidden, but
+-- the game still hands it every cooldown change. The list has held an addon's buttons,
+-- so in a dungeon, where cooldown times are secret, the game's own SetCooldown was
+-- refused on them. The event goes to the list only while one of its buttons is on
+-- screen; the game redraws a button's cooldown itself as it shows. The controller's
+-- bars use the same list and can load at any time, so there it's left alone.
+local listWatched = setmetatable({}, { __mode = "k" })
+function Park.QuietList()
+    local events = _G.ActionBarButtonEventsFrame
+    if type(events) ~= "table" or type(events.frames) ~= "table" then return end
+    local seen = DUI.Pad.On() == true
+    for _, b in pairs(events.frames) do
+        if type(b) == "table" and b.IsVisible then
+            if not listWatched[b] then
+                listWatched[b] = true
+                b:HookScript("OnShow", Park.QuietList)
+                b:HookScript("OnHide", Park.QuietList)
+            end
+            seen = seen or b:IsVisible()
+        end
+    end
+    if seen then events:RegisterEvent("ACTIONBAR_UPDATE_COOLDOWN")
+    else events:UnregisterEvent("ACTIONBAR_UPDATE_COOLDOWN") end
+end
+
 -- The game's bars aren't protected themselves, only through the secure buttons
 -- inside them. On a page, form or vehicle change the game shows, hides, scales and
 -- moves every bar in one pass, and once anything has tainted that pass each bar
@@ -97,12 +122,14 @@ function Park.Apply()
     local events = _G.ActionBarActionEventsFrame
     if type(events) == "table" then events:UnregisterAllEvents() end
     Park.UnlistTwins()
+    Park.QuietList()
     Park.Twins()
     if not Park.wired then
         Park.wired = true
         local function recheck() DUI.AfterCombat(Park.Recheck, "park:recheck") end
         DUI.RegisterEvent("PLAYER_ENTERING_WORLD", recheck)
         DUI.RegisterEvent("PLAYER_TALENT_UPDATE", recheck)
+        DUI.On("PadChanged", Park.QuietList)
     end
 end
 
@@ -223,6 +250,7 @@ end
 function Park.Recheck()
     for _, name in ipairs(Park.MULTI) do Park.Bar(_G[name]) end
     Park.Bar(_G.MainActionBar)
+    Park.QuietList()
     Park.Twins()
     local b = Park.leave
     if b and b:GetParent() ~= UIParent then b:SetParent(UIParent) end

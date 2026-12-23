@@ -1547,10 +1547,12 @@ end)
 -- it had left (a damage over time spell loses its remaining ticks), so the moment to
 -- cast it again is when that cast would land just as the old one ends. Your own
 -- casts stay plain in a fight, so it's worked out from them and the clock alone:
--- when you're free (your current cast or channel, then the global cooldown) plus the
+-- when you're free (your current cast, then the global cooldown; a channel can be
+-- dropped for the next cast at any moment, so it never counts) plus the
 -- spell's cast time, against the end a read or your cast's clock gave the holder.
 A.GCD = 1.5
 local castEnd, castSpell, gcdEnd, gcdLen = 0, nil, 0, A.GCD
+local channeling = false
 local offGcd = {}      -- [spell id] = true for a spell seen to start no global cooldown
 local castTimes = {}   -- [spell id] = cast time in seconds
 
@@ -1566,7 +1568,8 @@ end
 
 local function readCast()
     local _, _, _, _, e, _, _, _, sid = UnitCastingInfo("player")
-    if not plain(e) then
+    channeling = not plain(e)
+    if channeling then
         _, _, _, _, e, _, _, sid = UnitChannelInfo("player")
     end
     if plain(e) then
@@ -1605,7 +1608,7 @@ function A.ClipDue(h, sid)
     -- Already casting it: that cast is the refresh.
     if castSpell and castEnd > now and (castSpell == sid or nameOf(castSpell) == nameOf(sid)) then return false end
     local at = ends - castTime(sid)
-    if at <= math.max(now, castEnd, gcdEnd) then return true end
+    if at <= math.max(now, channeling and 0 or castEnd, gcdEnd) then return true end
     return false, at
 end
 
