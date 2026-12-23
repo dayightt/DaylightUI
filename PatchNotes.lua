@@ -11,8 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
-        { "Controller", "Tight layout puts the controller bars in one row, lower on the screen. Turn it on under Controller › Action Bars (thanks lethevimlet)" },
+    { version = "Unreleased" },
+    { version = "3.0.5", date = "2026-12-23", summary = "Change all four controller bar sets at once, a tighter controller layout, whole bag groups moved in and out of the bank with one click, Traditional Chinese checked by a native speaker, and fixes for chat tab names, map waypoints and adding friends.", new = {
+        { "Controller", "Tight layout sits the controller bars side by side, lower on the screen. Turn it on under Controller › Action Bars (thanks lethevimlet)" },
         { "Controller", "Pick one shape for every button on the controller bars, like all square or all hexagon (Controller › Action Bars, thanks lethevimlet)" },
         { "Controller", "Change all four controller bar sets at once: pick All sets under Controller › Action Bars (thanks lethevimlet)" },
         { "Controller", "Press Y on a mount, toy or pet in your collections to put it on a controller bar (thanks lethevimlet)" },
@@ -23,13 +24,14 @@ DUI.PatchNotes = {
         { "Translations", "200 more texts in Korean (thanks jSeunge) and the newest options in Simplified Chinese (thanks Levis)" },
     }, fixed = {
         { "World map", "Ctrl-clicking a map pin places a waypoint again (thanks tr0tsky0)" },
+        { "Loot feed", "Clicks go through the loot feed to what's behind it" },
         { "Nameplates", "On Russian clients, a mob's level no longer shows a second time under its name (thanks thorgnir)" },
         { "Controller", "The right stick scrolls the quest you're reading beside the map (thanks lethevimlet)" },
         { "Chat", "In the Classic chat style, tab names like General and Combat Log show in full after you log in" },
         { "Data bar", "The Gear percent no longer ends in dots at some UI scales" },
-        { "Cooldown Manager", "Glow to recast no longer lights up on all your damage over time spells while you channel something long, like Drain Soul" },
+        { "Cooldown Manager", "Glow to recast no longer lights up all your damage over time spells while you channel something long, like Drain Soul" },
         { "Friends", "Adding a friend from the friends list works again with animations turned off" },
-        { "Unit frames", "With few debuff rows, a friendly target shows the debuffs you can't remove too, not only the ones you can" },
+        { "Unit frames", "A friendly target shows the debuffs you can't remove too, not only the ones you can, even with few debuff rows" },
         { "Action bars", "No more errors about a hidden vehicle bar in dungeons" },
     } },
     { version = "3.0.4", date = "2026-12-21", summary = "Enemy players' short buffs like Divine Shield on their nameplates, cast bars for friendly players, a latency zone on your cast bar, flight times on the flight map, and Daylight UI in Brazilian Portuguese.", new = {
