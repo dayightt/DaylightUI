@@ -3700,8 +3700,11 @@ function W.SwitchLook(b, s, width)
         s.knob:ClearAllPoints()
         s.knob:SetPoint("LEFT", s.track, "LEFT", x, 0)
     end
-    function s.SetOn(on)
+    -- varies: the setting has no one value (All sets with sets that disagree);
+    -- the knob waits in the middle, dimmed, and a click turns it on.
+    function s.SetOn(on, varies)
         s.on = on
+        s.varies = varies or nil
         if s.off then
             W.Tint(s.track, C.track)
             W.Tint(s.knob, C.faint)
@@ -3714,6 +3717,10 @@ function W.SwitchLook(b, s, width)
         end
         s.track:SetAlpha(s.off and 0.45 or 1)
         local goal = on and ON or OFF
+        if varies then
+            if not s.off then W.Tint(s.knob, C.dim) end
+            goal = (ON + OFF) / 2
+        end
         local M = DUI.Motion
         if not s.pos or not M then
             place(goal)
@@ -3752,7 +3759,12 @@ end
 
 function W.toggle(row, page, item)
     local b = W.Switch(row)
-    function b.Refresh() b.SetOn(Options.Get(page, item) == true) end
+    -- A setting with no one value (shownAs(nil) gives a name for it, "Varies")
+    -- shows the switch between on and off.
+    function b.Refresh()
+        local v = Options.Get(page, item)
+        b.SetOn(v == true, v == nil and item.shownAs ~= nil and item.shownAs(nil) ~= nil)
+    end
     b:SetScript("OnClick", function()
         if row.disabled then return end
         if Options.Set(page, item, Options.Get(page, item) ~= true) and item.set then
@@ -3823,8 +3835,10 @@ end
 -- (a typed number is kept as typed, not rounded to the step), width?, get(), set(v),
 -- preview(v)? (return true if a drag step was previewed; set is then called
 -- once on release), onRelease? (every change by hand is held and set just
--- after release, the UI scale), disabled()?. f.Refresh() shows get()'s value, sliding
--- there FAST if it changed from elsewhere.
+-- after release, the UI scale), disabled()?, shownAs(v)? (shownAs(nil) names a
+-- setting with no one value, "Varies": the box shows it and the knob hides until
+-- a value is picked). f.Refresh() shows get()'s value, sliding there FAST if it
+-- changed from elsewhere.
 function W.Slider(parent, spec)
     local item = spec
     local function get() return spec.get() end
@@ -3887,6 +3901,10 @@ function W.Slider(parent, spec)
         if not box:HasFocus() then box:SetText(W.FormatValue(item, W.SnapValue(item, v))) end
     end
     local shownV
+    local thumb = s:GetThumbTexture()
+    local function knobShown(on)
+        if type(thumb) == "table" then thumb:SetAlpha(on and 1 or 0) end
+    end
     function f.Refresh()
         local lo, hi = s:GetMinMaxValues()
         if lo ~= item.min or hi ~= item.max then
@@ -3896,7 +3914,20 @@ function W.Slider(parent, spec)
             updating = false
             shownV = nil
         end
-        local v = get() or item.min
+        local raw = get()
+        local none = raw == nil and spec.shownAs and spec.shownAs(nil)
+        f.varies = none or nil
+        if none then
+            DUI.Motion.Tween(f, 0, 0, 0)
+            shownV = nil
+            show(item.min)
+            look.Fill(0)
+            knobShown(false)
+            if not box:HasFocus() then box:SetText(Options.Text(none)) end
+            return
+        end
+        knobShown(true)
+        local v = raw or item.min
         local from = shownV
         shownV = v
         local M = DUI.Motion
@@ -3911,7 +3942,7 @@ function W.Slider(parent, spec)
         show(v)
         if not box:HasFocus() then box:SetText(W.FormatValue(item, v)) end
     end
-    s:SetScript("OnSizeChanged", function() paintFill(get() or item.min) end)
+    s:SetScript("OnSizeChanged", function() if not f.varies then paintFill(get() or item.min) end end)
     s:SetScript("OnValueChanged", function(_, v)
         if updating then return end
         if off() then
@@ -3919,6 +3950,7 @@ function W.Slider(parent, spec)
             return
         end
         v = W.SnapValue(item, v)
+        knobShown(true)
         DUI.Motion.Tween(f, 0, 0, 0)   -- the hand wins over a slide under way
         shownV = v
         paintFill(v)
@@ -3960,7 +3992,7 @@ function W.slider(row, page, item)
     -- after the row is drawn reaches the slider on its next refresh.
     local RANGE = { min = true, max = true, step = true }
     local f = W.Slider(row, setmetatable({ unit = item.unit, snapTo = item.snapTo, free = item.free,
-        onRelease = item.onRelease,
+        onRelease = item.onRelease, shownAs = item.shownAs,
         get = function() return Options.Get(page, item) end,
         set = function(v) Options.Set(page, item, v) end,
         preview = function(v) return Options.Preview(page, item, v) end,

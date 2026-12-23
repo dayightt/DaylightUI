@@ -42,6 +42,9 @@ local function world()
     _G.UnitGroupRolesAssigned = function() return stub.role or "DAMAGER" end
     Enum.TooltipDataLineType = { QuestObjective = 8, QuestTitle = 17, QuestPlayer = 18 }
     _G.C_TooltipInfo = { GetUnit = function(u) return stub.tooltips and stub.tooltips[u] end }
+    -- The game's own wording of a tooltip's level line.
+    _G.TOOLTIP_UNIT_LEVEL, _G.TOOLTIP_UNIT_LEVEL_TYPE = "Level %s", "Level %s (%s)"
+    _G.TOOLTIP_UNIT_LEVEL_RACE, _G.TOOLTIP_UNIT_LEVEL_RACE_TYPE = "Level %s %s", "Level %s %s (%s)"
     stub.units = {
         player = { name = "Me", class = "PRIEST", isPlayer = true },
         nameplate1 = { name = "Searing Whelp", hostile = true, reaction = 2, health = 60, maxHealth = 100, pct = 60 },
@@ -1453,6 +1456,24 @@ T.test("nameplates: NPC names wear their reaction color; guilds and jobs go unde
     T.falsy(player.sub:IsShown()); T.falsy(friend.sub:IsShown(), "both can be turned off")
     stub.tooltips = nil
     _G.GetGuildInfo = nil
+end)
+
+T.test("nameplates: a level line isn't a job on a Russian client", function()
+    local levels = { "Уровень 32", "Уровень 32 (элита)", "Гуманоид 32-го уровня", "Гуманоид 32-го уровня (элита)" }
+    login(function()
+        -- The client's own strings: the creature type goes before the level.
+        _G.TOOLTIP_UNIT_LEVEL, _G.TOOLTIP_UNIT_LEVEL_TYPE = "Уровень %s", "Уровень %s (%s)"
+        _G.TOOLTIP_UNIT_LEVEL_RACE = "%2$s %1$s-го уровня"
+        _G.TOOLTIP_UNIT_LEVEL_RACE_TYPE = "%2$s %1$s-го уровня (%3$s)"
+        stub.tooltips = { nameplate1 = { lines = { { leftText = "Searing Whelp" }, { leftText = "Хозяин таверны" } } } }
+    end)
+    local p = added("nameplate1")
+    T.eq(p.sub.__text, "Хозяин таверны", "a job shows")
+    for _, text in ipairs(levels) do
+        stub.tooltips.nameplate1.lines[2].leftText = text
+        T.isnil(stub.nameplates.Plate.RoleOf("nameplate1"), text)
+    end
+    stub.tooltips = nil
 end)
 
 T.test("nameplates: a quest target gets the gold mark until it's done", function()

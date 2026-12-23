@@ -1063,6 +1063,33 @@ T.test("padbars: a mouse click on a button presses the game's button it stands f
     end)
 end)
 
+T.test("padbars: turning the Tight layout on lays the click spots again once the sets have glided there", function()
+    withMouse(function()
+        local DUI = mouseSetup()
+        stub.RunTimers()
+        local later, saved = {}, C_Timer.After
+        C_Timer.After = function(d, fn)
+            if d == PB().GLIDE then later[#later + 1] = fn end
+            return saved(d, fn)
+        end
+        DUI:Set("ActionBars", "padBars.tight", true)
+        C_Timer.After = saved
+        T.truthy(#later > 0, "a refresh waits for the glide")
+        -- The sets arrive at their new spots.
+        local moved = { top = { 960, 120 }, left = { 860, 120 }, right = { 1060, 120 }, bottom = { 960, 60 } }
+        for set, at in pairs(moved) do PB().Set(set).__center = at end
+        stub.RunTimers()
+        for set, at in pairs(moved) do
+            local k = PB().Set(set):GetEffectiveScale() / UIParent:GetEffectiveScale()
+            local gx, gy = PB().Goal(set, 1, "top")
+            local _, _, _, x, y = clicker(set, 1):GetPoint(1)
+            T.near(x, (at[1] + gx) * k, 0.01, set); T.near(y, (at[2] + gy) * k, 0.01, set)
+        end
+        T.deq(stub.errors, {})
+        done()
+    end)
+end)
+
 T.test("padbars: the click spots lie where the pictures rest, and follow a set that is moved", function()
     withMouse(function()
         local DUI = mouseSetup()
@@ -1223,5 +1250,368 @@ T.test("padbars: Button tooltips set to Never holds for the controller bars too"
         stub.MouseLeave(f)
         T.eq(tip:GetAlpha(), 1)
     end)
+    done()
+end)
+
+-- Tight layout (padBars.tight): the left, top and right sets in one row, the
+-- bottom set under the top one, one switch instead of moving each set by hand.
+local function setMiddle(set)
+    -- Each set's middle from the group's middle, with no game bars to go by:
+    -- a 202 tall group, its bottom edge 70 up.
+    local x, y = spot(PB().Set(set))
+    return x, y - (70 + 101 - UIParent:GetHeight() / 2)
+end
+
+T.test("padbars: Tight layout is off by default and the sets sit as the game's", function()
+    local DUI = setup()
+    T.falsy(DUI:Get("ActionBars", "padBars.tight"))
+    T.falsy(PB().Tight())
+    local x, y = setMiddle("left")
+    T.near(x, -195, 0.01); T.near(y, 0, 0.01)
+    x, y = setMiddle("top")
+    T.near(x, 0, 0.01); T.near(y, 58, 0.01)
+    T.isnil(PB().TightBox())
+    done()
+end)
+
+T.test("padbars: Tight layout puts LT, top and RT in one row and LT+RT under the top set, each clear of the next held", function()
+    local DUI, main = setup()
+    DUI:Set("ActionBars", "padBars.tight", true)
+    stub.RunTimers()
+    -- A set held (125%) reaches 139 to the side and 43 up and down, at rest 108 and 33.
+    -- Only one set is held at a time, so two neighbors are a held one and one at rest apart.
+    local x, y = setMiddle("bottom")
+    T.near(x, 0, 0.01); T.near(y, -101 + 43, 0.01, "the group's bottom edge stays the game's")
+    local tx, ty = setMiddle("top")
+    T.near(tx, 0, 0.01); -- Held, a row set's button prompts hang 5 under it (14 / 2 - 2).
+    T.near(ty, -58 + 33 + 43 + 5 + 6, 0.01, "the row clears the bottom set and its own prompts by the gap")
+    local lx, ly = setMiddle("left")
+    local rx, ry = setMiddle("right")
+    T.near(ly, ty, 0.01); T.near(ry, ty, 0.01, "one row")
+    T.near(lx, -(139 + 108 + 6), 0.01); T.near(rx, 139 + 108 + 6, 0.01)
+    -- Held, every set's buttons stay off its neighbors'.
+    for _, hold in ipairs({ { true, false }, { false, true }, { true, true }, { false, false } }) do
+        Fake.Hold(main, hold[1], hold[2]); look(); settle()
+        local boxes = {}
+        for _, set in ipairs(PB().SETS) do
+            local sx, sy = setMiddle(set)
+            local l, r, b, t = math.huge, -math.huge, math.huge, -math.huge
+            for i = 1, 8 do
+                local f = copy(set, i)
+                local _, _, _, fx, fy = f:GetPoint(1)
+                local h = f:GetWidth() / 2
+                l, r = math.min(l, sx + fx - h), math.max(r, sx + fx + h)
+                b, t = math.min(b, sy + fy - h), math.max(t, sy + fy + h)
+            end
+            boxes[set] = { l, r, b, t }
+        end
+        for i, a in ipairs(PB().SETS) do
+            for j = i + 1, #PB().SETS do
+                local p, q = boxes[a], boxes[PB().SETS[j]]
+                local apart = p[2] <= q[1] or q[2] <= p[1] or p[4] <= q[3] or q[4] <= p[3]
+                T.truthy(apart, a .. " and " .. PB().SETS[j] .. " overlap")
+            end
+        end
+    end
+    -- Both triggers' label goes under its set, clear of the top set over it.
+    local _, rel, _, _, hy = PB().Hint("bottom"):GetPoint(1)
+    T.eq(rel, PB().Set("bottom"))
+    T.truthy(hy < -43, "under the bottom set")
+    local _, _, _, _, ly2 = PB().Hint("left"):GetPoint(1)
+    T.near(ly2, PB().HINT.y, 0.01, "the others stay over theirs")
+    -- Off again: back where the game's are.
+    DUI:Set("ActionBars", "padBars.tight", false)
+    stub.RunTimers()
+    lx, ly = setMiddle("left")
+    T.near(lx, -195, 0.01); T.near(ly, 0, 0.01)
+    local _, _, _, _, hy2 = PB().Hint("bottom"):GetPoint(1)
+    T.near(hy2, PB().HINT.y, 0.01)
+    done()
+end)
+
+T.test("padbars: in the Tight layout a set's own size and spacing move its neighbors, a Hidden set takes no room", function()
+    local DUI = setup()
+    DUI:Set("ActionBars", "padBars.tight", true)
+    stub.RunTimers()
+    local before = setMiddle("left")
+    setOpt(DUI, "top", "heldSize", 200)
+    -- Held at 200%: the D-pad's far button at -119 * 1.6 = -190.4, 64 across.
+    local lx = setMiddle("left")
+    T.near(lx, -(190.4 + 32 + 108 + 6), 0.01)
+    T.truthy(lx < before, "moved out")
+    setOpt(DUI, "top", "heldSize", 125)
+    setOpt(DUI, "left", "shape", "row")
+    lx = setMiddle("left")
+    -- A held row: 4 at 40 and 4 at 38 with 7 gaps of 6, 354 across, next to the top set at rest.
+    T.near(lx, -(108 + 177 + 6), 0.01)
+    setOpt(DUI, "bottom", "visible", "hidden")
+    local _, ty = setMiddle("top")
+    -- Only the class buttons' row is left under it (half of one, the game's size).
+    local half = PB().ClassSize() / 2
+    T.near(half, 22.5, 0.01, "measured from the game's button")
+    T.near(ty, -101 + half + 43 + 5 + 6, 0.01, "only the class buttons under the row")
+    done()
+end)
+
+T.test("padbars: a set moved by hand stays put in the Tight layout, Reset brings it in", function()
+    local DUI = setup()
+    DUI.Movers.MoveTo(PB().MOVERS.left, -500, 100)
+    DUI:Set("ActionBars", "padBars.tight", true)
+    stub.RunTimers()
+    local x, y = spot(PB().Set("left"))
+    T.near(x, -500, 0.5); T.near(y, 100, 0.5)
+    DUI.Movers.Reset(PB().MOVERS.left)
+    local lx = setMiddle("left")
+    T.near(lx, -(139 + 108 + 6), 0.01)
+    done()
+end)
+
+T.test("padbars: what starts above the controller bars clears the Tight layout's box instead of the game's", function()
+    local DUI, main = setup()
+    local w = UIParent:GetWidth()
+    function main:GetLeft() return w / 2 - 328 end
+    function main:GetRight() return w / 2 + 328 end
+    function main:GetBottom() return 70 end
+    function main:GetTop() return 272 end
+    main:Show()
+    local game = DUI.Movers.PadBars()
+    T.truthy(game, "the game's box")
+    T.near(game.t - game.b, 202, 0.01)
+    DUI:Set("ActionBars", "padBars.tight", true)
+    stub.RunTimers()
+    local box = DUI.Movers.PadBars()
+    local l, r, b, t = PB().TightBox()
+    local mx, my = (game.l + game.r) / 2, (game.b + game.t) / 2
+    T.near(box.l, mx + l, 0.01); T.near(box.r, mx + r, 0.01)
+    T.near(box.b, game.b, 0.01, "same bottom edge")
+    -- The row's top: 29 + 43, where the game's top set reaches 101.
+    T.near(t, 29 + 43, 0.01)
+    T.near(box.t, my + t, 0.01)
+    T.truthy(box.t < game.t, "lower than the game's bars, so what sits above starts lower")
+    -- The bars off, the game's box again.
+    DUI:Set("ActionBars", "padBars.enabled", false)
+    stub.RunTimers()
+    local back = DUI.Movers.PadBars()
+    T.near(back.t, game.t, 0.01)
+    done()
+end)
+
+
+-- A frame's first point is the one it had (frames compared as themselves).
+local function samePoint(f, was, msg)
+    local now = { f:GetPoint(1) }
+    for i = 1, 5 do T.eq(now[i], was[i], msg) end
+end
+
+T.test("padbars: in the Tight layout the class buttons sit beside both triggers' set with their hints under them, and go back", function()
+    local DUI = setup()
+    local unit = _G.GamepadMainActionBarFrame.PageUnit
+    local lb, rb = unit.LeftClassAction, unit.RightClassAction
+    local lh, rh = unit.LeftInputPrompt, unit.RightInputPrompt
+    -- Where a piece is: its middle's offset from the screen's middle.
+    local function at(f)
+        local point, rel, relPoint, x, y = f:GetPoint(1)
+        if rel ~= UIParent then              -- a hint, hung under its button
+            local bx, by = at(rel)
+            return bx + x, by + y
+        end
+        T.eq(point, "CENTER")
+        if relPoint == "BOTTOM" then y = y - UIParent:GetHeight() / 2 end
+        return x, y
+    end
+    local function points(f) return { f:GetPoint(1) } end
+    local lp0, hp0 = points(lb), points(lh)
+    DUI:Set("ActionBars", "padBars.tight", true)
+    stub.RunTimers()
+    local bx, by = spot(PB().Set("bottom"))
+    local w = 139                       -- both triggers' set held reaches 139 to the side
+    local off = w + 6 + PB().ClassSize() / 2
+    local x, y = at(lb)
+    T.near(x, bx - off, 0.01); T.near(y, by, 0.01)
+    x, y = at(rb)
+    T.near(x, bx + off, 0.01); T.near(y, by, 0.01)
+    x, y = at(lh)
+    T.near(x, bx - off, 0.01); T.near(y, by - 30, 0.01, "LB+LT under its button")
+    x, y = at(rh)
+    T.near(x, bx + off, 0.01); T.near(y, by - 30, 0.01)
+    -- Clear of the row above and of the left trigger's set.
+    local _, lsy = spot(PB().Set("left"))
+    T.truthy(by + PB().ClassSize() / 2 < lsy - 43, "under the row")
+    -- In the lift's box too.
+    local l, r, b = PB().TightBox()
+    T.truthy(l <= -(off + PB().ClassSize() / 2) + 0.01 and r >= off + PB().ClassSize() / 2 - 0.01)
+    -- A bigger set pushes them out.
+    setOpt(DUI, "bottom", "heldSize", 200)
+    stub.RunTimers()
+    bx = spot(PB().Set("bottom"))
+    x = at(rb)
+    T.near(x, bx + 190.4 + 32 + 6 + PB().ClassSize() / 2, 0.01, "out with the set")
+    -- Off puts them back exactly.
+    DUI:Set("ActionBars", "padBars.tight", false)
+    stub.RunTimers()
+    samePoint(lb, lp0, "the button back on the game's points")
+    samePoint(lh, hp0, "its hint too")
+    T.eq(lb:GetNumPoints(), 1)
+    T.deq(stub.errors, {}, "nothing errored")
+    done()
+end)
+
+T.test("padbars: in a fight the class buttons wait for its end, and the bars off puts them back", function()
+    local DUI = setup()
+    local unit = _G.GamepadMainActionBarFrame.PageUnit
+    local lb = unit.LeftClassAction
+    local p0 = { lb:GetPoint(1) }
+    stub.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    DUI:Set("ActionBars", "padBars.tight", true)
+    stub.RunTimers()
+    samePoint(lb, p0, "not moved in a fight")
+    stub.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    stub.RunTimers()
+    local _, rel = lb:GetPoint(1)
+    T.eq(rel, UIParent, "moved once the fight ended")
+    DUI:Set("ActionBars", "padBars.enabled", false)
+    stub.RunTimers()
+    samePoint(lb, p0, "back with Daylight UI's bars off")
+    done()
+end)
+
+T.test("padbars: in the Tight layout the row keeps clear of its button prompts only while they show and hang down", function()
+    local DUI = setup()
+    DUI:Set("ActionBars", "padBars.tight", true)
+    stub.RunTimers()
+    local _, ty = setMiddle("top")
+    T.near(ty, -58 + 33 + 43 + 5 + 6, 0.01, "the prompts under the held row")
+    for _, set in ipairs({ "top", "left", "right" }) do setOpt(DUI, set, "glyphs", "none") end
+    stub.RunTimers()
+    _, ty = setMiddle("top")
+    T.near(ty, -58 + 33 + 43 + 6, 0.01, "no prompts, no room for them")
+    for _, set in ipairs({ "top", "left", "right" }) do
+        setOpt(DUI, set, "glyphs", "all"); setOpt(DUI, set, "glyphCorner", "TOPRIGHT")
+    end
+    stub.RunTimers()
+    _, ty = setMiddle("top")
+    T.near(ty, -58 + 33 + 43 + 6, 0.01, "prompts on top hang away from the bottom set")
+    setOpt(DUI, "top", "glyphSize", 24)
+    setOpt(DUI, "top", "glyphCorner", "BOTTOMLEFT")
+    stub.RunTimers()
+    _, ty = setMiddle("top")
+    T.near(ty, -58 + 33 + 43 + 10 + 6, 0.01, "bigger prompts under the row, shown always")
+    done()
+end)
+
+T.test("padbars: turning the Tight layout on or off glides the shown sets to their new spots", function()
+    local DUI = setup()
+    local M = DaylightUI.Motion
+    local glides, real = {}, M.Glide
+    M.Glide = function(f, dx, dy, dur) glides[#glides + 1] = { f = f, dx = dx, dy = dy }; return real(f, dx, dy, dur) end
+    local before = {}
+    for _, set in ipairs(PB().SETS) do before[set] = { PB().Set(set):GetPoint(1) } end
+    DUI:Set("ActionBars", "padBars.tight", true)
+    stub.RunTimers()
+    M.Glide = real
+    T.truthy(#glides > 0, "it glided")
+    for _, g in ipairs(glides) do
+        local set
+        for _, s in ipairs(PB().SETS) do if PB().Set(s) == g.f then set = s end end
+        T.truthy(set, "a set glided")
+        local _, _, _, x, y = g.f:GetPoint(1)
+        T.near(x + g.dx, before[set][4], 0.01, set .. " starts where it stood")
+        T.near(y + g.dy, before[set][5], 0.01)
+    end
+    T.deq(stub.errors, {}, "nothing errored")
+    done()
+end)
+
+-- Button shapes (padShape): one shape for every button on the controller bars,
+-- or Mixed, the game's round face buttons and square D-pad sides.
+local function shapes()
+    local skin, out = stub.actionbars.Skin, {}
+    for _, set in ipairs(PB().SETS) do
+        for i = 1, 8 do out[#out + 1] = skin.GetParts(copy(set, i)).shape or "square" end
+    end
+    return out
+end
+
+T.test("padbars: Button shapes is Mixed by default: round face buttons, square D-pad sides", function()
+    local DUI = setup()
+    T.eq(DUI:Get("ActionBars", "padShape"), "mixed")
+    local s = shapes()
+    for n, shape in ipairs(s) do
+        local i = (n - 1) % 8 + 1
+        T.eq(shape, i >= PB().ROUND_FROM and "circle" or "square", "button " .. n)
+    end
+    done()
+end)
+
+T.test("padbars: Button shapes gives every button on the bars one shape, live, and Mixed brings the game's back", function()
+    local DUI = setup()
+    for _, pick in ipairs({ "square", "circle", "diamond", "hexagon", "octagon", "shield" }) do
+        DUI:Set("ActionBars", "padShape", pick)
+        stub.RunTimers()
+        for n, shape in ipairs(shapes()) do T.eq(shape, pick, pick .. " button " .. n) end
+    end
+    DUI:Set("ActionBars", "padShape", "mixed")
+    stub.RunTimers()
+    local s = shapes()
+    T.eq(s[1], "square"); T.eq(s[5], "circle")
+    T.deq(stub.errors, {}, "nothing errored")
+    done()
+end)
+
+T.test("padbars: with one shape for all, the face buttons take the D-pad's size and spacing; Mixed keeps the game's", function()
+    local DUI = setup()
+    local function half(set, on)
+        local as = on and set or (set == "top" and "left" or "top")
+        local out = {}
+        for i = 1, 8 do out[i] = { PB().Goal(set, i, as) } end
+        return out
+    end
+    local mixed = half("top", false)
+    T.truthy(mixed[5][3] < mixed[1][3], "Mixed: face buttons smaller, like the game's")
+    DUI:Set("ActionBars", "padShape", "hexagon")
+    stub.RunTimers()
+    for _, on in ipairs({ false, true }) do
+        local g = half("top", on)
+        for i = 5, 8 do
+            local m = PB().MIRROR[i]
+            T.near(g[i][3], g[m][3], 0.01, "size of " .. i)
+            T.near(g[i][1], -g[m][1], 0.01, "side spot of " .. i)
+            T.near(g[i][2], g[m][2], 0.01, "height of " .. i)
+        end
+    end
+    -- The copies on screen are laid out again for it.
+    local f = copy("top", 5)
+    T.near(f:GetWidth(), copy("top", 1):GetWidth(), 0.5, "the face copy grows to the D-pad's size")
+    DUI:Set("ActionBars", "padShape", "mixed")
+    stub.RunTimers()
+    T.truthy(copy("top", 5):GetWidth() < copy("top", 1):GetWidth() - 1, "Mixed brings the game's size back")
+    T.deq(stub.errors, {})
+    done()
+end)
+
+T.test("padbars: Mixed follows the shape picked for all bars; Button shapes leaves the other bars alone", function()
+    local DUI = setup({ ab = { look = { shape = "hexagon" } } })
+    for _, shape in ipairs(shapes()) do T.eq(shape, "hexagon", "Mixed takes the bars' shape") end
+    DUI:Set("ActionBars", "padShape", "diamond")
+    stub.RunTimers()
+    T.eq(stub.actionbars.Skin.LookFor(nil).shape, "hexagon", "the other bars keep theirs")
+    T.eq(DUI:Get("ActionBars", "look.shape"), "hexagon")
+    done()
+end)
+
+T.test("padbars: one shape for all widens a Row set, and the Tight layout makes room for it", function()
+    local DUI = setup()
+    DUI:Set("ActionBars", "padBars.tight", true)
+    setOpt(DUI, "left", "shape", "row")
+    stub.RunTimers()
+    -- Held: 4 at 40 and 4 at 38 with 7 gaps of 6, 354 across.
+    T.near(setMiddle("left"), -(108 + 177 + 6), 0.01)
+    DUI:Set("ActionBars", "padShape", "square")
+    stub.RunTimers()
+    -- All at 40: 362 across.
+    T.near(setMiddle("left"), -(108 + 181 + 6), 0.01)
+    T.deq(stub.errors, {})
     done()
 end)

@@ -2180,3 +2180,95 @@ T.test("a held D-pad side steps at once, repeats after a wait, and stops when le
     T.falsy(DUI.RepeatDriver():IsShown())
     clear()
 end)
+
+T.test("pad bind: the collections poll runs only while the journal is open, and gives Y back once it closes", function()
+    local DUI = stub.Load()
+    fresh(strict(true))
+    local Pad = DUI.Pad
+    local poll = Pad.CollectionPoll
+    T.truthy(poll, "built at login")
+    T.falsy(poll:IsShown(), "nothing runs before the journal exists")
+    -- The journal loads on demand, after login.
+    local journal = CreateFrame("Frame", "CollectionsJournal", UIParent)
+    journal:Hide()
+    local row = CreateFrame("Button", nil, journal)
+    row.index, row.spellID = 3, 458
+    local savedJ, savedNav = _G.C_MountJournal, _G.SmartNavigation
+    _G.C_MountJournal = {
+        GetDisplayedMountInfo = function(i) if i == 3 then return "Horse", 458, "horse-icon", false, true, 0, false, false, nil, false, true, 7 end end,
+        Pickup = function() end,
+    }
+    _G.SmartNavigation = { GetCurrentButton = function() return row end }
+    stub.FireEvent("ADDON_LOADED", "Blizzard_Collections")
+    T.falsy(poll:IsShown(), "still idle while the journal is closed")
+    journal:Show()
+    T.truthy(poll:IsShown(), "runs once the journal opens")
+    stub.RunOnUpdate(poll, 1)
+    T.eq(stub.overrides.PAD4 and stub.overrides.PAD4.click, Pad.COLLECTION_BIND, "Y is the bind")
+    journal:Hide()
+    stub.RunOnUpdate(poll, 1)
+    T.eq(stub.overrides.PAD4, nil, "Y is the game's again")
+    T.falsy(poll:IsShown(), "and the poll stops")
+    _G.CollectionsJournal = nil
+    _G.C_MountJournal, _G.SmartNavigation = savedJ, savedNav
+    stub.RunTimers()
+    clearAll()
+end)
+
+T.test("pad bind: Y on a collected mount in the game's collections brings up the bind prompt, with its hint", function()
+    local DUI = stub.Load()
+    fresh(strict(true))
+    stub.ActionSlots({})
+    padBars(200)
+    local Pad = DUI.Pad
+    local journal = CreateFrame("Frame", "CollectionsJournal", UIParent)
+    journal:Show()
+    local row = CreateFrame("Button", nil, journal)
+    row.index, row.spellID = 3, 458
+    local icon = CreateFrame("Button", nil, row)
+    local collected = true
+    local savedJ, savedNav, savedPlace = _G.C_MountJournal, _G.SmartNavigation, _G.PlaceAction
+    _G.C_MountJournal = {
+        GetDisplayedMountInfo = function(i) if i == 3 then return "Horse", 458, "horse-icon", false, true, 0, false, false, nil, false, collected, 7 end end,
+        GetMountInfoByID = function(id) if id == 7 then return "Horse", 458 end end,
+        Pickup = function(i) if i == 3 then stub.cursor = { "mount", 7 } end end,
+    }
+    local placed
+    _G.PlaceAction = function(slot)
+        if stub.cursor and stub.cursor[1] == "mount" then placed = { slot, stub.cursor[2] } end
+        return savedPlace(slot)
+    end
+    local at = icon
+    _G.SmartNavigation = { GetCurrentButton = function() return at end }
+    Pad.CollectionKey()
+    T.eq(stub.overrides.PAD4 and stub.overrides.PAD4.click, Pad.COLLECTION_BIND, "Y is the bind")
+    -- The hint bar says so, under the journal, as in the bags.
+    T.truthy(Pad.hints and Pad.hints:IsShown(), "the hint bar shows")
+    T.eq(Pad.hints.owner, Pad.CollectionHints)
+    T.eq(Pad.hints.pieces[1].text:GetText(), CONTEXT_ACTION_LABEL_BIND_TO_GAMEPAD_ACTION_BAR or DUI.L["Bind"])
+    stub.PressKey("PAD4")
+    T.truthy(Pad.prompt, "the prompt is up")
+    T.eq(Pad.prompt.name:GetText(), "Horse")
+    stub.keysDown.PADLTRIGGER = true
+    stub.PressKey("PAD1")
+    stub.keysDown.PADLTRIGGER = nil
+    T.deq(placed, { 211, 7 }, "the mount on LT's face down button")
+    T.falsy(Pad.prompt)
+    -- Not collected, or away from the collections: Y stays the game's.
+    collected = false
+    Pad.CollectionKey(true)
+    T.eq(stub.overrides.PAD4, nil)
+    collected = true
+    Pad.CollectionKey()
+    T.truthy(stub.overrides.PAD4)
+    at = CreateFrame("Button", nil, UIParent)
+    Pad.CollectionKey()
+    T.eq(stub.overrides.PAD4, nil)
+    stub.RunTimers()
+    T.falsy(Pad.hints:IsShown(), "and the hint bar goes with it")
+    journal:Hide()
+    _G.CollectionsJournal = nil
+    _G.C_MountJournal, _G.SmartNavigation, _G.PlaceAction = savedJ, savedNav, savedPlace
+    _G.C_GamepadUI, _G.GamepadMainActionBarFrame = nil, nil
+    clearAll()
+end)

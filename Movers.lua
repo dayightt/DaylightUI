@@ -418,7 +418,17 @@ local function padBars()
     if not (finite(l) and finite(r) and finite(t) and finite(b)) then return nil end
     local k = ratio(bars)
     local cx, cy = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
-    return { l = l * k - cx, r = r * k - cx, t = t * k - cy, b = b * k - cy }
+    local box = { l = l * k - cx, r = r * k - cx, t = t * k - cy, b = b * k - cy }
+    -- Daylight UI's controller bars in another layout than the game's give the
+    -- box they take instead, from the game bars' middle (PadBars.TightBox).
+    if Movers.PadBox then
+        local bl, br, bb, bt = Movers.PadBox()
+        if bl then
+            local mx, my = (box.l + box.r) / 2, (box.b + box.t) / 2
+            return { l = mx + bl, r = mx + br, b = my + bb, t = my + bt }
+        end
+    end
+    return box
 end
 
 -- The game's controller bars' box, for pieces placed outside the movers (the

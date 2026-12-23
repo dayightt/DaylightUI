@@ -785,7 +785,7 @@ ns.OPTIONS = { pages = {
             { type = "dropdown", key = "friendly.castWhen", since = "3.0.4", label = "Show the cast bar",
               values = { always = "Always", combat = "In a fight", nocombat = "Out of a fight" },
               order = { "always", "combat", "nocombat" },
-              desc = "When friendly plates show their cast bar: always, only while you're in a fight (who's healing in a dungeon), or only out of one (who's making a portal in town).",
+              desc = "When friendly plates show their cast bar: always, only while you're in a fight (who's healing), or only out of one (who's making a portal in town).",
               disabled = function(get) return not get("friendly.enabled") or not get("friendly.cast") end },
             { type = "dropdown", key = "friendly.healthColor", label = "Friendly health bar color",
               desc = "Friendly health bars in their class or reaction color, a class gradient, green to red by health, one color, or a gradient in colors you pick.",

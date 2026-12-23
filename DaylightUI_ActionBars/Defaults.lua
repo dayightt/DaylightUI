@@ -54,6 +54,7 @@ ns.DEFAULTS = {
     bagBarFade = DaylightUI.Fade.Defaults({ delay = 3 }),
     microMenuFade = DaylightUI.Fade.Defaults({ delay = 3 }),
     padBarsFade = DaylightUI.Fade.Defaults({ delay = 3 }), -- the game's controller crossbar
+    padShape = "mixed",     -- the controller bars' button shapes: mixed (the game's) or one for all (Skin.LookFor)
     padTargetMarks = true,  -- the green L and red R markers above the controller bars (PadSkin.lua)
     padTriggerHints = true, -- the LT, RT and LT+RT hints under the controller bars (PadSkin.lua)
     padClassHints = true,   -- the LB+LT and RB+RT hints under the class buttons (PadSkin.lua)
@@ -61,8 +62,9 @@ ns.DEFAULTS = {
     -- (PadBars.SET_KEYS). visible = always | held | hidden; heldSize and restSize
     -- are % of a button, restAlpha % of full, spacing % of the game's gaps;
     -- shape = cross | row; glyphs = held | all | none. hint is unused on top,
-    -- marks and markSize on all but top.
-    padBars = { enabled = true, flash = true, ripple = true, sets = {
+    -- marks and markSize on all but top. tight: the sets in the Tight layout
+    -- (PadBars.TightSpots) instead of the game's.
+    padBars = { enabled = true, flash = true, ripple = true, tight = false, sets = {
         top = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
                 empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
                 marks = true, markSize = 28 },

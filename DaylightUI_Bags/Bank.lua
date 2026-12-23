@@ -271,7 +271,7 @@ local function updateFooter(f)
     f.buyTab:SetShown(canBuy)
     -- Deposit reagents only where the bank supports it.
     f.depositOn = bankType ~= nil and call(bankFn("DoesBankTypeSupportAutoDeposit"), bankType) == true
-    ns.Window.LayoutTools(f)
+    ns.Window.ToolsChanged(f)
     -- Gold transfer only for banks that hold gold (the account bank).
     local holdsGold = bankType ~= nil and call(bankFn("DoesBankTypeSupportMoneyTransfer"), bankType) == true
     f.deposit:SetShown(holdsGold)

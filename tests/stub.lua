@@ -629,6 +629,9 @@ function Widget:SetScript(h, fn)
     local w = h == "OnDragStop" and rawget(self, "__dragStop")
     if w and fn == w.call then fn = w.fn end
     self.__scripts[h] = fn
+    -- A hover script turns a frame's clicks back on (seen in game on the map pins),
+    -- so SetMouseClickEnabled(false) has to come after it.
+    if fn and (h == "OnEnter" or h == "OnLeave") and self.__clicks == false then self.__clicks = true end
 end
 function Widget:GetScript(h)
     local fn = self.__scripts[h]
@@ -1185,6 +1188,8 @@ function Widget:SetText(t)
     -- text again: its text and width read secret (and its inline icons don't
     -- draw, seen in game) until SetToDefaults. Pooled texts keep it on reuse.
     if isSecret(t) and rawget(self, "__type") == "FontString" then self.__secretAspect = true end
+    -- Seen in game: a hidden edit box takes the text but runs no OnTextChanged.
+    if rawget(self, "__type") == "EditBox" and not self:IsShown() then return end
     local fn = self.__scripts and self.__scripts.OnTextChanged
     if fn then fn(self, false) end
 end

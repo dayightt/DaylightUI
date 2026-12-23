@@ -606,10 +606,90 @@ local function padSetItems(set)
     return items
 end
 
+-- "All sets": each set's rows once, changing every set that has them at the same
+-- time (the top set has no trigger label). A row shows a value only while every
+-- set agrees, counts as changed while any set is off its own default, and grays
+-- out when it would on every set. The per-set rows stay the real ones, for
+-- search, jumps and Reset page; these are left out of search.
+local PAD_ALL_DESC = {
+    visible = "When every set shows. While held, the top set shows only while you hold no trigger, and each trigger's set only while you hold its trigger. Hidden takes the sets off the screen; their buttons still work from the controller.",
+    heldSize = "How big every set's buttons grow while you hold it, as a percent of a button's normal size.",
+    restSize = "How big every set's buttons are while you hold another set, as a percent of a button's normal size. Only sets with Visible set to Always show at rest.",
+    restAlpha = "How visible every set stays while you hold another set, as a percent: 100 is fully visible. Only sets with Visible set to Always show at rest.",
+    spacing = "How far apart every set's buttons sit, as a percent of the game's own spacing: 100 is the game's.",
+    shape = "Cross lays out every set's buttons like the controller: the D-pad on the left, the face buttons on the right. One row puts all eight side by side.",
+    empty = "Slots with nothing on them show as empty frames on every set. When off, they're left out and the rest keep their places.",
+    glyphs = "The small prompt of the controller button on each slot of every set: only while you hold the set, always, or never.",
+    glyphSize = "How big the controller button prompts on every set are.",
+    glyphCorner = "Which corner of each slot the controller button prompt sits in, on every set.",
+    hint = "The name of the trigger that brings each trigger's set up, like L2 or LT, shown with the set. When off, they're hidden; the triggers work the same.",
+    hintSize = "Text size of the trigger's name shown with each trigger's set.",
+}
+local function padAllItems()
+    local items = {}
+    for _, src in ipairs(padSetItems("left")) do
+        local s = type(src.key) == "string" and string.match(src.key, "^padBars%.sets%.left%.(.+)$")
+        if s and src.type ~= "button" then
+            -- The sets that have this row, and each one's own row.
+            local which, rows = {}, {}
+            for _, set in ipairs(ns.PadBars.SETS) do
+                for _, row in ipairs(padSetItems(set)) do
+                    if row.key == "padBars.sets." .. set .. "." .. s then
+                        which[#which + 1] = set
+                        rows[#rows + 1] = row
+                        break
+                    end
+                end
+            end
+            local function own(set) return ns.DEFAULTS.padBars.sets[set][s] end
+            local row = { type = src.type, label = src.label, desc = PAD_ALL_DESC[s], since = "3.0.5",
+                values = src.values, order = src.order, min = src.min, max = src.max, step = src.step, unit = src.unit,
+                noSearch = true, hidden = padOff, reset = true,
+                get = function()
+                    local v = ns.PadBars.Opt(which[1], s)
+                    for i = 2, #which do
+                        if ns.PadBars.Opt(which[i], s) ~= v then return nil end
+                    end
+                    return v
+                end,
+                isSet = function()
+                    for _, set in ipairs(which) do
+                        if ns.PadBars.Opt(set, s) ~= own(set) then return true end
+                    end
+                    return false
+                end,
+                -- nil (the row's reset) puts each set back to its own default.
+                set = function(v)
+                    DUI.Batch(function()
+                        for _, set in ipairs(which) do
+                            local to = v
+                            if to == nil then to = own(set) end
+                            DUI:Set("ActionBars", "padBars.sets." .. set .. "." .. s, to)
+                        end
+                    end)
+                end }
+            -- Sets that disagree: the row says so, whatever control it is.
+            row.shownAs = function(v) if v == nil then return "Varies" end end
+            if src.disabled then
+                row.disabled = function(get)
+                    for _, r in ipairs(rows) do
+                        if not (r.disabled and r.disabled(get)) then return false end
+                    end
+                    return true
+                end
+            end
+            items[#items + 1] = row
+        end
+    end
+    return items
+end
+
+-- The sets in order, All sets last; the card opens on All sets.
 local padSetChoices = {}
 for _, set in ipairs(ns.PadBars.SETS) do
     padSetChoices[#padSetChoices + 1] = { id = set, label = ns.PadBars.LABELS[set], items = padSetItems(set) }
 end
+padSetChoices[#padSetChoices + 1] = { id = "all", label = "All sets", items = padAllItems() }
 
 local padGroups = {
     { switch = "padBars.enabled", label = "Daylight UI controller bars", desc = "Daylight UI's own drawing of the controller bars. The game's buttons still take every press.", items = {
@@ -620,17 +700,23 @@ local padGroups = {
           desc = "The buttons of a set light up for a moment as you hold its trigger.", hidden = padOff },
         { type = "toggle", key = "padBars.ripple", label = "Ripple when held", since = "2.9.0",
           desc = "A soft ring of light spreads from a set as you hold its trigger.", hidden = padOff },
+        { type = "toggle", key = "padBars.tight", label = "Tight layout", since = "3.0.5",
+          search = "controller crossbar tight compact one row small low",
+          desc = "The left trigger's set, the top set and the right trigger's set side by side in one row, with both triggers' set under the top one and the class buttons beside it: the bars sit lower, leaving more room above them. Each set keeps its own size, spacing and layout, and stays clear of its neighbors as it grows. A set you moved stays where you put it; Reset position brings it into the layout. When off, the sets sit where the game puts them.",
+          hidden = padOff },
     } },
     -- Each set on its own, picked with Settings for.
     DaylightUI.Options.PickCard({ label = "Controller bar sets",
-        desc = "Each set's size, layout and when it shows. Pick the set with Settings for.",
-        pickDesc = "Which controller bar set the rows below change.",
+        desc = "Each set's size, layout and when it shows. Pick the set with Settings for, or All sets to change every one at once.",
+        pickDesc = "Which controller bar set the rows below change. All sets changes every set at once.",
         pickHidden = padOff,
         choices = padSetChoices,
+        start = "all",
         copy = { label = "Copy from", desc = "Another controller bar set whose settings to copy onto the one picked in Settings for.",
                  button = "Copy the set", buttonDesc = "Replaces the picked set's settings with the one above's. Where it sits stays.",
                  -- Nothing to copy while Daylight UI's controller bars are off, so the rows go with the rest.
-                 can = function() return DUI:Get("ActionBars", "padBars.enabled") ~= false end,
+                 -- Not onto All sets, which has no settings of its own.
+                 can = function(id) return id ~= "all" and DUI:Get("ActionBars", "padBars.enabled") ~= false end,
                  fn = function(from, to) ns.PadBars.CopySet(from, to) end } }),
     { label = "The game's controller bars", desc = "The game's own controller bars.", items = {
         { type = "toggle", key = "padTargetMarks", label = "Targeting markers",
@@ -641,6 +727,14 @@ local padGroups = {
           hidden = function() return not DaylightUI.Pad.On() end },
         { type = "toggle", key = "padClassHints", label = "Class button hints",
           desc = "The LB+LT and RB+RT under the round class buttons beside the bottom bar: paladin, druid and warrior spells, hunter and warlock pets. When off, they're hidden for a cleaner look; the buttons work the same.",
+          hidden = function() return not DaylightUI.Pad.On() end },
+        -- With Daylight UI's controller bars or the game's: it shapes both.
+        { type = "dropdown", key = "padShape", label = "Button shapes", since = "3.0.5",
+          values = { mixed = "Mixed", square = "All square", circle = "All round", diamond = "All diamond",
+                     hexagon = "All hexagon", octagon = "All octagon", shield = "All shield" },
+          order = { "mixed", "square", "circle", "diamond", "hexagon", "octagon", "shield" },
+          search = "controller crossbar button shape square round circle diamond hexagon octagon shield",
+          desc = "The outline the controller buttons are cut to, on Daylight UI's controller bars and the game's own. Mixed follows the shape picked for all bars, and with none picked is the game's: round face buttons, square D-pad buttons. Or one shape for every button, with the face buttons then the same size and spacing as the D-pad's. The menu wheel stays round.",
           hidden = function() return not DaylightUI.Pad.On() end },
     } },
     { label = "The game's controller bars fade", desc = "When the game's controller bars fade and how far, with its controller mode on.",

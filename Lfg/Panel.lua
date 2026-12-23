@@ -141,11 +141,11 @@ local function lockOver(row, key)
     if not lockTip then
         lockTip = CreateFrame("Frame", nil, row)
         lockTip:EnableMouse(true)
-        lockTip:SetMouseClickEnabled(false)
         lockTip:SetScript("OnEnter", function(self)
             W().Tooltip(self, self.name or "", L["Your game's language is always searched."])
         end)
         lockTip:SetScript("OnLeave", function() W().HideTooltip() end)
+        lockTip:SetMouseClickEnabled(false)   -- after the scripts: setting them turns clicks back on
     end
     if not key then
         if lockTip.row == row then lockTip:Hide(); lockTip.row = nil end

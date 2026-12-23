@@ -11,7 +11,21 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Controller", "Tight layout puts the controller bars in one row, lower on the screen. Turn it on under Controller › Action Bars (thanks lethevimlet)" },
+        { "Controller", "Pick one shape for every button on the controller bars, like all square or all hexagon (Controller › Action Bars, thanks lethevimlet)" },
+        { "Controller", "Change all four controller bar sets at once: pick All sets under Controller › Action Bars (thanks lethevimlet)" },
+        { "Controller", "Press Y on a mount, toy or pet in your collections to put it on a controller bar (thanks lethevimlet)" },
+        { "Bags", "At the bank, right-click a group's heading to move the whole group in or out. Turn it on under Bags (thanks Benjamin)" },
+        { "Bags", "The search box can be hidden, and the filters take its place (thanks Benjamin)" },
+    }, changed = {
+        { "Translations", "Traditional Chinese is now checked by a native speaker, and new players in Taiwan start with it (thanks johannjahng)" },
+        { "Translations", "200 more texts in Korean (thanks jSeunge) and the newest options in Simplified Chinese (thanks Levis)" },
+    }, fixed = {
+        { "World map", "Ctrl-clicking a map pin places a waypoint again (thanks tr0tsky0)" },
+        { "Nameplates", "On Russian clients, a mob's level no longer shows a second time under its name (thanks thorgnir)" },
+        { "Controller", "The right stick scrolls the quest you're reading beside the map (thanks lethevimlet)" },
+    } },
     { version = "3.0.4", date = "2026-12-21", summary = "Enemy players' short buffs like Divine Shield on their nameplates, cast bars for friendly players, a latency zone on your cast bar, flight times on the flight map, and Daylight UI in Brazilian Portuguese.", new = {
         { "Nameplates", "Enemy players' short buffs, like Divine Shield and Evasion, can show by their health bar. Turn it on under Nameplates › Auras" },
         { "Nameplates", "Friendly players' health bars can show what they're casting: always, only in a fight or only out of one. Turn it on under Nameplates › Friendly (thanks johannjahng)" },

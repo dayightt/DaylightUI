@@ -40,9 +40,12 @@ DUI.LANGUAGES = {
 -- Clients whose language shares another's file.
 DUI.LANGUAGE_FILE = { esMX = "esES", enGB = "enUS" }
 
--- Drafts no native speaker has checked whole: on only once a player picks
--- one, so a client in that language keeps English on Automatic.
+-- On only once a player picks one, so a client in that language keeps English
+-- on Automatic: drafts no native speaker has checked whole, and Traditional
+-- Chinese, which came when players in Taiwan already had Daylight UI in English.
 DUI.LANGUAGE_PICKED_ONLY = { zhTW = true, ptBR = true }
+-- Of those, the ones a brand new install on such a client starts with.
+DUI.LANGUAGE_FIRST = { zhTW = true }
 
 local fills = {}
 local later = {}
@@ -83,6 +86,11 @@ function DUI.AddLanguage(locale, fill)
     if fills[locale] then return end
     fills[locale] = fill
     if locale == fileOf(DUI.LOCALE) and not DUI.LANGUAGE_PICKED_ONLY[locale] then fill(DUI.L) end
+end
+
+-- A brand new install's language, saved like the player's own pick.
+function DUI.FirstLanguage(root)
+    if root.language == nil and DUI.LANGUAGE_FIRST[DUI.CLIENT_LOCALE] then root.language = DUI.CLIENT_LOCALE end
 end
 
 -- Puts the picked language on, once, as the saved variables load. nil or

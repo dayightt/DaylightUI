@@ -389,9 +389,7 @@ end
 local function makeRow()
     local row = CreateFrame("Frame", nil, holder)
     row:SetHeight(Feed.ROW_H)
-    -- Pointed at for the tooltip; clicks go through to the world.
     row:EnableMouse(true)
-    if row.SetMouseClickEnabled then row:SetMouseClickEnabled(false) end
     row:SetScript("OnEnter", enter)
     row:SetScript("OnLeave", leaveMouse)
     -- A log scrolls with the wheel: up goes back in time when the newest
@@ -399,6 +397,9 @@ local function makeRow()
     row:SetScript("OnMouseWheel", function(_, delta)
         Feed.Scroll((delta > 0) ~= (db("lootFeedGrow") == "down"))
     end)
+    -- Pointed at for the tooltip; clicks go through to the world. After the
+    -- scripts: setting them turns clicks back on.
+    if row.SetMouseClickEnabled then row:SetMouseClickEnabled(false) end
     row.shell = Style.Shell(row, shellOpts())
     slant(row)
     -- The icon in an outline of its quality, a dark well under it (the

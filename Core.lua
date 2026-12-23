@@ -1174,6 +1174,8 @@ DUI.RegisterEvent("ADDON_LOADED", function(_, name)
     if name == ADDON_NAME then
         DUI.DB.Init()
         if DUI.Palette then DUI.Palette.Apply() end
+        -- Nothing saved at all: a first install.
+        if DUI.DB.made == DUI.DB.Root() then DUI.FirstLanguage(DUI.DB.Root()) end
         -- The language picked on Appearance, before any module file reads its text.
         DUI.UseLanguage(DUI.DB.Root().language)
         -- Before any module builds its text.

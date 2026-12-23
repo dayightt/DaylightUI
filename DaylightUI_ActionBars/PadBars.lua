@@ -31,6 +31,19 @@ PadBars.REST = { square = 32, round = 30,
 PadBars.HELD = { square = 40, round = 38,
                  { -119, 0 }, { -75, 23 }, { -31, 0 }, { -75, -23 }, { 32, 0 }, { 70, 23 }, { 108, 0 }, { 70, -23 } }
 PadBars.HOME = 70           -- the group's bottom edge from the screen's, with no game bars to go by
+-- The Tight layout (padBars.tight): the left trigger's set, the top set and
+-- the right trigger's set side by side in one row, both triggers' set under the
+-- top one, the group's bottom edge where the game's is. Each set is as far from
+-- its neighbors as their own settings make them with one of the two held (only
+-- one set is ever held), plus this gap, so a set that grows never reaches the next.
+PadBars.TIGHT_GAP = 6
+-- The game's round class buttons (paladin, druid and warrior spells, hunter and
+-- warlock pets) go beside both triggers' set in the Tight layout, as far from it
+-- as the gap, with their LB+LT and RB+RT hints this far under them
+-- (MainActionBarFrame.xml). Their size when the game's can't be measured.
+PadBars.CLASS = { size = 40, drop = 30 }
+PadBars.CLASS_BUTTONS = { left = "LeftClassAction", right = "RightClassAction" }
+PadBars.CLASS_HINTS = { left = "LeftInputPrompt", right = "RightInputPrompt" }
 -- Each set is placed on its own in unlock mode. Its handle is the size of the
 -- game's small set.
 PadBars.SET_BOX = { 208, 68 }
@@ -153,7 +166,26 @@ function PadBars.BarsAt(set)
     return out
 end
 
-local function sizeOf(L, i, k) return (i >= PadBars.ROUND_FROM and L.round or L.square) * k end
+-- With one shape for every button (Button shapes other than Mixed) the face
+-- buttons take the D-pad's size and spacing, so both halves match: each sits
+-- where its mirror on the D-pad side does (MIRROR: face button -> D-pad button).
+PadBars.MIRROR = { [5] = 3, [6] = 2, [7] = 1, [8] = 4 }
+function PadBars.Even()
+    local db = ns.Settings()
+    local shape = db and db.padShape
+    return shape ~= nil and shape ~= "mixed"
+end
+
+local function sizeOf(L, i, k)
+    return ((i >= PadBars.ROUND_FROM and not PadBars.Even()) and L.round or L.square) * k
+end
+
+-- Where button i of layout L sits (before size and spacing).
+local function spotIn(L, i)
+    local m = PadBars.Even() and PadBars.MIRROR[i]
+    if m then return -L[m][1], L[m][2] end
+    return L[i][1], L[i][2]
+end
 
 -- The Row shape: all eight in one line through the set's middle, 1 to 8 left
 -- to right, each at its own size.
@@ -166,25 +198,142 @@ local function rowX(L, i, k, spacing, on)
     return x + sizeOf(L, i, k) / 2
 end
 
+-- Where button i of a set sits from the set's middle and how big it is, held
+-- (on) or not.
+local function layout(set, i, on)
+    local L = on and PadBars.HELD or PadBars.REST
+    local k = on and opt(set, "heldSize") / 125 or opt(set, "restSize") / 100
+    local spacing = opt(set, "spacing") / 100
+    if opt(set, "shape") == "row" then
+        return rowX(L, i, k, spacing, on), 0, sizeOf(L, i, k)
+    end
+    local sx, sy = spotIn(L, i)
+    return sx * k * spacing, sy * k * spacing, sizeOf(L, i, k)
+end
+
+-- How far a set reaches from its middle, to the side and up or down, held (on)
+-- or not. A set that only shows while held takes no room at rest, a Hidden one none.
+local function reachAt(set, on)
+    local v = opt(set, "visible")
+    if v == "hidden" or (v == "held" and not on) then return 0, 0 end
+    local w, h = 0, 0
+    for i = 1, Pad.BAR_SIZE do
+        local x, y, size = layout(set, i, on)
+        w = math.max(w, math.abs(x) + size / 2)
+        h = math.max(h, math.abs(y) + size / 2)
+    end
+    return w, h
+end
+
+-- How far a set's button prompts hang past its bottom (side "BOTTOM") or top
+-- edge while they show, held (on) or not, from the corner they sit in.
+local function hang(set, on, side)
+    local v, glyphs = opt(set, "visible"), opt(set, "glyphs")
+    if v == "hidden" or (v == "held" and not on) then return 0 end
+    if not (glyphs == "all" or (glyphs == "held" and on)) then return 0 end
+    if not string.find(opt(set, "glyphCorner") or "BOTTOMRIGHT", side) then return 0 end
+    return math.max(0, opt(set, "glyphSize") / 2 - PadBars.GLYPH.y)
+end
+
+-- The most it reaches either way.
+local function reach(set)
+    local w1, h1 = reachAt(set, true)
+    local w0, h0 = reachAt(set, false)
+    return math.max(w1, w0), math.max(h1, h0)
+end
+
+function PadBars.Tight() return get("tight") == true end
+
+-- How big the game's class buttons are, in the sets' units.
+function PadBars.ClassSize()
+    local unit = unitOf()
+    local b = unit and unit[PadBars.CLASS_BUTTONS.left]
+    if type(b) == "table" and b.GetWidth and b.GetEffectiveScale then
+        local w, k = b:GetWidth(), b:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        if type(w) == "number" and not DUI.IsSecret(w) and w > 0 and type(k) == "number" and k > 0 then
+            return w * k
+        end
+    end
+    return PadBars.CLASS.size
+end
+
+-- How far a class button's middle is from both triggers' set's middle, to the side.
+local function classX()
+    local w = reach("bottom")
+    return w + PadBars.TIGHT_GAP + PadBars.ClassSize() / 2
+end
+
+-- Each set's middle from the group's middle in the Tight layout, as
+-- PadBars.SPOTS gives it for the game's.
+function PadBars.TightSpots()
+    -- [1] held, [0] not.
+    local w1, h1, w0, h0 = {}, {}, {}, {}
+    for _, set in ipairs(PadBars.SETS) do
+        w1[set], h1[set] = reachAt(set, true)
+        w0[set], h0[set] = reachAt(set, false)
+    end
+    -- Two neighbors apart: only one of them can be held at a time.
+    local function apart(a, b) return math.max(w1[a] + w0[b], w0[a] + w1[b]) end
+    local gap = PadBars.TIGHT_GAP
+    local wb, hb = reach("bottom")
+    local wt = reach("top")
+    local bottom = -PadBars.BOX[2] / 2 + hb
+    -- The class buttons beside both triggers' set count as part of it: room is kept
+    -- for them whether or not this class has any, so the row doesn't jump when a
+    -- pet comes. The sets beside the top one only matter when that reaches under them.
+    local cs = PadBars.ClassSize()
+    local over = { "top" }
+    if wb + gap + cs > wt + gap then over = { "top", "left", "right" } end
+    -- Up to the row: both triggers' set held and the row at rest, or one of the row held.
+    local up = 0
+    for _, set in ipairs(over) do
+        -- The row's prompts hanging down and both triggers' hanging up count too.
+        local held = math.max(h1.bottom + hang("bottom", true, "TOP"), cs / 2) + h0[set] + hang(set, false, "BOTTOM")
+        local rest = math.max(h0.bottom + hang("bottom", false, "TOP"), cs / 2) + h1[set] + hang(set, true, "BOTTOM")
+        up = math.max(up, held, rest)
+    end
+    local row = bottom + up + gap
+    return { top = { 0, row }, left = { -(apart("top", "left") + gap), row },
+             right = { apart("top", "right") + gap, row }, bottom = { 0, bottom } }
+end
+
+local function spotOf(set)
+    return PadBars.Tight() and PadBars.TightSpots()[set] or PadBars.SPOTS[set]
+end
+
+-- The box the sets' buttons take in the Tight layout from the group's middle
+-- (like the game's bars' box, which leaves their labels and markers out), or nil
+-- when the layout is off. What starts higher in controller mode clears this box instead of the
+-- game's bars (Movers.PadBox).
+function PadBars.TightBox()
+    if not (PadBars.On() and PadBars.Tight()) then return nil end
+    local spots = PadBars.TightSpots()
+    -- The class buttons beside both triggers' set.
+    local cx, half = classX(), PadBars.ClassSize() / 2
+    local by = spots.bottom[2]
+    local l, r, b, t = -(cx + half), cx + half, by - half, by + half
+    for _, set in ipairs(PadBars.SETS) do
+        local w, h = reach(set)
+        if w > 0 then
+            local x, y = spots[set][1], spots[set][2]
+            l, r = math.min(l, x - w), math.max(r, x + w)
+            b, t = math.min(b, y - h), math.max(t, y + h)
+        end
+    end
+    return l, r, b, t
+end
+
 -- What a button of this set looks like at rest: the game's grown layout while
 -- its set is the held one, its small one, dimmed, while another is. as: the set
 -- to take as held instead of the one that is.
 function PadBars.Goal(set, i, as)
     local on = set == (as or held)
-    local L = on and PadBars.HELD or PadBars.REST
-    local k = on and opt(set, "heldSize") / 125 or opt(set, "restSize") / 100
-    local spacing = opt(set, "spacing") / 100
-    local x, y
-    if opt(set, "shape") == "row" then
-        x, y = rowX(L, i, k, spacing, on), 0
-    else
-        x, y = L[i][1] * k * spacing, L[i][2] * k * spacing
-    end
+    local x, y, size = layout(set, i, on)
     local alpha = on and 1 or opt(set, "restAlpha") / 100
     -- An empty slot set not to show fades out with the rest of the move.
     local f = copies[set] and copies[set][i]
     if f and f.empty and opt(set, "empty") == false then alpha = 0 end
-    return x, y, sizeOf(L, i, k), alpha
+    return x, y, size, alpha
 end
 
 -- The game draws some of its own pictures wider than the button (Back, Inspect),
@@ -293,11 +442,8 @@ end
 
 local function makeCopy(parent, set, i)
     -- A check button with no template: every method the bars' look and painters
-    -- use, and nothing secure, so it can move in a fight. The mouse only shows its
-    -- tooltip.
+    -- use, and nothing secure, so it can move in a fight.
     local f = CreateFrame("CheckButton", nil, parent)
-    f:SetMouseClickEnabled(false)
-    f:SetMouseMotionEnabled(true)
     -- Before the look is put on, which adds its own to these.
     f:SetScript("OnEnter", enterCopy)
     f:SetScript("OnLeave", leaveCopy)
@@ -354,13 +500,17 @@ local function makeCopy(parent, set, i)
             ns.Buttons.Queue(self)
         end
     end)
+    -- The mouse only shows its tooltip. After every hover script, the look's
+    -- included: setting them turns clicks back on.
+    f:SetMouseClickEnabled(false)
+    f:SetMouseMotionEnabled(true)
     return f
 end
 
 -- Where a set starts: where the game's own set is, or low in the middle of the
 -- screen when the game's bars can't be measured.
 local function home(set)
-    local spot = PadBars.SPOTS[set]
+    local spot = spotOf(set)
     local main = _G.GamepadMainActionBarFrame
     local cx, cy, k
     if type(main) == "table" and main.GetCenter then
@@ -394,9 +544,7 @@ local function build()
         for i = 1, Pad.BAR_SIZE do copies[set][i] = makeCopy(s, set, i) end
     end
     for set in pairs(PadBars.TRIGGERS) do
-        local t = Style.Text(sets[set], PadBars.HINT.size, "CENTER")
-        t:SetPoint("CENTER", sets[set], "CENTER", 0, PadBars.HINT.y)
-        hints[set] = t
+        hints[set] = Style.Text(sets[set], PadBars.HINT.size, "CENTER")
     end
     for _, def in ipairs(PadBars.MARKS) do
         -- On the top set, so they show and fade with it.
@@ -416,6 +564,119 @@ local function build()
     r:Hide()
     PadBars.ripple = r
 end
+
+-- The trigger labels over their sets; in the Tight layout the top set is over
+-- the bottom one, so that one's label goes under it.
+local function placeHints()
+    for set, t in pairs(hints) do
+        local y = PadBars.HINT.y
+        if set == "bottom" and PadBars.Tight() then
+            local _, h = reach(set)
+            y = -(h + opt(set, "hintSize") / 2 + 2)
+        end
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", sets[set], "CENTER", 0, y)
+    end
+end
+
+-- The game's class buttons and their hints: beside both triggers' set (wherever
+-- it stands) in the Tight layout, else where the game had them. They're secure,
+-- so only out of combat; they go to a spot on the screen, not onto the set, so the
+-- set itself can still move in a fight.
+local classHome = {}    -- [frame] = its points before the Tight layout moved it
+local function keepHome(f)
+    if classHome[f] then return end
+    local points = {}
+    for i = 1, f:GetNumPoints() do points[i] = { f:GetPoint(i) } end
+    classHome[f] = points
+end
+local function putHome(f)
+    local points = classHome[f]
+    if not points then return end
+    classHome[f] = nil
+    f:ClearAllPoints()
+    for _, p in ipairs(points) do f:SetPoint(unpack(p)) end
+end
+
+function PadBars.PlaceClass()
+    local unit = unitOf()
+    if not unit then return end
+    if InCombatLockdown() then
+        DUI.AfterCombat(PadBars.PlaceClass, "actionbars:padclass")
+        return
+    end
+    local s = sets.bottom
+    local want = PadBars.On() and PadBars.Tight() and s ~= nil
+    -- The set's middle as an offset from a point of the screen: from its own anchor
+    -- (it hangs off the screen, by its middle or an edge), so it holds before the
+    -- set has been drawn.
+    local rp, sx, sy
+    if want then
+        local point, rel, relPoint, x, y = s:GetPoint(1)
+        want = (rel == nil or rel == UIParent) and type(x) == "number" and type(y) == "number"
+            and not DUI.IsSecret(x) and type(point) == "string"
+        if want then
+            local w, h = s:GetWidth(), s:GetHeight()
+            rp = relPoint or point
+            sx = x + (string.find(point, "LEFT") and w / 2 or (string.find(point, "RIGHT") and -w / 2 or 0))
+            sy = y + (string.find(point, "BOTTOM") and h / 2 or (string.find(point, "TOP") and -h / 2 or 0))
+        end
+    end
+    for side, key in pairs(PadBars.CLASS_BUTTONS) do
+        local b, hint = unit[key], unit[PadBars.CLASS_HINTS[side]]
+        if type(b) == "table" and b.SetPoint then
+            if want then
+                local ks, kb = s:GetEffectiveScale(), b:GetEffectiveScale()
+                local x = (sx + (side == "left" and -1 or 1) * classX()) * ks / kb
+                keepHome(b)
+                b:ClearAllPoints()
+                b:SetPoint("CENTER", UIParent, rp, x, sy * ks / kb)
+                if type(hint) == "table" and hint.SetPoint then
+                    keepHome(hint)
+                    hint:ClearAllPoints()
+                    hint:SetPoint("CENTER", b, "CENTER", 0, -PadBars.CLASS.drop)
+                end
+            else
+                putHome(b)
+                if type(hint) == "table" then putHome(hint) end
+            end
+        end
+    end
+end
+
+local function spotNow(f)
+    if type(f) ~= "table" or not f:IsVisible() then return nil end
+    local p, rel, rp, x, y = f:GetPoint(1)
+    if type(x) ~= "number" or type(y) ~= "number" or DUI.IsSecret(x) or DUI.IsSecret(y) then return nil end
+    return { p, rel, rp, x, y }
+end
+-- The sets to their starting places again (one never moved by hand follows the
+-- layout), and what starts higher in controller mode clears them.
+-- A shown set that moves (the Tight layout turned on or off, a neighbor's size)
+-- glides from where it stood to its new spot, as the rest of Daylight UI moves;
+-- the mouse's click spots (PadClicks) are laid again once it has arrived.
+PadBars.GLIDE = DUI.Motion.SLOW
+local function rehome()
+    local was, glided = {}, false
+    for _, set in ipairs(PadBars.SETS) do was[set] = spotNow(sets[set]) end
+    for _, set in ipairs(PadBars.SETS) do DUI.Movers.Apply(PadBars.MOVERS[set]) end
+    for _, set in ipairs(PadBars.SETS) do
+        local a, b = was[set], spotNow(sets[set])
+        if a and b and a[1] == b[1] and a[2] == b[2] and a[3] == b[3] then
+            local dx, dy = a[4] - b[4], a[5] - b[5]
+            if math.abs(dx) > 0.5 or math.abs(dy) > 0.5 then
+                DUI.Motion.Glide(sets[set], dx, dy, PadBars.GLIDE)
+                glided = true
+            end
+        end
+    end
+    if glided then C_Timer.After(PadBars.GLIDE, function() ns.PadClicks.Refresh() end) end
+    placeHints()
+    DUI.SafeCall(PadBars.PlaceClass)
+    if DUI.Movers.RefreshPadLift then DUI.Movers.RefreshPadLift() end
+end
+
+DUI.Movers.PadBox = function() return PadBars.TightBox() end
 
 local function each(fn)
     for _, set in ipairs(PadBars.SETS) do
@@ -771,6 +1032,8 @@ function PadBars.Refresh()
         PadBars.Hush(false)
         DUI.SafeCall(ns.PadSkin.Apply)      -- the game's markers and hints back
         ns.PadClicks.Refresh()
+        DUI.SafeCall(PadBars.PlaceClass)    -- the class buttons back where the game had them
+        if DUI.Movers.RefreshPadLift then DUI.Movers.RefreshPadLift() end
         return
     end
     build()
@@ -780,7 +1043,7 @@ function PadBars.Refresh()
     end
     holder:Show()
     -- A set never moved follows the game's bars, which Edit Mode can have moved.
-    for _, set in ipairs(PadBars.SETS) do DUI.Movers.Apply(PadBars.MOVERS[set]) end
+    rehome()
     PadBars.Hush(true)
     DUI.SafeCall(ns.PadSkin.Apply)      -- the game's markers and hints make way
     held = PadBars.Read()
@@ -799,11 +1062,16 @@ DUI.On("Login", PadBars.Refresh)
 local setsSoon = DUI.Soon(function()
     if not (holder and PadBars.On()) then return end
     for _, set in ipairs(PadBars.SETS) do DUI.Movers.Recheck(PadBars.MOVERS[set]) end
+    -- In the Tight layout a set's size moves its neighbors.
+    if PadBars.Tight() then rehome() else placeHints() end
     DUI.SafeCall(PadBars.Place, true)
     ns.PadClicks.Refresh()
 end)
 DUI.On("SettingChanged", function(scope, path)
-    if scope ~= "ActionBars" or type(path) ~= "string" or not string.find(path, "^padBars%.") then return end
+    if scope ~= "ActionBars" or type(path) ~= "string" then return end
+    -- One shape for all changes how wide a set is.
+    if path == "padShape" then return setsSoon() end
+    if not string.find(path, "^padBars%.") then return end
     if string.find(path, "^padBars%.sets%.") then
         setsSoon()
         return
@@ -830,6 +1098,13 @@ for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "UNIT_TARGET", "UNIT_PORTRAIT_
                          "PLAYER_FOCUS_CHANGED" }) do
     DUI.RegisterEvent(event, portraitsSoon)
 end
+-- The game puts its class buttons back when it sets up its bars and when Edit Mode
+-- changes them; a hand-moved set moves them along.
+local classSoon = DUI.Soon(function() DUI.SafeCall(PadBars.PlaceClass) end)
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", classSoon)
+DUI.RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED", classSoon)
+DUI.On("MoverApplied", function(key) if key == PadBars.MOVERS.bottom then classSoon() end end)
+DUI.On("UnlockChanged", classSoon)
 for _, event in ipairs({ "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR", "ACTIONBAR_SLOT_CHANGED",
                          "UPDATE_SHAPESHIFT_FORM", "UPDATE_BINDINGS" }) do
     DUI.RegisterEvent(event, syncSoon)

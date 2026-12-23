@@ -219,6 +219,44 @@ T.test("Traditional Chinese shows only once it's picked", function()
     T.eq(DUI.L["Width"], tw["Width"], "and on an English one")
 end)
 
+-- A first install on a Taiwan client starts in Traditional Chinese, as if the
+-- player had picked it. Anyone who had Daylight UI before keeps their language.
+T.test("a brand new install on a Taiwan client starts in Traditional Chinese, an old one stays", function()
+    local tw = K.LoadLanguage(K.LanguageFiles().zhTW, "zhTW")
+    local DUI
+    withLocale("zhTW", function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = nil end }
+    end)
+    T.eq(DaylightUIDB.language, "zhTW", "saved like a pick")
+    T.eq(DUI.L["Width"], tw["Width"], "Chinese from the first login")
+    -- The next login, with what the first one saved.
+    local saved = DaylightUIDB
+    withLocale("zhTW", function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = saved end }
+    end)
+    T.eq(DUI.L["Width"], tw["Width"], "and after")
+    -- Saved by an earlier version, with and without a DB version, or set back to Automatic.
+    for name, old in pairs({
+        plain = { version = 5, lastVersion = "3.0.4", profiles = { Default = {} } },
+        early = { profiles = { Default = {} } },
+        auto = { version = 5, lastVersion = "3.0.4", language = "auto", profiles = { Default = {} } },
+    }) do
+        local was = old.language
+        withLocale("zhTW", function()
+            DUI = stub.Load{ login = false, before = function() DaylightUIDB = old end }
+        end)
+        T.eq(DaylightUIDB.language, was, name .. ": nothing saved")
+        T.eq(DUI.L["Width"], "Width", name .. ": still English")
+    end
+    -- Other clients: nothing is picked for them.
+    for _, client in ipairs({ "enUS", "deDE", "ptBR" }) do
+        withLocale(client, function()
+            DUI = stub.Load{ login = false, before = function() DaylightUIDB = nil end }
+        end)
+        T.isnil(DaylightUIDB.language, client)
+    end
+end)
+
 -- Brazilian Portuguese is a draft too: a Brazilian client on Automatic
 -- keeps English until the player picks it on Home.
 T.test("Brazilian Portuguese shows only once it's picked", function()
