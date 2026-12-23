@@ -2578,6 +2578,8 @@ _G.UnitGUID = function(u) local x = U(u); return x and x.guid end
 _G.UnitIsMinion = function(u) local x = U(u); return x ~= nil and x.minion == true end
 _G.UnitName = function(u)
     local x = U(u)
+    -- Retail: the second value is the realm of a unit from another realm.
+    if x and stub.game == "retail" and u ~= "player" then return x.name, x.realm end
     if x then return x.name end
     if u == "player" then return stub.playerName end
 end
@@ -5291,6 +5293,10 @@ function stub.SetGame(game)
     end
     gameDocs[stub.game] = { stub.realMethods, stub.refusesSecrets, stub.secretApi, stub.secretEvents,
                             stub.docEvents, stub.secretNested, stub.secretStructs }
+    -- What only retail has goes when the fake game is Forever again.
+    if stub.game == "retail" then
+        for _, name in ipairs(stub.RETAIL_GLOBALS) do _G[name] = nil end
+    end
     stub.game = game
     Blizz.DIR = GAME_DIRS[game]
     stub.UnwrapSecrets()
@@ -5300,11 +5306,24 @@ function stub.SetGame(game)
 end
 
 -- What retail's client is and isn't, each from its own code (Gethe/wow-ui-source, live).
+stub.RETAIL_GLOBALS = { "GetRealmName", "GetNormalizedRealmName", "FOREIGN_SERVER_LABEL", "LE_REALM_RELATION_SAME",
+                        "LE_REALM_RELATION_COALESCED", "LE_REALM_RELATION_VIRTUAL", "UnitRealmRelationship" }
 function stub.RetailWorld()
     -- Blizzard_FrameXMLBase Constants.lua. WOW_PROJECT_CAMELOT exists only where the
     -- camelot game type is loaded (GlueParent.lua:193).
     _G.WOW_PROJECT_MAINLINE, _G.WOW_PROJECT_ID, _G.WOW_PROJECT_CAMELOT = 1, 1, nil
     _G.GetBuildInfo = function() return "12.1.7", "71586", "Dec 9 2026", 120107 end
+    -- Realms. Another realm's player shows with FOREIGN_SERVER_LABEL unless the two
+    -- realms are joined (Blizzard_FrameXMLUtil NameUtil.FormatUnitNameForDisplay).
+    _G.GetRealmName = function() return stub.playerRealm end
+    _G.GetNormalizedRealmName = function() return (string.gsub(stub.playerRealm, "[%s%-']", "")) end
+    _G.FOREIGN_SERVER_LABEL = " (*)"
+    _G.LE_REALM_RELATION_SAME, _G.LE_REALM_RELATION_COALESCED, _G.LE_REALM_RELATION_VIRTUAL = 1, 2, 3
+    _G.UnitRealmRelationship = function(u)
+        local x = stub.units[u]
+        if not (x and x.realm) then return _G.LE_REALM_RELATION_SAME end
+        return x.joinedRealm and _G.LE_REALM_RELATION_VIRTUAL or _G.LE_REALM_RELATION_COALESCED
+    end
     -- No swing timer API, events or bars: C_SwingTimer is Forever's own.
     _G.C_SwingTimer = nil
     for _, n in ipairs({ "SwingTimerMainHandFrame", "SwingTimerOffHandFrame", "SwingTimerRangedFrame" }) do

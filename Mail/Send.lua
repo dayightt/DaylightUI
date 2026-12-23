@@ -45,9 +45,14 @@ local function trim(s) return ((s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 -- This character's name as mail needs it (first and last), saved so alts can send to it.
 function Send.SaveOwnName()
     if type(UnitFullName) ~= "function" then return end
-    local first, last = UnitFullName("player")
+    local first, last = DUI.FullName("player")
     if type(first) ~= "string" or DUI.IsSecret(first) then return end
     local full = (type(last) == "string" and last ~= "") and (first .. " " .. last) or first
+    -- Retail mail goes to Name-Realm, the realm written without spaces.
+    if DUI.IS_RETAIL then
+        local realm = call(GetNormalizedRealmName)
+        if type(realm) == "string" and realm ~= "" then full = first .. "-" .. realm end
+    end
     DUI.DB.Character().mailName = full
 end
 
@@ -240,7 +245,10 @@ function Send.Send()
         return Send.Say(L["Wait: the mailbox is still busy."], "WARN")
     end
     local to = trim(page.to:GetText())
-    if not to:find("%S+%s+%S+") then
+    -- A name here is first and last; on retail one word, or Name-Realm.
+    if DUI.IS_RETAIL then
+        if to == "" then return Send.Say(L["Write a name."], "WARN") end
+    elseif not to:find("%S+%s+%S+") then
         return Send.Say(L["Write the full name: first and last."], "WARN")
     end
     local amount = copper(page)
@@ -470,7 +478,7 @@ function Send.Build(page)
     local y = 14
     label(page, ns.Game("MAIL_TO_LABEL", L["To"]), y)
     page.chips = {}
-    page.to = box(page, y, { hint = L["First and last name"], maxLetters = 77,
+    page.to = box(page, y, { hint = DUI.IS_RETAIL and ns.Game("NAME", L["Name"]) or L["First and last name"], maxLetters = 77,
         onChange = function(_, user) if user then Send.Chips(page) end end })
     y = y + Send.ROW
     page.chipsY = y

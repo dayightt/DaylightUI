@@ -202,7 +202,7 @@ end
 function Installer.GreetingParts(color)
     local name = UnitName("player") or ""
     if type(UnitFullName) == "function" then
-        local first, last = UnitFullName("player")
+        local first, last = DUI.FullName("player")
         local secret = DUI.IsSecret(first) or DUI.IsSecret(last)
         if not secret and type(first) == "string" and type(last) == "string" and last ~= "" then
             name = first .. " " .. last

@@ -391,7 +391,7 @@ function Rich.QuestPlayerClass(text)
     for _, unit in ipairs(groupUnits()) do
         local here = UnitExists(unit)
         if not isSecret(here) and here then
-            local first, last = UnitFullName(unit)
+            local first, last = DUI.FullName(unit)
             if isSecret(first) then first = nil end
             if isSecret(last) then last = nil end
             local match = type(first) == "string"

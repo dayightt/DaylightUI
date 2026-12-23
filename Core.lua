@@ -203,6 +203,8 @@ function DUI.NameStyleOption(element, where, extra)
         set = function(v) DUI:Set("general", path, v) end,
         default = function() return DUI.DB.GENERAL_DEFAULTS.lastNames[element] end }
     for k, v in pairs(extra or {}) do row[k] = v end
+    -- Retail has no last names to style.
+    if DUI.IS_RETAIL then row.hidden = function() return true end end
     -- key = false: a page whose keys all live in its own module (the meters)
     -- reads and writes through get and set alone.
     if row.key == false then row.key = nil end
@@ -285,11 +287,36 @@ function DUI.StyleName(first, last, style)
     return first .. " " .. last
 end
 
+-- A unit's first and last name. On retail the client's second value is the
+-- unit's realm, so there is no last name.
+function DUI.FullName(unit)
+    if type(UnitFullName) ~= "function" then return (UnitName(unit)) end
+    local first, last = UnitFullName(unit)
+    if DUI.IS_RETAIL then return first, nil end
+    return first, last
+end
+
+-- Retail: the name the way the game's own frames write it, with its mark for a
+-- player from another realm (NameUtil.FormatUnitNameForDisplay).
+local function retailName(unit, style)
+    local name, realm = UnitName(unit)
+    if not plainString(name) then return name end
+    local rpFirst, rpLast = roleplayName(unit)
+    if rpFirst then return DUI.StyleName(rpFirst, rpLast, style) end
+    name = DUI.StyleName(name, nil, style)
+    if plainString(realm) and realm ~= "" and type(FOREIGN_SERVER_LABEL) == "string" then
+        local relation = type(UnitRealmRelationship) == "function" and UnitRealmRelationship(unit) or nil
+        if DUI.IsSecret(relation) or relation ~= LE_REALM_RELATION_VIRTUAL then name = name .. FOREIGN_SERVER_LABEL end
+    end
+    return name
+end
+
 function DUI.UnitName(unit, element)
     if type(UnitFullName) ~= "function" then return UnitName(unit) end
-    local first, last = UnitFullName(unit)
     element = element or (type(unit) == "string" and unit:match("^(%a+)%d*$")) or unit
     local style = DUI.NameStyle(element)
+    if DUI.IS_RETAIL then return retailName(unit, style) end
+    local first, last = UnitFullName(unit)
     if plainString(first) then
         local rpFirst, rpLast = roleplayName(unit)
         if rpFirst then return DUI.StyleName(rpFirst, rpLast, style) end

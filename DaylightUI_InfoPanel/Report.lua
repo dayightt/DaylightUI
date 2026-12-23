@@ -156,8 +156,10 @@ end
 
 local function targetName()
     if not (UnitExists and UnitExists("target") and UnitIsPlayer and UnitIsPlayer("target")) then return "" end
-    local n = UnitName("target")   -- who to whisper, not a shown name
+    local n, realm = UnitName("target")   -- who to whisper, not a shown name
     if type(n) ~= "string" or secret(n) then return "" end
+    -- Retail: a player from another realm is whispered as Name-Realm.
+    if DUI.IS_RETAIL and type(realm) == "string" and not secret(realm) and realm ~= "" then return n .. "-" .. realm end
     return n
 end
 
