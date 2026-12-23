@@ -4,7 +4,8 @@ local stub = require("stub")
 -- dispel (cure, by the client's RAID_PLAYER_DISPELLABLE) and the rest. With
 -- the rows short of room the rest used to claim it all, so on a friend a curse
 -- a mage can remove (cure for the mage, rest for a warrior) showed on the
--- warrior's frame and never on the mage's.
+-- warrior's frame and never on the mage's. The other way round, everyone else's
+-- never showed on a friend at all: the three take turns there now.
 
 -- 30 px icons, 3 px gap, 6 a row, 2 rows: room for 12. Your 8 first, then 4.
 local CFG = { debuffSize = 30, debuffSpacing = 3, debuffs = true, debuffFilter = "all", maxDebuffs = 8,
@@ -34,9 +35,9 @@ T.test("short rows on a friend: the debuffs you can dispel get room before the r
     stub.units.target = FRIEND
     ns.Auras.Refresh(set)
     local mine, cure, rest = counts(set)
-    T.eq(mine, 8, "yours first, as before")
     T.eq(cure, 4, "the curse a mage can remove has room")
-    T.eq(rest, 0, "the rest take what's left")
+    T.eq(rest, 4, "and so do the ones nobody can")
+    T.eq(mine, 4, "yours take what's left")
 end)
 
 T.test("short rows on an enemy: the rest keep every icon they had", function()
@@ -66,7 +67,7 @@ T.test("switching between a friend and an enemy swaps the two counts; the rows k
     T.eq(ns.Auras.Height(set, "debuff"), h, "same reserved rows")
     T.eq(ns.Auras.Place(set, target), top, "nothing above moves")
     local _, cure, rest = counts(set)
-    T.eq(cure, 4); T.eq(rest, 0)
+    T.eq(cure, 4); T.eq(rest, 4)
     stub.units.target = ENEMY
     ns.Auras.Refresh(set)
     _, cure, rest = counts(set)
@@ -108,6 +109,6 @@ T.test("the real target frame: a friend picked mid-fight gets its dispellable de
     stub.units.target = FRIEND
     T.noerror(function() stub.FireEvent("PLAYER_TARGET_CHANGED") end)
     T.eq(g.cure.max, 4, "counts may change in a fight")
-    T.eq(g.rest.max, 0)
+    T.eq(g.rest.max, 4)
     stub.LeaveCombat()
 end)

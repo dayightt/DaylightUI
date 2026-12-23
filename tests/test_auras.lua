@@ -98,6 +98,29 @@ T.test("rows setting caps how many icons show", function()
     T.eq(set.buffs.__groups.buffs.max, math.min(12, math.floor((set.buffRow + 3) / (18 + 3))))
 end)
 
+-- Ticket: "for friendly players only the dispellable for my class are the ones
+-- showing". Your own debuffs and the ones you can dispel held all the room on a
+-- friend, shown or not, so with the rows short nobody else's had a spot.
+T.test("a friend's debuffs you can't dispel have room too, with the rows short", function()
+    local set, ns, target = setup()
+    stub.units.target = { name = "Saul", canAttack = false }
+    set.debuffs:SetUnit("target")
+    local cfg = copy(CFG, { debuffSpacing = 3, debuffRows = 2, maxDebuffs = 8, maxOtherDebuffs = 4 })
+    ns.Auras.Apply(set, cfg)
+    ns.Auras.Place(set, target)
+    local g, per = set.debuffs.__groups, math.floor((set.debuffRow + 3) / 33)
+    local room = 2 * per
+    T.truthy(room <= 12, "short of room: " .. room)
+    T.truthy(set.helpable, "a friend")
+    T.truthy(g.rest.max >= 3, "everyone else's: " .. g.rest.max)
+    T.truthy(g.cure.max >= g.rest.max, "the ones you can dispel come first: " .. g.cure.max)
+    T.truthy(g.mine.max >= 3, "yours: " .. g.mine.max)
+    T.eq(g.mine.max + g.cure.max + g.rest.max, room, "never more than the rows hold")
+    -- One icon of room: the one you can dispel.
+    ns.Auras.Apply(set, copy(cfg, { debuffRows = 1, debuffSize = 200 }))
+    T.eq(g.cure.max, 1); T.eq(g.mine.max + g.rest.max, 0)
+end)
+
 T.test("debuffs are bigger than buffs", function()
     local set, ns = setup()
     ns.Auras.Apply(set, CFG)

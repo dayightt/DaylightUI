@@ -824,18 +824,24 @@ local function perRowOf(set, kind)
 end
 
 -- The wanted counts per group, cut to what `rows` lines can hold. Groups claim
--- room in turn: in list order, or in `order` (group indexes) when given.
+-- room in turn, in list order, each all it wants. With `order` (group indexes)
+-- they take one icon each, round after round in that order, until the room is gone.
 local function capCounts(set, kind, want, rows, order)
     local room = rows and rows * perRowOf(set, kind) or math.huge
     local out = {}
     for i = 1, #want do out[i] = 0 end
-    if not order then
-        order = {}
-        for i = 1, #want do order[i] = i end
+    local gave = order ~= nil
+    while gave and room > 0 do
+        gave = false
+        for _, i in ipairs(order) do
+            if room > 0 and out[i] < (want[i] or 0) then
+                out[i], room, gave = out[i] + 1, room - 1, true
+            end
+        end
     end
-    for _, i in ipairs(order) do
-        local n = want[i] or 0
-        out[i] = math.min(n, room)
+    if order then return out end
+    for i = 1, #want do
+        out[i] = math.min(want[i] or 0, room)
         room = room - out[i]
     end
     return out
@@ -856,22 +862,18 @@ local function helpable(set)
     return enemy ~= true
 end
 
--- The order the debuff groups claim room in. The list's own order lets the
--- rest go before the ones you can dispel, so an enemy (nothing to dispel)
--- keeps every icon. On someone you can help the ones you can dispel go
--- first: with the rows short the rest took all the room, and a curse a mage
--- can remove showed on a warrior's frame but not on the mage's.
+-- The order the debuff groups share the room in on someone you can help: the ones
+-- you can dispel first, then everyone else's, then yours. In turns, since a group
+-- holds its room whether it has debuffs or not: claimed whole, yours and the
+-- dispellable ones left a friend's other debuffs no spot at all. On an enemy
+-- (nothing to dispel) nil: the list's own order, yours first.
+local FRIEND_ORDER = { "cure", "rest", "others", "mine" }
 local function debuffOrder(set)
     if not set.helpable then return nil end
-    local groups = groupsOf(set, "debuff")
-    local cure, rest
-    for i, g in ipairs(groups) do
-        if g.key == "cure" then cure = i elseif g.key == "rest" then rest = i end
-    end
-    if not (cure and rest) or cure < rest then return nil end
-    local order = {}
-    for i = 1, #groups do order[i] = i end
-    order[rest], order[cure] = cure, rest
+    local at, order = {}, {}
+    for i, g in ipairs(groupsOf(set, "debuff")) do at[g.key] = i end
+    if not (at.cure and at.rest) then return nil end
+    for _, key in ipairs(FRIEND_ORDER) do order[#order + 1] = at[key] end
     return order
 end
 
