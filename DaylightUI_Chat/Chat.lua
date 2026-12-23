@@ -879,6 +879,20 @@ local function labelInset(tab)
     return math.max(Chat.TAB_PAD, w + Chat.ICON_GAP)
 end
 
+-- The game sizes a docked tab to its words before they get Daylight UI's font, and
+-- again only once its dock changes (a click), so the names read "Gener..." after
+-- every login. Size it the game's way whenever its words measure differently.
+-- Whisper tabs share out the room that's left, so the game keeps those.
+local fitted = setmetatable({}, { __mode = "k" }) -- game tab -> its words' full width
+local function fitTab(cf, tab, text)
+    if cf ~= _G.ChatFrame1 and not cf.isStaticDocked then return end
+    if type(PanelTemplates_TabResize) ~= "function" or not text.GetUnboundedStringWidth then return end
+    local w = text:GetUnboundedStringWidth()
+    if secret(w) or type(w) ~= "number" or w <= 0 or w == fitted[tab] then return end
+    fitted[tab] = w
+    DUI.SafeCall(PanelTemplates_TabResize, tab, tab.sizePadding or 0)
+end
+
 local function placeWords(b, tab)
     local inset = labelInset(tab)
     if b.inset == inset then return end
@@ -909,6 +923,7 @@ function Chat.Tabs()
                 standOnRow(b, tab)
                 placeWords(b, tab)
                 if type(text) == "table" then
+                    fitTab(cf, tab, text)
                     -- Only written when the label changes, not every watcher tick. A whisper tab's
                     -- name may be secret: SetText accepts it, so it's always written, never compared.
                     local t = text:GetText()

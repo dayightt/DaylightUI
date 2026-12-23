@@ -529,3 +529,59 @@ T.test("chat reports: a chat box whose focus can't be read still takes a link on
     T.eq(w.chat.box:GetText(), LINK, "once")
     w.done()
 end)
+
+-- Ticket: "everytime after a /reload or simply logging into the game, both General
+-- and Combat Log names arent fully shown even tho they fit ... The only way to
+-- actually fix it is to click on them once". The game sizes a docked tab to its
+-- words (PanelTemplates_TabResize) before Daylight UI gives them its bigger font,
+-- and sizes them again only once its dock changes: a click.
+T.test("chat reports: Classic tabs are as wide as their names after a login and a new tab text size", function()
+    local function wide(fs) return #(fs:GetText() or "") * select(2, fs:GetFont()) end
+    local resized = 0
+    -- The game's, from SharedUIPanelTemplates.lua.
+    local function gameResize(tab, padding)
+        resized = resized + 1
+        tab.Text:SetWidth(0)
+        local textWidth = tab.Text:GetStringWidth()
+        local width = textWidth + 20 + (padding or 0)
+        tab.Text:SetWidth(textWidth)
+        tab:SetWidth(width)
+    end
+    local keep = _G.PanelTemplates_TabResize
+    stub.onReset[#stub.onReset + 1] = function() _G.PanelTemplates_TabResize, stub.measure = keep, nil end
+    local DUI, CH = login("classic", function()
+        stub.measure = function(fs, unbounded)
+            local w, set = wide(fs), fs:GetWidth()
+            if not unbounded and type(set) == "number" and set > 0 then w = math.min(w, set) end
+            return w, 10
+        end
+        _G.PanelTemplates_TabResize = gameResize
+        for i, name in ipairs({ "General", "Combat Log" }) do
+            local tab = _G["ChatFrame" .. i .. "Tab"]
+            tab.sizePadding = 0
+            tab.Text:SetText(name)
+            _G["ChatFrame" .. i].isStaticDocked = true
+            gameResize(tab, 0)
+        end
+    end)
+    CH.Chat.Pass()
+    local function fits(why)
+        for i = 1, 2 do
+            local tab = _G["ChatFrame" .. i .. "Tab"]
+            local b = CH.Chat.Label(tab)
+            T.truthy(b.text:GetText() == tab.Text:GetText(), "the label shows the tab's name")
+            T.truthy(tab:GetWidth() - 2 * CH.Chat.TAB_PAD >= wide(b.text),
+                why .. ": " .. tab.Text:GetText() .. " needs " .. wide(b.text) .. ", tab " .. tab:GetWidth())
+        end
+    end
+    fits("after a login")
+    DUI:Set("Chat", "tabSize", 18)
+    stub.RunTimers()
+    CH.Chat.Pass()
+    fits("bigger tab text")
+    local n = resized
+    CH.Chat.Pass()
+    CH.Chat.Pass()
+    T.eq(resized, n, "nothing is sized again while nothing changed")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
