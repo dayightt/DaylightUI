@@ -31,7 +31,7 @@ Tracker.EVENTS = { "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_ACCEPT
 -- These can arrive in bursts (a whole raid turning in), so they wait and get one check.
 Tracker.WAITS = { QUEST_LOG_UPDATE = true, UNIT_QUEST_LOG_CHANGED = true, GROUP_ROSTER_UPDATE = true }
 -- Settings whose change re-lays the list with a fade instead of a jump.
-Tracker.FADE_PATHS = { filter = true, filterRow = true, instances = true, zoneNames = true, hideDone = true, sort = true, hereFirst = true, foldReady = true, readyLast = true, emptyHeader = true }
+Tracker.FADE_PATHS = { filter = true, logZone = true, filterRow = true, instances = true, zoneNames = true, hideDone = true, sort = true, hereFirst = true, foldReady = true, readyLast = true, emptyHeader = true }
 Tracker.NEAR_EVERY = 5            -- seconds between nearest-first checks
 Tracker.DIM = 0.5                 -- other quests' alpha while one is hovered
 
@@ -183,7 +183,8 @@ end
 -- Only the current zone: the player's filter, or a dungeon's own view (instances
 -- "zone", lasts for the visit and leaves the filter alone).
 function Tracker.ZoneOnly()
-    return db.filter == "zone" or DUI.DB.Character().questInstanceZone == true
+    return db.filter == "zone" or (db.filter == "log" and db.logZone == true)
+        or DUI.DB.Character().questInstanceZone == true
 end
 
 -- Quests in the tracker, i.e. what the map symbols and the arrow call "tracked".
@@ -1180,10 +1181,14 @@ local function controlButton(parent, text, onClick)
 end
 
 -- The All / This zone buttons. Inside a dungeon's own view, All lifts it for the
--- visit and the player's filter stays as it was.
+-- visit and the player's filter stays as it was. With every quest in the log
+-- listed, the pick is kept beside the filter so the list stays the whole log.
 function Tracker.PickFilter(filter)
     local c = DUI.DB.Character()
-    if not c.questInstanceZone then return DUI:Set("Quests", "filter", filter) end
+    if not c.questInstanceZone then
+        if db.filter == "log" then return DUI:Set("Quests", "logZone", filter == "zone") end
+        return DUI:Set("Quests", "filter", filter)
+    end
     if filter ~= "zone" then
         c.questInstanceZone = nil
         Tracker.Apply("filter")

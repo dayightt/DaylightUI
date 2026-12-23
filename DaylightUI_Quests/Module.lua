@@ -39,7 +39,7 @@ DaylightUI:RegisterModule("Quests", {
         -- in the core), which may have checked before this module was on.
         DaylightUI.Fire("QuestMapsChanged")
     end,
-    OnSettingChanged = function(_, path)
+    OnSettingChanged = function(mod, path)
         if string.sub(path, 1, 8) == "progress" then
             if ns.Progress then ns.Progress.Refresh() end
             return
@@ -79,9 +79,11 @@ DaylightUI:RegisterModule("Quests", {
             if ns.Journal then ns.Journal.OnStyleChanged() end
             return
         end
+        -- A list picked in the settings starts on all of it, not on a This zone left from before.
+        if path == "filter" then mod.db.logZone = false end
         if ns.Tracker and ns.Tracker.built then ns.Tracker.Apply(path) end
         -- Questie hides untracked quests' map icons except with the whole-log filter.
-        if path == "filter" then DaylightUI.Fire("QuestMapsChanged") end
+        if path == "filter" or path == "logZone" then DaylightUI.Fire("QuestMapsChanged") end
         -- The journal uses the tracker's colors and tags.
         if ns.Journal then ns.Journal.OnStyleChanged() end
     end,
