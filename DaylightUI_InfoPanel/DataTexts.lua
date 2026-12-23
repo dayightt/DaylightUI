@@ -2169,7 +2169,9 @@ function DT.New(S, opts)
             s:ClearAllPoints()
             s:SetPoint("TOPLEFT", area, "TOPLEFT", x, 0)
             s:SetSize(math.max(1, s.w + gap), h)
-            s.textW = math.max(1, math.min(s.w + 1, cap) - s.iconW)
+            -- A text that fits gets no set width (0): letters land on whole pixels, so
+            -- "99%" can draw a pixel wider than it was measured and would end in dots.
+            s.textW = s.w > cap and math.max(1, cap - s.iconW) or 0
             s.text:SetWidth(s.rollText and 0 or s.textW)
             s:Show()
             x = x + s.w + gap

@@ -184,6 +184,9 @@ T.test("data texts: the words drop when the strip is too narrow, the numbers sta
     T.eq(shown()[3], "10", "words switched off: numbers only, however wide")
 end)
 
+-- A set width of 0 is none: the client draws all of the text.
+local function uncut(fs) return fs:GetWidth() == 0 or fs:GetWidth() >= fs:GetStringWidth() end
+
 T.test("data texts: a long text beside short ones is never cut while the strip has room", function()
     local DUI = login()
     DUI:Set("InfoPanel", "data.count", 5)
@@ -197,7 +200,7 @@ T.test("data texts: a long text beside short ones is never cut while the strip h
     T.truthy(sum + 4 * D.MIN_GAP <= D.slots[1]:GetParent():GetWidth(), "everything fits side by side")
     for i = 1, 5 do
         local s = D.slots[i]
-        T.truthy(s.text:GetWidth() >= s.text:GetStringWidth(),
+        T.truthy(uncut(s.text),
             "slot " .. i .. " (" .. plain(s.text:GetText() or "") .. ") is as wide as its text")
     end
 end)
@@ -289,7 +292,7 @@ T.test("data texts: gold counts to the new amount, gold while it rises, laid out
     T.eq(shown()[1], "25g")
     T.falsy(D.slots[1].text:GetText():find(hexOf(D.GAIN), 1, true), "back to its own color")
     T.eq(layouts, 1, "never laid out per step")
-    T.truthy(D.slots[1].text:GetWidth() >= D.slots[1].text:GetStringWidth(), "the text's width is back")
+    T.truthy(uncut(D.slots[1].text), "all of it shows")
     D.Layout = layout
 end)
 
@@ -361,7 +364,7 @@ T.test("data texts: bags, gear and friends count to the new number, its color fo
     T.truthy(D.slots[3].text:GetText():find(hexOf(D.BAD), 1, true), "full: red at the end")
     T.truthy(glides[D.slots[4]] and glides[D.slots[4]] ~= 0, "the narrower text pulls the next slot over, gliding")
     T.falsy(glides[D.slots[1]], "the slots before it stay")
-    T.truthy(D.slots[3].text:GetWidth() >= D.slots[3].text:GetStringWidth(), "the text's width is back")
+    T.truthy(uncut(D.slots[3].text), "all of it shows")
     DaylightUI.Motion.Glide = glide
     stub.inGuild = false
     stub.FireEvent("PLAYER_GUILD_UPDATE")
@@ -2246,4 +2249,56 @@ T.test("data bar: gold that grows after login gets the room it needs", function(
     T.truthy(plain(s.text:GetText()):find("662", 1, true), plain(s.text:GetText()))
     T.truthy(s.text:GetWidth() >= #plain(s.text:GetText()) * 5 or s.text:GetWidth() == 0,
         "room for all of it: " .. tostring(s.text:GetWidth()))
+end)
+
+-- "Gear 98...", "99..." and "86..." were cut off while 74% wasn't: the client draws
+-- letters on whole pixels, so at some UI scales an 8 or a 9 is a pixel wider than
+-- the digit the bar measured with, picked at another scale or before the font loaded.
+T.test("data bar: a percent whose digits draw wider than the measured one isn't cut off", function()
+    local DUI = login({ money = 0 })
+    DUI:Set("general", "motion", false)
+    local low, wider = 74, 0
+    local keep = stub.infopanel.DataTexts.ReadDurability
+    stub.infopanel.DataTexts.ReadDurability = function() return low, {} end
+    barOn(DUI)
+    stub.RunTimers()
+    local function full(text)
+        text = plain(text or "")
+        local _, n = text:gsub("[689]", "")
+        return #text * 5 + n * wider
+    end
+    local s
+    for _, strip in ipairs({ bar().left, bar().right }) do
+        for _, slot in ipairs(strip.slots) do
+            slot.text.GetUnboundedStringWidth = function(self) return full(self:GetText()) end
+            slot.text.GetStringWidth = function(self)
+                local w, set = full(self:GetText()), self:GetWidth() or 0
+                return set > 0 and math.min(w, set) or w
+            end
+            if slot.key == "durability" then s = slot end
+        end
+        strip.Layout()
+    end
+    T.truthy(s, "gear is on the bar")
+    local function fits(why)
+        local words = plain(s.text:GetText())
+        T.truthy(words:find(low .. "%", 1, true), words)
+        local set = s.text:GetWidth()
+        T.truthy(set == 0 or set >= full(words), why .. ": " .. words .. " needs " .. full(words) .. ", has " .. set)
+    end
+    fits("at login")
+    wider = 1
+    for _, v in ipairs({ 99, 98, 86, 74, 88 }) do
+        low = v
+        stub.FireEvent("UPDATE_INVENTORY_DURABILITY")
+        stub.RunTimers()
+        fits("worn to " .. v)
+    end
+    -- The font or the scale settles later, with the number unchanged.
+    wider = 2
+    stub.RunTickers()
+    stub.RunTimers()
+    fits("the letters grow on their own")
+    stub.infopanel.DataTexts.ReadDurability = keep
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
