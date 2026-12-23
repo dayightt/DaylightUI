@@ -25,6 +25,12 @@ DUI.PatchNotes = {
         { "World map", "Ctrl-clicking a map pin places a waypoint again (thanks tr0tsky0)" },
         { "Nameplates", "On Russian clients, a mob's level no longer shows a second time under its name (thanks thorgnir)" },
         { "Controller", "The right stick scrolls the quest you're reading beside the map (thanks lethevimlet)" },
+        { "Chat", "In the Classic chat style, tab names like General and Combat Log show in full after you log in" },
+        { "Data bar", "The Gear percent no longer ends in dots at some UI scales" },
+        { "Cooldown Manager", "Glow to recast no longer lights up on all your damage over time spells while you channel something long, like Drain Soul" },
+        { "Friends", "Adding a friend from the friends list works again with animations turned off" },
+        { "Unit frames", "With few debuff rows, a friendly target shows the debuffs you can't remove too, not only the ones you can" },
+        { "Action bars", "No more errors about a hidden vehicle bar in dungeons" },
     } },
     { version = "3.0.4", date = "2026-12-21", summary = "Enemy players' short buffs like Divine Shield on their nameplates, cast bars for friendly players, a latency zone on your cast bar, flight times on the flight map, and Daylight UI in Brazilian Portuguese.", new = {
         { "Nameplates", "Enemy players' short buffs, like Divine Shield and Evasion, can show by their health bar. Turn it on under Nameplates › Auras" },
