@@ -6,6 +6,7 @@
 --   luajit tools/api.lua UNIT_AURA             an event
 --   luajit tools/api.lua SetText               a widget method, on every widget type that has it
 --   luajit tools/api.lua Threat                no exact match: every name containing it
+--   luajit tools/api.lua --game retail UnitFullName   the same from retail's docs
 -- Each match also lists where shipped code already calls it.
 
 package.path = "tests/?.lua;" .. package.path
@@ -13,7 +14,16 @@ local Blizz = require("blizzard")
 local Secret = require("secret_api")
 local Widgets = require("widget_api")
 
-local query = arg[1]
+-- --game retail reads retail's docs instead (tests/blizzard_retail/).
+local args = {}
+for i = 1, #arg do
+    if arg[i] == "--game" then
+        if arg[i + 1] == "retail" then Blizz.DIR = "tests/blizzard_retail/" end
+    elseif arg[i - 1] ~= "--game" then
+        args[#args + 1] = arg[i]
+    end
+end
+local query = args[1]
 if not query then
     print("usage: luajit tools/api.lua <function | event | widget method | part of a name>")
     os.exit(1)
@@ -73,7 +83,7 @@ local function load(sub, filter)
 end
 
 if not Blizz.Have("api/FILES.txt") then
-    print("tests/blizzard/ is missing: run py tools/fetch_blizzard.py once.")
+    print(Blizz.DIR .. " is missing: run py tools/fetch_blizzard.py once (--game retail for retail).")
     os.exit(1)
 end
 load("api/", function() return true end)

@@ -8,6 +8,20 @@ _G.DaylightUI = DUI
 
 DUI.ADDON_NAME = ADDON_NAME
 
+-- Which game this is, read once from the client's interface number: retail is
+-- 12xxxx, WoW: Forever 16xxx. Anything else counts as Forever, the game Daylight UI
+-- is built for. Everything that differs on retail asks DUI.IS_RETAIL.
+do
+    local toc = type(GetBuildInfo) == "function" and select(4, GetBuildInfo()) or nil
+    DUI.IS_RETAIL = type(toc) == "number" and toc >= 120000
+    DUI.IS_FOREVER = not DUI.IS_RETAIL
+end
+-- A default that differs by game: DUI.ForGame(onForever, onRetail).
+function DUI.ForGame(forever, retail)
+    if DUI.IS_RETAIL then return retail end
+    return forever
+end
+
 -- What the core files define. If one is missing at login (an update caught
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
 DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "PadInvite", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",

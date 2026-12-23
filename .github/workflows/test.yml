@@ -15,5 +15,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q luajit
       - name: Fetch the game's UI code for the tests
         run: python3 tools/fetch_blizzard.py
+      - name: Fetch retail's UI code for the retail tests
+        run: python3 tools/fetch_blizzard.py --game retail
       - name: Run the suite
         run: luajit tests/run.lua --par

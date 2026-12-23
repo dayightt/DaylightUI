@@ -2583,8 +2583,16 @@ _G.UnitName = function(u)
 end
 stub.playerName = "Tester"
 -- In this client the second value is a last name (units[u].lastName), not a realm.
+-- On retail it is the realm: always for yourself, and only for a unit from
+-- another realm (units[u].realm).
+stub.playerRealm = "Stormrage"
 _G.UnitFullName = function(u)
     local x = U(u)
+    if stub.game == "retail" then
+        if u == "player" then return (x and x.name) or stub.playerName, (x and x.realm) or stub.playerRealm end
+        if x then return x.name, x.realm end
+        return
+    end
     if x then return x.name, x.lastName end
     if u == "player" then return stub.playerName end
 end
@@ -5250,6 +5258,7 @@ function stub.Reset()
     stub.marks = setmetatable({}, { __mode = "k" })
     if stub.realMethods == nil then
         local WidgetAPI = require("widget_api")
+        WidgetAPI.Reset()
         if WidgetAPI.Load() > 0 then
             stub.realMethods = WidgetAPI.names
             -- SetCooldown keeps its own model since the game's cooldowns may take secrets.
@@ -5258,7 +5267,49 @@ function stub.Reset()
         end
     end
     stub.DamageMeter()
+    -- Which client this is: Blizzard_ProjectConstants (Camelot) and the toc number.
+    _G.WOW_PROJECT_MAINLINE, _G.WOW_PROJECT_ID, _G.WOW_PROJECT_CAMELOT = nil, 18, 18
+    _G.GetBuildInfo = function() return "1.60.1", "71619", "Dec 9 2026", 16001 end
+    if stub.game == "retail" then stub.RetailWorld() end
     stub.WrapSecrets()
+end
+
+-- Which game the fake game is: "forever" (the default) or "retail". Each has its
+-- own copy of the game's code and API docs (tests/blizzard/, tests/blizzard_retail/),
+-- so the event list, the secret flags and the widget methods are that game's.
+-- stub.Load({ game = "retail" }) picks it; a plain stub.Load() is Forever again.
+stub.game = "forever"
+local GAME_DIRS = { forever = "tests/blizzard/", retail = "tests/blizzard_retail/" }
+local gameDocs = {}
+function stub.SetGame(game)
+    game = game or "forever"
+    assert(GAME_DIRS[game], "stub.SetGame: no such game " .. tostring(game))
+    if game == stub.game then return end
+    local have = io.open(GAME_DIRS[game] .. "FILES.txt", "r")
+    if have then have:close() else
+        error(GAME_DIRS[game] .. " is missing: run `py tools/fetch_blizzard.py --game " .. game .. "` once on this PC", 2)
+    end
+    gameDocs[stub.game] = { stub.realMethods, stub.refusesSecrets, stub.secretApi, stub.secretEvents,
+                            stub.docEvents, stub.secretNested, stub.secretStructs }
+    stub.game = game
+    Blizz.DIR = GAME_DIRS[game]
+    stub.UnwrapSecrets()
+    local d = gameDocs[game] or {}
+    stub.realMethods, stub.refusesSecrets, stub.secretApi, stub.secretEvents,
+        stub.docEvents, stub.secretNested, stub.secretStructs = d[1], d[2], d[3], d[4], d[5], d[6], d[7]
+end
+
+-- What retail's client is and isn't, each from its own code (Gethe/wow-ui-source, live).
+function stub.RetailWorld()
+    -- Blizzard_FrameXMLBase Constants.lua. WOW_PROJECT_CAMELOT exists only where the
+    -- camelot game type is loaded (GlueParent.lua:193).
+    _G.WOW_PROJECT_MAINLINE, _G.WOW_PROJECT_ID, _G.WOW_PROJECT_CAMELOT = 1, 1, nil
+    _G.GetBuildInfo = function() return "12.1.7", "71586", "Dec 9 2026", 120107 end
+    -- No swing timer API, events or bars: C_SwingTimer is Forever's own.
+    _G.C_SwingTimer = nil
+    for _, n in ipairs({ "SwingTimerMainHandFrame", "SwingTimerOffHandFrame", "SwingTimerRangedFrame" }) do
+        _G[n] = nil
+    end
 end
 
 -- The game's damage meter (C_DamageMeter) and death recap (C_DeathRecap), as
@@ -5522,6 +5573,7 @@ end
 function stub.WrapSecrets()
     if stub.secretApi == nil then
         local SecretAPI = require("secret_api")
+        SecretAPI.Reset()
         stub.secretApi = SecretAPI.Load() > 0 and SecretAPI.functions or false
         stub.secretEvents = stub.secretApi and SecretAPI.events or nil
         stub.docEvents = stub.secretApi and SecretAPI.allEvents or nil
@@ -5537,9 +5589,17 @@ function stub.WrapSecrets()
                 if secretWhen(info.when, ...) then return secretAll(info, packed(orig(...))) end
                 return orig(...)
             end
-            secretWrapped[wrapped] = true
+            secretWrapped[wrapped] = { owner, fname, orig }
             owner[fname] = wrapped
         end
+    end
+end
+-- Takes every wrapper still in place off again: another game's docs mark other
+-- functions secret, and a function made once at file load would keep the old flags.
+function stub.UnwrapSecrets()
+    for wrapped, at in pairs(secretWrapped) do
+        if rawget(at[1], at[2]) == wrapped then at[1][at[2]] = at[3] end
+        secretWrapped[wrapped] = nil
     end
 end
 
@@ -5652,6 +5712,7 @@ stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "
 -- the way the client does, then fires the load events.
 function stub.Load(opts)
     opts = opts or {}
+    stub.SetGame(opts.game)
     stub.Reset()
     if opts.before then opts.before() end
     local DUI, UF = {}, nil
