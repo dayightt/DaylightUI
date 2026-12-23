@@ -1184,8 +1184,8 @@ end
 -- Reset page, the setup guide and jumps still work. group.reveal(key)
 -- selects the choice a key belongs to.
 -- spec: { label, desc?, tab?, lead? (rows above the picker, shared),
---   pickDesc, pickHidden(get)?, choices = { { id, label, items } },
---   disabled(get)?, copy = { label, desc, button, buttonDesc, fn(fromId, toId), can(id)? }? }
+--   pickDesc, pickHidden(get)?, choices = { { id, label, items } }, start? (the choice
+--   it opens on; the first by default), disabled(get)?, copy = { label, desc, button, buttonDesc, fn(fromId, toId), can(id)? }? }
 -- ---------------------------------------------------------------------
 
 local function refreshPanel()
@@ -1194,7 +1194,7 @@ local function refreshPanel()
 end
 
 function Options.PickCard(spec)
-    local state = { pick = spec.choices[1].id }
+    local state = { pick = spec.start or spec.choices[1].id }
     local values, order = {}, {}
     for _, c in ipairs(spec.choices) do values[c.id] = c.label; order[#order + 1] = c.id end
     local items = {}
