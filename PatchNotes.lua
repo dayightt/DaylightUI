@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Action bars", "A bar that fades with a group can be set to Always in its Visible menu. It leaves the group and stays on screen" },
+        { "Vendors", "An item a vendor only has a few of glows, so a limited recipe is easy to spot (thanks eisn)" },
     } },
     { version = "3.0.5", date = "2026-12-23", summary = "Change all four controller bar sets at once, a tighter controller layout, whole bag groups moved in and out of the bank with one click, Traditional Chinese checked by a native speaker, and fixes for chat tab names, map waypoints and adding friends.", new = {
         { "Controller", "Tight layout sits the controller bars side by side, lower on the screen. Turn it on under Controller › Action Bars (thanks lethevimlet)" },

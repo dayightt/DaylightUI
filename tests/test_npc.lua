@@ -2400,6 +2400,22 @@ T.test("npc shop game: a quest-starting item wears the !, one you can't buy is r
     T.eq(#NW.Calls("BuyMerchantItem"), 0, "and a click doesn't try")
 end)
 
+T.test("npc shop: a limited item's icon glows, an unlimited or sold-out one doesn't", function()
+    local N = load()
+    NW.Merchant({ items = { { name = "Recipe: Smallfish", price = 10, available = 1 }, { name = "Jerky", price = 10 },
+        { name = "Gone Recipe", price = 10, available = 0 } } })
+    frame(); settle()
+    local t = tilesOf(N)
+    T.truthy(t[1].glow and t[1].glow:IsShown(), "limited stock: the glow")
+    T.falsy(t[2].glow and t[2].glow:IsShown(), "unlimited: none")
+    T.falsy(t[3].glow and t[3].glow:IsShown(), "sold out: none")
+    -- The last one bought: the tile is reused and the glow goes with the stock.
+    NW.Merchant({ items = { { name = "Recipe: Smallfish", price = 10, available = 0 }, { name = "Jerky", price = 10 } } })
+    frame(); settle()
+    t = tilesOf(N)
+    T.falsy(t[1].glow and t[1].glow:IsShown(), "sold out now: the glow is gone")
+end)
+
 -- The client marks food above your level not purchasable as well as not usable,
 -- yet the vendor sells it (the game's own shop only colors it red). Right-click
 -- buys, as in the game's shop.

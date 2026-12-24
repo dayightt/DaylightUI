@@ -1204,6 +1204,32 @@ local function makeTile(parent)
     return b
 end
 
+-- A soft light behind a tile's icon in the accent, for an item worth a second look
+-- (a vendor's limited stock). Made the first time a tile needs it.
+Parts.ITEM_GLOW = DUI.MEDIA .. "glow.png"
+Parts.ITEM_GLOW_REACH = 0.75   -- how far it spreads past the icon, as a share of its size
+Parts.ITEM_GLOW_ALPHA = 1
+function Parts.PaintItemGlow(b, on)
+    if not (on or b.glow) then return end
+    local g = b.glow
+    if not g then
+        g = b:CreateTexture(nil, "BORDER", nil, 1)
+        g:SetTexture(Parts.ITEM_GLOW)
+        g:SetBlendMode("ADD")
+        g:Hide()
+        b.glow = g
+    end
+    if on then
+        local d = (b.iconSize or Parts.ITEM_ICON) * Parts.ITEM_GLOW_REACH
+        g:ClearAllPoints()
+        g:SetPoint("TOPLEFT", b.edge, "TOPLEFT", -d, d)
+        g:SetPoint("BOTTOMRIGHT", b.edge, "BOTTOMRIGHT", d, -d)
+        Style.PaintAccent(g, Parts.ITEM_GLOW_ALPHA)
+    end
+    -- Fades in; gone at once when the tile is reused for an item without one.
+    DUI.Widgets.EaseShown(g, on, not on)
+end
+
 -- A picked tile. still: shown in place, never traveling (the vendor's buy glow).
 function Parts.PaintPick(b, on, pop, still)
     b.picked = on
@@ -1214,6 +1240,7 @@ end
 
 -- Each item: name, texture, count, quality, sub, subColor, nameColor, tint,
 -- mark (small texture at the right end), quest (the game's "starts a quest" mark),
+-- glow (a soft accent light behind the icon),
 -- picked, tooltip(b), compare ("always": no Shift needed), leave(b), link(),
 -- onClick(b, button), onDouble, onDrag, onReceive.
 -- opts.size: the names' text size. Larger than usual, each tile takes a whole
@@ -1240,6 +1267,7 @@ function Stack:Items(items, opts)
         if t then DUI.Palette.Paint(b.icon, "SetVertexColor", t, 1) else b.icon:SetVertexColor(1, 1, 1) end
         b.count:SetText((it.count or 0) > 1 and tostring(it.count) or "")
         b.quest:SetShown(it.quest == true)
+        Parts.PaintItemGlow(b, it.glow == true)
         Parts.PaintPick(b, it.picked == true)
         -- Text stops short of the mark. The mark fades in, but hides instantly
         -- when the tile is reused for an item without one.
