@@ -578,6 +578,53 @@ T.test("controls_mogul: complete_fill_does_not_blink", function()
     T.eq(fromZero, 0, "no fade from 0 while it stays open")
 end)
 
+-- A suggest that still offers a name typed in full, as most do.
+T.test("controls_mogul: complete_full_name_closes_and_submits", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local box = W.Input(CreateFrame("Frame", nil, UIParent), {})
+    local sent = {}
+    box:SetScript("OnEnterPressed", function(self) sent[#sent + 1] = self:GetText() end)
+    local c = W.Complete(box, function(text)
+        local out = {}
+        for _, n in ipairs({ "Ice Cold Milk", "Ice Cold Milkshake" }) do
+            if n:sub(1, #text) == text then out[#out + 1] = { insert = n, from = 1, to = #text, label = n } end
+        end
+        return out
+    end)
+    local function type_(text)
+        box:SetText(text)
+        box:GetScript("OnTextChanged")(box, true)
+        T.truthy(c:IsOpen(), "listed: " .. text)
+    end
+    type_("Ice Cold Milk")
+    box:GetScript("OnEnterPressed")(box)
+    T.eq(#sent, 1, "Enter runs the box's own handler")
+    T.eq(sent[1], "Ice Cold Milk")
+    T.falsy(c:IsOpen(), "and closes the list")
+    type_("Ice Cold Milk")
+    c.rows[1]:Click("LeftButton")
+    T.falsy(c:IsOpen(), "a click closes the list")
+    T.eq(#sent, 1, "but sends nothing by itself")
+    box:GetScript("OnEnterPressed")(box)
+    T.eq(#sent, 2, "Enter after the click")
+    type_("Ice Cold Milk")
+    box:GetScript("OnTabPressed")(box)
+    T.falsy(c:IsOpen(), "Tab closes it too")
+    -- a longer name picked with the arrows, or a part typed, is filled first
+    type_("Ice Cold Milk")
+    box:GetScript("OnArrowPressed")(box, "DOWN")
+    box:GetScript("OnEnterPressed")(box)
+    T.eq(box:GetText(), "Ice Cold Milkshake")
+    T.eq(#sent, 2, "filled, not sent")
+    type_("Ice")
+    box:GetScript("OnEnterPressed")(box)
+    T.eq(box:GetText(), "Ice Cold Milk")
+    T.eq(#sent, 2, "filled, not sent")
+    box:GetScript("OnEnterPressed")(box)
+    T.eq(#sent, 3, "the next Enter sends it")
+end)
+
 T.test("controls_mogul: complete_reopen_mid_fade_out_stays", function()
     local DUI, W, box, c, type_ = completeBox(stub)
     type_("perc")

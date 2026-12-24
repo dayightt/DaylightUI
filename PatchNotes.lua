@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Windows", "In boxes that suggest names, Enter works when you've typed the full name instead of only filling it in again (thanks johannjahng)", "both" },
+    } },
     { version = "3.1", date = "2026-12-24", summary = "Daylight UI is officially in beta on retail! One download now works on both retail and Forever, with all 13 retail classes. It's a beta: lots of windows aren't built yet and you will run into bugs, but it works and you can play with it today. Both games get a round of fixes, and Forever gets new controller options.", new = {
         { "Beta", "Daylight UI is officially in beta on retail! The same download works on retail and Forever", "retail" },
         { "Beta", "It works and you can play with it, but expect bugs. Lots of windows aren't built yet, and more are on the way", "retail" },

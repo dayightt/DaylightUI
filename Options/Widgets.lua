@@ -4460,7 +4460,9 @@ end
 -- Up/Down move, Tab or Enter fill, Esc closes. Enter with nothing open runs
 -- the box's own handler, so set any OnEnterPressed/OnEscapePressed script
 -- BEFORE calling this. After a fill it asks again, so a search string can
--- continue to its next part. c:Close(), c:IsOpen().
+-- continue to its next part. A pick already typed in full has nothing to fill:
+-- it closes the list, and Enter runs the box's own handler too.
+-- c:Close(), c:IsOpen().
 W.COMPLETE_MAX = 8
 function W.Complete(input, suggest)
     local c = CreateFrame("Frame", nil, UIParent)
@@ -4481,12 +4483,18 @@ function W.Complete(input, suggest)
         end
     end
 
+    -- True if it changed the text.
     local function fill(i)
         local s = c.list[i or c.pick]
-        if not s then return end
+        if not s then return false end
         local text = input:GetText() or ""
         local to = s.to or s.from
         local out = text:sub(1, s.from - 1) .. s.insert .. text:sub(to + 1)
+        -- Already typed in full: asking again would list the same name forever.
+        if out == text then
+            c:Close()
+            return false
+        end
         -- Stay open through the refill. Refresh redraws or closes it, so the list
         -- doesn't flicker while typing.
         filling = true
@@ -4494,6 +4502,7 @@ function W.Complete(input, suggest)
         filling = false
         if input.SetCursorPosition then input:SetCursorPosition(s.from - 1 + #s.insert) end
         c:Refresh(out)
+        return true
     end
 
     local function row(i)
@@ -4592,7 +4601,8 @@ function W.Complete(input, suggest)
     input:HookScript("OnHide", function() c:Close() end)
     local enter, escape = input:GetScript("OnEnterPressed"), input:GetScript("OnEscapePressed")
     input:SetScript("OnEnterPressed", function(self, ...)
-        if isOpen then fill() elseif enter then enter(self, ...) end
+        if isOpen and fill() then return end
+        if enter then enter(self, ...) end
     end)
     input:SetScript("OnEscapePressed", function(self, ...)
         if isOpen then c:Close() elseif escape then escape(self, ...) end
