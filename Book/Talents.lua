@@ -77,6 +77,13 @@ function Talents.TreeColor(i, token)
     return out[1], out[2], out[3]
 end
 
+-- A tree's name: retail's spec tree has its spec's own color.
+function Talents.NameColor(t, i, token, data)
+    local c = t.kind == "spec" and Style.SpecColor(data and data.specID)
+    if c then return c[1], c[2], c[3] end
+    return Talents.TreeColor(i, token)
+end
+
 local function classToken()
     local _, token = UnitClass("player")
     return token
@@ -661,7 +668,7 @@ function Talents.FillTree(box, t, pitch, size, data, px)
     box.name:SetText(t.name)
     DUI.Motion.Roll(box.pts, tostring(t.spent), nil, t.id or t.name)
     Style.InkText(box.pts, t.spent > 0 and "VALUE" or "OFF")
-    box.name:SetTextColor(Talents.TreeColor(box.index or 1, box.token or classToken()))
+    box.name:SetTextColor(Talents.NameColor(t, box.index or 1, box.token or classToken(), data))
     local ar, ag, ab = Style.Accent()
     box.glow:SetGradient("VERTICAL", CreateColor(ar, ag, ab, 0), CreateColor(ar, ag, ab, 0.1))
     local gw, gh = (t.cols - 1) * px + size, (t.rows - 1) * pitch + size
@@ -1116,7 +1123,7 @@ function Talents.Fill(page)
     local parts, short, token = {}, {}, classToken()
     local INK = Style.INK
     for i, t in ipairs(data.trees) do
-        local r, g, b = Talents.TreeColor(i, token)
+        local r, g, b = Talents.NameColor(t, i, token, data)
         local nr, ng, nb = r * 0.85 + INK.LABEL[1] * 0.15, g * 0.85 + INK.LABEL[2] * 0.15, b * 0.85 + INK.LABEL[3] * 0.15
         local num = t.spent > 0 and { Style.Pop() } or INK.OFF   -- accent read at paint time
         parts[#parts + 1] = string.format("%s%s|r %s%d|r", hex(nr, ng, nb), t.name, hex(num[1], num[2], num[3]), t.spent)

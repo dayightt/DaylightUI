@@ -105,7 +105,7 @@ function RS.Read()
     for i = 1, math.min(B.GetNumSpellBookSkillLines() or 0, last) do
         local line = B.GetSpellBookSkillLineInfo(i)
         if type(line) == "table" and not line.shouldHide then
-            local section = { name = line.name or "", icon = line.iconID, spells = {} }
+            local section = { name = line.name or "", icon = line.iconID, specID = line.specID, spells = {} }
             if i == 1 then section.spells[1] = assistant() end
             if line.specID and not line.offSpecID then spec = line.specID end
             readLine(section, bank, (line.itemIndexOffset or 0) + 1, line.numSpellBookItems or 0, line, data)

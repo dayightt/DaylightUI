@@ -59,11 +59,13 @@ function Page.Build(page)
     page.note:SetText(L["No talents yet."])
     page.note:Hide()
     page:HookScript("OnHide", function(self) self.shownBefore = nil end)
+    if ns.RetailTalents then ns.RetailTalents.Build(page) end
 end
 
 local function empty(page)
     for _, box in ipairs(page.trees) do box:Hide() end
     page.split:SetText("")
+    if ns.RetailTalents then ns.RetailTalents.ShowTools(page, false) end
     page.note:Show()
     page.drawn = nil
     page.shownBefore = page:IsVisible() or nil   -- trees that arrive later fade in
@@ -77,16 +79,25 @@ function Page.Fill(page)
     local _, token = UnitClass(unit)
     if secret(token) then token = nil end
     local key = keyOf(unit, token, data)
-    if key and key == page.drawn then return end
+    if key and key == page.drawn then
+        if ns.RetailTalents then ns.RetailTalents.Fill(page) end   -- their PvP talents may land later
+        return
+    end
     local fresh = page.shownBefore and page:IsVisible()   -- new data while shown: fade in
     page.note:Hide()
+    if ns.RetailTalents then
+        ns.RetailTalents.Draw(page, data, token)
+        page.split:SetText(table.concat(Page.Points(data, token), "  ·  "))
+        if fresh then DUI.Motion.Tween(page, 0, 1, DUI.Motion.FAST, function(a) page:SetAlpha(a) end) end
+        page.drawn = key
+        page.shownBefore = true
+        return
+    end
     local W, H = ns.Window.W, ns.Window.H - DUI.Win.HEADER - 1
     local n = #data.trees
     local w = math.floor((W - 2 * T.EDGE - (n - 1) * T.GAP) / n)
     local h = H - T.EDGE - Page.FOOT
     local pitch, size, px = T.Fit(data, w, h)
-    local INK = Style.INK
-    local parts = {}
     for i, t in ipairs(data.trees) do
         local box = page.trees[i]
         if not box then box = T.MakeTree(page); page.trees[i] = box end
@@ -98,7 +109,7 @@ function Page.Fill(page)
         T.FillTree(box, t, pitch, size, data, px)
         Style.InkText(box.pts, t.spent > 0 and "pop" or "OFF")   -- points are a number a glance needs
         if fresh then DUI.Motion.Tween(box, 0, 1, DUI.Motion.FAST, function(a) box:SetAlpha(a) end) end
-        local r, g, b = T.TreeColor(i, token)
+        local r, g, b = T.NameColor(t, i, token, data)
         local nr, ng, nb = r * 0.85 + INK.LABEL[1] * 0.15, g * 0.85 + INK.LABEL[2] * 0.15, b * 0.85 + INK.LABEL[3] * 0.15
         local num = t.spent > 0 and { Style.Pop() } or INK.OFF
         parts[#parts + 1] = string.format("%s%s|r %s%d|r", hex(nr, ng, nb), t.name, hex(num[1], num[2], num[3]), t.spent)

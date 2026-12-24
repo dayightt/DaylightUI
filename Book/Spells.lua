@@ -767,8 +767,8 @@ local function makeHead(parent)
     b.line:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
     b.isSection = true
     DUI.Widgets.PadSpot(b)
-    b:SetScript("OnEnter", function(self) color(self.text, Spells.SOFT); color(self.state, Spells.SOFT) end)
-    b:SetScript("OnLeave", function(self) color(self.text, Spells.QUIET); color(self.state, Spells.QUIET) end)
+    b:SetScript("OnEnter", function(self) color(self.text, self.ink or Spells.SOFT); color(self.state, Spells.SOFT) end)
+    b:SetScript("OnLeave", function(self) color(self.text, self.ink or Spells.QUIET); color(self.state, Spells.QUIET) end)
     b:SetScript("OnClick", function(self)
         if self.section and not Spells.filter then Spells.Fold(self.section, not Spells.IsFolded(self.section)) end
     end)
@@ -780,7 +780,8 @@ local function head(s, section, folded)
     b.section = section
     b.text:SetText(DUI.Style.Upper(section.name or ""))
     b.state:SetText(folded and "+" or "")
-    color(b.text, Spells.QUIET)
+    b.ink = Style.SpecColor(section.specID)   -- retail's spec sections
+    color(b.text, b.ink or Spells.QUIET)
     color(b.state, Spells.QUIET)
     return b
 end
@@ -961,17 +962,18 @@ end
 -- Sections whose chips didn't fit go into the More menu, so a long language or a
 -- narrow window never leaves a section out of reach.
 function Spells.MoreMenu(owner)
-    local keys, values = {}, {}
+    local keys, values, inks = {}, {}, {}
     for i, section in ipairs(Spells.folded or {}) do
         keys[i] = i
         values[i] = section.name
+        inks[i] = Style.SpecColor(section.specID)
     end
     local current
     for i, section in ipairs(Spells.folded or {}) do if section == Spells.jumped then current = i end end
     DUI.Widgets.OpenMenu(owner, keys, values, current, function(i)
         local section = Spells.folded and Spells.folded[i]
         if section then Spells.Jump(section) end
-    end)
+    end, nil, { inks = inks })
 end
 
 local function makeMore(page)
@@ -993,6 +995,8 @@ function layoutChips(page, w)
         if not c then c = makeChip(page); page.chips[i] = c end
         c.section = section
         c.text:SetText(section.name)
+        c.ink = Style.SpecColor(section.specID)
+        c.Paint()
         c.FitWidth()
     end
     for i = #sections + 1, #page.chips do page.chips[i]:Hide() end

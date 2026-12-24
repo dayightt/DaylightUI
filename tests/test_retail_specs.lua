@@ -269,3 +269,113 @@ T.test("retail talents: every part stays inside a small screen's window", functi
         frame(20)
     end
 end)
+
+-- ---------------------------------------------------------------------
+-- Every spec's own color
+-- ---------------------------------------------------------------------
+
+local SPECS = {
+    WARRIOR = { 71, 72, 73 }, PALADIN = { 65, 66, 70 }, HUNTER = { 253, 254, 255 }, ROGUE = { 259, 260, 261 },
+    PRIEST = { 256, 257, 258 }, DEATHKNIGHT = { 250, 251, 252 }, SHAMAN = { 262, 263, 264 }, MAGE = { 62, 63, 64 },
+    WARLOCK = { 265, 266, 267 }, MONK = { 268, 270, 269 }, DRUID = { 102, 103, 104, 105 },
+    DEMONHUNTER = { 577, 581, 1480 }, EVOKER = { 1467, 1468, 1473 },
+}
+
+T.test("retail specs: every spec of every class has a color, readable and unlike its class's others", function()
+    open()
+    local Style, count = DaylightUI.Style, 0
+    for class, ids in pairs(SPECS) do
+        for i, id in ipairs(ids) do
+            local c = Style.SpecColor(id)
+            T.truthy(c, class .. " " .. id)
+            count = count + 1
+            T.truthy(c[1] * 0.299 + c[2] * 0.587 + c[3] * 0.114 > 0.5, class .. " " .. id .. " too dark to read")
+            for k = 1, i - 1 do
+                local o = Style.SpecColor(ids[k])
+                local far = math.abs(c[1] - o[1]) + math.abs(c[2] - o[2]) + math.abs(c[3] - o[3])
+                T.truthy(far > 0.25, class .. " " .. id .. " looks like " .. ids[k])
+            end
+        end
+    end
+    local listed = 0
+    for _ in pairs(Style.SPEC_COLORS) do listed = listed + 1 end
+    T.eq(listed, count)
+    T.isnil(Style.SpecColor(nil)); T.isnil(Style.SpecColor(1455), "no spec picked yet")
+end)
+
+T.test("forever: no spec has a color", function()
+    stub.Load({})
+    T.isnil(DaylightUI.Style.SpecColor(71))
+    T.falsy(DaylightUI.Palette.Known("spec.71"))
+end)
+
+local function like(fs, id, k)
+    local c = DaylightUI.Style.SpecColor(id)
+    T.rgb({ fs:GetTextColor() }, { c[1] * (k or 1), c[2] * (k or 1), c[3] * (k or 1) })
+end
+
+T.test("retail specs: tabs, card and tree wear the spec's color, the picture is never gray", function()
+    local page, ns = open()
+    local rest = DaylightUI.Widgets.TAB_INK_REST
+    like(page.sets[1].text, 250, rest)
+    like(page.sets[2].text, 251)
+    like(page.sets[3].text, 252, rest)
+    page.sets[1]:GetScript("OnEnter")(page.sets[1])
+    like(page.sets[1].text, 250)
+    for i, id in ipairs(SPECS.DEATHKNIGHT) do
+        ns.Specs.Open(i)
+        like(ns.Specs.view.card.name, id)
+        T.falsy(ns.Specs.view.card.icon:IsDesaturated())
+    end
+    local own = page.trees[#ns.Talents.data.trees]
+    T.eq(own.name:GetText(), "Frost")
+    like(own.name, 251)
+end)
+
+T.test("retail spellbook: a spec's jump button and heading wear its color, General and the class don't", function()
+    stub.Load({ game = "retail", before = function()
+        require("spellworld").world()()
+        DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Book = { enabled = true } } } } }
+    end })
+    BW.Open(BW.SPELLBOOK)
+    frame(30)
+    local page = stub.book.Window.frame.pages.spells
+    local want = { Blood = 250, Frost = 251, Unholy = 252 }
+    local chips, heads = 0, 0
+    for _, c in ipairs(page.chips) do
+        local id = want[c.text:GetText()]
+        if id then like(c.text, id); chips = chips + 1 else T.isnil(c.ink, c.text:GetText()) end
+    end
+    for _, b in ipairs(page.stack.used) do
+        local id = b.isSection and want[b.section.name]
+        if id then
+            like(b.text, id); heads = heads + 1
+            b:GetScript("OnEnter")(b); b:GetScript("OnLeave")(b)
+            like(b.text, id)
+        end
+    end
+    T.eq(chips, 3); T.truthy(heads >= 1)
+end)
+
+T.test("retail specs: a player's tooltip gives the spec with its color, the class without one", function()
+    stub.Load({ game = "retail", tooltip = true })
+    stub.SetUnits({ player = { name = "Me", class = "MAGE", isPlayer = true }, target = { name = "Other", class = "DEATHKNIGHT", isPlayer = true } })
+    local P, id = stub.tooltip.RichPlayers, 252
+    C_SpecializationInfo = C_SpecializationInfo or {}
+    C_SpecializationInfo.GetInspectSpecialization = function() return id end
+    _G.GetSpecializationInfoByID = function(i) return i, "Unholy" end
+    local name, c = P.SpecOrClass("target")
+    T.eq(name, "Unholy"); T.eq(c, DaylightUI.Style.SpecColor(252))
+    id = 0
+    name, c = P.SpecOrClass("target")
+    T.eq(name, (UnitClass("target"))); T.isnil(c)
+    id = stub.Secret(252)
+    name, c = P.SpecOrClass("target")
+    T.eq(name, (UnitClass("target"))); T.isnil(c, "a hidden spec")
+end)
+
+T.test("retail specs: a Cooldown Manager layout's heading has its spec's color", function()
+    stub.Load({ game = "retail", actionbars = true, before = function() require("retailworld").Player({ class = "DEATHKNIGHT", spec = 2 }) end })
+    local Data = stub.actionbars.CdmData
+    for i, id in ipairs(SPECS.DEATHKNIGHT) do T.eq(Data.SetColor(i), DaylightUI.Style.SpecColor(id)) end
+end)
