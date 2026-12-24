@@ -374,6 +374,7 @@ end
 -- is taken back by the right-side frame manager. So their events go quiet too,
 -- or the bars come back the moment a carrier is seen.
 Blizzard.ARENA_MAX = 5
+Blizzard.BOSS_MAX = 5   -- Boss1TargetFrame to Boss5TargetFrame, retail
 
 local function silence(frame)
     if type(frame) ~= "table" then return end
@@ -383,6 +384,7 @@ end
 
 function Blizzard.HideArena()
     Blizzard.Hide("CompactArenaFrame")
+    if DUI.IS_RETAIL then ns.ArenaParts.ClaimTrays() end
     if not _G.ArenaEnemyFramesContainer then return end
     silence(_G.ArenaEnemyMatchFramesContainer)
     silence(_G.ArenaEnemyPrepFramesContainer)
@@ -420,6 +422,10 @@ function Blizzard.Apply(db)
     -- The game's frames for enemy flag carriers. CompactArenaFrame is created
     -- on first use, so Arena.lua asks again when a carrier turns up.
     if db.arena.enabled then Blizzard.HideArena() end
+    if db.boss and db.boss.enabled then
+        for i = 1, Blizzard.BOSS_MAX do silence(_G["Boss" .. i .. "TargetFrame"]) end
+        Blizzard.Hide("BossTargetFrameContainer")
+    end
     if db.combo.enabled then Blizzard.HideCastBar("ComboFrame") end
     if db.playerCastbar.enabled or stoodIn("playerCastbar") then
         Blizzard.HideCastBar("PlayerCastingBarFrame")

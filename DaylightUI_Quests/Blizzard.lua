@@ -75,6 +75,12 @@ function B.Mute(again)
         mute(f.Header.MinimizeButton)
     end
     mute(QuestTimerFrame)
+    -- Retail's key timer listens by itself and would count every frame for a block
+    -- that is never set up.
+    if DUI.IS_RETAIL and type(ScenarioTimerFrame) == "table" then
+        ScenarioTimerFrame:UnregisterAllEvents()
+        ScenarioTimerFrame:Hide()
+    end
 end
 
 -- The profile's "Use Daylight UI's quest tracker" switch, read from the saved
@@ -123,7 +129,7 @@ function B.Check()
         end
     end
     local T = ns.Tracker
-    if not (T and T.built and not T.instanceAway and not T.going and T.Wanted()) then return nil end
+    if not (T and T.built and not T.instanceAway and not T.petBattle and not T.going and T.Wanted()) then return nil end
     local h = T.holder
     if h:GetParent() ~= UIParent then
         return "the tracker was moved into another frame", DUI.Watchdog.Owner(h, "SetParent"), function()

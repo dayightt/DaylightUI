@@ -20,7 +20,8 @@ Rows.CUT = 0.45               -- the fill's angled edge, as a share of the bar's
 
 -- Daylight UI's own class icons, used when the unit frames are off.
 local CLASS_ICON = {}
-for _, c in ipairs({ "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }) do
+for _, c in ipairs({ "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID",
+    "DEATHKNIGHT", "MONK", "DEMONHUNTER", "EVOKER" }) do
     CLASS_ICON[c] = DUI.MEDIA .. "class\\" .. string.lower(c) .. ".tga"
 end
 

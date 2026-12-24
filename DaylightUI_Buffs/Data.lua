@@ -218,8 +218,12 @@ local function build()
     names, shared = {}, {}
     for cat, list in pairs(BL.SEED_SPELLS) do
         for _, seed in ipairs(list) do
-            add(seed[1], cat)
-            for i = 2, #seed do add(spellName(seed[i]), cat) end
+            if type(seed) == "number" then   -- retail's list is ids alone (DataRetail.lua)
+                add(spellName(seed), cat)
+            else
+                add(seed[1], cat)
+                for i = 2, #seed do add(spellName(seed[i]), cat) end
+            end
         end
     end
 end
@@ -252,7 +256,11 @@ function Data.Names()
     local out = {}
     for _, list in pairs(BL.SEED_SPELLS) do
         for _, seed in ipairs(list) do
-            out[#out + 1] = (seed[2] and spellName(seed[2])) or seed[1]
+            if type(seed) == "number" then
+                out[#out + 1] = spellName(seed)
+            else
+                out[#out + 1] = (seed[2] and spellName(seed[2])) or seed[1]
+            end
         end
     end
     return out

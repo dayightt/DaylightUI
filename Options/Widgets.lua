@@ -2624,6 +2624,9 @@ W.TAB_H = 24
 -- line right under the text instead of at the tab's bottom. Only a resize
 -- hook (none with quiet: the caller then calls s.Fit after a resize); the
 -- caller drives s.Paint(over) and s.Pick(on, animate). s.off dims it.
+-- s.ink: the color of the thing the tab stands for (a spec). Its text and line
+-- take it, a little quieter while the tab is neither picked nor under the mouse.
+W.TAB_INK_REST = 0.82
 function W.TabLook(b, s, text, opts)
     s = s or b
     opts = opts or {}
@@ -2647,6 +2650,9 @@ function W.TabLook(b, s, text, opts)
         s.over = over
         local lit = s.lit or 0
         if s.off then Style.InkText(s.text, "OFF")
+        elseif s.ink then
+            local k = over and 1 or W.TAB_INK_REST + (1 - W.TAB_INK_REST) * lit
+            s.text:SetTextColor(s.ink[1] * k, s.ink[2] * k, s.ink[3] * k, 1)
         elseif lit >= 1 then Style.InkText(s.text, "pop")
         elseif lit <= 0 then Style.InkText(s.text, over and "VALUE" or "LABEL")
         else
@@ -2654,7 +2660,10 @@ function W.TabLook(b, s, text, opts)
             local r, g, bl = Style.Accent()
             s.text:SetTextColor(c[1] + (r - c[1]) * lit, c[2] + (g - c[2]) * lit, c[3] + (bl - c[3]) * lit, 1)
         end
-        if s.picked then (opts.paintLine or function(t) Style.PaintAccent(t, 1) end)(s.line) end
+        if s.picked then
+            if s.ink then W.Tint(s.line, s.ink, 1)
+            else (opts.paintLine or function(t) Style.PaintAccent(t, 1) end)(s.line) end
+        end
     end
     local function rest()
         s.line:ClearAllPoints()
@@ -4244,7 +4253,7 @@ local function fillRow(r, n)
     if title then
         Style.SetFace(r.text, W.BODY, SIZE.small, "", 0.7)
         r.text:SetText(DUI.Style.Upper(values[k] or ""))
-        W.TextAccent(r.text)
+        if opts.inks and opts.inks[k] then W.TextColor(r.text, opts.inks[k]) else W.TextAccent(r.text) end
     elseif hint then
         Style.SetFace(r.text, W.BODY, SIZE.small, "", 0.7)
         W.TextColor(r.text, Style.INK.LABEL)
@@ -4253,6 +4262,7 @@ local function fillRow(r, n)
         W.TextColor(r.text, Style.INK.WARN)   -- "Click again" in INK.WARN
     -- Menus of switches mark "on" with the tick alone. Coloring every on row
     -- in the accent turned the whole list one color.
+    elseif opts.inks and opts.inks[k] then W.TextColor(r.text, opts.inks[k])
     elseif picked and not opts.checked then W.TextAccent(r.text) else W.TextColor(r.text, C.text) end
     r:Show()
 end
@@ -4330,6 +4340,7 @@ end
 --   titles = { [key] = true }: headings. keepOpen = true: clicks toggle and
 --     the menu stays. rows: visible rows before it scrolls.
 --   hints = { [key] = true }: info lines, not choices.
+--   inks = { [key] = color }: a choice or heading with a color of its own (a spec).
 --   onRightClick = function(key): a row's right-click.
 --   over = function(row, key): called as each row is filled, so the opener can lay
 --     its own piece over it (a secure hand-over button); key nil when the row is

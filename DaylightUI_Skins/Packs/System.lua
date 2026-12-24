@@ -2,8 +2,8 @@
 -- upgrades, the scrapper, the auction house, and the world map's frame. Each is
 -- Engine.Window plus anything unique to it.
 --
--- Deliberately left as the game draws them: the settings panel and the
--- dungeon-ready dialog.
+-- Deliberately left as the game draws them on WoW: Forever: the settings panel
+-- and the dungeon-ready dialog (retail's are in Packs/Retail.lua).
 
 local _, ns = ...
 local DUI = DaylightUI

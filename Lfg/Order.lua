@@ -48,9 +48,12 @@ function Order.Forget()
     bnet = nil
 end
 
-for _, e in ipairs({ "FRIENDLIST_UPDATE", "BN_FRIEND_LIST_SIZE_CHANGED", "BN_FRIEND_INFO_CHANGED",
-    "BN_CONNECTED", "BN_DISCONNECTED", "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE" }) do
-    DUI.RegisterEvent(e, Order.Forget)
+-- Only the finder's own lists ask, so there's nothing to keep fresh on retail.
+if not DUI.IS_RETAIL then
+    for _, e in ipairs({ "FRIENDLIST_UPDATE", "BN_FRIEND_LIST_SIZE_CHANGED", "BN_FRIEND_INFO_CHANGED",
+        "BN_CONNECTED", "BN_DISCONNECTED", "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE" }) do
+        DUI.RegisterEvent(e, Order.Forget)
+    end
 end
 
 local function addChar(set, f)

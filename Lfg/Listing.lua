@@ -210,6 +210,7 @@ Listing.KEEP_FOR = 10    -- seconds the client has to hand out its role
 Listing.KEEP_ORDER = { "TANK", "HEALER", "DAMAGER" }
 
 function Listing.WatchRole()
+    if DUI.IS_RETAIL then return end
     Listing.solo = { grouped = Data().Grouped() }
     local function seen()
         local grouped = Data().Grouped()

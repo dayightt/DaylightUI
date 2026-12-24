@@ -38,12 +38,24 @@ local SHIPPED = {
     { id = OTHER, name = "Other", icon = nil, fallback = { 0.65, 0.65, 0.65 }, deletable = false },
 }
 
+-- The classes only retail has, listed after the others there.
+local RETAIL = {
+    class("deathknight", "DEATHKNIGHT", "Death Knight", "ClassIcon_DeathKnight", { 0.77, 0.12, 0.23 }),
+    class("monk", "MONK", "Monk", "ClassIcon_Monk", { 0.00, 1.00, 0.60 }),
+    class("demonhunter", "DEMONHUNTER", "Demon Hunter", "ClassIcon_DemonHunter", { 0.64, 0.19, 0.79 }),
+    class("evoker", "EVOKER", "Evoker", "ClassIcon_Evoker", { 0.20, 0.58, 0.50 }),
+}
+if DUI.IS_RETAIL then
+    for i, def in ipairs(RETAIL) do table.insert(SHIPPED, 9 + i, def) end
+end
+
 -- Display names for the shipped categories, translated while the player hasn't
 -- renamed them. The saved names stay English (they're the player's data once
 -- seeded), so translation happens here at display time (Categories.Label).
 local SHOWN = {
     warrior = L["Warrior"], paladin = L["Paladin"], hunter = L["Hunter"], rogue = L["Rogue"],
     priest = L["Priest"], shaman = L["Shaman"], mage = L["Mage"], warlock = L["Warlock"], druid = L["Druid"],
+    deathknight = L["Death Knight"], monk = L["Monk"], demonhunter = L["Demon Hunter"], evoker = L["Evoker"],
     weapon = L["Weapon"], consumable = L["Consumable"], world = L["World"], other = L["Other"],
 }
 local SHIPPED_NAME = {}
@@ -125,6 +137,19 @@ function Categories.Upgrade()
             local color = type(rec.color) == "table" and rec.color or { 0.65, 0.65, 0.65 }
             local lo, hi = DUI.Gradients.PairFrom(color)
             rec.gradient = { lo = lo, hi = hi }
+        end
+    end
+    -- One time on retail: a profile made on Forever gets the classes it lacks.
+    if DUI.IS_RETAIL and not BL.DB.retailClasses then
+        BL.DB.retailClasses = true
+        local order = BL.DB.categoryOrder
+        local at = indexOf(order, "weapon") or indexOf(order, OTHER) or #order + 1
+        for _, def in ipairs(RETAIL) do
+            if not BL.DB.categories[def.id] then
+                BL.DB.categories[def.id] = shippedRecord(def)
+                table.insert(order, at, def.id)
+                at = at + 1
+            end
         end
     end
 end

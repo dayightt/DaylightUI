@@ -233,6 +233,26 @@ T.test("Not now keeps the bars still and doesn't ask again", function()
     T.falsy(DUI.BarFx.ShouldAsk())
 end)
 
+T.test("not asked while the unit frames are off: their picks can't be read", function()
+    local DUI = stub.Load({ actionbars = true, before = function()
+        DaylightUIDB = { version = 2, installerSeen = 2,
+                         profileData = { ["DPS/Tank"] = { general = {}, positions = {}, modules = {
+                             UnitFrames = { player = { barFx = { power = { style = "embers" } } } } } } } }
+    end })
+    T.eq(DUI:Get("ActionBars", "cdmBarFx.style"), "none")
+    T.falsy(DUI.BarFx.ShouldAsk())
+end)
+
+T.test("a new account that sets its bars still isn't asked at its next login", function()
+    local DUI = stub.Load({ module = true })
+    for _, path in ipairs(DUI.BarFx.HOMES.UnitFrames) do DUI:Set("UnitFrames", path .. ".style", "none") end
+    DUI.DB.Active().unsaved = nil
+    local saved = DaylightUIDB
+    DUI = stub.Load({ module = true, before = function() DaylightUIDB = saved end })
+    T.falsy(DUI.DB.fresh)
+    T.falsy(DUI.BarFx.ShouldAsk())
+end)
+
 T.test("a brand-new account isn't asked: its setup starts with them on", function()
     local DUI = stub.Load({ module = true })
     T.falsy(DUI.BarFx.ShouldAsk())

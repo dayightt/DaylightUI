@@ -71,6 +71,26 @@ local RECIPES = {
         return ReadyCheckFrame
     end },
     ui = { about = "the screen after login: unit frames, bars, panel, chat", open = function() end },
+    bossframes = { about = "retail: test mode's boss and arena frames [below|above|slide|free: where their cast bars sit] [auras]",
+      game = "retail", world = "retailworld", without = { "actionbars", "bags", "quests", "auctionhouse" },
+      before = function(RW) RW.Player({ class = "MAGE" }) end,
+      open = function(DUI, arg)
+        local ns = DUI:GetModule("UnitFrames").ns
+        arg = arg or ""
+        for _, k in ipairs({ "boss", "arena" }) do
+            local at = arg:match("below") or arg:match("above") or arg:match("slide") or arg:match("free")
+            if at then DUI:Set("UnitFrames", k .. "Castbar.at", at) end
+            if arg:find("auras") then DUI:Set("UnitFrames", k .. "Auras.debuffs", true); DUI:Set("UnitFrames", k .. "Auras.buffs", true) end
+        end
+        stub.RunTimers()
+        DUI.SetTestMode(true)
+        stub.UnitWatch()
+        stub.RunTimers()
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", ns.Boss.holder, "TOPLEFT", -190, 50)
+        box:SetPoint("BOTTOMRIGHT", ns.Arena.holder, "BOTTOMRIGHT", 110, -40)
+        return box
+      end },
     raidpets = { about = "test mode's raid of 20 with the pets on [left|free: that spot] [wide: pets 20 px wider, 6 shorter]", open = function(DUI, arg)
         local ns = DUI:GetModule("UnitFrames").ns
         DUI:Set("UnitFrames", "raid.pets.show", true)
@@ -92,6 +112,66 @@ local RECIPES = {
         box:SetPoint("RIGHT", last, "RIGHT", 20, 0)
         box:SetPoint("BOTTOM", raid, "BOTTOM", 0, -20)
         if arg == "free" then return nil end
+        return box
+    end },
+    skyriding = { about = "retail: the skyriding charges row, mounted [n: charges of 6, default 4]",
+      game = "retail", world = "retailworld", without = { "actionbars", "bags", "quests", "auctionhouse" },
+      before = function(RW, arg)
+        stub.units = stub.units or {}
+        stub.units.player = { name = "Tester", class = "WARRIOR", isPlayer = true, level = 80, health = 820, maxHealth = 1000,
+            power = 60, maxPower = 100, powerType = 1, powerToken = "RAGE", reaction = 5 }
+        RW.Player({ class = "WARRIOR", spec = 1 })
+        RW.Resources()
+        require("skyworld").Install({ charges = tonumber(arg) or 4, start = GetTime() - 6, mounted = true, flying = true })
+      end,
+      open = function(DUI)
+        local ns = DUI:GetModule("UnitFrames").ns
+        stub.FireEvent("PLAYER_ENTERING_WORLD")
+        stub.RunTimers()
+        local r = ns.Resources.rows.skyriding
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", r.holder, "TOPLEFT", -40, 30)
+        box:SetPoint("BOTTOMRIGHT", r.holder, "BOTTOMRIGHT", 40, -30)
+        return box
+    end },
+    retailresources = { about = "retail: a class's resource rows by the player frame [CLASS,spec,below|free|personal|gradient|test]",
+      game = "retail", world = "retailworld", without = { "actionbars", "bags", "quests", "auctionhouse" },
+      before = function(RW, arg)
+        local class, spec = (arg or ""):match("^(%u*),?(%d*)")
+        class = class ~= "" and class or "PALADIN"
+        local P = RW.POWER
+        stub.units = stub.units or {}
+        stub.units.player = { name = "Tester", class = class, isPlayer = true, level = 80, health = 820, maxHealth = 1000,
+            power = 60, maxPower = 100, mana = 600, maxMana = 1000, powerType = class == "ROGUE" and 3 or 0,
+            powerToken = class == "ROGUE" and "ENERGY" or "MANA", reaction = 5 }
+        RW.Player({ class = class, spec = tonumber(spec) or 3 })
+        local runes = {}
+        for i = 1, 6 do runes[i] = { ready = i ~= 2 and i ~= 5, start = GetTime() - i, duration = 10 } end
+        RW.Resources({ powers = { [P.HolyPower] = 3, [P.ComboPoints] = 4, [P.SoulShards] = 27, [P.Chi] = 2, [P.ArcaneCharges] = 3,
+                                  [P.Essence] = 3 },
+            maxPowers = { [P.HolyPower] = 5, [P.ComboPoints] = 7, [P.SoulShards] = 5, [P.Chi] = 5, [P.ArcaneCharges] = 4,
+                          [P.Essence] = 5 },
+            powerMods = { [P.SoulShards] = 10 }, runes = runes, stagger = 420 })
+      end,
+      open = function(DUI, arg)
+        local how = (arg or ""):match(",%d*,?(%a*)$") or ""
+        local ns = DUI:GetModule("UnitFrames").ns
+        for _, r in ipairs(ns.Resources.order) do
+            local key = "resources." .. r.id .. "."
+            if how == "below" then DUI:Set("UnitFrames", key .. "side", "below") end
+            if how == "free" then DUI:Set("UnitFrames", key .. "anchor", "free") end
+            if how == "gradient" then DUI:Set("UnitFrames", key .. "colorMode", "gradient") end
+            if how == "personal" then
+                DUI:Set("UnitFrames", "personal.enabled", true)
+                DUI:Set("UnitFrames", key .. "anchor", "personal")
+            end
+        end
+        stub.RunTimers()
+        if how == "test" then DUI.SetTestMode(true); stub.RunTimers() end
+        local f = ns.frames.player
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", f, "TOPLEFT", -90, 70)
+        box:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 60, -80)
         return box
     end },
     personal = { about = "the personal display, big, on a druid in cat form with its mana strip [caster: in caster form]", open = function(DUI, arg)
@@ -809,22 +889,10 @@ local RECIPES = {
     glowneon = { about = "the Neon border glow on the whole screen in a fight, as glowsoft [border]", open = function(DUI, arg)
         glowSetUp(DUI, "neon", arg)
     end },
-    glowwelcome = { about = "the 2.7.0 welcome's border glow slide, as a returning player meets it", open = function(DUI)
-        DUI.Welcome.Show(5); stub.RunTimers(); return _G.DaylightUIInstaller
-    end },
-    welcome = { about = "the 2.0 welcome's news slide, as a returning player meets it [instant: the instant casts slide, an instant playing] [npc: the NPC icons slide]", open = function(DUI, arg)
-        if arg == "npc" then
-            DUI:Set("UnitFrames", "portraits.npc", false)
-            DUI.Welcome.Show(7); stub.RunTimers(); return _G.DaylightUIInstaller
-        end
-        if arg ~= "instant" then DUI.Welcome.Show(); stub.RunTimers(); return _G.DaylightUIInstaller end
-        DUI.Welcome.Show(6)
-        stub.RunTimers()
-        local bar = DUI.Welcome.Page().picker.box.bars.on
-        DUI:GetModule("UnitFrames").ns.CastBar.PlayInstant(bar, true)
-        bar.playing = nil   -- held mid-play for the picture
-        local d = DUI.Motion.Driver()
-        for _ = 1, 6 do if d then stub.RunOnUpdate(d, 1 / 60) end end
+    whatsnew = { about = "what's new [pad: a controller player's, its switch on]", open = function(DUI, arg)
+        if arg == "pad" then DUI.Welcome.PadOpen = function() return true end end
+        DUI.Welcome.Show(); stub.RunTimers()
+        if arg == "pad" then local p = DUI.Welcome.Page().pad; p:GetScript("OnClick")(p) end
         return _G.DaylightUIInstaller
     end },
     screen = { about = "the setup guide's small screen, 440 wide [healer|immersive|special|blueprint|calm|float|sides|middle]", guide = true,
@@ -944,6 +1012,23 @@ local RECIPES = {
         if tab then AB.CdmCard.SetTab(tab) end
         return _G.DaylightUICdmEditor
     end },
+    retailcdmmenu = { about = "retail: the cooldown layout editor's menu, each spec with its own layouts", game = "retail", world = "retailworld",
+        without = { "bags", "quests", "auctionhouse" },
+        before = function(RW)
+            RW.Player({ class = "DEATHKNIGHT", spec = 1 }) RW.Resources({ runes = {} })
+            require("cdmworld").Install({ with = 48707, known = { 48707 }, showAll = true })
+        end, open = function()
+            local AB = stub.actionbars
+            local D, Ed = AB.CdmData, AB.CdmEditor
+            Ed.Open()
+            for g, names in ipairs({ { "Raid", "Keys" }, { "Raid" }, { "Raid", "PvP" } }) do
+                for _, n in ipairs(names) do D.Assign(g, D.NewProfile(n, nil, nil, g)) end
+            end
+            Ed.Draw()
+            Ed.LayoutMenu(Ed.PillButton("set"))
+            stub.RunTimers()
+            return _G.DaylightUICdmEditor
+        end },
     glows = { about = "the Cooldown Manager's glow signals at rest: proc, usable, ready, buff up, recast, missing, the ring, and a proc on a bar", open = function(DUI)
         local W, Fx = DUI.Widgets, stub.actionbars.CdmEffects
         local box = CreateFrame("Frame", nil, UIParent)
@@ -983,6 +1068,23 @@ local RECIPES = {
         stub.RunTimers()
         stub.nameplates.Sample.zoom = 3     -- big enough to judge a 4 px bar
         DUI.OptionsPanel.Show(which == "friendly" and "Nameplates.friendly" or "Nameplates.bars")
+        return _G.DaylightUIOptions
+    end },
+    plateresource = { about = "retail: the nameplates' Target page, a class's points on the plate, zoomed in [CLASS,spec,above|below]",
+      game = "retail", world = "retailworld", without = { "actionbars", "bags", "quests", "auctionhouse" },
+      before = function(RW, arg)
+        local class, spec = (arg or ""):match("^(%u*),?(%d*)")
+        class = class ~= "" and class or "PALADIN"
+        stub.units = stub.units or {}
+        stub.units.player = { name = "Tester", class = class, isPlayer = true, level = 80, health = 820, maxHealth = 1000, reaction = 5 }
+        RW.Player({ class = class, spec = tonumber(spec) or 3 })
+        RW.Resources()
+      end,
+      open = function(DUI, arg)
+        DUI:Set("Nameplates", "comboPosition", (arg or ""):find("above") and "above" or "below")
+        stub.RunTimers()
+        stub.nameplates.Sample.zoom = 2
+        DUI.OptionsPanel.Show("Nameplates.target")
         return _G.DaylightUIOptions
     end },
     platecast = { about = "the nameplates' Cast Bar page, zoomed in [custom: the spell name centered and big, the time on the left as left / total]", open = function(DUI, which)
@@ -1236,6 +1338,51 @@ local RECIPES = {
         BW.Open(tab == "talents" and BW.TALENTS or BW.SPELLBOOK)
         return _G.DaylightUIBook
     end },
+    retailtalents = { about = "retail: the talents page, a Death Knight's [page|choice|picker|staged|blank|low|spec|pvp|loadouts]", game = "retail", world = "talentworld",
+        before = function(TW, arg)
+            TW.world({ blank = arg == "blank", level = arg == "low" and 60 or arg == "blank" and 80 or nil,
+                left = arg == "blank" and { 31, 30, 10 } or arg == "staged" and { 2, 2, 2 } or nil, hero = arg ~= "blank" })()
+            require("retailworld").Resources({ runes = {} })
+            DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Book = { enabled = true } } } } }
+        end, open = function(_, arg)
+            local BW = require("bookworld")
+            stub.SetScreen(2560, 1440, 0.64)
+            BW.Open(BW.TALENTS)
+            for _ = 1, 5 do stub.RunTimers(); DaylightUI.Win.Followers.Tick() end
+            local ns = stub.book
+            if arg == "choice" then stub.MouseEnter(ns.Talents.page.trees[1].byNode[76064])
+            elseif arg == "picker" then ns.Hero.Open()
+            elseif arg == "spec" then
+                C_Spell.GetSpellTexture = function() return 135846 end
+                ns.Specs.Open(1)
+            elseif arg == "pvp" then ns.PvpTalents.Open(3)
+            elseif arg == "loadouts" then
+                for _, n in ipairs({ "Raid", "Keys", "Delves" }) do require("talentworld").Loadout(n) end
+                ns.Loadouts.Menu(ns.Talents.page.builds)
+            elseif arg == "staged" then
+                C_Traits.PurchaseRank(require("talentworld").CONFIG, 76037)
+                C_Traits.RefundRank(require("talentworld").CONFIG, 76112)
+            end
+            stub.RunTimers()
+            return _G.DaylightUIBook
+        end },
+    retailspells = { about = "retail: the spellbook, a Frost Death Knight's [page|scrolled|assist]", game = "retail", world = "spellworld",
+        before = function(SW)
+            SW.world({})()
+            require("retailworld").Resources({ runes = {} })
+            DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Book = { enabled = true } } } } }
+        end, open = function(_, arg, SW)
+            local BW = require("bookworld")
+            stub.SetScreen(2560, 1440, 0.64)
+            SW.glyphs[49143], SW.locked[49576], SW.assistOnBar = true, true, arg == "assist"
+            BW.Open(BW.SPELLBOOK)
+            for _ = 1, 5 do stub.RunTimers(); DaylightUI.Win.Followers.Tick() end
+            local ns = stub.book
+            if arg == "scrolled" then ns.Spells.page.stack:ScrollTo(400) end
+            if arg == "assist" then ns.RetailSpells.Hover({ assist = true }) end
+            stub.RunTimers()
+            return _G.DaylightUIBook
+        end },
     ["inspect-stats"] = { about = "the inspect window on a geared rogue with their stats beside it [hidden: the panel off]", world = "inspectworld",
         before = function(IW)
             local CW = require("charworld")
@@ -1355,6 +1502,38 @@ local RECIPES = {
                 end
             end
             return _G.DaylightUIQuestTracker
+        end },
+    retailtracker = { about = "retail: the quest tracker in a key [key|dungeon|delve|world]", game = "retail", world = "scenarioworld",
+        before = function(SW)
+            local QW = require("questworld")
+            local quests = { QW.quest(1, "Westfall Stew", { objs = { { text = "4/5 Stringy Vulture Meat", have = 4, need = 5 } } }),
+                QW.quest(2, "The War Within", { objs = { { text = "0/1 Speak with Khadgar", have = 0, need = 1 } } }) }
+            local spec = { quests = quests, campaign = { [2] = true } }
+            local a = arg[2] or "key"
+            if a == "delve" then spec.scenario = SW.delve()
+            elseif a == "world" then
+                spec.tasks = { [10] = { name = "Rat Race", world = true, watched = true, minutes = 90, objs = { { text = "3/5 Rats caught", have = 3, need = 5 } } },
+                    [11] = { name = "Hold the Line", inArea = true, objs = { { text = "Defend the gate", type = "progressbar" } } } }
+                spec.recipes, spec.bags, spec.appearances, spec.activities = { 900 }, { [11] = 3 }, { 60 }, { 70 }
+            else
+                spec.instance, spec.scenario = "Windrunner Spire", SW.dungeon(a == "key")
+                if a == "key" then spec.key = SW.KEY end
+                spec.scenario.bonus = { { criteria = { { text = "Magister Kalendris defeated", need = 1 } } },
+                    { criteria = { { text = "Illyanna Ravenoak defeated", need = 1 } } } }
+            end
+            SW.world(spec)()
+        end, open = function(DUI)
+            stub.FireEvent("PLAYER_ENTERING_WORLD")
+            for _ = 1, 10 do stub.RunTimers() end
+            DUI:Set("Quests", "maxHeight", 600)
+            for _ = 1, 5 do stub.RunTimers() end
+            local d = DUI.Motion.Driver()
+            for _ = 1, 60 do if d then stub.RunOnUpdate(d, 1 / 30) end end
+            -- The list grows past its frame's first height, so the picture is cropped to its own box.
+            local box = CreateFrame("Frame", nil, UIParent)
+            box:SetPoint("TOPLEFT", _G.DaylightUIQuestTracker, "TOPLEFT", 0, 0)
+            box:SetSize(320, 620)
+            return box
         end },
     social = { about = "the social window [tab number] [fof: a friend's friends] [pick: Invite's menu of characters]", world = "socialworld", before = function(SW)
         local roster = SW.Roster()
@@ -2112,9 +2291,10 @@ local opts = {}
 for k, v in pairs(ALL) do opts[k] = v end
 for _, k in ipairs(recipe.without or {}) do opts[k] = nil end
 opts.character = recipe.character
+opts.game = recipe.game
 -- A character set up already (the setup guide stays shut), unless the recipe wants it.
 opts.before = function()
-    if recipe.before then recipe.before(world) end
+    if recipe.before then recipe.before(world, arg1) end
     -- A player worth looking at: some health and rage gone.
     stub.units = stub.units or {}
     stub.units.player = stub.units.player or { name = "Tester", class = "WARRIOR", isPlayer = true, level = 20,
@@ -2263,6 +2443,10 @@ local function dump(w)
                   color = color(rawget(w, "__barColor")) }
         local bt = rawget(w, "__barTexture")
         if type(bt) == "string" then d.bar.texture = bt end
+    end
+    if w.__type == "Line" then
+        local function lineEnd(p) return p and { p[1], idOf(p[2]) or false, plain(p[3]) or 0, plain(p[4]) or 0 } or nil end
+        d.from, d.to, d.thick = lineEnd(rawget(w, "__start")), lineEnd(rawget(w, "__end")), plain(rawget(w, "__thickness")) or 1
     end
     if w.__type == "ScrollFrame" then
         d.scrollChild = idOf(rawget(w, "__scrollChild"))

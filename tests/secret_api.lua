@@ -57,6 +57,13 @@ M.eventCount = 0
 -- Every event the docs name, secret or not: the client refuses to register any other.
 M.allEvents = {}
 
+-- Empties the lists for another game's docs (Blizz.DIR). The old tables are left
+-- whole for whoever still holds them.
+function M.Reset()
+    M.functions, M.count, M.nested = {}, 0, {}
+    M.events, M.eventCount, M.allEvents, M.structs = {}, 0, {}, nil
+end
+
 -- functions["C_UnitAuras.GetAuraDataByIndex"] = { when = "restricted",
 --   keep = { [field] = true } for a returned table's NeverSecret fields,
 --   plain = { [i] = true } for returns marked NeverSecret }

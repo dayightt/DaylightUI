@@ -41,8 +41,12 @@ Data.TAGS = {
     [QC.QUEST_INFO_RAID_ID or 62] = "raid",
     [QC.QUEST_INFO_PVP_ID or 41] = "pvp",
 }
+-- Retail calls tag 1 a group quest, and has more tags for the same kinds.
+if DUI.IS_RETAIL then
+    Data.TAGS = { [1] = "elite", [41] = "pvp", [62] = "raid", [81] = "dungeon", [85] = "dungeon", [88] = "raid", [89] = "raid" }
+end
 Data.TAG_WORDS = {
-    elite = function() return ELITE or DUI.L["Elite"] end,
+    elite = function() return DUI.IS_RETAIL and GROUP or ELITE or DUI.L["Elite"] end,
     dungeon = function() return CALENDAR_TYPE_DUNGEON or DUI.L["Dungeon"] end,
     raid = function() return RAID or DUI.L["Raid"] end,
     pvp = function() return CALENDAR_TYPE_PVP or DUI.L["PvP"] end,

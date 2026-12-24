@@ -86,6 +86,18 @@ function Look.PaintTexture(tex, look, name, alpha)
     tex:SetVertexColor(r, g, b, alpha)
 end
 
+-- The same color setting at one spot along the line (0 to 1), as plain r, g, b.
+function Look.At(look, name, t)
+    local mode = Look.Mode(look, name)
+    if mode == "accent" then return Style.AccentAt(t) end
+    if mode == "gradient" then
+        local lo, hi = DUI.Gradients.PaintRGB(classToken())
+        return lo[1] + (hi[1] - lo[1]) * t, lo[2] + (hi[2] - lo[2]) * t, lo[3] + (hi[3] - lo[3]) * t
+    end
+    if mode == "class" then return Style.ClassColor(select(2, UnitClass("player"))) end
+    return Look.Color(look, name)
+end
+
 -- The priority quest's icon (the one the minimap arrow points to) and the glow
 -- behind a hovered icon (colors.focusMode): the accent, the Daylight gradient
 -- (blue on top, pink below), the class gradient (light on top), the class color

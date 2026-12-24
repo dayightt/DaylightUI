@@ -393,7 +393,13 @@ end
 -- fill by the shield left instead of the time, unless the spell's fillBy is set to
 -- "time". Power Word: Shield, Mana Shield, Ice Barrier, Fire/Frost/Shadow Ward,
 -- Sacrifice.
-B.SHIELDS = { 17, 1463, 11426, 543, 6143, 6229, 7812 }
+B.SHIELDS = DUI.ForGame({ 17, 1463, 11426, 543, 6143, 6229, 7812 },
+    -- Retail's, from its spell data: Power Word: Shield, Divine Aegis, Ice, Blazing, Prismatic and
+    -- Temporal Barrier, Anti-Magic Shell, Blood Shield, Soul Leech, Dark Pact, Stone Bulwark, Life
+    -- Cocoon, Chi Cocoon, Touch of Karma, Celestial Brew and Infusion, Shield of Vengeance, Holy
+    -- Bulwark, Barrier of Faith, Ignore Pain, Void Shield.
+    { 17, 47753, 11426, 235313, 235450, 1291636, 48707, 77535, 108366, 108416, 114893, 462844, 116849,
+      406139, 406220, 122470, 322507, 1241059, 184662, 432607, 395180, 190456, 1277297, 1253593 })
 -- The shield is your friendly target's, else yours (CdmAuras.ShieldUnit). The
 -- amount is the game's total absorb on them (UnitGetTotalAbsorbs), which is always
 -- secret, so it only goes to SetMinMaxValues, SetValue and SetText. The bar is just
@@ -409,7 +415,10 @@ local function shieldTable()
     if not shieldIDs then
         shieldIDs = {}
         local first = {}
-        for _, s in ipairs(B.SHIELDS) do first[s] = true end
+        for _, s in ipairs(B.SHIELDS) do
+            first[s] = true
+            if DUI.IS_RETAIL then shieldIDs[s] = true end   -- no ranks there to look up
+        end
         for _, list in pairs(ns.CdmSpells or {}) do
             if type(list) == "table" then
                 for _, f in ipairs(list) do

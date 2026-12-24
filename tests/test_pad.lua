@@ -1491,6 +1491,55 @@ T.test("pad bind: a press on the bars puts the spell in that slot, triggers and 
     clearAll()
 end)
 
+T.test("pad bind: Select switches the prompt to emptying a button, and back", function()
+    local DUI = stub.Load()
+    fresh(strict(true))
+    stub.ActionSlots({ [205] = { texture = "tex9", spellID = 9 }, [201] = { texture = "tex8", spellID = 8 } })
+    padBars(200)
+    -- The game's PickupAction: the slot's action onto the cursor, the slot empty.
+    local savedPick = _G.PickupAction
+    _G.PickupAction = function(slot)
+        local s = stub.slots[slot]
+        stub.slots[slot] = nil
+        stub.cursor = s and { "spell", s.spellID } or nil
+    end
+    local Pad = DUI.Pad
+    local f = DUI.Win.New({ name = "PadTestBindClear", title = "Test" })
+    f:Show()
+    stub.RunTimers()
+    T.truthy(Pad.BindAction({ name = "Smite", icon = 1, pickup = function() C_Spell.PickupSpell(585) end }))
+    local function said()
+        local out = {}
+        for _, row in ipairs(Pad.HintList(Pad.prompt)) do out[#out + 1] = row[2] end
+        return table.concat(out, "|")
+    end
+    T.truthy(said():find("Clear a button", 1, true), "Select offers it")
+    T.eq(stub.overrides.PADBACK and stub.overrides.PADBACK.click, Pad.BIND_BUTTON .. "CLEAR")
+    stub.PressKey("PADBACK")
+    T.truthy(Pad.Clearing())
+    T.truthy(said():find("Put on", 1, true), "and Select goes back")
+    T.truthy(Pad.prompt.text:GetText():find("empty", 1, true))
+    stub.PressKey("PADBACK")
+    T.falsy(Pad.Clearing(), "back to putting on")
+    stub.PressKey("PADBACK")
+    -- LT held, D-pad up: slot 205 is emptied, nothing put there, nothing left on the cursor.
+    stub.keysDown.PADLTRIGGER = true
+    stub.PressKey("PADDUP")
+    stub.keysDown.PADLTRIGGER = nil
+    T.isnil(stub.slots[205], "emptied")
+    T.isnil(stub.cursor)
+    T.eq(stub.slots[201] and stub.slots[201].spellID, 8, "the others untouched")
+    T.isnil(Pad.prompt, "the prompt closes, as after putting one on")
+    -- A new prompt starts on putting on.
+    T.truthy(Pad.BindAction({ name = "Smite", pickup = function() C_Spell.PickupSpell(585) end }))
+    T.falsy(Pad.Clearing())
+    Pad.EndBind()
+    _G.PickupAction = savedPick
+    f:Hide()
+    _G.C_GamepadUI, _G.GamepadMainActionBarFrame = nil, nil
+    clearAll()
+end)
+
 T.test("pad bind: B on the top bar cancels, and a fight or the window closing ends the prompt", function()
     local DUI = stub.Load()
     fresh(strict(true))

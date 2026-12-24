@@ -87,6 +87,7 @@ end
 -- The row for an item of this quality, item level and class, or nil when it
 -- can't be disenchanted or its level has no known materials.
 function D.Mats(quality, level, classID)
+    if DaylightUI.IS_RETAIL then return nil end   -- the amounts are classic gear's
     local byClass = D.ROWS[quality]
     local rows = byClass and byClass[classID]
     if not rows or type(level) ~= "number" then return nil end

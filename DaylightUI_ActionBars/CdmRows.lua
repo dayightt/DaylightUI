@@ -96,7 +96,7 @@ end
 function Rows.Init()
     if ready then return end
     ready = true
-    for g = 1, Data.SETS do
+    for g = 1, Data.Max() do
         local f = CreateFrame("Frame", "DaylightUICdmLayout" .. g, UIParent)
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         f:SetSize(1, 1)
@@ -1665,7 +1665,7 @@ function Rows.PlaceAll(kind)
     return #ids
 end
 
-DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function() Rows.Refresh() end)
+Data.OnSetChanged(function() Rows.Refresh() end)
 -- A spell learned (level, trainer, talent) may need Daylight UI's own icon now.
 DUI.RegisterEvent("SPELLS_CHANGED", function() Rows.Refresh() end)
 -- "Hide out of combat" blocks show and hide with combat.
@@ -1696,6 +1696,12 @@ end)
 -- Party and raid frames laid out again move without being placed.
 DUI.On("FrameLaidOut", function(key)
     if isFollowed(key) then Rows.Refresh() end
+end)
+-- A lead that shows by itself (a class resource with your spec or form): its
+-- name in the menu follows, and a group on it is placed again.
+DUI.On("LeadShown", function(key)
+    local leadChanged = Tether.Restate()
+    if leadChanged or isFollowed(key) then Rows.Refresh() end
 end)
 DUI.On("UnlockChanged", function()
     if next(following) ~= nil then Rows.Refresh() end

@@ -960,7 +960,7 @@ function Options.LanguageChoices()
     local names = {}
     for _, lang in ipairs(DUI.LANGUAGES) do names[lang[1]] = lang[2] end
     local file = DUI.LANGUAGE_FILE[DUI.CLIENT_LOCALE] or DUI.CLIENT_LOCALE
-    local client = names[DUI.LANGUAGE_PICKED_ONLY[file] and "enUS" or file]
+    local client = names[DUI.ShownOnAutomatic(DUI.DB.Root(), file) and file or "enUS"]
     local values = { auto = client and string.format(L["Automatic (%s)"], client) or L["Automatic"] }
     local order = { "auto" }
     for _, lang in ipairs(DUI.LANGUAGES) do
@@ -2061,7 +2061,11 @@ Options.RegisterPage({
                   .. "The game's own text, such as spell and item names, stays in your game's language. Shows after a /reload.",
               choices = Options.LanguageChoices, preview = "font", fetch = Options.LanguageFont,
               get = function() return DUI.DB.Root().language or "auto" end,
-              set = function(v) DUI.DB.Root().language = v ~= "auto" and v or nil end },
+              set = function(v)
+                  local root = DUI.DB.Root()
+                  root.language = v ~= "auto" and v or nil
+                  DUI.AllowAutomatic(root)
+              end },
         } },
         { label = "Font", items = {
             { type = "dropdown", key = "font", label = "Font", choices = fontChoices, fallback = "expressway",
@@ -2460,7 +2464,7 @@ Options.RegisterPage(DUI.CombatText.Page(Options))
 -- Gradients page: paint options, then a card per group with a row per pair.
 -- Rebuilt when a module registers a pair later. Classes this client doesn't
 -- have get no rows.
-local NO_SUCH_CLASS = { DEATHKNIGHT = true, DEMONHUNTER = true, MONK = true, EVOKER = true }
+local NO_SUCH_CLASS = DUI.IS_RETAIL and {} or { DEATHKNIGHT = true, DEMONHUNTER = true, MONK = true, EVOKER = true }
 
 local function gradientGroups()
     local G = DUI.Gradients

@@ -161,16 +161,20 @@ local function findLabel()
     end
 end
 
-ns.Engine.Register({ key = "worldmap.levels", apply = function()
-    if label then return end
-    label = findLabel()
-    if not label then return false end
-    label:HookScript("OnUpdate", update)
-    -- A level up recolors the range under the mouse.
-    DUI.RegisterEvent("PLAYER_LEVEL_UP", function() stale = true end)
-end })
+-- The ranges are WoW: Forever's; retail's map shows its own.
+if not DUI.IS_RETAIL then
+    ns.Engine.Register({ key = "worldmap.levels", apply = function()
+        if label then return end
+        label = findLabel()
+        if not label then return false end
+        label:HookScript("OnUpdate", update)
+        -- A level up recolors the range under the mouse.
+        DUI.RegisterEvent("PLAYER_LEVEL_UP", function() stale = true end)
+    end })
+end
 
 function Levels.Start(c)
+    if DUI.IS_RETAIL then return end
     cfg = c
     stale = true
     -- The label only runs while the map is shown; switched off with it shut,

@@ -69,6 +69,8 @@ end
 -- for any other class, or one who knows none of the forms yet (then the bonus bar
 -- is used, as before).
 function Paging.FormConds()
+    -- The form lists here are WoW: Forever's. Retail pages by its bonus bar.
+    if DUI.IS_RETAIL then return nil end
     if Paging.Class() == "PRIEST" then return knowsShadowform() and Paging.PRIEST_FORMS or {} end
     if not Paging.FORM_CLASSES[Paging.Class() or ""] then return nil end
     if type(GetNumShapeshiftForms) ~= "function" or type(GetShapeshiftFormInfo) ~= "function" then return nil end
@@ -388,6 +390,14 @@ Paging.STATES = {
     { id = "berserker", class = "WARRIOR", cond = "[bonusbar:3]", name = "Berserker Stance", when = "in Berserker Stance" },
     { id = "shadowform", class = "PRIEST", cond = "[bonusbar:1]", name = "Shadowform", when = "in Shadowform" },
 }
+
+-- Retail gives Berserker Stance and Shadowform no action page of their own.
+if DUI.IS_RETAIL then
+    for i = #Paging.STATES, 1, -1 do
+        local id = Paging.STATES[i].id
+        if id == "berserker" or id == "shadowform" then table.remove(Paging.STATES, i) end
+    end
+end
 
 -- The number of pages (12 slots each); 0 = no change.
 Paging.PAGES = 15

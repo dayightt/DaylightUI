@@ -209,9 +209,10 @@ end
 DB.Copy = copy
 
 -- This character's last name (UnitFullName's second value on this client),
--- or nil before it's available (early in loading) or if there is none.
+-- or nil before it's available (early in loading) or if there is none. Retail
+-- has none: the second value is the realm there.
 local function lastName()
-    if type(UnitFullName) ~= "function" then return nil end
+    if type(UnitFullName) ~= "function" or DUI.IS_RETAIL then return nil end
     local first, last = UnitFullName("player")
     if DUI.IsSecret(first) or DUI.IsSecret(last) then return nil end
     if type(first) ~= "string" or type(last) ~= "string" or last == "" then return nil end

@@ -5,7 +5,7 @@ DUI.Social = DUI.Social or {}
 local ns = DUI.Social
 
 ns.DEFAULTS = {
-    enabled = true,   -- Daylight UI's window instead of the game's; switched from either window
+    enabled = DaylightUI.ForGame(true, false),   -- Daylight UI's window instead of the game's; switched from either window
     scale = 1,
     frameStyle = DaylightUI.Style.LookDefaults(), -- borders, shadows and background, or General's (Style.LookOf)
     friendFactions = false,   -- a faction banner by each friend's character

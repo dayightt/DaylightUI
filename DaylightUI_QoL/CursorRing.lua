@@ -25,7 +25,8 @@ Ring.BLOOM_ART = DUI.MEDIA .. "cursor-ring-glow.png" -- soft light peaking at ha
 Ring.DOT_ART = DUI.MEDIA .. "glow.png"
 -- The global cooldown's spell. Forever answers on 29515 (Classic's), and on
 -- 61304, the one newer versions use, it reports nothing at all.
-Ring.GCD_SPELL = 29515
+-- Retail has no 29515 and names 61304 "Global Cooldown".
+Ring.GCD_SPELL = DUI.ForGame(29515, 61304)
 Ring.RADIUS = 0.41           -- where the line sits, in frame widths (the art's own)
 Ring.BLOOM = 1.64            -- the glow's size, in frame widths: its peak on the line
 Ring.A_BLOOM = 0.4

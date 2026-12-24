@@ -557,6 +557,31 @@ Style.INK = {
     MONEY = { 1, 0.82, 0 },         -- gold
 }
 
+-- Retail's specs, by spec id: a color for the spec's name wherever it is written.
+-- Picked from what the spec is about, bright enough to read on a dark window, and
+-- far enough apart within a class to tell its specs at a glance.
+Style.SPEC_COLORS = {
+    [71] = { 0.87, 0.62, 0.38 }, [72] = { 0.95, 0.38, 0.32 }, [73] = { 0.56, 0.72, 0.88 },       -- Arms, Fury, Protection
+    [65] = { 1.00, 0.88, 0.50 }, [66] = { 0.55, 0.74, 0.95 }, [70] = { 0.95, 0.50, 0.42 },       -- Holy, Protection, Retribution
+    [253] = { 0.93, 0.62, 0.32 }, [254] = { 0.50, 0.78, 0.95 }, [255] = { 0.58, 0.82, 0.40 },    -- Beast Mastery, Marksmanship, Survival
+    [259] = { 0.56, 0.84, 0.38 }, [260] = { 0.96, 0.72, 0.32 }, [261] = { 0.70, 0.56, 0.94 },    -- Assassination, Outlaw, Subtlety
+    [256] = { 0.95, 0.74, 0.46 }, [257] = { 1.00, 0.94, 0.68 }, [258] = { 0.68, 0.50, 0.94 },    -- Discipline, Holy, Shadow
+    [250] = { 0.94, 0.36, 0.36 }, [251] = { 0.45, 0.77, 1.00 }, [252] = { 0.55, 0.84, 0.36 },    -- Blood, Frost, Unholy
+    [262] = { 0.98, 0.58, 0.32 }, [263] = { 0.48, 0.68, 1.00 }, [264] = { 0.36, 0.84, 0.70 },    -- Elemental, Enhancement, Restoration
+    [62] = { 0.80, 0.54, 0.98 }, [63] = { 1.00, 0.52, 0.28 }, [64] = { 0.50, 0.82, 1.00 },       -- Arcane, Fire, Frost
+    [265] = { 0.56, 0.80, 0.42 }, [266] = { 0.72, 0.52, 0.94 }, [267] = { 1.00, 0.50, 0.30 },    -- Affliction, Demonology, Destruction
+    [268] = { 0.94, 0.70, 0.36 }, [270] = { 0.38, 0.86, 0.66 }, [269] = { 0.52, 0.78, 0.98 },    -- Brewmaster, Mistweaver, Windwalker
+    [102] = { 0.62, 0.62, 1.00 }, [103] = { 0.98, 0.66, 0.30 }, [104] = { 0.80, 0.58, 0.42 }, [105] = { 0.48, 0.84, 0.46 }, -- Balance, Feral, Guardian, Restoration
+    [577] = { 0.62, 0.88, 0.34 }, [581] = { 0.96, 0.48, 0.34 }, [1480] = { 0.66, 0.52, 0.98 },   -- Havoc, Vengeance, Devourer
+    [1467] = { 0.97, 0.46, 0.36 }, [1468] = { 0.42, 0.86, 0.60 }, [1473] = { 0.90, 0.72, 0.42 }, -- Devastation, Preservation, Augmentation
+}
+
+-- A spec's color, or nil when there is none: Forever, no spec yet, a hidden id.
+function Style.SpecColor(id)
+    if not DUI.IS_RETAIL or type(id) ~= "number" or DUI.IsSecret(id) then return nil end
+    return Style.SPEC_COLORS[id]
+end
+
 -- The pop color: the player's accent, read at paint time (Style.Accent is below).
 function Style.Pop() return Style.Accent() end
 
@@ -1170,6 +1195,7 @@ end
 Style.CLASS_ICON_TOKENS = {
     WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true,
     SHAMAN = true, MAGE = true, WARLOCK = true, DRUID = true,
+    DEATHKNIGHT = true, MONK = true, DEMONHUNTER = true, EVOKER = true,
 }
 function Style.ClassIcon(token)
     if type(token) ~= "string" or isSecret(token) then return nil end

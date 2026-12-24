@@ -34,6 +34,10 @@ local function passesString(filter, aura, unit)
     if unit and unit.unseen then return true end
     if wants.CROWD_CONTROL and not aura.cc then return false end
     if wants.RAID_PLAYER_DISPELLABLE and not aura.iCanDispel then return false end
+    -- The spell's own flags in the client's data (retail tags them; Forever's
+    -- classic spells carry neither).
+    if wants.BIG_DEFENSIVE and not aura.bigDefensive then return false end
+    if wants.RAID_IN_COMBAT and not aura.raidInCombat then return false end
     if wants.PLAYER and not aura.mine then return false end
     if wants["!PLAYER"] and aura.mine then return false end
     if wants["!CROWD_CONTROL"] and aura.cc then return false end

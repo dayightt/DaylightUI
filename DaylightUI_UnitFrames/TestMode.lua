@@ -101,7 +101,7 @@ function Test.Start()
     if casts and cfg and cfg.playerCastbar.enabled and not inside then CB.ShowSample(ns.playerCastbar, Test.CASTS.player) end
     if swings then ns.Swing.ShowSample(ns.swing) end
     if DUI.TestPartShown("personal") then ns.Personal.ShowSample() end
-    ns.Arena.ShowSamples()
+    for _, S in ipairs(ns.Stacks.list) do S:ShowSamples() end
     if casts and cfg and cfg.targetCastbar.enabled and ns.frames.target.test then
         CB.ShowSample(CB.At("target", cfg.targetCastbar) ~= "power" and ns.targetCastbarFree or ns.targetCastbar, Test.CASTS.target)
     end
@@ -109,6 +109,7 @@ function Test.Start()
         CB.ShowSample(CB.At("focus", cfg.focusCastbar) ~= "power" and ns.focusCastbarFree or ns.focusCastbar, Test.CASTS.target)
     end
     if ns.combo and DUI.TestPartShown("combo") then ns.Combo.ShowSample(ns.combo, Test.COMBO) end
+    if ns.Resources.built and DUI.TestPartShown("resources") then ns.Resources.ShowSample() end
     if DUI.TestPartShown("pet") then ns.Happiness.ShowSample(ns.happiness) end
     local auras = Test.ShowsAuras()
     if auras and ns.auras and cfg and ns.frames.target.test then
@@ -135,7 +136,7 @@ function Test.Reapply()
         local f = ns.frames[unit]
         if f then f.test = nil end
     end
-    for _, b in ipairs(ns.Arena.buttons) do b.test = nil end
+    for _, S in ipairs(ns.Stacks.list) do S:DropSamples() end
     Test.active = false
     Test.Start()
 end
@@ -153,7 +154,7 @@ function Test.Stop()
             UF.UpdateAll(f, true)
         end
     end
-    ns.Arena.HideSamples()
+    for _, S in ipairs(ns.Stacks.list) do S:HideSamples() end
     CB.HideSample(ns.playerCastbar)
     ns.Swing.HideSample(ns.swing)
     ns.Personal.HideSample()
@@ -162,6 +163,7 @@ function Test.Stop()
     CB.HideSample(ns.focusCastbar)
     CB.HideSample(ns.focusCastbarFree)
     if ns.combo then ns.Combo.HideSample(ns.combo) end
+    ns.Resources.HideSample()
     ns.Happiness.HideSample(ns.happiness)
     if ns.auras then ns.Auras.HideSample(ns.auras) end
     if ns.playerAuras then ns.Auras.HideSample(ns.playerAuras) end
@@ -177,7 +179,7 @@ function Test.Stop()
                 UF.UpdateAll(f, true)
             end
         end
-        ns.Arena.Rewatch()
+        for _, S in ipairs(ns.Stacks.list) do S:Rewatch() end
     end, "unitframes:test")
 end
 
@@ -209,13 +211,14 @@ DUI.RegisterTestPart("pettarget", "Pet target", 46, frameOn("pettarget"))
 DUI.RegisterTestPart("castbars", "Cast bars", 50, function()
     local cfg = db()
     return cfg ~= nil and (cfg.playerCastbar.enabled or cfg.targetCastbar.enabled or cfg.focusCastbar.enabled
-        or cfg.partyCastbar.enabled) == true
+        or cfg.partyCastbar.enabled or (cfg.bossCastbar and cfg.bossCastbar.enabled)
+        or (cfg.arenaCastbar and cfg.arenaCastbar.enabled)) == true
 end)
 
 DUI.RegisterTestPart("auras", "Auras", 75)
 
 -- A box was ticked or unticked, so redo the samples.
-local PARTS = { target = true, focus = true, pet = true, targettarget = true, focustarget = true, pettarget = true, castbars = true, personal = true, arena = true,
+local PARTS = { target = true, focus = true, pet = true, targettarget = true, focustarget = true, pettarget = true, castbars = true, personal = true, arena = true, boss = true,
                 auras = true }
 DUI.On("TestPartChanged", function(key)
     if not (PARTS[key] and Test.active) or InCombatLockdown() then return end

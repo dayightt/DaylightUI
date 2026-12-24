@@ -11,6 +11,10 @@ local isSecret = DUI.IsSecret
 local Custom = {}
 ns.CdmCustom = Custom
 
+-- CdmSpells is WoW: Forever's spell list and facts. Retail shares many of the ids
+-- with other spells, so there it is empty and only the game's own rows are used.
+if DUI.IS_RETAIL then ns.CdmSpells = { FACTS = {} } end
+
 local index        -- [key] = { ids, cd, aura, group }, class spells then GROUP
 local totemRanks   -- [any rank id] = { slot, key, noBuff } for TOTEMS and TOTEM_SLOTS (build)
 local slotRanks    -- [any rank id] = { slot, cools } for every totem on the three lists (build)
@@ -321,6 +325,11 @@ end
 local function build()
     if index then return end
     index, order = {}, {}
+    -- Seals, blessings, totems, pets and weapon stones are WoW: Forever's too.
+    if DUI.IS_RETAIL then
+        totemRanks, slotRanks = {}, {}
+        return
+    end
     local S = ns.CdmSpells or {}
     local fromGroup = {}
     for _, f in ipairs(S.GROUP or {}) do

@@ -22,6 +22,10 @@ Window.EDGE = DUI.Win.EDGE
 Window.TAB_MIN = 30
 Window.WHITE = "Interface\\Buttons\\WHITE8X8"
 
+-- Pages built on WoW: Forever's own systems (pet loyalty, skill lines, PvP ranks,
+-- its statistics page): never made on retail.
+Window.FOREVER_ONLY = { pet = true, skills = true, pvp = true, statistics = true }
+
 -- Pages in tab order, with the game's frame for each (its
 -- CharacterFrame.activeSubframe value). Pet has none: the game shows the pet as
 -- a side tab inside its Character page, so the game's window stays where it was.
@@ -35,6 +39,14 @@ DUI.WithLanguage(function()
         { id = "currency", label = L["Currency"], frame = "TokenFrame" },
         { id = "statistics", label = L["Statistics"], frame = "StatisticsFrame" },
     }
+    -- Retail's window has three pages; the others are WoW: Forever's.
+    if DUI.IS_RETAIL then
+        local kept = {}
+        for _, p in ipairs(Window.PAGES) do
+            if not Window.FOREVER_ONLY[p.id] then kept[#kept + 1] = p end
+        end
+        Window.PAGES = kept
+    end
 end)
 
 Window.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "UPDATE_INVENTORY_DURABILITY", "UNIT_STATS",
@@ -50,13 +62,24 @@ Window.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "UPDATE_
 -- so they redraw only the open page's stats, at most once a frame.
 Window.STAT_EVENTS = { UNIT_AURA = true, UNIT_ATTACK = true, CHARACTER_POINTS_CHANGED = true,
     PLAYER_TALENT_UPDATE = true, PLAYER_DAMAGE_DONE_MODS = true, SPEED_UPDATE = true }
+-- Retail's own stats and a spec change, from its sheet's event list.
+if DUI.IS_RETAIL then
+    for _, e in ipairs({ "MASTERY_UPDATE", "LIFESTEAL_UPDATE", "AVOIDANCE_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED",
+        "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" }) do
+        Window.STAT_EVENTS[e] = true
+    end
+    Window.EVENTS[#Window.EVENTS + 1] = "PLAYER_AVG_ITEM_LEVEL_UPDATE"
+end
 
 -- id -> page definition.
 Window.pages = {}
 
 function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key] end
 
-function Window.Register(id, def) Window.pages[id] = def end
+function Window.Register(id, def)
+    if DUI.IS_RETAIL and Window.FOREVER_ONLY[id] then return end
+    Window.pages[id] = def
+end
 function Window.HasPage(id) return Window.pages[id] ~= nil end
 function Window.Width()
     return (ns.Setting("names") == false and Window.W_ICONS or Window.W) + (Window.extra or 0)
@@ -191,6 +214,15 @@ function Window.PaintTabs()
     for _, b in ipairs(f.tabs) do b.Pick(b.id == f.current, true) end
 end
 
+-- Your spec's id, or nil before you've picked one.
+local function ownSpec()
+    local S = C_SpecializationInfo
+    if type(S) ~= "table" or type(S.GetSpecialization) ~= "function" or type(S.GetSpecializationInfo) ~= "function" then return nil end
+    local index = S.GetSpecialization()
+    if DUI.IsSecret(index) or type(index) ~= "number" then return nil end
+    return (S.GetSpecializationInfo(index))
+end
+
 function Window.PaintHeader()
     local f = ns.window
     local className, token = UnitClass("player")
@@ -201,6 +233,7 @@ function Window.PaintHeader()
     f.nameButton:SetWidth(type(w) == "number" and math.max(1, w) or 1)
     local race = UnitRace and UnitRace("player") or ""
     local class = className and ns.Colors.Wrap(className, Style.ClassColor(token)) or ""
+    if DUI.IS_RETAIL then class = ns.Colors.SpecAndClass(ownSpec(), "player", class) end
     f.sub:SetText(string.format(L["Level %s %s %s"], ns.Colors.Wrap(tostring(UnitLevel("player") or 1), Style.Pop()), race or "", class))
 end
 
@@ -394,6 +427,7 @@ function Window.OnEvent(_, event, ...)
         DUI.Pad.Refresh(f)   -- A's hint follows a spell starting or stopping its wait for an item
         return
     end
+    if event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then Window.PaintHeader() end   -- the header names your spec on retail
     if Window.STAT_EVENTS[event] then return Window.RefreshStats() end
     if not Window.Wants(f.current, event) then return end
     local def = f.current and Window.pages[f.current]

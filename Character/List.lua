@@ -147,6 +147,7 @@ local function rowFrame(L, i)
         List.ShowBarText(self)
         if self.item and self.item.kind ~= "head" and not L.opts.static then Light(self.hi, true) end
         List.FullName(self)
+        if L.opts.onEnter then L.opts.onEnter(self) end
     end)
     r:SetScript("OnLeave", function(self)
         self.hovered = false
@@ -154,8 +155,10 @@ local function rowFrame(L, i)
         Light(self.hi, false)
         if self.namedTip and GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         self.namedTip = nil
+        if L.opts.onLeave then L.opts.onLeave(self) end
     end)
     L.rows[i] = r
+    if L.opts.onRow then L.opts.onRow(r) end   -- a list's own piece on its rows
     return r
 end
 
@@ -218,9 +221,12 @@ function List.Make(page, opts)
     return L
 end
 
-function List.Place(L, x, w)
+-- down: how much lower it starts, for a control above it.
+function List.Place(L, x, w, down)
+    down = down or 0
+    L.visible = math.floor((List.Room() - down) / L.row)
     L.frame:ClearAllPoints()
-    L.frame:SetPoint("TOPLEFT", L.page, "TOPLEFT", x, -List.TOP)
+    L.frame:SetPoint("TOPLEFT", L.page, "TOPLEFT", x, -List.TOP - down)
     L.frame:SetSize(w, L.visible * L.row)
 end
 
@@ -260,6 +266,33 @@ function List.PadEdge(L, i)
     List.Scroll(L, dir)
     if L.bar then L.bar.Wake() end
     DUI.Pad.Settle(L.rows[i - dir])
+end
+
+-- A slanted tag and a small mark left of a row's number, on retail's reputation
+-- and currency pages. AddTag makes them once, LayTag places them on each draw.
+function List.AddTag(r, file, ink)
+    r.tag = DUI.Widgets.Tag(r)
+    r.bonus = DUI.Widgets.Icon(r, file, 12, ink)
+    r.tag:Hide()
+    r.bonus:Hide()
+end
+
+function List.LayTag(r, words, marked)
+    local at = r.right
+    r.bonus:SetShown(marked == true)
+    if marked then
+        r.bonus:ClearAllPoints()
+        r.bonus:SetPoint("RIGHT", at, "LEFT", -8, 0)
+        at = r.bonus
+    end
+    r.tag:SetShown(words ~= nil)
+    if words then
+        r.tag.Set(words)
+        r.tag:ClearAllPoints()
+        r.tag:SetPoint("RIGHT", at, "LEFT", -8, 0)
+        at = r.tag
+    end
+    r.text:SetPoint("RIGHT", at, "LEFT", -8, 0)
 end
 
 function List.Scroll(L, n)
@@ -384,6 +417,7 @@ function List.Draw(L)
                 List.PaintBar(r.bar, b.key, b.rgb)
             end
             List.ShowBarText(r)
+            if L.opts.onDraw then L.opts.onDraw(r, item) end
             local sel = not head and item.key == L.selectedKey
             DUI.Win.Parts.PickWash(r, r.pick, sel, item.key)
             r.mark:SetShown(sel)

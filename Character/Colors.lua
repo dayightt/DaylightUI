@@ -6,6 +6,7 @@ local _, DUI = ...
 DUI.Char = DUI.Char or {}   -- the character window's own namespace
 local ns = DUI.Char
 local Style = DUI.Style
+local isSecret = DUI.IsSecret
 
 local Colors = {}
 ns.Colors = Colors
@@ -131,6 +132,24 @@ end
 function Colors.Wrap(text, r, g, b)
     local function byte(v) return math.floor(math.max(0, math.min(1, v)) * 255 + 0.5) end
     return string.format("|cff%02x%02x%02x%s|r", byte(r), byte(g), byte(b), text)
+end
+
+-- "Frost Death Knight": a spec's name in its own color beside the class word (already
+-- colored), in the order the client's language puts them (its PLAYER_LEVEL: level,
+-- color, spec, class). No spec, or one a PvP match hides: the class alone.
+function Colors.SpecAndClass(id, unit, class)
+    if not DUI.IS_RETAIL or isSecret(id) or type(id) ~= "number" or id <= 0 then return class end
+    if type(GetSpecializationInfoByID) ~= "function" then return class end
+    local sex = type(UnitSex) == "function" and UnitSex(unit) or nil
+    if isSecret(sex) then sex = nil end
+    local _, name = GetSpecializationInfoByID(id, sex)
+    if isSecret(name) or type(name) ~= "string" or name == "" then return class end
+    local ink = Style.SpecColor(id)
+    if ink then name = Colors.Wrap(name, ink[1], ink[2], ink[3]) end
+    local order = type(PLAYER_LEVEL) == "string" and PLAYER_LEVEL or ""
+    local spec, own = order:find("%3$s", 1, true), order:find("%4$s", 1, true)
+    if spec and own and own < spec then return class .. " " .. name end
+    return name .. " " .. class
 end
 
 -- A row's stripe: shown on every other row, counted from each header.

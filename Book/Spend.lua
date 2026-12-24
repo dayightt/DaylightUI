@@ -34,6 +34,11 @@ function Spend.Config() return ns.TalentData.ConfigID(Spend.Group()) end
 -- True when the shown set isn't the active one, or an Apply is pending.
 function Spend.Locked()
     if Spend.committing then return true end
+    if DUI.IS_RETAIL then
+        local can, why
+        if type(C_ClassTalents) == "table" then can, why = call(C_ClassTalents.CanEditTalents) end
+        return can == false, can == false and type(why) == "string" and why ~= "" and why or nil
+    end
     return Spend.Group() ~= ns.TalentData.ActiveGroup()
 end
 
@@ -50,23 +55,51 @@ function Spend.Afford(node, data)
     return true
 end
 
+-- Retail's choice talents: a pick can be made once the talent could be learned,
+-- and changed for free after that.
+function Spend.CanChoose(node, data)
+    return node ~= nil and not Spend.Locked() and not node.broken and (node.chosen or (node.canBuy and Spend.Afford(node, data))) or false
+end
+
+function Spend.Choose(node, entryID)
+    local L = ns.Loadouts
+    if L and L.Strays(node.id, entryID) then
+        L.AskLeave(function() Spend.Choose(node, entryID) end)
+        return "asked"
+    end
+    local C = traits()
+    local clear = type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and true or false
+    return C ~= nil and call(C.SetSelection, Spend.Config(), node.id, entryID, clear) == true
+end
+
 function Spend.CanBuy(node, data)
+    if node and node.pickOf then return node.rank < 1 and Spend.CanChoose(node.pickOf, data) end
+    if node and node.picks then return Spend.CanChoose(node, data) end
     return node ~= nil and not Spend.Locked() and node.canBuy and Spend.Afford(node, data) or false
 end
 
 function Spend.CanRefund(node)
+    if node and node.pickOf then return node.rank > 0 and Spend.CanRefund(node.pickOf) end
     return node ~= nil and not Spend.Locked() and node.canRefund or false
 end
 
 -- Buy and Refund return true when the game accepted the change.
 function Spend.Buy(node, data)
     if not Spend.CanBuy(node, data) then return false end
+    if node.pickOf then return Spend.Choose(node.pickOf, node.entryID) end
+    local Lo = ns.Loadouts
+    if DUI.IS_RETAIL and Lo.Strays(node.id) then
+        Lo.AskLeave(function() Spend.Buy(node, ns.Talents.data) end)
+        return "asked"
+    end
     local C, configID = traits(), Spend.Config()
     return call(C.PurchaseRank, configID, node.id) == true
 end
 
 function Spend.Refund(node)
     if not Spend.CanRefund(node) then return false end
+    if node.pickOf then node = node.pickOf end
+    if node.picks then return Spend.Choose(node, nil) end
     local C, configID = traits(), Spend.Config()
     local clear = type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and true or false
     return call(C.RefundRank, configID, node.id, clear) == true
@@ -81,12 +114,46 @@ end
 
 function Spend.Undo()
     if Spend.Locked() or not Spend.HasChanges() then return false end
+    if DUI.IS_RETAIL then ns.Loadouts.Undone() end
     return call(traits().RollbackConfig, Spend.Config()) == true
+end
+
+-- Retail: take back every class or spec point (or both). The hero tree stays,
+-- as with the game's own Reset. It waits for Apply like any other change.
+function Spend.CanReset()
+    local data = ns.Talents and ns.Talents.data
+    if not (data and data.classCurrency) or Spend.Locked() then return false end
+    for _, t in ipairs(data.trees) do
+        if t.kind ~= "hero" then
+            for _, node in ipairs(t.nodes) do if (node.bought or 0) > 0 then return true end end
+        end
+    end
+    return false
+end
+
+function Spend.Reset(which)
+    if not Spend.CanReset() then return false end
+    local data, C, ok = ns.Talents.data, traits(), false
+    for _, kind in ipairs({ "class", "spec" }) do
+        if which == kind or which == "all" then
+            ok = call(C.ResetTreeByCurrency, data.configID, data.treeID, data[kind .. "Currency"]) == true or ok
+        end
+    end
+    return ok
+end
+
+-- A learned talent on the page whose own requirement was taken back.
+function Spend.Broken()
+    for _, node in pairs(ns.Talents and ns.Talents.data and ns.Talents.data.byID or {}) do
+        if node.broken and (not node.sub or node.tree == ns.Talents.data.hero) then return true end
+    end
+    return false
 end
 
 -- Returns ok and, when not ok, the game's own error text if it gave one.
 function Spend.CanApply()
     if Spend.Locked() or not Spend.HasChanges() then return false end
+    if DUI.IS_RETAIL and Spend.Broken() then return false, TALENT_FRAME_REFUND_INVALID_ERROR or DUI.L["Some learned talents lost what they need: take them back or relearn it."] end
     local CT = C_ClassTalents
     if type(CT) ~= "table" or type(CT.CanChangeTalents) ~= "function" then return true end
     local canChange, canAdd, err = call(CT.CanChangeTalents)
@@ -94,27 +161,43 @@ function Spend.CanApply()
     return false, type(err) == "string" and err ~= "" and err or nil
 end
 
+-- From here until the answer nothing can be changed.
+local function wait(staged, loadout)
+    Spend.committing = Spend.Config()
+    Spend.sent, Spend.loadout = staged or {}, loadout
+    Spend.token = {}
+    return Spend.token
+end
+
+local function overdue(token)
+    if Spend.token ~= token then return end   -- already answered
+    C_Timer.After(Spend.COMMIT_WAIT, function()
+        if Spend.token == token then Spend.Finished(false) end
+    end)
+    if ns.Talents then ns.Talents.Soon() end
+end
+
 -- staged is kept so the page can highlight those talents once the server confirms.
 function Spend.Apply(staged)
     if not Spend.CanApply() then return false end
+    local loadout = DUI.IS_RETAIL and ns.Loadouts.Selected() or nil
     -- Set this before the call, as TalentFrameBaseMixin:CommitConfig does:
     -- the answer can arrive while CommitConfig is still running.
-    Spend.committing = Spend.Config()
-    Spend.sent = staged or {}
-    local token = {}
-    Spend.token = token
-    if call(C_ClassTalents.CommitConfig, nil) ~= true then
+    local token = wait(staged, loadout)
+    if call(C_ClassTalents.CommitConfig, loadout) ~= true then
         if Spend.token == token then Spend.committing, Spend.sent, Spend.token = nil, nil, nil end
         return false
     end
     -- The game's talent window sounds its commit as it sends (commitSound).
     if DUI.Sound then DUI.Sound.Kit("UI_CLASS_TALENT_APPLY_CHANGES", "confirms") end
-    if Spend.token ~= token then return true end   -- already answered
-    C_Timer.After(Spend.COMMIT_WAIT, function()
-        if Spend.token == token then Spend.Finished(false) end
-    end)
-    if ns.Talents then ns.Talents.Soon() end
+    overdue(token)
     return true
+end
+
+-- Retail: a loadout the game started learning by itself.
+function Spend.Begin(staged, loadout)
+    if DUI.Sound then DUI.Sound.Kit("UI_CLASS_TALENT_APPLY_CHANGES", "confirms") end
+    overdue(wait(staged, loadout))
 end
 
 -- Called from TRAIT_CONFIG_UPDATED, CONFIG_COMMIT_FAILED or the timeout.
@@ -122,6 +205,7 @@ function Spend.Finished(ok)
     if not Spend.committing then return end
     local sent = Spend.sent
     Spend.committing, Spend.sent, Spend.token = nil, nil, nil
+    if DUI.IS_RETAIL then ns.Loadouts.Committed(ok, Spend.loadout) end
     -- With the game's sounds picked, the game's own "applied" sound.
     if ok and DUI.Sound then DUI.Sound.Play("apply", "UI_CLASS_TALENT_APPLY_COMPLETE") end
     if ns.Talents then ns.Talents.Applied(ok and sent or nil) end

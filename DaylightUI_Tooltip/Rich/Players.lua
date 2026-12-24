@@ -36,20 +36,57 @@ function Players.Icon(token)
     return DUI.MEDIA .. "class\\" .. string.lower(token) .. ".tga", { 0, 1, 0, 1 }
 end
 
--- Their spec's name when the client knows it (only after an inspect, never
--- asked for here), else their class's.
-function Players.SpecOrClass(unit)
-    local CS = C_SpecializationInfo
-    local byID = _G.GetSpecializationInfoByID
-    if CS and type(CS.GetInspectSpecialization) == "function" and type(byID) == "function"
-        and plain(UnitIsUnit(unit, "player")) ~= true then
-        local id = plain(CS.GetInspectSpecialization(unit))
-        if type(id) == "number" and id > 0 then
-            local _, name = byID(id)
-            name = plain(name)
-            if type(name) == "string" and name ~= "" then return name end
+-- Retail's tooltip has a line with a player's spec and class ("Arms Warrior"),
+-- for anyone, with no inspect. Returns the spec's id and name. The class must be
+-- in the line too: a quest or a guild can have a spec's word in its name.
+function Players.SpecFromLines(unit, data, n, lines)
+    if not DUI.IS_RETAIL or not lines or n < 2 then return nil end
+    local count = C_SpecializationInfo and C_SpecializationInfo.GetNumSpecializationsForClassID
+    local info = _G.GetSpecializationInfoForClassID
+    local rawClass, _, rawID = UnitClass(unit)
+    local class, classID = plain(rawClass), plain(rawID)
+    if type(count) ~= "function" or type(info) ~= "function" or type(class) ~= "string" or class == ""
+        or type(classID) ~= "number" then return nil end
+    local sex = plain(UnitSex(unit))
+    for i = 2, ns.Rich.Own(data, n) do
+        local text = lines[i] and plain(lines[i].left)
+        if type(text) == "string" and text:find(class, 1, true) then
+            for k = 1, count(classID) or 0 do
+                local id, name = info(classID, k, sex)
+                if type(name) == "string" and name ~= "" and text:find(name, 1, true) then return id, name end
+            end
         end
     end
+    return nil
+end
+
+-- The spec the client knows without the tooltip's words: your own, or someone's
+-- after an inspect (never asked for here).
+function Players.KnownSpec(unit)
+    local CS = C_SpecializationInfo
+    if not CS then return nil end
+    local id, name
+    if plain(UnitIsUnit(unit, "player")) == true then
+        if not DUI.IS_RETAIL or type(CS.GetSpecialization) ~= "function"
+            or type(CS.GetSpecializationInfo) ~= "function" then return nil end
+        local index = CS.GetSpecialization()
+        if type(index) ~= "number" or index < 1 then return nil end
+        id, name = CS.GetSpecializationInfo(index)
+    elseif type(CS.GetInspectSpecialization) == "function" and type(_G.GetSpecializationInfoByID) == "function" then
+        id = plain(CS.GetInspectSpecialization(unit))
+        if type(id) ~= "number" or id < 1 then return nil end
+        name = select(2, _G.GetSpecializationInfoByID(id))
+    end
+    name = plain(name)
+    if type(name) == "string" and name ~= "" then return id, name end
+    return nil
+end
+
+-- Their spec's name with the spec's color, else their class's name.
+function Players.SpecOrClass(unit, data, n, lines)
+    local id, name = Players.SpecFromLines(unit, data, n, lines)
+    if not name then id, name = Players.KnownSpec(unit) end
+    if name then return name, Style.SpecColor(id) end
     return plain((UnitClass(unit)))
 end
 
@@ -160,8 +197,9 @@ function Players.Card(p, tip, unit, data, n, lines)
     local cr, cg, cb
     if token then cr, cg, cb = Style.ClassColor(token) end
     local tags, Tag = {}, ns.RichItems.Tag
-    local spec = Wants("tags.player.class") and Players.SpecOrClass(unit) or nil
-    if spec then tags[#tags + 1] = Tag(spec, cr and rgb(cr, cg, cb) or Style.INK.TEXT) end
+    local spec, specInk
+    if Wants("tags.player.class") then spec, specInk = Players.SpecOrClass(unit, data, n, lines) end
+    if spec then tags[#tags + 1] = Tag(spec, specInk or cr and rgb(cr, cg, cb) or Style.INK.TEXT) end
     -- The level sits big at the right of the name, the same spot as on a
     -- creature's card, in the same colors (RichWorld.Level).
     local lv, lvInk

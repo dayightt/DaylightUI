@@ -35,6 +35,25 @@ Interrupt.SPELLS = {
     WARLOCK = { { 19244, 19647, pet = true } }, -- Spell Lock
     DRUID = { { 16979, forms = { 5, 8 } } }, -- Feral Charge: bear, dire bear
 }
+-- Retail's have no ranks. A group lists spells that stand in for each other.
+-- Skull Bash works in cat and bear form, Solar Beam in any but those two.
+if DUI.IS_RETAIL then
+    Interrupt.SPELLS = {
+        WARRIOR = { { 6552 } }, -- Pummel
+        PALADIN = { { 96231 } }, -- Rebuke
+        HUNTER = { { 147362, 187707 } }, -- Counter Shot, Muzzle
+        ROGUE = { { 1766 } }, -- Kick
+        PRIEST = { { 15487 } }, -- Silence
+        DEATHKNIGHT = { { 47528 } }, -- Mind Freeze
+        SHAMAN = { { 57994 } }, -- Wind Shear
+        MAGE = { { 2139 } }, -- Counterspell
+        WARLOCK = { { 89766, 19647, pet = true } }, -- Axe Toss (Felguard), Spell Lock (Felhunter)
+        MONK = { { 116705 } }, -- Spear Hand Strike
+        DRUID = { { 106839, forms = { 1, 5 } }, { 78675 } }, -- Skull Bash, Solar Beam
+        DEMONHUNTER = { { 183752 } }, -- Disrupt
+        EVOKER = { { 351338 } }, -- Quell
+    }
+end
 Interrupt.MARK_PX = 3 -- the mark's width
 
 local isSecret = DUI.IsSecret

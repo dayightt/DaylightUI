@@ -467,7 +467,7 @@ end
 -- profile's id.
 function Import.TakeOwn(t, g, as)
     local name = as or (type(t.name) == "string" and t.name ~= "" and t.name) or L["Imported"]
-    local id = Data.NewProfile(name, nil, shareable(t.set))
+    local id = Data.NewProfile(name, nil, shareable(t.set), g)
     Data.Assign(g, id)
     -- Written as one batch: the bars redraw once for the whole look, not once a key.
     if type(t.look) == "table" then
@@ -495,6 +495,16 @@ function Import.ShowExport(id)
         Profiles.Wrap(text))
 end
 
+-- Says which layout slot the imported profile went to.
+function Import.Say(id, g)
+    local name = tostring(Data.Profile(id).name)
+    if DUI.IS_RETAIL then
+        DUI.Print(string.format(L["Imported the Cooldown Manager profile %s, used by %s."], name, Data.SetName(g)))
+    else
+        DUI.Print(string.format(L["Imported the Cooldown Manager profile %s, used by talent set %d."], name, g))
+    end
+end
+
 -- The paste box (Profiles.ShowPaste) for talent set g. The string is read as it's
 -- typed, and Import makes it a new profile (named in the box, which starts with the
 -- string's own layout name) picked
@@ -504,7 +514,9 @@ function Import.Open(g, refresh)
     if not (Profiles and Profiles.ShowPaste) then return end
     Profiles.ShowPaste({
         title = L["Import a Cooldown Manager layout"],
-        hint = string.format(L["Paste a layout from Daylight UI's Export, the game's Cooldown Manager, a guide or another UI (Ctrl+V). It becomes a new profile, used by talent set %d."], g),
+        hint = DUI.IS_RETAIL
+            and string.format(L["Paste a layout from Daylight UI's Export, the game's Cooldown Manager, a guide or another UI (Ctrl+V). It becomes a new profile, used by %s."], Data.SetName(g))
+            or string.format(L["Paste a layout from Daylight UI's Export, the game's Cooldown Manager, a guide or another UI (Ctrl+V). It becomes a new profile, used by talent set %d."], g),
         read = function(text)
             if Import.IsOwn(text) then
                 local t, why = Import.ReadOwn(text)
@@ -533,18 +545,16 @@ function Import.Open(g, refresh)
             if what.own then
                 local id = Import.TakeOwn(what.own, g, typed ~= "" and typed or nil)
                 if refresh then refresh() end
-                DUI.Print(string.format(L["Imported the Cooldown Manager profile %s, used by talent set %d."],
-                    tostring(Data.Profile(id).name), g))
+                Import.Say(id, g)
                 return
             end
             local set = Import.Build({ v = Data.FORMAT, pieces = {}, chains = {} }, what.rows, Import.ViewerLooks())
             local name = typed ~= "" and typed or what.pick.name
             if type(name) ~= "string" or name == "" then name = L["Imported"] end
-            local id = Data.NewProfile(name, nil, set)
+            local id = Data.NewProfile(name, nil, set, g)
             Data.Assign(g, id)
             if refresh then refresh() end
-            DUI.Print(string.format(L["Imported the Cooldown Manager profile %s, used by talent set %d."],
-                tostring(Data.Profile(id).name), g))
+            Import.Say(id, g)
         end,
     })
 end

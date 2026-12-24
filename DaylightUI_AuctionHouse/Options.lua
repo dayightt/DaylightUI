@@ -7,7 +7,7 @@ local lookRows = DaylightUI.Options.LookRows("frameStyle", nil)
 
 ns.DEFAULTS = {
     -- Daylight UI's Auction House window instead of the game's; switched from either window.
-    enabled = true,
+    enabled = DaylightUI.ForGame(true, false),
     scale = 1,
     openOn = "buy",           -- buy, sell, auctions, or last (the tab left open last time)
     frameStyle = DaylightUI.Style.LookDefaults(), -- borders, shadows and background, or General's (Style.LookOf)

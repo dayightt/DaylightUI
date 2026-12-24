@@ -28,6 +28,7 @@ Looks.BLOOM = 0.22    -- the picked card's bloom at its brightest
 -- Every frame one portrait pick reaches. A frame with its portrait off is left
 -- as it is, so turning one on later still gets the default.
 Looks.PORTRAIT_FRAMES = { "player", "target", "targettarget", "pet", "focus", "party", "arena" }
+if DUI.IS_RETAIL then table.insert(Looks.PORTRAIT_FRAMES, "boss") end
 
 local function moduleNs(name)
     local mod = DUI:GetModule(name)

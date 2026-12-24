@@ -773,6 +773,11 @@ BarFx.HOMES = {
     },
     ActionBars = { "cdmBarFx" },
 }
+if DUI.IS_RETAIL then
+    for _, path in ipairs({ "boss.barFx.health", "boss.barFx.power", "bossCastbar.barFx", "arenaCastbar.barFx" }) do
+        table.insert(BarFx.HOMES.UnitFrames, path)
+    end
+end
 
 -- The style keys of every home but skip (the setup guide's card sets one and
 -- these along with it): a key of module itself, the others as { module, key }.
@@ -812,16 +817,17 @@ function BarFx.ShouldAsk()
     local root = DB.Root()
     if root.barFxAsked or DB.fresh or DB.Unsaved() then return false end
     if not (DUI.Motion and DUI.Motion.On()) then return false end
-    -- Nothing to ask about with those modules off (their settings read nil).
-    local seen = false
+    -- The question is about the unit frames' bars. With that module off its
+    -- settings can't be read, and the player may have picked styles already.
+    local uf = DUI:GetModule("UnitFrames")
+    if not (uf and uf.enabled) then return false end
     for name, paths in pairs(BarFx.HOMES) do
         for _, path in ipairs(paths) do
             local v = DUI:Get(name, path .. ".style")
             if v ~= nil and v ~= "none" then return false end
-            seen = seen or v ~= nil
         end
     end
-    return seen
+    return true
 end
 
 function BarFx.Ask()
@@ -882,5 +888,7 @@ end
 
 DUI.RegisterEvent("PLAYER_LOGIN", function()
     BarFx.MoveFromGeneral()
+    -- A new account's setup starts with moving bars, so still ones are its pick.
+    if DUI.DB.fresh then DUI.DB.Root().barFxAsked = true end
     C_Timer.After(BarFx.ASK_DELAY, BarFx.Ask)
 end)

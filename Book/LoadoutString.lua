@@ -177,3 +177,82 @@ function LS.Decode(text, configID)
     end
     return out
 end
+
+-- ---------------------------------------------------------------------
+-- Retail: the entry list C_ClassTalents.ImportLoadout takes, after the game's
+-- ImportLoadout and ConvertToImportLoadoutEntryInfo. The spec and the tree
+-- have to be the ones in use.
+-- ---------------------------------------------------------------------
+
+local function headerError(r, treeID)
+    local C, L = traits(), DUI.L
+    local version, spec, hash, empty = r:Take(8), r:Take(16), {}, true
+    for i = 1, 16 do
+        hash[i] = r:Take(8)
+        if hash[i] ~= 0 then empty = false end
+    end
+    local want = LS.Version()
+    if want and version ~= want then return LOADOUT_ERROR_SERIALIZATION_VERSION_MISMATCH or L["That talent string is from another game version."] end
+    if type(PlayerUtil) == "table" and spec ~= call(PlayerUtil.GetCurrentSpecID) then
+        return LOADOUT_ERROR_WRONG_SPEC or L["That loadout is for another specialization."]
+    end
+    local now = call(C.GetTreeHash, treeID)
+    if not empty and type(now) == "table" then
+        for i = 1, 16 do
+            if now[i] ~= hash[i] then return LOADOUT_ERROR_TREE_CHANGED or L["That loadout is from before the talents changed."] end
+        end
+    end
+end
+
+-- One node's bits: false for not selected, nil when the string ran out.
+local function readNode(r)
+    local selected = r:Take(1)
+    if selected == nil then return nil end
+    if selected == 0 then return false end
+    local got = { granted = r:Take(1) == 0 }
+    if got.granted then return got end
+    if r:Take(1) == 1 then got.ranks = r:Take(6) end
+    if r:Take(1) == 1 then got.pick = (r:Take(2) or 0) + 1 end
+    return got
+end
+
+function LS.Entries(text, configID)
+    local C, L = traits(), DUI.L
+    local treeID = LS.TreeOf(configID)
+    if not (C and treeID) then return nil, LOADOUT_ERROR_IMPORT_FAILED or L["That loadout couldn't be imported."] end
+    local bad = LOADOUT_ERROR_BAD_STRING or L["That isn't a talent string."]
+    text = type(text) == "string" and string.gsub(text, "%s", "") or ""
+    local r = text ~= "" and reader(text)
+    if not r or r:Bits() < 8 + 16 + 128 then return nil, bad end
+    local why = headerError(r, treeID)
+    if why then return nil, why end
+    local tiered = type(Enum) == "table" and Enum.TraitNodeType and Enum.TraitNodeType.Tiered or 1
+    local out = {}
+    for _, id in ipairs(call(C.GetTreeNodes, treeID) or {}) do
+        local got = readNode(r)
+        if got == nil then return nil, bad end
+        local n = got and call(C.GetNodeInfo, configID, id)
+        if type(n) == "table" then
+            local entries = type(n.entryIDs) == "table" and n.entryIDs or {}
+            local ranks = got.granted and 0 or got.ranks or n.maxRanks or 1
+            if n.type == tiered then
+                for i, entryID in ipairs(entries) do
+                    local e = call(C.GetEntryInfo, configID, entryID)
+                    local take = math.min(ranks, type(e) == "table" and e.maxRanks or 0)
+                    local free = got.granted and i == 1
+                    if take > 0 or free then
+                        out[#out + 1] = { nodeID = id, ranksGranted = free and 1 or 0, ranksPurchased = take, selectionEntryID = entryID }
+                    end
+                    ranks = ranks - take
+                end
+            else
+                local entry = got.pick and entries[got.pick]
+                    or not got.pick and type(n.activeEntry) == "table" and n.activeEntry.entryID or entries[1]
+                if entry then
+                    out[#out + 1] = { nodeID = id, ranksGranted = got.granted and 1 or 0, ranksPurchased = ranks, selectionEntryID = entry }
+                end
+            end
+        end
+    end
+    return out
+end

@@ -31,6 +31,10 @@ PadBars.REST = { square = 32, round = 30,
 PadBars.HELD = { square = 40, round = 38,
                  { -119, 0 }, { -75, 23 }, { -31, 0 }, { -75, -23 }, { 32, 0 }, { 70, 23 }, { 108, 0 }, { 70, -23 } }
 PadBars.HOME = 70           -- the group's bottom edge from the screen's, with no game bars to go by
+-- Bars height and Bars sideways (padBars.groupY, groupX): the whole group shifted
+-- from where the game puts its bars, px. Sets never moved by hand, the game's
+-- class buttons and their hints, and the box other frames start above go with it.
+PadBars.SHIFT_RANGE = { x = { -500, 500 }, y = { -150, 300 } }
 -- The Tight layout (padBars.tight): the left trigger's set, the top set and
 -- the right trigger's set side by side in one row, both triggers' set under the
 -- top one, the group's bottom edge where the game's is. Each set is as far from
@@ -297,6 +301,11 @@ function PadBars.TightSpots()
              right = { apart("top", "right") + gap, row }, bottom = { 0, bottom } }
 end
 
+function PadBars.Shift()
+    local x, y = get("groupX"), get("groupY")
+    return type(x) == "number" and x or 0, type(y) == "number" and y or 0
+end
+
 local function spotOf(set)
     return PadBars.Tight() and PadBars.TightSpots()[set] or PadBars.SPOTS[set]
 end
@@ -511,6 +520,7 @@ end
 -- screen when the game's bars can't be measured.
 local function home(set)
     local spot = spotOf(set)
+    local dx, dy = PadBars.Shift()
     local main = _G.GamepadMainActionBarFrame
     local cx, cy, k
     if type(main) == "table" and main.GetCenter then
@@ -518,10 +528,11 @@ local function home(set)
         k = main:GetEffectiveScale() / UIParent:GetEffectiveScale()
     end
     if type(cx) == "number" and type(cy) == "number" and not DUI.IsSecret(cx) and type(k) == "number" and k > 0 then
-        return { "CENTER", nil, "CENTER", cx * k - UIParent:GetWidth() / 2 + spot[1],
-                 cy * k - UIParent:GetHeight() / 2 + spot[2] }
+        return { "CENTER", nil, "CENTER", cx * k - UIParent:GetWidth() / 2 + spot[1] + dx,
+                 cy * k - UIParent:GetHeight() / 2 + spot[2] + dy }
     end
-    return { "BOTTOM", nil, "BOTTOM", spot[1], PadBars.HOME + PadBars.BOX[2] / 2 + spot[2] - PadBars.SET_BOX[2] / 2 }
+    return { "BOTTOM", nil, "BOTTOM", spot[1] + dx,
+             PadBars.HOME + PadBars.BOX[2] / 2 + spot[2] - PadBars.SET_BOX[2] / 2 + dy }
 end
 PadBars.Home = home
 
@@ -622,10 +633,27 @@ function PadBars.PlaceClass()
             sy = y + (string.find(point, "BOTTOM") and h / 2 or (string.find(point, "TOP") and -h / 2 or 0))
         end
     end
+    -- Outside the Tight layout they stay on the game's spots, shifted with the group.
+    local gx, gy = PadBars.Shift()
+    local shift = not want and PadBars.On() and (gx ~= 0 or gy ~= 0)
     for side, key in pairs(PadBars.CLASS_BUTTONS) do
         local b, hint = unit[key], unit[PadBars.CLASS_HINTS[side]]
         if type(b) == "table" and b.SetPoint then
-            if want then
+            if shift then
+                for _, f in ipairs({ b, hint }) do
+                    if type(f) == "table" and f.SetPoint then
+                        keepHome(f)
+                        local k = UIParent:GetEffectiveScale() / f:GetEffectiveScale()
+                        f:ClearAllPoints()
+                        for _, p in ipairs(classHome[f]) do
+                            -- A hint hung off its button moves with it already.
+                            local own = f ~= b and p[2] == b
+                            local px, py = tonumber(p[4]) or 0, tonumber(p[5]) or 0
+                            f:SetPoint(p[1], p[2], p[3], own and px or px + gx * k, own and py or py + gy * k)
+                        end
+                    end
+                end
+            elseif want then
                 local ks, kb = s:GetEffectiveScale(), b:GetEffectiveScale()
                 local x = (sx + (side == "left" and -1 or 1) * classX()) * ks / kb
                 keepHome(b)
@@ -676,7 +704,18 @@ local function rehome()
     if DUI.Movers.RefreshPadLift then DUI.Movers.RefreshPadLift() end
 end
 
-DUI.Movers.PadBox = function() return PadBars.TightBox() end
+-- The box the group takes from the game bars' middle, when it isn't the game's
+-- own: the Tight layout's, and either one shifted with the group.
+DUI.Movers.PadBox = function()
+    if not PadBars.On() then return nil end
+    local l, r, b, t = PadBars.TightBox()
+    local dx, dy = PadBars.Shift()
+    if not l then
+        if dx == 0 and dy == 0 then return nil end
+        l, r, b, t = -PadBars.BOX[1] / 2, PadBars.BOX[1] / 2, -PadBars.BOX[2] / 2, PadBars.BOX[2] / 2
+    end
+    return l + dx, r + dx, b + dy, t + dy
+end
 
 local function each(fn)
     for _, set in ipairs(PadBars.SETS) do

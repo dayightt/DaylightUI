@@ -41,6 +41,7 @@ Spells.SHEEN_ALPHA = 0.5
 Spells.SHEEN_EVERY = DUI.Motion.SLOW * 3.5   -- rest between sweeps (a sweep is SLOW * 2)
 -- UPDATE_SHAPESHIFT_FORM: some icons follow the form (a druid's Attack), as the game's book redraws them.
 Spells.EVENTS = { "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "UNIT_PET", "PET_BAR_UPDATE", "UPDATE_SHAPESHIFT_FORM" }
+if DUI.IS_RETAIL then Spells.EVENTS[#Spells.EVENTS + 1] = "PLAYER_SPECIALIZATION_CHANGED" end
 
 -- Warm text tones for name, rank and unavailable spells.
 Spells.NAME = { 0.93, 0.89, 0.82 }
@@ -57,7 +58,11 @@ local function color(fs, c, a) DUI.Palette.Paint(fs, "SetTextColor", c, a or 1) 
 -- New spell glow
 -- ---------------------------------------------------------------------
 
-local function seenKey(cell) return cell.spellID or cell.name end
+local function seenKey(cell) return cell.baseID or cell.spellID or cell.name end
+
+-- Rows only retail has that aren't a spell of yours to cast: another spec's
+-- spell, a group that pops out, the one-button assistant.
+local function apart(cell) return cell.offSpec or cell.flyout or cell.assist end
 
 -- The very first read only records what's there, so nothing glows.
 function Spells.Seen()
@@ -73,7 +78,7 @@ end
 function Spells.IsNew(cell)
     local seen = Spells.Seen()
     -- Lower ranks are never new, even if they only now appear in the list.
-    if not seen or cell.passive or cell.future or cell.low then return false end
+    if not seen or cell.passive or cell.future or cell.low or apart(cell) then return false end
     local key = seenKey(cell)
     if key == nil then return false end
     if Spells.seeding then seen[key] = true; return false end
@@ -107,7 +112,7 @@ local function makeCell(parent)
     b.well = CreateFrame("Frame", nil, b)
     b.well:SetSize(Spells.ICON, Spells.ICON)
     b.well:SetPoint("LEFT", b, "LEFT", 4, 0)
-    Style.Shell(b.well, { borderPx = Spells.BORDER, noBevel = true })
+    b.shell = Style.Shell(b.well, { borderPx = Spells.BORDER, noBevel = true })
     b.icon = b.well:CreateTexture(nil, "ARTWORK")
     Style.CropIcon(b.icon)
     b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
@@ -205,7 +210,7 @@ function Spells.PaintCell(b, cell)
     b.icon:ClearAllPoints()
     b.icon:SetPoint("TOPLEFT", b.well, "TOPLEFT", t, -t)
     b.icon:SetPoint("BOTTOMRIGHT", b.well, "BOTTOMRIGHT", -t, t)
-    local off = cell.future
+    local off = cell.future or cell.offSpec or DUI.IS_RETAIL and ns.RetailSpells.Locked(cell)
     b.icon:SetDesaturated(off and true or false)
     b.icon:SetAlpha(1)
     b.name:SetText(cell.name)
@@ -228,6 +233,7 @@ function Spells.PaintCell(b, cell)
     Spells.PaintCooldown(b)
     Spells.PaintAutocast(b)
     Spells.PaintBars(b)
+    if DUI.IS_RETAIL then ns.RetailSpells.Paint(b) end
 end
 
 -- A spell not yet hovered glows in the accent.
@@ -253,10 +259,17 @@ function Spells.PaintAutocast(b)
     end
 end
 
+-- Whether a row's spell is one that belongs on a bar and is on none.
+function Spells.Missing(cell)
+    if cell.pet or cell.future or cell.passive or cell.offSpec then return false end
+    if DUI.IS_RETAIL then return ns.RetailSpells.OffBars(cell) end
+    return Spells.OffBars(cell.spellID)
+end
+
 -- Whether this row's spell is on no bar, for the sheen (Spells.Sheen).
 function Spells.PaintBars(b)
     local cell = b.cell
-    b.offBars = cell ~= nil and not (cell.pet or cell.future or cell.passive) and Spells.OffBars(cell.spellID) or nil
+    b.offBars = cell ~= nil and Spells.Missing(cell) or nil
     if not b.offBars then b.sheen:Hide() end
 end
 
@@ -295,6 +308,7 @@ function Spells.BarsSoon()
         for _, row in ipairs(page.stack.used) do
             for _, c in ipairs(row.cells or {}) do if c:IsShown() and c.cell then Spells.PaintBars(c) end end
         end
+        if DUI.IS_RETAIL then ns.RetailSpells.PaintAllAssist() end
         Spells.Sheen()
     end)
 end
@@ -303,13 +317,17 @@ end
 -- "Passive" for a passive with none; an unlearned spell says when it comes
 -- (SpellBookItemMixin:UpdateVisuals).
 function Spells.SubLine(cell)
-    if cell.future then
+    if cell.future or cell.offSpec then
         local level = cell.slot and type(C_SpellBook.GetSpellBookItemLevelLearned) == "function"
             and C_SpellBook.GetSpellBookItemLevelLearned(cell.slot, cell.bank)
         local mine = UnitLevel("player")
         local when
         if type(level) == "number" and type(mine) == "number" and level > mine then
             when = string.format(SPELLBOOK_AVAILABLE_AT or L["Available at level %d"], level)
+        elseif cell.offSpec then
+            return cell.rank or cell.groupName or cell.passive and (SPELL_PASSIVE or L["Passive"]) or ""
+        elseif DUI.IS_RETAIL and type(IsCharacterNewlyBoosted) == "function" and IsCharacterNewlyBoosted() then
+            when = BOOSTED_CHAR_SPELL_TEMPLOCK or ""
         else
             when = SPELLBOOK_TRAINABLE or L["Trainable"]
         end
@@ -317,7 +335,7 @@ function Spells.SubLine(cell)
     end
     if cell.rank then return cell.rank end
     if cell.passive then return SPELL_PASSIVE or L["Passive"] end
-    return ""
+    return cell.groupName or ""
 end
 
 -- True when the spell sits on no action bar, so the tooltip can say so as the
@@ -345,6 +363,10 @@ end
 -- The tooltip line for a spell that's on no bar, in the accent like any hint.
 function Spells.BarLine(Tips, spellID)
     if not Spells.OffBars(spellID) then return false end
+    return Spells.OffLine(Tips)
+end
+
+function Spells.OffLine(Tips)
     Tips.Text(TALENT_BUTTON_TOOLTIP_NOT_ON_ACTION_BAR or L["This ability is not on your action bars."], { Style.Accent() })
     return true
 end
@@ -364,23 +386,26 @@ function Spells.Enter(b)
     end
     Spells.hovered = b
     Spells.Tip(b)
-    Spells.Mark(not (cell.pet or cell.future or cell.passive) and cell.spellID or nil)
+    local lit = not (cell.pet or cell.future or cell.passive or cell.offSpec or cell.assist)
+    Spells.Mark(lit and (cell.baseID or cell.spellID) or nil, lit and (cell.flyout or cell.inFlyout) or nil)
+    if DUI.IS_RETAIL then ns.RetailSpells.Hover(cell) end
 end
 
 -- Tells the action bars which spell to light on them while it's hovered here
 -- (the game's book marks its own bars: UpdateOnBarHighlightMarksBySpell); nil
 -- takes the light off. Only colors change on the bars. Sent a frame later:
 -- the cast button laid over a row makes the row leave and enter again at once.
-function Spells.Mark(spellID)
-    Spells.wantMark = spellID
+-- `group` is a retail group that pops out: its button lights too.
+function Spells.Mark(spellID, group)
+    Spells.wantMark, Spells.wantGroup = spellID, group
     if Spells.markPending then return end
     Spells.markPending = true
     C_Timer.After(0, function()
         Spells.markPending = nil
-        local want = Spells.wantMark
-        if Spells.marked == want then return end
-        Spells.marked = want
-        DUI.Fire("BookSpellHover", want)
+        local want, inside = Spells.wantMark, Spells.wantGroup
+        if Spells.marked == want and Spells.markedGroup == inside then return end
+        Spells.marked, Spells.markedGroup = want, inside
+        DUI.Fire("BookSpellHover", want, inside)
     end)
 end
 
@@ -392,17 +417,22 @@ function Spells.Tip(b)
     if not (cell and tip) then return end
     if Spells.binding then return Spells.BindTip(b) end
     tip:SetOwner(b, "ANCHOR_RIGHT")
-    if cell.slot and type(tip.SetSpellBookItem) == "function" then
+    if cell.assist then
+        -- Its own text goes in below: the game has no spell tooltip for it.
+    elseif cell.slot and type(tip.SetSpellBookItem) == "function" then
         tip:SetSpellBookItem(cell.slot, cell.bank)
     elseif cell.spellID and type(tip.SetSpellByID) == "function" then
         tip:SetSpellByID(cell.spellID)
     end
     local Tips = DUI.Tips   -- appended under the spell's own lines
     Tips.Clear()
-    local any = not (cell.pet or cell.future) and Spells.BarLine(Tips, cell.spellID)
+    if cell.assist then ns.RetailSpells.AssistTip(Tips, cell) end
+    local any = Spells.Missing(cell) and Spells.OffLine(Tips) or cell.assist
+    local uses = DUI.IS_RETAIL and ns.RetailSpells.AssistLine(cell)
+    if uses then Tips.Text(uses, { Style.Accent() }); any = true end
     if InCombatLockdown() and not cell.passive then
         -- When frozen, Fight.lua's buttons still cast; only dragging is blocked.
-        Tips.Text(Spells.frozen and L["Dragging spells to your bars works out of combat."]
+        Tips.Text((Spells.frozen or apart(cell)) and L["Dragging spells to your bars works out of combat."]
             or L["Clicking and dragging work out of combat."], Tips.WARN)
         any = true
     end
@@ -413,6 +443,7 @@ end
 function Spells.Leave(b)
     if Spells.hovered == b then Spells.hovered = nil end
     Spells.Mark(nil)
+    if DUI.IS_RETAIL then ns.RetailSpells.Hover(nil) end
     DUI.Win.Parts.Light(b.hover, false)
     if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
 end
@@ -575,6 +606,9 @@ end
 -- Page
 -- ---------------------------------------------------------------------
 
+-- Retail's class and spec sections have a color of their own.
+local function sectionInk(section) return DUI.IS_RETAIL and ns.RetailSpells.Ink(section) or nil end
+
 -- Section chip; clicking jumps to that section.
 local function makeChip(parent)
     local b = DUI.Widgets.Chip(parent)
@@ -658,9 +692,9 @@ function Spells.Build(page)
         if Spells.binding and not (f and Win.IsOpen(f)) then DUI.ClickBind.Set(false) end
     end)
     for _, e in ipairs(Spells.EVENTS) do
-        -- UNIT_PET fires for every group member's pet; only the player's changes the book.
+        -- UNIT_PET fires for every group member's pet, a spec change for every member; only the player's changes the book.
         DUI.RegisterEvent(e, function(_, unit)
-            if e == "UNIT_PET" and unit ~= "player" then return end
+            if (e == "UNIT_PET" or e == "PLAYER_SPECIALIZATION_CHANGED") and unit ~= "player" then return end
             Spells.Soon()
         end)
     end
@@ -736,8 +770,8 @@ local function makeHead(parent)
     b.line:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
     b.isSection = true
     DUI.Widgets.PadSpot(b)
-    b:SetScript("OnEnter", function(self) color(self.text, Spells.SOFT); color(self.state, Spells.SOFT) end)
-    b:SetScript("OnLeave", function(self) color(self.text, Spells.QUIET); color(self.state, Spells.QUIET) end)
+    b:SetScript("OnEnter", function(self) color(self.text, self.ink or Spells.SOFT); color(self.state, Spells.SOFT) end)
+    b:SetScript("OnLeave", function(self) color(self.text, self.ink or Spells.QUIET); color(self.state, Spells.QUIET) end)
     b:SetScript("OnClick", function(self)
         if self.section and not Spells.filter then Spells.Fold(self.section, not Spells.IsFolded(self.section)) end
     end)
@@ -749,7 +783,8 @@ local function head(s, section, folded)
     b.section = section
     b.text:SetText(DUI.Style.Upper(section.name or ""))
     b.state:SetText(folded and "+" or "")
-    color(b.text, Spells.QUIET)
+    b.ink = sectionInk(section)
+    color(b.text, b.ink or Spells.QUIET)
     color(b.state, Spells.QUIET)
     return b
 end
@@ -930,17 +965,18 @@ end
 -- Sections whose chips didn't fit go into the More menu, so a long language or a
 -- narrow window never leaves a section out of reach.
 function Spells.MoreMenu(owner)
-    local keys, values = {}, {}
+    local keys, values, inks = {}, {}, {}
     for i, section in ipairs(Spells.folded or {}) do
         keys[i] = i
         values[i] = section.name
+        inks[i] = sectionInk(section)
     end
     local current
     for i, section in ipairs(Spells.folded or {}) do if section == Spells.jumped then current = i end end
     DUI.Widgets.OpenMenu(owner, keys, values, current, function(i)
         local section = Spells.folded and Spells.folded[i]
         if section then Spells.Jump(section) end
-    end)
+    end, nil, { inks = inks })
 end
 
 local function makeMore(page)
@@ -962,6 +998,8 @@ function layoutChips(page, w)
         if not c then c = makeChip(page); page.chips[i] = c end
         c.section = section
         c.text:SetText(section.name)
+        c.ink = sectionInk(section)
+        c.Paint()
         c.FitWidth()
     end
     for i = #sections + 1, #page.chips do page.chips[i]:Hide() end

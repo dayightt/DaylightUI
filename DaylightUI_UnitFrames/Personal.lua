@@ -35,7 +35,11 @@ PR.SETTLE = 10       -- frames the zoom must hold still before the follow stops
 
 -- Model height relative to a human's (raceFile), shapeshift form id, mounted.
 PR.RACE = { Human = 1, Dwarf = 0.8, NightElf = 1.15, Gnome = 0.55, Orc = 1.05, Scourge = 0.95, Tauren = 1.3,
-            Troll = 1.15, BloodElf = 1, Draenei = 1.15 }
+            Troll = 1.15, BloodElf = 1, Draenei = 1.15,
+            -- Retail's other races, placed beside the ones above by their models' heights.
+            Goblin = 0.65, Worgen = 1.1, Pandaren = 1.15, Nightborne = 1.15, HighmountainTauren = 1.3, VoidElf = 1,
+            LightforgedDraenei = 1.15, ZandalariTroll = 1.25, KulTiran = 1.15, DarkIronDwarf = 0.8, Vulpera = 0.65,
+            MagharOrc = 1.05, Mechagnome = 0.55, Dracthyr = 1, EarthenDwarf = 0.8, Harronir = 1.1 }
 PR.FORM = { [1] = 0.7, [3] = 0.85, [4] = 0.6, [5] = 1.05, [8] = 1.05, [16] = 0.75, [31] = 1.2 }
 PR.MOUNTED = 1.55
 PR.MOUNT_RECHECK = 0.5 -- seconds before a second look at the mounted state

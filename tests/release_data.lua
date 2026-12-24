@@ -1800,6 +1800,10 @@ return {
     ["threatPct@right|threatPct"] = "RIGHT bar RIGHT -15.8 0.711111",
   },
   ["saved"] = {
+    ["autoLanguage"] = {
+      ["zhTW"] = true,
+    },
+    ["barFxAsked"] = true,
     ["characters"] = {
       ["Me-"] = {
         ["buffReminder"] = {
@@ -1853,7 +1857,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "3.0.5",
+    ["notesSeen"] = "3.1",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -1874,7 +1878,7 @@ return {
         ["meters1"] = true,
         ["modules"] = {
           ["ActionBars"] = {
-            ["barsUpgrade"] = 4,
+            ["barsUpgrade"] = 5,
             ["cdmBarFx"] = {
               ["style"] = "flow",
             },
@@ -2943,6 +2947,8 @@ return {
     ["ActionBars.microRestAlpha"] = 1,
     ["ActionBars.padBars.enabled"] = true,
     ["ActionBars.padBars.flash"] = true,
+    ["ActionBars.padBars.groupX"] = 0,
+    ["ActionBars.padBars.groupY"] = 0,
     ["ActionBars.padBars.ripple"] = true,
     ["ActionBars.padBars.sets.bottom.empty"] = true,
     ["ActionBars.padBars.sets.bottom.glyphCorner"] = "BOTTOMRIGHT",
@@ -3010,6 +3016,7 @@ return {
     ["ActionBars.padBarsFade.targetEnemy"] = false,
     ["ActionBars.padClassHints"] = true,
     ["ActionBars.padHud.enabled"] = true,
+    ["ActionBars.padHud.panels"] = true,
     ["ActionBars.padHud.wheelNames"] = false,
     ["ActionBars.padShape"] = "mixed",
     ["ActionBars.padTargetMarks"] = true,
@@ -11744,5 +11751,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "3.0.5",
+  ["version"] = "3.1",
 }

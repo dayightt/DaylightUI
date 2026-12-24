@@ -56,20 +56,25 @@ function PC.Retarget(b, unit)
     CB.SetUnit(c.own, unit)
 end
 
--- A detached bar beside its frame, on its side, nudged by x/y.
-local function place(h, b, cfg)
+-- A detached bar beside its frame, on its side, nudged by x/y. Past the portrait
+-- ring, on whichever end it hangs off, and past anything else standing on that
+-- side (b.sideRoom, an arena opponent's icons).
+function PC.Place(h, b, cfg)
+    local ring, room = b.ringReach or 0, b.sideRoom
+    local mirrored = b.spec and b.spec.slant == "left"
+    local left = (mirrored and 0 or ring) + (room and room.left or 0)
+    local right = (mirrored and ring or 0) + (room and room.right or 0)
     local gap, x, y = PC.GAP, tonumber(cfg.x) or 0, tonumber(cfg.y) or 0
     h:ClearAllPoints()
     if cfg.spot == "left" then
-        -- Stay clear of the portrait ring hanging off the outer end.
-        h:SetPoint("RIGHT", b, "LEFT", -gap - (b.ringReach or 0) + x, y)
+        h:SetPoint("RIGHT", b, "LEFT", -gap - left + x, y)
     elseif cfg.spot == "below" then
         h:SetPoint("TOP", b, "BOTTOM", x, -gap - (b.foot or 0) + y)
     elseif cfg.spot == "above" then
         local tab = b.tab and b.tab:IsShown() and (b.tabHeight or 0) or 0
         h:SetPoint("BOTTOM", b, "TOP", x, gap + tab + y)
     else
-        h:SetPoint("LEFT", b, "RIGHT", gap + x, y)
+        h:SetPoint("LEFT", b, "RIGHT", gap + right + x, y)
     end
 end
 
@@ -93,7 +98,7 @@ function PC.Layout(b)
                        -- Sliding out from under the frame it continues the frame's ends instead.
                        slantUnder = at ~= "slide" and cfg.slantUnder, slantUnderLeft = at ~= "slide" and cfg.slantUnderLeft,
                        spell = cfg.spell, time = cfg.time, reverseFill = cfg.reverseFill, borderOutside = true, shell = cfg.shell })
-    if at == "free" then place(c.own, b, cfg) end
+    if at == "free" then PC.Place(c.own, b, cfg) end
 end
 
 -- How far a member's cast bar of its own reaches past b per the settings,

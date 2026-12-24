@@ -76,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --prerelease=false --latest
 
-      # Discord: this version's notes and the support note, posted with the
+      # Discord: this version's notes, a colored box per game, and the support note, posted with the
       # repository's DISCORD_WEBHOOK secret (skipped while it is missing).
       # Links to the CurseForge page, where players download it.
       - name: Announce on Discord
@@ -86,12 +86,7 @@ jobs:
           if [ -z "$DISCORD_WEBHOOK" ]; then echo "No DISCORD_WEBHOOK secret: skipped"; exit 0; fi
           version="${GITHUB_REF_NAME#v}"
           url="https://www.curseforge.com/wow/addons/daylightui"
-          notes=$(awk -v h="# DaylightUI $version" '$0==h{on=1;next} on&&/^# /{exit} on' "$RUNNER_TEMP/notes.md" \
-            | sed -E 's/^## (.*)/**\1**/' | sed '/./,$!d')
-          if [ -z "$notes" ]; then echo "No notes for $version in CHANGELOG.md: skipped"; exit 0; fi
-          # Embed text is capped at 4096 characters.
-          if [ ${#notes} -gt 3600 ]; then notes="${notes:0:3600}..."$'\n\n'"[Full notes]($url)"; fi
-          notes="$notes"$'\n\n'"$SUPPORT_NOTE"
-          jq -n --arg t "DaylightUI $version" --arg u "$url" --arg d "$notes" \
-            '{embeds: [{title: $t, url: $u, description: $d, color: 16099875}]}' \
-            | curl -fsS -H "Content-Type: application/json" -d @- "$DISCORD_WEBHOOK"
+          if ! grep -qxF "# DaylightUI $version" "$RUNNER_TEMP/notes.md"; then echo "No notes for $version in CHANGELOG.md: skipped"; exit 0; fi
+          printf '%s\n' "$SUPPORT_NOTE" \
+            | python3 .github/discord_notes.py "$version" "$RUNNER_TEMP/notes.md" "$url" > "$RUNNER_TEMP/discord.json"
+          curl -fsS -H "Content-Type: application/json" -d @"$RUNNER_TEMP/discord.json" "$DISCORD_WEBHOOK"

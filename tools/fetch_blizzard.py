@@ -14,6 +14,12 @@ data. Blizzard changes it with patches and hotfixes; to take the new data, run
 
     py tools/fetch_blizzard.py --cdm
 
+Retail (the `live` branch) goes beside it, into tests/blizzard_retail/ and
+tests/cooldown_sets_retail.lua, for the tests that run the fake game as retail:
+
+    py tools/fetch_blizzard.py --game retail
+    py tools/fetch_blizzard.py --game retail --cdm
+
 which downloads wago.tools' tables for WoW: Forever fresh into tools/bin/wago/
 and rewrites that file. Then run the Cooldown Manager tests and commit it.
 wago.tools has no way to ask for one build, and its plain table address can
@@ -32,8 +38,16 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 COMMIT = "e3ecc27b64d30fdc735a3f6579b866858f9f9df1"   # the pinned commit on the forever branch
+COMMIT_RETAIL = "1b7e7107d1f403ecbffa334516e711861f8eb15e"   # the pinned commit on the live branch (12.1.7)
 REPO = "Gethe/wow-ui-source"
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "blizzard")
+TESTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests")
+OUT = os.path.join(TESTS, "blizzard")
+# What --game retail swaps: the commit, the folder, wago's product and the catalogue file.
+GAMES = {
+    "forever": {"commit": COMMIT, "out": "blizzard", "product": "wowf", "catalogue": "cooldown_sets.lua", "wago": "wago"},
+    "retail": {"commit": COMMIT_RETAIL, "out": "blizzard_retail", "product": "wow",
+               "catalogue": "cooldown_sets_retail.lua", "wago": "wago_retail"},
+}
 FILES = [
     "Interface/AddOns/Blizzard_ActionBar/Shared/ActionButton.lua",
 ]
@@ -57,8 +71,9 @@ FILES += [VIEWER + name for name in (
     "CooldownViewerVisualAlertTarget.lua", "CooldownViewerAlert.lua", "CooldownViewerItemData.lua",
     "CooldownViewer.lua", "CooldownViewer.xml")]
 # wago.tools tables (product wowf) behind tests/cooldown_sets.lua.
-WAGO_URL = "https://wago.tools/db2/%s/csv?product=wowf&fresh=%d"
-CATALOGUE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "cooldown_sets.lua")
+WAGO_URL = "https://wago.tools/db2/%s/csv?product=%s&fresh=%d"
+PRODUCT = "wowf"
+CATALOGUE = os.path.join(TESTS, "cooldown_sets.lua")
 WAGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", "wago")
 WAGO = ["CooldownSetSpell", "CooldownSetLinkedSpell", "SpellEffect", "SpellName"]
 # SpellEffect.Effect values that make something which casts for you: a summon
@@ -127,7 +142,7 @@ def refresh_wago():
     stamp = int(time.time())
     for name in WAGO:
         with open(os.path.join(WAGO_DIR, name + ".csv"), "wb") as f:
-            f.write(get(WAGO_URL % (name, stamp)))
+            f.write(get(WAGO_URL % (name, PRODUCT, stamp)))
 
 
 def cooldown_sets():
@@ -150,7 +165,7 @@ def cooldown_sets():
         if int(r["Effect"]) in (36, 64) and int(r["EffectTriggerSpell"]) > 0:
             leads.setdefault(r["SpellID"], []).append(r["EffectTriggerSpell"])
     rows = sorted(wago("CooldownSetSpell"), key=lambda r: int(r["ID"]))
-    lines = ["-- The game's Cooldown Manager catalogue, made by `py tools/fetch_blizzard.py --cdm`", "-- from wago.tools (product wowf). Kept fixed so the tests don't change under you.", "return {"]
+    lines = ["-- The game's Cooldown Manager catalogue, made by `py tools/fetch_blizzard.py --cdm`", "-- from wago.tools (product %s). Kept fixed so the tests don't change under you." % PRODUCT, "return {"]
     for r in rows:
         targets = auras.get(r["SpellID"])
         name = names.get(r["SpellID"], "").replace("\\", "\\\\").replace('"', '\\"')
@@ -173,10 +188,26 @@ def cooldown_sets():
     return len(rows)
 
 
+def use_game(name):
+    """Points every download at one game's commit, folder and data."""
+    global COMMIT, OUT, PRODUCT, CATALOGUE, WAGO_DIR
+    game = GAMES.get(name)
+    if not game:
+        raise SystemExit(f"--game takes one of: {', '.join(sorted(GAMES))}")
+    COMMIT, PRODUCT = game["commit"], game["product"]
+    OUT = os.path.join(TESTS, game["out"])
+    CATALOGUE = os.path.join(TESTS, game["catalogue"])
+    WAGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", game["wago"])
+
+
 def main():
-    if "--cdm" in sys.argv[1:]:
+    args = sys.argv[1:]
+    if "--game" in args:
+        at = args.index("--game")
+        use_game(args[at + 1] if at + 1 < len(args) else "")
+    if "--cdm" in args:
         refresh_wago()
-        print(f"tests/cooldown_sets.lua: {cooldown_sets()} rows of the Cooldown Manager catalogue, "
+        print(f"tests/{os.path.basename(CATALOGUE)}: {cooldown_sets()} rows of the Cooldown Manager catalogue, "
               "fresh from wago.tools. Run the Cooldown Manager tests, then commit it.")
         return
     paths, api = list(FILES), []
@@ -190,7 +221,7 @@ def main():
     api_names = download(api, os.path.join(OUT, "api"))
     with open(os.path.join(OUT, "SOURCE.txt"), "w") as f:
         f.write(f"{REPO}@{COMMIT}\n")
-    print(f"tests/blizzard: {len(names)} files, api/: {len(api_names)} files, from {REPO}@{COMMIT[:7]}")
+    print(f"tests/{os.path.basename(OUT)}: {len(names)} files, api/: {len(api_names)} files, from {REPO}@{COMMIT[:7]}")
 
 
 if __name__ == "__main__":

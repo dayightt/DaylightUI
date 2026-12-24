@@ -39,6 +39,7 @@ Items.SHORT = {
     Strength = "Str", Stamina = "Sta", Agility = "Agi", Intellect = "Int", Spirit = "Spi",
     ["Critical Strike"] = "Crit", ["Attack Power"] = "AP", ["Spell Power"] = "SP",
 }
+if DUI.IS_RETAIL then Items.SHORT.Mastery, Items.SHORT.Versatility, Items.SHORT.Avoidance = "Mast", "Vers", "Avoid" end
 
 local function plain(v)
     if isSecret(v) then return nil end

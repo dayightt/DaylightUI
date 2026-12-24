@@ -48,7 +48,9 @@ function Totems.Timers()
 end
 
 -- Only a shaman has the totem bar; for anyone else it's never touched.
+-- Whether this character has WoW: Forever's totem bar. Never on retail, which has none.
 function Totems.IsShaman()
+    if DUI.IS_RETAIL then return false end
     local _, class = UnitClass("player")
     return class == "SHAMAN"
 end
@@ -371,6 +373,7 @@ end
 -- The timers' toggle (setting totemTimers). Off, they wait in the same hidden frame
 -- the bag bar uses, so the game showing them shows nothing.
 function Totems.TimersOn()
+    if DUI.IS_RETAIL then return false end
     local db = ns.Settings()
     return not (type(db) == "table" and db.totemTimers == false)
 end
@@ -571,6 +574,8 @@ function Totems.SkinArrows()
 end
 
 function Totems.Apply()
+    -- Retail's totem frame is many classes' own and stays where the game puts it.
+    if DUI.IS_RETAIL then return end
     local tf = TotemFrame
     local player = _G[Totems.PLAYER]
     if tf then

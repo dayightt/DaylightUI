@@ -170,7 +170,7 @@ end
 -- health go to the bars unchanged since they may be secret. Returns whether
 -- anything shows.
 function Dots.Paint(unit, veil, skull)
-    local left = unit and not dead(unit) and Dots.Left(unit)
+    local left = not DUI.IS_RETAIL and unit and not dead(unit) and Dots.Left(unit)
     if not left then
         if veil then veil:Hide() end
         if skull then skull:Hide() end
@@ -190,7 +190,13 @@ function Dots.Paint(unit, veil, skull)
 end
 
 -- A sample for test mode and option previews, from plain numbers. lethal fills the skull.
+-- Retail never tracks DoTs, so its samples show none either.
 function Dots.PaintSample(veil, skull, max, left, lethal)
+    if DUI.IS_RETAIL then
+        if veil then veil:Hide() end
+        if skull then skull:Hide() end
+        return
+    end
     if veil then
         veil.bar:SetMinMaxValues(0, max)
         veil.bar:SetValue(left)

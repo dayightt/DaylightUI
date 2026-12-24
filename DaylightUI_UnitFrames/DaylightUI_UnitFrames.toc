@@ -1,4 +1,4 @@
-## Interface: 16001
+## Interface: 16001, 120107
 ## Title: |cffa335eeDaylightUI|r Unit Frames by |cff1e90ffD|r|cff4a7ff2a|r|cff766ee0y|r|cffa25ec7l|r|cffc9559fi|r|cffe65a72g|r|cfff67a44h|r|cffff9a1ft|r
 ## Notes: Soft, minimal player, target, target of target, pet and focus frames with cast bars, swing timers and target debuffs.
 ## Notes-ruRU: Мягкие минималистичные рамки игрока, цели, цели цели, питомца и фокуса с полосами заклинаний, таймерами атаки и эффектами на цели.
@@ -10,11 +10,12 @@
 ## Notes-deDE: Sanfte, schlichte Rahmen für Spieler, Ziel, Ziel des Ziels, Begleiter und Fokus, mit Zauberleisten, Schlagtimern und Schwächungszaubern des Ziels.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 3.0.5
+## Version: 3.1
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 ## OptionalDeps: Clique
 
+Skyriding.lua
 Defaults.lua
 UnitFrames.lua
 Colors.lua
@@ -40,7 +41,10 @@ PartyPets.lua
 PartyTargets.lua
 PartyCasts.lua
 Party.lua
+Stacks.lua
 Arena.lua
+ArenaParts.lua
+Boss.lua
 Leader.lua
 Pull.lua
 ClickCast.lua
@@ -51,6 +55,7 @@ PowerBar.lua
 FormModel.lua
 DruidBars.lua
 Personal.lua
+Resources.lua
 Arrive.lua
 Moments.lua
 Socket.lua
@@ -64,4 +69,5 @@ Sweep.lua
 Layers.lua
 IconGallery.lua
 Options.lua
+ResourceOptions.lua
 Module.lua

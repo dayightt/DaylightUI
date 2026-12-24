@@ -405,7 +405,7 @@ local function docFiles()
     local p = io.popen('git ls-files --cached --others -- "*.md"')
     for line in p:lines() do
         if not line:find("^Libs/") and not line:find("/Libs/") and not line:find("node_modules/")
-            and not line:find("^tests/blizzard/") and not line:find("^%.wrangler/") and not line:find("^%.superpowers/") then files[#files + 1] = line end
+            and not line:find("^tests/blizzard[_%a]*/") and not line:find("^%.wrangler/") and not line:find("^%.superpowers/") then files[#files + 1] = line end
     end
     p:close()
     return files

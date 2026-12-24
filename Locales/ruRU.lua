@@ -4923,6 +4923,9 @@ L["Turn on %s for this character?"] = "Включить %s для этого п�
 L["Show all %d settings from this page."] = "Показать все настройки этой страницы (%d)."
 L["%d more"] = "Ещё %d"
 L["Improved"] = "Улучшено"
+L["Retail only"] = "Только Retail"
+L["Forever only"] = "Только Forever"
+L["Both games"] = "Обе игры"
 L["Top donators"] = "Главные спонсоры"
 
 -- Text that points at a place in the options window, naming it as the window lists it (machine draft, not yet checked by a native speaker).

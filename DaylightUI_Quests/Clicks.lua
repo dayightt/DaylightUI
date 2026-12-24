@@ -37,9 +37,10 @@ Clicks.ICON_HIT = 18       -- the icon area of a quest row, up to where the titl
 Clicks.MENU_TEXT = { map = L["Show on map"], details = L["Quest details"], share = L["Share"],
                      untrack = L["Stop tracking"], abandon = L["Abandon"],
                      priority = L["Make it your priority"], fold = L["Fold this quest"],
-                     turnin = L["Show hand-in on map"], link = L["Link in chat"], wowhead = L["Wowhead link"] }
+                     turnin = L["Show hand-in on map"], link = L["Link in chat"], wowhead = L["Wowhead link"],
+                     group = L["Find a group"] }
 -- Same link Questie's own Forever menu uses.
-Clicks.WOWHEAD = "https://www.wowhead.com/forever/quest="
+Clicks.WOWHEAD = DUI.IS_RETAIL and "https://www.wowhead.com/quest=" or "https://www.wowhead.com/forever/quest="
 
 local function refuse(text)
     DUI.ShowError(text)
@@ -148,7 +149,8 @@ function Clicks.Quest(q, button, f)
     if action ~= "none" then Clicks.Do(action, q) end
 end
 
-function Clicks.Achievement(a)
+function Clicks.Achievement(a, button, f)
+    if a.track then return ns.Sections.Click(a, button, f) end
     if IsShiftKeyDown and IsShiftKeyDown() then
         local kinds, stop = Enum and Enum.ContentTrackingType, Enum and Enum.ContentTrackingStopType
         if C_ContentTracking and C_ContentTracking.StopTracking and kinds then
@@ -167,7 +169,8 @@ function Clicks.OnClick(f, button)
     if b.kind == "header" and b.id == "quests" and button == "RightButton" then return Clicks.ZoneMenu(f) end
     if b.kind == "zone" and IsShiftKeyDown and IsShiftKeyDown() then ns.Tracker.FoldZoneQuests(b.label)
     elseif b.kind == "header" or b.kind == "zone" then ns.Tracker.ToggleFold(b.id)
-    elseif b.kind == "ach" then Clicks.Achievement(b.ach, button)
+    elseif b.kind == "ach" then Clicks.Achievement(b.ach, button, f)
+    elseif b.scen then ns.Scenario.OnClick(f, button)
     elseif b.kind == "quest" then Clicks.Quest(b.quest, button, f) end
 end
 
@@ -187,10 +190,20 @@ end
 -- The menu, Questie's entries in its own wording and order. Flat (the menu has
 -- no submenus), each row only when it applies.
 function Clicks.MenuKeys(q)
+    if q.task then
+        -- A bonus objective is only where you stand: no map to open, nothing to untrack.
+        local keys = { "priority", "fold", "map" }
+        if q.task == "bonus" and not q.threat then keys = { "fold" } end
+        if ns.Sections.CanGroup(q.id) then keys[#keys + 1] = "group" end
+        keys[#keys + 1] = "wowhead"
+        if q.watched then keys[#keys + 1] = "untrack" end
+        return keys
+    end
     local keys = { "priority", "fold", "map" }
     if q.state == "ready" and #ns.Spots.TurnIn(q.id) > 0 then keys[#keys + 1] = "turnin" end
     keys[#keys + 1] = "details"
     if ns.Journal.CanShare(q) then keys[#keys + 1] = "share" end
+    if ns.Sections.CanGroup(q.id) then keys[#keys + 1] = "group" end
     keys[#keys + 1] = "wowhead"
     keys[#keys + 1] = "untrack"
     if ns.Journal.CanAbandon(q) then keys[#keys + 1] = "abandon" end
@@ -230,7 +243,16 @@ function Clicks.Do(k, q)
         if type(R) == "table" and R.QuestMenuClick then R.QuestMenuClick(k, q) end
         return
     end
-    if k == "map" then ns.Journal.OpenTo(q.id)
+    if q.task and (k == "map" or k == "details") then
+        -- The game opens a map for world quests and threats only.
+        if q.task == "world" or q.threat then
+            local zone = C_TaskQuest and C_TaskQuest.GetQuestZoneID and C_TaskQuest.GetQuestZoneID(q.id)
+            Clicks.OpenMap(q.id, zone)
+        end
+    elseif q.task and k == "untrack" then
+        if q.watched then DUI.SafeCall(C_QuestLog.RemoveWorldQuestWatch, q.id) end
+    elseif k == "group" then ns.Sections.FindGroup(q.id)
+    elseif k == "map" then ns.Journal.OpenTo(q.id)
     elseif k == "details" then ns.Details.Toggle(q)
     elseif k == "priority" then Clicks.Focus(q)
     elseif k == "fold" then ns.Tracker.ToggleFold("q" .. q.id)
@@ -293,7 +315,8 @@ end
 function Clicks.QuestTip(q, hints)
     local GT, Tips = GameTooltip, DUI.Tips
     local look = ns.Tracker.Look()
-    local full = DUI:Get("Quests", "rowTipKind") == "details"
+    -- What a world quest or bonus objective pays is why you'd do it: always shown.
+    local full = q.task ~= nil or DUI:Get("Quests", "rowTipKind") == "details"
     Tips.Clear()
     local party = IsInGroup and IsInGroup() and GT.SetQuestPartyProgress
             and pcall(GT.SetQuestPartyProgress, GT, q.id, false, false)
@@ -305,8 +328,9 @@ function Clicks.QuestTip(q, hints)
         local level = ns.Look.Level(q)
         Tips.Sub(tag and L["Level %s · %s"]:format(level, tag) or L["Level %s"]:format(level))
         if q.zone and q.zone ~= "" then Tips.Sub(q.zone) end
+        if q.left then Tips.Sub(L["%s left"]:format(q.left)) end
     end
-    local story = full and ns.Details.Text(q)
+    local story = full and not q.task and ns.Details.Text(q)
     if story then Tips.Text(story) end
     if not party then
         if #q.objs > 0 then Tips.Gap() end
@@ -342,10 +366,10 @@ function Clicks.AchievementTip(a)
     Tips.Clear()
     Tips.Title(a.title)
     for _, o in ipairs(a.objs) do
-        if o.kind == "count" then Clicks.Objective(o.text, o.have .. "/" .. o.need, objColor(o)) else Tips.Sub(o.text) end
+        if o.kind == "count" then Clicks.Objective(o.text, o.have .. "/" .. (o.range or o.need), objColor(o)) else Tips.Sub(o.text) end
     end
     Tips.Gap()
-    for _, h in ipairs(Clicks.ACH_HINTS) do Tips.Hint(h) end
+    for _, h in ipairs(a.track and ns.Sections.Hints(a) or Clicks.ACH_HINTS) do Tips.Hint(h) end
     Tips.Flush(GameTooltip)
 end
 
@@ -365,6 +389,7 @@ local function follow(self)
 end
 
 function Clicks.OnEnter(f)
+    if f.block and f.block.scen then return ns.Scenario.OnEnter(f) end
     if f.kind == "header" or f.kind == "zone" then
         ns.Rows.Hover(f, true)
     else

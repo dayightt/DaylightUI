@@ -387,6 +387,10 @@ end
 -- color as secret numbers.
 Gradients.CLASS_IDS = { WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5,
     DEATHKNIGHT = 6, SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11 }
+-- Retail's other classes. WoW: Forever has none of them, so it makes no layers for them.
+if DUI.IS_RETAIL then
+    Gradients.CLASS_IDS.MONK, Gradients.CLASS_IDS.DEMONHUNTER, Gradients.CLASS_IDS.EVOKER = 10, 12, 13
+end
 Gradients.CLASS_SHEET = DUI.MEDIA .. "classcell-" -- .. id .. ".png", a 4 x 4 sheet
 
 -- A player whose class the game hides: returns its (secret) class id, else
@@ -586,7 +590,8 @@ end
 -- customGradient (cfg.customGradient's colors along the row, each pip its stretch).
 -- fullRed: the last pip fills in fullColor. fullAll: every pip's overlay
 -- (pip.full, spanning the last point) shows it, so the whole row changes
--- color at max points. empty: brightness of the unfilled part.
+-- color at max points. empty: brightness of the unfilled part. pair: the pair
+-- "gradient" uses, for a row of something else than combo points.
 Gradients.COMBO_COLOR = { 1.0, 0.82, 0.25 }
 Gradients.COMBO_FULL = { 0.95, 0.22, 0.2 }
 function Gradients.PaintCombo(pips, cfg)
@@ -611,7 +616,7 @@ function Gradients.PaintCombo(pips, cfg)
             r, g, b = (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2
             if Gradients.Flat() then lo, hi = nil, nil end
         elseif mode == "gradient" then
-            key = "COMBO"
+            key = defs[cfg.pair] and cfg.pair or "COMBO"
         elseif mode == "points" then
             key = defs["COMBO_" .. i] and ("COMBO_" .. i) or "COMBO"
         elseif mode == "class" then

@@ -1062,7 +1062,24 @@ function Panel.PadReveal(b)
     if to ~= cur then scroll:SetVerticalScroll(to) end
 end
 
+-- The game's own windows that can open this one. Daylight UI closes them with a
+-- plain Hide, which the game's controller list never hears about.
+Panel.OPENERS = { "GameMenuFrame", "SettingsPanel" }
+
+-- One of those left on the list while hidden kept the D-pad and face buttons
+-- away from the action bars after this window closed. This window is listed by
+-- now, so taking the hidden one off can't leave the list empty.
+local function dropOpeners()
+    if not (frame and frame:IsShown()) then return end
+    for _, name in ipairs(Panel.OPENERS) do
+        local g = _G[name]
+        if type(g) == "table" and not g:IsShown() then DUI.Pad.KeepOff(g) end
+    end
+end
+
 function Panel.PadKeys()
+    -- A moment later: the game is still handing the D-pad over when this runs.
+    frame.padOnFocus = function(on) if on then C_Timer.After(0, dropOpeners) end end
     frame.padScroll = scroll
     frame.SmartNavigationOnSelect = function(_, b) Panel.PadReveal(b) end
     -- On open the D-pad starts on the current page in the rail, like the game's

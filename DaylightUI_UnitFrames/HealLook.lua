@@ -117,7 +117,13 @@ local function build(f)
     k.fit, k.fitOther = fitBar(f), fitBar(f)
     k.chain[1] = k.fit
     k.both[1], k.both[2] = k.fit, k.fitOther
-    k.spill = k.fit:CreateTexture(nil, "ARTWORK", nil, 2)
+    -- On a frame of its own, which the overheal flag shows and hides: a
+    -- texture painted as a gradient keeps its colors' own alpha, so the gold
+    -- stayed on for a heal that fits.
+    k.spillGate = CreateFrame("Frame", nil, k.fit)
+    k.spillGate:SetAllPoints(f.health)
+    k.spillGate:SetFrameLevel(k.fit:GetFrameLevel())
+    k.spill = k.spillGate:CreateTexture(nil, "ARTWORK", nil, 2)
     k.spill:SetTexture(WHITE)
     if f.spec.slant then Style.Clip(f, k.spill, "inner") end
     k.lineGate, k.line = gate(f)
@@ -209,7 +215,7 @@ local function paintTip(k, over)
     k.line:SetVertexColorFromBoolean(over, k.cGoldLine, k.cLine)
     k.glow:SetVertexColorFromBoolean(over, k.cGoldGlow, k.cGlow)
     k.spill:Show()
-    k.spill:SetAlphaFromBoolean(over, 1, 0)
+    k.spillGate:SetAlphaFromBoolean(over, 1, 0)
 end
 
 local function fitPaint(s, c)
@@ -275,6 +281,11 @@ local function layGlow(f, k, growLeft, cut, under, vertical)
     -- heal's, so it leans at both.
     BarFx.Lean(k.spill, lead, vertical and 0 or cut, under == true)
     if not vertical then UF.ClipOverheal(f, k.spill, growLeft) end
+    -- The fade and its line stop at full health, on a square end too.
+    UF.HoldEnd(f, k.fit.fade)
+    UF.HoldEnd(f, k.fitOther.fade)
+    UF.HoldEnd(f, k.line)
+    UF.HoldEnd(f, k.glow, G.ahead)
     plainTip(k)
 end
 

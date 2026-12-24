@@ -20,7 +20,12 @@ Layers.STEP = 12
 Layers.STRATA_RANK = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6,
                        FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
 
-local function frameOf(unit) return unit == "personal" and ns.Personal.frame or (ns.frames and ns.frames[unit]) end
+-- A stacked set's frames all take one list; its first stands for them (Stacks.lua).
+local STACKED = DUI.IS_RETAIL and { boss = "Boss", arena = "Arena" } or {}
+local function frameOf(unit)
+    if STACKED[unit] then return ns[STACKED[unit]].buttons[1] end
+    return unit == "personal" and ns.Personal.frame or (ns.frames and ns.frames[unit])
+end
 
 local function db() return ns.module and ns.module.db end
 
@@ -36,7 +41,8 @@ local LIVE_AURAS = { target = "auras", player = "playerAuras", focus = "focusAur
 local function auraRow(unit, kind)
     return function(f)
         local set = f.sampleAuras
-        if not set then set = unit == "personal" and ns.Personal.auras or ns[LIVE_AURAS[unit]] end
+        if not set and STACKED[unit] then set = f.auras end
+        if not set and not STACKED[unit] then set = unit == "personal" and ns.Personal.auras or ns[LIVE_AURAS[unit]] end
         local row = set and set[kind]
         if not row then return nil end
         -- Sample icons (the options preview, test mode) draw on a holder beside the row.
@@ -50,6 +56,7 @@ end
 -- of frames, or (region = true) a texture or text, which moves into a small
 -- frame of its own once it's given an order. free(f): it stands on its own;
 -- mover(f): its unlock handle. f is the live frame or an options preview.
+-- foreverOnly: a part retail never shows, so its list leaves it out.
 local function part(key, label, get, extra)
     local p = { key = key, label = label, get = get }
     for k, v in pairs(extra or {}) do p[k] = v end
@@ -122,6 +129,10 @@ local PVP = statusIcon("pvp", "PvP flag", "pvp")
 local REST = statusIcon("rest", "Resting", "rest", function(st) return st.icons.combat end)
 local function debuffs(unit) return part("debuffs", "Debuffs", auraRow(unit, "debuffs")) end
 local function buffs(unit) return part("buffs", "Buffs", auraRow(unit, "buffs")) end
+-- One of these per frame, so it has no handle of its own.
+local function stackedCast()
+    return part("castbar", "Cast bar", function(f) return f.casts and f.casts.own end, { ownLayer = true })
+end
 local function castbar(unit, field)
     return part("castbar", "Cast bar", function(f) if not f.layerPreview then return ns[field] end end,
         { free = function() return castFree(unit) end, ownLayer = true,
@@ -143,11 +154,11 @@ local function swing()
         local out = { ns.swing }
         for _, pod in pairs(ns.swing.pods or {}) do out[#out + 1] = pod end
         return out
-    end, { ownLayer = true, free = function() return true end, mover = function() return "unitframes.swing" end })
+    end, { ownLayer = true, foreverOnly = true, free = function() return true end, mover = function() return "unitframes.swing" end })
 end
 local function druid()
     return part("druid", "Druid form bars", function(f) if not f.layerPreview then return ns.DruidBars.Holder() end end,
-        { free = function() return true end, mover = function() return ns.DruidBars.KEY end })
+        { foreverOnly = true, free = function() return true end, mover = function() return ns.DruidBars.KEY end })
 end
 local THREAT = part("threat", "Threat %", function(f) return f.threatHolder end,
     { free = function(f) return f.threatTag ~= nil and f.threatTag:GetParent() == f.threatHolder end,
@@ -167,9 +178,32 @@ Layers.PARTS = {
     focus = extraTexts({ castbar("focus", "focusCastbarFree"), HEALTH, power("focus"), debuffs("focus"), buffs("focus"),
         NAME, HEALTH_TEXT, POWER_TEXT }, { PORTRAIT, MARKER, LEVEL, LEADER, PVP }),
     pet = extraTexts({ HEALTH, power("pet"), debuffs("pet"), buffs("pet"), HEALTH_TEXT, POWER_TEXT },
-        { NAME, part("happiness", "Pet happiness", happinessOf) }),
+        { NAME, part("happiness", "Pet happiness", happinessOf, { foreverOnly = true }) }),
     personal = { debuffs("personal"), buffs("personal") },
 }
+for unit in pairs(STACKED) do
+    Layers.PARTS[unit] = extraTexts({ stackedCast(), HEALTH, power(unit), debuffs(unit), buffs(unit),
+        NAME, HEALTH_TEXT, POWER_TEXT }, { PORTRAIT, MARKER, LEVEL, LEADER, PVP })
+end
+
+-- Retail's class resources, one part each, over the power bar. Only the ones
+-- your class has take part (uses).
+if DUI.IS_RETAIL then
+    local at
+    for i, p in ipairs(Layers.PARTS.player) do if p.key == "power" then at = i end end
+    for n, kind in ipairs(DaylightUI.ResourceKinds.LIST) do
+        local id = kind.id
+        local function row() return ns.Resources.rows[id] end
+        table.insert(Layers.PARTS.player, at + n, part(ns.Resources.PartKey(id), kind.label, function(f)
+            local r = row()
+            if f.layerPreview or not r then return nil end
+            if r.at == "free" then return r.holder end
+            return r
+        end, { uses = function() return row() ~= nil end,
+               free = function() local r = row(); return r ~= nil and r.at == "free" end,
+               mover = function() return ns.Resources.KeyFor(id) end }))
+    end
+end
 
 local function list(v)
     if type(v) ~= "table" then return {} end
@@ -402,6 +436,8 @@ end
 
 -- Extra texts take part only while added (Add piece).
 function Layers.InUse(unit, part)
+    if part.foreverOnly and DUI.IS_RETAIL then return false end
+    if part.uses and not part.uses() then return false end
     if not part.slot then return true end
     return DUI:Get("UnitFrames", unit .. ".texts." .. part.slot .. ".show") == true
 end
@@ -548,7 +584,13 @@ function Layers.ApplyTo(f, unit)
 end
 
 function Layers.Apply()
-    for unit in pairs(Layers.PARTS) do Layers.ApplyTo(frameOf(unit), unit) end
+    for unit in pairs(Layers.PARTS) do
+        if STACKED[unit] then
+            for _, b in ipairs(ns[STACKED[unit]].buttons) do Layers.ApplyTo(b, unit) end
+        else
+            Layers.ApplyTo(frameOf(unit), unit)
+        end
+    end
     -- An open unlock editor grays Bring forward and Send back from the new levels.
     DUI.Movers.RefreshEditor()
 end
@@ -711,6 +753,8 @@ function Layers.Rows(unit, off)
                 get = function() local s = Layers.Saved(unit, key); return s and s.layer or "FRAME" end,
                 set = function(v) DUI:Set("UnitFrames", unit .. ".parts." .. key .. ".layer", v ~= "FRAME" and v or nil) end,
                 default = function() return "FRAME" end,
+                hidden = (part.foreverOnly and function() return DUI.IS_RETAIL end)
+                    or (part.uses and function() return not part.uses() end) or nil,
                 disabled = function(get) return (off and off(get)) or not (f and part.free(f)) end }
         end
     end

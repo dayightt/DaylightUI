@@ -5099,3 +5099,61 @@ T.test("rich tooltip: Shift over a stack puts one item's price in the foot", fun
     C_Item.GetItemInfo, _G.IsShiftKeyDown, _G.SELL_PRICE, Enum.TooltipDataLineType = unpack(was, 1, 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Retail writes a player's spec and class on a line of its own ("Arms
+-- Warrior"), for anyone, with no inspect.
+local function retailPlayer(opts)
+    local RW = require("retailworld")
+    stub.Load({ game = "retail", tooltip = true, before = function()
+        world()
+        RW.Player({ class = "PALADIN", spec = 3 })
+        C_SpecializationInfo.GetInspectSpecialization = function() return opts.inspected or 0 end
+        -- The class's name as the client writes it, not its token.
+        local class = _G.UnitClass
+        _G.UnitClass = function(u)
+            local _, token, id = class(u)
+            if token then return token:sub(1, 1) .. token:sub(2):lower(), token, id end
+        end
+        _G.GetSpecializationInfoByID = function(id)
+            for _, c in pairs(RW.CLASSES) do
+                for _, s in ipairs(c.specs) do if s[1] == id then return s[1], s[2] end end
+            end
+        end
+    end })
+    stub.units.mouseover = { name = "Garrosh", class = "WARRIOR", isPlayer = true, guild = opts.guild }
+    local tip = GameTooltip
+    tip:SetOwner(UIParent, "ANCHOR_NONE")
+    tip.__unit = opts.unit or "mouseover"
+    local data = { type = Enum.TooltipDataType.Unit, lines = {} }
+    for i, t in ipairs(opts.lines) do tip:AddLine(t); data.lines[i] = {} end
+    if opts.addon then tip:AddLine(opts.addon) end
+    for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+    for _, fn in ipairs(post[data.type] or {}) do fn(tip, data) end
+    tip:Show()
+    update()
+    local tag = stub.tooltip.RichPanel.Get(tip).items[1].tags[1]
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    return stub.Text(tag.text), { tag.text:GetTextColor() }
+end
+
+T.test("retail rich tooltip: a player's card names their spec with no inspect", function()
+    local text, ink = retailPlayer({ lines = { "Garrosh", "Level 90 Orc", "Fury Warrior", "Horde" } })
+    T.eq(text, "FURY")
+    T.rgb(ink, DaylightUI.Style.SpecColor(72), "in the spec's own color")
+    -- What the tooltip says now beats an old inspect.
+    T.eq((retailPlayer({ inspected = 71, lines = { "Garrosh", "Level 90 Orc", "Fury Warrior", "Horde" } })), "FURY")
+    -- No spec line: an inspect the game remembers, else the class.
+    T.eq((retailPlayer({ inspected = 71, lines = { "Garrosh", "Level 90 Orc" } })), "ARMS")
+    T.eq((retailPlayer({ lines = { "Garrosh", "Level 5 Orc", "Warrior", "Horde" } })), "WARRIOR")
+end)
+
+T.test("retail rich tooltip: only the game's own spec line counts as the spec", function()
+    -- A quest or guild with a spec's word in it, and another addon's line.
+    T.eq((retailPlayer({ guild = "Fury", lines = { "Garrosh", "Fury", "Level 90 Orc", "Arms Warrior", "Horde" } })), "ARMS")
+    T.eq((retailPlayer({ lines = { "Garrosh", "Level 5 Orc", "Warrior", "Arms for the Horde" } })), "WARRIOR")
+    T.eq((retailPlayer({ lines = { "Garrosh", "Level 90 Orc" }, addon = "Main: Fury Warrior" })), "WARRIOR")
+end)
+
+T.test("retail rich tooltip: your own card names your spec", function()
+    T.eq((retailPlayer({ unit = "player", lines = { "Tester", "Level 90 Human" } })), "RETRIBUTION")
+end)

@@ -26,6 +26,11 @@ function M.IsWidgetDoc(file)
         or string.find(file, "^FrameAPI") ~= nil or string.find(file, "FrameAPIDocumentation%.lua$") ~= nil)
 end
 
+-- Empties the lists for another game's docs (Blizz.DIR).
+function M.Reset()
+    M.names, M.refusesSecrets = {}, {}
+end
+
 function M.Load()
     local count = 0
     local docs = {}

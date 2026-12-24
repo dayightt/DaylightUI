@@ -1082,10 +1082,26 @@ Tip.STAT_COLORS = {
     Armor = { 0.82, 0.77, 0.68 },
     ["All Resistances"] = { 0.92, 0.86, 0.74 },
 }
+-- Retail's own stats, each by the game's word for it too, so any language is colored.
+if DUI.IS_RETAIL then
+    local S = Tip.STAT_COLORS
+    S["Critical Strike"], S.Haste, S.Mastery, S.Versatility = S.Crit, S["Attack Speed"], CASTER, DEFENSE
+    S.Leech, S.Avoidance, S.Speed = Style.INK.GOOD, DEFENSE, S["Attack Speed"]
+end
 DUI.Palette.Roles("tooltip.stat", Tip.STAT_COLORS)   -- a theme can replace them (Palette.lua)
+
+-- The game's words for retail's stats, and the color each takes.
+Tip.STAT_WORDS = DUI.ForGame({}, {
+    ITEM_MOD_CRIT_RATING_SHORT = "Critical Strike", ITEM_MOD_HASTE_RATING_SHORT = "Haste",
+    ITEM_MOD_MASTERY_RATING_SHORT = "Mastery", ITEM_MOD_VERSATILITY = "Versatility",
+    ITEM_MOD_CR_LIFESTEAL_SHORT = "Leech", ITEM_MOD_CR_AVOIDANCE_SHORT = "Avoidance", ITEM_MOD_CR_SPEED_SHORT = "Speed",
+})
 
 -- A stat's color by name ("Fire Resistance", "Spell Hit"), or nil.
 function Tip.StatColor(name)
+    for global, key in pairs(Tip.STAT_WORDS) do
+        if _G[global] == name then return Tip.STAT_COLORS[key] end
+    end
     if name == "Mana per 5 sec" then return { Style.PowerColor("MANA") } end
     local school = name:match("^(%a+) Resistance$") or name:match("^(%a+) Damage$")
     if school and Tip.SCHOOL_COLORS[school] then return Tip.SCHOOL_COLORS[school] end

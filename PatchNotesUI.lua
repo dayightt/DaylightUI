@@ -16,6 +16,18 @@ Notes.KINDS = {
     { key = "changed", label = "Changed" },
     { key = "fixed", label = "Fixed" },
 }
+-- Whose game a line is for (its third value), in the order the page shows them.
+-- Two colors of their own, so a player finds their game's part at a glance.
+Notes.RETAIL_INK = { 0x7f / 255, 0xb4 / 255, 0xe6 / 255 }
+Notes.FOREVER_INK = { 0xe0 / 255, 0xb4 / 255, 0x6a / 255 }
+DUI.Palette.Role("patchnotes.retail", Notes.RETAIL_INK)   -- a theme can replace them (Palette.lua)
+DUI.Palette.Role("patchnotes.forever", Notes.FOREVER_INK)
+Notes.GAMES = {
+    { key = "retail", label = "Retail only", ink = Notes.RETAIL_INK },
+    { key = "forever", label = "Forever only", ink = Notes.FOREVER_INK },
+    { key = "both", label = "Both games", ink = DUI.Style.INK.LABEL },
+}
+Notes.LAST_WITHOUT_GAME = "3.0.5" -- newer versions must say each line's game
 local UNRELEASED = "Unreleased"
 
 -- The newest version that has shipped (the list is newest first).
@@ -23,6 +35,31 @@ function Notes.Latest()
     for _, v in ipairs(DUI.PatchNotes or {}) do
         if v.version ~= UNRELEASED then return v.version end
     end
+end
+
+local function isGame(key)
+    for _, g in ipairs(Notes.GAMES) do if g.key == key then return true end end
+    return false
+end
+
+-- A version's lines in the order they are drawn: { { game, lines = { { kind, note } } } }.
+-- Lines that don't say their game (older versions) come first, with no game.
+function Notes.Parts(v)
+    local parts = {}
+    local function add(game)
+        local lines = {}
+        for _, kind in ipairs(Notes.KINDS) do
+            for _, note in ipairs(v[kind.key] or {}) do
+                if (game and note[3] == game.key) or (not game and not isGame(note[3])) then
+                    lines[#lines + 1] = { kind.key, note }
+                end
+            end
+        end
+        if #lines > 0 then parts[#parts + 1] = { game = game, lines = lines } end
+    end
+    add(nil)
+    for _, g in ipairs(Notes.GAMES) do add(g) end
+    return parts
 end
 
 -- Problems with a notes list, as text (empty when it's fine).
@@ -52,9 +89,12 @@ function Notes.Validate(list)
             if lines ~= nil and type(lines) ~= "table" then
                 fail(at, kind.key .. " must be a list")
             elseif lines then
+                local needsGame = v.version == UNRELEASED or DUI.IsNewerVersion(v.version, Notes.LAST_WITHOUT_GAME)
                 for j, line in ipairs(lines) do
                     if type(line) ~= "table" or type(line[1]) ~= "string" or type(line[2]) ~= "string" then
                         fail(at .. "." .. kind.key .. "[" .. j .. "]", "want { area, text }")
+                    elseif (needsGame or line[3] ~= nil) and not isGame(line[3]) then
+                        fail(at .. "." .. kind.key .. "[" .. j .. "]", 'say its game: "retail", "forever" or "both"')
                     end
                 end
             end
@@ -100,6 +140,7 @@ local LINE_PAD, LINE_MIN = 8, 34
 local PART_GAP = 12          -- between a line's tag, area and words
 local TAG_H, TAG_MIN, TAG_SLANT, TAG_PAD, TAG_TEXT = 18, 74, 5, 9, 11
 local AREA_W, AREA_DROP, AREA_UNDER = 96, 2, 4
+local GAME_H, GAME_DROP = 34, 14 -- a game's heading, and the air over its words
 local TEXT_LINE = 16         -- a note's line height when wrapped
 -- Narrower than this, the words get the area's room too: the area moves
 -- under the tag. A two-column window gives each note about 170 px otherwise.
@@ -276,7 +317,7 @@ local function makeCard(row)
     card.summary:SetWordWrap(true)
     card.summary:SetJustifyV("TOP")
     card.summary.english = true -- notes stay in English (they're posted to Discord too)
-    card.lines = {}
+    card.lines, card.games = {}, {}
     return card
 end
 
@@ -318,6 +359,27 @@ local function drawLine(card, line, kind, note, y, width)
     return total
 end
 
+-- A game's heading over its lines (the first line's own rule draws the edge under it).
+local function drawGame(card, i, game, y)
+    local W = DUI.Widgets
+    local head = card.games[i]
+    if not head then
+        head = CreateFrame("Frame", nil, card)
+        head:SetHeight(GAME_H)
+        head.text = W.Font(head, DUI.Style.FONT, SIZE.head, game.ink)
+        head.text:SetPoint("TOPLEFT", head, "TOPLEFT", PAD, -GAME_DROP)
+        card.games[i] = head
+    end
+    setFont(head.text, SIZE.head)
+    W.TextColor(head.text, game.ink)
+    head.text:SetText(L[game.label])
+    head:ClearAllPoints()
+    head:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -y)
+    head:SetPoint("RIGHT", card, "RIGHT", 0, 0)
+    head:Show()
+    return GAME_H
+end
+
 -- Draws one version into its card and returns the card's height.
 local function drawCard(card, v, width, lit)
     local W = DUI.Widgets
@@ -332,7 +394,7 @@ local function drawCard(card, v, width, lit)
     card.title:SetText(coming and L["Coming next"] or ("DaylightUI " .. v.version))
     card.title.english = not coming or nil -- a version's name isn't translated
     card.date:SetText(v.date or "")
-    local y, used = HEAD_H, 0
+    local y, used, heads = HEAD_H, 0, 0
     local summary = isOpen and not coming and v.summary
     card.summary:SetShown(summary and true or false)
     if summary then
@@ -347,15 +409,20 @@ local function drawCard(card, v, width, lit)
         y = y + SUMMARY_TOP + h + SUMMARY_UNDER
     end
     if isOpen then
-        for _, kind in ipairs(Notes.KINDS) do
-            for _, note in ipairs(v[kind.key] or {}) do
+        for _, part in ipairs(Notes.Parts(v)) do
+            if part.game then
+                heads = heads + 1
+                y = y + drawGame(card, heads, part.game, y)
+            end
+            for _, item in ipairs(part.lines) do
                 used = used + 1
                 local line = card.lines[used] or makeLine(card)
                 card.lines[used] = line
-                y = y + drawLine(card, line, kind.key, note, y, width)
+                y = y + drawLine(card, line, item[1], item[2], y, width)
             end
         end
     end
+    for i = heads + 1, #card.games do card.games[i]:Hide() end
     for i = used + 1, #card.lines do card.lines[i]:Hide() end
     local h = isOpen and math.max(y, HEAD_H) or HEAD_H
     card:SetHeight(h)
@@ -427,6 +494,9 @@ local list = {
                 if v.version == toggled then
                     for _, line in ipairs(card.lines) do
                         if line:IsShown() then M.Fade(line, 0, 1, M.FAST) end
+                    end
+                    for _, head in ipairs(card.games) do
+                        if head:IsShown() then M.Fade(head, 0, 1, M.FAST) end
                     end
                 end
             end

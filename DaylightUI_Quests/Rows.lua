@@ -24,6 +24,10 @@ Rows.GLOW_ALPHA = 0.85
 Rows.glowParent = nil  -- the tracker's holder, outside the list (which clips)
 Rows.Effects = {}      -- filled in by the motion code; empty means nothing plays
 
+-- Blocks and lines drawn by another file: kind -> { new = fn(f), paint = fn(f, b, look) }
+-- for a whole block, kind -> { new = fn(f, l), paint = fn(f, l, ln, b, look, fx) } for a line.
+Rows.KINDS, Rows.LINES = {}, {}
+
 local pools = {}
 
 -- The wash behind a hovered quest: flush with the row at its sides, like every list row's
@@ -118,6 +122,8 @@ local function newBlock(kind, parent)
         f.ring:SetTexture(Look.ICONS.progress)
         f.ready:SetTexture(Look.ICONS.ready)
         f.failed:SetTexture(Look.ICONS.failed)
+        local own = Rows.KINDS[kind]
+        if own then own.new(f) end
     end
     return f
 end
@@ -146,11 +152,14 @@ end
 
 local function parts(l)
     if l.kind == "title" then
-        local list = { l.label, l.tag, l.party, l.voice }
+        local list = { l.label, l.tag, l.party, l.voice, l.note }
         for _, slot in pairs(l.slots or {}) do list[#list + 1] = slot end
         return list
     end
-    return { l.label, l.count, l.tick, l.bar }
+    -- Only what the line has: a bar has no label, and a gap would end the list there.
+    local list = {}
+    for _, name in ipairs({ "label", "count", "tick", "bar", "nub", "core" }) do list[#list + 1] = l[name] end
+    return list
 end
 
 local function putLine(f, l)
@@ -189,6 +198,7 @@ local function newLine(f, kind)
             l.party = Look.NewParty(f)
             Style.SetTextSlot(l.party.count, ns.MEDIA.font)
             l.voice = ns.Voice.New(f)
+            l.note = Style.Text(f, 11, "RIGHT", ns.MEDIA.font)   -- a world quest's time left
         end
         if kind == "obj" then
             l.count = Style.Text(f, 11, "RIGHT", ns.MEDIA.font)
@@ -198,6 +208,8 @@ local function newLine(f, kind)
             l.tick:SetSize(Rows.TICK, Rows.TICK)
             l.sheen = Rows.NewSheen(f)
         end
+        local own = Rows.LINES[kind]
+        if own and own.new then own.new(f, l) end
     end
     return l
 end
@@ -343,19 +355,34 @@ function Rows.Dim(f, a)
     end
 end
 
+local function paintNote(f, l, ln, b, look)
+    l.note:SetShown(ln.note ~= nil)
+    if not ln.note then return end
+    Style.SetTextSize(l.note, look.s.objective)
+    l.note:ClearAllPoints()
+    l.note:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(ln.party and Layout.PARTY_W or 0), -ln.y)
+    l.note:SetText(ln.note)
+    l.note:SetTextColor(Look.Color(look, b.quest and b.quest.urgent and "timerUrgent" or "timer"))
+end
+
 local function paintLine(f, l, ln, b, look, fx)
     local W, s = look.width, look.s
+    local own = Rows.LINES[ln.kind]
+    if own then return own.paint(f, l, ln, b, look, fx) end
     if ln.kind == "title" then
         Style.SetTextSize(l.label, s.title)
         l.label:SetText(ln.text)
-        local room = Layout.TitleRoom(W, ln.tag, ln.party, ln.voice, ln.slots)
+        local room = Layout.TitleRoom(W, ln.tag, ln.party, ln.voice, ln.slots, ln.note)
         place(l.label, f, Layout.TITLE_X, ln.y, room)
         paintTag(f, l, ln, look, room)
         paintParty(f, l, ln, look, fx and l.last ~= nil)
         paintVoice(f, l, ln, b, look, fx and l.last ~= nil)
         paintSlots(f, l, ln, b, look)
+        paintNote(f, l, ln, b, look)
         local r, g, bl
-        if b.quest then r, g, bl = Look.TitleColor(look, b.quest) else r, g, bl = Look.Color(look, "header") end
+        if b.quest then r, g, bl = Look.TitleColor(look, b.quest)
+        elseif b.soft or (b.ach and b.ach.track) then local c = Style.INK.TEXT; r, g, bl = c[1], c[2], c[3]
+        else r, g, bl = Look.Color(look, "header") end
         if fx and l.last and Rows.Effects.TitleColor then
             Rows.Effects.TitleColor(f, l, l.last, { r, g, bl })
         else
@@ -374,7 +401,7 @@ local function paintLine(f, l, ln, b, look, fx)
         l.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -ln.y)
         -- The count rolls to its new number (only the digits that changed move); a
         -- line reused for another objective is written at once.
-        DUI.Motion.Roll(l.count, o.kind == "count" and (o.have .. "/" .. o.need) or (o.kind == "bar" and (o.pct .. "%")) or "",
+        DUI.Motion.Roll(l.count, o.kind == "count" and (o.have .. "/" .. (o.range or o.need)) or (o.kind == "bar" and (o.pct .. "%")) or "",
             nil, tostring(f.key) .. tostring(l.key))
         l.count:SetTextColor(Look.Color(look, "count"))
         l.count:SetShown(counted and not o.done)
@@ -385,7 +412,7 @@ local function paintLine(f, l, ln, b, look, fx)
         if fx and l.last and Rows.Effects.Objective then Rows.Effects.Objective(f, l, l.last, o, look) end
         l.last = { have = o.have, done = o.done, pct = o.pct }
     elseif ln.kind == "bar" then
-        place(l.bar, f, Layout.OBJ_X, ln.y, W - Layout.OBJ_X)
+        place(l.bar, f, ln.x or Layout.OBJ_X, ln.y, W - (ln.x or Layout.OBJ_X))
         Look.PaintBar(l.bar, look)
         if fx and l.last and l.last.pct ~= ln.pct and Rows.Effects.Bar then
             Rows.Effects.Bar(f, l, l.last.pct, ln.pct)
@@ -455,6 +482,10 @@ local function paintFilter(f, b, look)
         local w = words[i]
         Style.SetTextSize(w.link.text, size)
         Style.SetTextSize(w.tab.text, size)
+        local picked = b.filter == w.id
+        w.link:SetShown(not picked)
+        w.tab:SetShown(picked)
+        w.on = picked and w.tab or w.link
         w.link.SetLabel(w.text)
         w.tab.FitWidth(0, 1)
         for _, h in ipairs({ w.link, w.tab }) do
@@ -463,14 +494,55 @@ local function paintFilter(f, b, look)
             if i == #words then h:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Rows.FILTER_PAD, -y)
             else h:SetPoint("RIGHT", f.sep, "LEFT", 0, 0) end
         end
-        local picked = b.filter == w.id
-        w.link:SetShown(not picked)
-        w.tab:SetShown(picked)
         -- The line grows in when the player picks it, not when a row is repainted.
         w.tab.Pick(picked, picked and f.painted == true and w.shown == false)
         w.shown = picked
     end
-    f.sep:SetPoint("RIGHT", words[#words].link, "LEFT", 0, 0)
+    -- From the copy that shows: a hidden one's width can't be relied on.
+    f.sep:SetPoint("RIGHT", words[#words].on, "LEFT", 0, 0)
+end
+
+-- A dungeon's line: a piece per boss (b.parts = { done, all }), each filling as one dies.
+Rows.PART_GAP, Rows.PART_H = 3, 3
+local function paintParts(f, b, look, y)
+    f.parts = f.parts or {}
+    local all, done = b.parts and b.parts.all or 0, b.parts and b.parts.done or 0
+    local w = all > 0 and math.max(1, (look.width - (all - 1) * Rows.PART_GAP) / all) or 0
+    for i = 1, math.max(all, #f.parts) do
+        local p = f.parts[i]
+        if not p then
+            p = CreateFrame("Frame", nil, f)
+            p.back = p:CreateTexture(nil, "BACKGROUND")
+            p.back:SetTexture(Look.WHITE)
+            p.back:SetAllPoints()
+            p.fill = p:CreateTexture(nil, "ARTWORK")
+            p.fill:SetTexture(Look.WHITE)
+            p.fill:SetPoint("TOPLEFT")
+            p.fill:SetPoint("BOTTOMLEFT")
+            f.parts[i] = p
+        end
+        p:SetShown(i <= all)
+        local on = i <= done and i <= all
+        local key = "quests:part" .. i
+        if on then
+            local r, g, bl = Look.At(look, "headerLine", (i - 0.5) / all)
+            p.fill:SetVertexColor(r, g, bl, 0.9)
+            -- Only a piece that was empty on this same line eases; the rest stand.
+            if f.painted and p.on == false then
+                DUI.Motion.Tween(key, 0.01, w, DUI.Motion.SLOW, function(v) p.fill:SetWidth(v) end)
+            elseif not DUI.Motion.Running(key) or p.w ~= w then
+                DUI.Motion.Tween(key, w, w, 0, function(v) p.fill:SetWidth(v) end)
+            end
+        end
+        if i <= all then
+            p:ClearAllPoints()
+            p:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) * (w + Rows.PART_GAP), -y)
+            p:SetSize(w, Rows.PART_H)
+            DUI.Palette.Paint(p.back, "SetVertexColor", Style.BAND_LIT, 0.9)
+        end
+        p.fill:SetShown(on)
+        p.on, p.w = on, w
+    end
 end
 
 local function paintHeader(f, b, look)
@@ -481,7 +553,7 @@ local function paintHeader(f, b, look)
     f.label:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -Layout.HEADER_TOP)
     Style.SetTextSize(f.count, s.header)
     DUI.Win.Parts.Count(f.count, b.count, b.key)   -- the log's n/max and a folded zone's count roll
-    f.count:SetTextColor(Look.Color(look, "done"))
+    if b.ink then Style.InkText(f.count, b.ink) else f.count:SetTextColor(Look.Color(look, "done")) end
     f.count:ClearAllPoints()
     f.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(Rows.CHEVRON + 4), -Layout.HEADER_TOP)
     f.chevron:ClearAllPoints()
@@ -494,6 +566,8 @@ local function paintHeader(f, b, look)
     f.rule:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -y)
     f.rule:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -y)
     f.rule:SetHeight(Layout.HEADER_LINE)
+    f.rule:SetShown(b.parts == nil)
+    if b.parts or f.parts then paintParts(f, b, look, y) end
     paintFilter(f, b, look)
 end
 
@@ -550,7 +624,8 @@ end
 
 local function paintBlock(f, b, look, opts, events)
     local q = b.quest
-    local state = q and q.state or nil
+    local state = b.state
+    if q then state = q.state end
     paintPopup(f, state == "popup")
     f.ring:SetShown(state == "active")
     f.ring:SetVertexColor(unpack(Look.RING))
@@ -589,6 +664,7 @@ function Rows.Paint(f, b, look, opts)
     f:SetHeight(math.max(1, b.h))
     if b.kind == "header" then paintHeader(f, b, look)
     elseif b.kind == "zone" then paintZone(f, b, look)
+    elseif Rows.KINDS[b.kind] then Rows.KINDS[b.kind].paint(f, b, look)
     else paintBlock(f, b, look, opts, events); Rows.PlaceWash(f, b) end
     f.painted = true
     Rows.look = look

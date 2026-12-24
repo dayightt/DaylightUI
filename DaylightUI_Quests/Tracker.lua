@@ -92,8 +92,8 @@ end
 function Tracker.NoteProgress(snap)
     local recent, top = Tracker.Recent(), 0
     for _, n in pairs(recent) do if plain(n) and n > top then top = n end end
-    for _, g in ipairs(snap.groups) do
-        for _, q in ipairs(g.quests) do
+    local function note(quests)
+        for _, q in ipairs(quests) do
             local was = seen[q.id]
             if was and movedOn(was, q) then
                 top = top + 1; recent[q.id] = top
@@ -102,6 +102,8 @@ function Tracker.NoteProgress(snap)
             seen[q.id] = remember(q)
         end
     end
+    for _, g in ipairs(snap.groups) do note(g.quests) end
+    if snap.campaign then note(snap.campaign) end
     local n, oldest, oldestID = 0, math.huge, nil
     for id, v in pairs(recent) do
         n = n + 1
@@ -177,6 +179,7 @@ function Tracker.Options()
              zoneOrder = Tracker.zoneDrag and Tracker.zoneDrag.order or Tracker.ZoneOrder(),
              frozenReady = InCombatLockdown() and Tracker.readyIDs or nil,
              foldReady = db.foldReady, readyLast = db.readyLast, emptyHeader = db.emptyHeader,
+             onlyScenario = Tracker.onlyScenario,
              fightOnly = db.fightFocus and Tracker.fighting or nil }
 end
 
@@ -333,6 +336,15 @@ function Tracker.CheckInstance(changed)
     end
     if Tracker.controls then Tracker.PaintControls() end
     local away = inside and mode == "hide"
+    if ns.Scenario and ns.Scenario.ON then
+        -- Retail's dungeon section is part of this list: hiding the quests leaves it.
+        if away ~= (Tracker.onlyScenario == true) then
+            Tracker.onlyScenario = away or nil
+            Tracker.reasons.fold = true
+            Tracker.Queue(true)
+        end
+        away = false
+    end
     if away ~= (Tracker.instanceAway == true) then
         Tracker.instanceAway = away or nil
         Tracker.Follow()
@@ -564,6 +576,7 @@ function Tracker.Render(animate, ifChanged)
             for _, q in ipairs(g.quests) do inTracker[q.id] = true end
         end
     end
+    for _, q in ipairs(snap.campaign or {}) do inTracker[q.id] = true end
     if not Tracker.zoneDrag then Tracker.NoteProgress(snap) end
     local blocks, height, readyIDs = ns.Layout.Build(snap, Tracker.Options(), Tracker.Measure)
     if ifChanged and not Tracker.held and ns.Layout.Same(shown, blocks) then
@@ -1158,6 +1171,8 @@ end
 -- Timed quests count down every second without a relayout.
 Tracker.timerEnds = {}
 function Tracker.TickTimers()
+    if ns.Scenario then ns.Scenario.Tick() end
+    if ns.Sections then ns.Sections.Tick() end
     if not next(Tracker.timerEnds) then return end
     local look = Tracker.Look()
     local now = GetTime()
@@ -1382,7 +1397,7 @@ end
 function Tracker.Follow()
     DUI.AfterCombat(function()
         local M = DUI.Motion
-        if Tracker.Wanted() and not Tracker.instanceAway then
+        if Tracker.Wanted() and not Tracker.instanceAway and not Tracker.petBattle then
             if not Tracker.built then
                 if Tracker.mod then Tracker.Build(Tracker.mod) end
                 return
@@ -1481,6 +1496,14 @@ function Tracker.Build(mod)
         wake = function() return ns.Items ~= nil and ns.Items.Awake() end }
     for _, e in ipairs(Tracker.EVENTS) do
         DUI.RegisterEvent(e, function(event, ...) Tracker.OnEvent(event, ...) end)
+    end
+    if DUI.IS_RETAIL then
+        ns.Scenario.Enable()
+        ns.Sections.Enable()
+        -- A pet battle clears the screen, the game's tracker with it.
+        for e, on in pairs({ PET_BATTLE_OPENING_START = true, PET_BATTLE_CLOSE = false }) do
+            DUI.RegisterEvent(e, function() Tracker.petBattle = on or nil; Tracker.Follow() end)
+        end
     end
     -- Spoken's voice packs loaded or its quest part toggled: re-check the Play buttons.
     ns.Voice.Enable(function() Tracker.Queue(true, true) end)

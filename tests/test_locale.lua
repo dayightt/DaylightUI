@@ -197,63 +197,99 @@ T.test("the language row on Appearance saves account-wide and asks for a reload"
     T.eq(row.fetch("zhTW"), DUI.Style.ALPHABET_FONTS.traditionalchinese)
 end)
 
--- A draft language is only for players who pick it: a Taiwan client on
--- Automatic keeps English.
-T.test("Traditional Chinese shows only once it's picked", function()
+-- Players in Taiwan had Daylight UI in English before it had Traditional Chinese:
+-- on Automatic they keep English until they have picked Chinese once.
+T.test("Traditional Chinese on Automatic waits for an earlier install to pick it", function()
     local tw = K.LoadLanguage(K.LanguageFiles().zhTW, "zhTW")
     local DUI
-    for _, pick in ipairs({ "none", "auto" }) do
-        withLocale("zhTW", function()
-            DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = pick ~= "none" and pick or nil } end }
+    local function login(client, saved)
+        withLocale(client, function()
+            DUI = stub.Load{ login = false, before = function() DaylightUIDB = saved end }
         end)
-        T.eq(DUI.L["Width"], "Width", pick .. ": English")
-        T.eq(next(DUI.L), nil, "no lines put on")
-        T.eq((DUI.Options.LanguageChoices()).auto, "Automatic (English)")
+        return DaylightUIDB
     end
-    withLocale("zhTW", function()
-        DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "zhTW" } end }
-    end)
+    -- Saved by an earlier version, with and without a DB version, or set back to Automatic.
+    for name, old in pairs({
+        plain = { version = 5, lastVersion = "3.0.5", profiles = { Default = {} } },
+        early = { profiles = { Default = {} } },
+        auto = { version = 5, lastVersion = "3.0.5", language = "auto", profiles = { Default = {} } },
+    }) do
+        local was = old.language
+        for _ = 1, 2 do
+            login("zhTW", old)
+            T.eq(DaylightUIDB.language, was, name .. ": nothing picked for them")
+            T.eq(DUI.L["Width"], "Width", name .. ": still English")
+            T.eq(next(DUI.L), nil, "no lines put on")
+            T.eq((DUI.Options.LanguageChoices()).auto, "Automatic (English)")
+        end
+    end
+    -- Another language picked and dropped again isn't Chinese picked.
+    local saved = login("zhTW", { version = 5, language = "enUS", profiles = { Default = {} } })
+    saved.language = nil
+    login("zhTW", saved)
+    T.eq(DUI.L["Width"], "Width", "English picked, then Automatic: English")
+    -- Picked, and then Automatic again.
+    saved.language = "zhTW"
+    login("zhTW", saved)
     T.eq(DUI.L["Width"], tw["Width"], "picked on a Taiwan client")
     T.eq(DUI.LOCALE, "zhTW")
-    DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "zhTW" } end }
-    T.eq(DUI.L["Width"], tw["Width"], "and on an English one")
+    saved.language = nil
+    login("zhTW", saved)
+    T.eq(DUI.L["Width"], tw["Width"], "Automatic follows the game from then on")
+    T.eq(DUI.LOCALE, "zhTW")
+    T.truthy((DUI.Options.LanguageChoices()).auto:find("傳統中文", 1, true), "and the menu says so")
+    login("enUS", saved)
+    T.eq(DUI.L["Width"], "Width", "in an English game it's English")
+    login("enUS", { language = "zhTW" })
+    T.eq(DUI.L["Width"], tw["Width"], "picked in an English game")
 end)
 
--- A first install on a Taiwan client starts in Traditional Chinese, as if the
--- player had picked it. Anyone who had Daylight UI before keeps their language.
-T.test("a brand new install on a Taiwan client starts in Traditional Chinese, an old one stays", function()
+T.test("picking Traditional Chinese counts at once, before the reload", function()
     local tw = K.LoadLanguage(K.LanguageFiles().zhTW, "zhTW")
     local DUI
+    local saved = { version = 5, profiles = { Default = {} } }
     withLocale("zhTW", function()
-        DUI = stub.Load{ login = false, before = function() DaylightUIDB = nil end }
+        DUI = stub.Load{ module = true, before = function() DaylightUIDB = saved end }
     end)
-    T.eq(DaylightUIDB.language, "zhTW", "saved like a pick")
-    T.eq(DUI.L["Width"], tw["Width"], "Chinese from the first login")
-    -- The next login, with what the first one saved.
-    local saved = DaylightUIDB
+    local O = DUI.Options
+    local page, row
+    for _, p in O.Pages() do
+        for _, g in ipairs(p.groups or {}) do
+            for _, it in ipairs(g.items or {}) do
+                if it.label == "Daylight UI's language" then page, row = p, it end
+            end
+        end
+    end
+    O.Set(page, row, "deDE")
+    O.Set(page, row, "auto")
+    T.eq(row.choices().auto, "Automatic (English)", "German isn't Chinese")
+    O.Set(page, row, "zhTW")
+    O.Set(page, row, "auto")
+    T.eq(row.choices().auto, "Automatic (傳統中文)")
     withLocale("zhTW", function()
         DUI = stub.Load{ login = false, before = function() DaylightUIDB = saved end }
     end)
-    T.eq(DUI.L["Width"], tw["Width"], "and after")
-    -- Saved by an earlier version, with and without a DB version, or set back to Automatic.
-    for name, old in pairs({
-        plain = { version = 5, lastVersion = "3.0.4", profiles = { Default = {} } },
-        early = { profiles = { Default = {} } },
-        auto = { version = 5, lastVersion = "3.0.4", language = "auto", profiles = { Default = {} } },
-    }) do
-        local was = old.language
-        withLocale("zhTW", function()
-            DUI = stub.Load{ login = false, before = function() DaylightUIDB = old end }
-        end)
-        T.eq(DaylightUIDB.language, was, name .. ": nothing saved")
-        T.eq(DUI.L["Width"], "Width", name .. ": still English")
-    end
-    -- Other clients: nothing is picked for them.
-    for _, client in ipairs({ "enUS", "deDE", "ptBR" }) do
-        withLocale(client, function()
+    T.isnil(DaylightUIDB.language)
+    T.eq(DUI.L["Width"], tw["Width"])
+end)
+
+-- A first install follows the game from the start.
+T.test("a brand new install on a Taiwan client is in Traditional Chinese on Automatic", function()
+    local tw = K.LoadLanguage(K.LanguageFiles().zhTW, "zhTW")
+    local DUI
+    for _, first in ipairs({ "zhTW", "enUS", "deDE", "ptBR" }) do
+        withLocale(first, function()
             DUI = stub.Load{ login = false, before = function() DaylightUIDB = nil end }
         end)
-        T.isnil(DaylightUIDB.language, client)
+        T.isnil(DaylightUIDB.language, first .. ": on Automatic")
+        if first == "zhTW" then T.eq(DUI.L["Width"], tw["Width"], "Chinese from the first login") end
+        if first == "ptBR" then T.eq(DUI.L["Width"], "Width", "Brazilian Portuguese still waits for a pick") end
+        -- The next login, with what the first one saved.
+        local saved = DaylightUIDB
+        withLocale("zhTW", function()
+            DUI = stub.Load{ login = false, before = function() DaylightUIDB = saved end }
+        end)
+        T.eq(DUI.L["Width"], tw["Width"], first .. ": Chinese in a Taiwan game after")
     end
 end)
 

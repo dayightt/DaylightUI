@@ -2156,6 +2156,7 @@ Movers.AREAS = {
     { id = "group",      label = "Group Frames",  match = "^unitframes%.raid" },
     { id = "group",      match = "^unitframes%.party" },
     { id = "group",      match = "^unitframes%.arena" },
+    { id = "group",      match = "^unitframes%.boss" },
     { id = "unit",       label = "Unit Frames",   match = "^unitframes%." },
     { id = "actionbars", label = "Action Bars",   match = "^actionbars%." },
     { id = "buffs",      label = "Buffs",         match = "^buffs%." },

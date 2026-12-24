@@ -428,6 +428,68 @@ T.test("procs: haste on both spells is not a proc; the usual ratio is learned ag
     T.truthy(ns.Flares.Shown("decimation"), "faster than the new usual")
 end)
 
+-- A warlock with Bane: Soul Fire 4 s against Shadow Bolt 2.5 s. The first look came
+-- before the talent counted (6 s against 3 s), so his own usual speed read as a proc
+-- and the flare came up at every pull.
+local DECIMATION_BUFF = 440873
+local function bane() stub.castTimes[SOULFIRE], stub.castTimes[SHADOWBOLT] = 4000, 2500 end
+-- The fight's own event comes just before the lockdown, then buffs are hidden.
+local function pull() stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.EnterCombat(); step(); step(0.2) end
+local function endFight() stub.LeaveCombat(); stub.FireEvent("PLAYER_REGEN_ENABLED"); step() end
+
+for _, seen in ipairs({ "at an event before the pull", "only at the pull itself" }) do
+T.test("procs: Decimation stays quiet at a pull when the first speed was read too early, put right " .. seen, function()
+    local ns = load("WARLOCK", { SHADOWBOLT, SOULFIRE }, function()
+        stub.castTimes[SOULFIRE], stub.castTimes[SHADOWBOLT] = 6000, 3000
+    end)
+    step()
+    bane()     -- the talent counts now
+    local before = seen == "at an event before the pull"
+    if before then stub.FireEvent("SPELL_UPDATE_USABLE"); step() end
+    for i = 1, 2 do
+        if before then stub.EnterCombat(); step(); step(0.2) else pull() end
+        T.falsy(ns.Flares.Shown("decimation"), "pull " .. i .. ": no proc")
+        stub.castTimes[SOULFIRE] = 2400
+        step(0.2)
+        T.truthy(ns.Flares.Shown("decimation"), "pull " .. i .. ": the real proc")
+        bane()
+        step(0.2)
+        T.falsy(ns.Flares.Shown("decimation"), "pull " .. i .. ": used")
+        endFight()
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+T.test("procs: Decimation isn't left on by a Shadow Bolt that was faster for a moment", function()
+    local ns = load("WARLOCK", { SHADOWBOLT, SOULFIRE }, bane)
+    step()
+    pull()
+    stub.castTimes[SHADOWBOLT] = 1500
+    step(0.2)
+    bane()
+    step(0.2)
+    T.falsy(ns.Flares.Shown("decimation"), "Shadow Bolt back to its usual speed is no proc")
+end)
+
+T.test("procs: a pull with Decimation's buff already up shows it and keeps the usual speed", function()
+    local ns = load("WARLOCK", { SHADOWBOLT, SOULFIRE }, bane)
+    step()
+    stub.SetAuras("player", "HELPFUL", { { name = "Decimation", spellId = DECIMATION_BUFF } })
+    stub.castTimes[SOULFIRE] = 2400
+    stub.FireEvent("UNIT_AURA", "player")
+    step()
+    pull()
+    T.truthy(ns.Flares.Shown("decimation"), "up from before the fight")
+    stub.SetAuras("player", "HELPFUL", {})
+    bane()
+    step(0.2)
+    T.falsy(ns.Flares.Shown("decimation"), "gone with the buff")
+    stub.castTimes[SOULFIRE] = 2400
+    step(0.2)
+    T.truthy(ns.Flares.Shown("decimation"), "and seen again")
+end)
+
 -- Missile Barrage is shown by the client from its buff (test_procs_aura), so
 -- free spells only ever light Clearcasting here, whatever Missiles costs.
 T.test("procs: free spells show Clearcasting and never light Missile Barrage from a cost", function()

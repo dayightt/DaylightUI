@@ -3532,7 +3532,8 @@ function View.Get(v, module, path)
     if mod and mod.enabled then return DUI:Get(module, path) end
     local mods = DUI.DB.Active().modules
     local t = type(mods) == "table" and mods[module]
-    local val = type(t) == "table" and DUI.DB.GetPath(t, path) or nil
+    local val
+    if type(t) == "table" then val = DUI.DB.GetPath(t, path) end -- no "and/or": it would drop a saved false
     if val ~= nil then return copyValue(val) end
     if mod and type(mod.defaults) == "table" then return copyValue(DUI.DB.GetPath(mod.defaults, path)) end
     return nil

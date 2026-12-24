@@ -25,6 +25,11 @@ PadWheel.FROM = 0.6         -- an opening wheel starts at this share of its radi
 PadWheel.PULSE_FLOOR = 0.35 -- a pulsing entry breathes down to this, never out
 PadWheel.HALO = { grow = 1.5, alpha = 0.45 }
 PadWheel.GUIDE = { size = 300, alpha = 0.16 }
+-- The disc behind a spell or pet wheel (the game's own backing is hidden), so its
+-- buttons read over any ground: round like the wheel, in the windows' background
+-- and border, this far out past the farthest button, its fill this opaque.
+PadWheel.FLY_BACK = { pad = 6, art = DUI.MEDIA .. "shape-circle.png",
+    hole = DUI.MEDIA .. "shape-circle-hole.png", shadow = DUI.MEDIA .. "shape-circle-shadow.png" }
 PadWheel.PIP = { size = 6, wide = 24, gap = 5, alpha = 0.45 }
 PadWheel.NAME_GAP = 3       -- an entry's own name (padHud.wheelNames) this far under its button
 PadWheel.RING = DUI.MEDIA .. "ui-ring.png"
@@ -699,9 +704,63 @@ local function dressButton(b)
     DUI.SafeCall(ns.Skin.Apply, b)
 end
 
+-- A hidden window shell of Daylight UI's: the disc takes every look setting from
+-- it (background, opacity, border width and color, heavy band, gradient border,
+-- shadow) through the same calls the windows paint with.
+local styleFrame, styleOf
+local function styleShell()
+    if not styleOf then
+        styleFrame = CreateFrame("Frame", nil, UIParent)
+        styleFrame:SetSize(64, 64)
+        styleFrame:Hide()
+        styleOf = Style.Shell(styleFrame, { window = true })
+    end
+    return styleOf
+end
+
+local paintBack   -- below
+-- The disc around the wheel's buttons: out to the farthest one's edge (the game
+-- lays them out again as the wheel fills), its fill inside a border as wide as
+-- the windows'.
+local function fitBack(m, f)
+    local cx, cy = f:GetCenter()
+    local reach = 0
+    for _, b in ipairs(flyButtons(f)) do
+        local bx, by = b:GetCenter()
+        if cx and bx and b:IsShown() then
+            local d = math.sqrt((bx - cx) ^ 2 + (by - cy) ^ 2) + (b:GetWidth() or 0) / 2
+            if d > reach then reach = d end
+        end
+    end
+    if reach == 0 then reach = math.max(f:GetWidth() or 0, f:GetHeight() or 0) / 2 end
+    local s = styleShell()
+    local T = Style.ShellSweeps(s) > 0 and Pixel.Px(m.back, Style.BorderPx(styleFrame)) or 0
+    local S = Pixel.Px(m.back, Style.ShellLook(s).shadowPx or 0)
+    -- The fill clears the buttons by pad; the border sits outside it.
+    local size = 2 * (reach + PadWheel.FLY_BACK.pad + T)
+    if size == m.backSize and T == m.backEdge and S == m.backShadow then return end
+    m.backSize, m.backEdge, m.backShadow = size, T, S
+    m.back:SetSize(size, size)
+    local one = Pixel.Px(m.back, 1)
+    -- The shadow: a soft disc reaching S past the edge, cleared under the disc itself.
+    m.back.shadow:SetSize(size + 4 * S, size + 4 * S)
+    m.back.shadow.hole:SetSize(size, size)
+    m.back.shadow:SetShown(S > 0)
+    -- The outline from the edge in to the fill; the band 1 px in from each side of it.
+    m.back.edge.hole:SetSize(size - 2 * T, size - 2 * T)
+    m.back.band.hole:SetSize(size - 2 * T + 2 * one, size - 2 * T + 2 * one)
+    m.back.band:ClearAllPoints()
+    m.back.band:SetPoint("TOPLEFT", m.back, "TOPLEFT", one, -one)
+    m.back.band:SetPoint("BOTTOMRIGHT", m.back, "BOTTOMRIGHT", -one, one)
+    m.back.disc:ClearAllPoints()
+    m.back.disc:SetPoint("TOPLEFT", m.back, "TOPLEFT", T, -T)
+    m.back.disc:SetPoint("BOTTOMRIGHT", m.back, "BOTTOMRIGHT", -T, T)
+end
+
 local function flyLook(h)
     local m = h.fly
     local f = m.flyout
+    fitBack(m, f)
     local sel = f.selection
     if type(sel) ~= "table" or sel.isSelected ~= true then sel = nil end
     local A = DUI.ActionButtonLook
@@ -770,6 +829,8 @@ local function flyLookSafe(self) DUI.SafeCall(flyLook, self) end
 
 -- Daylight UI's frame inside a flyout (tests and the picture tool).
 function PadWheel.FlyHolder(f) return fly[f] and fly[f].holder end
+-- The panel behind it.
+function PadWheel.FlyBack(f) return fly[f] and fly[f].back end
 
 local function flyHolder(f)
     local m = fly[f]
@@ -785,10 +846,100 @@ local function flyHolder(f)
     m.halo:SetTexture(PadWheel.GLOW)
     m.halo:SetBlendMode("ADD")
     m.halo:SetVertexColor(1, 1, 1, 0)
+    -- Under the flyout's buttons: at the flyout's own level, so they sit above it.
+    local back = CreateFrame("Frame", nil, f)
+    back:SetPoint("CENTER", f, "CENTER", 0, 0)
+    -- Rings, not discs: each is cleared inside (a mask solid outside its circle),
+    -- so the middle shows only the fill, as see-through as the windows'.
+    local function ring(sub)
+        local t = back:CreateTexture(nil, "BACKGROUND", nil, sub)
+        t:SetTexture(PadWheel.FLY_BACK.art)
+        t.hole = back:CreateMaskTexture()
+        t.hole:SetTexture(PadWheel.FLY_BACK.hole, "CLAMPTOWHITE", "CLAMPTOWHITE")
+        t.hole:SetPoint("CENTER", back, "CENTER", 0, 0)
+        t:AddMaskTexture(t.hole)
+        return t
+    end
+    back.shadow = back:CreateTexture(nil, "BACKGROUND", nil, -1)
+    back.shadow:SetTexture(PadWheel.FLY_BACK.shadow)
+    back.shadow:SetPoint("CENTER", back, "CENTER", 0, 0)
+    back.shadow.hole = back:CreateMaskTexture()
+    back.shadow.hole:SetTexture(PadWheel.FLY_BACK.hole, "CLAMPTOWHITE", "CLAMPTOWHITE")
+    back.shadow.hole:SetPoint("CENTER", back, "CENTER", 0, 0)
+    back.shadow:AddMaskTexture(back.shadow.hole)
+    back.edge = ring(0)
+    back.edge:SetAllPoints(back)
+    -- A heavy border's warm band inside the dark outline, as the windows draw it.
+    back.band = ring(1)
+    back.disc = back:CreateTexture(nil, "BACKGROUND", nil, 2)
+    back.disc:SetTexture(PadWheel.FLY_BACK.art)
+    back:Hide()
+    m.back = back
     h:SetScript("OnUpdate", flyLookSafe)
     fly[f] = m
     return m
 end
+
+-- A ring texture in one color, or swept along a pair of colors as the windows'
+-- gradient border is.
+local function paintRing(tex, c, pair, a)
+    if pair and pair[1] and pair[2] and Style.Gradient then
+        local lo, hi = pair[1], pair[2]
+        tex:SetVertexColor(1, 1, 1, 1)
+        Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], a, hi[1], hi[2], hi[3], a)
+    else
+        tex:SetVertexColor(c[1], c[2], c[3], a)
+    end
+end
+
+-- The disc in the windows' look, as it is now.
+function paintBack(m, f)
+    m.backSize = nil   -- border and shadow widths may have changed
+    fitBack(m, f)
+    local s = styleShell()
+    local back = m.back
+    local fill = Style.BackColor(nil)
+    back.disc:SetVertexColor(fill[1], fill[2], fill[3], Style.BackAlpha(nil))
+    local border, band, shadow = Style.RestColors(s)
+    local ba, sweepBorder, sweepBand = Style.ShellSweeps(s)
+    local heavy = Style.IsHeavy(s)
+    back.edge:SetShown(ba > 0)
+    paintRing(back.edge, border, sweepBorder, ba)
+    back.band:SetShown(heavy and ba > 0)
+    if heavy then paintRing(back.band, band, sweepBand, ba) end
+    local look = Style.ShellLook(s)
+    shadow = s.opts.shadowColor or shadow
+    back.shadow:SetVertexColor(shadow[1], shadow[2], shadow[3], look.shadowAlpha or 0)
+end
+
+-- A look change (Appearance, a theme): the shown discs follow at once.
+DUI.On("RepaintCore", function()
+    for f, m in pairs(fly) do
+        if m.back and m.back:IsShown() then DUI.SafeCall(paintBack, m, f) end
+    end
+end)
+
+-- The disc is on (Controller › HUD: Panel behind the game's controller pop-ups).
+function PadWheel.BackOn() return DUI:Get("ActionBars", "padHud.panels") ~= false end
+
+-- Shows or hides a wheel's disc; a newly shown one fades in with the wheel's buttons.
+local function showBack(m, f)
+    if not PadWheel.BackOn() then m.back:Hide(); return end
+    paintBack(m, f)
+    m.back:SetFrameLevel(math.max(0, f:GetFrameLevel()))
+    if not m.back:IsShown() then
+        m.back:Show()
+        Motion.Fade(m.back, 0, 1, Motion.FAST)
+    end
+end
+
+-- The switch turned: a wheel open now follows at once.
+DUI.On("SettingChanged", function(scope, path)
+    if scope ~= "ActionBars" or (path ~= "padHud.panels" and path ~= "padHud.enabled") then return end
+    for f, m in pairs(fly) do
+        if m.back and m.holder:IsShown() then DUI.SafeCall(showBack, m, f) end
+    end
+end)
 
 -- A spell or pet wheel the game just opened (and laid out again) in the look.
 function PadWheel.DressFlyout(f)
@@ -802,6 +953,7 @@ function PadWheel.DressFlyout(f)
     for _, b in ipairs(flyButtons(f)) do dressButton(b) end
     local m = flyHolder(f)
     m.holder:Show()
+    showBack(m, f)
     m.dirty = true
 end
 
@@ -821,6 +973,7 @@ local function undressFlyout(f, m)
         end
     end
     m.holder:Hide()
+    m.back:Hide()
     Motion.Tween(m.haloKey, 0, 0, 0)
     m.halo:SetVertexColor(1, 1, 1, 0)
     for b in pairs(m.alpha) do

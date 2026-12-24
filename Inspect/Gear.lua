@@ -32,8 +32,15 @@ end
 Page.Tip = DUI.Win.Parts.ItemTip(function(h)
     local unit = ns.Window.unit
     local e = h.entry
-    if not (unit and e and e.id and not e.empty and GameTooltip) then return end
+    if not (unit and e and e.id and GameTooltip) then return end
+    -- An empty slot says which one it is, as the game's window does on retail.
+    if e.empty and not DUI.IS_RETAIL then return end
     GameTooltip:SetOwner(h, "ANCHOR_RIGHT")
+    if e.empty then
+        GameTooltip:SetText(e.label)
+        GameTooltip:Show()
+        return
+    end
     GameTooltip:SetInventoryItem(unit, e.id)
     GameTooltip:Show()
 end)
@@ -41,6 +48,14 @@ end)
 local function leave(h)
     h.ring:Hide()
     if GameTooltip and GameTooltip:GetOwner() == h then GameTooltip:Hide() end
+end
+
+-- Their whole look, transmog included, on your own model in the dressing room.
+function Page.Dress()
+    local C = C_TransmogCollection
+    if type(C) ~= "table" or type(C.GetInspectItemTransmogInfoList) ~= "function" or type(DressUpItemTransmogInfoList) ~= "function" then return end
+    local list = C.GetInspectItemTransmogInfoList()
+    if type(list) == "table" then DUI.SafeCall(DressUpItemTransmogInfoList, list) end
 end
 
 function Page.Build(page)
@@ -67,6 +82,11 @@ function Page.Build(page)
     page.level = Style.Text(page.foot, Style.SIZE.head, "LEFT")
     page.levelLabel = Style.Text(page.foot, Style.SIZE.small, "LEFT")
     Style.InkText(page.levelLabel, "LABEL")
+    if DUI.IS_RETAIL then
+        page.dress = DUI.Widgets.Button(page.foot, VIEW_IN_DRESSUP_FRAME or L["View in dressing room"], 28)
+        page.dress:SetPoint("BOTTOMRIGHT", page.foot, "BOTTOMRIGHT", 0, -4)
+        page.dress:SetScript("OnClick", Page.Dress)
+    end
     page.note = Style.Text(page, Style.SIZE.body, "CENTER")
     Style.InkText(page.note, "LABEL")
     page.note:SetText(L["No gear yet."])
@@ -132,6 +152,7 @@ end
 function Page.Fill(page)
     local unit = ns.Window.unit
     if not unit then return end
+    if page.dress then page.dress.FitWidth() end
     local Gear = C().Gear
     local all = Gear.All(nil, unit)
     -- Who is shown: their guid, or the unit when the guid is secret (then never compared).

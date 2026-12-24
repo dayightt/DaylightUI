@@ -134,14 +134,49 @@ function Self.ClassBuffOn(buff)
     return v == true
 end
 
+-- Any of these weapon enchants on your weapons (retail's imbues): nil when the
+-- client won't say.
+local function enchanted(ids)
+    local W, slots = DUI.Weapons, Enum and Enum.WeaponSlot
+    if not (W and slots) then return false end
+    for _, slot in pairs(slots) do
+        local list, refused = W.Read(slot)
+        if refused then return nil end
+        for _, e in ipairs(list) do
+            for _, id in ipairs(ids) do if e.enchantID == id and (e.msLeft or 0) > 0 then return true end end
+        end
+    end
+    return false
+end
+
+local function shieldInHand()
+    local h = H()
+    local id = h.call(GetInventoryItemID, "player", 17)
+    if type(id) ~= "number" or not (C_Item and C_Item.GetItemInfoInstant) then return false end
+    local ok, _, _, _, loc = h.read(C_Item.GetItemInfoInstant, id)
+    return ok and h.plain(loc) == "INVTYPE_SHIELD"
+end
+
+-- A buff that isn't yours to ask for now: a talent it needs or gives way to,
+-- a shield it goes on, or its weapon enchant already there (or unreadable).
+local function standsDown(buff)
+    local h = H()
+    if buff.needs and not h.known(buff.needs) then return true end
+    if buff.unless and h.known(buff.unless) then return true end
+    if buff.shield and not shieldInHand() then return true end
+    return buff.enchants ~= nil and enchanted(buff.enchants) ~= false
+end
+
 local function classBuffs(state, out, mine)
     local h = H()
     local store = h.charStore()
     local riding = h.call(IsMounted) == true
     for _, buff in ipairs(Data.CLASS_BUFFS[mine] or {}) do
-        if Self.ClassBuffOn(buff) and not (buff.unmounted and riding) then
+        if Self.ClassBuffOn(buff) and not (buff.unmounted and riding) and not standsDown(buff) then
             local last = store and store.last[buff.key]
-            local up, id = collectLines(state, buff.lines, last, buff.also, buff.own or buff.ownMemory, buff.ownMemory)
+            if not last and buff.prefer and h.known(buff.prefer[1]) then last = buff.prefer[2] end
+            local also = not (buff.alsoUnless and h.known(buff.alsoUnless)) and buff.also or nil
+            local up, id = collectLines(state, buff.lines, last, also, buff.own or buff.ownMemory, buff.ownMemory)
             if id then
                 local e = spellEntry(out, buff.key, id, buff.label)
                 e.buff = buff
@@ -313,13 +348,16 @@ local function treasure(out)
 end
 
 local function trackingWanted(mine)
-    return mine == "HUNTER" and cfg().hunterTracking == true
+    return mine == "HUNTER" and Data.TRACKING[1] ~= nil and cfg().hunterTracking == true
 end
 
 -- ---------------------------------------------------------------------
 -- Weapons: an imbue or poison (this section) and a stone or oil
 -- (Consumables), read apart per hand
 -- ---------------------------------------------------------------------
+
+Data.weaponKeys = {}
+for _, b in ipairs(Data.WEAPON_BUFFS) do Data.weaponKeys[b.key] = true end
 
 local HANDS = {
     { slot = 16, ws = "MainHand", imbue = "mhImbue", temp = "mhTemp", key = "weapon_mh" },
@@ -339,6 +377,7 @@ local function category(slot)
     if class ~= weapon then return nil end
     if equipLoc == "INVTYPE_SHIELD" or equipLoc == "INVTYPE_HOLDABLE" then return nil end
     if sub == Data.FISHING_POLE or Data.RANGED[sub] then return nil end
+    if Data.SHOOTS and Data.SHOOTS[sub] then return "RANGED" end
     if Data.BLADED[sub] then return "BLADED" end
     if Data.BLUNT[sub] then return "BLUNT" end
     return "NEUTRAL"
@@ -383,7 +422,8 @@ end
 -- spell only when no stone of any kind is at hand.
 local function pick(choice, isImbue, class, wcat, low)
     if choice == "off" then return nil end
-    local auto = choice == nil or choice == "auto"
+    -- A pick saved on the other game names nothing here: Auto.
+    local auto = choice == nil or choice == "auto" or not Data.weaponKeys[choice]
     local creatable, createID
     for _, buff in ipairs(Data.WEAPON_BUFFS) do
         if (auto or choice == buff.key) and (buff.imbue == true) == isImbue
@@ -753,10 +793,10 @@ function Self.Collect(state, out, mine)
     else
         classBuffs(state, out, mine)
     end
-    if mine == "WARLOCK" and c.sacrifice == true then sacrifice(state, out) end
+    if mine == "WARLOCK" and Data.DEMONIC_SACRIFICE and c.sacrifice == true then sacrifice(state, out) end
     if c.imbue == true and Self.HasImbue(mine) then Self.Weapons(state, out, mine, true, false) end
-    if c.gather == true then gather(state, out) end
-    if c.treasure == true then treasure(out) end
+    if Data.GATHER_TRACKING[1] and c.gather == true then gather(state, out) end
+    if Data.FIND_TREASURE and c.treasure == true then treasure(out) end
     customs(state, out, mine)
     groups(state, out, mine)
 end
@@ -765,10 +805,16 @@ end
 function Self.WantsWeapons()
     local h = H()
     local items = BL.Reminder.Section("items")
-    return (cfg().imbue == true and Self.HasImbue(h.myClass())) or items.oil == true
+    if (cfg().imbue == true and Self.HasImbue(h.myClass())) or items.oil == true then return true end
+    for _, buff in ipairs(Data.CLASS_BUFFS[h.myClass()] or {}) do
+        if (buff.enchants or buff.shield) and Self.ClassBuffOn(buff) then return true end
+    end
+    return false
 end
 
-function Self.WantsBags() return Self.WantsWeapons() end
+function Self.WantsBags()
+    return (cfg().imbue == true and Self.HasImbue(H().myClass())) or BL.Reminder.Section("items").oil == true
+end
 
 -- In a fight: only a hunter's target tracking.
 function Self.Fight(state, out, mine)

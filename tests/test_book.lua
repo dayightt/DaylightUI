@@ -406,6 +406,35 @@ T.test("book: the header's swap button hands over to the game's book and it stay
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("book: with the controller, R3 on the game's book switches back to Daylight UI's", function()
+    local B = load()
+    local savedIU, savedGM = _G.InputUtil, _G.GamepadMode
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    -- The game's window manager, doing nothing: only the controller mode counts here.
+    _G.GamepadMode = { FrameControlsManager = setmetatable({ shownFrames = {} }, { __index = function() return function() end end }) }
+    BW.Open(BW.SPELLBOOK)
+    settle()
+    B.frame.swap:Click()
+    settle()
+    T.truthy(PlayerSpellsFrame:IsVisible())
+    local link = B.swap.link
+    T.eq(stub.overrides.PADRSTICK and stub.overrides.PADRSTICK.click, "DaylightUISwapBook", "R3 is the link's")
+    T.truthy(link.glyph:IsShown(), "its picture beside the words")
+    local fade = link.glyph.__duiMotion and link.glyph.__duiMotion.fade
+    T.truthy(fade and fade:IsPlaying(), "fading in")
+    local _, _, _, _, dy = link.glyph:GetPoint(1)
+    T.truthy(dy < 0 and link.glyph:GetHeight() < link:GetHeight() + 4, "a little below the words, clear of the top edge")
+    T.truthy(DaylightUI.Pad.sticks and DaylightUI.Pad.sticks.Book, "the extra buttons leave R3 alone")
+    stub.PressKey("PADRSTICK")
+    settle()
+    T.eq(DaylightUI:Get("Book", "enabled"), true, "back to Daylight UI's")
+    T.truthy(open(B))
+    T.isnil(stub.overrides.PADRSTICK, "R3 let go")
+    T.isnil(DaylightUI.Pad.sticks.Book)
+    _G.InputUtil, _G.GamepadMode = savedIU, savedGM
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("book: the link made while the game's book was held aside fits its words once that book shows", function()
     local B = load()
     BW.Open(BW.SPELLBOOK)

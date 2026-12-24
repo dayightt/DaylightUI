@@ -24,6 +24,7 @@ Sets.NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 Sets.ICON_SLOTS = { 5, 1, 16 }   -- a new set takes its icon from the chest, else the head or weapon
 -- What the game's GetItemIDs says for a slot of a set in place of an item.
 Sets.EMPTY, Sets.IGNORED = 0, 1
+Sets.NEW_LEAVES = { 4, 19 }   -- the shirt and the tabard
 Sets.STEP = 0.15        -- seconds between two items moved to or from the bank
 Sets.SETTLE = 0.5       -- after the last one, so a double click never sends them back
 
@@ -73,10 +74,7 @@ end
 local slots
 local function slotKeys()
     if slots then return slots end
-    slots = {}
-    for _, list in ipairs({ ns.Gear.LEFT, ns.Gear.RIGHT, ns.Gear.BOTTOM, { "Ammo" } }) do
-        for _, key in ipairs(list) do slots[#slots + 1] = key end
-    end
+    slots = ns.Gear.Keys()
     return slots
 end
 
@@ -276,6 +274,10 @@ local function keepIgnored(id)
     for slot, on in pairs(id and Sets.Marks(id) or {}) do
         if on then C.IgnoreSlotForSave(slot) end
     end
+    -- Retail's own new set starts without the shirt and the tabard.
+    if DUI.IS_RETAIL and not id then
+        for _, slot in ipairs(Sets.NEW_LEAVES) do C.IgnoreSlotForSave(slot) end
+    end
 end
 
 -- Saving reads the gear you have on at that moment, so it waits for a fight
@@ -334,6 +336,8 @@ function Sets.Create(name)
         return
     end
     if type(C.GetEquipmentSetID) == "function" and C.GetEquipmentSetID(name) then
+        -- Retail's own window offers to save over the set with that name.
+        if DUI.IS_RETAIL then return Sets.AskSave(C.GetEquipmentSetID(name)) end
         return refuse(EQUIPMENT_SETS_CANT_RENAME or L["A set already has that name."])
     end
     if type(C.GetNumEquipmentSets) == "function" and C.GetNumEquipmentSets() >= (MAX_EQUIPMENT_SETS_PER_PLAYER or 10) then
@@ -464,7 +468,7 @@ function Sets.MoveBank(id, way)
 end
 
 -- The footer's bank button for this set, or nil away from a banker.
-local function bankButton(set)
+function Sets.BankButton(set)
     if not (set and Sets.AtBank()) then return nil end
     local way, list = Sets.BankPlan(set)
     local out = way == "withdraw"
@@ -668,7 +672,7 @@ function Sets.Refresh(lift)
         { text = combat and L["Equip after combat"] or (EQUIPSET_EQUIP or L["Equip"]), primary = not unsaved,
           off = not set or set.worn, onClick = function() Sets.Equip(set.id) end },
         { text = SAVE or L["Save"], primary = unsaved, off = not set, onClick = function() Sets.AskSave(set.id) end },
-        bankButton(set),
+        Sets.BankButton(set),
     })
     Sets.Preview(set)
 end

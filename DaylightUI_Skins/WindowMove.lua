@@ -170,6 +170,8 @@ end
 
 -- Waits for each window like a skin but in no pack, so it moves whether or
 -- not it's skinned.
+for _, name in ipairs(ns.Engine.DRAG or {}) do Move.WINDOWS[#Move.WINDOWS + 1] = name end -- retail's own
+
 for _, name in ipairs(Move.WINDOWS) do
     ns.Engine.Register({ key = "windowmove." .. name, apply = function()
         local f = _G[name]

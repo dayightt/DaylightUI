@@ -14,10 +14,21 @@ ns.Gear = Gear
 Gear.LEFT = { "Head", "Neck", "Shoulder", "Back", "Chest", "Shirt", "Tabard", "Wrist" }
 Gear.RIGHT = { "Hands", "Waist", "Legs", "Feet", "Finger0", "Finger1", "Trinket0", "Trinket1" }
 Gear.BOTTOM = { "MainHand", "SecondaryHand", "Ranged" }
+Gear.RANGED, Gear.AMMO = true, true
+
+-- Retail has no ranged or ammo slot. Its own window asks the client whether the
+-- ranged slot shows and never asks for either slot's id when it doesn't.
+if DUI.IS_RETAIL then
+    local P = C_PaperDollInfo
+    Gear.RANGED = type(P) == "table" and type(P.IsRangedSlotShown) == "function" and P.IsRangedSlotShown() == true
+    Gear.AMMO = Gear.RANGED and type(P.AmmoNeeded) == "function" and P.AmmoNeeded() == true
+    if not Gear.RANGED then Gear.BOTTOM = { "MainHand", "SecondaryHand" } end
+end
 
 -- Only classes that use ammo get the ammo slot, matching PaperDollFrame_OnShow.
 -- unit defaults to "player". The inspect window passes its own.
 function Gear.UsesAmmo(unit)
+    if not Gear.AMMO then return false end
     return type(UnitUsesAmmo) == "function" and UnitUsesAmmo(unit or "player") == true
 end
 
@@ -44,7 +55,10 @@ local ids = {}
 -- Slot id and empty-slot texture for a key like "Head".
 function Gear.SlotId(key)
     if ids[key] == nil then
-        local ok, id, empty = pcall(GetInventorySlotInfo, key .. "Slot")
+        -- The plain global is one of the client's old names, which retail only keeps
+        -- while its fallbacks setting is on.
+        local get = GetInventorySlotInfo or (C_PaperDollInfo and C_PaperDollInfo.GetInventorySlotInfo)
+        local ok, id, empty = pcall(get, key .. "Slot")
         ids[key] = (ok and type(id) == "number") and { id, empty } or false
     end
     local e = ids[key]
@@ -174,13 +188,23 @@ function Gear.Read(key, repairAt, unit)
     return e
 end
 
+-- Every slot this game has, in order: the two columns, the weapons, the ammo.
+function Gear.Keys()
+    local out = {}
+    for _, list in ipairs({ Gear.LEFT, Gear.RIGHT, Gear.BOTTOM }) do
+        for _, key in ipairs(list) do out[#out + 1] = key end
+    end
+    if Gear.AMMO then out[#out + 1] = "Ammo" end
+    return out
+end
+
 -- Every slot drawn, by key.
 function Gear.All(repairAt, unit)
     local out = {}
     for _, list in ipairs({ Gear.LEFT, Gear.RIGHT, Gear.BOTTOM }) do
         for _, key in ipairs(list) do out[key] = Gear.Read(key, repairAt, unit) end
     end
-    out.Ammo = Gear.Read("Ammo", repairAt, unit)
+    if Gear.AMMO then out.Ammo = Gear.Read("Ammo", repairAt, unit) end
     return out
 end
 
@@ -204,6 +228,11 @@ function Gear.Summary(all, unit)
     elseif type(GetAverageItemLevel) == "function" then
         local ok, overall, equipped = pcall(GetAverageItemLevel)
         if ok then avg = equipped or overall end
+        -- Retail's sheet never shows less than the lowest item level the client allows.
+        if DUI.IS_RETAIL and type(avg) == "number" and C_PaperDollInfo and C_PaperDollInfo.GetMinItemLevel then
+            local low = C_PaperDollInfo.GetMinItemLevel()
+            if type(low) == "number" and low > avg then avg = low end
+        end
     end
     -- The ammo you carry: its count, or 0 with a bow, gun or crossbow and none in the slot; nil with
     -- neither (a mage's footer has no ammo in it).
@@ -212,6 +241,18 @@ function Gear.Summary(all, unit)
     elseif all.Ranged and all.Ranged.needsAmmo then ammo = 0 end
     return { level = type(avg) == "number" and math.floor(avg) or nil, durability = max > 0 and cur / max or nil,
              quality = qN > 0 and math.floor(qSum / qN + 0.5) or nil, ammo = ammo, ammoName = ammoName }
+end
+
+-- Your item levels as retail's sheet works them out: the one it shows (what's
+-- equipped, never under the lowest the client allows, rounded down), the overall
+-- average with the bags, the equipped one as read, and the PvP one.
+function Gear.Levels()
+    if type(GetAverageItemLevel) ~= "function" then return nil end
+    local ok, overall, equipped, pvp = DUI.SafeReturn(GetAverageItemLevel)
+    if not ok or type(overall) ~= "number" or type(equipped) ~= "number" then return nil end
+    local low = C_PaperDollInfo and C_PaperDollInfo.GetMinItemLevel and C_PaperDollInfo.GetMinItemLevel()
+    local shown = math.floor(math.max(type(low) == "number" and low or 0, equipped))
+    return shown, math.floor(overall), equipped, type(pvp) == "number" and math.floor(pvp) or nil
 end
 
 -- Colors a number inside a label line as a value, then restores the line color.

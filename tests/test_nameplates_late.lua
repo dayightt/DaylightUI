@@ -2913,6 +2913,26 @@ T.test("nameplates: a mob's channel with no display name still shows its bar", f
     T.eq(stub.Text(p.cast.text), "Mind Flay", "named by the spell when the display name is missing")
 end)
 
+T.test("nameplates: a channel shows its spell's name, not the word Channeling", function()
+    login()
+    local was = _G.CHANNELING
+    _G.CHANNELING = "Channeling"
+    local p = added("nameplate1")
+    stub.units.nameplate1.channel = { name = "Drain Life", displayName = "Channeling", texture = 1, notInterruptible = false, duration = stub.Duration(3) }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "nameplate1")
+    T.eq(stub.Text(p.cast.text), "Drain Life", "out of a fight")
+    stub.EnterCombat()
+    stub.SetRestriction("Encounter", true)
+    T.truthy(issecretvalue((UnitChannelInfo("nameplate1"))), "the name is secret now")
+    stub.units.nameplate1.channel.name = "Mind Flay"
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "nameplate1")
+    T.eq(stub.Text(p.cast.text), "Mind Flay", "in a boss fight")
+    stub.SetRestriction("Encounter", false)
+    stub.LeaveCombat()
+    _G.CHANNELING = was
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: the Slant angle sets how far the health bar's end leans, live, and the cast bar follows", function()
     login()
     local DUI = DaylightUI

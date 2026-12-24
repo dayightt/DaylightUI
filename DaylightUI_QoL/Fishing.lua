@@ -47,7 +47,7 @@ local press = 0
 local baitedUntil = 0
 local baitPower = {}        -- item id -> what its tooltip says it adds (0: not bait)
 
-local function wanted() return mod and mod.db and mod.db.fishClick == true end
+local function wanted() return not DUI.IS_RETAIL and mod and mod.db and mod.db.fishClick == true end
 
 local function call(name, ...)
     local fn = _G[name]

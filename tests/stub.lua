@@ -1526,6 +1526,8 @@ function stub.MouseLeave(b)
 end
 -- IsMouseOver() with no insets: true while stub.MouseEnter has the mouse on it.
 function Widget:IsMouseOver() return self.__over == true end
+-- True on the one frame that gets the mouse's OnEnter and OnLeave.
+function Widget:IsMouseMotionFocus() return self.__over == true end
 -- Buttons are enabled unless disabled, and run OnEnable/OnDisable on a change.
 function Widget:IsEnabled() return self.__disabled ~= true end
 function Widget:SetEnabled(on)
@@ -1718,6 +1720,12 @@ function Widget:GetReverseFill() return self.__reverse end
 -- A Cooldown's sweep: whether it's drawn and which way. The game defaults to
 -- drawn, not reversed.
 function Widget:SetDrawSwipe(v) self.__drawSwipe = v == true end
+-- A Cooldown's own countdown numbers and the text they are drawn in.
+function Widget:SetHideCountdownNumbers(v) self.__hideNumbers = v == true end
+function Widget:GetCountdownFontString()
+    self.__countdownText = self.__countdownText or self:CreateFontString(nil, "OVERLAY")
+    return self.__countdownText
+end
 function Widget:GetDrawSwipe() if self.__drawSwipe == nil then return true end return self.__drawSwipe end
 function Widget:SetSwipeColor(r, g, b, a) self.__swipeColor = { r, g, b, a } end
 function Widget:SetReverse(v) self.__cdReverse = v == true end
@@ -2578,19 +2586,29 @@ _G.UnitGUID = function(u) local x = U(u); return x and x.guid end
 _G.UnitIsMinion = function(u) local x = U(u); return x ~= nil and x.minion == true end
 _G.UnitName = function(u)
     local x = U(u)
+    -- Retail: the second value is the realm of a unit from another realm.
+    if x and stub.game == "retail" and u ~= "player" then return x.name, x.realm end
     if x then return x.name end
     if u == "player" then return stub.playerName end
 end
 stub.playerName = "Tester"
 -- In this client the second value is a last name (units[u].lastName), not a realm.
+-- On retail it is the realm: always for yourself, and only for a unit from
+-- another realm (units[u].realm).
+stub.playerRealm = "Stormrage"
 _G.UnitFullName = function(u)
     local x = U(u)
+    if stub.game == "retail" then
+        if u == "player" then return (x and x.name) or stub.playerName, (x and x.realm) or stub.playerRealm end
+        if x then return x.name, x.realm end
+        return
+    end
     if x then return x.name, x.lastName end
     if u == "player" then return stub.playerName end
 end
 -- classHidden = true makes the class a secret, as for enemy players in a battleground.
 local CLASS_IDS = { WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5, DEATHKNIGHT = 6,
-    SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11 }
+    SHAMAN = 7, MAGE = 8, WARLOCK = 9, MONK = 10, DRUID = 11, DEMONHUNTER = 12, EVOKER = 13 }
 _G.UnitClassBase = function(u)
     local x = U(u)
     if not (x and x.class) then return end
@@ -2660,8 +2678,15 @@ _G.UnitHealthPercent = function(u, _, curve)
     local x = U(u)
     return x and x.pct or 0
 end
-_G.UnitPower = function(u, kind)
+_G.UnitPower = function(u, kind, unmodified)
     local x = U(u)
+    -- A power kept by its type (retail's class resources): powers[type] is the
+    -- raw amount, shown in whole points of powerMods[type] unless unmodified.
+    if x and x.powers and kind ~= nil and x.powers[kind] ~= nil then
+        local mod = x.powerMods and x.powerMods[kind] or 1
+        if unmodified or mod == 1 then return x.powers[kind] end
+        return math.floor(x.powers[kind] / mod)
+    end
     if kind == 0 then return x and x.mana or 0 end
     -- A warrior's combo point (power 4) is the Overpower window on Forever.
     if kind == 4 and x and (x.comboPoints ~= nil or x.class == "WARRIOR") then return x.comboPoints or 0 end
@@ -2683,6 +2708,7 @@ function stub.ComboGone()
 end
 _G.UnitPowerMax = function(u, kind)
     local x = U(u)
+    if x and x.maxPowers and kind ~= nil and x.maxPowers[kind] ~= nil then return x.maxPowers[kind] end
     if kind == 0 then return x and x.maxMana or 1 end
     return x and x.maxPower or 1
 end
@@ -5250,6 +5276,7 @@ function stub.Reset()
     stub.marks = setmetatable({}, { __mode = "k" })
     if stub.realMethods == nil then
         local WidgetAPI = require("widget_api")
+        WidgetAPI.Reset()
         if WidgetAPI.Load() > 0 then
             stub.realMethods = WidgetAPI.names
             -- SetCooldown keeps its own model since the game's cooldowns may take secrets.
@@ -5258,7 +5285,66 @@ function stub.Reset()
         end
     end
     stub.DamageMeter()
+    -- Which client this is: Blizzard_ProjectConstants (Camelot) and the toc number.
+    _G.WOW_PROJECT_MAINLINE, _G.WOW_PROJECT_ID, _G.WOW_PROJECT_CAMELOT = nil, 18, 18
+    _G.GetBuildInfo = function() return "1.60.1", "71619", "Dec 9 2026", 16001 end
+    if stub.game == "retail" then stub.RetailWorld() end
     stub.WrapSecrets()
+end
+
+-- Which game the fake game is: "forever" (the default) or "retail". Each has its
+-- own copy of the game's code and API docs (tests/blizzard/, tests/blizzard_retail/),
+-- so the event list, the secret flags and the widget methods are that game's.
+-- stub.Load({ game = "retail" }) picks it; a plain stub.Load() is Forever again.
+stub.game = "forever"
+local GAME_DIRS = { forever = "tests/blizzard/", retail = "tests/blizzard_retail/" }
+local gameDocs = {}
+function stub.SetGame(game)
+    game = game or "forever"
+    assert(GAME_DIRS[game], "stub.SetGame: no such game " .. tostring(game))
+    if game == stub.game then return end
+    local have = io.open(GAME_DIRS[game] .. "FILES.txt", "r")
+    if have then have:close() else
+        error(GAME_DIRS[game] .. " is missing: run `py tools/fetch_blizzard.py --game " .. game .. "` once on this PC", 2)
+    end
+    gameDocs[stub.game] = { stub.realMethods, stub.refusesSecrets, stub.secretApi, stub.secretEvents,
+                            stub.docEvents, stub.secretNested, stub.secretStructs }
+    -- What only retail has goes when the fake game is Forever again.
+    if stub.game == "retail" then
+        for _, name in ipairs(stub.RETAIL_GLOBALS) do _G[name] = nil end
+    end
+    stub.game = game
+    Blizz.DIR = GAME_DIRS[game]
+    stub.UnwrapSecrets()
+    local d = gameDocs[game] or {}
+    stub.realMethods, stub.refusesSecrets, stub.secretApi, stub.secretEvents,
+        stub.docEvents, stub.secretNested, stub.secretStructs = d[1], d[2], d[3], d[4], d[5], d[6], d[7]
+end
+
+-- What retail's client is and isn't, each from its own code (Gethe/wow-ui-source, live).
+stub.RETAIL_GLOBALS = { "GetRealmName", "GetNormalizedRealmName", "FOREIGN_SERVER_LABEL", "LE_REALM_RELATION_SAME",
+                        "LE_REALM_RELATION_COALESCED", "LE_REALM_RELATION_VIRTUAL", "UnitRealmRelationship" }
+function stub.RetailWorld()
+    -- Blizzard_FrameXMLBase Constants.lua. WOW_PROJECT_CAMELOT exists only where the
+    -- camelot game type is loaded (GlueParent.lua:193).
+    _G.WOW_PROJECT_MAINLINE, _G.WOW_PROJECT_ID, _G.WOW_PROJECT_CAMELOT = 1, 1, nil
+    _G.GetBuildInfo = function() return "12.1.7", "71586", "Dec 9 2026", 120107 end
+    -- Realms. Another realm's player shows with FOREIGN_SERVER_LABEL unless the two
+    -- realms are joined (Blizzard_FrameXMLUtil NameUtil.FormatUnitNameForDisplay).
+    _G.GetRealmName = function() return stub.playerRealm end
+    _G.GetNormalizedRealmName = function() return (string.gsub(stub.playerRealm, "[%s%-']", "")) end
+    _G.FOREIGN_SERVER_LABEL = " (*)"
+    _G.LE_REALM_RELATION_SAME, _G.LE_REALM_RELATION_COALESCED, _G.LE_REALM_RELATION_VIRTUAL = 1, 2, 3
+    _G.UnitRealmRelationship = function(u)
+        local x = stub.units[u]
+        if not (x and x.realm) then return _G.LE_REALM_RELATION_SAME end
+        return x.joinedRealm and _G.LE_REALM_RELATION_VIRTUAL or _G.LE_REALM_RELATION_COALESCED
+    end
+    -- No swing timer API, events or bars: C_SwingTimer is Forever's own.
+    _G.C_SwingTimer = nil
+    for _, n in ipairs({ "SwingTimerMainHandFrame", "SwingTimerOffHandFrame", "SwingTimerRangedFrame" }) do
+        _G[n] = nil
+    end
 end
 
 -- The game's damage meter (C_DamageMeter) and death recap (C_DeathRecap), as
@@ -5522,6 +5608,7 @@ end
 function stub.WrapSecrets()
     if stub.secretApi == nil then
         local SecretAPI = require("secret_api")
+        SecretAPI.Reset()
         stub.secretApi = SecretAPI.Load() > 0 and SecretAPI.functions or false
         stub.secretEvents = stub.secretApi and SecretAPI.events or nil
         stub.docEvents = stub.secretApi and SecretAPI.allEvents or nil
@@ -5537,39 +5624,48 @@ function stub.WrapSecrets()
                 if secretWhen(info.when, ...) then return secretAll(info, packed(orig(...))) end
                 return orig(...)
             end
-            secretWrapped[wrapped] = true
+            secretWrapped[wrapped] = { owner, fname, orig }
             owner[fname] = wrapped
         end
     end
 end
+-- Takes every wrapper still in place off again: another game's docs mark other
+-- functions secret, and a function made once at file load would keep the old flags.
+function stub.UnwrapSecrets()
+    for wrapped, at in pairs(secretWrapped) do
+        if rawget(at[1], at[2]) == wrapped then at[1][at[2]] = at[3] end
+        secretWrapped[wrapped] = nil
+    end
+end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/zhTW.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Locales/ptBR.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "ShellGlow.lua", "Palette.lua", "Tips.lua", "ItemStats.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "PadInvite.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "BarFxPlugin.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Groups.lua", "Options/Theme.lua",
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/zhTW.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Locales/ptBR.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "ShellGlow.lua", "Palette.lua", "Tips.lua", "ItemStats.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "PadInvite.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "ResourceKinds.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "BarFxPlugin.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Groups.lua", "Options/Theme.lua",
                     "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "Options/Home.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Special.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Side.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
-stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
-                     "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
+stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "DataRetail.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
+                     "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderDataRetail.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
                      "Options.lua", "Module.lua" }
 stub.QUESTS_FILES = { "Blizzard.lua", "Defaults.lua", "Data.lua", "Layout.lua", "Look.lua", "Rows.lua", "Animate.lua",
-                      "Items.lua", "Clicks.lua", "Details.lua", "Journal.lua", "Scroll.lua", "Tracker.lua", "Progress.lua", "Nav.lua", "Spots.lua", "Route.lua", "Arrow.lua", "QuestieBridge.lua", "Gather.lua", "Voice.lua", "Choice.lua", "GiverTips.lua", "Options.lua", "Module.lua" }
+                      "Items.lua", "Clicks.lua", "Details.lua", "Scenario.lua", "Sections.lua", "Journal.lua", "Scroll.lua", "Tracker.lua", "Progress.lua", "Nav.lua", "Spots.lua", "Route.lua", "Arrow.lua", "QuestieBridge.lua", "Gather.lua", "Voice.lua", "Choice.lua", "GiverTips.lua", "Options.lua", "Module.lua" }
 stub.CHARACTER_FILES = { "Defaults.lua", "Colors.lua", "Gear.lua", "Stats.lua", "StatText.lua", "Window.lua", "Follow.lua", "Slots.lua",
-                         "Model.lua", "Pages/Character.lua", "Pages/Pet.lua", "Menus.lua", "Sets.lua", "List.lua", "Pages/Reputation.lua",
+                         "Model.lua", "Pages/Character.lua", "Pages/Pet.lua", "Menus.lua", "Sets.lua", "Sidebar.lua", "Titles.lua", "SetList.lua",
+                         "List.lua", "Pages/Reputation.lua",
                          "Pages/Skills.lua", "Pages/PvP.lua", "Pages/Statistics.lua", "Pages/Currency.lua",
                          "Options.lua", "Module.lua" }
 stub.NPC_FILES = { "Defaults.lua", "Data.lua", "Shop.lua", "Train.lua", "Window.lua", "Scene.lua", "Popups.lua", "Options.lua", "Module.lua" }
-stub.BOOK_FILES = { "Defaults.lua", "TalentData.lua", "Arrows.lua", "Spend.lua", "Talents.lua", "LoadoutString.lua", "Builds.lua", "SpellData.lua", "Cast.lua", "Spells.lua", "Training.lua", "Fight.lua", "Window.lua", "Options.lua", "Module.lua" }
-stub.INSPECT_FILES = { "Defaults.lua", "Model.lua", "Gear.lua", "Talents.lua", "Stats.lua", "StatsPanel.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.BOOK_FILES = { "Defaults.lua", "TalentData.lua", "RetailTrees.lua", "Arrows.lua", "Spend.lua", "Talents.lua", "RetailPage.lua", "Hero.lua", "Specs.lua", "PvpTalents.lua", "LoadoutString.lua", "Builds.lua", "Loadouts.lua", "SpellData.lua", "RetailSpells.lua", "Cast.lua", "Spells.lua", "Training.lua", "Fight.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.INSPECT_FILES = { "Defaults.lua", "Model.lua", "Gear.lua", "RetailTalents.lua", "Talents.lua", "Pvp.lua", "GuildCard.lua", "Stats.lua", "StatsPanel.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "Share.lua", "Spells.lua", "List.lua", "Recipe.lua", "Make.lua", "View.lua", "Key.lua", "Track.lua", "Window.lua", "Swap.lua", "Options.lua", "Module.lua" }
 stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Lookup.lua", "Names.lua", "Say.lua", "Order.lua", "Filters.lua", "Rows.lua", "Panel.lua", "Browse.lua", "Listing.lua", "Who.lua", "Whispers.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.MAIL_FILES = { "Defaults.lua", "Ledger.lua", "Inbox.lua", "Send.lua", "LedgerPage.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.SOCIAL_FILES = { "Defaults.lua", "Data.lua", "Detail.lua", "Friends.lua", "Allies.lua", "Requests.lua", "Raid.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Menus.lua", "Card.lua", "Roster.lua", "Chat.lua", "Info.lua", "News.lua", "Options.lua", "Module.lua" }
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
-stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
+stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "DataRetail.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
 stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
-stub.MODULE_FILES = { "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
-                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Arena.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Ignite.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "IconGallery.lua", "Options.lua", "Module.lua" }
+stub.MODULE_FILES = { "Skyriding.lua", "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
+                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Stacks.lua", "Arena.lua", "ArenaParts.lua", "Boss.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Resources.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Ignite.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "IconGallery.lua", "Options.lua", "ResourceOptions.lua", "Module.lua" }
 
 -- Each file is read and compiled once per run (false = not on disk). Every Load
 -- runs the compiled chunk again, which gives fresh locals as a reload does.
@@ -5646,12 +5742,13 @@ end
 -- Another addon's tests load their own files the same way (DaylightMogul).
 stub.LoadFiles = loadFiles
 
-stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Rolls/Chat.lua", "Rolls/Data.lua", "Rolls/Card.lua", "Rolls/Sample.lua", "Rolls/Stack.lua", "Rolls/PadList.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/Hekili.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "Packs/Addons/Spoken.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
+stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Packs/Retail.lua", "Rolls/Chat.lua", "Rolls/Data.lua", "Rolls/Card.lua", "Rolls/Sample.lua", "Rolls/Stack.lua", "Rolls/PadList.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/Hekili.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "Packs/Addons/Spoken.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
 
 -- Loads the core (and optionally the unit frames module) into fresh namespaces
 -- the way the client does, then fires the load events.
 function stub.Load(opts)
     opts = opts or {}
+    stub.SetGame(opts.game)
     stub.Reset()
     if opts.before then opts.before() end
     local DUI, UF = {}, nil

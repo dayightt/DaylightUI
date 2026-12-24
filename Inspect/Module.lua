@@ -10,7 +10,7 @@ DUI:RegisterModule("Inspect", {
     order = 127,
     section = "QoL", pageOrder = 131, windowCard = true,   -- a card on Extras > Windows
     ns = ns,
-    parts = { "Model", "GearPage", "TalentsPage", "Stats", "StatsPanel", "Window" },
+    parts = { "Model", "GearPage", "RetailTalents", "TalentsPage", "PvpPage", "GuildCard", "Stats", "StatsPanel", "Window" },
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)

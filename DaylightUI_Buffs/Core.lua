@@ -202,6 +202,11 @@ BL.DEFAULTS = {
     history = {},
     nextCustomId = 1,
 }
+if DaylightUI.IS_RETAIL then
+    local reminder = BL.DEFAULTS.settings.reminder
+    reminder.raid.on.skyfury, reminder.raid.on.bronze = true, true
+    reminder.items.flask, reminder.items.flaskBelow, reminder.items.rune = false, 0, false
+end
 
 -- BL.DB is the module's table. DaylightUI owns it and may swap in a fresh one
 -- (if the client replaces the saved variables, or when the active profile is

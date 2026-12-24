@@ -10067,6 +10067,9 @@ L["Turn off %s for this character?"] = "¿Desactivar %s para este personaje?"
 L["Turn on %s for this character?"] = "¿Activar %s para este personaje?"
 L["Show all %d settings from this page."] = "Mostrar los %d ajustes de esta página."
 L["Improved"] = "Mejorado"
+L["Retail only"] = "Solo Retail"
+L["Forever only"] = "Solo Forever"
+L["Both games"] = "Ambos juegos"
 
 -- Text that points at a place in the options window, naming it as the window lists it (machine draft, not yet checked by a native speaker).
 L["A button on the game's class trainer window that learns every spell you can afford in one click. The Daylight UI style NPC window's trainer page has its own, so this is for the game's window (Game windows › NPC window, with Trainer window off)."] = "Un botón en la ventana del instructor de clase del juego que aprende con un clic todos los hechizos que puedes pagar. La sección Instructor de la ventana de PNJ estilo Daylight UI tiene el suyo, así que este es para la ventana del juego (Ventanas del juego › Ventana de los PNJ, con Ventana del instructor desactivada)."

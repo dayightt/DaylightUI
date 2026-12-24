@@ -590,6 +590,40 @@ do
     end
 end
 
+-- Retail has boss frames (Boss.lua), and its arena units are your opponents in an
+-- arena. Both are built like the focus frame, and have its cast bar (spot: the
+-- side it stands on when it's beside its frame) and its aura rows too. direction:
+-- the way the frames stack (Stacks.GROW).
+if DaylightUI.IS_RETAIL then
+    local t = deep(ns.DEFAULTS.focus)
+    t.showLeader, t.showPvP = false, false
+    ns.DEFAULTS.boss = t
+    ns.DEFAULTS.bossText = deep(ns.DEFAULTS.focusText)
+    for _, list in ipairs({ ns.MEDIA_FRAMES, ns.LOOK_FRAMES, ns.TAB_FRAMES, ns.STYLE_FRAMES }) do
+        list[#list + 1] = "boss"
+    end
+    for _, k in ipairs({ "boss", "arena" }) do
+        local d = ns.DEFAULTS[k]
+        d.width, d.spacing, d.direction = 190, 40, "down"
+        -- One handle can't place five bars or portraits, so those stay on the frame.
+        d.powerAt, d.portraitAt = nil, nil
+        ns.DEFAULTS[k .. "Castbar"] = deep(ns.DEFAULTS.focusCastbar)
+        ns.DEFAULTS[k .. "Castbar"].spot = "left"
+        ns.DEFAULTS[k .. "Auras"] = deep(ns.DEFAULTS.focusAuras)
+        ns.CAST_TEXTS[#ns.CAST_TEXTS + 1] = k .. "Castbar"
+        ns.BORDER_FRAMES[#ns.BORDER_FRAMES + 1] = k .. "Auras"
+    end
+    -- Beside an arena opponent (ArenaParts.lua): their trinket, the crowd control
+    -- on them and their diminishing returns, then the rows with their spec before
+    -- the match and while they're out of sight.
+    local a = ns.DEFAULTS.arena
+    a.trinket = { show = true, size = 24, x = 0, y = 0 }
+    a.cc = { show = true, size = 30, x = 0, y = 0 }
+    a.dr = { show = true, size = 16, x = 0, y = 0 }
+    a.showPrep, a.showUnseen = true, true
+    a.spacing = 50   -- room for the diminishing returns under each frame
+end
+
 -- Which frame strata each piece draws in, so a player can say which one sits
 -- on top where two overlap. A cast bar or swing timer hung under a frame draws
 -- with that frame instead (Units.lua, ns.ApplyStrata). The personal display
@@ -598,6 +632,7 @@ ns.STRATA = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG" }
 ns.STRATA_LABELS = { BACKGROUND = "Background", LOW = "Low", MEDIUM = "Medium", HIGH = "High", DIALOG = "Dialogue" }
 ns.STRATA_FRAMES = { "player", "target", "targettarget", "pet", "pettarget", "focus", "focustarget", "party", "partyTarget", "raid", "arena",
                      "personal", "playerCastbar", "targetCastbar", "focusCastbar", "swing" }
+if ns.DEFAULTS.boss then table.insert(ns.STRATA_FRAMES, "boss") end
 for _, k in ipairs(ns.STRATA_FRAMES) do
     ns.DEFAULTS[k].strata = k == "personal" and "LOW" or "MEDIUM"
 end
@@ -606,18 +641,27 @@ end
 ns.CASTBAR_STRATA_LABELS = { FRAME = "Same as frame" }
 for k, v in pairs(ns.STRATA_LABELS) do ns.CASTBAR_STRATA_LABELS[k] = v end
 ns.CASTBAR_STRATA = { "FRAME", "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG" }
-ns.DEFAULTS.targetCastbar.strata, ns.DEFAULTS.focusCastbar.strata = "FRAME", "FRAME"
+for _, k in ipairs({ "targetCastbar", "focusCastbar", "bossCastbar", "arenaCastbar" }) do
+    if ns.DEFAULTS[k] then ns.DEFAULTS[k].strata = "FRAME" end
+end
 
 -- Bar animation (the core's BarFx.lua) per bar, set on each page: a frame's
 -- health and power, each cast bar, the swing timers. Off here; a new setup
 -- starts them in Flow (BarFx.HOMES), raid tiles and nameplates aside.
 ns.BARFX_FRAMES = { "player", "target", "focus", "pet", "targettarget", "focustarget", "pettarget", "party", "partyPet", "partyTarget",
                     "raid", "raid20", "raid40", "arena", "personal" }
+if ns.DEFAULTS.boss then table.insert(ns.BARFX_FRAMES, "boss") end
 for _, k in ipairs(ns.BARFX_FRAMES) do
     ns.DEFAULTS[k].barFx = { health = DaylightUI.BarFx.Defaults(), power = DaylightUI.BarFx.Defaults() }
 end
-for _, k in ipairs({ "playerCastbar", "targetCastbar", "focusCastbar", "partyCastbar", "swing", "druid" }) do
-    ns.DEFAULTS[k].barFx = DaylightUI.BarFx.Defaults()
+for _, k in ipairs({ "playerCastbar", "targetCastbar", "focusCastbar", "partyCastbar", "bossCastbar", "arenaCastbar", "swing", "druid" }) do
+    if ns.DEFAULTS[k] then ns.DEFAULTS[k].barFx = DaylightUI.BarFx.Defaults() end
+end
+
+-- Retail's class resources, one settings table each (ResourceKinds.lua).
+if DaylightUI.IS_RETAIL then
+    ns.DEFAULTS.resources = {}
+    for _, kind in ipairs(DaylightUI.ResourceKinds.LIST) do ns.DEFAULTS.resources[kind.id] = DaylightUI.ResourceKinds.Defaults(kind) end
 end
 
 -- A piece's own border (its shell with own on) also has its own opacity,

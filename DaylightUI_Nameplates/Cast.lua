@@ -419,6 +419,9 @@ function Cast.Update(p)
     if type(spell) == "nil" then
         spell, name, texture, _, _, _, ni, spellID = UnitChannelInfo(u)
         channel = type(spell) ~= "nil"
+        -- For most channels the display name is only the word "Channeling", so the spell's
+        -- own name goes there. In a fight it can't be compared: its own name too.
+        if DUI.IsSecret(name) or name == CHANNELING then name = spell end
     end
     if type(spell) == "nil" then return Cast.Stop(p) end
     if type(name) == "nil" then name = spell end

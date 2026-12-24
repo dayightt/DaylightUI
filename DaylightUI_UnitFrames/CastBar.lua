@@ -39,7 +39,8 @@ CB.AT_GAP = 6         -- gap between a frame and a cast bar above or below it
 -- cast time and empties over the global cooldown, so you see each one go off
 -- and when the next can. Forever reports the global cooldown on 29515; 61304,
 -- the one newer clients use, answers nothing here.
-CB.GCD_SPELL = 29515
+-- Retail has no spell 29515, and 61304 is its "Global Cooldown".
+CB.GCD_SPELL = DUI.ForGame(29515, 61304)
 CB.INSTANT_MIN = 1.0   -- the shortest global cooldown: a spell sooner than this didn't start one
 CB.INSTANT_GAP = 0.15  -- after the global cooldown the bar waits this long for a queued spell
 CB.LIGHT_W = 68        -- the light that runs across the bar as an instant goes off
@@ -71,6 +72,10 @@ CB.AT = {
     -- Each party member's (PartyCasts.lua): "free" sits beside its frame.
     party = { "power", "slide", "free" },
 }
+-- Bosses and arena opponents (Stacks.lua): the focus's places, "free" beside its frame.
+if DUI.IS_RETAIL then CB.AT.boss, CB.AT.arena = CB.AT.focus, CB.AT.focus end
+-- Whose bars can be an enemy's cast to interrupt.
+CB.KICKABLE = { target = true, focus = true, boss = true, arena = true }
 CB.AT_LABELS = { power = "Inside the frame", above = "Above the frame", below = "Below the frame",
                  slide = "Under the frame (slides out)", middle = "Between your frame and the target's",
                  free = "On its own (unlock to move)" }
@@ -385,7 +390,7 @@ function CB.Create(unit, attachTo, into, opts)
         h.kickTag = DUI.Motion.NewKickTag(attachTo or home, media.font)
     end
     -- Where your interrupt comes off cooldown (casts.kickMark), under the texts.
-    if (h.kind == "target" or h.kind == "focus") and DUI.Interrupt then
+    if CB.KICKABLE[h.kind] and DUI.Interrupt then
         h.kickMark = DUI.Interrupt.NewMark(h.bar)
         marked[h] = true
     end
@@ -1955,8 +1960,10 @@ end
 -- How many times each channel hits, every rank, so the bar can mark where the
 -- next tick lands and the player stops a channel without losing one. Penance's
 -- count is not yet seen in game.
+-- Retail's counts are each channel's length over its tick time; haste shortens
+-- both, so the count holds. Channels that tick faster than a line can show stay out.
 CB.CHANNEL_TICKS = {}
-for n, ids in pairs({
+for n, ids in pairs(DUI.ForGame({
     [3] = { 15407, 17311, 17312, 17313, 17314, 18807,       -- Mind Flay
             5143,                                            -- Arcane Missiles, rank 1
             402174, 1240720, 1240721, 1316995 },             -- Penance
@@ -1974,7 +1981,17 @@ for n, ids in pairs({
     [10] = { 755, 3698, 3699, 3700, 11693, 11694, 11695,     -- Health Funnel
              16914, 17401, 17402 },                          -- Hurricane
     [15] = { 1949, 11683, 11684 },                           -- Hellfire
-}) do
+}, {
+    [2] = { 47540, 47757, 47758 },                           -- Penance: a bolt at once, then one a second
+    [3] = { 356995, 263165, 101546, 322729,                  -- Disintegrate, Void Torrent, Spinning Crane Kick
+            1261193, 1257052 },                              -- Boomstick, Dark Harvest
+    [4] = { 5143, 391403, 205065, 64843,                     -- Arcane Missiles, Mind Flay: Insanity, Void Torrent, Divine Hymn
+            117952, 443028, 113656 },                        -- Crackling Jade Lightning, Celestial Conduit, Fists of Fury
+    [5] = { 234153, 198590, 755, 370960 },                   -- Drain Life, Drain Soul, Health Funnel, Emerald Communion
+    [6] = { 15407, 12051, 740, 257044, 203415 },             -- Mind Flay, Evocation, Tranquility, Rapid Fire, Fury of the Eagle
+    [8] = { 205021, 115175 },                                -- Ray of Frost, Soothing Mist
+    [10] = { 198013, 212084 },                               -- Eye Beam, Fel Devastation
+})) do
     for _, id in ipairs(ids) do CB.CHANNEL_TICKS[id] = n end
 end
 
@@ -2127,6 +2144,9 @@ function CB.Refresh(h, glide)
     if type(real) == "nil" then
         real, name, texture, from, to, _, notInterruptible, spell = UnitChannelInfo(u)
         channel = true
+        -- For most channels the display name is only the word "Channeling", so the spell's
+        -- own name goes there. Another unit's can't be compared in a fight: its own name too.
+        if isSecret(name) or name == CHANNELING then name = real end
         if type(real) ~= "nil" then h.batch = nil end
     end
     if type(real) == "nil" then

@@ -21,7 +21,9 @@ local L = DUI.L
 local Bg = {}
 ns.Battleground = Bg
 ns.features = ns.features or {}
-ns.features[#ns.features + 1] = Bg
+-- Its maps, bases and capture times are WoW: Forever's, and its start countdown would
+-- cover retail's own, so nothing here starts on retail.
+if not DUI.IS_RETAIL then ns.features[#ns.features + 1] = Bg end
 
 -- Instance id -> the map its bases sit on, the capture time and the kind.
 Bg.MAPS = {
@@ -464,13 +466,14 @@ local function sayOver(chip)
 end
 
 -- Shift pressed or let go with the pointer on a chip.
-DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
+local function onModifier()
     if IsShiftKeyDown() then
         if overChip then sayOver(overChip) end
     elseif sayButton and sayButton:IsShown() then
         sayOff()
     end
-end)
+end
+if not DUI.IS_RETAIL then DUI.RegisterEvent("MODIFIER_STATE_CHANGED", onModifier) end
 
 -- The chip's own click: the secure button takes Shift-clicks outside a fight,
 -- so this one is a fight's, where it fills an open chat box or says what to do.

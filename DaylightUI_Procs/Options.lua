@@ -16,7 +16,7 @@ function Options.Selected()
     local key = Options.selected
     if key and ns.Data.BY[key] then return key end
     local mine = ns.Data.Mine()
-    return mine[1] and mine[1].key or "overpower"
+    return mine[1] and mine[1].key or DUI.ForGame("overpower", "rRevenge")
 end
 
 local function sel() return Options.Selected() end

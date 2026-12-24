@@ -370,14 +370,16 @@ local function build()
 end
 
 -- Waits for the map like a skin, but in no pack, so it works whether or not
--- the map is skinned.
-ns.Engine.Register({ key = "worldmap.pins", apply = function()
-    if frame then return end
-    if not build() then return false end
-    -- All off: hidden, so the per-frame map check costs nothing.
-    frame:SetShown(Pins.On())
-    Pins.Draw()
-end })
+-- the map is skinned. The places are WoW: Forever's; retail's map marks its own.
+if not DUI.IS_RETAIL then
+    ns.Engine.Register({ key = "worldmap.pins", apply = function()
+        if frame then return end
+        if not build() then return false end
+        -- All off: hidden, so the per-frame map check costs nothing.
+        frame:SetShown(Pins.On())
+        Pins.Draw()
+    end })
+end
 
 -- The game's own quest area on the map (QuestBlobPinTemplate, a Blob frame) is
 -- drawn at its own fill and outline alpha whatever the map's alpha is, so it
@@ -417,6 +419,7 @@ ns.Engine.Register({ key = "worldmap.questblob", apply = function()
 end })
 
 function Pins.Start(c)
+    if DUI.IS_RETAIL then return end
     cfg = c
     if frame then
         frame:SetShown(Pins.On())

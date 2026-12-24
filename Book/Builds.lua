@@ -303,6 +303,11 @@ end
 function Builds.Build(page)
     Builds.page = page
     local W = DUI.Widgets
+    page.buildSay = Style.Text(page, Style.SIZE.small, "CENTER")
+    page.buildSay:SetPoint("BOTTOM", page, "BOTTOM", 0, 46)   -- just over the footer's line
+    page.buildSay:Hide()
+    -- Retail keeps loadouts itself.
+    if DUI.IS_RETAIL then return ns.Loadouts.Build(page) end
     local b = W.Button(page, L["Builds"], 24)
     b:SetWidth(72)
     b:SetPoint("RIGHT", page.search, "LEFT", -8, 0)
@@ -312,8 +317,5 @@ function Builds.Build(page)
     end)
     b:HookScript("OnLeave", function() W.HideTooltip() end)
     page.builds = b
-    page.buildSay = Style.Text(page, Style.SIZE.small, "CENTER")
-    page.buildSay:SetPoint("BOTTOM", page, "BOTTOM", 0, 46)   -- just over the footer's line
-    page.buildSay:Hide()
     page:HookScript("OnHide", function() Builds.CloseBox() end)
 end

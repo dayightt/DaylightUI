@@ -192,8 +192,10 @@ function Slots.MakeAll(parent, into, unit)
     for _, key in ipairs(ns.Gear.BOTTOM) do Slots.Make(parent, key, "left", nil, into) end
     -- Small ammo slot beside the ranged icon, placed by the page. Shown from the
     -- start so the game's ammo button gets borrowed correctly.
-    Slots.Make(parent, "Ammo", "left", Slots.AMMO, into)
-    into.Ammo:SetShown(ns.Gear.UsesAmmo(unit))
+    if ns.Gear.AMMO then
+        Slots.Make(parent, "Ammo", "left", Slots.AMMO, into)
+        into.Ammo:SetShown(ns.Gear.UsesAmmo(unit))
+    end
     return into
 end
 
@@ -353,6 +355,7 @@ function Slots.Paint(h, e, opts)
     if kind == "dim" and not e.empty and not e.ammo and not itemLevel then text = "" end
     -- The level in the icon's corner: no line of it under the name (a shirt's own word stays).
     if kind == "dim" and not e.empty and not e.ammo and opts.levelInIcon == true and not ns.Gear.NO_LEVEL[e.key] then text = "" end
+    if h.leftOut then text, kind = L["Left out"], "amber" end
     h.line:SetText(text)
     h.lineFull = text
     local c = (kind == "red" and Slots.RED) or (kind == "amber" and Slots.AMBER) or (e.empty and Slots.OFF) or Slots.DIM
@@ -664,7 +667,7 @@ function Slots.Holding()
         local id = ns.Gear.SlotId(key)
         local fits = id ~= nil and ((holding and can ~= nil and can(id) == true) or (test ~= nil and Slots.Fits(test, id)))
         h.glow:Ease(fits)
-        dim(h, (holding or test ~= nil) and not fits)
+        dim(h, h.leftOut == true or ((holding or test ~= nil) and not fits))
     end
 end
 
@@ -698,6 +701,22 @@ function Slots.Swap(slots)
                 scale = Slots.SWAP_GLOW, parent = h.swapGlow, layer = "OVERLAY", sub = 7 })
         end
     end
+end
+
+-- While a set is picked on retail, a click on a slot's name leaves the slot out of
+-- it or puts it back. The icon stays the game's own button, so gear is still
+-- swapped, dragged and used there. marks: { [slot id] = true }, nil for none.
+function Slots.LeaveOut(marks, toggle)
+    for key, h in pairs(Slots.frames) do
+        local id = ns.Gear.SlotId(key)
+        local out = marks ~= nil and id ~= nil and marks[id] == true
+        h.leave = marks and id and function() toggle(id, not out) end or nil
+        if out ~= (h.leftOut == true) then
+            h.leftOut = out
+            if h.entry then Slots.Paint(h, h.entry, h.opts or {}) end
+        end
+    end
+    Slots.Holding()
 end
 
 -- A borrowed button only takes clicks while its slot shows, so a hidden ammo

@@ -154,6 +154,11 @@ end
 --   after(Kit, f, again)  custom work; again() reruns the pass next frame
 --   combat                dress it in a fight too: a small window that isn't
 --                         protected and is often opened in one (the game menu)
+--   inside                the window this one is a page of. Nothing is hooked
+--                         on the page: it's dressed again when it comes into view
+--   quiet                 no script on anything inside the window (Kit's quiet
+--                         controls). Always so on retail, where far more of the
+--                         game's own calls refuse to run after an addon's script
 -- With again set, only shown parts are visited (hidden pages get theirs when
 -- shown). onPage: see Kit.Auto.
 local function applyWindow(def, Kit, f, again, onPage)
@@ -183,12 +188,20 @@ local function applyWindow(def, Kit, f, again, onPage)
             opts.skip = skip
             opts.shownOnly = again
             opts.onPage = onPage
+            if Engine.WalkOpts and not def.thirdParty then Engine.WalkOpts(def, opts) end
             if found == wanted then def.opts[slot] = opts end
         end
         Kit.Auto(f, opts)
     end
     if def.light then Kit.LightAll(f, nil, def.light == true and 8 or def.light, again) end
     if def.after then def.after(Kit, f, def.again) end
+end
+
+-- Runs a pass for the window, with its controls dressed quietly where they must be.
+local function dress(def, Kit, f, again, onPage)
+    -- Another addon's window has none of the game's calls to upset.
+    if def.thirdParty or not (def.quiet or DUI.IS_RETAIL) then return applyWindow(def, Kit, f, again, onPage) end
+    Kit.Within(def.inside and Engine.Find(def.inside) or f, applyWindow, def, Kit, f, again, onPage)
 end
 
 -- Every window that has a skin, enabled or not, so a timing tool can compare.
@@ -203,6 +216,7 @@ function Engine.Window(def)
         if type(f) ~= "table" or not f.GetObjectType then return false end
         -- Forbidden frames (e.g. the layering notice) can't be touched at all.
         if f.IsForbidden and f:IsForbidden() then return false end
+        if def.inside and type(Engine.Find(def.inside)) ~= "table" then return false end
         if def.window ~= false then Kit.Window(f, def.window) end
         -- Windows build parts later (pages, tabs, lists), so the shown parts
         -- are revisited each time the window, or a watched page, is shown.
@@ -245,10 +259,10 @@ function Engine.Window(def)
                 -- The skin's own hooks use Engine.Safe(def), so a failure in
                 -- either place disables both.
                 if reg.broken or def.broken then return end
-                local ok, err = pcall(applyWindow, def, Kit, f, true, nil)
+                local ok, err = pcall(dress, def, Kit, f, true, nil)
                 if not ok then Engine.Broke(reg, err); def.broken = true end
             else
-                DUI.SafeCall(applyWindow, def, Kit, f, true, nil)
+                DUI.SafeCall(dress, def, Kit, f, true, nil)
             end
             -- A page shown usually means a tab was picked. Repaint the selection
             -- now and next frame, since the game updates tabs after the page.
@@ -258,7 +272,11 @@ function Engine.Window(def)
             if t0 then Kit.Spent("window " .. def.key, debugprofilestop() - t0) end
         end
         def.again, reg.again = again, again
-        applyWindow(def, Kit, f, false, def.watch and again or nil)
+        dress(def, Kit, f, false, def.watch and again or nil)
+        if def.inside then
+            Kit.WatchPage(Engine.Find(def.inside), f, again)
+            return
+        end
         -- On open: run now and once more next frame, to catch whatever the
         -- game fills in right after.
         f:HookScript("OnShow", function()

@@ -344,6 +344,33 @@ class Snap:
             y += lh
         canvas.alpha_composite(layer)
 
+    def draw_line(self, canvas, n):
+        """A line between two points, at four times the size and shrunk so its edges are smooth."""
+        s = (n.get("scale") or 1) * self.k
+        ends = []
+        for p in (n.get("from"), n.get("to")):
+            r = p and self.rect(p[1] or n.get("parent"))
+            if not r:
+                self.skipped["no place"] += 1
+                return
+            x, y = anchor(r, p[0])
+            ends.append((x + p[2] * s, self.phys[1] - y - p[3] * s))
+        thick = (n.get("thick") or 1) * s
+        L, T = int(min(e[0] for e in ends) - thick - 1), int(min(e[1] for e in ends) - thick - 1)
+        R, B = int(max(e[0] for e in ends) + thick + 2), int(max(e[1] for e in ends) + thick + 2)
+        if R - L > 8000 or B - T > 8000:
+            return
+        c, v = n.get("color") or [1, 1, 1, 1], n.get("vertex") or [1, 1, 1, 1]
+        rgba = [min(1, c[i] * v[i]) for i in range(4)]
+        big = Image.new("L", ((R - L) * 4, (B - T) * 4), 0)
+        ImageDraw.Draw(big).line([((x - L) * 4, (y - T) * 4) for x, y in ends], fill=round(255 * rgba[3] * (n.get("alpha") or 1)), width=max(1, round(thick * 4)))
+        img = Image.new("RGBA", (R - L, B - T), tuple(round(q * 255) for q in rgba[:3]) + (0,))
+        img.putalpha(big.resize((R - L, B - T), Image.LANCZOS))
+        layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        layer.paste(img, (L, T))
+        clip = self.clip_of(n)
+        canvas.alpha_composite(cut(layer, clip) if clip else layer)
+
     def order(self, n):
         owner = self.nodes.get(n.get("parent")) if n["type"] in ("Texture", "FontString", "MaskTexture", "Line") else n
         owner = owner or n
@@ -352,10 +379,13 @@ class Snap:
 
     def render(self, crop_id, full):
         canvas = Image.new("RGBA", tuple(self.phys), (24, 22, 20, 255))
-        drawn = [n for n in self.nodes.values() if n.get("visible") and n["type"] in ("Texture", "FontString")
+        drawn = [n for n in self.nodes.values() if n.get("visible") and n["type"] in ("Texture", "FontString", "Line")
                  and (n.get("alpha") or 0) > 0.01 and (n.get("layer") or "ARTWORK") != "HIGHLIGHT"]
         drawn.sort(key=self.order)
         for n in drawn:
+            if n["type"] == "Line":
+                self.draw_line(canvas, n)
+                continue
             r = self.rect(n["id"])
             if not r:
                 self.skipped["no place"] += 1

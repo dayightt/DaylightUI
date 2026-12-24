@@ -32,5 +32,6 @@ function Swap.Init()
         lent = function() return ns.Window ~= nil and ns.Window.handed == true end,
         take = function() if ns.Window and ns.Window.follow then ns.Window.TakeBack() end end,
         apply = apply,
+        stick = false,   -- the game's professions window sets how many to make with R3
     })
 end

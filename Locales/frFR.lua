@@ -5041,6 +5041,9 @@ L["Turn on %s for this character?"] = "Activer %s pour ce personnage ?"
 L["Show all %d settings from this page."] = "Afficher les %d réglages de cette page."
 L["%d more"] = "%d de plus"
 L["Improved"] = "Amélioré"
+L["Retail only"] = "Retail uniquement"
+L["Forever only"] = "Forever uniquement"
+L["Both games"] = "Les deux jeux"
 L["Top donators"] = "Meilleurs donateurs"
 
 -- Text that points at a place in the options window, naming it as the window lists it (machine draft, not yet checked by a native speaker).

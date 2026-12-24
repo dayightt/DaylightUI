@@ -26,7 +26,8 @@ function Currency.Read()
                 quantity = c.quantity or 0, icon = c.iconFileID, id = c.currencyID, weekly = c.quantityEarnedThisWeek or 0,
                 weeklyMax = c.maxWeeklyQuantity or 0, backpack = c.isShowInBackpack == true, max = c.maxQuantity or 0,
                 unused = c.isTypeUnused == true, discovered = c.discovered ~= false,
-                transferable = c.isAccountTransferable == true, keeps = c.transferPercentage }
+                transferable = c.isAccountTransferable == true, keeps = c.transferPercentage,
+                warband = c.isAccountWide == true, depth = c.currencyListDepth or 0 }
         end
     end
     return out
@@ -40,6 +41,12 @@ function Currency.Items(list)
         else
             items[#items + 1] = { kind = "row", key = "c" .. tostring(c.id or c.index), text = c.name, icon = c.icon,
                                   right = ns.List.Number(c.quantity), rightColor = { DUI.Style.Pop() }, data = c }
+        end
+        -- Retail's list has headers inside headers, and dims what you have none of.
+        if DUI.IS_RETAIL then
+            local item = items[#items]
+            item.indent = math.max(0, c.depth - (c.header and 0 or 1))
+            if not c.header and c.quantity <= 0 then item.color, item.rightColor = DUI.Style.INK.OFF, DUI.Style.INK.OFF end
         end
     end
     return items
@@ -189,8 +196,74 @@ function Currency.ShowPane(page)
     P.currency = c
 end
 
+-- Retail's extras: a tag for what your warband shares or can move, a mark for
+-- what's in the backpack, the game's hover and filter, and the transfer history.
+Currency.FILTER_H, Currency.FILTER_GAP, Currency.FILTER_W = 24, 8, 190
+
+local function onRow(r) ns.List.AddTag(r, "ui-check.png", DUI.Style.INK.GOOD) end
+
+local function onDraw(r, item)
+    local c = item.kind == "row" and item.data or {}
+    ns.List.LayTag(r, c.warband and L["Warband"] or c.transferable and L["Transferable"] or nil, c.backpack)
+end
+
+local function tip(r)
+    local c = r.item and r.item.kind == "row" and r.item.data
+    if not c or type(GameTooltip) ~= "table" or type(GameTooltip.SetCurrencyToken) ~= "function" then return end
+    GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
+    GameTooltip:SetCurrencyToken(c.index)
+    GameTooltip:Show()
+end
+
+local function hideTip(r)
+    if GameTooltip and GameTooltip:IsOwned(r) then GameTooltip:Hide() end
+end
+
+local function filters()
+    local T = Enum.CurrencyFilterType
+    local all, mine = T.DiscoveredAndAllAccountTransferable, T.DiscoveredOnly
+    return { { "f" .. all, CURRENCY_FILTER_TYPE_TRANSFERABLE or L["All transferable"], all },
+             { "f" .. mine, string.format(CURRENCY_FILTER_TYPE_CHARACTER or L["%s only"], DUI.UnitName("player")), mine } }
+end
+
+function Currency.Filter(owner)
+    local C, keys, values, filterOf = C_CurrencyInfo, {}, {}, {}
+    for _, f in ipairs(filters()) do
+        keys[#keys + 1] = f[1]
+        values[f[1]], filterOf[f[1]] = f[2], f[3]
+    end
+    DUI.Widgets.OpenMenu(owner, keys, values, "f" .. C.GetCurrencyFilter(), function(k)
+        C.SetCurrencyFilter(filterOf[k])
+        ns.Window.Refresh()
+    end)
+end
+
+-- The other characters' currencies come from the server a moment later.
+function Currency.Waiting()
+    local C = C_CurrencyInfo
+    return C.DoesCurrentFilterRequireAccountCurrencyData() == true and not C.IsAccountCharacterCurrencyDataReady()
+end
+
+local function buildRetail(page)
+    local W = DUI.Widgets
+    page.filter = W.MenuButton(page, "", Currency.FILTER_H)
+    page.filter:SetScript("OnClick", Currency.Filter)
+    -- The game's own page has the history: Daylight UI's steps aside for it, as for a transfer.
+    page.history = W.IconButton(page, "ui-note.png", L["Transfer history"], function()
+        if not Currency.Transfer() then ns.Menus.PickTitle() end   -- only a fight stops it: "Not in combat"
+    end, Currency.FILTER_H,
+        L["Opens the game's own currency page, with the history button at its top."])
+    page.wait = DUI.Style.Text(page, DUI.Style.SIZE.body, "LEFT")
+    DUI.Style.InkText(page.wait, "LABEL")
+    page.wait:SetPoint("TOPLEFT", page.list.frame, "TOPLEFT", ns.List.PAD, -ns.List.PAD)
+end
+
 function Currency.Build(page)
     page.list = ns.List.Make(page, {
+        onRow = DUI.IS_RETAIL and onRow or nil,
+        onDraw = DUI.IS_RETAIL and onDraw or nil,
+        onEnter = DUI.IS_RETAIL and tip or nil,
+        onLeave = DUI.IS_RETAIL and hideTip or nil,
         onPick = function() Currency.ShowPane(page) end,
         onModified = Currency.ModifiedClick,
         onFold = function(item)
@@ -223,6 +296,7 @@ function Currency.Build(page)
     P.button:HookScript("OnLeave", function(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
+    if DUI.IS_RETAIL then buildRetail(page) end
 end
 
 -- A currency taken off the bag's footer (Shift-click there) unticks it here.
@@ -231,12 +305,29 @@ DUI.On("BackpackCurrencyChanged", function() ns.Window.Refresh() end)
 function Currency.Place(page)
     local E, W = ns.List.EDGE, ns.Window.Width()
     local paneW = ns.List.PANE_W
-    ns.List.Place(page.list, E, W - 3 * E - paneW)
+    local down = 0
+    if page.filter then
+        page.filter:ClearAllPoints()
+        page.filter:SetPoint("TOPLEFT", page, "TOPLEFT", E, -ns.List.TOP)
+        page.history:ClearAllPoints()
+        page.history:SetPoint("LEFT", page.filter, "RIGHT", 6, 0)
+        down = Currency.FILTER_H + Currency.FILTER_GAP
+    end
+    ns.List.Place(page.list, E, W - 3 * E - paneW, down)
     ns.List.PlacePane(page.pane, W - E - paneW, paneW)
 end
 
 function Currency.Refresh(page)
-    local items = Currency.Items(Currency.Read())
+    local waiting = page.filter ~= nil and Currency.Waiting()
+    local items = waiting and {} or Currency.Items(Currency.Read())
+    if waiting and not page.asked then C_CurrencyInfo.RequestCurrencyDataForAccountCharacters() end
+    page.asked = waiting
+    if page.filter then
+        page.wait:SetText(waiting and (RETRIEVING_DATA or L["Loading..."]) or "")
+        for _, f in ipairs(filters()) do
+            if f[3] == C_CurrencyInfo.GetCurrencyFilter() then page.filter.SetLabel(f[2], Currency.FILTER_W) end
+        end
+    end
     local L = page.list
     local found = false
     for _, item in ipairs(items) do if item.key == L.selectedKey then found = true end end

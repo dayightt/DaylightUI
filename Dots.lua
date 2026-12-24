@@ -1425,16 +1425,20 @@ local function apply()
 end
 
 -- who ("unitframes", "nameplates", "cdm") starts or stops needing DoTs. The
--- tracker only listens while someone does.
+-- tracker only listens while someone does. It reads classic spell descriptions
+-- and tick rhythms, so on retail it never starts and no mob has DoTs to show.
 function Dots.Want(who, on)
+    if DUI.IS_RETAIL then return end
     wanted[who] = on and true or nil
     apply()
 end
 
 -- Does It Die may load after the modules ask, and the switch can flip any time.
-DUI.RegisterEvent("ADDON_LOADED", function(_, name)
-    if name == "DoesItDie" then apply() end
-end)
-DUI.On("SettingChanged", function(scope, path)
-    if scope == "Nameplates" and path == "dotsDoesItDie" then apply() end
-end)
+if not DUI.IS_RETAIL then
+    DUI.RegisterEvent("ADDON_LOADED", function(_, name)
+        if name == "DoesItDie" then apply() end
+    end)
+    DUI.On("SettingChanged", function(scope, path)
+        if scope == "Nameplates" and path == "dotsDoesItDie" then apply() end
+    end)
+end

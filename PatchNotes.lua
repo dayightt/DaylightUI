@@ -3,7 +3,8 @@
 --
 -- One line per feature, not per commit. A change to something that already
 -- has a line under "Unreleased" rewrites that line.
---   new / changed / fixed = { { "Area", "What a player notices" }, ... }
+--   new / changed / fixed = { { "Area", "What a player notices", "both" }, ... }
+-- The third value is whose game it is for: "retail", "forever" or "both" (from 3.1 on).
 -- Keep lines short: what it is and maybe where to find it, not how to use it.
 -- At release, rename "Unreleased" to the version, add a date and summary, and
 -- put a fresh { version = "Unreleased" } on top.
@@ -11,8 +12,41 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
-        { "Action bars", "A bar that fades with a group can be set to Always in its Visible menu. It leaves the group and stays on screen" },
+    { version = "Unreleased" },
+    { version = "3.1", date = "2026-12-24", summary = "Daylight UI is officially in beta on retail! One download now works on both retail and Forever, with all 13 retail classes. It's a beta: lots of windows aren't built yet and you will run into bugs, but it works and you can play with it today. Both games get a round of fixes, and Forever gets new controller options.", new = {
+        { "Beta", "Daylight UI is officially in beta on retail! The same download works on retail and Forever", "retail" },
+        { "Beta", "It works and you can play with it, but expect bugs. Lots of windows aren't built yet, and more are on the way", "retail" },
+        { "Beta", "Ready now: unit frames, action bars, nameplates, buffs, bags, chat, tooltips and the info panel, for all 13 classes", "retail" },
+        { "Windows", "Daylight UI's own character, spellbook, talents and inspect windows, with hero talents and loadouts", "retail" },
+        { "Windows", "Not built yet: professions, guild, friends, quest log, Auction House and group finder. The game's own windows open instead, most in Daylight UI's colors", "retail" },
+        { "Class resources", "Class resources like Holy Power, runes and essence, placed where you want them, plus a bar for skyriding charges", "retail" },
+        { "Unit frames", "Boss frames, and arena frames with trinkets and diminishing returns", "retail" },
+        { "Quest tracker", "The quest tracker shows Mythic+ keys, dungeons, delves and world quests", "retail" },
+        { "Alerts", "Proc alerts and missing buff reminders for every class, and a Cooldown Manager layout for each spec", "retail" },
+        { "Bug reports", "Reporting a bug on daylightui.com or Discord now asks which game it's in: Retail, Forever or both", "both" },
+        { "Profiles", "Profiles shared on daylightui.com now say which game they're for, and you can filter by it", "both" },
+        { "Action bars", "A bar that fades with a group can be set to Always in its Visible menu. It leaves the group and stays on screen", "both" },
+        { "Vendors", "Items a vendor only has a few of now glow, so a limited recipe is easy to spot (thanks eisn)", "both" },
+        { "Controller", "Move all of Daylight UI's controller bars together with two sliders, Bars height and Bars sideways (Controller › Action Bars, thanks lethevimlet)", "forever" },
+        { "Controller", "Empty a controller bar button without the mouse: press Select while binding a spell (thanks lethevimlet)", "forever" },
+        { "Controller", "R3 takes you from the game's spellbook and other windows back to Daylight UI's (thanks lethevimlet)", "forever" },
+        { "Controller", "A background behind the spell and pet wheels and the loot roll list. Turn it on under Controller › HUD (thanks lethevimlet)", "forever" },
+    }, changed = {
+        { "Translations", "In a Traditional Chinese game, the Automatic language is now Traditional Chinese. If yours was on Automatic in English, it stays English until you pick Traditional Chinese once (thanks johannjahng)", "both" },
+        { "Translations", "166 more texts in Korean (thanks jSeunge) and 146 in Traditional Chinese (thanks johannjahng)", "both" },
+    }, fixed = {
+        { "Quest tracker", "The progress bar goes away once its quest is done, instead of staying behind under it", "both" },
+        { "Quest tracker", "With the filter under the title, All no longer disappears when you pick This zone (thanks j-fulbright)", "both" },
+        { "Unit frames", "A raid marker put on a flag carrier in a battleground shows on their PvP frame right away", "forever" },
+        { "Unit frames", "If you chose still bars in the setup guide, the next login no longer asks you to turn on moving ones", "both" },
+        { "Unit frames", "With the Glow tip heal look, an incoming heal no longer sticks out past a square raid tile when someone takes a hit", "both" },
+        { "Cast bars", "A channeled spell shows its own name on cast bars and nameplates, not just the word Channeling", "both" },
+        { "Fade", "A power bar that fades with a group no longer also fades when empty or full while its own fade is off", "both" },
+        { "Proc alerts", "The Decimation alert no longer comes up at the start of every fight, only when it procs", "forever" },
+        { "Cooldown Manager", "Decimation and a shaman's Flurry show when they proc", "forever" },
+        { "Skins", "Spoken's subtitle no longer shows (Stopped) on top of the place name while a line plays", "forever" },
+        { "Controller", "Action bar buttons work again after you open Daylight UI's options from the game menu and close them", "forever" },
+        { "Plugins", "A plugin's switch you turned off no longer counts as on while the game loads (thanks thorgnir)", "both" },
     } },
     { version = "3.0.5", date = "2026-12-23", summary = "Change all four controller bar sets at once, a tighter controller layout, whole bag groups moved in and out of the bank with one click, Traditional Chinese checked by a native speaker, and fixes for chat tab names, map waypoints and adding friends.", new = {
         { "Controller", "Tight layout sits the controller bars side by side, lower on the screen. Turn it on under Controller › Action Bars (thanks lethevimlet)" },

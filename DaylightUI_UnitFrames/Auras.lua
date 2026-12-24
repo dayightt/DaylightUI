@@ -29,6 +29,16 @@ ns.Auras = Auras
 -- debuffs (nothing showed in battlegrounds). EllesmereUI does the same.
 Auras.DISPEL_FILTER = "HARMFUL|RAID_PLAYER_DISPELLABLE"
 
+-- A tile's "Heals and shields": Forever matches your class's list by spell id.
+-- Retail's client flags the spells meant for raid frames itself, so every class
+-- has them there with no list.
+local HEALS = { key = "heals", filter = "HELPFUL|PLAYER", index = 1, yours = true }
+if DUI.IS_RETAIL then
+    HEALS.filter = "HELPFUL|PLAYER|RAID_IN_COMBAT"
+else
+    HEALS.ids = function() return ns.HealSpells.Ids() end
+end
+
 -- Each container's groups, laid out in index order. Your debuffs come first,
 -- then everyone else's: the ones you can dispel first, with a soft halo (`halo`,
 -- so a friendly target's curse or poison stands out), then the rest. A client
@@ -70,7 +80,7 @@ Auras.KINDS = {
     -- spell lists are added here too (AuraGroups.TakePlugins).
     tilebuff = { groups = {
         { key = "mine", filter = "HELPFUL|PLAYER", index = 1, yours = true },
-        { key = "heals", filter = "HELPFUL|PLAYER", index = 1, yours = true, ids = function() return ns.HealSpells.Ids() end },
+        HEALS,
         { key = "all", filter = "HELPFUL", index = 1 },
     } },
     -- A unit frame's aura groups (AuraGroups.lua). Every "which" choice is
@@ -154,6 +164,9 @@ local function textOf(c, kind)
     local own = c and ownText[c]
     return own and own.time or Auras.TIME_SIZE[kind], own and own.count or Auras.COUNT_SIZE
 end
+
+-- Containers whose icons are square (Auras.OneIcon).
+local square = setmetatable({}, { __mode = "k" })
 
 -- Containers whose icons show no time number (Auras.SetTimers).
 local noTimers = setmetatable({}, { __mode = "k" })
@@ -548,6 +561,15 @@ local SET_KINDS = {
     pet = { debuff = "selfdebuff", buff = "selfbuff", names = { debuff = "DaylightUIPetDebuffs", buff = "DaylightUIPetBuffs" } },
 }
 
+-- A boss's or arena opponent's rows, the focus's way, named for their unit.
+local function setKinds(unit)
+    if SET_KINDS[unit] then return SET_KINDS[unit] end
+    local who, i = string.match(unit, "^(%a+)(%d)$")
+    if who ~= "boss" and who ~= "arena" then return SET_KINDS.target end
+    local name = "DaylightUI" .. (who == "boss" and "Boss" or "Arena") .. i
+    return { debuff = "debuff", buff = "buff", names = { debuff = name .. "Debuffs", buff = name .. "Buffs" } }
+end
+
 -- side is the frame's inner end ("left" for the target, "right" for the
 -- player). unit: whose auras ("target" by default, or "player"). Returns
 -- { debuffs = container, buffs = container, side = side, kinds } or nil.
@@ -561,7 +583,7 @@ local SET_KINDS = {
 local warned
 function Auras.Create(frame, side, unit, cfg)
     unit = unit or "target"
-    local kinds = SET_KINDS[unit] or SET_KINDS.target
+    local kinds = setKinds(unit)
     local function prep(kind)
         return function(c)
             local w = cfg and tonumber(cfg[kind .. "Size"])
@@ -659,7 +681,7 @@ function Auras.SetOwnSize(c, width, gap)
         end, "auras:ownsize:" .. tostring(c))
         return own.s
     end
-    local s = dims(width)
+    local s = square[c] and { width, width } or dims(width)
     ownSize[c] = { s = s, gap = gap, width = width }
     local kind = c.dluiKind
     if plain[c] then return s end
@@ -1421,6 +1443,33 @@ function Auras.ShowSample(set, frame, cfg, samples)
         o, d, v = flowOf("buff", "TOP")
         showRow(set.buffs, "buff", buffList, nb, perRowOf(set, "buff"), o, d, v, cfg)
     end
+end
+
+-- One square icon of a kind: the client's container filling holder h, which its
+-- owner sizes and places (an arena opponent's crowd control).
+function Auras.OneIcon(h, kind, unit, name, width)
+    return newContainer(h, kind, "right", unit, true, function(c)
+        square[c] = true
+        Auras.SetOwnSize(c, width, 0)
+        Auras.SetRowLook(c, { [kind .. "Swipe"] = true }, kind)
+    end, nil, name)
+end
+
+-- Fits it (or a stand-in) to h, and shows one icon or none.
+function Auras.SizeOneIcon(c, h, width, on)
+    square[c] = true
+    Auras.SetOwnSize(c, width, 0)
+    clear(c)
+    put(c, "TOPLEFT", h, "TOPLEFT", 0, 0)
+    size(c, width, width)
+    if plain[c] then return end
+    for _, g in ipairs(Auras.KINDS[c.dluiKind].groups) do setCount(c, g.key, on and 1 or 0) end
+end
+
+-- list nil takes the sample away.
+function Auras.SampleOneIcon(c, list, on)
+    if list then showRow(c, "gcc", list, on and 1 or 0, 1, "LEFT", 1, "TOP", { gccTimers = true, gccSwipe = true })
+    else hideRow(c) end
 end
 
 function Auras.HideSample(set)

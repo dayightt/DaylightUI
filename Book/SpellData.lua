@@ -23,6 +23,7 @@ end
 function SD.PLAYER() return enum("SpellBookSpellBank", "Player", 0) end
 function SD.PET() return enum("SpellBookSpellBank", "Pet", 1) end
 local function TYPE(key, n) return enum("SpellBookItemType", key, n) end
+SD.Type = TYPE
 
 local function call(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -46,6 +47,7 @@ local function entry(slot, bank, info)
         future = info.itemType == TYPE("FutureSpell", 2), pet = bank == SD.PET(), lows = {},
         autocast = can == true or nil, autoOn = (can == true and on == true) or nil }
 end
+SD.Entry = entry
 
 -- Sort key from the trailing number of the rank text ("Rank 2" in any
 -- language), falling back to the book slot since the book lists ranks low to high.
@@ -120,6 +122,7 @@ end
 -- { sections = { { name, icon, pet?, spells = { { slot, bank, spellID,
 -- name, rank, icon, passive, future, pet, low, lows, autocast, autoOn } } } }, anyLow, anyPassive }
 function SD.Read(showLow)
+    if DUI.IS_RETAIL then return ns.RetailSpells.Read() end
     local data = { sections = {}, anyLow = false, anyPassive = false }
     if type(C_SpellBook) ~= "table" or type(C_SpellBook.GetNumSpellBookSkillLines) ~= "function" then return data end
     local bank = SD.PLAYER()

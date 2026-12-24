@@ -1403,13 +1403,21 @@ end
 -- buff the talent procs (1238931), so it reads "down" all the time: as a bar the
 -- piece was never drawn, as an icon the game's item drew it and never lit. In
 -- town, in a dungeon and in a fight.
-local STORM, IMP_STORM, IMP_STORM_BUFF = 17364, 1223031, 1238931
+-- A warlock's Decimation (440870, its buff 440873) and a shaman's Flurry (16256,
+-- its buff 16257) are rows of the same kind.
+local STORM, SHADOW_BOLT = 17364, 686
+for _, talent in ipairs({
+    { "Improved Stormstrike", "SHAMAN", STORM, 1223031, 1238931 },
+    { "Flurry", "SHAMAN", STORM, 16256, 16257 },
+    { "Decimation", "WARLOCK", SHADOW_BOLT, 440870, 440873 },
+}) do
+local NAME, CLASS, SPELL, TALENT, BUFF = unpack(talent)
 for _, shape in ipairs({ "icon", "bar" }) do
 for _, missing in ipairs({ "Hide", "Show" }) do
-T.test("cdm game: Improved Stormstrike with Buff missing " .. missing .. " shows its proc (" .. shape .. ")", function()
+T.test("cdm game: " .. NAME .. " with Buff missing " .. missing .. " shows its proc (" .. shape .. ")", function()
     stub.knownSpells = {}
-    local DUI, AB, D, R, Fx = classWorld("SHAMAN", STORM, { STORM, IMP_STORM })
-    local id = CW.ID(IMP_STORM, BUFFS)
+    local DUI, AB, D, R, Fx = classWorld(CLASS, TALENT, { SPELL, TALENT })
+    local id = CW.ID(TALENT, BUFFS)
     local set = D.Current()
     D.AddPiece(set, id, shape, 0, 0)
     if missing == "Hide" then set.pieces[id].hideMissing = true else set.pieces[id].missing = true end
@@ -1421,8 +1429,8 @@ T.test("cdm game: Improved Stormstrike with Buff missing " .. missing .. " shows
         local h = holder()
         T.truthy(h, where .. ": Daylight UI's holder draws it (drawn by " .. tostring(R.DrawnBy(id)) .. ")")
         if not h then return end
-        T.truthy(h.ids[IMP_STORM_BUFF], where .. ": watching the buff the talent procs")
-        if on then CW.Aura("player", IMP_STORM_BUFF, { duration = 15 }) else CW.Unaura("player", IMP_STORM_BUFF) end
+        T.truthy(h.ids[BUFF], where .. ": watching the buff the talent procs")
+        if on then CW.Aura("player", BUFF, { duration = 10 }) else CW.Unaura("player", BUFF) end
         local btn = clientButton(h, "player", "HELPFUL")
         stub.AuraVisible(btn, on); stub.RunTimers(); stub.RunTimers()
         T.eq(onScreen(btn), on, where .. (on and ": the proc is up: shown" or ": the proc ran out: gone"))
@@ -1446,6 +1454,7 @@ T.test("cdm game: Improved Stormstrike with Buff missing " .. missing .. " shows
     stub.LeaveCombat(); stub.SetRestriction("Map", false)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+end
 end
 end
 

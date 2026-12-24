@@ -146,7 +146,7 @@ T.test("glow tip: a heal fades in and ends in a lit line, amounts secret", funct
     T.truthy(issecretvalue(pick[1])); T.eq(stub.Plain(pick[1]), false)
     local r, gg, b = mixWhite(hc, 0.78)
     T.near(pick[3].r, r, 1e-6); T.near(pick[3].g, gg, 1e-6); T.near(pick[3].b, b, 1e-6)
-    T.eq(stub.Plain(k.spill.__alphaFromBoolean[1]), false, "no spill")
+    T.eq(stub.Plain(k.spillGate.__alphaFromBoolean[1]), false, "no spill")
     T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
 end)
 
@@ -173,8 +173,8 @@ T.test("glow tip: an overheal turns the line and the spill gold from the client'
     T.eq(stub.Plain(pick[1]), true)
     T.near(pick[2].r, warn[1], 1e-6); T.near(pick[2].g, warn[2], 1e-6); T.near(pick[2].a, HL.GLOW.tipAlpha, 1e-6)
     -- The spill: from the health bar's end to the heal's end, gold fading out.
-    T.truthy(issecretvalue(k.spill.__alphaFromBoolean[1]))
-    T.eq(stub.Plain(k.spill.__alphaFromBoolean[1]), true)
+    T.truthy(issecretvalue(k.spillGate.__alphaFromBoolean[1]))
+    T.eq(stub.Plain(k.spillGate.__alphaFromBoolean[1]), true)
     T.truthy(k.spill:IsShown())
     local p, rel, rp = k.spill:GetPoint(1)
     T.eq(p, "TOPLEFT"); T.eq(rel, f.health); T.eq(rp, "TOPRIGHT")
@@ -356,11 +356,86 @@ T.test("test mode shows the picked look, an overheal in gold", function()
     local k = f.healLook
     T.eq(k.fit.__value, 10, "the fade stops at full health")
     T.eq(k.lineGate.__value, 30)
-    T.eq(k.spill:GetAlpha(), 1, "the spill shows")
+    T.eq(k.spillGate:GetAlpha(), 1, "the spill shows")
     local warn = DaylightUI.Style.INK.WARN
     T.near(select(1, k.glow:GetVertexColor()), warn[1], 1e-6)
     f.test.health, f.test.heals = 50, 12
     ns.UF.ShowSample(f)
-    T.eq(k.fit.__value, 12); T.eq(k.spill:GetAlpha(), 0)
+    T.eq(k.fit.__value, 12); T.eq(k.spillGate:GetAlpha(), 0)
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
+-- The mask holding a texture inside the health bar, or nil: its corners hang off
+-- the health bar and nothing shows past it.
+local function endMask(f, tex)
+    for i = 1, tex:GetNumMaskTextures() do
+        local m = tex:GetMaskTexture(i)
+        if m:GetNumPoints() == 2 and hangsOff(m, f.health) then return m end
+    end
+end
+
+-- How far past the health bar's right end the mask lets a texture show.
+local function reachOf(m) return (select(4, m:GetPoint(2))) end
+
+T.test("glow tip on a square end: the fade and its line stop at the health bar's end while the health still glides", function()
+    -- The health glides down after a hit while the heal takes its new size at
+    -- once, so only something pinned to the health bar can stop it there.
+    local f, ns = make(SQUARE, SCFG, { healStyle = "glow" })
+    local k, pad = f.healLook, ns.UF.END_PAD
+    for what, tex in pairs({ fade = k.fit.fade, others = k.fitOther.fade, line = k.line }) do
+        local m = endMask(f, tex)
+        T.truthy(m, what .. ": held to the health bar")
+        T.near(reachOf(m), pad, 1e-6, what)
+        T.truthy(tex:GetNumMaskTextures() <= 3, what)
+    end
+    T.near(reachOf(endMask(f, k.glow)), pad + ns.HealLook.GLOW.ahead, 1e-6, "the soft glow keeps its reach")
+    T.isnil(endMask(f, k.spill), "an overheal still runs past the end")
+    T.isnil(endMask(f, fillOf(f.absorbs)), "a shield is never cut")
+    -- The other looks draw as they always did.
+    for _, style in ipairs({ "flat", "flow" }) do
+        ns.UF.colors.healStyle = style
+        ns.UF.LayoutPrediction(f)
+        for what, tex in pairs({ heal = fillOf(f.heals), shield = fillOf(f.absorbs), line = k.line, fade = k.fit.fade }) do
+            T.isnil(endMask(f, tex), style .. ": " .. what .. " not masked")
+        end
+    end
+    -- Filling upward, the top is the end.
+    ns.UF.colors.healStyle = "glow"
+    f.health:SetOrientation("VERTICAL")
+    ns.UF.LayoutPrediction(f)
+    local _, _, _, x, y = endMask(f, k.glow):GetPoint(1)
+    T.near(x, -pad, 1e-6); T.near(y, pad + ns.HealLook.GLOW.ahead, 1e-6)
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
+T.test("an end turned from square to angled and back never asks for a fourth mask", function()
+    local f, ns = make(PLAYER, { width = 220, height = 50, powerHeight = 13, showName = true, slant = false }, { healStyle = "glow", overheal = false })
+    local k, text = f.healLook, ns.DEFAULTS.playerText
+    T.truthy(endMask(f, k.fit.fade), "square: held")
+    ns.UF.Layout(f, { width = 220, height = 50, powerHeight = 13, showName = true, slant = true, slantOuter = true }, text)
+    T.isnil(endMask(f, k.fit.fade), "angled: the end's own cut does it")
+    for _, tex in ipairs({ k.fit.fade, k.line, k.glow, k.spill, fillOf(f.heals), fillOf(f.absorbs) }) do
+        T.truthy(tex:GetNumMaskTextures() <= 3)
+    end
+    ns.UF.Layout(f, { width = 220, height = 50, powerHeight = 13, showName = true, slant = false }, text)
+    T.truthy(endMask(f, k.fit.fade), "square again: held again")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
+T.test("glow tip: a heal that fits shows no gold, though a gradient ignores its own alpha", function()
+    local f, ns = make(SQUARE, SCFG, { healStyle = "glow" })
+    stub.HealCalc()
+    local k = f.healLook
+    -- A player's picture: the line green (the flag said it fits), the gold still there.
+    k.spill.SetAlpha = function() end
+    k.spill.SetAlphaFromBoolean = function() end
+    local function seen() return k.spill:IsShown() and stub.Plain(k.spill:GetParent():GetAlpha()) or 0 end
+    stub.units.focus = unit(60, 32)
+    stub.EnterCombat()
+    ns.UF.UpdatePrediction(f)
+    T.eq(seen(), 0, "fits: no gold")
+    stub.units.focus = unit(90, 32)
+    ns.UF.UpdatePrediction(f)
+    T.eq(seen(), 1, "overheals: gold")
     T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
 end)

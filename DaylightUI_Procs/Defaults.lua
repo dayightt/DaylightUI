@@ -4,7 +4,8 @@
 local _, ns = ...
 
 ns.DEFAULTS = {
-    enabled = true,  -- the alerts at all
+    -- The alerts at all.
+    enabled = true,
     scale = 1,       -- the size of every alert
     alpha = 1,       -- the opacity of every alert
     soundOn = true,  -- alert sounds

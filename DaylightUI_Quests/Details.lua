@@ -56,6 +56,11 @@ function Details.Rewards(id)
             out[#out + 1] = line
         end
     end
+    if DUI.IS_RETAIL and C_QuestInfoSystem then
+        for _, c in ipairs(call(C_QuestInfoSystem.GetQuestRewardCurrencies, id) or {}) do
+            if plain(c.name) then out[#out + 1] = ("|T%s:%d|t %s x%s"):format(tostring(c.texture), Details.ICON, c.name, tostring(c.totalRewardAmount)) end
+        end
+    end
     local choices = call(GetNumQuestLogChoices, id)
     if type(choices) == "number" and choices > 0 then out[#out + 1] = Details.CHOICE:format(choices) end
     return out

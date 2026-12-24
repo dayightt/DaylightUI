@@ -1,4 +1,4 @@
-## Interface: 16001
+## Interface: 16001, 120107
 ## Title: |cffa335eeDaylightUI|r by |cff1e90ffD|r|cff4a7ff2a|r|cff766ee0y|r|cffa25ec7l|r|cffc9559fi|r|cffe65a72g|r|cfff67a44h|r|cffff9a1ft|r
 ## Notes: A soft, minimal UI suite. This is the core; load the modules you want alongside it.
 ## Notes-ruRU: Мягкий минималистичный интерфейс. Это ядро: включите нужные модули вместе с ним.
@@ -12,7 +12,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 3.0.5
+## Version: 3.1
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -62,6 +62,7 @@ BugReport.lua
 PlateReport.lua
 WorldWatch.lua
 Gradients.lua
+ResourceKinds.lua
 BarFx.lua
 BarFxStyles.lua
 BarFxWave.lua
@@ -138,6 +139,9 @@ Character\Pages\Character.lua
 Character\Pages\Pet.lua
 Character\Menus.lua
 Character\Sets.lua
+Character\Sidebar.lua
+Character\Titles.lua
+Character\SetList.lua
 Character\List.lua
 Character\Pages\Reputation.lua
 Character\Pages\Skills.lua
@@ -157,12 +161,19 @@ Npc\Options.lua
 Npc\Module.lua
 Book\Defaults.lua
 Book\TalentData.lua
+Book\RetailTrees.lua
 Book\Arrows.lua
 Book\Spend.lua
 Book\Talents.lua
+Book\RetailPage.lua
+Book\Hero.lua
+Book\Specs.lua
+Book\PvpTalents.lua
 Book\LoadoutString.lua
 Book\Builds.lua
+Book\Loadouts.lua
 Book\SpellData.lua
+Book\RetailSpells.lua
 Book\Cast.lua
 Book\Spells.lua
 Book\Training.lua
@@ -173,7 +184,10 @@ Book\Module.lua
 Inspect\Defaults.lua
 Inspect\Model.lua
 Inspect\Gear.lua
+Inspect\RetailTalents.lua
 Inspect\Talents.lua
+Inspect\Pvp.lua
+Inspect\GuildCard.lua
 Inspect\Stats.lua
 Inspect\StatsPanel.lua
 Inspect\Window.lua

@@ -8,9 +8,23 @@ _G.DaylightUI = DUI
 
 DUI.ADDON_NAME = ADDON_NAME
 
+-- Which game this is, read once from the client's interface number: retail is
+-- 12xxxx, WoW: Forever 16xxx. Anything else counts as Forever, the game Daylight UI
+-- is built for. Everything that differs on retail asks DUI.IS_RETAIL.
+do
+    local toc = type(GetBuildInfo) == "function" and select(4, GetBuildInfo()) or nil
+    DUI.IS_RETAIL = type(toc) == "number" and toc >= 120000
+    DUI.IS_FOREVER = not DUI.IS_RETAIL
+end
+-- A default that differs by game: DUI.ForGame(onForever, onRetail).
+function DUI.ForGame(forever, retail)
+    if DUI.IS_RETAIL then return retail end
+    return forever
+end
+
 -- What the core files define. If one is missing at login (an update caught
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
-DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "PadInvite", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
+DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "PadInvite", "Media", "Health", "Weapons", "Threat", "Interrupt", "ResourceKinds", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
     "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
     "OptionsNav", "OptionsResults", "OptionsPanel", "OptionsHome", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
     "InstallerUI", "InstallerChrome", "InstallerSteps", "InstallerPlugins", "InstallerLooks", "InstallerDuel", "Welcome", "Clashes", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
@@ -189,6 +203,8 @@ function DUI.NameStyleOption(element, where, extra)
         set = function(v) DUI:Set("general", path, v) end,
         default = function() return DUI.DB.GENERAL_DEFAULTS.lastNames[element] end }
     for k, v in pairs(extra or {}) do row[k] = v end
+    -- Retail has no last names to style.
+    if DUI.IS_RETAIL then row.hidden = function() return true end end
     -- key = false: a page whose keys all live in its own module (the meters)
     -- reads and writes through get and set alone.
     if row.key == false then row.key = nil end
@@ -271,11 +287,37 @@ function DUI.StyleName(first, last, style)
     return first .. " " .. last
 end
 
+-- A unit's first and last name. On retail the client's second value is the
+-- unit's realm, so there is no last name.
+function DUI.FullName(unit)
+    if type(UnitFullName) ~= "function" then return (UnitName(unit)) end
+    local first, last = UnitFullName(unit)
+    if DUI.IS_RETAIL then return first, nil end
+    return first, last
+end
+
+-- Retail: the name the way the game's own frames write it, with its mark for a
+-- player from another realm (NameUtil.FormatUnitNameForDisplay).
+local function retailName(unit, style)
+    local name, realm = UnitName(unit)
+    if not plainString(name) then return name end
+    local rpFirst, rpLast = roleplayName(unit)
+    if rpFirst then return DUI.StyleName(rpFirst, rpLast, style) end
+    name = DUI.StyleName(name, nil, style)
+    if not DUI.IsSecret(realm) and type(realm) == "string" and realm ~= "" and type(FOREIGN_SERVER_LABEL) == "string" then
+        local relation
+        if type(UnitRealmRelationship) == "function" then relation = UnitRealmRelationship(unit) end
+        if DUI.IsSecret(relation) or relation ~= LE_REALM_RELATION_VIRTUAL then name = name .. FOREIGN_SERVER_LABEL end
+    end
+    return name
+end
+
 function DUI.UnitName(unit, element)
     if type(UnitFullName) ~= "function" then return UnitName(unit) end
-    local first, last = UnitFullName(unit)
     element = element or (type(unit) == "string" and unit:match("^(%a+)%d*$")) or unit
     local style = DUI.NameStyle(element)
+    if DUI.IS_RETAIL then return retailName(unit, style) end
+    local first, last = UnitFullName(unit)
     if plainString(first) then
         local rpFirst, rpLast = roleplayName(unit)
         if rpFirst then return DUI.StyleName(rpFirst, rpLast, style) end
@@ -1174,10 +1216,10 @@ DUI.RegisterEvent("ADDON_LOADED", function(_, name)
     if name == ADDON_NAME then
         DUI.DB.Init()
         if DUI.Palette then DUI.Palette.Apply() end
-        -- Nothing saved at all: a first install.
-        if DUI.DB.made == DUI.DB.Root() then DUI.FirstLanguage(DUI.DB.Root()) end
+        -- Nothing saved at all is a first install: Automatic follows the game there.
+        DUI.AllowAutomatic(DUI.DB.Root(), DUI.DB.made == DUI.DB.Root())
         -- The language picked on Appearance, before any module file reads its text.
-        DUI.UseLanguage(DUI.DB.Root().language)
+        DUI.UseLanguage(DUI.DB.Root())
         -- Before any module builds its text.
         DUI.Style.PickFont()
     end

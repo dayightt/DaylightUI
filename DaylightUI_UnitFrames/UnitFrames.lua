@@ -41,7 +41,9 @@ local function barAndFont(id, key)
     Media.RegisterSlot(id .. ".font", "UnitFrames", key .. ".media.font", "font")
     return { bar = id, font = id .. ".font" }
 end
-for _, u in ipairs({ "player", "target", "focus", "party" }) do UF.MEDIA.cast[u] = barAndFont("uf.cast." .. u, u .. "Castbar") end
+for _, u in ipairs({ "player", "target", "focus", "party", "boss", "arena" }) do
+    if ns.DEFAULTS[u .. "Castbar"] then UF.MEDIA.cast[u] = barAndFont("uf.cast." .. u, u .. "Castbar") end
+end
 UF.MEDIA.swing = barAndFont("uf.swing", "swing")
 -- The target's threat % tag. With "general" it uses the health font.
 UF.MEDIA.target.fonts.threat = "uf.target.font.threat"
@@ -78,6 +80,7 @@ function UF.FrameKey(spec)
     if string.find(u, "^partypet") then return "partyPet" end
     if string.find(u, "^party%dtarget$") then return "partyTarget" end
     if string.find(u, "^arena%d") then return "arena" end
+    if string.find(u, "^boss%d") then return "boss" end
     return u
 end
 
@@ -613,6 +616,8 @@ UF.CLASS_ICONS = {
     WARRIOR = "class\\warrior.tga", PALADIN = "class\\paladin.tga", HUNTER = "class\\hunter.tga",
     ROGUE = "class\\rogue.tga", PRIEST = "class\\priest.tga", SHAMAN = "class\\shaman.tga",
     MAGE = "class\\mage.tga", WARLOCK = "class\\warlock.tga", DRUID = "class\\druid.tga",
+    DEATHKNIGHT = "class\\deathknight.tga", MONK = "class\\monk.tga", DEMONHUNTER = "class\\demonhunter.tga",
+    EVOKER = "class\\evoker.tga",
 }
 -- The pack's folder names, newest first. It used to be ElvUI_JiberishIcons.
 UF.ICON_PACKS = { "JiberishIcons", "ElvUI_JiberishIcons" }
@@ -629,6 +634,11 @@ UF.ICON_STYLE_ORDER = { "daylight", "game", "daylightbare", "fabled", "fabledcla
 UF.ICON_NEW_PACK_ONLY = { fabledclass = true, fabledregalia = true }
 -- The classes in this game, for the per-class picks.
 UF.ICON_CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
+if DUI.IS_RETAIL then
+    for _, token in ipairs({ "DEATHKNIGHT", "MONK", "DEMONHUNTER", "EVOKER" }) do
+        UF.ICON_CLASSES[#UF.ICON_CLASSES + 1] = token
+    end
+end
 -- The pack's spec sheet (8 x 8, filled row by row): this game's classes' specs,
 -- keyed by spec ID, with their square on the sheet.
 UF.ICON_SPECS = {
@@ -799,7 +809,7 @@ end
 -- (id - X) slots right of the portrait, so only the right class's window
 -- covers it; the pictures stay on the portrait and the others clip away.
 -- Built the first time a hidden class shows, so only in battlegrounds.
-UF.HIDDEN_MAX_ID = 11 -- the highest class id (druid)
+UF.HIDDEN_MAX_ID = DUI.ForGame(11, 13) -- the highest class id (druid, or retail's evoker)
 
 local function hiddenIcons(p)
     if p.hiddenIcons then return p.hiddenIcons end
@@ -1987,6 +1997,7 @@ end
 -- keepSize: leave the button's own size and scale alone (the raid header sizes
 -- its buttons, and may create them during combat).
 function UF.Layout(f, cfg, text, keepSize)
+    UF.FreeEnds(f)
     local g = DUI.DB.General()
     if not keepSize then
         f:SetScale(f.moverKey and DUI.Movers.Scale(f.moverKey) or g.scale)
@@ -4075,6 +4086,48 @@ function UF.ClipOverheal(f, tex, growLeft)
     Style.LayoutSlant(f)
 end
 
+-- A square end has no angled cut, so nothing stopped Glow tip's fade there. The
+-- health glides to a new value while the heal takes its own at once, and until
+-- it caught up the fade stuck out past the frame by all the health just lost. A
+-- mask the health bar's size holds it. tex: the texture. ahead: how far past
+-- the end it may still reach (a soft glow). Never for shields: cutting those at
+-- the bar's end hid them at full health in game.
+UF.END_PAD = 1   -- into the border on every side, clear of the mask's soft rim
+function UF.HoldEnd(f, tex, ahead)
+    local growLeft = UF.FillLean(f)
+    local vertical = f.health:GetOrientation() == "VERTICAL"
+    local sl = f.spec.slant and Style.GetSlant(f)
+    -- An angled end cuts them already, and a texture takes only three masks.
+    if sl and not vertical and UF.HasEnd(sl.side, growLeft and "left" or "right") then return end
+    if tex:GetNumMaskTextures() >= 3 then return end
+    ahead = ahead or 0
+    f.endMasks, f.endHeld = f.endMasks or {}, f.endHeld or {}
+    local m = f.endMasks[ahead]
+    if not m then
+        m = f.health:CreateMaskTexture()
+        m:SetTexture(Style.MASK_SOLID, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        f.endMasks[ahead] = m
+    end
+    local pad = UF.END_PAD
+    local far = pad + ahead
+    m:ClearAllPoints()
+    m:SetPoint("TOPLEFT", f.health, "TOPLEFT", (growLeft and not vertical) and -far or -pad, vertical and far or pad)
+    m:SetPoint("BOTTOMRIGHT", f.health, "BOTTOMRIGHT", (growLeft or vertical) and pad or far, -pad)
+    if f.endHeld[tex] == m then return end
+    if f.endHeld[tex] then tex:RemoveMaskTexture(f.endHeld[tex]) end
+    tex:AddMaskTexture(m)
+    f.endHeld[tex] = m
+end
+
+-- Takes those masks off before a layout: an end turned angled needs their room.
+function UF.FreeEnds(f)
+    if not f.endHeld then return end
+    for tex, m in pairs(f.endHeld) do
+        tex:RemoveMaskTexture(m)
+        f.endHeld[tex] = nil
+    end
+end
+
 -- Lays bars end to end off the health fill's edge, each with its wedge.
 -- Returns the edge's cut and whether the fill grows leftward.
 function UF.LayChain(f, list)
@@ -4136,6 +4189,7 @@ end
 -- Lays the heals, shields and overshield over f.health, whose fill's edge
 -- (Style.AngleFill, set just before) they copy.
 function UF.LayoutPrediction(f)
+    UF.FreeEnds(f)
     UF.StylePrediction(f)
     if f.health:GetOrientation() == "VERTICAL" then return layoutPredictionVertical(f) end
     for _, s in ipairs({ f.heals, f.healsOther, f.absorbs, f.overshield, f.healAbsorbs }) do s:SetOrientation("HORIZONTAL") end
@@ -4824,10 +4878,11 @@ function UF.PaintLevelBadge(f, c)
 end
 
 -- Whether a cast bar or swing timer hangs from this frame's bottom edge.
+local HUNG = { player = true, target = true, focus = true, boss = true, arena = true }
 function UF.BarUnder(f)
-    local unit = f.spec and f.spec.unit
+    local unit = f.spec and UF.FrameKey(f.spec)
     local db = ns.module and ns.module.db
-    if type(db) ~= "table" or (unit ~= "player" and unit ~= "target" and unit ~= "focus") then return false end
+    if type(db) ~= "table" or not HUNG[unit] then return false end
     local cast = db[unit .. "Castbar"]
     if type(cast) ~= "table" then return false end
     local at = ns.CastBar.At(unit, cast)
@@ -4837,7 +4892,8 @@ function UF.BarUnder(f)
     if cast.enabled ~= false and not fromPower and (at == "below" or at == "slide") then return true end
     -- The swing timers hang under the player frame unless they fan out under
     -- the middle cast bar, stand under the personal display, are detached or
-    -- sit inside the cast bar, wherever that is.
+    -- sit inside the cast bar, wherever that is. Retail has none.
+    if DUI.IS_RETAIL then return false end
     local swing = db.swing
     return unit == "player" and type(swing) == "table" and swing.enabled ~= false and swing.attach ~= false
         and not (swing.inCast == true and cast.enabled ~= false)
@@ -5787,8 +5843,8 @@ function UF.UpdateHealth(f, instant, hit)
     -- A change of state recolors the bar (gray while dead or away).
     if instant then UF.UpdatePrediction(f, max) else UF.PredictSoon(f, max) end
     if f.dotVeil then UF.UpdateDots(f) end
-    -- Your target or focus dying before your eyes (not a swap to a corpse).
-    local died = state == "dead" and not f.state and not instant and (u == "target" or u == "focus")
+    -- Your target, your focus or a boss dying before your eyes (not a swap to a corpse).
+    local died = state == "dead" and not f.state and not instant and (u == "target" or u == "focus" or f.spec.breath)
     if state ~= f.state then
         f.state = state
         UF.UpdateIdentity(f)
@@ -6265,7 +6321,8 @@ function UF.CombatAlpha(f)
     if o.test then return 1 end
     local n = f.fadeNow
     if type(n) ~= "number" then n = o.fadeNow end
-    return type(n) == "number" and n or 1
+    -- dimmed: an arena opponent out of sight (ArenaParts.lua).
+    return (type(n) == "number" and n or 1) * (o.dimmed or 1)
 end
 
 -- While the fade engine eases (every frame, every tile) the range isn't asked
@@ -6315,7 +6372,7 @@ end
 -- The whole UI fading (the AFK screen, the NPC scene) moves every model at once.
 DUI.On("UIAlpha", function()
     for _, f in pairs(ns.frames or {}) do UF.FollowModels(f) end
-    if ns.Arena then for _, f in ipairs(ns.Arena.buttons) do UF.FollowModels(f) end end
+    if ns.Stacks then ns.Stacks.EachShown(UF.FollowModels) end
     if ns.Group then for _, b in ns.Group.Buttons() do UF.FollowModels(b) end end
 end)
 
@@ -6418,9 +6475,9 @@ local function endsCurve(lo, hi, empty, full)
     return c
 end
 
-function UF.PowerEndsAlpha(u, lo, hi, empty, full)
+function UF.PowerEndsAlpha(u, lo, hi, empty, full, powerType)
     local c = endsCurve(lo, hi, empty, full)
-    if c and UnitPowerPercent then return UnitPowerPercent(u, nil, false, c) end
+    if c and UnitPowerPercent then return UnitPowerPercent(u, powerType, false, c) end
     return hi
 end
 
@@ -6532,6 +6589,16 @@ UF.RANGE_SPELLS = {
     SHAMAN  = { 8004, 331 },    -- Lesser Healing Wave, Healing Wave
     DRUID   = { 8936, 5185 },   -- Regrowth, Healing Touch
 }
+if DUI.IS_RETAIL then
+    UF.RANGE_SPELLS = {
+        PRIEST  = { 2061 },     -- Flash Heal
+        PALADIN = { 19750 },    -- Flash of Light
+        SHAMAN  = { 8004 },     -- Healing Surge
+        DRUID   = { 8936 },     -- Regrowth
+        MONK    = { 116670 },   -- Vivify
+        EVOKER  = { 366155, 361469 },   -- Reversion, Living Flame: an evoker's heals only reach 25 to 30 yd
+    }
+end
 
 -- Picks UF.rangeSpell from the spellbook (at login and on SPELLS_CHANGED).
 function UF.ResolveRangeSpell()

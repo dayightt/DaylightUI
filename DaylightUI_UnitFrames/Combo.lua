@@ -26,6 +26,8 @@ local EVENTS = { "UNIT_POWER_FREQUENT", "UNIT_DISPLAYPOWER", "UNIT_MAXPOWER" }
 local isSecret = DUI.IsSecret
 
 function Combo.Create(target)
+    -- Retail keeps its points on you, not the target: Resources.lua draws them there.
+    if DUI.IS_RETAIL then return nil end
     local _, class = UnitClass("player")
     if class ~= "ROGUE" and class ~= "DRUID" then return nil end
     local c = CreateFrame("Frame", nil, target)

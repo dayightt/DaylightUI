@@ -537,7 +537,9 @@ local function install()
             S().throw = nil
             error(why)
         end
-        if type(to) ~= "string" or not to:find("%S+%s+%S+") then
+        -- Retail names are one word, or Name-Realm.
+        local full = stub.game == "retail" and "%S" or "%S+%s+%S+"
+        if type(to) ~= "string" or not to:find(full) then
             fire("UI_ERROR_MESSAGE", 457, "Please enter a full character name.")
             return
         end

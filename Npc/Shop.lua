@@ -558,6 +558,8 @@ end
 
 -- Sold out: the vendor has none left (the game grays it).
 function Shop.SoldOut(it) return not it.buyback and it.available == 0 end
+-- Limited stock with some left: the one worth catching before someone else does.
+function Shop.Limited(it) return not it.buyback and type(it.available) == "number" and it.available > 0 end
 
 function Shop.Click(it, tile)
     if Shop.SellCursor() then return end
@@ -720,6 +722,7 @@ local function tiles(list)
                 sub = sub, subColor = (dear or red) and Shop.BAD or (it.price > 0 and Shop.PRICE) or nil,
                 tint = red and Shop.BAD_ICON or gone and Shop.GONE_ICON or nil,
                 nameColor = red and Shop.BAD or gone and Style.INK.OFF or nil, quest = it.quest,
+                glow = Shop.Limited(it),
                 tooltip = tileTip, compare = not it.buyback and "always" or nil,
                 leave = tileLeave, link = it.link,
                 onClick = tileClick,   -- either button: a click with a key held links or dresses up first (Parts)

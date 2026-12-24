@@ -82,6 +82,8 @@ function CW.Calls(kind)
     return out
 end
 
+function CW.ClearCalls() S().calls = {} end
+
 -- In combat (CW.state.secret) the stats come back secret, as in game.
 local function secret(v)
     if S().secret and type(v) == "number" then return stub.Secret(v) end

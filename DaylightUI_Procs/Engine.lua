@@ -206,9 +206,40 @@ SOURCES.trance = function(p, g) return g.on == true or g.overlay == true end
 -- so haste (which speeds both) never counts. The usual ratio is the highest
 -- seen, learned again when talents change. selfCheck: also faster than its
 -- own slowest cast seen.
+--
+-- A highest seen alone can be wrong for good: a speed read before the talents
+-- count, or while a buff sped up the reference, makes every later one look like a
+-- proc. So a proc whose buff is known asks for the buff wherever it can be read:
+-- up is the proc, not up means the speed right now is the usual one.
+local function buffUp(id)
+    if DUI.Restricted() then return nil end
+    local S, U = C_Secrets, C_UnitAuras
+    if type(S) == "table" and type(S.ShouldAurasBeSecret) == "function" and S.ShouldAurasBeSecret() ~= false then return nil end
+    if type(U) ~= "table" or type(U.GetUnitAuraBySpellID) ~= "function" then return nil end
+    -- Refused only while buffs are hidden, which was just asked.
+    local aura = U.GetUnitAuraBySpellID("player", id)
+    if isSecret(aura) then return nil end
+    return aura ~= nil
+end
+
+local function learnUsual(g, ct)
+    if not (ct and ct > 0) then return end
+    for _, rid in ipairs(g.refIds or EMPTY) do
+        local c = Engine.CastTime(rid)
+        if c and c > 0 then g.ratio[rid], g.sure[rid] = ct / c, true end
+    end
+end
+
 CHECKS.faster = function(p, g)
     g.q, g.cut = nil, nil
     local ct = Engine.CastTime(g.id)
+    local up
+    if p.buff and g.id then up = buffUp(p.buff) end
+    if up ~= nil then
+        g.on = up
+        if not up then learnUsual(g, ct) end
+        return
+    end
     if not (ct and ct > 0) then
         if ct == 0 then g.on = false end
         return
@@ -228,7 +259,7 @@ CHECKS.faster = function(p, g)
     local base = g.ratio[refId]
     -- Learned only while the spell is at its own usual speed.
     local learn = not (p.selfCheck and g.maxCt and ct < g.maxCt * 0.95)
-    if not base or (r > base and learn) then base = r; g.ratio[refId] = r end
+    if not base or (r > base and learn and not g.sure[refId]) then base = r; g.ratio[refId] = r end
     local on = r < base * threshold
     if not (p.selfCheck and g.maxCt and ct >= g.maxCt * 0.95) then
         g.q = r / base
@@ -285,8 +316,10 @@ SOURCES.free = function(p, g) return g.on == true end
 -- Overlay -----------------------------------------------------------------
 
 -- On while the game shows its own proc alert for the spell. A missed end
--- still ends it a little after its usual length.
+-- still ends it a little after its usual length, but for a proc whose end the
+-- game always tells (tillHidden).
 CHECKS.overlay = function(p, g, now)
+    if p.tillHidden then return end
     if g.overlay and g.overlayAt and now - g.overlayAt > p.dur + 2 then g.overlay = false end
 end
 SOURCES.overlay = function(p, g) return g.overlay == true end
@@ -300,7 +333,7 @@ local function onOverlay(event, spellID)
     if not started then return end
     local now = GetTime()
     if event == "SPELL_ACTIVATION_OVERLAY_HIDE" and spellID == nil then
-        for _, g in pairs(state) do g.overlay = false end
+        for _, g in pairs(state) do g.overlay, g.up = false, nil end
         return Engine.Soon()
     end
     local id = num(spellID)
@@ -318,12 +351,20 @@ local function onOverlay(event, spellID)
         g.overlay, g.overlayAt = on, now
         return
     end
-    g.overlay = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
+    local on = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
+    if p.tillHidden then
+        -- Two charges can be two alerts: over only once both are gone.
+        g.up = g.up or {}
+        g.up[id] = on or nil
+        g.overlay = next(g.up) ~= nil
+    else
+        g.overlay = on
+    end
     g.overlayAt = now
     -- The client shows its alert again when the buff lands again while it's up
     -- (its own handler checks for that). The boosted spell doesn't change then,
     -- so this is the only sign the buff's time started over.
-    if g.overlay and g.active then g.renewAt = now end
+    if on and g.active then g.renewAt = now end
     Engine.Soon()
 end
 
@@ -446,8 +487,8 @@ function Engine.Learn(fresh)
         if ns.Alerts.Get(p.key, "enabled") ~= false then
             keep[p.key] = true
             local g = state[p.key]
-            if not g then g = { ratio = {}, costBase = {} }; state[p.key] = g end
-            if fresh then g.ratio, g.costBase, g.maxCt, g.maxCut, g.base = {}, {}, nil, nil, nil end
+            if not g then g = { ratio = {}, sure = {}, costBase = {} }; state[p.key] = g end
+            if fresh then g.ratio, g.sure, g.costBase, g.maxCt, g.maxCut, g.base = {}, {}, {}, nil, nil, nil end
             g.id = Engine.Known(p.cast)
             g.alsoId = Engine.Known(p.also)
             g.refIds = knownEach(p.refs)
@@ -612,7 +653,19 @@ function Engine.Refresh()
             if active or g.wait then any = true end
         end
     end
-    poll(inCombat or any)
+    -- Retail's procs all come from events, so nothing is checked on a clock.
+    poll(not DUI.IS_RETAIL and (inCombat or any))
+end
+
+-- The last look at the usual speeds before a fight hides the buffs: the game says
+-- a fight starts just before it does.
+local function lastLook()
+    if not learned then return end
+    readAt = readAt + 1
+    for _, p in ipairs(ns.Data.Mine()) do
+        local g = state[p.key]
+        if g and p.buff then CHECKS[p.mode](p, g, GetTime()) end
+    end
 end
 
 local soon = DUI.Soon(function() Engine.Refresh() end)
@@ -661,8 +714,17 @@ function Engine.Start(mod)
     if started then return end
     started = true
     inCombat = InCombatLockdown() == true
-    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() inCombat = true; soon() end)
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() lastLook(); inCombat = true; soon() end)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() inCombat = false; soon() end)
+    DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW", onOverlay)
+    DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE", onOverlay)
+    DUI.RegisterEvent("PLAYER_LOGOUT", function() Engine.GameAlert(false) end)
+    if DUI.IS_RETAIL then
+        Engine.Learn()
+        Engine.GameAlert(true)
+        soon()
+        return
+    end
     for _, e in ipairs({ "SPELL_UPDATE_USABLE", "UPDATE_SHAPESHIFT_FORM", "PLAYER_ENTERING_WORLD" }) do
         DUI.RegisterEvent(e, soon)
     end
@@ -684,10 +746,7 @@ function Engine.Start(mod)
     end
     DUI.On("TargetDodgedYou", onTargetDodged)
     DUI.On("DodgeWindowEnded", function() if dodgedAt then dodgedAt = nil; soon() end end)
-    DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW", onOverlay)
-    DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE", onOverlay)
     DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", onCooldowns)
-    DUI.RegisterEvent("PLAYER_LOGOUT", function() Engine.GameAlert(false) end)
     Engine.Learn()
     Engine.GameAlert(true)
     soon()

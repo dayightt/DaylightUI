@@ -349,7 +349,7 @@ local function famReadable(state, fam)
     if not state.secret then return true end
     local r = state.readable[fam]
     if r == nil then
-        r = ranksReadable(fam.single) and ranksReadable(fam.group)
+        r = ranksReadable(fam.buffs or fam.single) and ranksReadable(fam.group)
         state.readable[fam] = r
     end
     return r
@@ -389,17 +389,41 @@ local function inRange(u)
     return v
 end
 
+local function isMe(u)
+    if u == "player" then return true end
+    local v = look.me[u]
+    if v == nil then v = call(UnitIsUnit, u, "player") == true; look.me[u] = v end
+    return v
+end
+
 -- Whether a unit wants the buff: mana buffs for mana users, Battle Shout for
 -- melee (a healing hybrid doesn't swing).
-local HEAL_HYBRID = { PALADIN = true, DRUID = true, SHAMAN = true }
+local HEAL_HYBRID = { PALADIN = true, DRUID = true, SHAMAN = true, MONK = true }
+local INTELLECT = 4 -- the client's number for the stat
+-- Retail: whether your specialization's own stat is Intellect; nil when it won't say.
+local function myStatIsIntellect()
+    local S = C_SpecializationInfo
+    local spec = S and call(S.GetSpecialization)
+    if type(spec) ~= "number" then return nil end
+    local ok, _, _, _, _, _, stat = read(S.GetSpecializationInfo, spec)
+    stat = ok and plain(stat) or nil
+    if type(stat) ~= "number" then return nil end
+    return stat == INTELLECT
+end
 local function benefits(u, fam)
     if not fam.benefit then return true end
+    if DUI.IS_RETAIL and isMe(u) then
+        local int = myStatIsIntellect()
+        if int ~= nil then return int == (fam.benefit == "mana") end
+    end
     local _, class = UnitClass(u)
     class = plain(class)
     if type(class) ~= "string" then return false end
-    if fam.benefit == "mana" then return Data.MANA_USERS[class] == true end
-    if not Data.MELEE[class] then return false end
     local role = UnitGroupRolesAssigned and plain(UnitGroupRolesAssigned(u))
+    if fam.benefit == "mana" then
+        return Data.MANA_USERS[class] == true and not (DUI.IS_RETAIL and role == "TANK")
+    end
+    if not Data.MELEE[class] then return false end
     return not (role == "HEALER" and HEAL_HYBRID[class])
 end
 
@@ -413,13 +437,6 @@ local function tokens()
         for i = 1, 4 do out[#out + 1] = "party" .. i end
     end
     return out
-end
-
-local function isMe(u)
-    if u == "player" then return true end
-    local v = look.me[u]
-    if v == nil then v = call(UnitIsUnit, u, "player") == true; look.me[u] = v end
-    return v
 end
 
 -- A member's raid buffs can carry over from the last look while none of their
@@ -650,8 +667,7 @@ function Reminder.Collect()
     hasLast, hasNow = hasNow, hasLast
     wipe(hasNow)
     Reminder.nextLook, Reminder.giving, Reminder.unread = nil, false, {}
-    local c = cfg()
-    if not c or c.enabled ~= true then return out end
+    if not Reminder.Enabled() then return out end
     local away = Reminder.Away()
     local fighting = Reminder.Fighting()
     if away then

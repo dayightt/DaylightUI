@@ -215,7 +215,7 @@ Pages.PARTS = {
           presets = {
               { id = "below", label = "Under your frame", sub = "Slides out from under your frame as you cast.", set = {
                   { "UnitFrames", "playerCastbar.at", "below" } } },
-              { id = "middle", label = "Between the frames", sub = "In the middle, the swing timers fanning out under it.", set = {
+              { id = "middle", label = "Between the frames", sub = DUI.ForGame("In the middle, the swing timers fanning out under it.", "In the middle, between your frame and your target's."), set = {
                   { "UnitFrames", "playerCastbar.at", "middle" }, { "UnitFrames", "swing.attach", true } } },
           },
           ask = "Where should your cast bar sit?",
@@ -375,6 +375,8 @@ end
 -- Whether a question can be asked now: its module is loaded and not handed
 -- to another addon, its look can show and its options exist.
 function Pages.Asks(q)
+    -- forever: about a part made for WoW: Forever alone, which never runs on retail.
+    if q.forever and DUI.IS_RETAIL then return false end
     if q.needs and not Pages.Loaded(q.needs) then return false end
     local flow = DUI.Installer and DUI.Installer.flow
     local mod = q.needs and Pages.Module(q.needs)

@@ -21,9 +21,16 @@ local function color(key, label, when, desc)
     return { type = "color", key = "colors." .. key, label = label, desc = desc,
              hidden = function(get) return get("colors." .. when.key .. "Mode") ~= when.mode end }
 end
-local function groupColor(key, label)
-    return color(key, label, { key = "head", mode = "group" },
-                 "This group's header. The other pages use the six colors in turn.")
+-- game: "forever" or "retail" when the group is only on that sheet.
+local function groupColor(key, label, game)
+    local c = color(key, label, { key = "head", mode = "group" },
+                    "This group's header. The other pages use the six colors in turn.")
+    local hidden = c.hidden
+    c.hidden = function(get)
+        if game and (game == "retail") ~= (DaylightUI.IS_RETAIL == true) then return true end
+        return hidden(get)
+    end
+    return c
 end
 
 ns.OPTIONS = { pages = {
@@ -37,7 +44,8 @@ ns.OPTIONS = { pages = {
               desc = "How big the window is. Other windows still open beside it when they fit." },
             { type = "dropdown", key = "statsOpen", label = "Open stat groups", values = { auto = "By class and spec", all = "All" },
               order = { "auto", "all" },
-              desc = "Which stat groups start open. By class and spec: Attributes and the one that matters for you. Groups you open or fold yourself are remembered for each character." },
+              desc = "Which stat groups start open. By class and spec: Attributes and the one that matters for you. Groups you open or fold yourself are remembered for each character.",
+              hidden = function() return DaylightUI.IS_RETAIL end },   -- retail's two groups both start open
         } },
         { label = "Borders and background", items = lookRows },
         { label = "Look", items = {
@@ -57,11 +65,12 @@ ns.OPTIONS = { pages = {
             mode("head", "Header colors", HEAD_MODES, { "accent", "group", "class", "gradient", "custom" },
                  "The stat group headers and the headers on the other pages. Each its own: a color per stat group, used in turn on the other pages."),
             groupColor("attributes", "Attributes"),
-            groupColor("attack", "Attack"),
-            groupColor("ranged", "Ranged"),
-            groupColor("spell", "Spell"),
-            groupColor("defense", "Defense"),
-            groupColor("resistances", "Resistances"),
+            groupColor("attack", "Attack", "forever"),
+            groupColor("attack", "Enhancements", "retail"),   -- retail's second group borrows Attack's color
+            groupColor("ranged", "Ranged", "forever"),
+            groupColor("spell", "Spell", "forever"),
+            groupColor("defense", "Defense", "forever"),
+            groupColor("resistances", "Resistances", "forever"),
             color("head", "Custom header color", { key = "head", mode = "custom" }, "Every header in this color, when Header colors is One color."),
             mode("line", "Header lines", LINE_MODES, { "tab", "accent", "class", "gradient", "custom" },
                  "The thin line under each header. Like the tab underline: whatever Tab underline below is set to. Class gradient uses your class's colors from the Gradients page."),

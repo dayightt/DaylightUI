@@ -16,7 +16,7 @@ local Insp = {}
 ns.Window = Insp
 
 Insp.NAME = "DaylightUIInspect"
-Insp.W, Insp.H = 720, 624
+Insp.W, Insp.H = 720, DUI.IS_RETAIL and 640 or 624   -- retail has a button under the weapons
 
 function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key] end
 
@@ -35,6 +35,35 @@ function Insp.UnitOf()
     return type(u) == "string" and u or nil
 end
 
+-- Retail's level: scaled down shows both ("80 (83)"), hidden is "??".
+local function retailLevel(unit)
+    local level = UnitLevel(unit)
+    local now = type(UnitEffectiveLevel) == "function" and UnitEffectiveLevel(unit) or level
+    if secret(level) or type(level) ~= "number" or secret(now) or type(now) ~= "number" then return nil end
+    if level == -1 or now == -1 then return "??" end
+    if now ~= level then return string.format(EFFECTIVE_LEVEL_FORMAT or "%s (%s)", now, level) end
+    return tostring(level)
+end
+
+-- Retail: level, race, spec and class as the character window writes them, then a dot for the guild's
+-- link after it (GuildCard.lua).
+local function retailSub(unit, className, token, guild)
+    local Colors = DUI.Char.Colors
+    local class = ""
+    if type(className) == "string" and not secret(className) then
+        class = Colors.Wrap(className, DUI.Style.ClassTextColor(token))
+        local S = C_SpecializationInfo
+        local id = type(S) == "table" and type(S.GetInspectSpecialization) == "function" and S.GetInspectSpecialization(unit) or nil
+        class = Colors.SpecAndClass(id, unit, class)
+    end
+    local race = UnitRace(unit)
+    if secret(race) or type(race) ~= "string" then race = "" end
+    local level = retailLevel(unit)
+    local out = level and string.format(L["Level %s %s %s"], Colors.Wrap(level, DUI.Style.Pop()), race, class) or class
+    if guild then out = out .. " ·" end
+    return out
+end
+
 -- Title: their name in class color; sub line: level, class, guild.
 -- A secret class (identity restricted) keeps a plain white title and is left out of the
 -- sub line.
@@ -44,6 +73,13 @@ local function header(f, unit)
     local level = UnitLevel(unit)
     local guild = type(GetGuildInfo) == "function" and GetGuildInfo(unit) or nil
     if secret(guild) or type(guild) ~= "string" or guild == "" then guild = nil end
+    if DUI.IS_RETAIL then
+        f.subWords = retailSub(unit, className, token, guild)
+        Win.SetTitle(f, DUI.UnitName(unit, "inspect") or "", color, f.subWords)
+        ns.GuildCard.Link(f, guild)
+        Win.SetPortrait(f, unit)
+        return
+    end
     local sub = ""
     if type(level) == "number" and not secret(level) then
         if type(className) == "string" and not secret(className) then
@@ -71,11 +107,19 @@ local function place(f)
     if not (g and Win.Followers.PlaceOn(f, g)) then f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
 end
 
+-- A page with a size of its own (retail's talents), fitted to the screen each time.
+function Insp.FitPage(id)
+    local def = id and Insp.frame.defs[id]
+    if def and def.size then def.w, def.h = def.size() end
+end
+
 -- A page of this window only; the game's frame keeps its own tab.
 function Insp.Show(page)
     local f = Insp.frame
     page = page or f.current or (ns.PAGES[1] and ns.PAGES[1].id)
     if not (page and f.defs[page]) then return end
+    Insp.FitPage(page)
+    if ns.GuildCard then ns.GuildCard.Close() end
     Win.PickTab(f, page)
     Win.ShowPage(f, page)
 end
@@ -164,6 +208,7 @@ function Insp.InitSwap()
         game = Insp.Game,
         addon = "Blizzard_InspectUI",
         apply = pick,
+        stick = false,   -- the game's inspect window resets the character's pose with R3
     })
 end
 
@@ -273,7 +318,7 @@ function Insp.Build(mod)
     local tabs = {}
     for _, p in ipairs(ns.PAGES) do
         -- Made the first time it shows (Win.ShowPage), in a fight too: nothing on it is protected.
-        Win.AddPage(f, p.id, { Build = p.Build, Fill = p.Fill, w = p.w or Insp.W, h = p.h or Insp.H, pieces = p.pieces })
+        Win.AddPage(f, p.id, { Build = p.Build, Fill = p.Fill, w = p.w or Insp.W, h = p.h or Insp.H, size = p.size, pieces = p.pieces })
         tabs[#tabs + 1] = { id = p.id, text = p.text }
     end
     -- Left of the X, before the tabs line up from it: the game's own window instead.
@@ -291,6 +336,18 @@ function Insp.Build(mod)
     Win.Drag(f, { save = Insp.SaveSpot, reset = Insp.ResetSpot })
     Win.WheelScale(f, function() return ns.Setting("scale") end, function(v) DUI:Set("Inspect", "scale", v) end)
     DUI.Movers.onResetAll[#DUI.Movers.onResetAll + 1] = Insp.ResetSpot   -- /dui reset
+    if DUI.IS_RETAIL then
+        -- What the game's own window repaints for while it's open.
+        local function theirs(unit) return Win.IsOpen(f) and not secret(unit) and unit == Insp.unit end
+        for _, e in ipairs({ "UNIT_LEVEL", "UNIT_NAME_UPDATE", "UNIT_PORTRAIT_UPDATE" }) do
+            DUI.RegisterEvent(e, function(_, unit) if theirs(unit) then header(f, unit) end end)
+        end
+        DUI.RegisterEvent("INSPECT_HONOR_UPDATE", function()
+            if Win.IsOpen(f) and f.current == "pvp" then ns.PvpPage.Fill(f.pages.pvp) end
+        end)
+        DUI.RegisterEvent("PORTRAITS_UPDATED", function() if Win.IsOpen(f) and Insp.unit then Win.SetPortrait(f, Insp.unit) end end)
+        DUI.RegisterEvent("UNIT_MODEL_CHANGED", function(_, unit) if theirs(unit) then ns.Model.Changed() end end)
+    end
     DUI.RegisterEvent("INSPECT_READY", function(_, guid) Insp.Ready(guid) end)
     DUI.RegisterEvent("UNIT_INVENTORY_CHANGED", function(_, unit) Insp.ItemsChanged(unit) end)
     Insp.follow = Win.Follow({ key = "inspect", frames = { inspect = Insp.Game }, aside = { inspect = true },

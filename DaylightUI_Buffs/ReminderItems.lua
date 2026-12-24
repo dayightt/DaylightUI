@@ -42,7 +42,7 @@ end
 
 local function bagOwned()
     local h = H()
-    return not atMaxLevel() and h.itemCount(Data.SLEEPING_BAG.item) > 0
+    return Data.SLEEPING_BAG ~= nil and not atMaxLevel() and h.itemCount(Data.SLEEPING_BAG.item) > 0
 end
 
 -- The sleep timer: while you sleep in the bag (its own aura on you), a
@@ -62,6 +62,7 @@ end
 
 -- The one icon that shows while resting: the sleep timer.
 function Items.SleepTimer(state, out)
+    if not Data.SLEEPING_BAG then return end
     local h = H()
     local c = cfg()
     local bag = Data.SLEEPING_BAG
@@ -113,6 +114,7 @@ local NUM_BAGS = 4
 local foods -- [itemID] = count, kept until the bags change
 
 local function isFood(id, name)
+    if Data.FOODS then return Data.FOODS[id] == true end
     local h = H()
     local ok, _, _, _, _, _, class = h.read(C_Item.GetItemInfoInstant, id)
     if not ok or h.plain(class) ~= (Enum and Enum.ItemClass and Enum.ItemClass.Consumable or 0) then return false end
@@ -124,7 +126,7 @@ local function scanFood()
     local found = {}
     local name = h.spellName(Data.FOOD_SPELL)
     local C = C_Container
-    if not name or type(C) ~= "table" then return found end
+    if not (name or Data.FOODS) or type(C) ~= "table" then return found end
     for bag = 0, NUM_BAGS do
         for slot = 1, (h.call(C.GetContainerNumSlots, bag) or 0) do
             local id = h.call(C.GetContainerItemID, bag, slot)
@@ -186,6 +188,13 @@ local function wellFed(state, out)
     if state.secret and not h.ranksReadable({ Data.WELL_FED }) then return end
     local aura = h.auraByName("player", name)
     if aura == nil then return end
+    -- Retail's Hearty foods leave a Well Fed with a name of its own.
+    for _, id in ipairs(Data.WELL_FED_ALSO or {}) do
+        if aura == false then
+            aura = h.auraByName("player", h.spellName(id))
+            if aura == nil then return end
+        end
+    end
     local latest, unknown = nil, false
     if aura then
         latest = h.endsAt(aura)
@@ -216,6 +225,62 @@ local function wellFed(state, out)
         e.item, e.tipItem, e.tipSpell = id, id, nil
         e.icon, e.count, e.macro = h.itemIcon(id), list[id], useMacro(id)
         if picker and next(list) then e.foods = list end
+    end
+    out[#out + 1] = e
+end
+
+-- ---------------------------------------------------------------------
+-- Retail's flasks and augment runes
+-- ---------------------------------------------------------------------
+
+-- list: { item, the buff it gives }, strongest first; any one of the buffs will
+-- do. The click uses the pick, else the kind you last had on, else the strongest
+-- you carry and are high enough for.
+local function drink(state, out, key, list, minutes, mine)
+    local h = H()
+    local ids, seen = {}, {}
+    for _, it in ipairs(list) do
+        if not seen[it[2]] then seen[it[2]] = true; ids[#ids + 1] = it[2] end
+    end
+    if state.secret and not h.ranksReadable(ids) then return end
+    local store = h.charStore()
+    local ends
+    for _, id in ipairs(ids) do
+        local aura = h.playerAura(id)
+        if aura == nil then return end
+        if aura then
+            if store then store[key] = id end
+            ends = h.below(state, aura, minutes)
+            if not ends then return end
+            break
+        end
+    end
+    local level = h.call(UnitLevel, "player") or 0
+    local choices, best, last = {}, nil, nil
+    for _, it in ipairs(list) do
+        local n = h.itemCount(it[1])
+        if n > 0 then
+            local ok, _, _, _, _, need = h.read(C_Item.GetItemInfo, it[1])
+            need = ok and tonumber(h.plain(need)) or 0
+            if level >= need then
+                choices[it[1]] = n
+                best = best or it[1]
+                if not last and store and store[key] == it[2] then last = it[1] end
+            end
+        end
+    end
+    local auto = last or best
+    local shown = auto or list[1][1]
+    local picker = BL.Reminder.Config().picker == true
+    local picks = cfg().statPick
+    local pin = type(picks) == "table" and type(picks[mine]) == "table" and picks[mine][key]
+    if picker and pin and choices[pin] then shown = pin end
+    local name = h.itemName(shown)
+    local e = { key = key, kind = "item", section = "items", short = key == "rune" and L["Rune"] or L["Flask"],
+                tipItem = shown, icon = h.itemIcon(shown), expireAt = ends, count = choices[shown] or 0, itemName = name }
+    if auto then
+        e.item, e.macro, e.autoItem = shown, useMacro(shown), auto
+        if picker then e.choices = choices end
     end
     out[#out + 1] = e
 end
@@ -429,10 +494,12 @@ end
 function Items.Collect(state, out, mine)
     if state.pvp then return end
     local c = cfg()
-    if c.camp == true then camp(state, out) end
+    if Data.CAMP and c.camp == true then camp(state, out) end
     if c.bag == true then sleepingBag(state, out) end
     if c.wellFed == true then wellFed(state, out) end
-    if c.censer == true then censer(state, out) end
+    if Data.CENSER and c.censer == true then censer(state, out) end
+    if Data.FLASKS and c.flask == true then drink(state, out, "flask", Data.FLASKS, c.flaskBelow, mine) end
+    if Data.RUNES and c.rune == true then drink(state, out, "rune", Data.RUNES, 0, mine) end
     scrolls(state, out, mine)
     if c.oil == true and BL.ReminderSelf then BL.ReminderSelf.Weapons(state, out, mine, false, true) end
 end
@@ -448,6 +515,7 @@ end
 function Items.WantsBags()
     local c = cfg()
     return c.bag == true or c.wellFed == true or c.censer == true or c.oil == true or anyStat()
+        or c.flask == true or c.rune == true
 end
 
 function Items.Watch(want)
@@ -468,7 +536,7 @@ BL.Reminder.handlers.items = function(event, isLogin, isReload)
         local store = H().charStore()
         local saved = store and store.sleep
         if store then store.sleep = nil end
-        if isReload == true and type(saved) == "table" and type(saved.ends) == "number" and saved.ends > GetTime() then
+        if Data.SLEEPING_BAG and isReload == true and type(saved) == "table" and type(saved.ends) == "number" and saved.ends > GetTime() then
             local stacks = tonumber(saved.stacks) or 0
             sleep = { startedAt = saved.ends - math.max(1, Data.SLEEPING_BAG.stacks - stacks) * 60, stacks = stacks }
         elseif isLogin == true then

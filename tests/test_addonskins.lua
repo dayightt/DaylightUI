@@ -2170,6 +2170,64 @@ T.test("spoken: its settings pages keep the game's settings window look", functi
     spokenDone()
 end)
 
+-- Spoken's subtitle keeps "(Stopped)" in the label's place, hidden by its alpha.
+T.test("spoken: the subtitle's hidden words stay hidden, on a palette change too", function()
+    local S
+    login(function()
+        S = fakeSpoken()
+        S.Subtitle = { Build = function(self)
+            local row = CreateFrame("Frame", nil, UIParent)
+            self.frame = row
+            for _, key in ipairs({ "title", "dot", "label", "pausedLabel" }) do
+                self[key] = row:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+                self[key]:SetTextColor(0.62, 0.62, 0.62)
+            end
+            self.pausedLabel:SetAlpha(0)
+        end }
+    end)
+    stub.RunTimers()
+    stub.AlphaRule = true    -- a text color's alpha is the text's alpha, as in game
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() stub.AlphaRule = nil end
+    local Kit, sub = stub.skins.Kit, S.Subtitle
+    sub:Build()
+    T.eq((sub.label:GetTextColor()), Kit.DIM[1], "its words in Daylight UI's ink")
+    T.eq(sub.label:GetAlpha(), 1, "the label shows")
+    T.eq(sub.pausedLabel:GetAlpha(), 0, "(Stopped) stays hidden")
+    -- Stopped: the two swap. A new palette then recolors both as they are now.
+    sub.pausedLabel:SetAlpha(1)
+    sub.label:SetAlpha(0)
+    local role
+    for _, k in ipairs({ "LABEL", "OFF", "TEXT", "VALUE", "TITLE" }) do
+        if DaylightUI.Style.INK[k] == Kit.DIM then role = "ink." .. k:lower() end
+    end
+    T.truthy(role, "Kit.DIM is one of the palette's inks")
+    DaylightUI:Set("general", "palette", { [role] = { 0.9, 0.1, 0.2 } })
+    stub.RunTimers()
+    T.eq((sub.pausedLabel:GetTextColor()), 0.9, "the new color")
+    T.eq(sub.pausedLabel:GetAlpha(), 1, "(Stopped) shows")
+    T.eq(sub.label:GetAlpha(), 0, "the label stays hidden")
+    -- A color Spoken gives it afterwards is Spoken's to keep.
+    sub.label:SetTextColor(0, 1, 0, 1)
+    DaylightUI:Set("general", "palette", { [role] = { 0.1, 0.1, 0.9 } })
+    stub.RunTimers()
+    T.eq((sub.label:GetTextColor()), 0, "left alone")
+    T.eq((sub.pausedLabel:GetTextColor()), 0.1)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.AlphaRule = nil
+    spokenDone()
+end)
+
+T.test("skins: text whose alpha is secret is recolored with that alpha, without an error", function()
+    login()
+    local Kit = stub.skins.Kit
+    local fs = CreateFrame("Frame", nil, UIParent):CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetAlphaFromBoolean(stub.Secret(false), 1, 0)
+    Kit.Font(fs, 12, Kit.DIM)
+    T.truthy(DaylightUI.IsSecret(fs.__textColor[4]), "its own alpha handed back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("spoken: its EllesmereUI look stays its own", function()
     local S
     login(function() S = fakeSpoken(true) end)

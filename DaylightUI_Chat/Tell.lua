@@ -38,6 +38,8 @@ end
 -- Parses "/w First Last message" once the name is followed by a space. Returns
 -- the target and message if the name has a non-English letter, else nil.
 function Tell.Parse(text)
+    -- Two-word names are WoW: Forever's; on retail the second word is the message.
+    if DaylightUI.IS_RETAIL then return nil end
     learnCommands()
     local cmd, rest = string.match(text, "^(/%S+)%s+(.*)$")
     if not cmd then return nil end

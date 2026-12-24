@@ -64,10 +64,11 @@ local Flight = {
     },
 }
 ns.Flight = Flight
-ns.features[#ns.features + 1] = Flight
+-- The routes and their times are WoW: Forever's, so nothing here starts on retail.
+if not DUI.IS_RETAIL then ns.features[#ns.features + 1] = Flight end
 
 -- Its color pair, on General > Gradients with the breath bar's.
-if DUI.Gradients then
+if DUI.Gradients and not DUI.IS_RETAIL then
     DUI.Gradients.Register(Flight.GRADIENT, { group = "timer", label = "Flight",
         lo = { 0.40, 0.30, 0.55 }, hi = { 1.00, 0.78, 0.55 } })
 end

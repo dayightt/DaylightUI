@@ -436,6 +436,12 @@ local function rColor(key, label, desc, extra)
     return rem(t)
 end
 
+-- A row for something retail doesn't have: left out there.
+local function foreverOnly(row)
+    if DUI.IS_RETAIL then row.hidden = function() return true end end
+    return row
+end
+
 local function myClass()
     local _, class = UnitClass("player")
     class = BL.Plain(class)
@@ -500,7 +506,7 @@ local function handRow(hand, label, isImbue, hidden, disabled)
             local values, order = { auto = L["Auto"], off = L["Off"] }, { "auto", "off" }
             for _, b in ipairs(BL.ReminderData.WEAPON_BUFFS) do
                 if (b.imbue == true) == isImbue and (not b.class or b.class == myClass()) then
-                    local name = b.name or (b.spells and C_Spell and BL.Plain(C_Spell.GetSpellName(b.spells[1]))) or b.key
+                    local name = b.name or (b.item and C_Item and BL.Plain(C_Item.GetItemNameByID(b.items[#b.items])) or b.item) or (b.spells and C_Spell and BL.Plain(C_Spell.GetSpellName(b.spells[1]))) or b.key
                     values[b.key] = name
                     order[#order + 1] = b.key
                 end
@@ -612,7 +618,7 @@ local function reminderLook()
 end
 
 local RAID_NAMES = { fortitude = "Power Word: Fortitude", wild = "Mark of the Wild", intellect = "Arcane Intellect",
-                     spirit = "Divine Spirit", shout = "Battle Shout" }
+                     spirit = "Divine Spirit", shout = "Battle Shout", skyfury = "Skyfury", bronze = "Blessing of the Bronze" }
 
 local function reminderRaid()
     local rows = {
@@ -626,9 +632,11 @@ local function reminderRaid()
             "The raid buffs someone in your group could give you and you lack. They can't be clicked."),
         soundRow("raid", "Raid buffs sound"),
     }
-    for _, key in ipairs({ "fortitude", "wild", "intellect", "spirit", "shout" }) do
+    for _, key in ipairs(DUI.ForGame({ "fortitude", "wild", "intellect", "spirit", "shout" },
+        { "fortitude", "wild", "intellect", "shout", "skyfury", "bronze" })) do
         rows[#rows + 1] = rToggle("raid.on." .. key, RAID_NAMES[key], "Reminds of this raid buff. When off, it never shows.", { search = "Raid buffs" })
     end
+    if DUI.IS_RETAIL then return rows end
     rows[#rows + 1] = rToggle("raid.blessings", "Blessings", "A paladin's blessings you lack, one per paladin in your group.", { search = "Raid buffs" })
     rows[#rows + 1] = rToggle("raid.shadow", "Shadow Protection", "Asked for only once someone in your group already wears it.", { search = "Raid buffs" })
     return rows
@@ -646,7 +654,7 @@ local function classBuffMenu()
         function()
             local k = {}
             for _, b in ipairs(list()) do k[#k + 1] = b.key end
-            if myClass() == "HUNTER" then k[#k + 1] = "huntertracking" end
+            if myClass() == "HUNTER" and not DUI.IS_RETAIL then k[#k + 1] = "huntertracking" end
             return k
         end,
         function()
@@ -673,12 +681,15 @@ local function classBuffMenu()
             for _, b in ipairs(list()) do if BL.ReminderSelf.ClassBuffOn(b) then n = n + 1 end end
             return string.format(L["%d on"], n)
         end,
-        function() return myClass() == "MAGE" or #list() == 0 and myClass() ~= "HUNTER" end)
+        function() return myClass() == "MAGE" or #list() == 0 and (DUI.IS_RETAIL or myClass() ~= "HUNTER") end)
 end
 
 -- Typed-in spells: a box to add one, then a line per spell with its class
 -- menu and Remove.
 local CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
+if DUI.IS_RETAIL then
+    for _, c in ipairs({ "DEATHKNIGHT", "MONK", "DEMONHUNTER", "EVOKER" }) do CLASSES[#CLASSES + 1] = c end
+end
 local LINE_H = 28
 local customList = { type = "custom", label = "Custom spells",
     build = function(row)
@@ -720,12 +731,15 @@ local customList = { type = "custom", label = "Custom spells",
             DUI.Style.InkText(line.text, "TEXT")
             line.del:SetScript("OnClick", function() BL.ReminderSelf.RemoveCustom(id); refreshPanel() end)
             line.classes:SetScript("OnClick", function(self)
-                local values = {}
-                for _, c in ipairs(CLASSES) do values[c] = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[c]) or c end
+                local values, inks = {}, {}
+                for _, c in ipairs(CLASSES) do
+                    values[c] = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[c]) or c
+                    if DUI.IS_RETAIL then inks[c] = { DUI.Style.ClassTextColor(c) } end
+                end
                 W.OpenMenu(self, CLASSES, values, nil, function(c)
                     local cl = (DaylightUI:Get(BL.MODULE, R .. "self.custom.classes") or {})[id]
                     BL.ReminderSelf.SetCustomClass(id, c, type(cl) == "table" and cl[c] == false)
-                end, 180, { keepOpen = true, rows = #CLASSES, checked = function(c)
+                end, 180, { keepOpen = true, rows = #CLASSES, inks = inks, checked = function(c)
                     local cl = (DaylightUI:Get(BL.MODULE, R .. "self.custom.classes") or {})[id]
                     return not (type(cl) == "table" and cl[c] == false)
                 end })
@@ -826,9 +840,9 @@ local function reminderSelf()
     return {
         whereRow("self", "Self buffs: where to show"),
         soundRow("self", "Self buffs sound"),
-        rToggle("self.mageArmor", "Mage armors",
+        foreverOnly(rToggle("self.mageArmor", "Mage armors",
             "Reminds you when no Frost Armor, Ice Armor or Mage Armor is up. The icon is the one you last had on; click it to cast it.",
-            { hidden = notClass("MAGE") }),
+            { hidden = notClass("MAGE") })),
         classBuffMenu(),
         rToggle("self.imbue", myClass() == "ROGUE" and "Poisons" or "Weapon imbues",
             "Reminds you when a weapon has no poison or imbue. Click the icon to put one on.",
@@ -843,18 +857,18 @@ local function reminderSelf()
             "A hand set to an item you don't carry shows nothing. When off, it still shows, grayed. A warlock's stone shows its Create spell instead."),
         rSlider("self.weaponBelow", "Weapons show below, in minutes", 0, 10, 1,
             "Shows a weapon reminder before a poison, imbue, stone or oil runs out. At 0 only once it has run out."),
-        rToggle("self.sacrifice", C_Spell and BL.Plain(C_Spell.GetSpellName(18788)) or "Demonic Sacrifice",
+        foreverOnly(rToggle("self.sacrifice", C_Spell and BL.Plain(C_Spell.GetSpellName(18788)) or "Demonic Sacrifice",
             "With the Demonic Sacrifice talent, reminds you when its buff is missing. Click to summon the demon, then again to sacrifice it.",
-            { hidden = notClass("WARLOCK") }),
-        rDrop("self.demon", "Demon to sacrifice",
+            { hidden = notClass("WARLOCK") })),
+        foreverOnly(rDrop("self.demon", "Demon to sacrifice",
             { auto = "Auto", imp = "Imp", voidwalker = "Voidwalker", succubus = "Succubus", felhunter = "Felhunter" },
             { "auto", "imp", "voidwalker", "succubus", "felhunter" },
             "Auto: any sacrifice buff counts, and the demon that is out is sacrificed (else the Imp is summoned).",
-            { hidden = notClass("WARLOCK"), disabled = off("self.sacrifice") }),
-        rToggle("self.gather", "Gathering tracking", "Reminds you when no gathering tracking is on. Click to track herbs first, else minerals."),
-        rToggle("self.gatherClassTrack", "Ignore if class tracking is on",
-            "A class's own tracking on the minimap (a hunter's, a paladin's) hides the gathering reminder.", { disabled = off("self.gather") }),
-        rToggle("self.treasure", C_Spell and BL.Plain(C_Spell.GetSpellName(2481)) or "Find Treasure", "Reminds dwarves when Find Treasure is off."),
+            { hidden = notClass("WARLOCK"), disabled = off("self.sacrifice") })),
+        foreverOnly(rToggle("self.gather", "Gathering tracking", "Reminds you when no gathering tracking is on. Click to track herbs first, else minerals.")),
+        foreverOnly(rToggle("self.gatherClassTrack", "Ignore if class tracking is on",
+            "A class's own tracking on the minimap (a hunter's, a paladin's) hides the gathering reminder.", { disabled = off("self.gather") })),
+        foreverOnly(rToggle("self.treasure", C_Spell and BL.Plain(C_Spell.GetSpellName(2481)) or "Find Treasure", "Reminds dwarves when Find Treasure is off.")),
         customList,
         groupList,
     }
@@ -889,33 +903,42 @@ end
 
 local function reminderItemsCard()
     local function off(key) return function(get) return get(R .. key) ~= true end end
-    return {
+    local rows = {
         whereRow("items", "Consumables: where to show"),
         soundRow("items", "Consumables sound"),
-        rToggle("items.camp", "Camp Benefits", "Reminds you when the Camp Benefits campfire buff is missing.", { search = "Campfire" }),
-        rToggle("items.bag", "Sleeping bag",
-            "Reminds you when your Well-Rested buff is missing or under 3 stacks. Only while a Cozy Sleeping Bag is in your bags and you are below max level. Click the icon to use it."),
-        rSlider("items.bagBelow", "Sleeping bag show below, in minutes", 0, 10, 1,
-            "Also reminds you this many minutes before Well-Rested runs out. At 0, never early.", { disabled = off("items.bag") }),
-        rToggle("items.bagTimer", "Sleep timer", "Counts down to three Well-Rested stacks while you sleep in the bag.", { disabled = off("items.bag") }),
+        foreverOnly(rToggle("items.camp", "Camp Benefits", "Reminds you when the Camp Benefits campfire buff is missing.", { search = "Campfire" })),
+        foreverOnly(rToggle("items.bag", "Sleeping bag",
+            "Reminds you when your Well-Rested buff is missing or under 3 stacks. Only while a Cozy Sleeping Bag is in your bags and you are below max level. Click the icon to use it.")),
+        foreverOnly(rSlider("items.bagBelow", "Sleeping bag show below, in minutes", 0, 10, 1,
+            "Also reminds you this many minutes before Well-Rested runs out. At 0, never early.", { disabled = off("items.bag") })),
+        foreverOnly(rToggle("items.bagTimer", "Sleep timer", "Counts down to three Well-Rested stacks while you sleep in the bag.", { disabled = off("items.bag") })),
         rToggle("items.wellFed", "Well Fed", "Reminds you when you have no Well Fed buff. Click the icon to eat.", { search = "Food" }),
         rSlider("items.wellFedBelow", "Well Fed show below, in minutes", 0, 10, 1,
             "Also reminds you this many minutes before Well Fed runs out. At 0, never early.", { disabled = off("items.wellFed") }),
-        rToggle("items.censer", "Arcane Censer",
-            "Reminds you in dungeons when Magical Awareness is missing, while an Arcane Censer is in your bags. Click the icon to use it."),
-        statMenu(),
-        rToggle("items.separate", "Scrolls and elixirs separately", "One icon for each ticked stat instead of one for the first."),
-        rToggle("items.stronger", "Show stronger buffs",
-            "Suggests a scroll or elixir from your bags when it gives more of its stat than the buff you have."),
-        rankRow("items.statLowRank", "Scrolls and elixirs rank to use",
-            "The highest or the lowest scroll or elixir you carry for each stat. A choice made by right-clicking wins."),
-        rSlider("items.statBelow", "Scrolls and elixirs show below, in minutes", 0, 10, 1,
-            "Shows a countdown before a scroll or elixir buff runs out. At 0 only once it has run out."),
+        foreverOnly(rToggle("items.censer", "Arcane Censer",
+            "Reminds you in dungeons when Magical Awareness is missing, while an Arcane Censer is in your bags. Click the icon to use it.")),
+        foreverOnly(statMenu()),
+        foreverOnly(rToggle("items.separate", "Scrolls and elixirs separately", "One icon for each ticked stat instead of one for the first.")),
+        foreverOnly(rToggle("items.stronger", "Show stronger buffs",
+            "Suggests a scroll or elixir from your bags when it gives more of its stat than the buff you have.")),
+        foreverOnly(rankRow("items.statLowRank", "Scrolls and elixirs rank to use",
+            "The highest or the lowest scroll or elixir you carry for each stat. A choice made by right-clicking wins.")),
+        foreverOnly(rSlider("items.statBelow", "Scrolls and elixirs show below, in minutes", 0, 10, 1,
+            "Shows a countdown before a scroll or elixir buff runs out. At 0 only once it has run out.")),
         rToggle("items.oil", "Weapon stones and oils", "Reminds you when a weapon has no stone or oil. Click the icon to put one on from your bags.",
             { search = "Sharpening Weightstone Wizard Oil" }),
         handRow("mhTemp", "Main hand stone or oil", false, nil, off("items.oil")),
         handRow("ohTemp", "Off hand stone or oil", false, function() return not canDual() end, off("items.oil")),
     }
+    if DUI.IS_RETAIL then
+        rows[#rows + 1] = rToggle("items.flask", "Flask",
+            "Reminds you when you have no flask on. Click the icon to drink the kind you last had, else the best you carry.")
+        rows[#rows + 1] = rSlider("items.flaskBelow", "Flask show below, in minutes", 0, 10, 1,
+            "Also reminds you this many minutes before your flask runs out. At 0, never early.", { disabled = off("items.flask") })
+        rows[#rows + 1] = rToggle("items.rune", "Augment rune",
+            "Reminds you when you have no augment rune on. Click the icon to use one.")
+    end
+    return rows
 end
 
 local PREVIEW = { type = "button", label = "Preview the buff bar",
@@ -963,8 +986,10 @@ BL.OPTIONS = { pages = {
           items = reminderCore() },
         { label = "Missing buffs look", desc = "How the row of missing buffs looks.", items = reminderLook() },
         { label = "Raid buffs", desc = "The raid buffs you give, and the ones others give that you lack.", items = reminderRaid() },
-        { label = "Self buffs", desc = "Your class's own buffs, weapon poisons and imbues, tracking and spells you add. Out of a fight only.", items = reminderSelf() },
-        { label = "Consumables", desc = "Food, scrolls and elixirs, the sleeping bag, the Arcane Censer, stones and oils. Out of a fight only.", items = reminderItemsCard() },
+        { label = "Self buffs", desc = DUI.ForGame("Your class's own buffs, weapon poisons and imbues, tracking and spells you add. Out of a fight only.",
+              "Your class's own buffs, poisons and imbues, and spells you add. Out of a fight only."), items = reminderSelf() },
+        { label = "Consumables", desc = DUI.ForGame("Food, scrolls and elixirs, the sleeping bag, the Arcane Censer, stones and oils. Out of a fight only.",
+              "Food, flasks, augment runes, stones and oils. Out of a fight only."), items = reminderItemsCard() },
         { label = "Combine into one icon", desc = "Categories set to Combine show as one icon; hover it to see them all.", items = {
             { type = "toggle", key = "settings.consolidateOnlyGroup", label = "Combine only in a group",
               desc = "Needs a category set to Combine (Categories page).", disabled = noneCombine },

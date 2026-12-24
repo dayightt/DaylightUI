@@ -391,7 +391,7 @@ function Rich.QuestPlayerClass(text)
     for _, unit in ipairs(groupUnits()) do
         local here = UnitExists(unit)
         if not isSecret(here) and here then
-            local first, last = UnitFullName(unit)
+            local first, last = DUI.FullName(unit)
             if isSecret(first) then first = nil end
             if isSecret(last) then last = nil end
             local match = type(first) == "string"
@@ -719,7 +719,7 @@ function Rich.UnitExtras(unit, add)
     add(rank)
     add(Tip.ZoneOf(unit))
     add(Players.ItemLevel(unit))
-    add(Players.SpecOrClass(unit))
+    add((Players.SpecOrClass(unit)))
     add((UnitRace(unit)))
     add((UnitFactionGroup(unit)))
     local cfg = Tip.Config()

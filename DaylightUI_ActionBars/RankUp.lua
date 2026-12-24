@@ -74,7 +74,8 @@ function RU.Slots(newID)
     return out
 end
 
-function RU.On() return DUI:Get("ActionBars", "rankUp") ~= false end
+-- Spell ranks are WoW: Forever's, so nothing here runs on retail.
+function RU.On() return not DUI.IS_RETAIL and DUI:Get("ActionBars", "rankUp") ~= false end
 
 local function holds(slot, name, rank)
     local kind, id = GetActionInfo(slot)
@@ -266,13 +267,15 @@ function RU.Learned(id)
     if #queue == 1 then C_Timer.After(RU.WAIT, RU.Flush) end
 end
 
-DUI.RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE", function(_, id) RU.Learned(id) end)
-DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function(_, curr)
-    swappedAt = GetTime()
-    if curr == 1 or curr == 2 then setNow = curr end
-    wipe(queue)
-    C_Timer.After(RU.SWAP_QUIET, RU.Restore)
-end)
--- Slot changes are written down; a whole pass once the bars are in after login.
-DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function(_, slot) RU.SlotChanged(slot) end)
-DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(RU.SWAP_QUIET, function() RU.Remember() end) end)
+if not DUI.IS_RETAIL then
+    DUI.RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE", function(_, id) RU.Learned(id) end)
+    DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function(_, curr)
+        swappedAt = GetTime()
+        if curr == 1 or curr == 2 then setNow = curr end
+        wipe(queue)
+        C_Timer.After(RU.SWAP_QUIET, RU.Restore)
+    end)
+    -- Slot changes are written down; a whole pass once the bars are in after login.
+    DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function(_, slot) RU.SlotChanged(slot) end)
+    DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(RU.SWAP_QUIET, function() RU.Remember() end) end)
+end
