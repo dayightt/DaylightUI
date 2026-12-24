@@ -34,8 +34,11 @@ function B.Clash()
     return nil
 end
 
--- True when the game's tracker won't start.
+-- True when the game's tracker won't start. Never on retail: the game's tracker
+-- holds the dungeon and Mythic+ block there, and emptied it would draw none, so it
+-- stays whole and Daylight UI's list stays off.
 function B.Starve()
+    if DUI.IS_RETAIL then return false end
     if B.starved then return true end
     local m = ObjectiveTrackerManager
     if type(m) ~= "table" or B.Clash() then return false end

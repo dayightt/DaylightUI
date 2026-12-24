@@ -215,7 +215,7 @@ Pages.PARTS = {
           presets = {
               { id = "below", label = "Under your frame", sub = "Slides out from under your frame as you cast.", set = {
                   { "UnitFrames", "playerCastbar.at", "below" } } },
-              { id = "middle", label = "Between the frames", sub = "In the middle, the swing timers fanning out under it.", set = {
+              { id = "middle", label = "Between the frames", sub = DUI.ForGame("In the middle, the swing timers fanning out under it.", "In the middle, between your frame and your target's."), set = {
                   { "UnitFrames", "playerCastbar.at", "middle" }, { "UnitFrames", "swing.attach", true } } },
           },
           ask = "Where should your cast bar sit?",
@@ -250,7 +250,7 @@ Pages.PARTS = {
           what = "Each spell's cost in the corner of its button, turning red while you're short of mana, rage or energy." },
     } },
     { id = "procs", title = "Proc Alerts", needs = "Procs", questions = {
-        { id = "procs", short = "Proc Alerts", look = "procAlerts",
+        { id = "procs", short = "Proc Alerts", look = "procAlerts", forever = true,
           labels = { on = "Light them up", off = "Leave them off" },
           subs = { on = "A flare around you when a proc is ready.", off = "No flares, as before." },
           new = { on = true },
@@ -326,7 +326,7 @@ Pages.PARTS = {
           new = { on = true },
           ask = "XP orbs when you gain experience?",
           what = "When you gain XP, a ring of orbs bursts out and streams into your experience bar, filling it as they land." },
-        { id = "buffReminder", short = "Missing buffs", needs = "Buffs", look = "buffReminder",
+        { id = "buffReminder", short = "Missing buffs", needs = "Buffs", look = "buffReminder", forever = true,
           labels = { on = "Remind me", off = "No reminders" },
           subs = { on = "Icons above you for what you lack.", off = "Nothing shows." },
           new = { on = true },
@@ -375,6 +375,8 @@ end
 -- Whether a question can be asked now: its module is loaded and not handed
 -- to another addon, its look can show and its options exist.
 function Pages.Asks(q)
+    -- forever: about a part made for WoW: Forever alone, which never runs on retail.
+    if q.forever and DUI.IS_RETAIL then return false end
     if q.needs and not Pages.Loaded(q.needs) then return false end
     local flow = DUI.Installer and DUI.Installer.flow
     local mod = q.needs and Pages.Module(q.needs)
