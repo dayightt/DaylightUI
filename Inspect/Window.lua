@@ -164,6 +164,7 @@ function Insp.InitSwap()
         game = Insp.Game,
         addon = "Blizzard_InspectUI",
         apply = pick,
+        stick = false,   -- the game's inspect window resets the character's pose with R3
     })
 end
 
