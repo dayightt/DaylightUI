@@ -44,7 +44,8 @@ DUI.LANGUAGE_FILE = { esMX = "esES", enGB = "enUS" }
 -- on Automatic: drafts no native speaker has checked whole, and Traditional
 -- Chinese, which came when players in Taiwan already had Daylight UI in English.
 DUI.LANGUAGE_PICKED_ONLY = { zhTW = true, ptBR = true }
--- Of those, the ones a brand new install on such a client starts with.
+-- Of those, the ones Automatic does show to a new install, and to a player who
+-- has picked the language once. Installs from before stay in English.
 DUI.LANGUAGE_FIRST = { zhTW = true }
 
 local fills = {}
@@ -88,23 +89,38 @@ function DUI.AddLanguage(locale, fill)
     if locale == fileOf(DUI.LOCALE) and not DUI.LANGUAGE_PICKED_ONLY[locale] then fill(DUI.L) end
 end
 
--- A brand new install's language, saved like the player's own pick.
-function DUI.FirstLanguage(root)
-    if root.language == nil and DUI.LANGUAGE_FIRST[DUI.CLIENT_LOCALE] then root.language = DUI.CLIENT_LOCALE end
+-- Remembers which of LANGUAGE_FIRST Automatic may show from now on: all of them
+-- for a brand new install (fresh), else the one the player has picked.
+function DUI.AllowAutomatic(root, fresh)
+    for locale in pairs(DUI.LANGUAGE_FIRST) do
+        if fresh or root.language == locale then
+            if type(root.autoLanguage) ~= "table" then root.autoLanguage = {} end
+            root.autoLanguage[locale] = true
+        end
+    end
+end
+
+-- Whether a client in this language gets it on Automatic, or English.
+function DUI.ShownOnAutomatic(root, locale)
+    local file = fileOf(locale)
+    if not DUI.LANGUAGE_PICKED_ONLY[file] then return true end
+    return type(root.autoLanguage) == "table" and root.autoLanguage[file] == true
 end
 
 -- Puts the picked language on, once, as the saved variables load. nil or
--- "auto" keeps the client's (English while that one is a draft); a language with no file here does too. The
+-- "auto" keeps the client's (or English: ShownOnAutomatic); a language with no file here does too. The
 -- other languages' lines are let go after, so only one is ever kept.
-function DUI.UseLanguage(pick)
+function DUI.UseLanguage(root)
     if not later then return end
+    local pick = root.language
     local want = DUI.CLIENT_LOCALE
     if type(pick) == "string" and pick ~= "enUS" and not fills[fileOf(pick)] and known(fileOf(pick)) then
         loadOthers()
     end
     if type(pick) == "string" and pick ~= "auto" and (pick == "enUS" or fills[fileOf(pick)]) then want = pick end
-    local draft = DUI.LANGUAGE_PICKED_ONLY[fileOf(want)] and want == pick
-    if fileOf(want) ~= fileOf(DUI.LOCALE) or draft then
+    -- AddLanguage left these out: they go on now.
+    local held = DUI.LANGUAGE_PICKED_ONLY[fileOf(want)] and (want == pick or DUI.ShownOnAutomatic(root, want))
+    if fileOf(want) ~= fileOf(DUI.LOCALE) or held then
         local L = DUI.L
         for k in pairs(L) do L[k] = nil end
         setmetatable(L, { __index = english })

@@ -14,6 +14,8 @@ DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Action bars", "A bar that fades with a group can be set to Always in its Visible menu. It leaves the group and stays on screen" },
         { "Vendors", "An item a vendor only has a few of glows, so a limited recipe is easy to spot (thanks eisn)" },
+    }, changed = {
+        { "Translations", "In a Traditional Chinese game, Automatic is Traditional Chinese too. If yours was in English on Automatic, it stays so until you pick Traditional Chinese once" },
     }, fixed = {
         { "Quest tracker", "The progress bar goes away once its quest is done, instead of staying behind under it" },
         { "Unit frames", "A raid marker put on a flag carrier in a battleground shows on their PvP frame right away" },
