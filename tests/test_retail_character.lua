@@ -493,6 +493,7 @@ T.test("retail sets: every set is a row with its spec and state", function()
     local ns = openPane("sets", { sets = SETS() })
     T.deq(ns.Sets.Sorted(), { 2, 3, 1 }, "a spec's sets first, as the game's list")
     local tank, heal, fish = setRow(ns, 2), setRow(ns, 3), setRow(ns, 1)
+    T.rgb({ tank.sub:GetTextColor() }, DaylightUI.Style.SpecColor(66))
     T.eq(tank.lineSpec.sub, "Protection"); T.eq(tank.lineSpec.value, "Wearing it")
     T.eq(heal.lineSpec.sub, "Holy"); T.eq(heal.lineSpec.value, "2 missing")
     T.isnil(fish.lineSpec.sub); T.eq(fish.lineSpec.value, "Ready")
@@ -522,6 +523,9 @@ T.test("retail sets: the gear menu assigns a spec, takes it away again, deletes 
     setRow(ns, 1).gear:Click()
     T.truthy(menuRow("rename") and menuRow("icon") and menuRow("bar"))
     T.truthy(menuRow("spec1") and menuRow("spec2") and menuRow("spec3"), "a paladin's three specs")
+    for i, id in ipairs({ 65, 66, 70 }) do
+        T.rgb({ menuRow("spec" .. i).text:GetTextColor() }, DaylightUI.Style.SpecColor(id))
+    end
     menuRow("spec3"):Click(); stub.RunTimers()
     T.deq(CW.Calls("AssignSpec"), { { 1, 3 } })
     T.eq(setRow(ns, 1).lineSpec.sub, "Retribution")

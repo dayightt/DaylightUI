@@ -306,13 +306,14 @@ local function layoutKey(k)
     return tonumber(g), id
 end
 function Ed.LayoutMenu(owner)
-    local keys, values, titles = {}, {}, {}
+    local keys, values, titles, inks = {}, {}, {}, {}
     local list = Data.Profiles()
     for g = 1, Data.Count() do
         local head = "set" .. g
         keys[#keys + 1] = head
         values[head] = Data.SetName(g, g == Data.Active())
         titles[head] = true
+        inks[head] = Data.SetColor(g)
         for _, p in ipairs(list) do
             local k = g .. ":" .. p.id
             keys[#keys + 1] = k
@@ -323,7 +324,7 @@ function Ed.LayoutMenu(owner)
         local g, id = layoutKey(k)
         if not g or not Data.Assign(g, id) then return end
         Ed.SetGroup(g)
-    end, nil, { titles = titles, checked = function(k)
+    end, nil, { titles = titles, inks = inks, checked = function(k)
         local g, id = layoutKey(k)
         return g ~= nil and Data.Use(g) == id
     end })

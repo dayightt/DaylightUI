@@ -150,10 +150,10 @@ function Specs.Fill()
     local spec = Specs.Info(card.index)
     if not spec then return Specs.Close() end
     local on = spec.index == Specs.Current()
-    local accent = { Style.Accent() }
-    ns.Hero.PaintCard(card, on, accent)
+    local ink = Style.SpecColor(spec.id)
+    ns.Hero.PaintCard(card, on, ink or { Style.Accent() })
+    if ink then DUI.Palette.Paint(card.name, "SetTextColor", ink) end
     card.icon:SetTexture(spec.icon)
-    card.icon:SetDesaturated(not on)
     card.name:SetText(spec.name)
     local role = spec.role and _G[spec.role] or ""
     card.role:SetText(W.RoleText(spec.role) .. " " .. role .. (spec.stat and "  ·  " .. spec.stat or ""))
@@ -214,6 +214,7 @@ function Specs.Paint(page)
         b:SetShown(spec and true or false)
         if spec then
             b.text:SetText(spec.name)
+            b.ink = Style.SpecColor(spec.id)
             b.FitWidth(2)
             b:ClearAllPoints()
             b:SetPoint("LEFT", page, "TOPLEFT", x, -20)

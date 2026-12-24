@@ -285,6 +285,13 @@ function Data.SetName(g, inUse)
     return inUse and string.format(L["%s (in use)"], name) or name
 end
 
+-- The spec's color for a layout slot on retail, or nil.
+function Data.SetColor(g)
+    local S = C_SpecializationInfo
+    if not DUI.IS_RETAIL or type(S) ~= "table" or type(S.GetSpecializationInfo) ~= "function" then return nil end
+    return DUI.Style.SpecColor((S.GetSpecializationInfo(g)))
+end
+
 -- Runs fn when the layout in use changes with the talent set or the spec.
 function Data.OnSetChanged(fn)
     DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", fn)

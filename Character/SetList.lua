@@ -32,14 +32,14 @@ function Sets.Sorted()
     return mine
 end
 
--- Your specs in order: { index, name }.
+-- Your specs in order: { index, name, color }.
 function Sets.Specs()
     local C, out = C_SpecializationInfo, {}
     if type(C) ~= "table" or type(C.GetSpecializationInfo) ~= "function" then return out end
     for i = 1, SetList.MAX_SPECS do
         local id, name = C.GetSpecializationInfo(i)
         if not id or id == 0 or type(name) ~= "string" then break end
-        out[i] = { index = i, name = name }
+        out[i] = { index = i, name = name, color = Style.SpecColor(id) }
     end
     return out
 end
@@ -84,11 +84,13 @@ function SetList.Menu(owner, id)
         values.bank = bank.text
     end
     local specs = Sets.Specs()
+    local inks = {}
     if #specs > 0 then keys[#keys + 1] = "spec" end
     for _, s in ipairs(specs) do
         local k = "spec" .. s.index
         keys[#keys + 1] = k
         values[k] = s.name
+        inks[k] = s.color
     end
     keys[#keys + 1] = "delete"
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
@@ -101,7 +103,7 @@ function SetList.Menu(owner, id)
             local index = tonumber(string.match(k, "^spec(%d+)$"))
             if index then Sets.SetSpec(id, index) end
         end
-    end, Sets.MENU_W, { confirm = { delete = true }, titles = { spec = true },
+    end, Sets.MENU_W, { confirm = { delete = true }, titles = { spec = true }, inks = inks,
         checked = function(k) return Sets.Spec(id) ~= nil and k == "spec" .. Sets.Spec(id) end })
 end
 
@@ -135,7 +137,7 @@ local function row(s, id, picked)
     local spec = Sets.Specs()[Sets.Spec(id) or 0]
     local _, _, _, _, _, _, _, lost = C_EquipmentSet.GetEquipmentSetInfo(id)
     local b = s:Line({ id = "set" .. id, icon = icon or Sets.NO_ICON, text = name, sub = spec and spec.name or nil,
-        subColor = { Style.Pop() }, color = (lost or 0) > 0 and Style.INK.BAD or Style.INK.TEXT, value = text, valueColor = color,
+        subColor = spec and spec.color or { Style.Pop() }, color = (lost or 0) > 0 and Style.INK.BAD or Style.INK.TEXT, value = text, valueColor = color,
         h = SetList.ROW_H, picked = picked, tooltip = setTip,
         onClick = function() Sets.Pick(id) end, onRightClick = function(self) SetList.Menu(self, id) end })
     dress(b)

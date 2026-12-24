@@ -173,6 +173,7 @@ for _, k in ipairs({ "TITLE", "VALUE", "TEXT", "LABEL", "OFF", "GOOD", "WARN", "
     Palette.Role("ink." .. k:lower(), Style.INK[k])
 end
 Palette.Roles("reaction", Style.REACTION)
+if DUI.IS_RETAIL then Palette.Roles("spec", Style.SPEC_COLORS) end
 Palette.Roles("cast", Style.CAST)
 Palette.Role("power.mana", Style.POWER.MANA)
 Palette.Role("power.fallback", Style.POWER_FALLBACK)

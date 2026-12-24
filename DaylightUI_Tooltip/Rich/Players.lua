@@ -37,7 +37,7 @@ function Players.Icon(token)
 end
 
 -- Their spec's name when the client knows it (only after an inspect, never
--- asked for here), else their class's.
+-- asked for here) with the spec's color, else their class's.
 function Players.SpecOrClass(unit)
     local CS = C_SpecializationInfo
     local byID = _G.GetSpecializationInfoByID
@@ -47,7 +47,7 @@ function Players.SpecOrClass(unit)
         if type(id) == "number" and id > 0 then
             local _, name = byID(id)
             name = plain(name)
-            if type(name) == "string" and name ~= "" then return name end
+            if type(name) == "string" and name ~= "" then return name, Style.SpecColor(id) end
         end
     end
     return plain((UnitClass(unit)))
@@ -160,8 +160,9 @@ function Players.Card(p, tip, unit, data, n, lines)
     local cr, cg, cb
     if token then cr, cg, cb = Style.ClassColor(token) end
     local tags, Tag = {}, ns.RichItems.Tag
-    local spec = Wants("tags.player.class") and Players.SpecOrClass(unit) or nil
-    if spec then tags[#tags + 1] = Tag(spec, cr and rgb(cr, cg, cb) or Style.INK.TEXT) end
+    local spec, specInk
+    if Wants("tags.player.class") then spec, specInk = Players.SpecOrClass(unit) end
+    if spec then tags[#tags + 1] = Tag(spec, specInk or cr and rgb(cr, cg, cb) or Style.INK.TEXT) end
     -- The level sits big at the right of the name, the same spot as on a
     -- creature's card, in the same colors (RichWorld.Level).
     local lv, lvInk
