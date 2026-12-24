@@ -26,6 +26,8 @@ local function call(fn, ...)
     if ok then return a, b, c end
 end
 
+TD.Call = call
+
 local function traits() return type(C_Traits) == "table" and C_Traits or nil end
 
 -- Active talent set, 1 or 2.
@@ -46,6 +48,8 @@ end
 -- Combat config for a set, as in ClassTalentsFrameMixin:SetTab. nil for a
 -- second set that was never activated. Defaults to the active set.
 function TD.ConfigID(group)
+    -- Retail's spec group answers with the config fights use, not the one talents are changed in.
+    if DUI.IS_RETAIL then return type(C_ClassTalents) == "table" and call(C_ClassTalents.GetActiveConfigID) or nil end
     local S = C_SpecializationInfo
     if type(S) == "table" then
         local id = call(S.GetCombatConfigIDForSpecGroup, group or TD.ActiveGroup())
@@ -72,6 +76,8 @@ local function spellLook(spellID, def)
     end
     return type(name) == "string" and name or "", icon or 134400   -- question mark icon
 end
+
+TD.SpellLook = spellLook
 
 -- The node's first point-spending condition (tier requirement).
 local function rule(C, configID, n)
@@ -188,7 +194,8 @@ end
 -- tree (no C_Traits or no config).
 -- opts, used by the Legacy trees: treeID limits to one tree, step sets the
 -- grid step ("auto" uses TD.Step), plus span and minimum cols/rows.
-function TD.Read(configID, opts)
+function TD.Read(configID, opts, unit)
+    if DUI.IS_RETAIL and not opts then return ns.RetailTrees.Read(configID, unit) end
     local C = traits()
     configID = configID or TD.ConfigID()
     opts = opts or {}
@@ -362,6 +369,7 @@ end
 -- yet maxed. Each line is { text, name, tree }, where name is the tree or
 -- talent to highlight and tree gives its color. nil when nothing is missing.
 function TD.Missing(node, data)
+    if data and data.retail then return ns.RetailTrees.Missing(node, data) end
     local out = {}
     local r = node.rule
     if r and not r.met then

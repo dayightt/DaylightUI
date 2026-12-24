@@ -72,7 +72,7 @@ end
 function Page.Fill(page)
     local unit = ns.Window.unit
     local T = tree()
-    local data = unit and T and DUI.Book.TalentData.Read(configID()) or nil
+    local data = unit and T and DUI.Book.TalentData.Read(configID(), nil, unit) or nil
     if not data or #data.trees == 0 then return empty(page) end
     local _, token = UnitClass(unit)
     if secret(token) then token = nil end

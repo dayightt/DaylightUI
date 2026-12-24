@@ -161,11 +161,17 @@ Npc\Options.lua
 Npc\Module.lua
 Book\Defaults.lua
 Book\TalentData.lua
+Book\RetailTrees.lua
 Book\Arrows.lua
 Book\Spend.lua
 Book\Talents.lua
+Book\RetailPage.lua
+Book\Hero.lua
+Book\Specs.lua
+Book\PvpTalents.lua
 Book\LoadoutString.lua
 Book\Builds.lua
+Book\Loadouts.lua
 Book\SpellData.lua
 Book\Cast.lua
 Book\Spells.lua

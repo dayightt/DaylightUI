@@ -52,6 +52,8 @@ Talents.FULL = { 0.95, 0.76, 0.31 }
 DUI.Palette.Role("book.talent.full", Talents.FULL)   -- a theme can replace it (Palette.lua)
 Talents.STAGED = { 0.39, 0.82, 0.48 }
 DUI.Palette.Role("book.talent.staged", Talents.STAGED)   -- a theme can replace it (Palette.lua)
+Talents.BROKEN = { 0.93, 0.36, 0.30 }   -- learned, but what it needs was taken back (retail)
+DUI.Palette.Role("book.talent.broken", Talents.BROKEN)   -- a theme can replace it (Palette.lua)
 Talents.WAKE = { 1, 0.93, 0.8 }
 DUI.Palette.Role("book.talent.wake", Talents.WAKE)   -- a theme can replace it (Palette.lua)
 
@@ -152,6 +154,7 @@ local function makeTile(parent)
         self.over = true
         Talents.PaintTile(self)
         Talents.Tip(self)
+        if self.node and self.node.picks then ns.RetailPage.OpenChoices(self) end
         -- A learned talent lights its spell on the bars, as the game's tree does.
         local node = self.node
         if ns.Spells and node and (node.active or 0) > 0 and not (self.box and self.box.spend) then
@@ -163,6 +166,7 @@ local function makeTile(parent)
         self.over = nil
         if Talents.waiting == self then Talents.waiting = nil end
         Talents.PaintTile(self)
+        if self.node and self.node.picks then ns.RetailPage.Leaving() end
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
     b:SetScript("OnClick", function(self, button) Talents.Click(self, button) end)
@@ -170,6 +174,7 @@ local function makeTile(parent)
     b:SetScript("OnDragStart", function(self) Talents.Drag(self) end)
     return b
 end
+Talents.MakeTile = makeTile
 
 -- A talent's ability drags onto a bar, as the game's talent buttons allow
 -- (TalentButtonBaseMixin:OnDragStart). A passive has nothing to place, and the
@@ -310,7 +315,8 @@ function Talents.PaintTile(b)
     if not node then return end
     local state = Talents.StateOf(node)
     local arc
-    if Talents.Staged(node) then arc = Talents.STAGED
+    if node.broken then arc = Talents.BROKEN
+    elseif Talents.Staged(node) then arc = Talents.STAGED
     elseif state == "max" then arc = Talents.FULL
     else arc = { Style.Accent() } end
     for _, s in ipairs(b.arc) do rgb(s, arc) end
@@ -318,6 +324,7 @@ function Talents.PaintTile(b)
     b.tip:SetVertexColor(tr, tg, tb, 1)
     local ring = state == "locked" and Talents.LOCKED or Talents.AVAIL
     local hit = b.hit
+    if node.broken then ring = Talents.BROKEN end
     if hit then ring = { Style.Accent() } end
     rgb(b.ring, ring)
     if not b.sweeping then Talents.DrawArc(b, node.max > 0 and node.rank / node.max or 0) end
@@ -325,10 +332,12 @@ function Talents.PaintTile(b)
     local light = (b.over and 1) or (state == "locked" and 0.36) or (state == "avail" and Talents.AVAIL_LIGHT) or 1
     if b.over and state == "locked" then light = 0.52 end
     b.icon:SetVertexColor(light, light, light, 1)
-    b.badge:SetShown(state ~= "locked")
+    local retail = node.bought ~= nil
+    if retail then ns.RetailPage.PaintChoice(b, node, light) end
+    if retail then b.badge:SetShown(node.max > 1) else b.badge:SetShown(state ~= "locked") end
     -- A rank spent or taken back rolls; a tile showing another talent writes at once.
     DUI.Motion.Roll(b.rank, string.format("%d/%d", node.rank, node.max), nil, node.id)
-    local c = Talents.Staged(node) and Talents.STAGED or state == "max" and Talents.FULL or state == "part" and { Style.Pop() } or state == "avail" and Style.INK.LABEL or Style.INK.OFF
+    local c = node.broken and Talents.BROKEN or Talents.Staged(node) and Talents.STAGED or state == "max" and Talents.FULL or state == "part" and { Style.Pop() } or state == "avail" and Style.INK.LABEL or Style.INK.OFF
     DUI.Palette.Paint(b.rank, "SetTextColor", c, 1)
     b:SetAlpha(b.dim and Talents.DIM or 1)
 end
@@ -388,11 +397,12 @@ function Talents.Tip(b)
     Tips.Text(rankLine(node), Style.INK.LABEL)
     local by = Talents.ReplacedBy(node)
     if by then Tips.Text(string.format(TALENT_BUTTON_TOOLTIP_REPLACED_BY_FORMAT or L["Replaced by %s"], by), Style.INK.LABEL) end
-    if rankText(TD, Tips, node, node.rank) then
+    if node.tiers then ns.RetailPage.TierLines(node, function(t, rank) return rankText(TD, Tips, t, rank) end)
+    elseif rankText(TD, Tips, node, node.rank) then
         Talents.waiting = b
         TD.LoadSpell(node)
     end
-    if node.rank > 0 and node.rank < node.max then
+    if node.rank > 0 and node.rank < node.max and not node.tiers then
         Tips.Gap()
         Tips.Sub(L["Next rank:"])
         rankText(TD, Tips, node, node.rank + 1)
@@ -403,7 +413,7 @@ function Talents.Tip(b)
     if missing then
         Tips.Gap()
         local token = (box and box.token) or classToken()
-        for _, line in ipairs(missing) do Tips.Text(waitLine(line, token)) end
+        for _, line in ipairs(missing) do Tips.Text(line.bad and line.text or waitLine(line, token), line.bad and Style.INK.BAD or nil) end
     end
     if Talents.OffBars(node, box) then
         Tips.Gap()
@@ -413,7 +423,7 @@ function Talents.Tip(b)
     if not (box and box.readOnly) then
         local buy, back = Spend.CanBuy(node, data), Spend.CanRefund(node)
         if buy or back then Tips.Gap() end
-        if buy then Tips.Hint(TALENT_BUTTON_TOOLTIP_PURCHASE_INSTRUCTIONS or L["Click to learn"]) end
+        if buy and not node.picks then Tips.Hint(TALENT_BUTTON_TOOLTIP_PURCHASE_INSTRUCTIONS or L["Click to learn"]) end
         if back then Tips.Hint(TALENT_BUTTON_TOOLTIP_REFUND_INSTRUCTIONS or L["Right-click to unlearn"]) end
     end
     Tips.Flush(GameTooltip)
@@ -450,8 +460,10 @@ function Talents.Click(b, button)
         elseif node.rank > 0 then Talents.Shake(b) end
         return
     end
+    -- A choice is learned by picking from the options under it.
+    if node.picks then return ns.RetailPage.OpenChoices(b, true) end
     local took = Spend.Buy(node, (box and box.data) or Talents.data, b)
-    if took == "asked" then return end   -- choice node opened its menu (Legacy trees)
+    if took == "asked" then return end   -- a choice node's menu (Legacy trees), or a question first (the starter build)
     if took then
         sound("spend", box)
         soon()
@@ -502,7 +514,7 @@ function Talents.Shine(b, box)
     if not node then return end
     Talents.PaintTile(b)
     for _, a in ipairs(box and box.links or {}) do
-        if a.from and a.from.id == node.id and not a.running then ns.Arrows.Paint(a, Talents.ArrowState(a.from), true) end
+        if a.from and a.from.id == node.id and not a.running then ns.Arrows.Paint(a, Talents.ArrowState(a.from, a.to), true) end
     end
     b.shine:SetHeight(b:GetHeight() or 30)
     Motion.Sweep(b.shine, b, { width = (b:GetWidth() or 30) * 0.6, dur = 0.5, alpha = 0.6, color = Talents.FULL, key = b.shine })
@@ -525,7 +537,7 @@ function Talents.Wave(page, ids)
             local function release(y)
                 for i = #tiles, 1, -1 do
                     local b = tiles[i]
-                    if not y or Talents.HEAD - b.at[2] + (b.side or 0) / 2 <= y then
+                    if not y or (box.gridTop or Talents.HEAD) - b.at[2] + (b.side or 0) / 2 <= y then
                         table.remove(tiles, i)
                         Talents.Shine(b, box)
                     end
@@ -629,8 +641,13 @@ local function arrow(box, i)
 end
 
 -- Lit once the source talent is maxed, green while that's still unapplied.
-function Talents.ArrowState(src)
+-- On retail one learned talent opens the next, so a line is lit once both ends are learned.
+function Talents.ArrowState(src, to)
     if src.rank < src.max then return "off" end
+    if src.bought and to then
+        if to.rank < 1 then return "off" end
+        return (Talents.Staged(src) or Talents.Staged(to)) and "staged" or "lit"
+    end
     return Talents.Staged(src) and "staged" or "lit"
 end
 
@@ -647,7 +664,7 @@ function Talents.FillTree(box, t, pitch, size, data, px)
     box.glow:SetGradient("VERTICAL", CreateColor(ar, ag, ab, 0), CreateColor(ar, ag, ab, 0.1))
     local gw, gh = (t.cols - 1) * px + size, (t.rows - 1) * pitch + size
     box.grid:ClearAllPoints()
-    box.grid:SetPoint("TOP", box, "TOP", 0, -Talents.HEAD)
+    box.grid:SetPoint("TOP", box, "TOP", 0, -(box.gridTop or Talents.HEAD))
     box.grid:SetSize(gw, gh)
     local byID = {}
     box.byNode = {}
@@ -682,7 +699,7 @@ function Talents.FillTree(box, t, pitch, size, data, px)
                 if a.running and not (a.from and a.from.id == src.id and a.to and a.to.id == to.id) then ns.Arrows.Stop(a) end
                 a.from, a.to = src, to
                 ns.Arrows.Place(a, src, to, pitch, size, px)
-                if not a.running then ns.Arrows.Paint(a, Talents.ArrowState(src)) end
+                if not a.running then ns.Arrows.Paint(a, Talents.ArrowState(src, to)) end
                 box.links[n] = a
             end
         end
@@ -735,21 +752,27 @@ function Talents.Animate(page, data)
             for _, a in ipairs(box.links or {}) do
                 local was = seen.nodes[a.from.id]
                 local full = a.from.rank >= a.from.max
-                if was and not was.full and full then
+                local lit = was and was.full
+                if was and a.from.bought then
+                    local there = seen.nodes[a.to.id]
+                    full = full and a.to.rank > 0
+                    lit = lit and there and (there.rank or 0) > 0
+                end
+                if was and not lit and full then
                     local target = box.byNode[a.to.id]
-                    woken[a.to.id] = true
+                    if not a.from.bought then woken[a.to.id] = true end
                     local from = a.from
                     local function fill()
                         if a.from ~= from then return end   -- arrow was reused meanwhile
-                        A.Fill(a, Talents.ArrowState(a.from), function()
-                            if a.from then A.Paint(a, Talents.ArrowState(a.from)) end
-                            if target and target.node and open(target.node) then Talents.Wake(target) end
+                        A.Fill(a, Talents.ArrowState(a.from, a.to), function()
+                            if a.from then A.Paint(a, Talents.ArrowState(a.from, a.to)) end
+                            if not from.bought and target and target.node and open(target.node) then Talents.Wake(target) end
                         end)
                     end
                     A.Paint(a, "off")
                     local wait = closing[from.id]
                     if wait then wait[#wait + 1] = fill else fill() end
-                elseif was and was.full and not full then
+                elseif was and lit and not full then
                     A.Drain(a, was.staged and "staged" or "lit")
                 end
             end
@@ -796,6 +819,7 @@ local function makeSet(page, i)
 end
 
 local function paintSets(page)
+    if DUI.IS_RETAIL then return ns.Specs.Paint(page) end
     local TD = ns.TalentData
     local active, count = TD.ActiveGroup(), TD.NumGroups()
     local shown = Talents.group or active
@@ -861,10 +885,15 @@ function Talents.Buttons(page)
     end
     local ok, reason = Spend.CanApply()
     local changes = Spend.HasChanges()
+    local second = { text = L["Undo"], off = not changes, onClick = Talents.Undo }
+    -- Retail's points can be taken back any time, so Undo gives way to Reset.
+    if DUI.IS_RETAIL and not changes then
+        second = { text = L["Reset"], off = not Spend.CanReset(), onClick = Talents.ResetMenu }
+    end
     bar:Set({
         { text = TALENT_FRAME_APPLY_BUTTON_TEXT or L["Apply"], primary = true, off = not ok,
             onClick = function() Talents.Apply() end },
-        { text = L["Undo"], off = not changes, onClick = Talents.Undo },
+        second,
     })
     bar.why = (not ok and changes) and reason or nil
     Talents.FitFoot(page)
@@ -885,9 +914,23 @@ function Talents.FitFoot(page)
     bar.frame:SetWidth(math.max(w, 1))
     if not foot.long then return end
     local room = (foot:GetWidth() or 0) + 8 - w - 16
+    if page.pvp then room = room - page.pvp:GetWidth() - 24 end
     local used = (foot.left:GetStringWidth() or 0) + 6 + (foot.label:GetStringWidth() or 0) + 14
     foot.split:SetText(foot.long)
     if used + (foot.split:GetStringWidth() or 0) > room then foot.split:SetText(foot.short) end
+end
+
+-- Class talents, spec talents or both, as the game's Reset asks. Nothing is
+-- lost until Apply, so Undo brings them back.
+function Talents.ResetMenu(owner)
+    local data = Talents.data
+    if not data or not ns.Spend.CanReset() then return end
+    local values = { class = TALENT_FRAME_RESET_BUTTON_DROPDOWN_LEFT or L["Class talents"],
+        spec = TALENT_FRAME_RESET_BUTTON_DROPDOWN_RIGHT or L["Spec talents"], all = TALENT_FRAME_RESET_BUTTON_DROPDOWN_ALL or L["Both"] }
+    DUI.Widgets.OpenMenu(owner, { "class", "spec", "all" }, values, nil, function(which)
+        ns.Spend.Reset(which)
+        Talents.Soon()
+    end, 180)
 end
 
 function Talents.Apply()
@@ -901,6 +944,7 @@ end
 -- sent is the list of node ids that were staged, or nil if the commit failed.
 function Talents.Applied(sent)
     local page = Talents.page
+    if ns.Hero then ns.Hero.Answered(sent ~= nil) end
     if not page then return end
     local shown = page:IsVisible()
     Talents.wave = nil
@@ -925,7 +969,7 @@ function Talents.Build(page)
     box:SetWidth(150)
     box:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Talents.EDGE, -8)
     page.search = box
-    page.sets = { makeSet(page, 1), makeSet(page, 2) }
+    if DUI.IS_RETAIL then ns.Specs.Build(page) else page.sets = { makeSet(page, 1), makeSet(page, 2) } end
     ns.Builds.Build(page)
     page.trees = {}
     -- Footer: points left and the per-tree split on the left, Apply and
@@ -951,6 +995,7 @@ function Talents.Build(page)
     bar.frame:SetSize(Talents.STRIP_W, 28)   -- width is set by Talents.FitFoot
     bar.frame.line:Hide()
     page.actions = bar
+    if DUI.IS_RETAIL then ns.PvpTalents.Build(page) end
     Talents.Buttons(page)
     -- A disabled Apply explains why, using the game's error text.
     for _, b in ipairs(bar.buttons) do
@@ -1065,7 +1110,7 @@ function Talents.Fill(page)
         Motion.Bump(foot.left, 1.15, Motion.NORMAL)
     end
     Style.InkText(foot.left, (data.left or 0) > 0 and "pop" or "OFF")
-    foot.label:SetText(L["points left"])
+    foot.label:SetText(data.retail and ns.RetailPage.LeftWords(data) or L["points left"])
     local parts, short, token = {}, {}, classToken()
     local INK = Style.INK
     for i, t in ipairs(data.trees) do
@@ -1075,17 +1120,29 @@ function Talents.Fill(page)
         parts[#parts + 1] = string.format("%s%s|r %s%d|r", hex(nr, ng, nb), t.name, hex(num[1], num[2], num[3]), t.spent)
         short[#short + 1] = string.format("%s%d|r", hex(nr, ng, nb), t.spent)   -- tree color identifies the tree
     end
+    -- Retail says class, spec, then hero, though the hero tree sits in the middle.
+    if data.retail and #parts == 3 then
+        parts[2], parts[3], short[2], short[3] = parts[3], parts[2], short[3], short[2]
+    end
     foot.long, foot.short = table.concat(parts, "  ·  "), table.concat(short, "  ·  ")
     Talents.FitFoot(page)
     Talents.Search(page.search:GetText() or "")
     Talents.Animate(page, data)
     Talents.Remember(page, data)
+    if data.retail then
+        ns.Loadouts.Paint()
+        ns.Hero.Fill()
+        ns.Specs.Fill()
+        ns.PvpTalents.Fill()
+        ns.RetailPage.Filled()
+    end
     page.shownBefore = true
 end
 
 -- Lay out the trees for a window size: equal shares of the width, with the
 -- pitch fitted to the space.
 function Talents.Layout(page, data, ww, wh)
+    if data.retail then return ns.RetailPage.Layout(page, data, ww, wh) end
     local pw, ph = ww, wh - Win.HEADER - 1
     local n = #data.trees
     local w = math.floor((pw - 2 * Talents.EDGE - (n - 1) * Talents.GAP) / n)
@@ -1118,20 +1175,27 @@ function Talents.Search(text)
     for _, box in ipairs(page.trees) do
         for _, b in ipairs(box.tiles) do
             if b.node then
-                local hit = want and string.find(string.lower(b.node.name), want, 1, true) ~= nil
+                local hit
+                if want and b.node.bought then hit = ns.RetailPage.Matches(b.node, want)
+                else hit = want and string.find(string.lower(b.node.name), want, 1, true) ~= nil end
                 b.hit = hit or nil
                 b.dim = (want and not hit) or nil
                 Talents.PaintTile(b)
             end
         end
     end
+    if DUI.IS_RETAIL then ns.RetailPage.Searched(page, want) end
 end
 
 -- Pieces in the order they animate in when the page opens.
 function Talents.Pieces(page)
-    local out = { page.sets[1], page.sets[2], page.builds, page.search }
+    local out = {}
+    for i, b in ipairs(page.sets) do out[i] = b end
+    out[#out + 1] = page.builds
+    out[#out + 1] = page.search
     for _, box in ipairs(page.trees) do if box:IsShown() then out[#out + 1] = box end end
     out[#out + 1] = page.foot
+    if page.pvp then out[#out + 1] = page.pvp end
     out[#out + 1] = page.actions.frame
     return out
 end
@@ -1159,8 +1223,9 @@ end
 function Talents.PadTabs()
     local page = Talents.page
     local out, at = {}, nil
-    if not (page and page.sets) or ns.TalentData.NumGroups() < 2 then return out end
+    if not (page and page.sets) or not DUI.IS_RETAIL and ns.TalentData.NumGroups() < 2 then return out end
     local shown = Talents.group or ns.TalentData.ActiveGroup()
+    if DUI.IS_RETAIL then shown = ns.Specs.Shown() and ns.Specs.view.card.index or ns.Specs.Current() end
     for i, b in ipairs(page.sets) do
         if b:IsShown() and not b.off then
             out[#out + 1] = b

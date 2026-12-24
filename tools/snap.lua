@@ -1301,6 +1301,34 @@ local RECIPES = {
         BW.Open(tab == "talents" and BW.TALENTS or BW.SPELLBOOK)
         return _G.DaylightUIBook
     end },
+    retailtalents = { about = "retail: the talents page, a Death Knight's [page|choice|picker|staged|blank|low|spec|pvp|loadouts]", game = "retail", world = "talentworld",
+        before = function(TW, arg)
+            TW.world({ blank = arg == "blank", level = arg == "low" and 60 or arg == "blank" and 80 or nil,
+                left = arg == "blank" and { 31, 30, 10 } or arg == "staged" and { 2, 2, 2 } or nil, hero = arg ~= "blank" })()
+            require("retailworld").Resources({ runes = {} })
+            DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Book = { enabled = true } } } } }
+        end, open = function(_, arg)
+            local BW = require("bookworld")
+            stub.SetScreen(2560, 1440, 0.64)
+            BW.Open(BW.TALENTS)
+            for _ = 1, 5 do stub.RunTimers(); DaylightUI.Win.Followers.Tick() end
+            local ns = stub.book
+            if arg == "choice" then stub.MouseEnter(ns.Talents.page.trees[1].byNode[76064])
+            elseif arg == "picker" then ns.Hero.Open()
+            elseif arg == "spec" then
+                C_Spell.GetSpellTexture = function() return 135846 end
+                ns.Specs.Open(1)
+            elseif arg == "pvp" then ns.PvpTalents.Open(3)
+            elseif arg == "loadouts" then
+                for _, n in ipairs({ "Raid", "Keys", "Delves" }) do require("talentworld").Loadout(n) end
+                ns.Loadouts.Menu(ns.Talents.page.builds)
+            elseif arg == "staged" then
+                C_Traits.PurchaseRank(require("talentworld").CONFIG, 76037)
+                C_Traits.RefundRank(require("talentworld").CONFIG, 76112)
+            end
+            stub.RunTimers()
+            return _G.DaylightUIBook
+        end },
     ["inspect-stats"] = { about = "the inspect window on a geared rogue with their stats beside it [hidden: the panel off]", world = "inspectworld",
         before = function(IW)
             local CW = require("charworld")
@@ -2361,6 +2389,10 @@ local function dump(w)
                   color = color(rawget(w, "__barColor")) }
         local bt = rawget(w, "__barTexture")
         if type(bt) == "string" then d.bar.texture = bt end
+    end
+    if w.__type == "Line" then
+        local function lineEnd(p) return p and { p[1], idOf(p[2]) or false, plain(p[3]) or 0, plain(p[4]) or 0 } or nil end
+        d.from, d.to, d.thick = lineEnd(rawget(w, "__start")), lineEnd(rawget(w, "__end")), plain(rawget(w, "__thickness")) or 1
     end
     if w.__type == "ScrollFrame" then
         d.scrollChild = idOf(rawget(w, "__scrollChild"))

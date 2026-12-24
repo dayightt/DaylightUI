@@ -102,6 +102,13 @@ end
 -- position is read once on open, never anchored to, since it's protected.
 local function spot() return Book.spot and Book.spot.Get() end
 
+-- Retail's talents are wider, and shrink on a screen they wouldn't fit on.
+function Book.Base(id)
+    if DUI.IS_RETAIL and id == "talents" then return ns.RetailPage.Size() end
+    local s = Book.SIZE[id] or Book.SIZE.spells
+    return s[1], s[2]
+end
+
 local function place(f)
     if ns.Fight and ns.Fight.Place(f) then return end   -- in combat, follow the secure layer
     local s = spot()
@@ -125,6 +132,7 @@ function Book.Show(page)
     page = page or "spells"
     Win.PickTab(f, page)
     header(f, page)
+    if f.defs[page] then f.defs[page].w, f.defs[page].h = Book.Base(page) end
     Win.ShowPage(f, page)
     if Book.follow then Win.Followers.WriteWidth(Book.follow) end
 end
@@ -175,12 +183,26 @@ local function lend()
     end, "book:lend")
 end
 
+-- Retail's War Mode can only be switched on the game's own page: show that one
+-- for a while. The link on it, or closing it, brings this one back.
+function Book.Lend()
+    if InCombatLockdown() then
+        if UIErrorsFrame then UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT or L["Not in combat."]) end
+        return
+    end
+    local g = Book.Game()
+    if not (Book.follow and g and g:IsShown()) then return end
+    Book.handed = true
+    lend()
+    if Book.swap then Book.swap.Paint() end
+end
+
 -- Win.Follow callback: the game frame was shown or hidden.
 function Book.Changed(_, shown)
     local f = Book.frame
     if ns.Fight and ns.Fight.Holds() then return end   -- the secure layer is in charge
     if not shown then
-        Book.minimizedFrom = nil
+        Book.minimizedFrom, Book.handed = nil, nil
         if Win.IsOpen(f) then shut(f) end
         return
     end
@@ -284,7 +306,9 @@ function Book.TakeBack()
     if not (Book.follow and g and g:IsShown()) or Win.Followers.Parked(Book.follow, "book") then return end
     if InCombatLockdown() then return DUI.AfterCombat(Book.TakeBack, "book:takeback") end
     if not DUI.bookOwnWindow or not Book.Ours(g) then return end
+    Book.handed = nil
     Win.Followers.Reclaim(Book.follow, "book")
+    if Book.swap then Book.swap.Paint() end
 end
 
 -- The game's book sits under this one (or will when it opens), so the Skins
@@ -304,7 +328,8 @@ end
 
 -- Made before the window, which is only built while it's the pick.
 function Book.SwapInit()
-    Book.swap = Win.Swap({ scope = "Book", game = Book.Game, addon = "Blizzard_PlayerSpells", apply = pick })
+    Book.swap = Win.Swap({ scope = "Book", game = Book.Game, addon = "Blizzard_PlayerSpells", apply = pick,
+        lent = function() return Book.handed == true end, take = Book.TakeBack })
 end
 
 function Book.SwapApply() if Book.swap then Book.swap.Apply() end end
@@ -315,8 +340,7 @@ function Book.SaveSpot(x, y) Book.spot.Save(x, y) end
 -- The resized size from Win.Resizable, else the default from Book.SIZE.
 function Book.PageSize(id)
     if Book.sizer then return Book.sizer.Size(id) end
-    local s = Book.SIZE[id] or Book.SIZE.spells
-    return s[1], s[2]
+    return Book.Base(id)
 end
 
 -- While dragging (live), only stretch or move the trees; refill fully when
@@ -417,7 +441,7 @@ function Book.PadSetup(f)
     f.padTabsLabel = function()
         local _, _, own = pageTabs(f)
         if not own then return L["Tabs"] end
-        if f.current == "talents" then return L["Talent sets"] end
+        if f.current == "talents" then return DUI.IS_RETAIL and L["Specializations"] or L["Talent sets"] end
         return CATEGORIES or L["Categories"]
     end
 end
@@ -447,7 +471,7 @@ function Book.Build(mod)
     Win.Drag(f, { save = Book.SaveSpot, reset = Book.ResetSpot })
     Win.WheelScale(f, function() return ns.Setting("scale") end, function(v) DUI:Set("Book", "scale", v) end)
     Book.sizer = Win.Resizable(f, { db = function() return ns.module and ns.module.db end,
-        base = function(id) local s = S[id] or S.spells; return s[1], s[2] end,
+        base = Book.Base,
         save = Book.SaveSpot, resized = Book.Resized, follow = function() return Book.follow end })
     DUI.Movers.onResetAll[#DUI.Movers.onResetAll + 1] = Book.ResetSpot   -- /dui reset
     -- Left of the X, before the tabs line up from it: the game's own book instead.

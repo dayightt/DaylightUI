@@ -42,6 +42,34 @@ Arrows.TAIL = {       -- px behind the spark, alpha, size (times MOTE)
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local Motion = DUI.Motion
+local Style = DUI.Style
+
+-- Retail's talents are joined by straight lines at any angle (parent.straight), in
+-- the accent. There are forty of them at once, so they carry no sparks.
+Arrows.LINE = 2
+
+local function lineEnds(t, a, p)
+    local s = a.path[1]
+    t:SetStartPoint("TOPLEFT", a.parent, s[1], -s[2])
+    t:SetEndPoint("TOPLEFT", a.parent, s[1] + (s[3] - s[1]) * p, -(s[2] + (s[4] - s[2]) * p))
+end
+
+local function placeStraight(a, from, to, pitch, size, px)
+    local half = size / 2
+    if not a.line then
+        a.line = a.parent:CreateLine(nil, "BORDER")
+        a.line:SetTexture("Interface\\Buttons\\WHITE8X8")
+        a.light = a.parent:CreateLine(nil, "BORDER", nil, 1)
+        a.light:SetTexture("Interface\\Buttons\\WHITE8X8")
+        a.light:Hide()
+        for _, t in ipairs({ a.line, a.light }) do t:SetThickness(Arrows.LINE) end
+    end
+    a.path = { { from.col * px + half, from.row * pitch + half, to.col * px + half, to.row * pitch + half } }
+    for _, t in ipairs(a.segs) do t:Hide() end
+    a.head:Hide()
+    lineEnds(a.line, a, 1)
+    a.line:Show()
+end
 
 local function glowTex(parent, sub)
     local t = parent:CreateTexture(nil, "BORDER", nil, sub)
@@ -121,6 +149,7 @@ end
 function Arrows.Place(a, from, to, pitch, size, px)
     local p = a.parent
     px = px or pitch
+    if p.straight then return placeStraight(a, from, to, pitch, size, px) end
     local half, gap, head = size / 2, Arrows.GAP, Arrows.HEAD
     local fx, fy = from.col * px, from.row * pitch
     local tx, ty = to.col * px, to.row * pitch
@@ -292,6 +321,12 @@ end
 -- state: "off" (source not maxed), "lit" (maxed) or "staged" (maxed with
 -- unapplied points). fresh: see Arrows.Glow.
 function Arrows.Paint(a, state, fresh)
+    if a.parent.straight then
+        a.state = state
+        if state == "lit" then a.line:SetVertexColor(Style.Accent())
+        else DUI.Palette.Paint(a.line, "SetVertexColor", state == "staged" and Arrows.STAGED or Arrows.OFF, 1) end
+        return
+    end
     local c = state == "lit" and Arrows.LIT or state == "staged" and Arrows.STAGED or Arrows.OFF
     for _, t in ipairs(a.segs) do DUI.Palette.Paint(t, "SetVertexColor", c, 1) end
     DUI.Palette.Paint(a.head, "SetVertexColor", c, 1)
@@ -301,6 +336,7 @@ end
 
 function Arrows.Hide(a)
     Arrows.Stop(a)
+    if a.line then a.line:Hide(); a.light:Hide() return end
     Arrows.Glow(a, nil)
     for _, t in ipairs(a.segs) do t:Hide() end
     a.head:Hide()
@@ -312,7 +348,13 @@ end
 
 -- Draw the light up to fraction p of the arrow, head included. Between
 -- adjacent rows an arrow is mostly head, so the head blends in last.
-local function drawLit(a, p, c)
+local function drawLit(a, p, c, state)
+    if a.line then
+        a.light:SetShown(p > 0.01)
+        lineEnds(a.light, a, math.max(p, 0.01))
+        if state == "lit" then a.light:SetVertexColor(Style.Accent()) else DUI.Palette.Paint(a.light, "SetVertexColor", c, 1) end
+        return
+    end
     local total = Arrows.HEAD
     for _, s in ipairs(a.path or {}) do total = total + math.abs(s[3] - s[1]) + math.abs(s[4] - s[2]) end
     local left = total * p
@@ -340,6 +382,7 @@ function Arrows.Stop(a)
     local key = a.running
     a.running = nil
     Motion.Tween(key, 1, 1, 0)   -- from == to drops the tween
+    if a.light then a.light:Hide() end
     for _, t in ipairs(a.lit) do t:Hide() end
 end
 
@@ -351,8 +394,9 @@ function Arrows.Fill(a, state, done)
     local c = colorOf(state)
     local key = {}
     a.running = key
-    Motion.Tween(key, 0, 1, Arrows.RUN, function(p) drawLit(a, p, c) end, function()
+    Motion.Tween(key, 0, 1, Arrows.RUN, function(p) drawLit(a, p, c, state) end, function()
         if a.running == key then a.running = nil end
+        if a.light then a.light:Hide() end
         for _, t in ipairs(a.lit) do t:Hide() end
         Arrows.Paint(a, state, true)
         if done then done() end
@@ -366,8 +410,9 @@ function Arrows.Drain(a, from)
     local c = colorOf(from or "staged")
     local key = {}
     a.running = key
-    Motion.Tween(key, 1, 0, Arrows.RUN * 0.7, function(p) drawLit(a, p, c) end, function()
+    Motion.Tween(key, 1, 0, Arrows.RUN * 0.7, function(p) drawLit(a, p, c, from) end, function()
         if a.running == key then a.running = nil end
+        if a.light then a.light:Hide() end
         for _, t in ipairs(a.lit) do t:Hide() end
     end)
 end

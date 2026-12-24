@@ -101,6 +101,7 @@ return {
         ["API.lua"] = 8,
         ["Book/Builds.lua"] = 1,
         ["Book/LoadoutString.lua"] = 1,
+        ["Book/RetailTrees.lua"] = 1,   -- the client's own format string with our numbers
         ["Book/Spells.lua"] = 1,
         ["Book/Spend.lua"] = 1,
         ["Book/TalentData.lua"] = 2,
