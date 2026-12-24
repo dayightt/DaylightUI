@@ -285,6 +285,20 @@ T.test("api more: a plugin's own settings, read before login and saved after", f
     T.eq(me.Set("UnitFrames", "player.enabled", false), false)
 end)
 
+T.test("api more: a plugin's switch saved off reads as off before login too", function()
+    local DUI = stub.Load({ module = true, login = false })
+    local me = DUI.API.For("Hud")
+    DUI.DB.Active().modules.HudLook = { on = false, bar = { shown = false } }
+    DUI.RegisterPlugin("Hud", { needs = { 1, 23 } })
+    T.eq(me.Get("HudLook", "on"), false, "before the module is registered")
+    DUI:RegisterModule("HudLook", { plugin = "Hud", defaults = { on = true, bar = { shown = true }, glow = true } })
+    T.eq(me.Get("HudLook", "on"), false, "before login: the saved false, not the default")
+    T.eq(me.Get("HudLook", "bar.shown"), false, "nested too")
+    T.eq(me.Get("HudLook", "glow"), true, "nothing saved: the default")
+    stub.FireEvent("PLAYER_LOGIN")
+    T.eq(me.Get("HudLook", "on"), false, "after login")
+end)
+
 T.test("api more: a renamed plugin keeps the spots saved under its old name", function()
     local DUI = stub.Load({ module = true, login = false })
     DUI.DB.Positions()["plugin.Hairline.hud"] = { "CENTER", "UIParent", "CENTER", 10, -40 }
