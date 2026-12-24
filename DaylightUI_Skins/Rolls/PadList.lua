@@ -1,6 +1,8 @@
 -- The game's controller loot roll list (GamepadGroupLootRollFrame, only with the
--- controller UI on) in the Daylight UI look while the controller HUD is on: no
--- panel and no card art, the item's icon in a thin shell edged in its quality
+-- controller UI on) in the Daylight UI look while the controller HUD is on: the
+-- windows' panel in place of the game's (Controller › HUD: Panel behind the
+-- game's controller pop-ups; with it off, no panel), no card art, the item's
+-- icon in a thin shell edged in its quality
 -- color, the name outlined, the timer a thin gradient line along each card's
 -- bottom edge. Daylight UI's own roll cards stay off with the controller UI on
 -- (RollStack.On), so this list is what a controller player rolls in.
@@ -77,12 +79,52 @@ local function gameFont(fs, ink)
     if ink and font.GetTextColor then fs:SetTextColor(font:GetTextColor()) end
 end
 
+-- For tests.
+function PadRolls.Back(list) return lists[list] and lists[list].back end
+
+-- The panel is on (padHud.panels, shared with the spell and pet wheels' disc).
+function PadRolls.BackOn() return DUI:Get("ActionBars", "padHud.panels") ~= false end
+
+-- The panel fades in as the list comes up, and out after it goes.
+local function showBack(l, list, on)
+    local back = l.back
+    local want = on and PadRolls.BackOn() and list:IsShown()
+    local M = DUI.Motion
+    if want then
+        if back:IsShown() and not l.leaving then return end
+        l.leaving = nil
+        M.Tween(back, 0, 0, 0)
+        back:Show()
+        M.Fade(back, 0, 1, M.FAST)
+    elseif back:IsShown() and not l.leaving then
+        if not M.On() then back:Hide(); return end
+        l.leaving = true
+        M.Tween(back, back:GetAlpha(), 0, M.FAST, function(a) back:SetAlpha(a) end, function()
+            if l.leaving then l.leaving = nil; back:Hide(); back:SetAlpha(1) end
+        end)
+    end
+end
+PadRolls.ShowBack = showBack
+
 -- The list's panel: its art out of sight, its title a quiet label.
 function PadRolls.List(list)
     local l = lists[list]
     if not l then return end
     local on = PadRolls.On()
     local title = type(list.TitleContainer) == "table" and list.TitleContainer.TitleText
+    -- The windows' panel (background, border, opacity: General's look) under the
+    -- cards. A frame of Daylight UI's outside the list (a shell's own scripts
+    -- inside the list would make the game go over it again), held on the list's
+    -- spot, a step below it. Made once, out of a fight.
+    if on and not l.back and not (InCombatLockdown and InCombatLockdown()) then
+        local back = CreateFrame("Frame", nil, UIParent)
+        back:SetAllPoints(list)
+        back:SetFrameStrata(list:GetFrameStrata())
+        back:SetFrameLevel(math.max(0, list:GetFrameLevel() - 1))
+        Style.Shell(back, { window = true })
+        l.back = back
+    end
+    if l.back then showBack(l, list, on) end
     if on then
         Kit.Hide(list.NineSlice)
         Kit.Hide(list.Bg)
@@ -247,6 +289,11 @@ local function wire(list)
     end
     if list.HookScript then
         list:HookScript("OnShow", function() DUI.SafeCall(PadRolls.List, list) end)
+        -- The panel outside the list goes with it.
+        list:HookScript("OnHide", function()
+            local l = lists[list]
+            if l and l.back then DUI.SafeCall(showBack, l, list, false) end
+        end)
     end
 end
 
@@ -266,4 +313,7 @@ end
 
 DUI.On("PadHudChanged", function() DUI.SafeCall(PadRolls.Refresh) end)
 DUI.On("StyleChanged", function() DUI.SafeCall(PadRolls.Refresh) end)
+DUI.On("SettingChanged", function(scope, path)
+    if scope == "ActionBars" and path == "padHud.panels" then DUI.SafeCall(PadRolls.Refresh) end
+end)
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() DUI.SafeCall(PadRolls.Refresh) end)

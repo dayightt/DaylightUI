@@ -74,14 +74,44 @@ local function dressed(DUI, card, q, what)
         what .. ": not the game's skill bar")
 end
 
-T.test("padrolls: a controller roll card has no box: icon in a shell with the quality border, outlined name, the timer on its bottom edge", function()
+-- Runs Motion's tweens to their end (the panel's fade out).
+local function settle()
+    local d = DaylightUI.Motion.Driver()
+    for _ = 1, 20 do
+        if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.1) end
+    end
+end
+
+T.test("padrolls: a controller roll card has no box (the list has the windows' panel): icon in a shell with the quality border, outlined name, the timer on its bottom edge", function()
     local DUI = world(true)
     T.truthy(DUI.Pad.HudOn(), "the controller HUD is on")
     roll()
     local list = PR.list
     T.truthy(list:IsShown(), "the game shows its list")
-    T.eq(list.NineSlice:GetAlpha(), 0, "no panel border")
-    T.eq(list.Bg:GetAlpha(), 0, "no panel background")
+    T.eq(list.NineSlice:GetAlpha(), 0, "not the game's panel border")
+    T.eq(list.Bg:GetAlpha(), 0, "nor its background")
+    local back = stub.skins.PadRolls.Back(list)
+    T.truthy(back and back:IsShown(), "the windows' panel instead")
+    T.truthy(DUI.Style.GetShell(back), "a window shell")
+    T.truthy(back:GetFrameLevel() < list:GetFrameLevel(), "under the list")
+    local fade = back.__duiMotion and back.__duiMotion.fade
+    T.truthy(fade and fade:IsPlaying(), "fading in with the list")
+    list:Hide()
+    T.truthy(back:IsShown(), "fading out after it")
+    settle()
+    T.falsy(back:IsShown(), "goes with the list")
+    T.eq(back:GetAlpha(), 1, "ready for next time")
+    list:Show()
+    T.truthy(back:IsShown(), "and comes back with it")
+    -- Its switch, shared with the wheels' disc: off leaves the list without a panel.
+    DUI:Set("ActionBars", "padHud.panels", false)
+    stub.RunTimers()
+    settle()
+    T.falsy(back:IsShown(), "off: no panel")
+    T.eq(list.NineSlice:GetAlpha(), 0, "and still not the game's")
+    DUI:Set("ActionBars", "padHud.panels", true)
+    stub.RunTimers()
+    T.truthy(back:IsShown(), "on again")
     local _, _, flags = list.TitleContainer.TitleText:GetFont()
     T.truthy(type(flags) == "string" and flags:find("OUTLINE"), "the title outlined")
     T.eq(list.TitleContainer.TitleText:GetText(), "Loot Rolls", "the game's title")
@@ -235,7 +265,9 @@ T.test("padrolls: with the controller HUD off the list is untouched", function()
     T.truthy(erased(card.Background), "dressed while on")
     DUI:Set("ActionBars", "padHud.enabled", false)
     stub.RunTimers()
+    settle()
     T.eq(PR.list.NineSlice:GetAlpha(), 1, "the game's panel is back")
+    T.falsy(stub.skins.PadRolls.Back(PR.list):IsShown(), "and Daylight UI's is gone")
     T.falsy(erased(card.Background), "the game's toast is back")
     T.falsy(DUI.Style.GetShell(card.IconFrame):IsShown(), "the shell is gone")
     T.eq(select(2, card.Name:GetFont()), select(2, GameFontNormal:GetFont()), "the game's font is back")
