@@ -43,8 +43,8 @@ function Players.SpecFromLines(unit, data, n, lines)
     if not DUI.IS_RETAIL or not lines or n < 2 then return nil end
     local count = C_SpecializationInfo and C_SpecializationInfo.GetNumSpecializationsForClassID
     local info = _G.GetSpecializationInfoForClassID
-    local class, _, classID = UnitClass(unit)
-    class, classID = plain(class), plain(classID)
+    local rawClass, _, rawID = UnitClass(unit)
+    local class, classID = plain(rawClass), plain(rawID)
     if type(count) ~= "function" or type(info) ~= "function" or type(class) ~= "string" or class == ""
         or type(classID) ~= "number" then return nil end
     local sex = plain(UnitSex(unit))
