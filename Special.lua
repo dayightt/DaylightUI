@@ -22,7 +22,7 @@ Profiles.PRESETS["Daylight Special"] = {
             possess = { fade = { delay = 2, mode = "float" } }, right = { fade = { delay = 2, target = false } },
             stance = { fade = { delay = 2, mode = "ooc" } }, totem = { fade = { delay = 2 } },
         },
-        barsUpgrade = 4, cdmGlow = "comet",
+        barsUpgrade = 5, cdmGlow = "comet",   -- made after step 5: the pop-up panel keeps its default (on)
         look = {
             back = true, border = 2, borderColor = "custom", borderCustom = { 0, 0, 0 }, checkedBorder = true,
             glow = false, macroNames = false,

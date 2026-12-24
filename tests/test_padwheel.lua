@@ -872,6 +872,66 @@ T.test("padwheel: the tooltip is still the game's", function()
     done()
 end)
 
+T.test("padwheel: a spell wheel gets a panel under its buttons in place of the game's hidden backing", function()
+    local DUI, g = setup()
+    local f = g.spell
+    WF.OpenFlyout(f, 3)
+    local back = PW().FlyBack(f)
+    T.truthy(back and back:IsShown(), "the panel shows")
+    T.eq(f.Background:GetAlpha(), 0, "the game's backing stays hidden")
+    T.truthy(back:GetFrameLevel() < f.buttons[1]:GetFrameLevel(), "under the buttons")
+    T.eq(back.disc:GetTexture(), PW().FLY_BACK.art, "round")
+    T.eq(back:GetWidth(), back:GetHeight())
+    T.truthy(back.edge and back.edge:IsShown(), "with a border ring")
+    T.truthy(back.band:IsShown(), "and the heavy border's band, as the windows have")
+    -- Rings, not discs: cleared inside, so only the fill shows through the middle.
+    for _, t in ipairs({ back.edge, back.band }) do
+        T.eq(t.hole:GetTexture(), PW().FLY_BACK.hole)
+        T.truthy(t.hole:GetWidth() > 0 and t.hole:GetWidth() < back:GetWidth(), "a hole inside it")
+    end
+    -- The fill (inside the border) clears the wheel by the gap; the border is outside it.
+    T.truthy(back:GetWidth() > math.max(f:GetWidth(), f:GetHeight()) + 2 * PW().FLY_BACK.pad, "clears its buttons")
+    DUI:Set("ActionBars", "padHud.enabled", false)
+    T.falsy(back:IsShown(), "goes with the look")
+    done()
+end)
+
+T.test("padwheel: every class's round popup gets the disc (class flyouts, pet action and pet spell menus)", function()
+    local _, g = setup()
+    -- Druid, paladin and warrior class buttons and any spell flyout open GamepadSpellFlyout;
+    -- hunter and warlock pet menus the two pet ones.
+    for _, f in ipairs({ g.spell, g.petAction, g.petSpell }) do
+        WF.OpenFlyout(f, 3)
+        local back = PW().FlyBack(f)
+        T.truthy(back and back:IsShown(), f:GetName())
+        T.eq(f.Background:GetAlpha(), 0)
+        f:Hide()
+    end
+    done()
+end)
+
+T.test("padwheel: the disc wears Daylight UI's window look and follows it when it changes", function()
+    local DUI, g = setup()
+    local f = g.spell
+    WF.OpenFlyout(f, 3)
+    local back = PW().FlyBack(f)
+    local function alpha(t) return select(4, t:GetVertexColor()) end
+    T.near(alpha(back.disc), DUI.Style.BackAlpha(nil), 0.001, "the windows' opacity")
+    local w = back:GetWidth()
+    DUI:Set("general", "windowAlpha", 0.4)
+    DUI:Set("general", "borderPx", 2)
+    DUI.Fire("RepaintCore")
+    T.near(alpha(back.disc), 0.4, 0.001, "a new opacity")
+    T.truthy(back:GetWidth() < w, "a thinner border makes it smaller")
+    T.falsy(back.band:IsShown(), "too thin for the heavy band, as on the windows")
+    DUI:Set("general", "borderPx", 8)
+    DUI:Set("general", "heavyBorder", false)
+    DUI.Fire("RepaintCore")
+    T.falsy(back.band:IsShown(), "heavy border off")
+    T.truthy(back.edge:IsShown())
+    done()
+end)
+
 T.test("padwheel: off puts the spell wheel's art back at once", function()
     local DUI, g = setup()
     local f = g.spell
@@ -885,5 +945,25 @@ T.test("padwheel: off puts the spell wheel's art back at once", function()
     T.eq(f.SelectionArrow.Texture:GetAlpha(), 1)
     for _, b in ipairs(f.buttons) do T.eq(b:GetAlpha(), 1) end
     T.falsy(PW().FlyHolder(f):IsShown())
+    done()
+end)
+
+T.test("padwheel: the disc fades in with the wheel, and its switch (Panel behind the game's controller pop-ups) takes it away", function()
+    local DUI, g = setup()
+    local f = g.spell
+    WF.OpenFlyout(f, 3)
+    local back = PW().FlyBack(f)
+    T.truthy(back:IsShown())
+    local fade = back.__duiMotion and back.__duiMotion.fade
+    T.truthy(fade and fade:IsPlaying(), "fading in")
+    T.eq(fade.__alpha:GetFromAlpha(), 0)
+    DUI:Set("ActionBars", "padHud.panels", false)
+    T.falsy(back:IsShown(), "off: gone from the open wheel at once")
+    f:Hide()
+    WF.OpenFlyout(f, 3)
+    T.falsy(back:IsShown(), "and not on the next one")
+    T.truthy(PW().FlyHolder(f):IsShown(), "the buttons keep the look")
+    DUI:Set("ActionBars", "padHud.panels", true)
+    T.truthy(back:IsShown(), "on again")
     done()
 end)

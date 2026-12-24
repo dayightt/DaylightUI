@@ -758,6 +758,10 @@ local hudGroups = {
           search = "controller gamepad radial wheel label name text",
           desc = "Every entry on the menu wheel shows its name under it. When off, only the entry you point at is named, in the middle.",
           hidden = function(get) return get("padHud.enabled") == false end },
+        { type = "toggle", key = "padHud.panels", label = "Panel behind the game's controller pop-ups", since = "3.0.6",
+          search = "controller gamepad flyout wheel blessings pet roll loot background panel disc",
+          desc = "A panel in your windows' look sits behind the spell and pet wheels (class buttons, pet menus) and the loot roll list, so they read over any ground. When off, their buttons and cards float over the world.",
+          hidden = function(get) return get("padHud.enabled") == false end },
     } },
 }
 -- A bar's single Visible row combines its fade choices (bars.<bar>.fade.mode) and its
