@@ -782,6 +782,10 @@ local bindOwner, wanted
 -- and the game hands the D-pad back to that window, which mustn't end it.
 local promptOwner
 local page = 1
+-- Select switches the prompt between putting the action on and emptying the
+-- button pressed (the face buttons and the D-pad all stand for buttons there).
+local clearing = false
+function Pad.Clearing() return clearing end
 
 -- The trigger keys the game reads as its bar modifiers (GamepadMode.IsLeftModifierDown).
 local function modKey(side)
@@ -827,6 +831,7 @@ local function bindHints()
         { { key("GAMEPAD_TRIGGER_LEFT", "PADLTRIGGER"), key("GAMEPAD_TRIGGER_RIGHT", "PADRTRIGGER") }, L["Other bars"] },
         { { key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER") },
           string.format(L["Page %d"], page) },
+        { { keyOf("MENU_LEFT") }, clearing and L["Put on"] or L["Clear a button"] },
         { { key("GAMEPAD_FACE_RIGHT", "PAD2") }, CANCEL or L["Cancel"] },
     }
 end
@@ -932,6 +937,31 @@ local function paintBar(moved)
     if moved then M.Fade(p.bar, 0.4, 1, M.FAST) end
 end
 
+-- What the prompt says and shows for putting on or emptying.
+local function paintMode()
+    local p = Pad.prompt
+    if not p then return end
+    if clearing then
+        p.text:SetText(L["Press the button to empty it. Hold a trigger for its bar."])
+        DUI.Style.InkText(p.text, "WARN")
+    else
+        p.text:SetText(L["Press the button to put it on. Hold a trigger for its bar."])
+        DUI.Style.InkText(p.text, "TEXT")
+    end
+    p.icon:SetDesaturated(clearing)
+    p.icon:SetAlpha(clearing and 0.4 or 1)
+end
+
+-- Empties a bar button: its action picked up and dropped, as when dragged off.
+local function clearSlot(slot)
+    if InCombatLockdown() then return false end
+    if not HasAction(slot) then return true end
+    ClearCursor()
+    PickupAction(slot)
+    ClearCursor()
+    return not HasAction(slot)
+end
+
 local function placeOn(slot)
     if InCombatLockdown() then return false end
     ClearCursor()
@@ -950,7 +980,8 @@ local function pressBar(i)
         if barKey(i) == key("GAMEPAD_FACE_RIGHT", "PAD2") then Pad.EndBind() end   -- B on the top bar holds nothing: cancel
         return
     end
-    local placed = placeOn(slot)
+    local placed
+    if clearing then placed = clearSlot(slot) else placed = placeOn(slot) end
     if placed then
         -- Show it land: the new icon pops into the pressed button before the prompt goes.
         paintBar()
@@ -980,6 +1011,15 @@ local function buildBind()
             if Pad.prompt then Pad.PromptKeys() end
         end, bindOwner)
     end
+    local mode = CreateFrame("Button", Pad.BIND_BUTTON .. "CLEAR", UIParent)
+    mode:RegisterForClicks("AnyDown")
+    mode:SetScript("OnClick", function()
+        if not Pad.prompt then return end
+        clearing = not clearing
+        paintMode()
+        paintBar(true)
+        Pad.ShowHints(Pad.prompt)
+    end)
     for name, dir in pairs({ PREV = -1, NEXT = 1 }) do
         local b = CreateFrame("Button", Pad.BIND_BUTTON .. name, UIParent)
         b:RegisterForClicks("AnyDown")
@@ -1001,6 +1041,7 @@ function Pad.PromptKeys()
     SetOverrideBindingClick(bindOwner, true, modKey("RT"), Pad.BIND_BUTTON .. "RT")
     SetOverrideBindingClick(bindOwner, true, key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), Pad.BIND_BUTTON .. "PREV")
     SetOverrideBindingClick(bindOwner, true, key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER"), Pad.BIND_BUTTON .. "NEXT")
+    SetOverrideBindingClick(bindOwner, true, keyOf("MENU_LEFT"), Pad.BIND_BUTTON .. "CLEAR")
 end
 
 function Pad.BindAction(spec)
@@ -1022,9 +1063,9 @@ function Pad.BindAction(spec)
     if spec.icon then p.icon:SetTexture(spec.icon) end
     p.name:SetText(spec.name or "")
     DUI.Style.InkText(p.name, "VALUE")
-    p.text:SetText(L["Press the button to put it on. Hold a trigger for its bar."])
-    DUI.Style.InkText(p.text, "TEXT")
     Pad.prompt = p
+    clearing = false
+    paintMode()
     p.gone = nil
     local M = DUI.Motion
     M.Fade(p, p:IsShown() and p:GetAlpha() or 0, 1, M.FAST)
@@ -1179,7 +1220,7 @@ DUI.On("Login", function() DUI.SafeCall(buildCollections) end)
 function Pad.EndBind(placed)
     local p = Pad.prompt
     if not p then return end
-    Pad.prompt, wanted, promptOwner = nil, nil, nil
+    Pad.prompt, wanted, promptOwner, clearing = nil, nil, nil, false
     if bindOwner and not InCombatLockdown() then ClearOverrideBindings(bindOwner) end
     if DUI.Sound then DUI.Sound.Play(placed and "snap" or "close") end
     p.gone = true

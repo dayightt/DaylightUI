@@ -536,6 +536,22 @@ T.test("inspect: the game's window's link switches back to Daylight UI's, no rel
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("inspect: with the controller, R3 stays the game's on its inspect window (it resets the pose there)", function()
+    local savedIU, savedGM = _G.InputUtil, _G.GamepadMode
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    _G.GamepadMode = { FrameControlsManager = setmetatable({ shownFrames = {} }, { __index = function() return function() end end }) }
+    local ns = load({ enabled = false })
+    IW.Inspect("target")
+    frame(30)
+    local b = ns.Window.swap.link
+    T.truthy(b and b:IsShown(), "the link is there")
+    T.isnil(stub.overrides.PADRSTICK, "R3 not taken")
+    T.falsy(b.glyph:IsShown(), "no picture")
+    T.isnil(DaylightUI.Pad.sticks and DaylightUI.Pad.sticks.Inspect)
+    _G.InputUtil, _G.GamepadMode = savedIU, savedGM
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("inspect: the game's window is dressed only while it's the pick", function()
     stub.Load({ skins = true, before = IW.world() })
     local ns = stub.inspect

@@ -64,7 +64,9 @@ ns.DEFAULTS = {
     -- shape = cross | row; glyphs = held | all | none. hint is unused on top,
     -- marks and markSize on all but top. tight: the sets in the Tight layout
     -- (PadBars.TightSpots) instead of the game's.
-    padBars = { enabled = true, flash = true, ripple = true, tight = false, sets = {
+    padBars = { enabled = true, flash = true, ripple = true, tight = false,
+        groupX = 0, groupY = 0,   -- the whole group's shift from where the game puts its bars, px
+        sets = {
         top = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
                 empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
                 marks = true, markSize = 28 },
@@ -80,7 +82,10 @@ ns.DEFAULTS = {
     } },
     -- Daylight UI's look on the rest of the controller HUD (PadHud.lua, PadWheel.lua):
     -- the menu wheel, spell wheels, legend, swing ring, page marks and loot rolls.
-    padHud = { enabled = true, wheelNames = false },   -- wheelNames: every menu wheel entry's name under it
+    -- wheelNames: every menu wheel entry's name under it. panels: a panel in the
+    -- windows' look behind the game's controller pop-ups (spell and pet wheels,
+    -- the loot roll list).
+    padHud = { enabled = true, wheelNames = false, panels = true },
     -- The totem timers above the player frame (Totems.lua): shown, and how they fade.
     totemTimers = true,
     totemTimersFade = DaylightUI.Fade.Defaults(),
@@ -247,6 +252,14 @@ ns.BARS_UPGRADE = {
         if type(ab.padHud) ~= "table" then ab.padHud = {} end
         ab.padHud.enabled = false
         ab.padOffer = true
+    end,
+    -- 5: the panel behind the game's controller pop-ups starts on for a new
+    -- profile only. One from before keeps its pop-ups as they were until its
+    -- player switches it on.
+    function(ab, _, from)
+        if from == 0 then return end
+        if type(ab.padHud) ~= "table" then ab.padHud = {} end
+        if ab.padHud.panels == nil then ab.padHud.panels = false end
     end,
 }
 

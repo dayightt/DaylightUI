@@ -11,6 +11,8 @@
 --       lent = function() return false end,    -- optional: the game's is shown for a while anyway
 --       apply = function(ours) end,            -- the pick changed: trade places (out of combat)
 --       take = function() end,                 -- optional: back from a lent game window
+--       stick = false,                         -- optional: the game's window uses R3 itself, so
+--                                              -- the controller doesn't get it for the link
 --   })
 --   swap.Icon(f)    -- the header's swap icon, made before the window's tabs
 --   swap.Apply()    -- from the module's OnSettingChanged
@@ -42,6 +44,14 @@ local function maxMin(g)
     return type(mm) == "table" and type(mm.IsShown) == "function" and mm or nil
 end
 
+-- With the controller, R3 does the link while the game's window shows it (the
+-- game's windows give every other button a job of their own), with its picture
+-- beside the words. Pad.sticks[scope] marks R3 taken, for anything else that binds the sticks.
+-- Not on a window that has its own use for R3 (spec.stick = false).
+Win.SWAP_KEY = "PADRSTICK"
+Win.SWAP_GLYPH = 16      -- the picture's size
+Win.SWAP_GLYPH_DROP = 2  -- how far it sits below the words' middle, clear of the window's top edge
+
 local function tipLink(self)
     if not GameTooltip then return end
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
@@ -67,6 +77,35 @@ function Win.Swap(spec)
 
     function s.Ours() return DUI:Get(spec.scope, "enabled") == true and not blocked() end
 
+    -- R3 on the link while it shows on the game's window, in controller mode.
+    -- force: set again, after the game set its own keys for a window.
+    function s.Key(force)
+        if InCombatLockdown() then return end
+        local Pad, b, g = DUI.Pad, s.link, game()
+        local want = spec.stick ~= false and Pad ~= nil and Pad.On() and b ~= nil and b:IsShown() and g ~= nil and g:IsVisible() or false
+        if want == (s.keyed == true) and not (force and want) then return end
+        if not s.keyOwner then
+            s.keyOwner = CreateFrame("Frame", nil, UIParent)
+            s.button = CreateFrame("Button", "DaylightUISwap" .. spec.scope, UIParent)
+            s.button:RegisterForClicks("AnyDown")
+            s.button:SetScript("OnClick", function() if s.keyed then s.Use(true) end end)
+        end
+        ClearOverrideBindings(s.keyOwner)
+        if want then SetOverrideBindingClick(s.keyOwner, true, Win.SWAP_KEY, s.button:GetName()) end
+        local was = s.keyed
+        s.keyed = want
+        if Pad then
+            Pad.sticks = Pad.sticks or {}
+            Pad.sticks[spec.scope] = want or nil
+            if was and not want and Pad.Extra and Pad.Extra.Rebind then DUI.SafeCall(Pad.Extra.Rebind) end
+        end
+        if b and b.glyph then
+            local was = b.glyph:IsShown()
+            b.glyph:SetShown(want)
+            if want and not was then DUI.Motion.Fade(b.glyph, 0, 1, DUI.Motion.FAST) end
+        end
+    end
+
     -- Already the Daylight UI window, with the game's lent for a while: just take it back.
     function s.Use(ours)
         if ours and s.Ours() then
@@ -83,6 +122,7 @@ function Win.Swap(spec)
         if not b then return end
         b:SetShown(not blocked() and (not s.Ours() or (spec.lent ~= nil and spec.lent() == true)))
         s.Place()
+        s.Key()
     end
 
     -- Left of the maximize button while it shows (the spellbook's sits right by
@@ -109,8 +149,14 @@ function Win.Swap(spec)
         b:SetScript("OnClick", function() s.Use(true) end)
         b:HookScript("OnEnter", tipLink)
         b:HookScript("OnLeave", hideTip)
+        b.glyph = CreateFrame("Frame", nil, b, "InputIconTextureFrameTemplate")
+        b.glyph:SetSize(Win.SWAP_GLYPH, Win.SWAP_GLYPH)
+        b.glyph:SetPoint("RIGHT", b, "LEFT", -2, -Win.SWAP_GLYPH_DROP)
+        if b.glyph.SetInputKey then b.glyph:SetInputKey(Win.SWAP_KEY) end
+        b.glyph:Hide()
         s.link = b
         g:HookScript("OnShow", s.Paint)
+        g:HookScript("OnHide", function() s.Key() end)
         local mm = maxMin(g)
         if mm and mm.HookScript then
             mm:HookScript("OnShow", s.Place)
@@ -144,6 +190,19 @@ function Win.Swap(spec)
 
     s.was = s.Ours()
     s.Link()
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+        -- The last moment a key may move: R3 back to whoever had it.
+        if s.keyed and s.keyOwner then
+            ClearOverrideBindings(s.keyOwner)
+            s.keyed = false
+            if DUI.Pad and DUI.Pad.sticks then DUI.Pad.sticks[spec.scope] = nil end
+            if s.link and s.link.glyph then s.link.glyph:Hide() end
+        end
+    end)
+    DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() s.Key() end)
+    if EventRegistry and EventRegistry.RegisterCallback then
+        DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", function() s.Key(true) end, s)
+    end
     DUI.RegisterEvent("ADDON_LOADED", function(_, name)
         if spec.addon == nil or name == spec.addon then DUI.AfterCombat(s.Link, "swap:link:" .. spec.scope) end
     end)

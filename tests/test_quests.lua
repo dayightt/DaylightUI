@@ -3112,11 +3112,14 @@ T.test("quests filter row: with the option on, words under the line and no butto
     function Tr.view:IsMouseOver() return true end
     Tr.Hovered()
     T.eq(Tr.controls:IsShown(), false, "the hover buttons stay away")
+    local function slashOn() return select(2, h.sep:GetPoint(1)) end
+    T.eq(slashOn(), zone.link, "the slash hangs from the word that shows")
     zone.link:GetScript("OnClick")(zone.link); settle()
     T.eq(DaylightUI:Get("Quests", "filter"), "zone")
     h = Tr.frames["section:quests"]
     T.eq(h.block.filter, "zone")
     T.truthy(h.filterWords[2].tab:IsShown(), "This zone is the lit one now")
+    T.eq(slashOn(), h.filterWords[2].tab, "not from the hidden link, whose width can't be relied on")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

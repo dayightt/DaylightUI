@@ -701,3 +701,24 @@ T.test("padhud: motion off snaps", function()
     T.near(leftOf(pip(tr, 2)), -(P.wide + 2 * P.size + 2 * P.gap) / 2 + P.size + P.gap)
     hudDone()
 end)
+
+T.test("padhud: the panel behind the game's controller pop-ups is on in a new profile, off in one from before it", function()
+    local DUI = setup()
+    T.eq(DUI:Get("ActionBars", "padHud.panels"), true, "a new profile has it")
+    local up = AB()
+    local steps = #up.BARS_UPGRADE
+    -- A profile from before the switch: its pop-ups stay as they were.
+    local p = { modules = { ActionBars = { barsUpgrade = 4 } } }
+    up.UpgradeBars(p)
+    T.eq(p.modules.ActionBars.padHud.panels, false, "pinned off")
+    T.eq(p.modules.ActionBars.barsUpgrade, steps)
+    -- One already switched on keeps it.
+    p = { modules = { ActionBars = { barsUpgrade = 4, padHud = { panels = true } } } }
+    up.UpgradeBars(p)
+    T.eq(p.modules.ActionBars.padHud.panels, true)
+    -- A brand new profile never gets the step.
+    p = { modules = {} }
+    up.UpgradeBars(p)
+    T.isnil(p.modules.ActionBars.padHud, "left to the default (on)")
+    done()
+end)
