@@ -1997,6 +1997,7 @@ end
 -- keepSize: leave the button's own size and scale alone (the raid header sizes
 -- its buttons, and may create them during combat).
 function UF.Layout(f, cfg, text, keepSize)
+    UF.FreeEnds(f)
     local g = DUI.DB.General()
     if not keepSize then
         f:SetScale(f.moverKey and DUI.Movers.Scale(f.moverKey) or g.scale)
@@ -4085,6 +4086,48 @@ function UF.ClipOverheal(f, tex, growLeft)
     Style.LayoutSlant(f)
 end
 
+-- A square end has no angled cut, so nothing stopped Glow tip's fade there. The
+-- health glides to a new value while the heal takes its own at once, and until
+-- it caught up the fade stuck out past the frame by all the health just lost. A
+-- mask the health bar's size holds it. tex: the texture. ahead: how far past
+-- the end it may still reach (a soft glow). Never for shields: cutting those at
+-- the bar's end hid them at full health in game.
+UF.END_PAD = 1   -- into the border on every side, clear of the mask's soft rim
+function UF.HoldEnd(f, tex, ahead)
+    local growLeft = UF.FillLean(f)
+    local vertical = f.health:GetOrientation() == "VERTICAL"
+    local sl = f.spec.slant and Style.GetSlant(f)
+    -- An angled end cuts them already, and a texture takes only three masks.
+    if sl and not vertical and UF.HasEnd(sl.side, growLeft and "left" or "right") then return end
+    if tex:GetNumMaskTextures() >= 3 then return end
+    ahead = ahead or 0
+    f.endMasks, f.endHeld = f.endMasks or {}, f.endHeld or {}
+    local m = f.endMasks[ahead]
+    if not m then
+        m = f.health:CreateMaskTexture()
+        m:SetTexture(Style.MASK_SOLID, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        f.endMasks[ahead] = m
+    end
+    local pad = UF.END_PAD
+    local far = pad + ahead
+    m:ClearAllPoints()
+    m:SetPoint("TOPLEFT", f.health, "TOPLEFT", (growLeft and not vertical) and -far or -pad, vertical and far or pad)
+    m:SetPoint("BOTTOMRIGHT", f.health, "BOTTOMRIGHT", (growLeft or vertical) and pad or far, -pad)
+    if f.endHeld[tex] == m then return end
+    if f.endHeld[tex] then tex:RemoveMaskTexture(f.endHeld[tex]) end
+    tex:AddMaskTexture(m)
+    f.endHeld[tex] = m
+end
+
+-- Takes those masks off before a layout: an end turned angled needs their room.
+function UF.FreeEnds(f)
+    if not f.endHeld then return end
+    for tex, m in pairs(f.endHeld) do
+        tex:RemoveMaskTexture(m)
+        f.endHeld[tex] = nil
+    end
+end
+
 -- Lays bars end to end off the health fill's edge, each with its wedge.
 -- Returns the edge's cut and whether the fill grows leftward.
 function UF.LayChain(f, list)
@@ -4146,6 +4189,7 @@ end
 -- Lays the heals, shields and overshield over f.health, whose fill's edge
 -- (Style.AngleFill, set just before) they copy.
 function UF.LayoutPrediction(f)
+    UF.FreeEnds(f)
     UF.StylePrediction(f)
     if f.health:GetOrientation() == "VERTICAL" then return layoutPredictionVertical(f) end
     for _, s in ipairs({ f.heals, f.healsOther, f.absorbs, f.overshield, f.healAbsorbs }) do s:SetOrientation("HORIZONTAL") end

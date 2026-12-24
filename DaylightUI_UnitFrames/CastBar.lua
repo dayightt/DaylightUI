@@ -2144,6 +2144,9 @@ function CB.Refresh(h, glide)
     if type(real) == "nil" then
         real, name, texture, from, to, _, notInterruptible, spell = UnitChannelInfo(u)
         channel = true
+        -- For most channels the display name is only the word "Channeling", so the spell's
+        -- own name goes there. Another unit's can't be compared in a fight: its own name too.
+        if isSecret(name) or name == CHANNELING then name = real end
         if type(real) ~= "nil" then h.batch = nil end
     end
     if type(real) == "nil" then

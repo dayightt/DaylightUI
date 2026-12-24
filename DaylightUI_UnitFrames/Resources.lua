@@ -820,7 +820,13 @@ local function fadeCap(r)
         local empty = type(t) == "table" and t.empty == true
         local full = type(t) == "table" and t.full == true
         r.ends = nil
-        if not ((empty or full) and kind.power) or r.test or not Res.FadesAlone(r) then return nil end
+        -- Only while its own switch is on: in a fade group without it, the row
+        -- follows the group alone, and the options gray these two out.
+        local own = r.at == "free" and cfg ~= nil and cfg.ownFade == true
+        if not ((empty or full) and kind.power) or r.test or not own then
+            r.endSince = nil
+            return nil
+        end
         local _, alpha, _, delay = DUI.Fade.Read(r.fadeArea)
         local now = GetTime()
         local v, max = K.Count(kind), UnitPowerMax("player", kind.power)

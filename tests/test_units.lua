@@ -723,6 +723,84 @@ T.test("a power bar on its own can fade when empty or when full, in a fight too"
     if not ok then error(err, 0) end
 end)
 
+T.test("in a fade group with its own fade off, a power bar's empty and full switches rest", function()
+    local DUI, ns = stub.Load({ module = true })
+    local function plain(v) if type(v) == "table" then return rawget(v, "__value") end return v end
+    local me = { name = "Stabby", class = "ROGUE", isPlayer = true, health = 10, maxHealth = 10, level = 20,
+                 powerType = 3, powerToken = "ENERGY", power = 100, maxPower = 100 }
+    stub.SetUnits({ player = me })
+    local saved = { curves = _G.C_CurveUtil, pct = _G.UnitPowerPercent }
+    -- Full or empty is all this test needs from the game's curve.
+    _G.C_CurveUtil = { CreateCurve = function()
+        local c = { pts = {} }
+        function c:AddPoint(x, y) self.pts[#self.pts + 1] = { x, y } end
+        return c
+    end }
+    _G.UnitPowerPercent = function(u, _, _, curve)
+        local x = stub.units[u]
+        return curve.pts[x.power >= x.maxPower and #curve.pts or x.power <= 0 and 1 or 2][2]
+    end
+    stub.WrapSecrets()
+    stub.RunTimers()
+    local function settle()
+        for _ = 1, 2 do
+            stub.Advance(3)
+            stub.RunTimers()
+            DUI.Fade.Step()
+            for _ = 1, 120 do stub.RunOnUpdate(DUI.Fade.driver, 1 / 60) end
+        end
+    end
+    local ok, err = pcall(function()
+        local h = ns.frames.player.freePower
+        local function alpha() return plain(h:GetAlpha()) end
+        DUI:Set("UnitFrames", "player.powerAt", "free")
+        DUI:Set("UnitFrames", "player.powerOwnFade", true)
+        DUI:Set("UnitFrames", "player.powerFade.alpha", 0.2)
+        DUI:Set("UnitFrames", "player.powerFade.delay", 1)
+        DUI:Set("UnitFrames", "player.powerFade.empty", true)
+        DUI:Set("UnitFrames", "player.powerFade.full", true)
+        settle()
+        T.near(alpha(), 0.2, 0.01, "its own fade on: faded at full")
+
+        -- The report: its own fade off again, the bar in a group that stays shown.
+        DUI:Set("UnitFrames", "player.powerOwnFade", false)
+        local id = DUI.Fade.NewGroup("Bars")
+        DUI.Fade.JoinGroup(id, "UnitFrames:player.powerFade")
+        settle()
+        T.eq(alpha(), 1, "full energy: stays with its group")
+        T.isnil(ns.powerEnds.player, "nothing left watching its power")
+        me.power = 0
+        settle()
+        T.eq(alpha(), 1, "empty: stays with its group")
+        T.eq(DUI:Get("UnitFrames", "player.powerFade.full"), true, "the saved switches are left alone")
+
+        -- The group's own fade still takes it along.
+        DUI.Fade.SetGroupField(id, "mode", "always")
+        settle()
+        T.near(alpha(), 0.2, 0.01, "the group fades: so does the bar")
+        DUI.Fade.SetGroupField(id, "mode", "never")
+
+        -- Its own fade on while in the group: the switches are live on its page.
+        me.power = 100
+        DUI:Set("UnitFrames", "player.powerOwnFade", true)
+        settle()
+        T.near(alpha(), 0.2, 0.01, "its own fade on: faded at full again")
+
+        -- Switched off mid-fight, where the power is secret: nothing stays behind.
+        stub.EnterCombat()
+        settle()
+        T.near(alpha(), 0.2, 0.01, "in a fight, full: the curve fades it")
+        DUI:Set("UnitFrames", "player.powerOwnFade", false)
+        settle()
+        T.eq(alpha(), 1, "off mid-fight: back with its group")
+        T.isnil(ns.powerEnds.player)
+        stub.LeaveCombat()
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+    _G.C_CurveUtil, _G.UnitPowerPercent = saved.curves, saved.pct
+    if not ok then error(err, 0) end
+end)
+
 T.test("the power bar's empty and full rows wake its faded opacity and delay", function()
     local DUI = login()
     stub.RunTimers()

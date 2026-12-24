@@ -690,6 +690,38 @@ T.test("resources: with its own fade, Fade when empty takes it out once it has b
     T.eq(#stub.errors, 0, errors())
 end)
 
+T.test("resources: in a fade group with its own fade off, Fade when empty and full rest", function()
+    local DUI, _, Res = login("PALADIN", 3, { powers = { [P.HolyPower] = 0 }, maxPowers = { [P.HolyPower] = 5 } })
+    local r = Res.rows.holyPower
+    local function settle()
+        for _ = 1, 2 do
+            stub.Advance(3)
+            stub.RunTimers()
+            DUI.Fade.Step()
+            for _ = 1, 120 do stub.RunOnUpdate(DUI.Fade.driver, 1 / 60) end
+        end
+    end
+    set(DUI, "holyPower.anchor", "free")
+    set(DUI, "holyPower.ownFade", true)
+    set(DUI, "holyPower.fade.empty", true)
+    set(DUI, "holyPower.fade.full", true)
+    set(DUI, "holyPower.fade.alpha", 0.2)
+    set(DUI, "holyPower.fade.delay", 1)
+    settle()
+    T.near(r.holder:GetAlpha(), 0.2, 0.01, "its own fade on: faded while empty")
+    set(DUI, "holyPower.ownFade", false)
+    DUI.Fade.JoinGroup(DUI.Fade.NewGroup("Bars"), "UnitFrames:" .. Res.Path("holyPower") .. ".fade")
+    settle()
+    T.eq(r.holder:GetAlpha(), 1, "empty: stays with its group")
+    RW.SetPower(P.HolyPower, "HOLY_POWER", 5)
+    settle()
+    T.eq(r.holder:GetAlpha(), 1, "full: stays with its group")
+    set(DUI, "holyPower.ownFade", true)
+    settle()
+    T.near(r.holder:GetAlpha(), 0.2, 0.01, "its own fade on: faded at full again")
+    T.eq(#stub.errors, 0, errors())
+end)
+
 -- ---------------------------------------------------------------------
 -- The look: every setting does something
 -- ---------------------------------------------------------------------

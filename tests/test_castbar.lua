@@ -50,6 +50,37 @@ T.test("a mob's channel with no display name still shows its bar", function()
     T.eq(stub.Text(t.text), "Mind Flay", "named by the spell when the display name is missing")
 end)
 
+-- The game hands every ordinary channel over as "Channeling" (its CHANNELING text).
+T.test("a channel shows its spell's name, not the word Channeling, on every cast bar", function()
+    local h, ns = setup()
+    local was = _G.CHANNELING
+    _G.CHANNELING = "Channeling"
+    stub.units.player = { channel = { name = "Wrack", displayName = "Channeling", duration = stub.Duration(3) } }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
+    T.eq(h.text.__text, "Wrack", "yours")
+    -- A readable display name that says something is still the one shown.
+    stub.units.player = { channel = { name = "Open", displayName = "Opening", duration = stub.Duration(3) } }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
+    T.eq(h.text.__text, "Opening", "a real display name stays")
+    for _, unit in ipairs({ "target", "focus" }) do
+        local t = ns.CastBar.Create(unit)
+        ns.CastBar.Layout(t, ns.DEFAULTS[unit .. "Castbar"])
+        stub.units[unit] = { name = "Foe", reaction = 2, channel = { name = "Drain Life", displayName = "Channeling", duration = stub.Duration(3) } }
+        stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", unit)
+        T.eq(stub.Text(t.text), "Drain Life", unit .. " out of a fight")
+        stub.EnterCombat()
+        stub.SetRestriction("Encounter", true)
+        T.truthy(issecretvalue((UnitChannelInfo(unit))), unit .. ": the name is secret now")
+        stub.units[unit].channel.name = "Mind Flay"
+        stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", unit)
+        T.eq(stub.Text(t.text), "Mind Flay", unit .. " in a boss fight")
+        stub.SetRestriction("Encounter", false)
+        stub.LeaveCombat()
+    end
+    _G.CHANNELING = was
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("channel ticks: lines between a channel's ticks on your own bar only", function()
     local h, ns = setup()
     local CB = ns.CastBar

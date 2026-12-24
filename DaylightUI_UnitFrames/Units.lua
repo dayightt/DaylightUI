@@ -904,13 +904,18 @@ ns.OWN_FADE = {
 }
 ns.OWN_FADE_ORDER = { "portrait", "power" }
 
--- Whether frame f's piece (a kind above) follows its own fade. Read from the
+-- Whether the piece's own switch ("has its own fade") is on. Read from the
 -- saved table: the fade asks every tick.
-function ns.OwnFade(f, kind)
-    if not f[ns.OWN_FADE[kind].out] then return false end
+local function ownSwitch(f, kind)
     local db = ns.module and ns.module.db
     local cfg = db and db[f.spec.unit]
-    if type(cfg) == "table" and cfg[kind .. "OwnFade"] == true then return true end
+    return type(cfg) == "table" and cfg[kind .. "OwnFade"] == true
+end
+
+-- Whether frame f's piece (a kind above) is out of its frame's fade.
+function ns.OwnFade(f, kind)
+    if not f[ns.OWN_FADE[kind].out] then return false end
+    if ownSwitch(f, kind) then return true end
     -- In a fade group it fades with the group, its own switch on or off.
     return DUI.Fade.GroupOf("UnitFrames", f.spec.unit .. "." .. kind .. "Fade") ~= nil
 end
@@ -1119,7 +1124,9 @@ function ns.PowerEndsCap(f, unit)
         local t = DUI:Get("UnitFrames", path)
         local empty = type(t) == "table" and t.empty == true
         local full = type(t) == "table" and t.full == true
-        local on = (empty or full) and not f.test and ns.OwnFade(f, "power")
+        -- In a fade group with its own switch off, the bar follows the group
+        -- alone: the options gray these two out then.
+        local on = (empty or full) and not f.test and f.powerFree == true and ownSwitch(f, "power")
         watchEnds(unit, on)
         if not on then return nil end
         local s = endsState(unit)
