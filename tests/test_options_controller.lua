@@ -353,3 +353,62 @@ T.test("pad window: Home's Ctrl F hint shows to keyboard players only, also when
     Nav.SetMode(true); Nav.Wait(0.5)
     T.falsy(hint:IsShown(), "gone again on a controller")
 end)
+
+-- A player's report: options opened and closed with the controller UI on, then no
+-- action bar button did anything until another of the game's menus was opened and
+-- closed. Daylight UI closes the game menu with a plain Hide, and the game takes a
+-- window off its controller list only from HideUIPanel (UIParentPanelManager.lua),
+-- so the hidden menu stayed listed. While anything is listed the game's catcher
+-- holds the D-pad and face buttons (FrameControlsManager.lua FrameHidden).
+local function openedFrom(name)
+    local game
+    local DUI, P = open("appearance", { setup = function()
+        game = CreateFrame("Frame", name, UIParent)
+        game:Show()
+        GamepadMode.FrameControlsManager:FrameShown(game)
+        DaylightUI.Win.HideGame(game)
+    end })
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() _G[name] = nil end
+    return DUI, P, game
+end
+
+for _, name in ipairs({ "GameMenuFrame", "SettingsPanel" }) do
+    T.test("pad window: opened from " .. name .. " and closed, nothing keeps the buttons from the action bars", function()
+        local DUI, P = openedFrom(name)
+        local list = GamepadMode.FrameControlsManager.shownFrames
+        T.eq(#list, 1, "only the options window is listed")
+        T.eq(list[1], P.Frame())
+        T.eq(Nav.Active(), P.Frame(), "and it has the D-pad")
+        P.Toggle(); Nav.Wait(1)
+        T.falsy(P.IsShown(), "closed")
+        T.eq(#list, 0, "the game's list is empty, so the buttons are the action bars' again")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+T.test("pad window: the game menu left listed by an opening in a fight is dropped after it", function()
+    local DUI, P = open("appearance")
+    local list = GamepadMode.FrameControlsManager.shownFrames
+    local menu = CreateFrame("Frame", "GameMenuFrame", UIParent)
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() _G.GameMenuFrame = nil end
+    menu:Show()
+    stub.EnterCombat(); Nav.Wait(0.3)
+    list[#list + 1] = menu   -- the game's own code may list it in a fight
+    DUI.Win.HideGame(menu)
+    stub.LeaveCombat(); Nav.Wait(1)
+    P.Toggle(); Nav.Wait(1)
+    T.eq(#list, 0, "nothing is left on the game's list")
+end)
+
+T.test("pad window: a game menu opened over the window keeps the D-pad", function()
+    local DUI, P = open("appearance")
+    local menu = CreateFrame("Frame", "GameMenuFrame", UIParent)
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() _G.GameMenuFrame = nil end
+    menu:Show()
+    GamepadMode.FrameControlsManager:FrameShown(menu)
+    Nav.Wait(0.5)
+    T.eq(Nav.Active(), menu, "a menu that shows is left alone")
+end)
