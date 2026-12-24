@@ -25,6 +25,8 @@ Animate.lua
 Items.lua
 Clicks.lua
 Details.lua
+Scenario.lua
+Sections.lua
 Journal.lua
 Scroll.lua
 Tracker.lua

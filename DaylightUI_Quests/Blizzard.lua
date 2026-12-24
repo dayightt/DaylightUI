@@ -34,11 +34,8 @@ function B.Clash()
     return nil
 end
 
--- True when the game's tracker won't start. Never on retail: the game's tracker
--- holds the dungeon and Mythic+ block there, and emptied it would draw none, so it
--- stays whole and Daylight UI's list stays off.
+-- True when the game's tracker won't start.
 function B.Starve()
-    if DUI.IS_RETAIL then return false end
     if B.starved then return true end
     local m = ObjectiveTrackerManager
     if type(m) ~= "table" or B.Clash() then return false end
@@ -78,6 +75,12 @@ function B.Mute(again)
         mute(f.Header.MinimizeButton)
     end
     mute(QuestTimerFrame)
+    -- Retail's key timer listens by itself and would count every frame for a block
+    -- that is never set up.
+    if DUI.IS_RETAIL and type(ScenarioTimerFrame) == "table" then
+        ScenarioTimerFrame:UnregisterAllEvents()
+        ScenarioTimerFrame:Hide()
+    end
 end
 
 -- The profile's "Use Daylight UI's quest tracker" switch, read from the saved
@@ -126,7 +129,7 @@ function B.Check()
         end
     end
     local T = ns.Tracker
-    if not (T and T.built and not T.instanceAway and not T.going and T.Wanted()) then return nil end
+    if not (T and T.built and not T.instanceAway and not T.petBattle and not T.going and T.Wanted()) then return nil end
     local h = T.holder
     if h:GetParent() ~= UIParent then
         return "the tracker was moved into another frame", DUI.Watchdog.Owner(h, "SetParent"), function()

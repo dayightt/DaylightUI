@@ -429,14 +429,18 @@ function Data.Snapshot(filter)
     local headerOf, rank, indexOf, infoOf = Data.Headers()
     local timers = Data.Timers()
     local focus = call(api(C_SuperTrack, "GetSuperTrackedQuestID"))
-    local byZone = {}
+    local byZone, campaign = {}, {}
+    local X = ns.Sections
+    local retail = X ~= nil and X.ON
     for _, id in ipairs(questIDs(filter, indexOf)) do
-        local zone = headerOf[id] or Data.HeaderFor(id) or Data.OTHER
+        local zone = not (retail and X.Skips(id)) and (headerOf[id] or Data.HeaderFor(id) or Data.OTHER)
         local q = zone and Data.Quest(id, timers, zone, indexOf[id], infoOf[id], focus)
         if q then
             if q.money > 0 then snap.money = true end
             local g = byZone[zone]
-            if not g then
+            if retail and X.IsCampaign(id) then
+                g = { quests = campaign }
+            elseif not g then
                 g = { name = zone, quests = {} }
                 byZone[zone] = g
                 snap.groups[#snap.groups + 1] = g
@@ -455,5 +459,11 @@ function Data.Snapshot(filter)
         if ah ~= bh then return ah end
         return (seats[a.name] or math.huge) < (seats[b.name] or math.huge)
     end)
+    if retail then
+        snap.campaign = campaign
+        snap.sections = X.Read(campaign, focus)
+        snap.scenario = ns.Scenario.Read()
+        ns.Scenario.WatchPowers(snap.scenario)
+    end
     return snap
 end

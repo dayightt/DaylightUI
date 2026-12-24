@@ -34,8 +34,8 @@ local function call(name, ...)
 end
 
 -- The game's tracker is gone while the quest tracker has taken over: only then is
--- this panel needed.
-function Track.Needed() return DUI.questsOwnTracker == true end
+-- this panel needed. On retail the quest tracker lists recipes itself.
+function Track.Needed() return DUI.questsOwnTracker == true and not DUI.IS_RETAIL end
 
 -- Tracked recipe ids (recrafts aren't a thing on Forever).
 function Track.IDs()

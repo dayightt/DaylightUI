@@ -54,7 +54,7 @@ end
 -- Quest box background opacity: the general window opacity or its own.
 local lookRows = DaylightUI.Options.LookRows("frameStyle", function(get) return get("box") ~= true end)
 ns.OPTIONS = { pages = {
-    { id = "tracker", label = "Tracker", hidden = function() return DaylightUI.IS_RETAIL end,
+    { id = "tracker", label = "Tracker",
       desc = "Your watched quests, under the info panel. Move it in unlock mode.",
       groups = {
         { label = "Layout", items = {

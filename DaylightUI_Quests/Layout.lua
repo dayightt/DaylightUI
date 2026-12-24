@@ -19,6 +19,7 @@ Layout.COUNT_W = 34          -- room on the right for "11/15"
 Layout.TAG_W = { elite = 22, dungeon = 22, raid = 22, pvp = 42 }
 Layout.PARTY_W = 24          -- room on the title's right for the party mark (Look.NewParty)
 Layout.VOICE_W = 18          -- room on the title's right for Spoken's Play button (Voice.lua)
+Layout.NOTE_W = 46           -- room on the title's right for a world quest's time left
 Layout.LINE_GAP = 1
 Layout.QUEST_GAP = { normal = 7, compact = 4 }
 Layout.HEADER_TOP = 2        -- above the header text: the list's top edge clips, and capitals with an outline reach past the line's height
@@ -88,27 +89,27 @@ function Layout.SlotsRoom(slots)
     return w
 end
 
-function Layout.TitleRoom(width, tag, party, voice, slots)
+function Layout.TitleRoom(width, tag, party, voice, slots, note)
     return width - Layout.TITLE_X - (tag and Layout.TagRoom(tag) or 0) - (party and Layout.PARTY_W or 0)
-        - (voice and Layout.VOICE_W or 0) - Layout.SlotsRoom(slots)
+        - (voice and Layout.VOICE_W or 0) - Layout.SlotsRoom(slots) - (note and Layout.NOTE_W or 0)
 end
 
-local function titleLine(lines, title, o, measure, level, tag, party, voice, slots)
+local function titleLine(lines, title, o, measure, level, tag, party, voice, slots, note)
     if o.caps then title = DaylightUI.Style.Upper(title) end
     if o.levels and type(level) == "number" and level > 0 then title = "[" .. level .. "] " .. title end
     tag = o.tags and Layout.TAG_W[tag] and tag or nil
     party = o.party and type(party) == "number" and party > 0 and party or nil
     voice = voice == true or nil
-    local room = Layout.TitleRoom(o.width, tag, party, voice, slots)
+    local room = Layout.TitleRoom(o.width, tag, party, voice, slots, note)
     local h = lineH(o.sizes.title, title, room, measure)
     lines[1] = { key = "title", kind = "title", y = 0, h = h, text = title, tag = tag, party = party, voice = voice,
-        slots = slots }
+        slots = slots, note = note }
     return h
 end
 
 local function questBlock(q, o, measure, gap)
     local lines = {}
-    local y = titleLine(lines, q.title, o, measure, q.level, q.tag, q.party, q.voice, q.slots)
+    local y = titleLine(lines, q.title, o, measure, q.level, q.tag, q.party, q.voice, q.slots, q.left)
     local folded = o.folds and o.folds["q" .. q.id]
     if o.foldReady and q.state == "ready" and not q.timer then folded = true end
     -- The game's waypoint line comes first, above the objectives or the hand-in.
@@ -145,7 +146,8 @@ local function achBlock(a, o, measure, gap)
     local lines = {}
     local y = titleLine(lines, a.title, o, measure)
     y = objLines(lines, a.objs, o, measure, y)
-    return { key = "ach:" .. a.id, kind = "ach", ach = a, lines = lines, h = y + gap, gap = gap }
+    return { key = (a.track or "ach") .. ":" .. a.id, kind = "ach", ach = a, lines = lines, h = y + gap, gap = gap,
+             state = a.track and "active" or nil }
 end
 
 -- Most recent progress first. Quests with an entry in recent (questID -> number,
@@ -286,13 +288,23 @@ end
 function Layout.FightOnly(snap)
     local out = {}
     for k, v in pairs(snap) do out[k] = v end
-    out.groups, out.achievements = {}, {}
+    out.groups, out.achievements, out.sections = {}, {}, nil
     for _, g in ipairs(snap.groups) do
         local keep = {}
         for _, q in ipairs(g.quests) do
             if q.focus or q.item then keep[#keep + 1] = q end
         end
         out.groups[#out.groups + 1] = { name = g.name, quests = keep }
+    end
+    for _, s in ipairs(snap.sections or {}) do
+        local keep = {}
+        for _, q in ipairs(s.quests or {}) do
+            if q.focus or q.item then keep[#keep + 1] = q end
+        end
+        if #keep > 0 then
+            out.sections = out.sections or {}
+            out.sections[#out.sections + 1] = { id = s.id, label = s.label, quests = keep, first = s.first }
+        end
     end
     return out
 end
@@ -312,13 +324,26 @@ function Layout.Build(snap, o, measure)
         y = y + b.h
         blocks[#blocks + 1] = b
     end
-    local function header(id, label, count, filter)
+    local function header(id, label, count, filter, ink, parts)
         if #blocks > 0 then y = y + Layout.SECTION_GAP end
         local textH = lineH(o.sizes.header, DaylightUI.Style.Upper(label), o.width - 30, measure)
         push({ key = "section:" .. id, kind = "header", id = id, label = label, count = count,
-               folded = folds[id] == true, textH = textH, filter = filter,
+               folded = folds[id] == true, textH = textH, filter = filter, ink = ink, parts = parts,
                h = Layout.HEADER_TOP + textH + Layout.HEADER_PAD + Layout.HEADER_LINE + Layout.HEADER_GAP + (filter and Layout.FilterH(o) or 0) })
     end
+    -- Retail's own sections: the dungeon first, campaign quests above the others,
+    -- the rest below them. A dungeon with the list hidden (o.onlyScenario) keeps its own.
+    local S = ns.Scenario
+    if S and S.ON then S.Layout(snap.scenario, o, measure, header, push, gap) end
+    if o.onlyScenario then return blocks, y, {} end
+    local function section(s)
+        local items = s.quests or s.tracked
+        header(s.id, s.label, tostring(#items))
+        if folds[s.id] then return end
+        if s.quests and s.id == "campaign" then Layout.Sort(items, o) end
+        for _, it in ipairs(items) do push((s.quests and questBlock or achBlock)(it, o, measure, gap)) end
+    end
+    for _, s in ipairs(snap.sections or {}) do if s.first then section(s) end end
     local total = 0
     for _, g in ipairs(snap.groups) do total = total + #g.quests end
     local function shownZone(g)
@@ -395,12 +420,19 @@ function Layout.Build(snap, o, measure)
             for _, q in ipairs(ready) do push(questBlock(q, o, measure, gap)) end
         end
     end
+    local late = {}
+    for _, s in ipairs(snap.sections or {}) do
+        if not s.first then
+            if s.quests then section(s) else late[#late + 1] = s end
+        end
+    end
     if #snap.achievements > 0 then
         header("achievements", L["Achievements"], tostring(#snap.achievements))
         if not folds.achievements then
             for _, a in ipairs(snap.achievements) do push(achBlock(a, o, measure, gap)) end
         end
     end
+    for _, s in ipairs(late) do section(s) end
     return blocks, y, readyIDs
 end
 

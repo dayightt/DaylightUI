@@ -37,12 +37,6 @@ holder:SetFrameStrata("LOW")
 holder:EnableMouse(false)
 Items.holder = holder
 
--- Each quest's block key ("quest:123"), built once instead of every frame.
-local keyOf = setmetatable({}, { __index = function(t, id)
-    local k = "quest:" .. id
-    t[id] = k
-    return k
-end })
 local NONE = {}
 
 -- What a button was last given, so the same values aren't set again: position
@@ -76,13 +70,17 @@ local function make(id)
     -- chat box open it links the item instead of using it. Only the release acts:
     -- the button takes both halves of a click.
     b:SetScript("PostClick", function(self, _, down)
-        if down or not (IsModifiedClick and IsModifiedClick("CHATLINK")) then return end
+        if down or self.spell or not (IsModifiedClick and IsModifiedClick("CHATLINK")) then return end
         if not DUI.InsertLink(self.link) then
             DUI.ShowError(ns.Clicks.LINK_NO_CHAT)
         end
     end)
     b:SetScript("OnEnter", DUI.Win.Parts.ItemTip(function(self)
-        if GameTooltip and self.link then
+        if GameTooltip and self.spell then
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetSpellByID(self.spell)
+            GameTooltip:Show()
+        elseif GameTooltip and self.link then
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
             GameTooltip:SetHyperlink(self.link)
             GameTooltip:Show()
@@ -217,10 +215,23 @@ function Items.Place()
                 if link then btn:SetAttribute(link .. "type*", "") end
                 btn.linkKey = link
             end
+            btn.blockKey = b.key
             if fresh then Items.CheckArea(btn) end
             btn.icon:SetTexture(q.item.icon)
             local charges = q.item.charges
             btn.count:SetText((type(charges) == "number" and not secret(charges) and charges > 1) and charges or "")
+            btn:SetAlpha(1)
+            forget(btn)
+        elseif b.cast then
+            -- A spell a scenario stage gives you (retail).
+            local c = b.cast
+            want[c.id] = true
+            local btn = buttons[c.id] or make(c.id)
+            buttons[c.id] = btn
+            btn.spell, btn.blockKey = c.spell, b.key
+            btn:SetAttribute("type", "spell")
+            btn:SetAttribute("spell", c.spell)
+            btn.icon:SetTexture(c.icon)
             btn:SetAlpha(1)
             forget(btn)
         end
@@ -248,7 +259,7 @@ function Items.Follow()
     local vt, vb = v and v:GetTop(), v and v:GetBottom()
     local ui = UIParent:GetEffectiveScale()
     for id in pairs(want) do
-        local btn, f = buttons[id], frames[keyOf[id]]
+        local btn, f = buttons[id], frames[buttons[id] and buttons[id].blockKey]
         local top = f and f:GetTop()
         if btn and f and f:IsShown() and type(top) == "number" and type(left) == "number" and Items.InView(f, top, vt, vb) then
             local s = f:GetEffectiveScale() / ui
@@ -305,7 +316,13 @@ end
 function Items.Refresh()
     if not next(want) then return end
     for id, btn in pairs(buttons) do
-        if want[id] and btn.logIndex then
+        if want[id] and btn.spell then
+            local cd = C_Spell and C_Spell.GetSpellCooldownDuration
+            local d = type(cd) == "function" and cd(btn.spell)
+            if type(d) ~= "nil" and btn.cooldown.SetCooldownFromDurationObject then
+                btn.cooldown:SetCooldownFromDurationObject(d, true)
+            end
+        elseif want[id] and btn.logIndex then
             local start, dur, enable = nil, nil, nil
             if type(GetQuestLogSpecialItemCooldown) == "function" then start, dur, enable = GetQuestLogSpecialItemCooldown(btn.logIndex) end
             if secret(start) or secret(dur) then
@@ -353,6 +370,10 @@ function Items.Dim(snap)
     for _, g in ipairs(snap.groups) do
         for _, q in ipairs(g.quests) do if q.item then has[q.id] = true end end
     end
+    for _, s in ipairs(snap.sections or {}) do
+        for _, q in ipairs(s.quests or {}) do if q.item then has[q.id] = true end end
+    end
+    for _, c in ipairs(snap.scenario and snap.scenario.casts or {}) do has[c.id] = true end
     for id, btn in pairs(buttons) do
         if want[id] and not has[id] then
             btn:SetAlpha(0)
