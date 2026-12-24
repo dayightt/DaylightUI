@@ -82,3 +82,21 @@ T.test("forever: the core and every module go through the same fight with no err
     play(with("forever"))
     T.eq(#stub.errors, 0, errorsList())
 end)
+
+-- Both games load the same folders: every addon's .toc names both interface
+-- numbers, Forever's first. A .toc left on one number would be flagged out of
+-- date on the other game and not load.
+T.test("retail: every addon's toc lists Forever's and retail's interface numbers", function()
+    local names = { "DaylightUI.toc" }
+    local list = io.popen('git ls-files "DaylightUI_*/*.toc"')
+    for line in list:lines() do names[#names + 1] = line end
+    list:close()
+    T.truthy(#names >= 14, "found the modules' toc files")
+    for _, name in ipairs(names) do
+        local f = assert(io.open(name, "rb"))
+        local text = f:read("*a")
+        f:close()
+        local line = text:match("## Interface:([^\r\n]*)")
+        T.eq(line and line:gsub("%s", ""), "16001,120107", name)
+    end
+end)

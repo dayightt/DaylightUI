@@ -2670,8 +2670,15 @@ _G.UnitHealthPercent = function(u, _, curve)
     local x = U(u)
     return x and x.pct or 0
 end
-_G.UnitPower = function(u, kind)
+_G.UnitPower = function(u, kind, unmodified)
     local x = U(u)
+    -- A power kept by its type (retail's class resources): powers[type] is the
+    -- raw amount, shown in whole points of powerMods[type] unless unmodified.
+    if x and x.powers and kind ~= nil and x.powers[kind] ~= nil then
+        local mod = x.powerMods and x.powerMods[kind] or 1
+        if unmodified or mod == 1 then return x.powers[kind] end
+        return math.floor(x.powers[kind] / mod)
+    end
     if kind == 0 then return x and x.mana or 0 end
     -- A warrior's combo point (power 4) is the Overpower window on Forever.
     if kind == 4 and x and (x.comboPoints ~= nil or x.class == "WARRIOR") then return x.comboPoints or 0 end
@@ -2693,6 +2700,7 @@ function stub.ComboGone()
 end
 _G.UnitPowerMax = function(u, kind)
     local x = U(u)
+    if x and x.maxPowers and kind ~= nil and x.maxPowers[kind] ~= nil then return x.maxPowers[kind] end
     if kind == 0 then return x and x.maxMana or 1 end
     return x and x.maxPower or 1
 end
@@ -5647,8 +5655,8 @@ stub.MODULE_DIR = "DaylightUI_UnitFrames/"
 stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
-stub.MODULE_FILES = { "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
-                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Arena.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Ignite.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "IconGallery.lua", "Options.lua", "Module.lua" }
+stub.MODULE_FILES = { "ResourceKinds.lua", "Skyriding.lua", "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
+                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Arena.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Resources.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Ignite.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "IconGallery.lua", "Options.lua", "ResourceOptions.lua", "Module.lua" }
 
 -- Each file is read and compiled once per run (false = not on disk). Every Load
 -- runs the compiled chunk again, which gives fresh locals as a reload does.

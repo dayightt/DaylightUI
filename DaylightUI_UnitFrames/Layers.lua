@@ -172,6 +172,25 @@ Layers.PARTS = {
     personal = { debuffs("personal"), buffs("personal") },
 }
 
+-- Retail's class resources, one part each, over the power bar. Only the ones
+-- your class has take part (uses).
+if DUI.IS_RETAIL then
+    local at
+    for i, p in ipairs(Layers.PARTS.player) do if p.key == "power" then at = i end end
+    for n, kind in ipairs(ns.ResourceKinds.LIST) do
+        local id = kind.id
+        local function row() return ns.Resources.rows[id] end
+        table.insert(Layers.PARTS.player, at + n, part(ns.Resources.PartKey(id), kind.label, function(f)
+            local r = row()
+            if f.layerPreview or not r then return nil end
+            if r.at == "free" then return r.holder end
+            return r
+        end, { uses = function() return row() ~= nil end,
+               free = function() local r = row(); return r ~= nil and r.at == "free" end,
+               mover = function() return ns.Resources.KeyFor(id) end }))
+    end
+end
+
 local function list(v)
     if type(v) ~= "table" then return {} end
     if v.GetObjectType then return { v } end
@@ -404,6 +423,7 @@ end
 -- Extra texts take part only while added (Add piece).
 function Layers.InUse(unit, part)
     if part.foreverOnly and DUI.IS_RETAIL then return false end
+    if part.uses and not part.uses() then return false end
     if not part.slot then return true end
     return DUI:Get("UnitFrames", unit .. ".texts." .. part.slot .. ".show") == true
 end
@@ -713,7 +733,8 @@ function Layers.Rows(unit, off)
                 get = function() local s = Layers.Saved(unit, key); return s and s.layer or "FRAME" end,
                 set = function(v) DUI:Set("UnitFrames", unit .. ".parts." .. key .. ".layer", v ~= "FRAME" and v or nil) end,
                 default = function() return "FRAME" end,
-                hidden = part.foreverOnly and function() return DUI.IS_RETAIL end or nil,
+                hidden = (part.foreverOnly and function() return DUI.IS_RETAIL end)
+                    or (part.uses and function() return not part.uses() end) or nil,
                 disabled = function(get) return (off and off(get)) or not (f and part.free(f)) end }
         end
     end

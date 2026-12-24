@@ -109,6 +109,7 @@ function Test.Start()
         CB.ShowSample(CB.At("focus", cfg.focusCastbar) ~= "power" and ns.focusCastbarFree or ns.focusCastbar, Test.CASTS.target)
     end
     if ns.combo and DUI.TestPartShown("combo") then ns.Combo.ShowSample(ns.combo, Test.COMBO) end
+    if ns.Resources.built and DUI.TestPartShown("resources") then ns.Resources.ShowSample() end
     if DUI.TestPartShown("pet") then ns.Happiness.ShowSample(ns.happiness) end
     local auras = Test.ShowsAuras()
     if auras and ns.auras and cfg and ns.frames.target.test then
@@ -162,6 +163,7 @@ function Test.Stop()
     CB.HideSample(ns.focusCastbar)
     CB.HideSample(ns.focusCastbarFree)
     if ns.combo then ns.Combo.HideSample(ns.combo) end
+    ns.Resources.HideSample()
     ns.Happiness.HideSample(ns.happiness)
     if ns.auras then ns.Auras.HideSample(ns.auras) end
     if ns.playerAuras then ns.Auras.HideSample(ns.playerAuras) end

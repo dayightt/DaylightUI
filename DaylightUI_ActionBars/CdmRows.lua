@@ -1697,6 +1697,12 @@ end)
 DUI.On("FrameLaidOut", function(key)
     if isFollowed(key) then Rows.Refresh() end
 end)
+-- A lead that shows by itself (a class resource with your spec or form): its
+-- name in the menu follows, and a group on it is placed again.
+DUI.On("LeadShown", function(key)
+    local leadChanged = Tether.Restate()
+    if leadChanged or isFollowed(key) then Rows.Refresh() end
+end)
 DUI.On("UnlockChanged", function()
     if next(following) ~= nil then Rows.Refresh() end
 end)

@@ -3112,6 +3112,9 @@ local function comboEnds(inner, hidden)
         disabled = off("combo.enabled"), hidden = hidden })
 end
 
+-- Row builders the Class Resources page shares (ResourceOptions.lua).
+ns.OptionRows = { barRows = barRows, fontRow = fontRow, stopsRows = stopsRows, angleRows = angleRows, shellCard = shellCard }
+
 ns.OPTIONS = { pages = {
     framePage("player", "Player", "Your own frame.",
         { castCards = PLAYER_CAST, power = true, powerToggle = true, powerFree = true, portraitFree = true, powerPos = true, tab = true, healthText = true, textPos = true, big = true, portrait = true, dragon = true, combat = true, auras = PLAYER_AURA_GROUPS,

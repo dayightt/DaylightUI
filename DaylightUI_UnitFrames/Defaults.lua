@@ -620,6 +620,12 @@ for _, k in ipairs({ "playerCastbar", "targetCastbar", "focusCastbar", "partyCas
     ns.DEFAULTS[k].barFx = DaylightUI.BarFx.Defaults()
 end
 
+-- Retail's class resources, one settings table each (ResourceKinds.lua).
+if DaylightUI.IS_RETAIL then
+    ns.DEFAULTS.resources = {}
+    for _, kind in ipairs(ns.ResourceKinds.LIST) do ns.DEFAULTS.resources[kind.id] = ns.ResourceKinds.Defaults(kind) end
+end
+
 -- A piece's own border (its shell with own on) also has its own opacity,
 -- Border color and Shadow color, starting from General's defaults.
 -- Every piece has a Border glow menu of its own, whichever border it wears:

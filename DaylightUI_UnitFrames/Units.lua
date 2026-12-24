@@ -365,7 +365,7 @@ end
 -- frame. A refresh queued during combat keeps the widest scope requested.
 local ONE, FRAMES, NO_RAID, ALL = 1, 2, 3, 4
 local REACH = { playerCastbar = FRAMES, targetCastbar = FRAMES, focusCastbar = FRAMES, swing = FRAMES, druid = FRAMES,
-                targetAuras = FRAMES, playerAuras = FRAMES, focusAuras = FRAMES, petAuras = FRAMES, combo = FRAMES, personal = ONE,
+                targetAuras = FRAMES, playerAuras = FRAMES, focusAuras = FRAMES, petAuras = FRAMES, combo = FRAMES, personal = ONE, resources = ONE,
                 arena = FRAMES, arenaText = FRAMES,
                 party = NO_RAID, partyText = NO_RAID, partyCastbar = NO_RAID, partyPet = NO_RAID, partyPetText = NO_RAID,
                 partyTarget = NO_RAID, partyTargetText = NO_RAID,
@@ -479,6 +479,8 @@ function ns.Refresh(mod, path, hold)
         DUI.Movers.Suspend("unitframes.focusCastbar", fAt ~= "free")
         -- The display first, since your cast bar and swing bars on their own may follow it.
         ns.Personal.Layout(db.personal)
+        -- Retail's class resources, after the frame and the display they sit on.
+        ns.Resources.Layout(db)
         ns.PowerBar.RegenApply()
         -- The druid form bars before the cast bar, which hangs past them.
         ns.DruidBars.Layout(db.druid)
@@ -914,6 +916,7 @@ function ns.PortraitOwnFade(f) return ns.OwnFade(f, "portrait") end
 
 -- Whether piece p of frame f has left the frame's fade for its own.
 function ns.FadesAlone(f, p)
+    if p.resourceRow then return ns.Resources.FadesAlone(p.resourceRow) end
     for _, kind in ipairs(ns.OWN_FADE_ORDER) do
         if p == f[ns.OWN_FADE[kind].holder] and ns.OwnFade(f, kind) then return true end
     end
@@ -1379,6 +1382,7 @@ function ns.Build(mod)
             holder.fadeOf = ns.frames.target
             DUI.Movers.Register(holder, ns.Combo.KEY, "Combo Points", ns.Combo.HOME)
         end
+        ns.Resources.Build()
         ns.happiness = ns.Happiness.Create(ns.frames.pet)
         ns.RefitOnTab(ns.frames.target, function() return ns.auras end)
         registerEvents()
