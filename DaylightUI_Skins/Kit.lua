@@ -366,6 +366,41 @@ local fonted = setmetatable({}, { __mode = "k" })     -- font string -> the font
 local fontedSize = setmetatable({}, { __mode = "k" }) -- font string -> the size asked for
 local SLOT = { slot = Style.WINDOW_SLOT }
 local EDIT = { slot = Style.WINDOW_SLOT, outline = "" }
+
+-- A font string has one alpha, shared by SetAlpha and its color, so a color painted
+-- at full alpha shows text its addon hid with SetAlpha(0). The text's alpha is read
+-- each time it's painted, on a palette change too, and handed back as it was. It can
+-- be secret, which a font string takes. An edit box's own alpha is its frame's.
+local toned = setmetatable({}, { __mode = "k" }) -- font string -> { its color table, the r, g, b painted }
+local TONE = {}
+local function tone(fs, k, color)
+    local a = 1
+    if k == "FontString" then a = fs:GetAlpha() end
+    -- A plain copy of the color: Palette repaints a color of its own at the alpha it
+    -- was first given, which may be out of date by then.
+    TONE[1], TONE[2], TONE[3] = color[1], color[2], color[3]
+    DUI.Palette.Paint(fs, "SetTextColor", TONE, a)
+    local t = toned[fs]
+    if not t then t = {}; toned[fs] = t end
+    t[1], t[2], t[3], t[4] = color, color[1], color[2], color[3]
+end
+
+local function same(a, b) return math.abs(a - b) < 0.002 end
+local function retone()
+    for fs, t in pairs(toned) do
+        local c = t[1]
+        if c[1] ~= t[2] or c[2] ~= t[3] or c[3] ~= t[4] then
+            local r, g, b = fs:GetTextColor()
+            if isSecret(r) or not (same(r, t[2]) and same(g, t[3]) and same(b, t[4])) then
+                toned[fs] = nil -- recolored by something else since: that color stays
+            else
+                DUI.SafeCall(tone, fs, kind(fs), c)
+            end
+        end
+    end
+end
+DUI.On("PaletteChanged", function() DUI.AfterRestrictions(retone, "skins:toned") end)
+
 function Kit.Font(fs, size, color)
     local k = kind(fs)
     if k ~= "FontString" and k ~= "EditBox" then return end
@@ -374,7 +409,7 @@ function Kit.Font(fs, size, color)
         fonted[fs], fontedSize[fs] = file, size
         Style.DressText(fs, size, k == "EditBox" and EDIT or SLOT)
     end
-    if color then DUI.Palette.Paint(fs, "SetTextColor", color, 1) end
+    if color then tone(fs, k, color) end
 end
 
 -- Puts the Daylight font back on text another addon re-fonts on refresh (RestedXP, the

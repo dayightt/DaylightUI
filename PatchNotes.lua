@@ -23,6 +23,7 @@ DUI.PatchNotes = {
         { "Unit frames", "With the Glow tip heal look, an incoming heal no longer sticks out past a square raid tile when someone takes a hit" },
         { "Proc alerts", "The Decimation alert no longer comes up at the start of every fight, only when it procs" },
         { "Cooldown Manager", "Decimation and a shaman's Flurry show when they proc" },
+        { "Skins", "Spoken's subtitle no longer shows (Stopped) on top of the place name while a line plays" },
     } },
     { version = "3.0.5", date = "2026-12-23", summary = "Change all four controller bar sets at once, a tighter controller layout, whole bag groups moved in and out of the bank with one click, Traditional Chinese checked by a native speaker, and fixes for chat tab names, map waypoints and adding friends.", new = {
         { "Controller", "Tight layout sits the controller bars side by side, lower on the screen. Turn it on under Controller › Action Bars (thanks lethevimlet)" },
