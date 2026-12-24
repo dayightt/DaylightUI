@@ -17,6 +17,7 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Quest tracker", "The progress bar goes away once its quest is done, instead of staying behind under it" },
         { "Unit frames", "A raid marker put on a flag carrier in a battleground shows on their PvP frame right away" },
+        { "Unit frames", "If you chose still bars in the setup guide, the next login no longer asks you to turn on moving ones" },
     } },
     { version = "3.0.5", date = "2026-12-23", summary = "Change all four controller bar sets at once, a tighter controller layout, whole bag groups moved in and out of the bank with one click, Traditional Chinese checked by a native speaker, and fixes for chat tab names, map waypoints and adding friends.", new = {
         { "Controller", "Tight layout sits the controller bars side by side, lower on the screen. Turn it on under Controller › Action Bars (thanks lethevimlet)" },
