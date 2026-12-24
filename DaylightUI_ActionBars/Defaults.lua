@@ -80,7 +80,10 @@ ns.DEFAULTS = {
     } },
     -- Daylight UI's look on the rest of the controller HUD (PadHud.lua, PadWheel.lua):
     -- the menu wheel, spell wheels, legend, swing ring, page marks and loot rolls.
-    padHud = { enabled = true, wheelNames = false },   -- wheelNames: every menu wheel entry's name under it
+    -- wheelNames: every menu wheel entry's name under it. panels: a panel in the
+    -- windows' look behind the game's controller pop-ups (spell and pet wheels,
+    -- the loot roll list).
+    padHud = { enabled = true, wheelNames = false, panels = true },
     -- The totem timers above the player frame (Totems.lua): shown, and how they fade.
     totemTimers = true,
     totemTimersFade = DaylightUI.Fade.Defaults(),
@@ -247,6 +250,14 @@ ns.BARS_UPGRADE = {
         if type(ab.padHud) ~= "table" then ab.padHud = {} end
         ab.padHud.enabled = false
         ab.padOffer = true
+    end,
+    -- 5: the panel behind the game's controller pop-ups starts on for a new
+    -- profile only. One from before keeps its pop-ups as they were until its
+    -- player switches it on.
+    function(ab, _, from)
+        if from == 0 then return end
+        if type(ab.padHud) ~= "table" then ab.padHud = {} end
+        if ab.padHud.panels == nil then ab.padHud.panels = false end
     end,
 }
 
