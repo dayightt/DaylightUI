@@ -294,6 +294,46 @@ local function before(f)
     return false
 end
 
+-- A box that opens inside a window (a season notice, a dialog over a list) draws
+-- its background with art hidden above, so it gets one of its own. The game keeps
+-- that art on the box, or on a border frame inside it.
+local BACKS = { "parchmentpopup-background", "dialogframe/ui-dialogbox-background", "framegeneral/ui-background-rock" }
+local NOTICE = BACKS[1]
+local INNER = { "Border", "BG" }
+local BORDERS = { "Border", "BG", "BorderFrame" }
+
+local function backOf(f)
+    local tex = first(f, "Background", "Bg")
+    local art = tex and artOf(tex)
+    if not art then return end
+    art = string.gsub(string.lower(art), "\\", "/")
+    for _, back in ipairs(BACKS) do
+        if string.find(art, back, 1, true) then return back end
+    end
+end
+
+-- A border belongs to the frame it goes around. Over a map or an item's picture
+-- a background on it would hide what is under it.
+local function isBorder(f)
+    local parent = f.GetParent and f:GetParent()
+    if type(parent) ~= "table" then return false end
+    for _, key in ipairs(BORDERS) do
+        if parent[key] == f then return true end
+    end
+    return false
+end
+
+local function backBox(Kit, f)
+    if Kit.ShellOf(f) or isBorder(f) then return end
+    local back = backOf(f)
+    for _, key in ipairs(INNER) do
+        if not back and Kit.Kind(f[key]) == "Frame" then back = backOf(f[key]) end
+    end
+    if not back then return end
+    -- A notice lies over a page full of words: solid, or both are hard to read.
+    Kit.Shell(f, "window", { quiet = true, bgAlpha = back == NOTICE and 1 or nil })
+end
+
 -- Runs on every frame the kit walks through in a retail window.
 local each
 do
@@ -325,6 +365,7 @@ do
         -- A sign hung over the window's edge, with a title on it: a plate of its own.
         if Kit.Kind(f.WoodSign) == "Texture" and not Kit.ShellOf(f) then Kit.Shell(f, "control") end
         if isRing then squareIcon(Kit, f, isRing) end
+        backBox(Kit, f)
     end
 end
 
