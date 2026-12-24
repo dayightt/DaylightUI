@@ -7216,6 +7216,9 @@ L["Turn on %s for this character?"] = "%s für diesen Charakter einschalten?"
 L["Show all %d settings from this page."] = "Alle %d Einstellungen dieser Seite zeigen."
 L["%d more"] = "%d weitere"
 L["Improved"] = "Verbessert"
+L["Retail only"] = "Nur Retail"
+L["Forever only"] = "Nur Forever"
+L["Both games"] = "Beide Spiele"
 L["Top donators"] = "Top-Spender"
 
 -- Text that points at a place in the options window, naming it as the window lists it (machine draft, not yet checked by a native speaker).

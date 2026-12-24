@@ -165,3 +165,57 @@ T.test("the changelog is rendered from the notes", function()
     }, "\n"))
     T.eq(#CL.Load("PatchNotes.lua"), #stub.Load().PatchNotes)
 end)
+
+-- From 3.1 on every line says whose game it is for, and each game gets its own part.
+local GAMES = {
+    { version = "3.2", date = "2027-01-01", summary = "Two games.",
+      new = { { "Vendors", "Shared new", "both" }, { "Boss frames", "Retail new", "retail" }, { "Bars", "Forever new", "forever" } },
+      fixed = { { "Chat", "Forever fix", "forever" }, { "Bags", "Retail fix", "retail" } } },
+    { version = "2.0", date = "2026-10-01", new = { { "Buffs", "Old thing" } } },
+}
+
+T.test("a line from 3.1 on must say its game, older ones needn't", function()
+    local DUI = stub.Load()
+    local function errs(version, line) return #DUI.Notes.Validate({ { version = version, new = { line } } }) end
+    T.eq(errs("3.0.5", { "Chat", "A" }), 0, "older notes stay as they are")
+    T.eq(errs("3.1", { "Chat", "A" }), 1, "no game")
+    T.eq(errs("Unreleased", { "Chat", "A" }), 1, "no game on a coming line")
+    T.eq(errs("3.1", { "Chat", "A", "Retail" }), 1, "a word that isn't a game")
+    for _, game in ipairs({ "retail", "forever", "both" }) do T.eq(errs("3.1", { "Chat", "A", game }), 0, game) end
+end)
+
+T.test("the page groups a version's lines by game: retail, Forever, both", function()
+    local DUI = stub.Load()
+    DUI.PatchNotes = GAMES
+    DUI.OptionsPanel.Show("patchnotes")
+    local card = DUI.Notes.row.cards[1]
+    local heads, lines = {}, {}
+    for _, h in ipairs(card.games) do if h:IsShown() then heads[#heads + 1] = h.text:GetText() end end
+    for _, l in ipairs(card.lines) do if l:IsShown() then lines[#lines + 1] = l.text:GetText() end end
+    T.eq(table.concat(heads, ","), "Retail only,Forever only,Both games")
+    T.eq(table.concat(lines, ","), "Retail new,Retail fix,Forever new,Forever fix,Shared new")
+    -- An older version has no headings, also in a card that had them.
+    DUI.PatchNotes = { GAMES[2] }
+    DUI.OptionsPanel.Refresh()
+    for _, h in ipairs(card.games) do T.falsy(h:IsShown(), "no heading on older notes") end
+end)
+
+T.test("a game with no lines gets no heading", function()
+    local DUI = stub.Load()
+    DUI.PatchNotes = { { version = "3.2", fixed = { { "Chat", "A", "forever" } } } }
+    DUI.OptionsPanel.Show("patchnotes")
+    local heads = {}
+    for _, h in ipairs(DUI.Notes.row.cards[1].games) do if h:IsShown() then heads[#heads + 1] = h.text:GetText() end end
+    T.eq(table.concat(heads, ","), "Forever only")
+end)
+
+T.test("the changelog groups the lines by game too", function()
+    local text = dofile("tools/changelog.lua").Render(GAMES)
+    T.eq(text, table.concat({
+        "# DaylightUI 3.2", "", "Two games.", "",
+        "## Retail only", "", "### New", "- Boss frames: Retail new", "", "### Fixed", "- Bags: Retail fix", "",
+        "## Forever only", "", "### New", "- Bars: Forever new", "", "### Fixed", "- Chat: Forever fix", "",
+        "## Both games", "", "### New", "- Vendors: Shared new", "",
+        "# DaylightUI 2.0", "", "## New", "- Buffs: Old thing", "",
+    }, "\n"))
+end)

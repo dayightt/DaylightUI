@@ -5,6 +5,33 @@
 local M = {}
 
 local KINDS = { { "new", "New" }, { "changed", "Changed" }, { "fixed", "Fixed" } }
+-- Whose game a line is for (its third value, from 3.1 on).
+local GAMES = { { "retail", "Retail only" }, { "forever", "Forever only" }, { "both", "Both games" } }
+
+-- One version's lines for one game under New, Changed and Fixed. No game: the
+-- lines of older versions, which don't say theirs.
+local function addKinds(add, v, game, mark)
+    for _, kind in ipairs(KINDS) do
+        local first = true
+        for _, line in ipairs(v[kind[1]] or {}) do
+            if line[3] == game then
+                if first then
+                    add("")
+                    add(mark .. kind[2])
+                    first = false
+                end
+                add("- " .. line[1] .. ": " .. line[2])
+            end
+        end
+    end
+end
+
+local function hasGame(v, game)
+    for _, kind in ipairs(KINDS) do
+        for _, line in ipairs(v[kind[1]] or {}) do if line[3] == game then return true end end
+    end
+    return false
+end
 
 function M.Render(notes)
     local out = {}
@@ -18,12 +45,12 @@ function M.Render(notes)
             add("")
             add(v.summary)
         end
-        for _, kind in ipairs(KINDS) do
-            local lines = v[kind[1]]
-            if lines and #lines > 0 then
+        addKinds(add, v, nil, "## ")
+        for _, game in ipairs(GAMES) do
+            if hasGame(v, game[1]) then
                 add("")
-                add("## " .. kind[2])
-                for _, line in ipairs(lines) do add("- " .. line[1] .. ": " .. line[2]) end
+                add("## " .. game[2])
+                addKinds(add, v, game[1], "### ")
             end
         end
         ::continue::

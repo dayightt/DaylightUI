@@ -10381,6 +10381,9 @@ L["Turn off %s for this character?"] = "為此角色關閉%s？"
 L["Turn on %s for this character?"] = "為此角色開啟%s？"
 L["Show all %d settings from this page."] = "顯示此頁全部 %d 項設定。"
 L["Improved"] = "改進"
+L["Retail only"] = "僅正式服"
+L["Forever only"] = "僅 Forever"
+L["Both games"] = "兩個遊戲"
 
 -- Text that points at a place in the options window, naming it as the window lists it (machine draft, not yet checked by a native speaker).
 L["A button on the game's class trainer window that learns every spell you can afford in one click. The Daylight UI style NPC window's trainer page has its own, so this is for the game's window (Game windows › NPC window, with Trainer window off)."] = "在遊戲的職業訓練師視窗上新增一個按鈕，一鍵學會所有你買得起的法術。Daylight UI 風格NPC視窗的訓練師頁面內建此功能，因此這項用於遊戲內建視窗（遊戲視窗 › NPC視窗 中關閉訓練師視窗時）。"

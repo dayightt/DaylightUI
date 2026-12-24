@@ -5314,6 +5314,9 @@ L["Turn on %s for this character?"] = "이 캐릭터에서 %s 기능을 켤까�
 L["Show all %d settings from this page."] = "이 페이지의 설정 %d개 모두 보기."
 L["%d more"] = "%d개 더"
 L["Improved"] = "개선됨"
+L["Retail only"] = "리테일 전용"
+L["Forever only"] = "Forever 전용"
+L["Both games"] = "두 게임 모두"
 L["Top donators"] = "최고 후원자"
 
 -- Text that points at a place in the options window, naming it as the window lists it (machine draft, not yet checked by a native speaker).
