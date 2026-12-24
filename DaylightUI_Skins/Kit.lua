@@ -948,10 +948,23 @@ local function hoverHooks(btn, enter, leave)
 end
 
 local quietHost
+-- The window whose pass is running, when that window is dressed quietly (every
+-- window on retail). Each control dressed meanwhile takes it as its host.
+local quietNow
+-- Runs fn with host as the quiet window, and puts the last one back even when
+-- fn fails (its error is reported).
+function Kit.Within(host, fn, ...)
+    local was = quietNow
+    quietNow = host
+    DUI.SafeCall(fn, ...)
+    quietNow = was
+end
+
 -- host: the window that shows it. Given, the control is dressed quietly (see
 -- the quiet controls below): no trace, it lights in the accent on hover, and its
 -- pressed and grayed-out looks are read while the window is shown.
 local function look(btn, shell, host)
+    host = host or quietNow
     if looks[btn] then return looks[btn].shell end
     local l = { shell = shell or Kit.Shell(btn, "control") }
     looks[btn] = l
@@ -1030,13 +1043,35 @@ end
 local quietOf = setmetatable({}, { __mode = "k" }) -- host -> { control -> refresh }
 local quietShown = {}                              -- host -> true while shown
 local quietPoller = CreateFrame("Frame")
+local readPages
 quietPoller:Hide()
 Kit.quietPoller = quietPoller
 quietPoller:SetScript("OnUpdate", function()
     for host in pairs(quietShown) do
-        for _, refresh in pairs(quietOf[host]) do refresh(false) end
+        for control, refresh in pairs(quietOf[host]) do
+            if control:IsVisible() then refresh(false) end
+        end
+        readPages(host)
     end
 end)
+
+-- Calls fn each time a page inside a quiet window comes into view, a frame
+-- after the game shows it. No script goes on the page.
+local pageShown = setmetatable({}, { __mode = "k" }) -- host -> { page -> { shown, fn } }
+function readPages(host, gone)
+    for page, p in pairs(pageShown[host] or {}) do
+        local now = not gone and page:IsVisible() == true
+        if now ~= p.shown then
+            p.shown = now
+            if now then p.fn() end
+        end
+    end
+end
+function Kit.WatchPage(host, page, fn)
+    quietHost(host)
+    pageShown[host] = pageShown[host] or setmetatable({}, { __mode = "k" })
+    pageShown[host][page] = { shown = page:IsVisible() == true, fn = fn }
+end
 
 function quietHost(host)
     if quietOf[host] then return quietOf[host] end
@@ -1051,6 +1086,7 @@ function quietHost(host)
         quietShown[host] = nil
         if next(quietShown) == nil then quietPoller:Hide() end
         for _, refresh in pairs(list) do refresh(true) end
+        readPages(host, true)
     end)
     if host:IsVisible() then quietShown[host] = true; quietPoller:Show() end
     return list
@@ -1059,6 +1095,7 @@ end
 -- host: the frame that shows and hides it (a confirm box). Given, the button
 -- is dressed quietly. ink: its words' color, when not the usual one.
 function Kit.Button(btn, host, ink)
+    host = host or quietNow
     if not isTable(btn) or not btn.CreateTexture or not once("button", btn) then return end
     hideButtonArt(btn)
     for _, key in ipairs(THREE_PART) do Kit.Hide(btn[key]) end
@@ -1198,6 +1235,7 @@ local inputOf = setmetatable({}, { __mode = "k" })   -- box -> its look
 Kit.INPUT_ROOM = 6 -- px between the box edge and its text
 -- host: dressed quietly, as Kit.Button.
 function Kit.EditBox(eb, host)
+    host = host or quietNow
     if kind(eb) ~= "EditBox" or not once("editbox", eb) then return end
     for _, key in ipairs(THREE_PART) do Kit.Hide(eb[key]) end
     local name = eb.GetName and eb:GetName()
@@ -1340,26 +1378,31 @@ function Kit.Check(cb)
     if type(w) ~= "number" or isSecret(w) or w <= 0 then w = DUI.Widgets.SWITCH_W end
     local s = DUI.Widgets.SwitchLook(cb, {}, math.max(Kit.CHECK_MIN, math.min(DUI.Widgets.SWITCH_W, w - Kit.CHECK_ROOM)))
     switchOf[cb] = s
-    -- A child frame that's shown and hidden along with the checkbox.
-    local eye = CreateFrame("Frame", nil, cb)
-    eye:SetSize(1, 1)
-    eye:SetPoint("CENTER", cb, "CENTER", 0, 0)
-    eye:EnableMouse(false)
-    eye:SetScript("OnShow", function()
-        inSight[cb] = true
-        poller:Show()
-        paintCheck(cb)
-    end)
-    eye:SetScript("OnHide", function()
-        inSight[cb] = nil
-        if next(inSight) == nil then poller:Hide() end
-    end)
-    if cb:IsVisible() then inSight[cb] = true; poller:Show() end
-    cb:HookScript("PostClick", function() paintCheck(cb) end)
-    if cb.IsEnabled then
-        cb:HookScript("OnEnable", function() paintCheck(cb) end)
-        cb:HookScript("OnDisable", function() paintCheck(cb) end)
+    local quiet = quietNow
+    if quiet then
+        quietHost(quiet)[cb] = function(gone) if not gone then paintCheck(cb) end end
+    else
+        -- A child frame that's shown and hidden along with the checkbox.
+        local eye = CreateFrame("Frame", nil, cb)
+        eye:SetSize(1, 1)
+        eye:SetPoint("CENTER", cb, "CENTER", 0, 0)
+        eye:EnableMouse(false)
+        eye:SetScript("OnShow", function()
+            inSight[cb] = true
+            poller:Show()
+            paintCheck(cb)
+        end)
+        eye:SetScript("OnHide", function()
+            inSight[cb] = nil
+            if next(inSight) == nil then poller:Hide() end
+        end)
+        if cb:IsVisible() then inSight[cb] = true; poller:Show() end
+        if cb.IsEnabled then
+            cb:HookScript("OnEnable", function() paintCheck(cb) end)
+            cb:HookScript("OnDisable", function() paintCheck(cb) end)
+        end
     end
+    cb:HookScript("PostClick", function() paintCheck(cb) end)
     s.off = (cb.IsEnabled and not cb:IsEnabled()) or nil
     s.SetOn(cb:GetChecked() and true or false)
     local label = cb.Label or cb.Text or cb.text
@@ -1476,11 +1519,17 @@ local function paintLine(r, on)
     end
 end
 
+local function isPicked(row)
+    local sel = rows[row].selected
+    if type(sel) == "function" then return sel(row) and true or false end
+    return isTable(sel) and sel:IsShown() and true or false
+end
+
 local function paintRow(row)
     local r = rows[row]
     local border
-    local sel = r.selected
-    if type(sel) == "function" then sel = sel(row) else sel = isTable(sel) and sel:IsShown() end
+    local sel = isPicked(row)
+    r.picked = sel
     if r.line then return paintLine(r, sel) end
     local selColor = sel and rowSelectedColor()
     if r.fill then
@@ -1545,6 +1594,12 @@ function Kit.Row(row, keep, selected, shell, over)
     if selected ~= r.selected and selected ~= nil then
         r.selected = selected
         selectable[row] = true
+        -- The game changes the pick with no script of Daylight UI's to say so.
+        if quietNow then
+            quietHost(quietNow)[row] = function(gone)
+                if not gone and isPicked(row) ~= r.picked then paintRow(row) end
+            end
+        end
     end
     paintRow(row)
 end
@@ -1636,6 +1691,7 @@ end
 -- inside the game's call that shows it).
 local repaintHosts = setmetatable({}, { __mode = "k" })
 function Kit.SideTab(tab, isSelected, crop, whole, host)
+    host = host or quietNow
     if not isTable(tab) or not tab.CreateTexture or not once("sidetab", tab) then return end
     local name = tab.GetName and tab:GetName()
     local icon = tab.Icon or tab.icon or (type(name) == "string" and (_G[name .. "Icon"] or _G[name .. "IconTexture"]))
@@ -1719,6 +1775,7 @@ local TAB_ART = { "Left", "Middle", "Right", "LeftActive", "MiddleActive", "Righ
 -- (Ace3's tab.selected). host: the window that shows it; given, the tab is
 -- dressed quietly, as Kit.Button.
 function Kit.Tab(tab, isSelected, host)
+    host = host or quietNow
     if not isTable(tab) or not tab.CreateTexture or not once("tab", tab) then return end
     hookTabs()
     hideButtonArt(tab)
@@ -2142,13 +2199,17 @@ end
 
 function Kit.EachRow(box, fn, key)
     if not isTable(box) or not box.ForEachFrame then return end
+    local host = quietNow -- the list fills later, still for this window
+    local function rowsOf(f)
+        box:ForEachFrame(function(row) DUI.SafeCall(f, row) end)
+    end
     local function each(f)
         -- The game's ForEachFrame asks the list's view with no check, and a
         -- list that hasn't been filled yet has none. Its rows come later,
         -- through the callbacks below.
         if box.GetView and not box:GetView() then return end
         local t0 = Kit.Profiling and debugprofilestop()
-        DUI.SafeCall(box.ForEachFrame, box, function(row) DUI.SafeCall(f, row) end)
+        Kit.Within(host, rowsOf, f)
         if t0 then Kit.Spent("rows", debugprofilestop() - t0) end
     end
     each(fn)
@@ -2329,6 +2390,7 @@ local function part(f, key, opts, isRow)
     if key == "MinimizeButton" then Kit.PageButton(f, "down"); return true end
     local dropKey = type(key) == "string" and (string.find(key, "Dropdown", 1, true) or string.find(key, "DropDown", 1, true))
     if t == "DropdownButton" or (t == "Button" and dropKey)
+        or (DUI.IS_RETAIL and t == "Button" and type(f.SetupMenu) == "function")
         or (t == "Button" and kind(f.Arrow) == "Texture" and isTable(f.Text) and kind(f.Background) == "Texture") then
         Kit.Dropdown(f); return true
     end
@@ -2371,7 +2433,10 @@ end
 -- opts can leave frames alone (skip), add status bars (bars, off since many
 -- windows draw their own), leave rows alone (rows = false) or draw them as lines
 -- (lines), stop at the controls (controlsOnly), visit only shown frames
--- (shownOnly), call back for each page shown (onPage) or each other frame
+-- (shownOnly), leave out a frame with all it holds when leave(frame) says so,
+-- dress a frame its own way (before(frame, key): true when
+-- it's done with all it holds, "open" when its children still need visiting),
+-- call back for each page shown (onPage) or each other frame
 -- visited (each), and go deeper than Kit.AUTO_DEPTH (depth).
 -- Big windows (professions: thousands of frames) are walked a few hundred frames
 -- per frame so opening them doesn't stall. Walks pause in combat.
@@ -2393,7 +2458,7 @@ walker:SetScript("OnUpdate", function(self)
     for i = #walks, 1, -1 do
         local w = walks[i]
         local t0 = Kit.Profiling and debugprofilestop()
-        local ok, err = coroutine.resume(w.co)
+        local ok, err = w.resume()
         if t0 then Kit.Spent("walk", debugprofilestop() - t0) end
         if not ok then
             geterrorhandler()(err)
@@ -2417,12 +2482,18 @@ function Kit.Auto(root, opts)
     -- can't share them. List rows get a second set, since a list that fills
     -- later visits its rows from outside the walk, maybe while it's paused.
     local lists, rowLists = {}, {}
+    -- A walk that pauses, and a list that fills later, go on for the same window.
+    local host = quietNow
     -- canYield is false inside list rows: the list calls in from the game's own
     -- code, and a walk can't pause across that.
     local function visit(f, depth, key, isRoot, isRow, canYield)
         -- Rows skinned as a whole aren't descended into; their icon cells first.
         if isRow then Kit.RowIcons(f) end
         if not isTable(f) or skip[f] or handled[f] then return end
+        if opts.leave and not isRoot and opts.leave(f) then
+            handled[f] = true
+            return
+        end
         if f.IsForbidden and f:IsForbidden() then return end
         if opts.shownOnly and not isRoot and f.IsShown and not f:IsShown() then return end
         if canYield then
@@ -2433,7 +2504,8 @@ function Kit.Auto(root, opts)
             end
         end
         if not isRoot and not checked[f] then
-            if part(f, key, opts, isRow) then
+            local own = opts.before and opts.before(f, key)
+            if own ~= "open" and (own or part(f, key, opts, isRow)) then
                 handled[f] = true
                 return
             end
@@ -2444,7 +2516,7 @@ function Kit.Auto(root, opts)
         if opts.onPage and canYield and not isRow and not isRoot and depth <= Kit.PAGE_DEPTH and not pageHooked[f] and f.HookScript
             and select("#", f:GetChildren()) > 0 then
             pageHooked[f] = true
-            f:HookScript("OnShow", opts.onPage)
+            if host then Kit.WatchPage(host, f, opts.onPage) else f:HookScript("OnShow", opts.onPage) end
         end
         if isTable(f.NineSlice) then Kit.Hide(f.NineSlice) end
         Kit.InkGameText(f)
@@ -2468,14 +2540,21 @@ function Kit.Auto(root, opts)
         walking[root] = nil
     end)
     walking[root] = co
+    local function resume()
+        local was = quietNow
+        quietNow = host
+        local ok, err = coroutine.resume(co)
+        quietNow = was
+        return ok, err
+    end
     local t0 = Kit.Profiling and debugprofilestop()
-    local ok, err = coroutine.resume(co)
+    local ok, err = resume()
     if t0 then Kit.Spent("walk", debugprofilestop() - t0) end
     if not ok then
         walking[root] = nil
         geterrorhandler()(err)
     elseif coroutine.status(co) ~= "dead" then
-        walks[#walks + 1] = { co = co, root = root }
+        walks[#walks + 1] = { co = co, root = root, resume = resume }
         walker:Show()
     end
 end
