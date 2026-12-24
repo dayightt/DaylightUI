@@ -100,7 +100,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "tracker", label = "Use Daylight UI's quest tracker",
               desc = "When off, the game's own quest tracker shows instead (Questie's, with Questie on) and the tracker rows on this page do nothing. Daylight UI's journal, marker and arrow stay either way. Without Questie the change shows after a reload." },
             { type = "dropdown", key = "filter", label = "Quests to show", values = FILTERS, order = { "all", "zone", "log" },
-              desc = "Every tracked quest, only the zone you're in, or every quest in your log without tracking them. The controls over the list switch the first two." },
+              desc = "Every tracked quest, only the zone you're in, or every quest in your log without tracking them. The controls over the list pick All or This zone. With every quest in your log, This zone narrows the list to your zone and All brings the rest back." },
             { type = "toggle", key = "filterRow", label = "Filter under the title",
               desc = "Shows All and This zone as words under the Quests title, always there, instead of buttons on its line that appear when you hover the list. The tracker grows by one line." },
             { type = "dropdown", key = "sort", label = "Quest order", values = SORTS, order = { "recent", "zone", "level", "levelAll", "near", "ready" },

@@ -6372,7 +6372,7 @@ L["A small icon and count at the end of a quest's line when others in your party
 L["Leave as it is"] = "Unverändert"
 L["Quest box background opacity"] = "Hintergrunddeckkraft der Questbox"
 L["A small zone name over each group of quests, the zone you're in first."] = "Ein kleiner Zonenname über jeder Questgruppe, deine aktuelle Zone zuerst."
-L["Every tracked quest, only the zone you're in, or every quest in your log without tracking them. The controls over the list switch the first two."] = "Alle verfolgten Quests, nur die deiner aktuellen Zone oder alle Quests in deinem Log, ohne sie zu verfolgen. Mit den Buttons über der Liste wechselst du zwischen den ersten beiden."
+L["Every tracked quest, only the zone you're in, or every quest in your log without tracking them. The controls over the list pick All or This zone. With every quest in your log, This zone narrows the list to your zone and All brings the rest back."] = "Alle verfolgten Quests, nur die deiner aktuellen Zone oder alle Quests in deinem Log, ohne sie zu verfolgen. Mit den Buttons über der Liste wählst du Alle oder Diese Zone. Bei allen Quests in deinem Log schränkt Diese Zone die Liste auf deine Zone ein, und Alle holt den Rest zurück."
 L["Every quest in your log"] = "Alle Quests im Log"
 L["A small tag after an elite, dungeon, raid or PvP quest's title, here and in the quest log on the map."] = "Ein kleines Kennzeichen hinter dem Titel von Elite-, Dungeon-, Schlachtzugs- und PvP-Quests. Hier und im Questlog auf der Karte."
 L["Which side of the list the quest item buttons sit on."] = "Seite der Liste, an der die Buttons für Questgegenstände stehen."
