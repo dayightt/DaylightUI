@@ -37,6 +37,7 @@ function RW.Player(opts)
     stub.onReset[#stub.onReset + 1] = function()
         _G.C_SpecializationInfo, _G.GetSpecializationInfoForClassID = nil, nil
     end
+    _G.UnitSex = _G.UnitSex or function() return 2 end
     -- Retail has one talent group; the spec is an index into the class's specs.
     _G.GetNumSpecGroups = function() return 1 end
     _G.C_SpecializationInfo = {
