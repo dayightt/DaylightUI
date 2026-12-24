@@ -173,6 +173,7 @@ Book\LoadoutString.lua
 Book\Builds.lua
 Book\Loadouts.lua
 Book\SpellData.lua
+Book\RetailSpells.lua
 Book\Cast.lua
 Book\Spells.lua
 Book\Training.lua

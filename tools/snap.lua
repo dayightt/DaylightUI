@@ -1349,6 +1349,23 @@ local RECIPES = {
             stub.RunTimers()
             return _G.DaylightUIBook
         end },
+    retailspells = { about = "retail: the spellbook, a Frost Death Knight's [page|scrolled|assist]", game = "retail", world = "spellworld",
+        before = function(SW)
+            SW.world({})()
+            require("retailworld").Resources({ runes = {} })
+            DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Book = { enabled = true } } } } }
+        end, open = function(_, arg, SW)
+            local BW = require("bookworld")
+            stub.SetScreen(2560, 1440, 0.64)
+            SW.glyphs[49143], SW.locked[49576], SW.assistOnBar = true, true, arg == "assist"
+            BW.Open(BW.SPELLBOOK)
+            for _ = 1, 5 do stub.RunTimers(); DaylightUI.Win.Followers.Tick() end
+            local ns = stub.book
+            if arg == "scrolled" then ns.Spells.page.stack:ScrollTo(400) end
+            if arg == "assist" then ns.RetailSpells.Hover({ assist = true }) end
+            stub.RunTimers()
+            return _G.DaylightUIBook
+        end },
     ["inspect-stats"] = { about = "the inspect window on a geared rogue with their stats beside it [hidden: the panel off]", world = "inspectworld",
         before = function(IW)
             local CW = require("charworld")

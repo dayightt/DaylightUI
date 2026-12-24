@@ -62,6 +62,7 @@ end
 -- inspected tree and not the spec tab.
 function Book.Ours(g)
     if type(g.IsInspecting) == "function" and g:IsInspecting() then return false end
+    if DUI.IS_RETAIL and ns.RetailSpells.NeedsGame() then return false end
     return Book.PageOf(type(g.GetTab) == "function" and g:GetTab() or nil) ~= nil
 end
 
@@ -173,7 +174,8 @@ function Book.Close()
     Win.HideGame(g)
 end
 
--- Hand an inspected tree or the spec tab over to the game's window.
+-- Hand an inspected tree or the spec tab over to the game's window (on retail its
+-- book too, for a glyph or the game's click casting).
 local function lend()
     if Win.IsOpen(Book.frame) then shut(Book.frame) end
     if Win.Followers.Lend(Book.follow, "book") then return end
@@ -241,6 +243,15 @@ function Book.OnTabSet(_, _, tabID)
     if not page then return end
     if not Win.IsOpen(Book.frame) then return Book.Open(page) end   -- closed by its X in combat while the game frame stayed up
     if page ~= Book.frame.current then Book.Show(page) end
+end
+
+-- A glyph was used, or the game's click casting window came up, while this window
+-- is open.
+function Book.GameNeeded()
+    if ns.Fight and ns.Fight.Holds() then return end
+    local g = Book.Game()
+    if not (Book.follow and g and g:IsShown() and Win.IsOpen(Book.frame)) or Book.Ours(g) then return end
+    lend()
 end
 
 -- Shift-P (the game's pet book key) turns the game's book to its Pet category,
@@ -483,8 +494,10 @@ function Book.Build(mod)
     if type(reg) == "table" and type(reg.RegisterCallback) == "function" then
         reg:RegisterCallback("PlayerSpellsFrame.TabSet", Book.OnTabSet, Book)
         reg:RegisterCallback("PlayerSpellsFrame.SpellBookFrame.DisplayedSpellsChanged", Book.FollowCategory, Book)
+        if DUI.IS_RETAIL then reg:RegisterCallback("ClickBindingFrame.UpdateFrames", Book.GameNeeded, Book) end
         reg:RegisterCallback("PlayerSpellsFrame.CloseFrame", function() Book.onPet = nil end, Book)
     end
+    if DUI.IS_RETAIL then DUI.RegisterEvent("USE_GLYPH", Book.GameNeeded) end
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() Book.FightStarts() end)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() Book.FightEnds() end)
     DUI.RegisterEvent("PLAYER_LEVEL_UP", function(_, level)

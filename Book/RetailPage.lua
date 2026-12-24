@@ -288,46 +288,67 @@ function Page.Searched(page, want)
 end
 
 -- ---------------------------------------------------------------------
--- Tiles: a choice's two halves, and the last talent's four ranks
+-- Tiles: a choice's two icons, and the last talent's four ranks
 -- ---------------------------------------------------------------------
 
--- Both picks on one tile, corner to corner: the picked one in the lit half.
+-- A choice between two talents. Once picked, the tile is the picked one's whole
+-- icon; until then both show, each a whole icon in its own corner. The swap mark
+-- in the top corner says there are two either way.
+Page.SHARE = 0.72   -- how much of the tile each of the two takes
+Page.MARK = 18     -- the swap mark
+
+local function whole(b)
+    b.icon:ClearAllPoints()
+    b.icon:SetAllPoints(b)
+    b.half:Hide()
+    b.edge:Hide()
+end
+
 function Page.PaintChoice(b, node, light)
     local picks = node.picks
     if not picks then
-        if b.half and b.half:IsShown() then
-            b.half:Hide()
-            b.seam:Hide()
-            b.icon:RemoveMaskTexture(b.cut)
+        if b.choice and b.choice:IsShown() then
+            b.choice:Hide()
+            whole(b)
         end
         return
     end
-    if not b.half then
-        b.half = b:CreateTexture(nil, "ARTWORK", nil, -1)
-        b.half:SetAllPoints(b)
+    if not b.choice then
+        b.half = b:CreateTexture(nil, "ARTWORK", nil, -3)
+        b.half:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
         Style.CropIcon(b.half)
-        b.half:Hide()
-        b.cut = b:CreateMaskTexture()
-        b.cut:SetTexture(Style.CUT_MASK, "CLAMP", "CLAMP")
-        b.cut:SetAllPoints(b.icon)
-        b.seam = b:CreateLine(nil, "ARTWORK", nil, 3)
-        b.seam:SetColorTexture(0.02, 0.02, 0.025, 1)
-        b.seam:SetThickness(2)
-        b.seam:SetStartPoint("BOTTOMLEFT", b, 0, 0)
-        b.seam:SetEndPoint("TOPRIGHT", b, 0, 0)
+        b.edge = b:CreateTexture(nil, "ARTWORK", nil, -2)   -- a dark line round the front one
+        b.edge:SetColorTexture(0.02, 0.02, 0.025, 1)
+        b.edge:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+        b.edge:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 2, -2)
+        b.choice = CreateFrame("Frame", nil, b)
+        b.choice:SetSize(Page.MARK + 3, Page.MARK + 3)
+        b.choice:SetPoint("TOPRIGHT", b, "TOPRIGHT", 8, 8)
+        b.choice:SetFrameLevel(b:GetFrameLevel() + 2)
+        local bg = b.choice:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints(b.choice)
+        bg:SetColorTexture(0.047, 0.047, 0.055, 1)
+        b.choice.mark = DUI.Widgets.Icon(b.choice, "ui-swap.png", Page.MARK, Style.INK.LABEL)
+        b.choice.mark:SetPoint("CENTER", b.choice, "CENTER", 0, 0)
     end
-    if not b.half:IsShown() then
-        b.icon:AddMaskTexture(b.cut)
-        b.half:Show()
-        b.seam:Show()
+    b.choice:Show()
+    DUI.Widgets.Tint(b.choice.mark, node.chosen and Style.INK.LABEL or Style.INK.OFF)
+    if node.chosen then
+        b.icon:SetTexture((picks[2].chosen and picks[2] or picks[1]).icon)
+        whole(b)
+        return
     end
-    local first, second = picks[1], picks[2]
-    if second.chosen then first, second = second, first end
-    b.icon:SetTexture(first.icon)
-    b.half:SetTexture(second.icon)
-    b.half:SetDesaturated(not second.chosen and (node.chosen or light < 0.6))
-    local v = node.chosen and light * 0.4 or light
-    b.half:SetVertexColor(v, v, v, 1)
+    local size = b:GetWidth() * Page.SHARE
+    b.icon:ClearAllPoints()
+    b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+    b.icon:SetSize(size, size)
+    b.half:SetSize(size, size)
+    b.icon:SetTexture(picks[1].icon)
+    b.half:SetTexture(picks[2].icon)
+    b.half:SetDesaturated(light < 0.6)
+    b.half:SetVertexColor(light, light, light, 1)
+    b.half:Show()
+    b.edge:Show()
 end
 
 -- The last talent's tooltip: each of its steps with what it does now, and what

@@ -27,7 +27,7 @@ end
 -- /cast, and right click toggles autocast. "type1" alone is an unmodified
 -- left click only, so a Shift-click links (Spells.Modified) without casting.
 function Cast.Attributes(cell)
-    if cell.future or cell.passive then return nil end
+    if cell.future or cell.passive or cell.offSpec or cell.flyout or cell.assist then return nil end
     local me = Cast.SelfPrefix()
     if cell.pet then
         local a = { type1 = "macro", macrotext1 = "/cast " .. cell.name }
@@ -35,8 +35,9 @@ function Cast.Attributes(cell)
         if me then a[me .. "type1"], a[me .. "macrotext1"] = "macro", "/cast [@player] " .. cell.name end
         return a
     end
-    if type(cell.spellID) ~= "number" then return nil end
-    local a = { type1 = "spell", spell = cell.spellID }
+    local id = cell.baseID or cell.spellID
+    if type(id) ~= "number" then return nil end
+    local a = { type1 = "spell", spell = id }
     if me then a[me .. "type1"], a[me .. "unit1"] = "spell", "player" end
     return a
 end

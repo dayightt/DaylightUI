@@ -5,7 +5,7 @@ DUI.Book = DUI.Book or {}   -- the book window's own namespace
 local ns = DUI.Book
 
 ns.DEFAULTS = {
-    enabled = DaylightUI.ForGame(true, false),       -- Daylight UI's window instead of the game's; switched from either window
+    enabled = true,       -- Daylight UI's window instead of the game's; switched from either window
     scale = 1,
     frameStyle = DaylightUI.Style.LookDefaults(), -- borders, shadows and background, or General's (Style.LookOf)
     hideLowRanks = true,  -- the spellbook lists only each spell's top rank

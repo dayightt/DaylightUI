@@ -334,9 +334,11 @@ function Talents.PaintTile(b)
     b.icon:SetVertexColor(light, light, light, 1)
     local retail = node.bought ~= nil
     if retail then ns.RetailPage.PaintChoice(b, node, light) end
-    if retail then b.badge:SetShown(node.max > 1) else b.badge:SetShown(state ~= "locked") end
+    local one = retail and node.max == 1
+    if retail then b.badge:SetShown(not one or node.bought > 0) else b.badge:SetShown(state ~= "locked") end
     -- A rank spent or taken back rolls; a tile showing another talent writes at once.
-    DUI.Motion.Roll(b.rank, string.format("%d/%d", node.rank, node.max), nil, node.id)
+    b.badge:SetWidth(one and 13 or 24)
+    DUI.Motion.Roll(b.rank, one and tostring(node.rank) or string.format("%d/%d", node.rank, node.max), nil, node.id)
     local c = node.broken and Talents.BROKEN or Talents.Staged(node) and Talents.STAGED or state == "max" and Talents.FULL or state == "part" and { Style.Pop() } or state == "avail" and Style.INK.LABEL or Style.INK.OFF
     DUI.Palette.Paint(b.rank, "SetTextColor", c, 1)
     b:SetAlpha(b.dim and Talents.DIM or 1)

@@ -238,8 +238,77 @@ T.test("retail talents page: straight lines join the talents, lit where both are
         else off = off + 1 end
     end
     T.truthy(lit > 5 and off > 5)
-    local driver = stub.book.Arrows.Driver(box.grid)
-    T.truthy(not driver or not driver:IsShown(), "no sparks running on forty lines")
+end)
+
+T.test("retail talents page: lit lines glow and send sparks down, as on Forever, and rest with motion off", function()
+    local page, ns = open()
+    local A, box = ns.Arrows, page.trees[1]
+    local driver = A.Driver(box.grid)
+    T.truthy(driver and driver:IsShown(), "running while the page is open")
+    local r, g, b = DaylightUI.Style.Accent()
+    local slanted
+    for _, a in ipairs(box.links) do
+        T.eq(a.glow ~= nil and a.glow:IsShown() or false, a.state ~= "off", "only a lit line glows")
+        if a.state == "lit" then
+            T.near(a.glow.__vertex[1], r, 1e-3); T.near(a.glow.__vertex[2], g, 1e-3); T.near(a.glow.__vertex[3], b, 1e-3)
+            if a.from.col ~= a.to.col then slanted = a end
+        end
+    end
+    T.truthy(slanted, "a slanted line is lit")
+    -- Its spark stays on the line and between the two tiles.
+    local s, seen = slanted.path[1], 0
+    slanted.clock = 0
+    for _ = 1, 16 do
+        stub.RunOnUpdate(driver, 0.05)
+        local m = slanted.motes[1]
+        if m:IsShown() then
+            seen = seen + 1
+            local _, _, _, x, y = m:GetPoint()
+            y = -y
+            local cross = (s[3] - s[1]) * (y - s[2]) - (s[4] - s[2]) * (x - s[1])
+            T.near(cross / math.sqrt((s[3] - s[1]) ^ 2 + (s[4] - s[2]) ^ 2), 0, 0.01, "on the line")
+            T.truthy(y > s[2] and y < s[4], "between the two")
+        end
+    end
+    T.truthy(seen > 5, "a spark ran down")
+    DaylightUI:Set("general", "motion", false)
+    stub.RunTimers()
+    stub.RunOnUpdate(driver, 0.05)
+    T.falsy(slanted.motes[1]:IsShown())
+    T.falsy(driver:IsShown())
+end)
+
+T.test("retail talents page: learning a talent runs light down its line, taking it back drains it", function()
+    local page, ns = open({ left = { 0, 1, 2 } })
+    local filled, drained = 0, 0
+    local fill, drain = ns.Arrows.Fill, ns.Arrows.Drain
+    ns.Arrows.Fill = function(...) filled = filled + 1; return fill(...) end
+    ns.Arrows.Drain = function(...) drained = drained + 1; return drain(...) end
+    click(tile(page, HOWLING)); frame(60)
+    T.truthy(filled > 0, "the light runs")
+    click(tile(page, HOWLING), "RightButton"); frame(60)
+    T.truthy(drained > 0, "and back")
+    ns.Arrows.Fill, ns.Arrows.Drain = fill, drain
+end)
+
+T.test("retail talents page: a picked one-point talent says 1, a free or unpicked one says nothing", function()
+    local page = open({ left = { 0, 1, 2 } })
+    local ones = 0
+    for _, box in ipairs(page.trees) do
+        for _, b in ipairs(box.tiles) do
+            if b:IsShown() and b.node and b.node.max == 1 then
+                local want = b.node.bought > 0
+                T.eq(b.badge:IsShown(), want, b.node.name)
+                if want then ones = ones + 1; T.eq(b.rank:GetText(), "1") end
+            end
+        end
+    end
+    T.truthy(ones > 20)
+    T.falsy(tile(page, HOWLING).badge:IsShown())
+    click(tile(page, HOWLING))
+    T.truthy(tile(page, HOWLING).badge:IsShown())
+    T.eq(tile(page, HOWLING).rank:GetText(), "1")
+    T.eq(tile(page, ICEBREAKER).rank:GetText():sub(-2), "/2", "more ranks keep the count")
 end)
 
 T.test("retail talents page: click learns, right-click takes back, a learned one too", function()
@@ -285,11 +354,33 @@ T.test("retail talents page: a broken talent shows red and holds Apply back with
     _G.TALENT_FRAME_REFUND_INVALID_ERROR = nil
 end)
 
-T.test("retail talents page: a choice talent is split, and hovering it opens its choices", function()
+T.test("retail talents page: a picked choice is its whole icon with a mark, one not picked yet shows both", function()
+    local page = open()
+    local b, free = tile(page, ASPHYXIATE), tile(page, MARCH)
+    T.falsy(b.half:IsShown(), "only the pick")
+    T.eq(b.icon:GetTexture(), b.node.icon)
+    T.eq(b.icon.__points[1][1], "ALL", "on the whole tile")
+    T.eq(b.icon.__points[1][2], b)
+    T.truthy(b.choice:IsShown(), "marked as a choice")
+    T.truthy(free.half:IsShown())
+    T.truthy(free.choice:IsShown())
+    local share = free.half:GetWidth() / free:GetWidth()
+    T.truthy(share > 0.65 and share < 0.8, "each a whole icon in its own corner: " .. share)
+    T.near(free.icon:GetWidth(), free.half:GetWidth(), 0.01)
+    T.falsy(tile(page, HOWLING).choice and tile(page, HOWLING).choice:IsShown(), "only on choices")
+end)
+
+T.test("retail talents page: taking a choice back shows both icons again", function()
+    local page = open()
+    click(tile(page, ASPHYXIATE), "RightButton")
+    local b = tile(page, ASPHYXIATE)
+    T.truthy(b.half:IsShown())
+    T.truthy(b.icon:GetWidth() < b:GetWidth() * 0.8)
+end)
+
+T.test("retail talents page: hovering a choice talent opens its choices", function()
     local page, ns = open()
     local b = tile(page, ASPHYXIATE)
-    T.truthy(b.half:IsShown(), "both icons on the tile")
-    T.falsy(tile(page, HOWLING).half and tile(page, HOWLING).half:IsShown(), "only on choices")
     stub.MouseEnter(b)
     local pop = ns.RetailPage.choices
     T.truthy(pop:IsShown())

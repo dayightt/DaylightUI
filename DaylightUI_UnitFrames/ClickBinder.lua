@@ -330,7 +330,8 @@ DUI.ClickBind = {
     Set = function(on) B.SetMode(on) end,
     -- What a row on the page would bind: a castable spell of yours.
     Entry = function(cell)
-        if type(cell) ~= "table" or cell.passive or cell.future or cell.pet then return nil end
+        if type(cell) ~= "table" or cell.passive or cell.future or cell.pet
+            or cell.offSpec or cell.flyout or cell.assist then return nil end
         if type(cell.spellID) ~= "number" or type(cell.name) ~= "string" then return nil end
         return { spell = cell.spellID, name = cell.name, rank = cell.rank }
     end,

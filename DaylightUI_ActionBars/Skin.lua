@@ -1031,7 +1031,8 @@ function Skin.GetParts(btn) return skinned[btn] end
 -- names). Only the border's color changes: no button is shown, hidden or moved,
 -- so a drag from the book onto a bar is never disturbed.
 local marked = {}
-function Skin.MarkSpell(spellID)
+-- On retail `group` is a flyout's id: the button holding it lights too.
+function Skin.MarkSpell(spellID, group)
     for btn in pairs(marked) do
         marked[btn] = nil
         local parts = skinned[btn]
@@ -1040,20 +1041,24 @@ function Skin.MarkSpell(spellID)
             Skin.PaintBorder(btn, parts)
         end
     end
-    if type(spellID) ~= "number" or DUI.IsSecret(spellID) or not ns.Buttons
-        or type(C_ActionBar) ~= "table" or type(C_ActionBar.FindSpellActionButtons) ~= "function" then return end
-    local slots = C_ActionBar.FindSpellActionButtons(spellID)
-    for _, slot in ipairs(type(slots) == "table" and slots or {}) do
-        for _, btn in ipairs(ns.Buttons.On(slot) or {}) do
-            local parts = skinned[btn]
-            if parts then
-                marked[btn], parts.bookMark = true, true
-                Skin.PaintBorder(btn, parts)
+    if not ns.Buttons or type(C_ActionBar) ~= "table" then return end
+    local function light(find, id)
+        if type(id) ~= "number" or DUI.IsSecret(id) or type(find) ~= "function" then return end
+        local slots = find(id)
+        for _, slot in ipairs(type(slots) == "table" and slots or {}) do
+            for _, btn in ipairs(ns.Buttons.On(slot) or {}) do
+                local parts = skinned[btn]
+                if parts then
+                    marked[btn], parts.bookMark = true, true
+                    Skin.PaintBorder(btn, parts)
+                end
             end
         end
     end
+    light(C_ActionBar.FindSpellActionButtons, spellID)
+    if group then light(C_ActionBar.FindFlyoutActionButtons, group) end
 end
-DUI.On("BookSpellHover", function(spellID) Skin.MarkSpell(spellID) end)
+DUI.On("BookSpellHover", function(spellID, group) Skin.MarkSpell(spellID, group) end)
 
 -- A palette change paints every tracked text color again at full alpha, and a
 -- text's color alpha is its alpha: a keybind or macro name switched off (or on an

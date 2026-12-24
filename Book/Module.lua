@@ -11,7 +11,7 @@ DUI:RegisterModule("Book", {
     order = 126,
     section = "QoL", pageOrder = 130, windowCard = true,   -- shows as a card on Extras > Windows
     ns = ns,
-    parts = { "TalentData", "RetailTrees", "Arrows", "Spend", "Talents", "RetailPage", "Hero", "Specs", "PvpTalents", "LoadoutString", "Builds", "Loadouts", "SpellData", "Cast", "Spells", "Training", "Fight", "Window" },
+    parts = { "TalentData", "RetailTrees", "Arrows", "Spend", "Talents", "RetailPage", "Hero", "Specs", "PvpTalents", "LoadoutString", "Builds", "Loadouts", "SpellData", "RetailSpells", "Cast", "Spells", "Training", "Fight", "Window" },
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)
