@@ -255,6 +255,224 @@ T.test("book spells: Portal's spells are rows of their own, dragged from their o
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Read on a paladin with the controller UI: the book holds Blessings (flyout 264),
+-- Auras (270) and Utility Blessings (273), each spell of them also listed loose.
+-- The game's controller book shows the flyouts and not the loose spells.
+local function paladinBook()
+    local book = BW.MageBook()
+    local items = book.lines[2].items
+    table.insert(items, { name = "Blessing of Might", sub = "Rank 4", spellID = 19836, icon = 41, loose = true })
+    table.insert(items, { name = "Blessings", icon = 40, flyout = { 19836, 20217 }, flyoutID = 264 })
+    table.insert(items, { name = "Blessing of Kings", spellID = 20217, icon = 42, loose = true })
+    table.insert(items, { name = "Seal of Justice", spellID = 20164, icon = 43 })
+    return book
+end
+
+T.test("book spells: with the controller UI a flyout is one entry, its spells not listed, as the game's book", function()
+    local savedIU = _G.InputUtil
+    local ns = load({ book = paladinBook() })
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local page = openBook(ns)
+    ns.Spells.Fill(page)
+    frame(5)
+    T.deq(names(page), { "Attack", "Fireball Rank 3", "Fire Blast Rank 1", "Blessings", "Seal of Justice" })
+    local b = cellOf(page, "Blessings")
+    T.isnil(b.cell.spellID, "no spell of its own")
+    T.eq(b.cell.flyout, 264)
+    -- Never a new spell's glow, never "not on your bars": its spells live on the
+    -- flyout, not on a bar of their own.
+    local seen = ns.Spells.Seen()
+    ns.Spells.seeding = nil
+    seen.Blessings = nil
+    T.falsy(ns.Spells.IsNew(b.cell), "a flyout doesn't glow as new")
+    T.truthy(ns.Spells.IsNew({ name = "Blessings", spellID = 99999 }), "an unseen spell would")
+    T.falsy(ns.Spells.Missing(b.cell), "a flyout is never missing from the bars")
+    T.falsy(b.offBars, "no sheen")
+    b:GetScript("OnDragStart")(b)
+    local up = BW.Calls("PickupSpellBookItem")
+    T.eq(up[#up][1], b.cell.slot, "picked up from its book slot: the whole flyout")
+    local inTray = {}
+    for _, m in ipairs(b.cell.members or {}) do inTray[#inTray + 1] = m.name end
+    T.deq(inTray, { "Blessing of Might", "Blessing of Kings" }, "its tray (and tooltip) holds what it pops out")
+    -- Its tooltip: the flyout's name as the title (the game writes nothing for its
+    -- book slot), its spells all plain lines under it.
+    local lines, savedTip = {}, _G.GameTooltip
+    local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    _G.GameTooltip = tip
+    function tip:NumLines() return #lines end
+    function tip:AddLine(text, r, g, bb) lines[#lines + 1] = { text, r, g, bb } end
+    b:GetScript("OnEnter")(b)
+    _G.GameTooltip = savedTip
+    T.eq(lines[1] and lines[1][1], "Blessings", "titled with its name")
+    T.eq(lines[2][1], "Blessing of Might"); T.eq(lines[3][1], "Blessing of Kings")
+    T.deq({ lines[2][2], lines[2][3], lines[2][4] }, { lines[3][2], lines[3][3], lines[3][4] }, "both spells look the same")
+    local v = DaylightUI.Style.INK.VALUE
+    T.deq({ lines[2][2], lines[2][3], lines[2][4] }, { v[1], v[2], v[3] }, "the value white, so the rich tooltip doesn't take the first for a heading")
+    -- A click opens its tray (Groups.lua): its spells, the book's own entries
+    -- where it lists them loose (their book slot, the top rank).
+    b:GetScript("OnClick")(b, "LeftButton")
+    T.truthy(ns.Groups.IsOpen(b.cell), "the tray opens")
+    local tiles = ns.Groups.Tiles()
+    T.eq(#tiles, 2, "one icon per spell")
+    T.eq(tiles[1].cell.name, "Blessing of Might"); T.eq(tiles[2].cell.name, "Blessing of Kings")
+    T.truthy(tiles[1].cell.slot, "the book's own entry")
+    T.eq(tiles[1].cell.inFlyout, 264)
+    tiles[1]:GetScript("OnDragStart")(tiles[1])
+    up = BW.Calls("PickupSpellBookItem")
+    T.eq(up[#up][1], tiles[1].cell.slot, "an icon picks its own spell up")
+    T.eq(ns.Cast.Attributes(tiles[1].cell).spell, 19836, "and casts it")
+    b:GetScript("OnClick")(b, "LeftButton")
+    T.falsy(ns.Groups.IsOpen(b.cell), "a second click shuts it")
+    -- A search reaches into it and lists the spell it finds there.
+    ns.Spells.Search("might")
+    frame(5)
+    T.deq(names(page), { "Blessing of Might Rank 4" }, "found inside the flyout")
+    ns.Spells.Search("")
+    frame(5)
+    _G.InputUtil = savedIU
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A paladin with the controller reaches Blessing of Might by itself: A on the
+-- Blessings row opens the tray with the D-pad in it, A on an icon casts it, X
+-- binds it, B goes back to the row. In a fight the controller has the game's own
+-- book, whose flyouts open.
+T.test("book spells: a paladin with the controller reaches Blessing of Might by itself, in and out of a fight", function()
+    local savedIU, savedGM, savedNav = _G.InputUtil, _G.GamepadMode, _G.SmartNavigation
+    local ns = load({ book = paladinBook(), loaded = true })
+    -- Put back by the next test's load even if this one fails half way.
+    table.insert(stub.onReset, function()
+        _G.InputUtil, _G.GamepadMode, _G.SmartNavigation = savedIU, savedGM, savedNav
+    end)
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local m = {}
+    function m:FrameShown() end
+    function m:FrameHidden() end
+    _G.GamepadMode = { FrameControlsManager = m }
+    local current
+    _G.SmartNavigation = { GetCurrentButton = function() return current end }
+    local Pad = DaylightUI.Pad
+    T.truthy(Pad.On(), "the controller UI")
+    local aims, savedSettle = {}, Pad.Settle
+    Pad.Settle = function(b) aims[#aims + 1] = b end
+    table.insert(stub.onReset, function() Pad.Settle = savedSettle end)
+    local page = openBook(ns)
+    ns.Spells.Fill(page)
+    frame(5)
+    local row = cellOf(page, "Blessings")
+    -- A on the row is the game's (nothing to cast): its click opens the tray.
+    T.isnil(ns.Spells.PadCast(row), "A isn't a cast on the row")
+    row:Click("LeftButton")
+    frame(5)
+    T.truthy(ns.Groups.IsOpen(row.cell))
+    local might = ns.Groups.Tiles()[1]
+    T.eq(might.cell.name, "Blessing of Might")
+    T.eq(aims[#aims], might, "the D-pad goes onto the tray's first icon")
+    current = might
+    T.eq(ns.Spells.PadCast(might).spell, 19836, "A on it casts Blessing of Might")
+    -- X binds it: the bind prompt picks up that spell alone.
+    T.truthy(ns.Spells.CanBind(might))
+    local asked, savedBind = nil, Pad.BindAction
+    Pad.BindAction = function(spec) asked = spec end
+    ns.Spells.Bind(might)
+    Pad.BindAction = savedBind
+    T.eq(asked.name, "Blessing of Might (Rank 4)")
+    asked.pickup()
+    local up = BW.Calls("PickupSpellBookItem")
+    T.eq(up[#up][1], might.cell.slot, "its own book slot")
+    -- B shuts the tray, back on the row, and leaves the book open.
+    local closeB
+    for _, e in ipairs(ns.Spells.PadKeys(function() return true end)) do if e.key == "B" then closeB = e end end
+    T.truthy(closeB and closeB.follow and closeB.when(might), "B acts on an icon")
+    T.falsy(closeB.when(row), "not on a row: B is the book's Back there")
+    closeB.run(might)
+    T.falsy(ns.Groups.IsOpen(row.cell))
+    T.eq(aims[#aims], row, "back on the row")
+    T.truthy(DaylightUI.Win.IsOpen(ns.Window.frame), "the book stays")
+    -- In a fight the controller has the game's own book, whose flyouts open:
+    -- P opens it (Daylight UI's book is shut as the fight starts).
+    current = nil
+    BW.Key("P")
+    frame(30)
+    T.falsy(DaylightUI.Win.IsOpen(ns.Window.frame))
+    stub.EnterCombat()
+    frame(5)
+    T.falsy(ns.Fight.On(), "the controller UI always uses the game's windows in a fight")
+    BW.Key("P")
+    frame(30)
+    T.truthy(ns.Window.Game():IsShown(), "the game's book")
+    T.falsy(DaylightUI.Win.IsOpen(ns.Window.frame), "not ours")
+    stub.LeaveCombat()
+    Pad.Settle = savedSettle
+    _G.InputUtil, _G.GamepadMode, _G.SmartNavigation = savedIU, savedGM, savedNav
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- With the mouse and the game's Use flyouts choice, a fight opens the flyout's
+-- tray from secure buttons, and Blessing of Might casts from it.
+T.test("book spells: with the mouse in a fight a flyout's secure tray casts Blessing of Might", function()
+    local savedCVar = _G.GetCVarBool
+    local ns = load({ book = paladinBook(), loaded = true })
+    table.insert(stub.onReset, function() _G.GetCVarBool = savedCVar end)
+    _G.GetCVarBool = function(name) if name == "spellBookHideFlyouts" then return false end return false end
+    local page = openBook(ns)
+    ns.Spells.Fill(page)
+    frame(5)
+    T.truthy(cellOf(page, "Blessings"), "one entry")
+    T.noerror(function() stub.EnterCombat(); frame(15) end)
+    T.truthy(ns.Fight.On())
+    local rowButton
+    for _, b in ipairs(ns.Fight.casts) do if b.row and b.row.cell.flyout then rowButton = b end end
+    T.truthy(rowButton, "a secure button over the Blessings row")
+    local tray = ns.Fight.trays[1]
+    T.noerror(function() stub.SecureClick(rowButton); frame(15) end)
+    T.truthy(tray:IsShown(), "its tray opens")
+    local cast
+    stub.CastSpell = function(id) cast = id end
+    T.noerror(function() stub.SecureClick(tray.casts[1]); frame(15) end)
+    stub.CastSpell = nil
+    T.eq(cast, 19836, "Blessing of Might")
+    T.falsy(tray:IsShown(), "casting shuts it")
+    stub.LeaveCombat()
+    _G.GetCVarBool = savedCVar
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("book spells: the cast bar's colors and the range check's spell list still see a flyout's spells one by one", function()
+    local savedIU = _G.InputUtil
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local ns = load({ book = paladinBook() })
+    local seen = {}
+    for _, section in ipairs(ns.SpellData.Read(false).sections) do
+        for _, e in ipairs(section.spells) do seen[e.name] = true end
+    end
+    T.truthy(seen["Blessing of Might"] and seen["Blessing of Kings"], "the spells, read without opts")
+    T.falsy(seen["Blessings"], "not the flyout")
+    seen = {}
+    for _, section in ipairs(ns.SpellData.Read(false, { flyouts = true }).sections) do
+        for _, e in ipairs(section.spells) do seen[e.name] = true end
+    end
+    T.truthy(seen["Blessings"] and not seen["Blessing of Might"], "the book window's read groups them")
+    _G.InputUtil = savedIU
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("book spells: with the mouse, the game's Use flyouts choice decides the same way", function()
+    local savedCV = _G.GetCVarBool
+    local hide = "1"
+    _G.GetCVarBool = function(name) if name == "spellBookHideFlyouts" then return hide == "1" end return false end
+    local ns = load({ book = paladinBook() })
+    local page = openBook(ns)
+    T.deq(names(page), { "Attack", "Fireball Rank 3", "Fire Blast Rank 1", "Blessing of Might Rank 4",
+        "Blessing of Kings", "Seal of Justice" }, "flyouts hidden: the spells one by one")
+    hide = "0"
+    ns.Spells.Fill(page)
+    frame(5)
+    T.deq(names(page), { "Attack", "Fireball Rank 3", "Fire Blast Rank 1", "Blessings", "Seal of Justice" }, "Use flyouts on")
+    _G.GetCVarBool = savedCV
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("book spells: a click on a section's header folds it, remembered per character; a search shows it anyway", function()
     local ns = load({ book = BW.MageBook() })
     local page = openBook(ns)

@@ -4,8 +4,14 @@
 --
 -- Lower ranks (IsSpellBookItemLowRank) are nested under the top rank with the
 -- same name in the same section. The book also holds flyouts (warrior stances,
--- Portal, Summon Demon), but Classic has no pop-out spells: like the game's book
--- here, a flyout is skipped and its spells are listed one by one.
+-- Portal, Summon Demon, the paladin's Blessings and Auras), each spell of one
+-- also listed on its own. Which of the two shows follows the game's book
+-- (SpellBookFrameMixin:ShouldDisplaySpellBookItem): with the controller UI, or
+-- with its "Use flyouts" menu choice, the flyout is one entry and its spells
+-- aren't listed on their own but in its tray (Groups.lua, as retail's groups:
+-- members); otherwise the spells are, one by one. Only the book window groups
+-- them (SD.Read's opts.flyouts): the cast bar's spell colors and the range
+-- check's spell list read every spell one by one.
 
 local _, DUI = ...
 DUI.Book = DUI.Book or {}   -- the book window's own namespace
@@ -57,14 +63,66 @@ function SD.RankOf(e)
     return e.slot or 0
 end
 
+-- The game's book lists a flyout's spells one by one rather than the flyout.
+function SD.HidingFlyouts()
+    if type(InputUtil) == "table" and type(InputUtil.IsGamepadUIEnabled) == "function" and InputUtil.IsGamepadUIEnabled() then
+        return false
+    end
+    if type(GetCVarBool) ~= "function" then return true end
+    local v = GetCVarBool("spellBookHideFlyouts")
+    if v == nil then return true end
+    return v == true
+end
+
+-- A flyout's known spells, in its order, for its tray: the book's own loose
+-- entry of each (its slot, top rank) when there is one, else made from the
+-- flyout's slot (`loose` is those entries by name and by spell).
+function SD.FlyoutMembers(flyout, loose)
+    local out, id = {}, flyout.flyout
+    if type(id) ~= "number" or type(GetFlyoutInfo) ~= "function" or type(GetFlyoutSlotInfo) ~= "function" then return out end
+    local _, _, n = GetFlyoutInfo(id)
+    local seen = {}
+    for i = 1, tonumber(n) or 0 do
+        local base, now, known, name = GetFlyoutSlotInfo(id, i)
+        local spell = type(now) == "number" and now > 0 and now or base
+        local e = loose and (loose[spell] or loose[base] or loose[name])
+        if not e and known and type(name) == "string" and name ~= "" then
+            local icon = C_Spell and type(C_Spell.GetSpellTexture) == "function" and C_Spell.GetSpellTexture(spell) or nil
+            e = { spellID = spell, name = name, icon = icon, passive = false, lows = {} }
+        end
+        if e and not seen[e.name] then
+            seen[e.name] = true
+            e.inFlyout, e.groupName = id, flyout.name
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
 -- Read a range of book slots into section.spells. Lower ranks nest under
 -- their top rank; one with no top rank in the section gets its own row.
-local function readRange(section, bank, first, count, showLow, data)
-    local tops, lows = {}, {}
+local function readRange(section, bank, first, count, showLow, data, group)
+    local tops, lows, flyouts, loose = {}, {}, {}, {}
+    local hiding = not group or SD.HidingFlyouts()
     for slot = first, first + count - 1 do
         local info = C_SpellBook.GetSpellBookItemInfo(slot, bank)
         if type(info) == "table" then
-            if info.itemType ~= TYPE("Flyout", 4) then
+            local flyout = info.itemType == TYPE("Flyout", 4)
+            if flyout and not hiding then
+                -- One entry: no spell of its own, put on a bar from its book slot.
+                local e = entry(slot, bank, info)
+                e.spellID, e.rank, e.passive, e.flyout = nil, nil, false, info.actionID
+                flyouts[#flyouts + 1] = e
+                tops[#tops + 1] = e
+            elseif not flyout and not hiding and call(C_SpellBook.IsSpellBookItemLooseFlyoutMember, slot, bank) then
+                -- In its flyout's tray, not a row of its own: the highest rank.
+                local e = entry(slot, bank, info)
+                local have = loose[e.name]
+                if not have or SD.RankOf(e) >= SD.RankOf(have) then
+                    loose[e.name] = e
+                    if e.spellID then loose[e.spellID] = e end
+                end
+            elseif not flyout then
                 local e = entry(slot, bank, info)
                 if e.passive then data.anyPassive = true end
                 if call(C_SpellBook.IsSpellBookItemLowRank, slot, bank) then
@@ -116,13 +174,17 @@ local function readRange(section, bank, first, count, showLow, data)
             end)
         end
     end
+    for _, e in ipairs(flyouts) do e.members = SD.FlyoutMembers(e, loose) end
     section.spells = tops
 end
 
 -- { sections = { { name, icon, pet?, spells = { { slot, bank, spellID,
 -- name, rank, icon, passive, future, pet, low, lows, autocast, autoOn } } } }, anyLow, anyPassive }
-function SD.Read(showLow)
+-- opts.flyouts: group a flyout's spells into one entry when the game's book does
+-- (the book window); without it every spell is its own entry.
+function SD.Read(showLow, opts)
     if DUI.IS_RETAIL then return ns.RetailSpells.Read() end
+    local group = type(opts) == "table" and opts.flyouts == true
     local data = { sections = {}, anyLow = false, anyPassive = false }
     if type(C_SpellBook) ~= "table" or type(C_SpellBook.GetNumSpellBookSkillLines) ~= "function" then return data end
     local bank = SD.PLAYER()
@@ -130,14 +192,14 @@ function SD.Read(showLow)
         local line = C_SpellBook.GetSpellBookSkillLineInfo(i)
         if type(line) == "table" and not line.shouldHide then
             local section = { name = line.name or "", icon = line.iconID }
-            readRange(section, bank, (line.itemIndexOffset or 0) + 1, line.numSpellBookItems or 0, showLow, data)
+            readRange(section, bank, (line.itemIndexOffset or 0) + 1, line.numSpellBookItems or 0, showLow, data, group)
             if #section.spells > 0 then data.sections[#data.sections + 1] = section end
         end
     end
     local numPet = call(C_SpellBook.HasPetSpells)
     if type(numPet) == "number" and numPet > 0 and call(PetHasSpellbook) then
         local section = { name = PET or L["Pet"], pet = true }
-        readRange(section, SD.PET(), 1, numPet, showLow, data)
+        readRange(section, SD.PET(), 1, numPet, showLow, data, group)
         if #section.spells > 0 then data.sections[#data.sections + 1] = section end
     end
     return data

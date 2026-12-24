@@ -17,7 +17,7 @@
 --     so the layer always knows whether the book is open.
 --   - Each section chip gets one too, which scrolls the cast buttons straight
 --     to its section the way the wheel does.
---   - A spell group's row opens a secure tray beside it (retail), with a cast
+--   - A spell group's row opens a secure tray beside it, with a cast
 --     button per spell; Groups.lua's own tray follows it.
 --
 -- Insecure code can't update secure attributes in combat, so the cast list is
