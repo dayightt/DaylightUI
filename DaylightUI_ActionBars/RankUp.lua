@@ -8,7 +8,7 @@
 -- the ones above (from C_GamepadUI.GetFirstGamepadActionStorageSlotIndex, 3
 -- pages of 28: Pad.SlotOf). While the game's controller mode is on those get
 -- new ranks too, and come back after a talent set switch, under the same
--- switch.
+-- switch. So do the controller's extra buttons (PadExtra.RankUp).
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -258,7 +258,11 @@ function RU.Flush()
     local list = queue
     queue = {}
     table.sort(list, function(a, b) return (RU.RankOf(a) or 0) < (RU.RankOf(b) or 0) end)
-    for _, id in ipairs(list) do RU.Apply(id) end
+    for _, id in ipairs(list) do
+        RU.Apply(id)
+        -- The controller's extra buttons keep their spells by number: theirs too.
+        if ns.PadExtra and ns.PadExtra.RankUp then DUI.SafeCall(ns.PadExtra.RankUp, id) end
+    end
 end
 
 function RU.Learned(id)

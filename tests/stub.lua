@@ -3072,6 +3072,10 @@ end
 stub.RESTRICTED_GLOBALS = { tonumber = tonumber, tostring = tostring, type = type, math = math,
                             string = string, format = string.format, select = select }
 stub.RESTRICTED_GLOBALS.IsModifiedClick = function(action) return IsModifiedClick(action) end
+-- RestrictedEnvironment.lua: the controller's buttons down now (C_GamePad.GetDeviceMappedState).
+stub.RESTRICTED_GLOBALS.GetGamePadState = function()
+    return C_GamePad and C_GamePad.GetDeviceMappedState and C_GamePad.GetDeviceMappedState() or nil
+end
 -- RestrictedEnvironment.lua gives snippets GetShapeshiftForm directly: the form
 -- you're in by its place on the stance bar, 0 for none ([form:N] here).
 stub.RESTRICTED_GLOBALS.GetShapeshiftForm = function()
@@ -5710,7 +5714,7 @@ stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Men
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "DataRetail.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
-stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
+stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadExtra.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
 stub.MODULE_FILES = { "Skyriding.lua", "Defaults.lua", "UnitFrames.lua", "UnitSpec.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",

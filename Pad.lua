@@ -773,6 +773,7 @@ local function barPage()
     if type(page) ~= "number" or page < 1 or page > Pad.BAR_PAGES then return 1 end
     return page
 end
+Pad.BarPage = barPage
 
 local lost, lostAt -- the last Daylight UI window to lose the focus, and when
 local lostWindow -- the last one that isn't a menu (Pad.Popup): the window a menu was opened over
@@ -826,19 +827,28 @@ function Pad.TriggerHeld(side)
     return Pad.Down(modKey(side))
 end
 
+-- With Daylight UI's extra buttons on (ActionBars' PadExtra.lua sets Pad.Extra),
+-- the prompt also offers L3 and R3.
+local function extraOn() return type(Pad.Extra) == "table" and Pad.Extra.On() == true end
+
 local function bindHints()
-    return {
+    local out = {
         { { key("GAMEPAD_TRIGGER_LEFT", "PADLTRIGGER"), key("GAMEPAD_TRIGGER_RIGHT", "PADRTRIGGER") }, L["Other bars"] },
-        { { key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER") },
-          string.format(L["Page %d"], page) },
-        { { keyOf("MENU_LEFT") }, clearing and L["Put on"] or L["Clear a button"] },
-        { { key("GAMEPAD_FACE_RIGHT", "PAD2") }, CANCEL or L["Cancel"] },
     }
+    if extraOn() then out[#out + 1] = { { "PADLSTICK", "PADRSTICK" }, L["Extra buttons"] } end
+    out[#out + 1] = { { key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER") },
+                      string.format(L["Page %d"], page) }
+    out[#out + 1] = { { keyOf("MENU_LEFT") }, clearing and L["Put on"] or L["Clear a button"] }
+    out[#out + 1] = { { key("GAMEPAD_FACE_RIGHT", "PAD2") }, CANCEL or L["Cancel"] }
+    return out
 end
 
 -- Where each button sits on its cross, in cells from the cross's middle:
 -- the D-pad's four on the left cross, the face buttons on the right.
 Pad.CROSS = { { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 } }
+-- With Daylight UI's extra buttons on, L3 left of the D-pad's up and R3 right of
+-- the face buttons' up, as on the bars: { cross (1 left, 2 right), cell }.
+Pad.EXTRA_CELLS = { L3 = { 1, { -1, 1 }, "PADLSTICK" }, R3 = { 2, { 1, 1 }, "PADRSTICK" } }
 Pad.CELL, Pad.CELL_GAP, Pad.CROSS_GAP = 30, 4, 48
 Pad.PROMPT_HOLD = 0.6 -- s the placed spell stays in view before the prompt goes
 
@@ -900,6 +910,14 @@ local function prompt()
         c:SetPoint("CENTER", p.bar, "TOPLEFT", mid + spot[1] * step, -(Pad.HINT_ICON + 4 + cross / 2) + spot[2] * step)
         p.cells[i] = c
     end
+    p.extras = {}
+    for which, spot in pairs(Pad.EXTRA_CELLS) do
+        local c = makeCell(p.bar)
+        local mid = spot[1] == 1 and (cross / 2) or (cross + Pad.CROSS_GAP + cross / 2)
+        c:SetPoint("CENTER", p.bar, "TOPLEFT", mid + spot[2][1] * step, -(Pad.HINT_ICON + 4 + cross / 2) + spot[2][2] * step)
+        c:Hide()
+        p.extras[which] = c
+    end
     p.lt, p.rt = makeGlyph(p.bar), makeGlyph(p.bar)
     p.lt:SetPoint("TOPLEFT", p.bar, "TOPLEFT", 0, 0)
     p.rt:SetPoint("TOPRIGHT", p.bar, "TOPRIGHT", 0, 0)
@@ -910,6 +928,9 @@ local function prompt()
     Pad.promptFrame = p
     return p
 end
+
+-- The set of Daylight UI's extra buttons for each bar (barOf).
+Pad.EXTRA_SETS = { [0] = "top", "left", "right", "bottom" }
 
 local function barOf() return (held("LT") and 1 or 0) + (held("RT") and 2 or 0) end
 
@@ -926,6 +947,17 @@ local function paintBar(moved)
         c.icon:SetShown(tex ~= nil)
         c:SetAlpha(slot and 1 or 0.3)   -- the top bar's face buttons hold nothing
         if c.glyph.SetInputKey then c.glyph:SetInputKey(barKey(i)) end
+    end
+    -- The extra buttons of the set the triggers pick.
+    local extra = extraOn()
+    for which, c in pairs(p.extras) do
+        c:SetShown(extra)
+        if extra then
+            local tex = Pad.Extra.Look(Pad.EXTRA_SETS[bar], which, page)
+            c.icon:SetTexture(tex)
+            c.icon:SetShown(tex ~= nil)
+            if c.glyph.SetInputKey then c.glyph:SetInputKey(Pad.EXTRA_CELLS[which][3]) end
+        end
     end
     if p.lt.SetInputKey then p.lt:SetInputKey(modKey("LT")) end
     if p.rt.SetInputKey then p.rt:SetInputKey(modKey("RT")) end
@@ -990,6 +1022,28 @@ local function pressBar(i)
     Pad.EndBind(placed)
 end
 
+-- An extra button (L3 or R3) on the set the triggers pick.
+local function pressExtra(which)
+    if not (Pad.prompt and wanted and extraOn()) or InCombatLockdown() then return false end
+    local set = Pad.EXTRA_SETS[barOf()]
+    if not Pad.Extra.Has(set, which) then return false end
+    local placed
+    if clearing then
+        placed = Pad.Extra.Clear(set, which, page) == true
+    else
+        ClearCursor()
+        wanted.pickup()
+        placed = GetCursorInfo() ~= nil and Pad.Extra.Put(set, which, page) == true
+        ClearCursor()
+    end
+    if placed then
+        paintBar()
+        DUI.Motion.Pop(Pad.prompt.extras[which].icon, 0.5)
+    end
+    Pad.EndBind(placed)
+    return true
+end
+
 local function buildBind()
     if bindOwner then return end
     bindOwner = CreateFrame("Frame", nil, UIParent)
@@ -1020,6 +1074,11 @@ local function buildBind()
         paintBar(true)
         Pad.ShowHints(Pad.prompt)
     end)
+    for _, which in ipairs({ "L3", "R3" }) do
+        local b = CreateFrame("Button", Pad.BIND_BUTTON .. which, UIParent)
+        b:RegisterForClicks("AnyDown")
+        b:SetScript("OnClick", function() pressExtra(which) end)
+    end
     for name, dir in pairs({ PREV = -1, NEXT = 1 }) do
         local b = CreateFrame("Button", Pad.BIND_BUTTON .. name, UIParent)
         b:RegisterForClicks("AnyDown")
@@ -1042,6 +1101,10 @@ function Pad.PromptKeys()
     SetOverrideBindingClick(bindOwner, true, key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), Pad.BIND_BUTTON .. "PREV")
     SetOverrideBindingClick(bindOwner, true, key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER"), Pad.BIND_BUTTON .. "NEXT")
     SetOverrideBindingClick(bindOwner, true, keyOf("MENU_LEFT"), Pad.BIND_BUTTON .. "CLEAR")
+    if extraOn() then
+        SetOverrideBindingClick(bindOwner, true, "PADLSTICK", Pad.BIND_BUTTON .. "L3")
+        SetOverrideBindingClick(bindOwner, true, "PADRSTICK", Pad.BIND_BUTTON .. "R3")
+    end
 end
 
 function Pad.BindAction(spec)
@@ -1222,6 +1285,7 @@ function Pad.EndBind(placed)
     if not p then return end
     Pad.prompt, wanted, promptOwner, clearing = nil, nil, nil, false
     if bindOwner and not InCombatLockdown() then ClearOverrideBindings(bindOwner) end
+    if extraOn() and Pad.Extra.Rebind then DUI.SafeCall(Pad.Extra.Rebind) end   -- L3 and R3 back on theirs
     if DUI.Sound then DUI.Sound.Play(placed and "snap" or "close") end
     p.gone = true
     local wait = placed and Pad.PROMPT_HOLD or 0
@@ -1443,6 +1507,9 @@ end
 -- Puts a HUD piece on the list next to the window that has the D-pad, without
 -- taking it (frame.padSecond), so LT and RT reach it. Only while a window has
 -- the D-pad: listed while the player is running, it would take it.
+-- Whether frame is one of Daylight UI's windows the game is kept informed about.
+function Pad.Followed(frame) return frame ~= nil and followed[frame] == true end
+
 function Pad.ListBeside(frame)
     local m = manager()
     if not m or m.isUIFocused ~= true or not followed[frame] or told[frame] then return end

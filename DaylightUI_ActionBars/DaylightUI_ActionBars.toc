@@ -30,6 +30,7 @@ Small.lua
 PadSkin.lua
 PadBars.lua
 PadClicks.lua
+PadExtra.lua
 PadHud.lua
 PadWheel.lua
 TotemSets.lua
