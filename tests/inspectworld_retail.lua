@@ -46,6 +46,23 @@ function RI.world(spec)
         C_TransmogCollection.GetInspectItemTransmogInfoList = function() return spec.look or { { appearanceID = 1 } } end
         _G.DressUpItemTransmogInfoList = function(list) RI.state.dressed[#RI.state.dressed + 1] = list end
         _G.UnitEffectiveLevel = function(unit) return spec.effective or UnitLevel(unit) end
+        local r = spec.ratings or {}
+        local function of(id) return r[id] or { 0, 0, 0 } end   -- rating, played, won
+        _G.GetInspectHonorData = function() return 0, 0, 0, 0, spec.kills or 0, 0, spec.honor or 0 end
+        _G.GetInspectArenaData = function(i) return unpack(of(i == 1 and "2v2" or "3v3")) end
+        S.CanPlayerUsePVPTalentUI = function() return spec.low ~= true end
+        local P = C_PaperDollInfo
+        P.GetInspectRatedBGData = function() local d = of("rbg"); return { rating = d[1], played = d[2], won = d[3] } end
+        P.GetInspectRatedSoloShuffleData = function() local d = of("shuffle"); return { rating = d[1], roundsPlayed = d[2], roundsWon = d[3], gamesPlayed = 0, gamesWon = 0 } end
+        P.GetInspectRatedBGBlitzData = function() local d = of("blitz"); return { rating = d[1], gamesPlayed = d[2], gamesWon = d[3], roundsPlayed = 0, roundsWon = 0 } end
+        P.GetInspectGuildInfo = function() return unpack(spec.guild or { 2485, 412, "Embers", "Area 52" }) end
+        C_GuildInfo = C_GuildInfo or {}
+        C_GuildInfo.GetGuildTabardInfo = function(unit)
+            if unit ~= "target" then return nil end
+            local function c(cr, g, b) return { GetRGB = function() return cr, g, b end } end
+            return { backgroundColor = c(0.35, 0.08, 0.13), borderColor = c(0.7, 0.5, 0.2), emblemColor = c(0.9, 0.76, 0.48), emblemFileID = 1, emblemStyle = 20 }
+        end
+        _G.UnitFactionGroup = function() return "Horde", "Horde" end
         _G.EFFECTIVE_LEVEL_FORMAT, _G.VIEW_IN_DRESSUP_FRAME = "%s (%s)", "View in Dressing Room"
         _G.TALENT_FRAME_INSPECT_COPY_BUTTON_TEXT, _G.TALENT_NOT_SELECTED = "Copy Loadout Code", "Talent not selected."
     end

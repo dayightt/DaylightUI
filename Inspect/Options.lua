@@ -8,7 +8,8 @@ local lookRows = DUI.Options.LookRows("frameStyle", nil)
 
 ns.OPTIONS = { pages = {
     { id = "window", label = "Inspect",
-      desc = "Another player's gear and talents in one window, in Daylight UI style.",
+      desc = DUI.ForGame("Another player's gear and talents in one window, in Daylight UI style.",
+          "Another player's gear, talents, PvP ratings and guild in one window, in Daylight UI style."),
       groups = {
         { label = "Window", items = {
             { type = "toggle", key = "enabled", label = "Daylight UI style inspect window",

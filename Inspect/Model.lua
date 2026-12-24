@@ -107,6 +107,29 @@ function Model.Wheel(delta)
     end)
 end
 
+-- Controller: the right stick turns and zooms them, at the game's speeds. Only read, never
+-- bound: binding it from an addon breaks the game's own controller keys.
+Model.STICK_TURN, Model.STICK_ZOOM = math.pi, 0.45   -- a second, pushed all the way
+Model.STICK_DEAD = 0.15
+function Model.Stick(_, elapsed)
+    local f, m, G = ns.Window.frame, Model.model, C_GamePad
+    if not (f and DUI.Pad.focused == f and m:IsShown() and type(G) == "table" and G.GetDeviceMappedState) then return end
+    local state = G.GetDeviceMappedState()
+    local at = type(G.StickConfigNameToIndex) == "function" and G.StickConfigNameToIndex("Right") or 1
+    local s = type(state) == "table" and type(state.sticks) == "table" and state.sticks[(at or 1) + 1]
+    if type(s) ~= "table" then return end
+    local x, y = s.x or 0, s.y or 0
+    if math.abs(x) > Model.STICK_DEAD then
+        m.facing = (m.facing or 0) + x * Model.STICK_TURN * elapsed
+        m:SetFacing(m.facing)
+    end
+    if math.abs(y) > Model.STICK_DEAD then
+        m.zoom = math.max(0, math.min(Model.ZOOM_MAX, (m.zoom or 0) + y * Model.STICK_ZOOM * elapsed))
+        m.zoomNow = m.zoom
+        m:SetPortraitZoom(m.zoom)
+    end
+end
+
 -- False from the client: it can't draw them (too far away).
 local function crest(unit, drawn)
     local h, m = Model.holder, Model.model
@@ -142,6 +165,7 @@ function Model.SetUnit(unit)
     m:SetAlpha(0)
     if DUI.IS_RETAIL then
         m.zoom, m.zoomNow = 0, 0
+        Model.holder:SetScript("OnUpdate", DUI.Pad.On() and Model.Stick or nil)
         m:Show()   -- a hidden model answers nothing
         local ok, drawn = DUI.SafeReturn(m.SetUnit, m, unit)
         DUI.SafeCall(m.SetPortraitZoom, m, 0)

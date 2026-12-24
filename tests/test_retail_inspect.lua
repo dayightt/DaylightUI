@@ -65,7 +65,7 @@ T.test("retail inspect: the header says their race, spec and class", function()
     local text = f.sub:GetText()
     T.truthy(bare(text):find("Frost " .. (UnitClass("target")), 1, true), text)
     T.truthy(text:lower():find(hex(DUI.Style.SpecColor(251)) .. "frost", 1, true), text)
-    T.truthy(bare(text):find("Embers", 1, true), text)
+    T.eq(f.guildLink.text:GetText(), "Embers")
 end)
 
 T.test("retail inspect: a level the game scales down shows both, one it hides shows ??", function()
@@ -205,4 +205,94 @@ T.test("retail inspect stats: ratings and their own main stat, nothing converted
     T.eq(t.ITEM_MOD_CRIT_RATING_SHORT, 210); T.eq(t.ITEM_MOD_VERSATILITY, 80)
     T.isnil(t.ITEM_MOD_ATTACK_POWER_SHORT); T.isnil(t.HEALTH)
     T.eq(ns.Stats.GroupOf("ITEM_MOD_MASTERY_RATING_SHORT"), "enhancements")
+end)
+
+local RATINGS = { ["2v2"] = { 1842, 99, 61 }, ["3v3"] = { 2016, 165, 94 }, shuffle = { 2105, 348, 188 }, blitz = { 1650, 41, 22 } }
+
+T.test("retail inspect pvp: a card a bracket, the best rating first, with wins and losses", function()
+    local _, _, f = inspect({ ratings = RATINGS, kills = 18204, honor = 127 }, "pvp")
+    local page = f.pages.pvp
+    local ids = {}
+    for i, c in ipairs(page.cards) do ids[i] = c.bracket.id end
+    T.eq(table.concat(ids, " "), "shuffle 3v3 2v2 blitz rbg")
+    local function y(i) return (select(5, page.cards[i]:GetPoint(1))) end
+    T.near(y(1), y(2), 0.01, "the first row is level")
+    T.near(y(3), y(5), 0.01, "so is the second")
+    T.eq(bare(page.cards[1].record:GetText()), "188 won · 160 lost")
+    T.eq(page.cards[1].share:GetText(), "54% won")
+    T.truthy(page.cards[5].none:IsShown()); T.falsy(page.cards[5].bar:IsShown())
+    T.truthy(page.honorNum:GetText():find("127", 1, true)); T.truthy(page.killsNum:GetText():find("204", 1, true))
+end)
+
+T.test("retail inspect pvp: the numbers land after the page is open", function()
+    local late = {}
+    local _, _, f = inspect({ ratings = late }, "pvp")
+    T.truthy(f.pages.pvp.cards[1].none:IsShown())
+    late["2v2"] = { 1500, 10, 5 }
+    stub.FireEvent("INSPECT_HONOR_UPDATE"); RI.Go()
+    T.eq(f.pages.pvp.cards[1].bracket.id, "2v2"); T.falsy(f.pages.pvp.cards[1].none:IsShown())
+end)
+
+T.test("retail inspect pvp: too low for ratings shows only the kills, as the game does", function()
+    local _, _, f = inspect({ low = true, kills = 12 }, "pvp")
+    local page = f.pages.pvp
+    T.truthy(page.killsNum:IsShown()); T.falsy(page.honor:IsShown())
+    T.falsy(page.cards[1]:IsShown()); T.falsy(page.talents:IsShown())
+end)
+
+T.test("retail inspect pvp: no data yet, or hidden numbers, draw with no error", function()
+    local _, ns, f = inspect({}, "pvp")
+    GetInspectHonorData = function() end
+    GetInspectArenaData = function() return stub.Secret(1800), stub.Secret(10), stub.Secret(4) end
+    C_PaperDollInfo.GetInspectRatedBGData = function() end
+    ns.PvpPage.Fill(f.pages.pvp)
+    T.truthy(f.pages.pvp.cards[1].none:IsShown())
+end)
+
+T.test("retail inspect guild: its name opens a card, a click beside it or Escape closes it", function()
+    local DUI, ns, f = inspect()
+    local Card = ns.GuildCard
+    local function click() f.guildLink:GetScript("OnClick")(f.guildLink, "LeftButton"); RI.Go() end
+    click()
+    local rows = Card.view.card.rows
+    T.truthy(Card.view:IsShown())
+    T.eq(rows[1].value:GetText(), "Area 52"); T.eq(rows[2].value:GetText(), "Horde"); T.eq(rows[3].value:GetText(), "412")
+    Card.view:GetScript("OnClick")(Card.view); RI.Go()
+    T.falsy(Card.view:IsShown())
+    click(); T.truthy(Card.view:IsShown())
+    Card.view.keys:GetScript("OnKeyDown")(Card.view.keys, "ESCAPE"); RI.Go()
+    T.falsy(Card.view:IsShown()); T.truthy(DUI.Win.IsOpen(f))
+end)
+
+T.test("retail inspect guild: another player's guild, or none, closes the card", function()
+    local _, ns, f = inspect()
+    ns.GuildCard.Open(); RI.Go()
+    stub.units.target.guild = nil
+    ns.Window.Refill(); RI.Go()
+    T.falsy(f.guildLink:IsShown()); T.falsy(ns.GuildCard.view:IsShown())
+    stub.units.target.guild = "Other"
+    ns.Window.Refill(); RI.Go()
+    T.truthy(f.guildLink:IsShown()); T.falsy(ns.GuildCard.IsOpen())
+end)
+
+T.test("retail inspect guild: closing the window with the card open, the next open has none", function()
+    local _, ns = inspect()
+    ns.GuildCard.Open(); RI.Go()
+    IW.Hide(); RI.Go()
+    IW.Inspect("target"); RI.Go()
+    T.falsy(ns.GuildCard.view:IsShown()); T.falsy(ns.GuildCard.IsOpen())
+    ns.GuildCard.Open(); T.truthy(ns.GuildCard.view:IsShown())
+end)
+
+T.test("retail inspect: the right stick turns and zooms the model only while this window has the controller", function()
+    local DUI, ns, f = inspect()
+    local m = ns.Model.model
+    C_GamePad = { GetDeviceMappedState = function() return { buttons = {}, sticks = { { x = 1, y = 1 }, { x = 0.5, y = 1 } } } end }
+    local before = m.facing or 0
+    ns.Model.Stick(nil, 0.1)
+    T.eq(m.facing or 0, before)
+    DUI.Pad.focused = f
+    ns.Model.Stick(nil, 0.1)
+    T.near(m.facing - before, 0.5 * math.pi * 0.1, 0.001); T.near(m.zoom, 0.045, 0.001)
+    DUI.Pad.focused = nil
 end)

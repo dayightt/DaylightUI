@@ -61,9 +61,10 @@ local function slotTip(b)
     end
 end
 
-local function makeSlot(strip, i)
+-- One of their PvP talents, for this page's strip and the PvP page.
+function Page.MakeSlot(strip, i, size)
     local b = CreateFrame("Button", nil, strip)
-    b:SetSize(Page.SLOT, Page.SLOT)
+    b:SetSize(size, size)
     b.rim = b:CreateTexture(nil, "BACKGROUND")
     b.rim:SetAllPoints(b)
     b.bg = b:CreateTexture(nil, "BORDER")
@@ -94,16 +95,16 @@ local function buildSlots(page)
     Style.InkText(strip.label, "LABEL")
     strip.slots = {}
     for i = 1, Page.SLOTS do
-        local b = makeSlot(strip, i)
+        local b = Page.MakeSlot(strip, i, Page.SLOT)
         b:SetPoint("LEFT", i == 1 and strip.label or strip.slots[i - 1], "RIGHT", i == 1 and 10 or Page.SLOT_GAP, 0)
         strip.slots[i] = b
     end
     strip:SetSize(200, Page.SLOT)
 end
 
-local function fillSlots(page)
+function Page.FillSlots(slots)
     local T = book().Talents
-    for i, b in ipairs(page.pvp.slots) do
+    for i, b in ipairs(slots) do
         b.talent = Page.PvpTalent(i)
         b.icon:SetTexture(b.talent and b.talent.icon or nil)
         b.icon:SetShown(b.talent ~= nil)
@@ -231,14 +232,14 @@ function Page.Draw(page, data, token)
     local w, h = Page.Size()
     R.Layout(page, data, w, h)
     makeTheirs(page, data, token)
-    fillSlots(page)
+    Page.FillSlots(page.pvp.slots)
     page.copy.FitWidth()
     Page.ShowTools(page, true)
     Page.Search(page, page.search:GetText() or "")
     R.Filled()
 end
 
-function Page.Fill(page) fillSlots(page) end
+function Page.Fill(page) Page.FillSlots(page.pvp.slots) end
 
 function Page.Pieces(page)
     local out = { page.pvp, page.search }

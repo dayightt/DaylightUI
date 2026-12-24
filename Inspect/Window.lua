@@ -45,7 +45,8 @@ local function retailLevel(unit)
     return tostring(level)
 end
 
--- Retail: level, race, spec and class as the character window writes them, then the guild.
+-- Retail: level, race, spec and class as the character window writes them, then a dot for the guild's
+-- link after it (GuildCard.lua).
 local function retailSub(unit, className, token, guild)
     local Colors = DUI.Char.Colors
     local class = ""
@@ -59,7 +60,7 @@ local function retailSub(unit, className, token, guild)
     if secret(race) or type(race) ~= "string" then race = "" end
     local level = retailLevel(unit)
     local out = level and string.format(L["Level %s %s %s"], Colors.Wrap(level, DUI.Style.Pop()), race, class) or class
-    if guild then out = out .. " · " .. guild end
+    if guild then out = out .. " ·" end
     return out
 end
 
@@ -73,7 +74,9 @@ local function header(f, unit)
     local guild = type(GetGuildInfo) == "function" and GetGuildInfo(unit) or nil
     if secret(guild) or type(guild) ~= "string" or guild == "" then guild = nil end
     if DUI.IS_RETAIL then
-        Win.SetTitle(f, DUI.UnitName(unit, "inspect") or "", color, retailSub(unit, className, token, guild))
+        f.subWords = retailSub(unit, className, token, guild)
+        Win.SetTitle(f, DUI.UnitName(unit, "inspect") or "", color, f.subWords)
+        ns.GuildCard.Link(f, guild)
         Win.SetPortrait(f, unit)
         return
     end
@@ -116,6 +119,7 @@ function Insp.Show(page)
     page = page or f.current or (ns.PAGES[1] and ns.PAGES[1].id)
     if not (page and f.defs[page]) then return end
     Insp.FitPage(page)
+    if ns.GuildCard then ns.GuildCard.Close() end
     Win.PickTab(f, page)
     Win.ShowPage(f, page)
 end
@@ -337,6 +341,9 @@ function Insp.Build(mod)
         for _, e in ipairs({ "UNIT_LEVEL", "UNIT_NAME_UPDATE", "UNIT_PORTRAIT_UPDATE" }) do
             DUI.RegisterEvent(e, function(_, unit) if theirs(unit) then header(f, unit) end end)
         end
+        DUI.RegisterEvent("INSPECT_HONOR_UPDATE", function()
+            if Win.IsOpen(f) and f.current == "pvp" then ns.PvpPage.Fill(f.pages.pvp) end
+        end)
         DUI.RegisterEvent("PORTRAITS_UPDATED", function() if Win.IsOpen(f) and Insp.unit then Win.SetPortrait(f, Insp.unit) end end)
         DUI.RegisterEvent("UNIT_MODEL_CHANGED", function(_, unit) if theirs(unit) then ns.Model.Changed() end end)
     end

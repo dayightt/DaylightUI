@@ -186,6 +186,8 @@ Inspect\Model.lua
 Inspect\Gear.lua
 Inspect\RetailTalents.lua
 Inspect\Talents.lua
+Inspect\Pvp.lua
+Inspect\GuildCard.lua
 Inspect\Stats.lua
 Inspect\StatsPanel.lua
 Inspect\Window.lua

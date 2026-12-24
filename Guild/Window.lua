@@ -52,9 +52,10 @@ end
 
 -- The guild's tabard drawn into the portrait: its background color under its
 -- emblem in the emblem's color. No tabard (none designed yet): a tabard icon.
-function Window.Tabard(tex, emblem)
+-- unit: whose guild, yours without one.
+function Window.Tabard(tex, emblem, unit)
     local G = type(C_GuildInfo) == "table" and C_GuildInfo or nil
-    local t = G and type(G.GetGuildTabardInfo) == "function" and G.GetGuildTabardInfo("player") or nil
+    local t = G and type(G.GetGuildTabardInfo) == "function" and G.GetGuildTabardInfo(unit or "player") or nil
     local bg = type(t) == "table" and t.backgroundColor
     if bg and type(bg.GetRGB) == "function" and t.emblemFileID then
         tex:SetColorTexture(bg:GetRGB())
