@@ -82,10 +82,16 @@ Auras.MOB_DEFENSIVE_SECONDS = 60
 Auras.MOB_CANDIDATES = { maxDuration = Auras.MOB_DEFENSIVE_SECONDS }
 Auras.PLAYER_CANDIDATES = { maxDuration = 20 }
 
+-- Retail's client tags its own spells, so there it picks them itself, for every
+-- class and on enemies too. Forever's classic spells carry no tag.
+local DEFENSIVES = DUI.ForGame(
+    { key = "big", filter = "HELPFUL", candidateFilters = { includeSpellIDs = Auras.BIG_DEFENSIVES } },
+    { key = "big", filter = "HELPFUL|BIG_DEFENSIVE" })
+
 Auras.KINDS = {
     debuffs = { key = "mine", filter = "HARMFUL|PLAYER|!CROWD_CONTROL" },
     cc = { key = "cc", filter = "HARMFUL|CROWD_CONTROL" },
-    defensives = { key = "big", filter = "HELPFUL", candidateFilters = { includeSpellIDs = Auras.BIG_DEFENSIVES } },
+    defensives = DEFENSIVES,
     -- The client picks these from what you (and your group) can remove, so no spell
     -- list here. Use a filter string, never candidateFilters: those read aura data,
     -- which is secret on enemies in PvP, and the row would show nothing.

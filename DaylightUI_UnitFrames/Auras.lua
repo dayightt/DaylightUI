@@ -29,6 +29,16 @@ ns.Auras = Auras
 -- debuffs (nothing showed in battlegrounds). EllesmereUI does the same.
 Auras.DISPEL_FILTER = "HARMFUL|RAID_PLAYER_DISPELLABLE"
 
+-- A tile's "Heals and shields": Forever matches your class's list by spell id.
+-- Retail's client flags the spells meant for raid frames itself, so every class
+-- has them there with no list.
+local HEALS = { key = "heals", filter = "HELPFUL|PLAYER", index = 1, yours = true }
+if DUI.IS_RETAIL then
+    HEALS.filter = "HELPFUL|PLAYER|RAID_IN_COMBAT"
+else
+    HEALS.ids = function() return ns.HealSpells.Ids() end
+end
+
 -- Each container's groups, laid out in index order. Your debuffs come first,
 -- then everyone else's: the ones you can dispel first, with a soft halo (`halo`,
 -- so a friendly target's curse or poison stands out), then the rest. A client
@@ -70,7 +80,7 @@ Auras.KINDS = {
     -- spell lists are added here too (AuraGroups.TakePlugins).
     tilebuff = { groups = {
         { key = "mine", filter = "HELPFUL|PLAYER", index = 1, yours = true },
-        { key = "heals", filter = "HELPFUL|PLAYER", index = 1, yours = true, ids = function() return ns.HealSpells.Ids() end },
+        HEALS,
         { key = "all", filter = "HELPFUL", index = 1 },
     } },
     -- A unit frame's aura groups (AuraGroups.lua). Every "which" choice is

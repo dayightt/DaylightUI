@@ -94,6 +94,78 @@ HealSpells.PRESET = {
     PALADIN = { 1022, 6940, 1328548 },
 }
 
+-- Retail's families: the ids a heal's aura has on the target, which are often not
+-- the cast's. A second id is the same heal from another talent or another spell.
+if DaylightUI.IS_RETAIL then
+    HealSpells.CLASSES = {
+        PRIEST = {
+            { 194384, color = { 1, 0.6, 0.35 } },                    -- Atonement
+            { 17, 1253593, color = { 1, 0.84, 0.35 } },              -- Power Word: Shield, Void Shield
+            { 41635, color = { 0.95, 0.5, 0.75 } },                  -- Prayer of Mending
+            { 77489, color = { 0.45, 0.85, 0.45 } },                 -- Echo of Light
+            { 33206, color = { 0.6, 0.75, 1 } },                     -- Pain Suppression
+            { 47788, color = { 0.95, 0.95, 0.7 } },                  -- Guardian Spirit
+            { 10060, color = { 0.62, 0.45, 0.85 } },                 -- Power Infusion
+            { 21562, color = { 0.92, 0.9, 0.8 }, buff = true },      -- Power Word: Fortitude
+        },
+        DRUID = {
+            { 774, color = { 0.75, 0.45, 0.95 } },                   -- Rejuvenation
+            { 155777, color = { 0.95, 0.55, 0.85 } },                -- Rejuvenation (Germination)
+            { 8936, color = { 0.45, 0.85, 0.45 } },                  -- Regrowth
+            { 33763, 188550, color = { 0.65, 0.9, 0.3 } },           -- Lifebloom
+            { 48438, color = { 0.35, 0.85, 0.8 } },                  -- Wild Growth
+            { 102352, color = { 0.4, 0.6, 1 } },                     -- Cenarion Ward
+            { 102342, color = { 0.78, 0.62, 0.38 } },                -- Ironbark
+            { 1126, color = { 0.95, 0.75, 0.45 }, buff = true },     -- Mark of the Wild
+        },
+        SHAMAN = {
+            { 61295, color = { 0.35, 0.65, 1 } },                    -- Riptide
+            { 974, 383648, color = { 0.78, 0.62, 0.38 }, long = true }, -- Earth Shield
+            { 382024, color = { 0.45, 0.85, 0.45 } },                -- Earthliving Weapon
+            { 462854, color = { 0.6, 0.75, 1 }, buff = true },       -- Skyfury
+        },
+        PALADIN = {
+            { 53563, color = { 1, 0.84, 0.35 } },                    -- Beacon of Light
+            { 156910, color = { 1, 0.6, 0.35 } },                    -- Beacon of Faith
+            { 200025, color = { 0.95, 0.5, 0.75 } },                 -- Beacon of Virtue
+            { 1244893, color = { 0.95, 0.95, 0.7 } },                -- Beacon of the Savior
+            { 156322, color = { 0.45, 0.85, 0.45 } },                -- Eternal Flame
+            { 1022, color = { 0.95, 0.85, 0.45 } },                  -- Blessing of Protection
+            { 6940, color = { 0.95, 0.45, 0.35 } },                  -- Blessing of Sacrifice
+            { 1044, color = { 0.45, 0.75, 1 } },                     -- Blessing of Freedom
+        },
+        MONK = {
+            { 119611, color = { 0.35, 0.85, 0.8 } },                 -- Renewing Mist
+            { 124682, color = { 0.45, 0.85, 0.45 } },                -- Enveloping Mist
+            { 115175, 209525, color = { 0.65, 0.9, 0.3 } },          -- Soothing Mist
+            { 116849, color = { 1, 0.84, 0.35 } },                   -- Life Cocoon
+            { 450769, color = { 0.6, 0.75, 1 } },                    -- Aspect of Harmony
+        },
+        EVOKER = {
+            { 364343, color = { 1, 0.84, 0.35 } },                   -- Echo
+            { 366155, 367364, color = { 0.45, 0.85, 0.45 } },        -- Reversion, and from Echo
+            { 355941, 376788, color = { 0.35, 0.85, 0.8 } },         -- Dream Breath, and from Echo
+            { 373267, color = { 0.95, 0.5, 0.75 } },                 -- Lifebind
+            { 357170, color = { 0.6, 0.75, 1 } },                    -- Time Dilation
+            { 410089, color = { 0.95, 0.75, 0.45 } },                -- Prescience
+            { 395152, color = { 0.78, 0.62, 0.38 } },                -- Ebon Might
+            { 360827, color = { 0.95, 0.45, 0.35 }, long = true },   -- Blistering Scales
+            { 369459, color = { 0.4, 0.6, 1 }, long = true },        -- Source of Magic
+            { 381748, color = { 0.92, 0.9, 0.8 }, buff = true },     -- Blessing of the Bronze
+        },
+        MAGE = { { 1459, color = { 0.45, 0.7, 1 }, buff = true } },     -- Arcane Intellect
+        WARRIOR = { { 6673, color = { 0.95, 0.6, 0.3 }, buff = true } }, -- Battle Shout
+    }
+    HealSpells.PRESET = {
+        PRIEST = { 194384, 17, 41635, 77489 },
+        DRUID = { 774, 8936, 33763, 48438 },
+        SHAMAN = { 61295, 974 },
+        PALADIN = { 53563, 156910, 156322, 1022 },
+        MONK = { 119611, 124682, 115175, 116849 },
+        EVOKER = { 364343, 366155, 355941, 410089 },
+    }
+end
+
 -- Seconds left from which a `long` family's square shows its time.
 HealSpells.LONG_WARN = 60
 

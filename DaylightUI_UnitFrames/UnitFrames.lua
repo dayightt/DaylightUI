@@ -6540,6 +6540,16 @@ UF.RANGE_SPELLS = {
     SHAMAN  = { 8004, 331 },    -- Lesser Healing Wave, Healing Wave
     DRUID   = { 8936, 5185 },   -- Regrowth, Healing Touch
 }
+if DUI.IS_RETAIL then
+    UF.RANGE_SPELLS = {
+        PRIEST  = { 2061 },     -- Flash Heal
+        PALADIN = { 19750 },    -- Flash of Light
+        SHAMAN  = { 8004 },     -- Healing Surge
+        DRUID   = { 8936 },     -- Regrowth
+        MONK    = { 116670 },   -- Vivify
+        EVOKER  = { 366155, 361469 },   -- Reversion, Living Flame: an evoker's heals only reach 25 to 30 yd
+    }
+end
 
 -- Picks UF.rangeSpell from the spellbook (at login and on SPELLS_CHANGED).
 function UF.ResolveRangeSpell()

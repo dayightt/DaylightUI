@@ -160,6 +160,21 @@ Plate.EXECUTE_CLASSES = {
     PALADIN = { 24275, 24274, 24239, always = true }, -- Hammer of Wrath
     PRIEST = { 1309595, 1309633, 1309635, 1309636 }, -- Shadow Word: Death (this game's own ids, not retail's)
 }
+-- Retail's finishers, and the health one opens at when it isn't 20%.
+Plate.EXECUTE_AT = {}
+if DUI.IS_RETAIL then
+    Plate.EXECUTE_CLASSES = {
+        WARRIOR = { 5308, 163201 },           -- Execute (Massacre turns it into 280735 or 281000)
+        PALADIN = { 24275 },                  -- Hammer of Wrath
+        HUNTER = { 53351, 466930 },           -- Kill Shot, Black Arrow
+        PRIEST = { 32379 },                   -- Shadow Word: Death
+        WARLOCK = { 17877 },                  -- Shadowburn
+        DEATHKNIGHT = { 343294 },             -- Soul Reaper
+        MAGE = { 2948 },                      -- Scorch
+        MONK = { 322109 },                    -- Touch of Death
+    }
+    Plate.EXECUTE_AT = { [281000] = 0.35, [280735] = 0.35, [343294] = 0.35, [2948] = 0.3, [322109] = 0.15 }
+end
 Plate.EXECUTE_ICON = 5308 -- the icon for "Always" on a class with no finisher (Execute's)
 Plate.EXECUTE_ICON_SIZE = 1.25 -- the icon, in bar heights
 Plate.EXECUTE_LINE = 0.85 -- the line at its edge (executeLineSize px)
@@ -1281,6 +1296,9 @@ function Plate.ExecuteSpell()
             local ok, yes = pcall(book.IsSpellKnown, list[i])
             if ok and yes == true then
                 finisher = list[i]
+                -- A retail talent can put another spell in its place.
+                local swap = DUI.IS_RETAIL and plain(C_Spell and C_Spell.GetOverrideSpell, finisher)
+                if type(swap) == "number" and swap > 0 then finisher = swap end
                 return finisher
             end
         end
@@ -1334,6 +1352,8 @@ function Plate.ExecutePct(p)
     if mode == "off" then return nil end
     if mode ~= "on" and not Plate.ExecuteSpell() then return nil end
     local pct = tonumber(c.executePct) or 0.2
+    -- "Auto" opens where your finisher does, until you set the slider yourself.
+    if mode == "auto" and pct == ns.DEFAULTS.executePct then pct = Plate.EXECUTE_AT[Plate.ExecuteSpell()] or pct end
     return math.max(0.01, math.min(0.99, pct))
 end
 

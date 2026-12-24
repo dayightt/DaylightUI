@@ -34,6 +34,27 @@ Range.FORMS = {
     [5] = { { 6795 }, { 5211 } },  -- Growl, Bash
     [8] = { { 6795 }, { 5211 } },
 }
+if DUI.IS_RETAIL then
+    Range.SPELLS = {
+        WARRIOR = { { 6552 }, { 1464 }, { 1715 } },       -- Pummel, Slam, Hamstring
+        ROGUE   = { { 1752 }, { 1766 } },                 -- Sinister Strike, Kick
+        PALADIN = { { 35395 }, { 96231 }, { 20271, alt = true } }, -- Crusader Strike, Rebuke, else Judgment
+        HUNTER  = { { 185358 }, { 56641 }, { 186270 }, { 195645 } }, -- Arcane Shot, Steady Shot, Raptor Strike, Wing Clip
+        MAGE    = { { 116 }, { 133 }, { 30451 } },        -- Frostbolt, Fireball, Arcane Blast
+        WARLOCK = { { 686 }, { 172 }, { 29722 } },        -- Shadow Bolt, Corruption, Incinerate
+        PRIEST  = { { 585 }, { 589 } },                   -- Smite, Shadow Word: Pain
+        SHAMAN  = { { 188196 }, { 470411 } },             -- Lightning Bolt, Flame Shock
+        DRUID   = { { 5176 }, { 8921 } },                 -- Wrath, Moonfire
+        DEATHKNIGHT = { { 49998 }, { 47528, alt = true } }, -- Death Strike, else Mind Freeze
+        MONK    = { { 100780 } },                         -- Tiger Palm
+        DEMONHUNTER = { { 473662 }, { 162794 }, { 162243 }, { 183752 } }, -- Consume, Chaos Strike, Demon's Bite, Disrupt
+        EVOKER  = { { 361469 }, { 362969 } },             -- Living Flame, Azure Strike
+    }
+    Range.FORMS = {
+        [1] = { { 5221 }, { 1822 } }, -- Shred, Rake
+        [5] = { { 33917 } },          -- Mangle
+    }
+end
 Range.EVERY = 0.2 -- seconds between checks while it's on
 
 local spells       -- what to ask, by name (or id when the name can't be read)
