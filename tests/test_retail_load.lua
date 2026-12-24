@@ -100,3 +100,15 @@ T.test("retail: every addon's toc lists Forever's and retail's interface numbers
         T.eq(line and line:gsub("%s", ""), "16001,120107", name)
     end
 end)
+
+-- Retail reads <Addon>_Mainline.toc before <Addon>.toc. A leftover copy keeps
+-- its old file list, so a file added later never loads there.
+T.test("retail: no second toc hides an addon's real one", function()
+    local list = io.popen('git ls-files --cached --others "*_Mainline.toc"')
+    local found = {}
+    for line in list:lines() do
+        if not line:find("^tests/") then found[#found + 1] = line end
+    end
+    list:close()
+    T.eq(table.concat(found, "\n"), "")
+end)

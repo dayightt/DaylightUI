@@ -30,7 +30,7 @@ Stack.__index = Stack
 
 -- spec: key, MAX, SLOTS (how many the unlock handle covers, MAX unless given),
 -- SAMPLES, Spec(i). The caller may add On(d), Made(b), Placed(b, d) before a
--- frame is switched on or off, Settled(b, d) after it, Sampled(b, on).
+-- frame is switched on or off, S.Settled(b, d) after it, Sampled(b, on).
 function Stacks.New(spec)
     local S = setmetatable(spec, Stack)
     S.KEY = "unitframes." .. S.key
