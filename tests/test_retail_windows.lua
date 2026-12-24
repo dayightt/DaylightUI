@@ -1,15 +1,15 @@
 -- On retail a new profile opens the game's own windows where Daylight UI's are
--- shaped for WoW: Forever (spellbook and talents, professions, character, guild,
+-- shaped for WoW: Forever (spellbook and talents, professions, guild,
 -- inspect, social, quest log, auction house). The swap button on each still
 -- brings Daylight UI's. Forever keeps Daylight UI's windows by default.
 local stub = require("stub")
 
 local WINDOWS = {
-    { "Book", "enabled" }, { "Professions", "enabled" }, { "Character", "enabled" }, { "Guild", "enabled" },
+    { "Book", "enabled" }, { "Professions", "enabled" }, { "Guild", "enabled" },
     { "Inspect", "enabled" }, { "Social", "enabled" }, { "Quests", "journal" }, { "AuctionHouse", "enabled" },
 }
 -- These fit both games and stay Daylight UI's on retail too.
-local KEPT = { { "NPC", "enabled" }, { "Mailbox", "enabled" } }
+local KEPT = { { "Character", "enabled" }, { "NPC", "enabled" }, { "Mailbox", "enabled" } }
 
 local function login(game)
     local DUI = stub.Load({ game = game, quests = true, auctionhouse = true })
@@ -17,7 +17,7 @@ local function login(game)
     return DUI
 end
 
-T.test("retail: a new profile opens the game's spellbook, professions, character, guild, inspect, social, quest log and auction house", function()
+T.test("retail: a new profile opens the game's spellbook, professions, guild, inspect, social, quest log and auction house", function()
     local DUI = login("retail")
     for _, w in ipairs(WINDOWS) do
         T.eq(DUI:Get(w[1], w[2]), false, w[1] .. "." .. w[2])

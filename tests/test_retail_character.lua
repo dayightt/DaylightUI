@@ -42,9 +42,13 @@ local function shownTabs(ns)
     return table.concat(out, " ")
 end
 
-T.test("retail character: a new profile still opens the game's own window", function()
-    local DUI = load({})
-    T.eq(DUI:Get("Character", "enabled"), false)
+T.test("retail character: a new profile opens Daylight UI's window, and turning it off gives the game's back", function()
+    local DUI, ns = load({})
+    T.eq(DUI:Get("Character", "enabled"), true)
+    ToggleCharacter("PaperDollFrame"); ns.Follow.Tick(); stub.RunTimers()
+    T.eq(ns.Window.IsOpen(), true)
+    DUI:Set("Character", "enabled", false); stub.RunTimers()
+    T.falsy(ns.Window.IsOpen())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

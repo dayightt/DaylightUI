@@ -5,7 +5,7 @@ DUI.Char = DUI.Char or {}   -- the character window's own namespace
 local ns = DUI.Char
 
 ns.DEFAULTS = {
-    enabled = DaylightUI.ForGame(true, false),       -- Daylight UI's window instead of the game's; switched from either window
+    enabled = true,       -- Daylight UI's window instead of the game's; switched from either window
     names = true,         -- item names beside the icons. Off gives the model the room
     itemLevel = true,     -- the dim line under each name
     levelInIcon = false,  -- the item level in the icon's corner instead, so long names have the room
