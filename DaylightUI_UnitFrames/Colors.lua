@@ -310,6 +310,9 @@ end
 -- a warrior counts, and only your own rage: the game doesn't say another
 -- warrior's stance.
 UF.STANCE_KEYS = { "rageBattle", "rageDefensive", "rageBerserker" }
+-- On retail each spec has two of the three, so the place says nothing: the
+-- stance's spell does.
+UF.STANCE_SPELLS = { [386164] = "rageBattle", [386208] = "rageDefensive", [386196] = "rageBerserker" }
 
 -- Your class can read secret under the client's restrictions, so the last
 -- plain answer is kept.
@@ -334,7 +337,12 @@ function UF.StanceColor(token, unit)
     if not (c and c.rageStance == true) or unit ~= "player" then return nil end
     if isSecret(token) or token ~= "RAGE" or not isWarrior() then return nil end
     local n = UF.Stance()
-    local rgb = n and UF.STANCE_KEYS[n] and c[UF.STANCE_KEYS[n]]
+    local key = n and UF.STANCE_KEYS[n]
+    if n and DUI.IS_RETAIL then
+        local _, _, _, spell = GetShapeshiftFormInfo(n)
+        key = type(spell) == "number" and not isSecret(spell) and UF.STANCE_SPELLS[spell]
+    end
+    local rgb = key and c[key]
     return type(rgb) == "table" and rgb or nil
 end
 

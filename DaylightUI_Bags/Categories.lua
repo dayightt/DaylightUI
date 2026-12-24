@@ -23,6 +23,9 @@ ns.Categories = Cat
 local C = ns.Search.CLASS
 local K = ns.Search.KEYWORDS
 Cat.HEARTHSTONE = 6948
+-- Every item that is one: retail has the Dalaran, Garrison and Timerunner's too.
+Cat.HEARTHSTONES = DaylightUI.ForGame({ [6948] = true },
+    { [6948] = true, [140192] = true, [110560] = true, [250411] = true })
 
 -- Built-in groups in default order. A renamed one keeps the player's name in
 -- groupNames. breakBefore / breakAfter start a new row of groups. color is the
@@ -59,7 +62,7 @@ Cat.PRIORITY = { "recent", "hearthstone", "sets", "quest", "junk", "key", "consu
                  "reagent", "tradegoods", "recipe", "ammo", "quiver", "container", "misc" }
 Cat.TESTS = {
     recent = function(f) return f.recent == true end,
-    hearthstone = function(f) return f.itemID == Cat.HEARTHSTONE end,
+    hearthstone = function(f) return Cat.HEARTHSTONES[f.itemID] == true end,
     -- Never a set or quest item, even if those groups were deleted (Cat.Delete).
     junk = function(f)
         return f.quality == 0 and not f.locked and not f.inSet and not K.quest(f)

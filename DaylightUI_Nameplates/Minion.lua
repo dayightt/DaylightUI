@@ -32,13 +32,18 @@ Minion.COLORS = {
 }
 DUI.Palette.Roles("plates.minion", Minion.COLORS)   -- a theme can replace them (Palette.lua)
 -- Each totem's first rank. Plates are matched by this name in the client's
--- language, since every rank's name starts with it.
-Minion.TOTEMS = {
+-- language, since every rank's name starts with it. Retail has its own totems.
+Minion.TOTEMS = DUI.ForGame({
     fire = { 3599, 1535, 8190, 8227, 8181 },
     earth = { 8071, 2484, 5730, 8075, 8143 },
     water = { 5394, 5675, 8166, 8170, 8184, 16190 },
     air = { 8177, 10595, 8512, 8835, 15107, 25908, 6495 },
-}
+}, {
+    fire = { 192222, 3599, 204330, 204331 },
+    earth = { 2484, 51485, 8143, 198838, 383017, 108270, 444995, 207399 },
+    water = { 5394, 108280, 16191, 383013, 1267068 },
+    air = { 192058, 98008, 192077, 8512, 383019, 204336, 355580 },
+})
 
 -- Each element's own picture, for friendly totems shown by element
 -- (friendly.totemIcon "element"): the game's elemental totem icons.

@@ -3,6 +3,7 @@
 -- flags them), Daylight UI asks it and keeps no list.
 local stub = require("stub")
 local shows = require("aura_rules")
+local RW = require("retailworld")
 
 local ALLY = { canAssist = true, groupMember = true }
 local ENEMY = { canAssist = false, groupMember = false }
@@ -23,7 +24,7 @@ local function plate(i)
 end
 
 -- One hostile mob's plate on screen.
-local function login(opts)
+local function login(opts, extra)
     local np
     opts.nameplates = true
     opts.before = function()
@@ -41,9 +42,19 @@ local function login(opts)
             player = { name = "Me", class = "PRIEST", isPlayer = true },
             nameplate1 = { name = "Whelp", hostile = true, reaction = 2, health = 60, maxHealth = 100, pct = 60 },
         }
+        if extra then extra() end
     end
     stub.Load(opts)
     stub.RunTimers()
+end
+
+-- The same on retail, playing a class.
+local function world(me, extra)
+    login({ game = "retail" }, function()
+        stub.units.player.class = me.class
+        extra()
+    end)
+    return stub.nameplates
 end
 
 T.test("retail data: an enemy's big defensive is the client's pick, no spell list", function()
@@ -199,4 +210,234 @@ T.test("retail data: the execute range opens where your finisher does", function
     knows("ROGUE", {})
     Plate.ExecuteSpellsChanged()
     T.eq(Plate.ExecutePct(p), nil, "a class without one")
+end)
+
+local function category(BL, id)
+    local get = C_Spell.GetSpellName
+    -- The client names a spell; the fake one names each by its id.
+    C_Spell.GetSpellName = function(i) return "spell " .. i end
+    BL.Data.Forget()
+    local cat = BL.Data.Lookup("spell " .. id)
+    local shared = BL.Data.Shared("spell " .. id)
+    C_Spell.GetSpellName = get
+    return cat, shared
+end
+
+T.test("retail data: buffs sort into retail's classes, food and flasks", function()
+    stub.Load({ game = "retail", buffs = true })
+    local BL = stub.buffs
+    for id, want in pairs({ [1459] = "mage", [21562] = "priest", [1126] = "druid", [6673] = "warrior",
+        [462854] = "shaman", [381732] = "evoker", [119611] = "monk", [48792] = "deathknight",
+        [104280] = "consumable", [1235110] = "consumable", [1234969] = "consumable" }) do
+        local cat = category(BL, id)
+        T.eq(cat, want, "spell " .. id)
+    end
+    local valid = {}
+    for _, def in ipairs(BL.Categories.DEFAULTS) do valid[def.id] = true end
+    for cat in pairs(BL.SEED_SPELLS) do T.truthy(valid[cat], cat .. " is a category") end
+end)
+
+T.test("retail data: Forever's buff categories stay as they were", function()
+    stub.Load({ buffs = true })
+    local BL = stub.buffs
+    T.eq(#BL.Categories.DEFAULTS, 13)
+    T.eq(BL.Categories.Get("monk"), nil)
+    T.eq(BL.SEED_SPELLS.monk, nil)
+end)
+
+T.test("retail data: a Forever profile on retail gains the four classes once, before Weapon", function()
+    stub.Load({ game = "retail", buffs = true })
+    local BL = stub.buffs
+    local C = BL.Categories
+    T.truthy(C.Get("deathknight") and C.Get("evoker"), "a new profile has them")
+    T.eq(C.Label("deathknight"), "Death Knight")
+    -- What a profile brought over from Forever holds: nine classes, one of them renamed.
+    BL.DB.retailClasses = nil
+    for _, id in ipairs({ "deathknight", "monk", "demonhunter", "evoker" }) do
+        BL.DB.categories[id] = nil
+        for i = #BL.DB.categoryOrder, 1, -1 do
+            if BL.DB.categoryOrder[i] == id then table.remove(BL.DB.categoryOrder, i) end
+        end
+    end
+    BL.DB.categories.mage.name = "Wizards"
+    C.Seed()
+    local at = {}
+    for i, id in ipairs(C.Order()) do T.isnil(at[id], id .. " is listed once"); at[id] = i end
+    T.truthy(at.monk and at.monk < at.weapon and at.monk > at.druid, "with the other classes")
+    T.eq(C.Get("mage").name, "Wizards", "what the player changed stays")
+    -- Deleting one is the player's choice: it doesn't come back.
+    BL.DB.categories.monk = nil
+    table.remove(BL.DB.categoryOrder, at.monk)
+    C.Seed()
+    T.isnil(C.Get("monk"))
+end)
+
+T.test("retail data: retail's totems are badges in their element's color", function()
+    local names = { [192058] = "Capacitor Totem", [98008] = "Spirit Link Totem", [108280] = "Healing Tide Totem",
+        [192222] = "Liquid Magma Totem", [51485] = "Earthgrab Totem" }
+    local ns = world({ class = "SHAMAN" }, function()
+        C_Spell.GetSpellName = function(id) return names[id] end
+    end)
+    stub.units.nameplate1 = { name = "Capacitor Totem", enemy = true }
+    T.eq(ns.Minion.Element("nameplate1"), "air")
+    for name, element in pairs({ ["Spirit Link Totem"] = "air", ["Healing Tide Totem"] = "water",
+        ["Liquid Magma Totem"] = "fire", ["Earthgrab Totem"] = "earth" }) do
+        stub.units.nameplate1.name = name
+        T.eq(ns.Minion.Element("nameplate1"), element, name)
+    end
+end)
+
+T.test("retail data: a rogue with seven combo points has seven pips on the target's plate, a new one five", function()
+    local most = 7
+    local ns = world({ class = "ROGUE" }, function()
+        local max = UnitPowerMax
+        _G.UnitPowerMax = function(u, kind) if kind == 4 then return most end return max(u, kind) end
+        stub.onReset[#stub.onReset + 1] = function() _G.UnitPowerMax = max end
+    end)
+    local row = ns.Combo.row
+    T.truthy(row, "a rogue has the row")
+    ns.Combo.Place()
+    T.eq(#row.pips, 7)
+    most = 5
+    stub.FireEvent("UNIT_MAXPOWER", "player", "COMBO_POINTS")
+    T.eq(#row.pips, 5, "the talent dropped")
+    T.falsy(row.all[6]:IsShown(), "no empty sixth pip")
+    local _, top = row.pips[5].full:GetMinMaxValues()
+    T.eq(top, 5, "the full color comes at the new most")
+    most = stub.Secret(7)
+    stub.FireEvent("UNIT_MAXPOWER", "player", "COMBO_POINTS")
+    T.eq(#row.pips, 5, "a hidden most keeps the last one")
+end)
+
+T.test("retail data: a hearthstone toy answers the Hearthstone text; the plain stone wins", function()
+    stub.Load({ game = "retail", infopanel = true, module = true })
+    local DT = stub.infopanel.DataTexts
+    local toys, bags = { [193588] = true }, {}
+    local had, count, box = _G.PlayerHasToy, C_Item.GetItemCount, _G.C_ToyBox
+    _G.PlayerHasToy = function(id) return toys[id] == true end
+    _G.C_ToyBox = { IsToyUsable = function(id) return id ~= 184353 end }
+    C_Item.GetItemCount = function(id) return bags[id] or 0 end
+    T.eq(DT.HearthItem(), 193588)
+    toys = { [184353] = true }
+    T.isnil(DT.HearthItem(), "a toy you can't use doesn't count")
+    toys, bags = { [193588] = true }, { [6948] = 1 }
+    T.eq(DT.HearthItem(), 6948)
+    _G.PlayerHasToy, C_Item.GetItemCount, _G.C_ToyBox = had, count, box
+end)
+
+T.test("retail data: the data texts offer retail's stats, not classic's", function()
+    stub.Load({ game = "retail", infopanel = true, module = true })
+    local DT = stub.infopanel.DataTexts
+    local has = {}
+    for _, k in ipairs(DT.ORDER) do has[k] = true; T.truthy(DT.TEXTS[k], k); T.truthy(DT.NAMES[k], k) end
+    for _, k in ipairs({ "crit", "haste", "mastery", "versatility" }) do T.truthy(has[k], k) end
+    for _, k in ipairs({ "hit", "ap", "sp", "ammo", "shards" }) do
+        T.falsy(has[k], k)
+        T.isnil(DT.TEXTS[k], k .. " from a Forever profile leaves its slot out")
+    end
+    stub.Load({ infopanel = true, module = true })
+    DT = stub.infopanel.DataTexts
+    T.truthy(DT.TEXTS.hit and DT.TEXTS.ammo)
+    T.isnil(DT.TEXTS.haste, "Forever's list is as it was")
+end)
+
+T.test("retail data: gear's Haste, Mastery and Versatility have colors in any language", function()
+    ITEM_MOD_MASTERY_RATING_SHORT = "Meisterschaft"
+    stub.Load({ game = "retail", tooltip = true, module = true })
+    local Tip = stub.tooltip.Tooltip
+    local num, name, c = Tip.ReadStat("+241 Meisterschaft")
+    T.eq(num, "+241"); T.eq(name, "Meisterschaft"); T.truthy(c, "mastery is colored")
+    ITEM_MOD_MASTERY_RATING_SHORT = nil
+    for _, n in ipairs({ "Haste", "Mastery", "Versatility", "Critical Strike", "Leech", "Avoidance", "Speed" }) do
+        T.truthy(Tip.StatColor(n), n)
+    end
+end)
+
+T.test("retail data: a warrior's stance is told by its spell, wherever it sits on the stance bar", function()
+    local _, ns = stub.Load({ game = "retail", module = true, before = function()
+        RW.Player({ class = "WARRIOR", spec = 2 })
+    end })
+    local UF = ns.UF or ns
+    local spells = { 386208, 386196 }   -- Fury: Defensive, then Berserker
+    local form, info = GetShapeshiftForm, GetShapeshiftFormInfo
+    local at = 2
+    _G.GetShapeshiftForm = function() return at end
+    _G.GetShapeshiftFormInfo = function(i) return 1, i == at, true, spells[i] end
+    UF.colors = UF.colors or {}
+    UF.colors.rageStance = true
+    UF.colors.rageDefensive, UF.colors.rageBerserker = { 0, 0, 1 }, { 1, 0, 0 }
+    T.eq(UF.StanceColor("RAGE", "player")[1], 1, "Berserker Stance")
+    at = 1
+    T.eq(UF.StanceColor("RAGE", "player")[3], 1, "Defensive Stance")
+    _G.GetShapeshiftForm, _G.GetShapeshiftFormInfo = form, info
+end)
+
+T.test("retail data: a shield's bar fills by the shield left, for retail's own shields", function()
+    for _, game in ipairs({ "forever", "retail" }) do
+        local retail = game == "retail"
+        stub.Load({ game = retail and "retail" or nil, module = true, actionbars = true })
+        local AB = stub.actionbars
+        local of = AB.CdmOwn.SpellOf
+        AB.CdmOwn.SpellOf = function(id) return id end
+        T.truthy(AB.CdmBars.IsShield(17), game .. ": Power Word: Shield")
+        T.eq(AB.CdmBars.IsShield(190456), retail, game .. ": Ignore Pain")
+        T.eq(AB.CdmBars.IsShield(48707), retail, game .. ": Anti-Magic Shell")
+        T.eq(AB.CdmBars.IsShield(6143), not retail, game .. ": Frost Ward")
+        AB.CdmOwn.SpellOf = of
+    end
+end)
+
+T.test("retail data: every hearthstone item goes in the Hearthstone group", function()
+    for _, game in ipairs({ "forever", "retail" }) do
+        local retail = game == "retail"
+        stub.Load({ game = retail and "retail" or nil, bags = true })
+        local Cat = stub.bags.Categories
+        T.truthy(Cat.TESTS.hearthstone({ itemID = 6948 }), game)
+        T.eq(Cat.TESTS.hearthstone({ itemID = 140192 }), retail, game .. ": Dalaran's")
+        T.falsy(Cat.TESTS.hearthstone({}), game .. ": an item not loaded yet")
+        local fishing
+        for _, b in ipairs(stub.bags.Items.BAG_COLORS) do fishing = fishing or b.bit == 32768 end
+        T.eq(fishing == true, retail, game .. ": a tackle box has a color")
+    end
+end)
+
+T.test("retail data: quest tags use retail's numbers, and tag 1 says Group", function()
+    local old = GROUP
+    GROUP = "Group"
+    for _, game in ipairs({ "forever", "retail" }) do
+        local retail = game == "retail"
+        stub.Load({ game = retail and "retail" or nil })
+        local Data = DaylightUI.Npc.Data
+        T.eq(Data.TAGS[81], "dungeon", game); T.eq(Data.TAGS[62], "raid", game); T.eq(Data.TAGS[1], "elite", game)
+        T.eq(Data.TAGS[89], retail and "raid" or nil, game .. ": a 25-player raid")
+        T.eq(Data.TAG_WORDS.elite() == "Group", retail, game)
+    end
+    GROUP = old
+end)
+
+T.test("retail data: a retail power's word colors only the number right before it", function()
+    local words = { RUNIC_POWER = "Runic Power", FURY = "Fury", CHI = "Chi", HOLY_POWER = "Holy Power" }
+    local old = {}
+    for k, v in pairs(words) do old[k] = _G[k]; _G[k] = v end
+    for _, game in ipairs({ "forever", "retail" }) do
+        local retail = game == "retail"
+        stub.Load({ game = retail and "retail" or nil })
+        local Tips = DaylightUI.Tips
+        T.eq(Tips.PowerIn("35 Runic Power"), retail and "RUNIC_POWER" or nil, game)
+        T.eq(Tips.PowerIn("2 Chi"), retail and "CHI" or nil, game)
+        T.isnil(Tips.PowerIn("Hits 2 Children"), game .. ": not a word that starts the same")
+        T.isnil(Tips.PowerIn("Fury of the Aspects (2/5)"), game .. ": not a name")
+    end
+    for k in pairs(words) do _G[k] = old[k] end
+end)
+
+T.test("retail data: right-click fishing is left out, since the pole is always worn there", function()
+    stub.Load({ game = "retail", qol = true })
+    local row
+    for _, page in pairs({ DaylightUI.Options.GetPage("QoL.general") }) do
+        for _, g in ipairs(page.groups or {}) do
+            for _, i in ipairs(g.items or {}) do if i.key == "fishClick" then row = i end end
+        end
+    end
+    T.truthy(row == nil or row.hidden(), "no dead switch")
 end)

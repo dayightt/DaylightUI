@@ -308,7 +308,7 @@ end)
 -- Missing buffs
 -- ---------------------------------------------------------------------
 
-T.test("retail off: missing buffs watch nothing, make no row and leave no cards", function()
+T.test("retail: missing buffs run, without the rows for what only WoW: Forever has", function()
     for _, game in ipairs(GAMES) do
         local retail = game == "retail"
         stub.Load({ game = game, buffs = true, before = function()
@@ -321,10 +321,9 @@ T.test("retail off: missing buffs watch nothing, make no row and leave no cards"
         local R = BL.Reminder
         stub.RunTimers()
         T.eq(DaylightUI:Get("Buffs", "settings.reminder.enabled"), true, game .. ": the setting itself is the same")
-        T.eq(R.Enabled(), not retail, game .. ": on")
-        T.eq(R.Registered() > 0, not retail, game .. ": events held")
-        T.eq(BL.ReminderRow.holder ~= nil, not retail, game .. ": the row")
-        if retail then T.eq(#R.Collect(), 0, "retail: nothing missing") end
+        T.eq(R.Enabled(), true, game .. ": on")
+        T.truthy(R.Registered() > 0, game .. ": events held")
+        T.truthy(BL.ReminderRow.holder, game .. ": the row")
         stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
         stub.FireEvent("UNIT_AURA", "player")
         DaylightUI.Fire("BuffRemindersChanged")
@@ -335,15 +334,13 @@ T.test("retail off: missing buffs watch nothing, make no row and leave no cards"
         DaylightUI.SetTestMode(true)
         DaylightUI.SetTestMode(false)
         stub.RunTimers()
-        T.eq(R.Registered() > 0, not retail, game .. ": events held after its settings changed")
-        T.eq(BL.ReminderRow.holder ~= nil, not retail, game .. ": the row after its settings changed")
+        T.truthy(R.Registered() > 0, game .. ": events held after its settings changed")
         expectRows("Buffs.buffs", { "settings.reminder.enabled", "settings.reminder.size", "settings.reminder.raid.others",
-            "settings.reminder.self.gather", "settings.reminder.items.wellFed" }, retail, game)
-        if retail then
-            for _, card in ipairs({ "Missing buffs", "Missing buffs look", "Raid buffs", "Self buffs", "Consumables" }) do
-                expectCardGone("Buffs.buffs", card, game)
-            end
-        end
+            "settings.reminder.items.wellFed" }, false, game)
+        expectRows("Buffs.buffs", { "settings.reminder.self.gather", "settings.reminder.self.treasure",
+            "settings.reminder.items.camp", "settings.reminder.items.bag", "settings.reminder.items.censer",
+            "settings.reminder.items.stronger" }, retail, game)
+        if retail then expectRows("Buffs.buffs", { "settings.reminder.items.flask", "settings.reminder.items.rune" }, false, game) end
         clean(game)
     end
 end)
@@ -352,7 +349,7 @@ end)
 -- Proc Alerts
 -- ---------------------------------------------------------------------
 
-T.test("retail off: Proc Alerts start off and know no procs of their own; another addon's alert still shows", function()
+T.test("retail: Proc Alerts run with no WoW: Forever proc; another addon's alert shows too", function()
     local OVERPOWER = 7384
     for _, game in ipairs(GAMES) do
         local retail = game == "retail"
@@ -363,10 +360,10 @@ T.test("retail off: Proc Alerts start off and know no procs of their own; anothe
             stub.knownSpells[OVERPOWER] = true
         end })
         local ns, API = stub.procs, DaylightUI.API
-        T.eq(DaylightUI:Get("Procs", "enabled"), not retail, game .. ": on by default")
-        set("Procs", "enabled", true)
-        T.eq(#ns.Data.Mine() > 0, not retail, game .. ": procs of its own")
-        T.eq(#API.ProcAlerts() > 0, not retail, game .. ": the list a plugin reads")
+        T.eq(DaylightUI:Get("Procs", "enabled"), true, game .. ": on by default")
+        T.truthy(#ns.Data.Mine() > 0, game .. ": procs of its own")
+        T.eq(ns.Data.BY.overpower ~= nil, not retail, game .. ": Overpower")
+        T.truthy(#API.ProcAlerts() > 0, game .. ": the list a plugin reads")
 
         stub.EnterCombat()
         stub.spellUsable[OVERPOWER] = { true, false }
@@ -386,10 +383,10 @@ T.test("retail off: Proc Alerts start off and know no procs of their own; anothe
         set("Procs", "enabled", false)
         T.falsy(ns.Flares.Shown("ProcPlugin:bloodlust"), game .. ": gone with every alert switched off")
 
-        expectRows("Procs.alerts", { "Alert", "Design", "Sound", "Show it now" }, retail, game)
+        expectRows("Procs.alerts", { "Alert", "Design", "Sound", "Show it now" }, false, game)
         expectRows("Procs.alerts", { "enabled" }, false, game)
         expectRows("Procs.general", { "scale", "alpha", "soundOn" }, false, game)
-        T.eq(DaylightUI.Options.GetPage("Procs.alerts").sample ~= nil, not retail, game .. ": the picked alert's preview")
+        T.truthy(DaylightUI.Options.GetPage("Procs.alerts").sample, game .. ": the picked alert's preview")
         clean(game)
     end
     stub.knownSpells[OVERPOWER] = nil

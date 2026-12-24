@@ -230,7 +230,22 @@ local function powerIn(s)
         if type(w) == "string" and w ~= "" and s:find(string.lower(w), 1, true) then return token end
     end
 end
-Tips.PowerIn = function(s) return type(s) == "string" and powerIn(string.lower(s)) or nil end
+-- Retail's other powers. Their words mean other things too (Fury, Essence), so
+-- one counts only right after its number.
+Tips.POWERS_AFTER = DUI.ForGame({}, { RUNIC_POWER = "RUNIC_POWER", HOLY_POWER = "HOLY_POWER", CHI = "CHI", FURY = "FURY",
+    INSANITY = "INSANITY", MAELSTROM_POWER = "MAELSTROM", LUNAR_POWER = "LUNAR_POWER" })
+local function powerFirst(s)
+    s = s:gsub("^%s+", "")
+    for global, token in pairs(Tips.POWERS_AFTER) do
+        local w = _G[global]
+        if type(w) == "string" and w ~= "" and s:sub(1, #w) == string.lower(w) and not s:sub(#w + 1):find("^%w") then return token end
+    end
+end
+Tips.PowerIn = function(s)
+    if type(s) ~= "string" then return nil end
+    s = string.lower(s)
+    return powerIn(s) or powerFirst(s:match("%d(%s.*)$") or "")
+end
 
 -- The color for a number of this kind (nil kind means `other`, else the accent).
 function Tips.NumberColor(kind, other)
@@ -340,6 +355,7 @@ numbersBuild = function(text, other)
         local nextWord = after:match("^%s*(%S+)") or ""
         if has(after, dmg) then x.kind = "damage"
         elseif powerIn(nextWord) then x.kind = powerIn(nextWord)
+        elseif powerFirst(after) then x.kind = powerFirst(after)
         elseif has(before, W.heal) then x.kind = "heal" end
     end
     -- "120 to 145": a short linking word between two numbers shares the kind

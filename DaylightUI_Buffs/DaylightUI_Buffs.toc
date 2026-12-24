@@ -17,6 +17,7 @@
 Core.lua
 Categories.lua
 Data.lua
+DataRetail.lua
 Classify.lua
 Auras.lua
 Spells.lua
@@ -30,6 +31,7 @@ DebuffBar.lua
 Private.lua
 PreviewBar.lua
 ReminderData.lua
+ReminderDataRetail.lua
 ReminderRow.lua
 Reminder.lua
 ReminderSelf.lua

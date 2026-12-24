@@ -96,6 +96,10 @@ Items.BAG_COLORS = {
     { bit = 512,  color = { 0.35, 0.85, 0.85 } },  -- gems, cyan
     { bit = 1024, color = { 0.48, 0.32, 0.2 } },   -- mining, dark brown
 }
+if DUI.IS_RETAIL then
+    table.insert(Items.BAG_COLORS, { bit = 32768, color = { 0.3, 0.68, 0.92 } })   -- fishing, water blue
+    table.insert(Items.BAG_COLORS, { bit = 65536, color = { 0.92, 0.46, 0.3 } })   -- cooking, ember red
+end
 for _, b in ipairs(Items.BAG_COLORS) do DUI.Palette.Role("bags.kind" .. b.bit, b.color) end
 
 -- Which profession bag type a bag is: its index in BAG_COLORS (0 = ordinary bag).
@@ -875,7 +879,7 @@ function Items.Paint(btn, hasItem, quality, itemID, bag)
     hideGameArt(btn)
     local plain = not hasItem or type(quality) ~= "number" or quality <= 1
     local color = plain and Items.BagColor(bag) or not hasItem and Items.EMPTY
-        or itemID == ns.Categories.HEARTHSTONE and Items.HEARTH or qualityColor(quality)
+        or itemID and ns.Categories.HEARTHSTONES[itemID] and Items.HEARTH or qualityColor(quality)
     if p.color ~= color then
         p.color = color
         p.flash = nil
@@ -1330,6 +1334,14 @@ function Items.Tint(btn, bad)
     if c then DUI.Palette.Paint(icon, "SetVertexColor", c, 1) else icon:SetVertexColor(1, 1, 1) end
 end
 
+-- Retail's gear that binds to your account until someone wears it.
+Items.WARBOUND = "WuE"
+local function warboundUntilWorn(bag, slot)
+    if not DUI.IS_RETAIL or type(bag) ~= "number" or type(slot) ~= "number" or ns.Saved.Is(bag) then return false end
+    local at = ItemLocation:CreateFromBagAndSlot(bag, slot)
+    return C_Item.DoesItemExist(at) and C_Item.IsBoundToAccountUntilEquip(at) == true
+end
+
 local function bindTypeOf(item) return (select(14, C_Item.GetItemInfo(item))) end
 
 -- Item overlays: bind type (while unbound), gear item level, equipment set mark,
@@ -1340,7 +1352,9 @@ function Items.Details(btn, info, bag, slot)
     if not p then return false end
     local pending = false
     local text
-    if info and setting(btn, "showBind") and not info.isBound then
+    if info and setting(btn, "showBind") and warboundUntilWorn(bag, slot) then
+        text = Items.WARBOUND
+    elseif info and setting(btn, "showBind") and not info.isBound then
         local ok, bindType = pcall(bindTypeOf, info.hyperlink or info.itemID)
         if ok and type(bindType) == "number" then
             text = Items.BIND_TEXT[bindType]

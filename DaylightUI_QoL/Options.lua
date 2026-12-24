@@ -303,7 +303,8 @@ ns.OPTIONS = { pages = {
             ns.CAMERA_SLIDER,
             { type = "toggle", key = "keepTracking", label = "Keep tracking on",
               desc = "Tracking from a spell, like Find Minerals, comes back after you log out, change zones or die. Turn it off yourself and it stays off." },
-            { type = "toggle", key = "fishClick", label = "Right-click to fish",
+            -- Retail wears the pole all the time, so it can't say you mean to fish.
+            { type = "toggle", key = "fishClick", hidden = onRetail, label = "Right-click to fish",
               desc = "With a fishing pole equipped, a quick right-click on the world casts Fishing. With no bait on the pole, the first click puts on the best bait in your bags. Holding the button still turns the camera, and clicking an NPC, an object or the bobber works as usual. Hold Shift, Ctrl or Alt to skip the cast." },
         } },
       } },

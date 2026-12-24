@@ -10,6 +10,7 @@
 
 Defaults.lua
 Data.lua
+DataRetail.lua
 Alerts.lua
 Flares.lua
 Engine.lua

@@ -5775,3 +5775,22 @@ T.test("bank speed: opening lays it out once, not again a frame later", function
     ns.Window.Relayout = relayout
     T.truthy(lays >= 1, "a new size: laid out again")
 end)
+
+T.test("bags: retail's gear that is Warbound until equipped says WuE", function()
+    stub.Load({ bags = true, game = "retail", before = function()
+        setup()
+        _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+        C_Item.DoesItemExist = function() return true end
+        C_Item.IsBoundToAccountUntilEquip = function(at) return at.bag == 0 and at.slot == 5 end
+    end })
+    stub.RunTimers()
+    local ns = stub.bags
+    local btn = CreateFrame("Button", nil, UIParent)
+    ns.Items.Dress(btn)
+    ns.Items.Details(btn, world.items[0][5], 0, 5)
+    T.eq(ns.Items.Parts(btn).bind:GetText(), "WuE")
+    ns.Items.Details(btn, world.items[0][4], 0, 4)
+    T.eq(ns.Items.Parts(btn).bind:GetText(), "BoE", "the others as before")
+    ns.Items.Details(btn, nil, 0, 7)
+    T.eq(ns.Items.Parts(btn).bind:GetText(), "", "an empty slot")
+end)

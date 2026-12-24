@@ -391,6 +391,14 @@ Paging.STATES = {
     { id = "shadowform", class = "PRIEST", cond = "[bonusbar:1]", name = "Shadowform", when = "in Shadowform" },
 }
 
+-- Retail gives Berserker Stance and Shadowform no action page of their own.
+if DUI.IS_RETAIL then
+    for i = #Paging.STATES, 1, -1 do
+        local id = Paging.STATES[i].id
+        if id == "berserker" or id == "shadowform" then table.remove(Paging.STATES, i) end
+    end
+end
+
 -- The number of pages (12 slots each); 0 = no change.
 Paging.PAGES = 15
 

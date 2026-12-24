@@ -144,7 +144,8 @@ Breakdown.SWING_PROCS = { 8516, 439440 }    -- Windfury Totem, Windfury Weapon
 -- Specialization, Reckoning, Thrash, Ironfoe...). Found by spell id, since a
 -- few share their name with a spell that deals damage by itself.
 Breakdown.EXTRA_ATTACKS = {}
-for _, id in ipairs({ 3391, 8233, 8236, 10484, 15494, 15601, 15642, 16361, 16459, 16843, 18797, 18941,
+if DUI.IS_RETAIL then Breakdown.SWING_PROCS = {} end   -- there Windfury's hits are its own damage
+for _, id in ipairs(DUI.IS_RETAIL and {} or { 3391, 8233, 8236, 10484, 15494, 15601, 15642, 16361, 16459, 16843, 18797, 18941,
                       19105, 19109, 20178, 21919, 25175, 27035, 369079, 407973, 414739, 461985, 468255,
                       469122, 469140, 1213381, 1232045, 1257049, 1290533 }) do
     Breakdown.EXTRA_ATTACKS[id] = true

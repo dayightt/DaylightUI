@@ -285,8 +285,10 @@ SOURCES.free = function(p, g) return g.on == true end
 -- Overlay -----------------------------------------------------------------
 
 -- On while the game shows its own proc alert for the spell. A missed end
--- still ends it a little after its usual length.
+-- still ends it a little after its usual length, but for a proc whose end the
+-- game always tells (tillHidden).
 CHECKS.overlay = function(p, g, now)
+    if p.tillHidden then return end
     if g.overlay and g.overlayAt and now - g.overlayAt > p.dur + 2 then g.overlay = false end
 end
 SOURCES.overlay = function(p, g) return g.overlay == true end
@@ -300,7 +302,7 @@ local function onOverlay(event, spellID)
     if not started then return end
     local now = GetTime()
     if event == "SPELL_ACTIVATION_OVERLAY_HIDE" and spellID == nil then
-        for _, g in pairs(state) do g.overlay = false end
+        for _, g in pairs(state) do g.overlay, g.up = false, nil end
         return Engine.Soon()
     end
     local id = num(spellID)
@@ -318,12 +320,20 @@ local function onOverlay(event, spellID)
         g.overlay, g.overlayAt = on, now
         return
     end
-    g.overlay = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
+    local on = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
+    if p.tillHidden then
+        -- Two charges can be two alerts: over only once both are gone.
+        g.up = g.up or {}
+        g.up[id] = on or nil
+        g.overlay = next(g.up) ~= nil
+    else
+        g.overlay = on
+    end
     g.overlayAt = now
     -- The client shows its alert again when the buff lands again while it's up
     -- (its own handler checks for that). The boosted spell doesn't change then,
     -- so this is the only sign the buff's time started over.
-    if g.overlay and g.active then g.renewAt = now end
+    if on and g.active then g.renewAt = now end
     Engine.Soon()
 end
 
@@ -612,7 +622,8 @@ function Engine.Refresh()
             if active or g.wait then any = true end
         end
     end
-    poll(inCombat or any)
+    -- Retail's procs all come from events, so nothing is checked on a clock.
+    poll(not DUI.IS_RETAIL and (inCombat or any))
 end
 
 local soon = DUI.Soon(function() Engine.Refresh() end)
@@ -660,12 +671,18 @@ end
 function Engine.Start(mod)
     if started then return end
     started = true
-    -- Nothing of its own to watch on retail. Started all the same, so a changed setting
-    -- still repaints or hides the alerts other addons show.
-    if DUI.IS_RETAIL then return end
     inCombat = InCombatLockdown() == true
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() inCombat = true; soon() end)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() inCombat = false; soon() end)
+    DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW", onOverlay)
+    DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE", onOverlay)
+    DUI.RegisterEvent("PLAYER_LOGOUT", function() Engine.GameAlert(false) end)
+    if DUI.IS_RETAIL then
+        Engine.Learn()
+        Engine.GameAlert(true)
+        soon()
+        return
+    end
     for _, e in ipairs({ "SPELL_UPDATE_USABLE", "UPDATE_SHAPESHIFT_FORM", "PLAYER_ENTERING_WORLD" }) do
         DUI.RegisterEvent(e, soon)
     end
@@ -687,10 +704,7 @@ function Engine.Start(mod)
     end
     DUI.On("TargetDodgedYou", onTargetDodged)
     DUI.On("DodgeWindowEnded", function() if dodgedAt then dodgedAt = nil; soon() end end)
-    DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW", onOverlay)
-    DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE", onOverlay)
     DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", onCooldowns)
-    DUI.RegisterEvent("PLAYER_LOGOUT", function() Engine.GameAlert(false) end)
     Engine.Learn()
     Engine.GameAlert(true)
     soon()

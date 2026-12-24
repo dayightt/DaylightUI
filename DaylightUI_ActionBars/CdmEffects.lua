@@ -66,6 +66,9 @@ Fx.FORMS = {
     ROGUE = { { key = "Unstealthed", name = "Out of Stealth", none = true },
               { key = "Stealth", name = "Stealth", spells = { 1784, 1785, 1786, 1787 }, stealth = true } },
 }
+if DaylightUI.IS_RETAIL then   -- the stances are talents there, with spells of their own
+    for i, id in ipairs({ 386164, 386208, 386196 }) do Fx.FORMS.WARRIOR[i].spells = { id } end
+end
 Fx.FORM_KEYS = {}
 local formBySpell = {}
 -- Stances put up no buff, so nothing else tells their icon apart while you're in

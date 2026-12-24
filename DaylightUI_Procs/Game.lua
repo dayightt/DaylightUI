@@ -196,8 +196,6 @@ local function setup()
 end
 
 function Game.Setup()
-    -- No slots to fill on retail (Data.Mine), so no container either.
-    if DUI.IS_RETAIL then return end
     DUI.AfterRestrictions(setup, "procs:game:setup")
 end
 

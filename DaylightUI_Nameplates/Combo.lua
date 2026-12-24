@@ -15,6 +15,7 @@ local Combo = {}
 ns.Combo = Combo
 
 Combo.MAX = 5
+Combo.MOST = DUI.ForGame(5, 7) -- pips a row is made with: retail's talents go past five
 Combo.gen = 0 -- bumped on a style change so the pips get re-laid out
 Combo.GAP = 3 -- gap between the health bar and the row (also the default pip spacing)
 Combo.HEIGHT = 5 -- default pip height
@@ -41,7 +42,7 @@ end
 function Combo.NewRow(parent)
     local row = CreateFrame("Frame", nil, parent)
     row.pips = {}
-    for i = 1, Combo.MAX do
+    for i = 1, Combo.MOST do
         local pip = CreateFrame("Frame", nil, row)
         -- Shell look without masks (Body.lua).
         pip.body = ns.Body.New(pip, { borderPx = Combo.BORDER_PX })
@@ -52,7 +53,7 @@ function Combo.NewRow(parent)
         -- row can switch to the full color without reading the possibly secret count.
         -- Shown by Gradients.PaintCombo.
         pip.full = Style.Bar(pip, nil, ns.Plate.MEDIA.bars.combo)
-        pip.full:SetMinMaxValues(Combo.MAX - 1, Combo.MAX)
+        pip.full:SetMinMaxValues(Combo.MOST - 1, Combo.MOST)
         pip.full:SetValue(0)
         pip.full:SetAllPoints(pip.bar)
         pip.full:SetFrameLevel(pip.bar:GetFrameLevel() + 1)
@@ -61,8 +62,24 @@ function Combo.NewRow(parent)
         row.pips[i] = pip
     end
     DUI.Gradients.ComboSweep(row) -- highlight at max points
+    row.all = row.pips
+    if Combo.MOST > Combo.MAX then Combo.Count(row, Combo.MAX) end
     row:Hide()
     return row
+end
+
+-- Retail: how many of the row's pips are in use (row.pips), when your most
+-- points changes with a talent.
+function Combo.Count(row, n)
+    if type(n) ~= "number" or isSecret(n) or n < 1 or n > Combo.MOST or n == #row.pips then return false end
+    row.pips = {}
+    for i, pip in ipairs(row.all) do
+        pip:SetShown(i <= n)
+        pip.full:SetMinMaxValues(n - 1, n)
+        if i <= n then row.pips[i] = pip end
+    end
+    row.pipW = nil
+    return true
 end
 
 -- The row for a combo class, or nil for everyone else.
@@ -82,6 +99,9 @@ function Combo.Create()
     -- Points carried to a new target keep their count without a power event.
     DUI.SafeCall(row.RegisterEvent, row, "COMBO_TARGET_CHANGED")
     row:SetScript("OnEvent", function(self, event, _, powerType)
+        if DUI.IS_RETAIL and event ~= "UNIT_POWER_FREQUENT" and Combo.Count(self, UnitPowerMax("player", 4)) then
+            return Combo.Place()
+        end
         if event == "UNIT_POWER_FREQUENT" and DUI.Gradients.ComboSame(self, powerType) then return end
         Combo.Place(true)
     end)
@@ -92,6 +112,7 @@ function Combo.Create()
         end
     end)
     row:Hide()
+    if DUI.IS_RETAIL then Combo.Count(row, UnitPowerMax("player", 4)) end
     Combo.row = row
     Combo.Paint(row)
     return row
@@ -137,8 +158,9 @@ local function layout(row, p)
     local inL = e.left == corner and cut or 0
     local inR = e.right == corner and cut or 0
     local full = w - inL - inR
-    local span = math.max(Combo.MAX * 4, full * o.width)
-    local pw = math.max(2, (span - (Combo.MAX - 1) * o.gap) / Combo.MAX)
+    local n = #row.pips
+    local span = math.max(n * 4, full * o.width)
+    local pw = math.max(2, (span - (n - 1) * o.gap) / n)
     local x = inL + (full - span) / 2
     row:ClearAllPoints()
     if o.above then

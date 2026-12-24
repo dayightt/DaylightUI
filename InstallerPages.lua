@@ -250,7 +250,7 @@ Pages.PARTS = {
           what = "Each spell's cost in the corner of its button, turning red while you're short of mana, rage or energy." },
     } },
     { id = "procs", title = "Proc Alerts", needs = "Procs", questions = {
-        { id = "procs", short = "Proc Alerts", look = "procAlerts", forever = true,
+        { id = "procs", short = "Proc Alerts", look = "procAlerts",
           labels = { on = "Light them up", off = "Leave them off" },
           subs = { on = "A flare around you when a proc is ready.", off = "No flares, as before." },
           new = { on = true },
@@ -326,7 +326,7 @@ Pages.PARTS = {
           new = { on = true },
           ask = "XP orbs when you gain experience?",
           what = "When you gain XP, a ring of orbs bursts out and streams into your experience bar, filling it as they land." },
-        { id = "buffReminder", short = "Missing buffs", needs = "Buffs", look = "buffReminder", forever = true,
+        { id = "buffReminder", short = "Missing buffs", needs = "Buffs", look = "buffReminder",
           labels = { on = "Remind me", off = "No reminders" },
           subs = { on = "Icons above you for what you lack.", off = "Nothing shows." },
           new = { on = true },

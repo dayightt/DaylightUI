@@ -9,10 +9,10 @@ local function asked(game)
     return out, P
 end
 
-T.test("retail setup: no question about proc alerts or missing buffs, and no swing timers in the cast bar's words", function()
+T.test("retail setup: the same questions as WoW: Forever, and no swing timers in the cast bar's words", function()
     local qs, P = asked("retail")
-    T.isnil(qs.procs, "proc alerts"); T.isnil(qs.buffReminder, "missing buffs")
-    T.falsy(P.Asks(P.Question("procs"))); T.falsy(P.Asks(P.Question("buffReminder")))
+    T.truthy(qs.procs, "proc alerts"); T.truthy(qs.buffReminder, "missing buffs")
+    T.truthy(P.Asks(P.Question("procs"))); T.truthy(P.Asks(P.Question("buffReminder")))
     local cast = P.Question("cast")
     for _, p in ipairs(cast.presets) do T.falsy(p.sub:lower():find("swing", 1, true), p.sub) end
     T.truthy(qs.accent or qs.font, "the rest of the tour is still there")
