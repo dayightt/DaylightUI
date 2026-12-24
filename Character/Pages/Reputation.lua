@@ -28,6 +28,32 @@ local function plainColor(reaction)
     return Reputation.GREY
 end
 
+-- Retail: a friendship and a renown faction have their own standing and bar,
+-- and a finished standard one is a full bar, as the game's own page draws them.
+-- Returns the fields that differ, or nil for a plain faction.
+function Reputation.RetailStanding(d)
+    local id = d.factionID
+    if type(id) ~= "number" then return nil end
+    local G, M, C = C_GossipInfo, C_MajorFactions, C_Reputation
+    local friend = type(G) == "table" and type(G.GetFriendshipReputation) == "function" and G.GetFriendshipReputation(id)
+    if type(friend) == "table" and (friend.friendshipFactionID or 0) > 0 then
+        local s = { standing = friend.reaction, reaction = 5 }   -- the game colors every friendship as Friendly
+        if friend.nextThreshold == nil then s.full = true
+        else s.min, s.max, s.value = friend.reactionThreshold or 0, friend.nextThreshold, friend.standing or 0 end
+        return s
+    end
+    if type(C.IsMajorFaction) == "function" and C.IsMajorFaction(id) and type(M) == "table" then
+        local m = type(M.GetMajorFactionData) == "function" and M.GetMajorFactionData(id) or nil
+        local blue = type(BLUE_FONT_COLOR) == "table" and { BLUE_FONT_COLOR.r, BLUE_FONT_COLOR.g, BLUE_FONT_COLOR.b } or nil
+        local s = { standing = string.format(RENOWN_LEVEL_LABEL or L["Renown %d"], m and m.renownLevel or 0), rgb = blue }
+        if type(M.HasMaximumRenown) == "function" and M.HasMaximumRenown(id) then s.full = true
+        elseif m then s.min, s.max, s.value = 0, m.renownLevelThreshold or 0, m.renownReputationEarned or 0
+        else s.min, s.max, s.value = 0, 0, 0 end
+        return s
+    end
+    if d.reaction == (MAX_REPUTATION_REACTION or Reputation.LAST) then return { full = true } end
+end
+
 function Reputation.Read()
     local C, out = C_Reputation, {}
     if type(C) ~= "table" or type(C.GetNumFactions) ~= "function" then return out end
@@ -39,22 +65,27 @@ function Reputation.Read()
                 min = d.currentReactionThreshold or 0, max = d.nextReactionThreshold or 0, value = d.currentStanding or 0,
                 atWar = d.atWarWith == true, canWar = d.canToggleAtWar == true, canInactive = d.canSetInactive == true,
                 watched = d.isWatched == true, desc = d.description }
+            local own = DUI.IS_RETAIL and d.isHeader ~= true and Reputation.RetailStanding(d)
+            if own then
+                for k, v in pairs(own) do out[#out][k] = v end
+            end
         end
     end
     return out
 end
 
 function Reputation.Bar(f)
-    local key = "REP_" .. f.reaction
+    local key, rgb = "REP_" .. f.reaction, plainColor(f.reaction)
+    if f.rgb then key, rgb = nil, f.rgb end   -- a color of its own (renown)
     local span = f.max - f.min
-    if span <= 0 then return { value = 1, max = 1, key = key, rgb = plainColor(f.reaction) } end
-    return { value = f.value - f.min, max = span, key = key, rgb = plainColor(f.reaction) }
+    if f.full or span <= 0 then return { value = 1, max = 1, key = key, rgb = rgb } end
+    return { value = f.value - f.min, max = span, key = key, rgb = rgb }
 end
 
 -- The row's hover text: "3,600 / 12,000", or nil with no span.
 function Reputation.BarText(f)
     local span = f.max - f.min
-    if span <= 0 then return nil end
+    if f.full or span <= 0 then return nil end
     return string.format("%s / %s", ns.List.Number(f.value - f.min), ns.List.Number(span))
 end
 
@@ -66,8 +97,8 @@ function Reputation.Items(factions)
                                   indent = f.child and 1 or 0, data = f }
         else
             items[#items + 1] = { kind = "row", key = "f" .. tostring(f.id or f.index), text = f.name,
-                right = Reputation.StandingName(f.reaction),
-                rightColor = ns.List.Light("REP_" .. f.reaction) or plainColor(f.reaction),
+                right = f.standing or Reputation.StandingName(f.reaction),
+                rightColor = f.rgb or ns.List.Light("REP_" .. f.reaction) or plainColor(f.reaction),
                 bar = Reputation.Bar(f), barText = Reputation.BarText(f), indent = f.child and 1 or 0, data = f }
         end
     end
@@ -75,6 +106,8 @@ function Reputation.Items(factions)
 end
 
 function Reputation.Progress(f)
+    if f.full then return nil end
+    if f.standing then return Reputation.BarText(f) end   -- its next rank has no name to give
     if f.reaction >= Reputation.LAST or f.max <= f.value then return nil end
     return string.format(L["%s more to %s"], ns.List.Number(f.max - f.value), Reputation.StandingName(f.reaction + 1))
 end
@@ -90,8 +123,8 @@ function Reputation.ShowPane(page)
     P:SetShown(f ~= nil)
     if not f then return end
     DUI.Motion.Swap(P.title, f.name)   -- another pick's name lifts through the last one's
-    DUI.Motion.Swap(P.sub, Reputation.StandingName(f.reaction))
-    local c = ns.List.Light("REP_" .. f.reaction) or plainColor(f.reaction)
+    DUI.Motion.Swap(P.sub, f.standing or Reputation.StandingName(f.reaction))
+    local c = f.rgb or ns.List.Light("REP_" .. f.reaction) or plainColor(f.reaction)
     DUI.Palette.Paint(P.sub, "SetTextColor", c, 1)
     local b = Reputation.Bar(f)
     P.bar:SetMinMaxValues(0, b.max)

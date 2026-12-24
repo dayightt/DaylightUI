@@ -37,7 +37,8 @@ ns.OPTIONS = { pages = {
               desc = "How big the window is. Other windows still open beside it when they fit." },
             { type = "dropdown", key = "statsOpen", label = "Open stat groups", values = { auto = "By class and spec", all = "All" },
               order = { "auto", "all" },
-              desc = "Which stat groups start open. By class and spec: Attributes and the one that matters for you. Groups you open or fold yourself are remembered for each character." },
+              desc = "Which stat groups start open. By class and spec: Attributes and the one that matters for you. Groups you open or fold yourself are remembered for each character.",
+              hidden = function() return DaylightUI.IS_RETAIL end },   -- retail's two groups both start open
         } },
         { label = "Borders and background", items = lookRows },
         { label = "Look", items = {

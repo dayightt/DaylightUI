@@ -73,10 +73,7 @@ end
 local slots
 local function slotKeys()
     if slots then return slots end
-    slots = {}
-    for _, list in ipairs({ ns.Gear.LEFT, ns.Gear.RIGHT, ns.Gear.BOTTOM, { "Ammo" } }) do
-        for _, key in ipairs(list) do slots[#slots + 1] = key end
-    end
+    slots = ns.Gear.Keys()
     return slots
 end
 

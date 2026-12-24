@@ -192,8 +192,10 @@ function Slots.MakeAll(parent, into, unit)
     for _, key in ipairs(ns.Gear.BOTTOM) do Slots.Make(parent, key, "left", nil, into) end
     -- Small ammo slot beside the ranged icon, placed by the page. Shown from the
     -- start so the game's ammo button gets borrowed correctly.
-    Slots.Make(parent, "Ammo", "left", Slots.AMMO, into)
-    into.Ammo:SetShown(ns.Gear.UsesAmmo(unit))
+    if ns.Gear.AMMO then
+        Slots.Make(parent, "Ammo", "left", Slots.AMMO, into)
+        into.Ammo:SetShown(ns.Gear.UsesAmmo(unit))
+    end
     return into
 end
 

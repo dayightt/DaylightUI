@@ -15,6 +15,8 @@ local Stats = {}
 ns.Stats = Stats
 
 Stats.GROUPS = { "attributes", "attack", "ranged", "spell", "defense", "resistances" }
+-- Retail's sheet has two groups (its PAPERDOLL_STATCATEGORIES).
+if DUI.IS_RETAIL then Stats.GROUPS = { "attributes", "enhancements" } end
 DUI.WithLanguage(function()
     Stats.LABEL = { attributes = L["Attributes"], attack = L["Attack"], ranged = L["Ranged"], spell = L["Spell"],
         defense = L["Defense"], resistances = L["Resistances"] }
@@ -93,6 +95,20 @@ local function schoolSkip(school)
     end
 end
 local function className() local _, c = UnitClass("player"); return c end
+
+-- Your spec's role ("TANK", "HEALER", "DAMAGER") and main stat (1 Strength,
+-- 2 Agility, 4 Intellect) the way retail's sheet asks. nil without a spec.
+local function specInfo()
+    local S = C_SpecializationInfo
+    if type(S) ~= "table" or type(S.GetSpecialization) ~= "function" or type(S.GetSpecializationInfo) ~= "function" then return nil end
+    local index = S.GetSpecialization()
+    if isSecret(index) or type(index) ~= "number" then return nil end
+    local sex = type(UnitSex) == "function" and UnitSex("player") or nil
+    local _, _, _, _, role, primary = S.GetSpecializationInfo(index, false, false, nil, sex)
+    if isSecret(role) or type(role) ~= "string" then role = nil end
+    if isSecret(primary) or type(primary) ~= "number" then primary = nil end
+    return role, primary
+end
 local function dual() return call("IsDualWielding") == true end
 -- The game's own word for a unit's power (Mana, Rage, Energy, Focus).
 local function powerName(unit)
@@ -305,6 +321,85 @@ DUI.WithLanguage(function()
             read = function() local base, _, eff = call("UnitResistance", "pet", r[1]); return eff, base end,
             buff = overBase }
     end
+
+    -- Retail: the rows of its own sheet, in its order (PAPERDOLL_STATCATEGORIES).
+    -- A main stat shows only for a spec that uses it, tank and healer rows only for
+    -- those roles, and its hideAt rows drop out at 0.
+    if DUI.IS_RETAIL then
+        Stats.LABEL.attributes = STAT_CATEGORY_ATTRIBUTES or L["Attributes"]
+        Stats.LABEL.enhancements = STAT_CATEGORY_ENHANCEMENTS or L["Enhancements"]
+        Stats.COLOR.enhancements = "attack"   -- the header color it borrows
+        local function notRole(want) return function() return (specInfo()) ~= want end end
+        local function notMain(index)
+            return function()
+                local _, primary = specInfo()
+                return primary ~= nil and primary ~= index
+            end
+        end
+        local function main(index, id, label)
+            return { id = id, label = label, fmt = "%.0f", show = 1, game = "PaperDollFrame_SetStat", gameArg = index, skip = notMain(index),
+                read = function() local _, total, plus, minus = call("UnitStat", "player", index); return total, plus, minus end,
+                buff = function(_, plus, minus) return buffOf(plus, minus) end }
+        end
+        local stamina = main(3, "sta", SPELL_STAT3_NAME or L["Stamina"])
+        stamina.skip = nil
+        -- The sheet's one critical strike number: the best of melee, ranged and
+        -- the spell school with the least.
+        local function critParts()
+            local out = { call("GetCritChance"), call("GetRangedCritChance") }
+            for school = 2, 7 do out[#out + 1] = call("GetSpellCritChance", school) end
+            return unpack(out, 1, 8)
+        end
+        local function bestCrit(melee, ranged, ...)
+            local spell
+            for i = 1, select("#", ...) do
+                local v = select(i, ...)
+                if type(v) == "number" then spell = math.min(spell or v, v) end
+            end
+            return math.max(melee or 0, ranged or 0, spell or 0)
+        end
+        local function percent(id, label, fn, game)
+            return { id = id, label = label, fmt = "%.2f%%", show = 1, game = game, hideAt = 0, read = function() return call(fn) end }
+        end
+        Stats.ROWS.attributes = {
+            main(1, "str", SPELL_STAT1_NAME or L["Strength"]),
+            main(2, "agi", SPELL_STAT2_NAME or L["Agility"]),
+            main(4, "int", SPELL_STAT4_NAME or L["Intellect"]),
+            stamina,
+            { id = "armor", label = STAT_ARMOR or L["Armor"], fmt = "%.0f", show = 1, game = "PaperDollFrame_SetArmor",
+              read = function() local base, eff = call("UnitArmor", "player"); return eff, base end, buff = overBase },
+            { id = "stagger", label = STAT_STAGGER or L["Stagger"], fmt = "%.2f%%", show = 1, game = "PaperDollFrame_SetStagger", hideAt = 0,
+              skip = notRole("TANK"),
+              read = function()
+                  local P = C_PaperDollInfo
+                  if type(P) == "table" and type(P.GetStaggerPercentage) == "function" then return P.GetStaggerPercentage("player") end
+              end },
+            { id = "regen", label = MANA_REGEN or L["Mana regen"], fmt = L["%.0f every 5 s"], game = "PaperDollFrame_SetManaRegen",
+              read = function() return call("GetManaRegen") end,
+              compute = function(_, casting) return math.floor((casting or 0) * 5) end, skip = notRole("HEALER") },
+        }
+        Stats.ROWS.enhancements = {
+            { id = "crit", label = STAT_CRITICAL_STRIKE or L["Critical strike"], fmt = "%.2f%%", game = "PaperDollFrame_SetCritChance", hideAt = 0,
+              read = critParts, compute = bestCrit },
+            percent("haste", STAT_HASTE or L["Haste"], "GetHaste", "PaperDollFrame_SetHaste"),
+            percent("mastery", STAT_MASTERY or L["Mastery"], "GetMasteryEffect", "PaperDollFrame_SetMastery"),
+            { id = "versatility", label = STAT_VERSATILITY or L["Versatility"], fmt = "%.2f%%", game = "PaperDollFrame_SetVersatility", hideAt = 0,
+              read = function()
+                  local cr = CR_VERSATILITY_DAMAGE_DONE or 29
+                  return call("GetCombatRatingBonus", cr), call("GetVersatilityBonus", cr)
+              end, compute = sum },
+            percent("leech", STAT_LIFESTEAL or L["Leech"], "GetLifesteal", "PaperDollFrame_SetLifesteal"),
+            percent("avoidance", STAT_AVOIDANCE or L["Avoidance"], "GetAvoidance", "PaperDollFrame_SetAvoidance"),
+            percent("speed", STAT_SPEED or L["Speed"], "GetSpeed", "PaperDollFrame_SetSpeed"),
+            { id = "dodge", label = STAT_DODGE or L["Dodge"], fmt = "%.2f%%", game = "PaperDollFrame_SetDodge", skip = notRole("TANK"),
+              read = function() return call("GetDodgeChance") end },
+            { id = "parry", label = STAT_PARRY or L["Parry"], fmt = "%.2f%%", game = "PaperDollFrame_SetParry", hideAt = 0, skip = notRole("TANK"),
+              read = function() return call("GetParryChance") end },
+            { id = "block", label = STAT_BLOCK or L["Block"], fmt = "%.2f%%", game = "PaperDollFrame_SetBlock", hideAt = 0,
+              read = function() return call("GetBlockChance") end,
+              skip = function() return not (C_PaperDollInfo and C_PaperDollInfo.OffhandHasShield and C_PaperDollInfo.OffhandHasShield()) end },
+        }
+    end
 end)
 
 -- Row id -> its last plain sum, kept per character so a window first opened in a
@@ -349,13 +444,19 @@ end
 -- what the window has to show there.
 function Stats.Remember()
     if DUI.Restricted() then return end
-    for _, defs in pairs(Stats.ROWS or {}) do
+    local function keep(defs)
         for _, def in ipairs(defs) do
             if def.compute and not (def.skip and def.skip()) and (def.unit ~= "pet" or UnitExists("pet")) then
                 Stats.Row(def)
             end
         end
     end
+    -- Retail only has the two groups its window shows.
+    if DUI.IS_RETAIL then
+        for _, g in ipairs(Stats.GROUPS) do keep(Stats.ROWS and Stats.ROWS[g] or {}) end
+        return
+    end
+    for _, defs in pairs(Stats.ROWS or {}) do keep(defs) end
 end
 
 -- Stat events come in bursts (a buff changes several at once): one read a frame.
@@ -415,6 +516,7 @@ end
 -- Your role if the client knows it (same calls as Installer.lua), else nil.
 -- A melee damage spec of a caster class says "MELEE", so Attack opens for it.
 function Stats.Role()
+    if DUI.IS_RETAIL then return (specInfo()) end
     if type(GetSpecialization) ~= "function" or type(GetSpecializationRole) ~= "function" then return nil end
     local ok, spec = pcall(GetSpecialization)
     if not ok or isSecret(spec) or type(spec) ~= "number" then return nil end
@@ -451,6 +553,7 @@ end
 -- Open or folded: the saved choice for this character, else the setting.
 function Stats.IsOpen(cfg, folds, group, class, role)
     if type(folds) == "table" and type(folds[group]) == "boolean" then return folds[group] end
+    if DUI.IS_RETAIL then return true end   -- two short groups: both open until folded
     if cfg.statsOpen == "all" or Stats.PET_OPEN[group] then return true end
     return Stats.DefaultOpen(class, role)[group] == true
 end

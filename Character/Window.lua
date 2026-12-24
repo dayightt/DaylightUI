@@ -22,6 +22,10 @@ Window.EDGE = DUI.Win.EDGE
 Window.TAB_MIN = 30
 Window.WHITE = "Interface\\Buttons\\WHITE8X8"
 
+-- Pages built on WoW: Forever's own systems (pet loyalty, skill lines, PvP ranks,
+-- its statistics page): never made on retail.
+Window.FOREVER_ONLY = { pet = true, skills = true, pvp = true, statistics = true }
+
 -- Pages in tab order, with the game's frame for each (its
 -- CharacterFrame.activeSubframe value). Pet has none: the game shows the pet as
 -- a side tab inside its Character page, so the game's window stays where it was.
@@ -35,6 +39,14 @@ DUI.WithLanguage(function()
         { id = "currency", label = L["Currency"], frame = "TokenFrame" },
         { id = "statistics", label = L["Statistics"], frame = "StatisticsFrame" },
     }
+    -- Retail's window has three pages; the others are WoW: Forever's.
+    if DUI.IS_RETAIL then
+        local kept = {}
+        for _, p in ipairs(Window.PAGES) do
+            if not Window.FOREVER_ONLY[p.id] then kept[#kept + 1] = p end
+        end
+        Window.PAGES = kept
+    end
 end)
 
 Window.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "UPDATE_INVENTORY_DURABILITY", "UNIT_STATS",
@@ -50,13 +62,23 @@ Window.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "UPDATE_
 -- so they redraw only the open page's stats, at most once a frame.
 Window.STAT_EVENTS = { UNIT_AURA = true, UNIT_ATTACK = true, CHARACTER_POINTS_CHANGED = true,
     PLAYER_TALENT_UPDATE = true, PLAYER_DAMAGE_DONE_MODS = true, SPEED_UPDATE = true }
+-- Retail's own stats and a spec change, from its sheet's event list.
+if DUI.IS_RETAIL then
+    for _, e in ipairs({ "MASTERY_UPDATE", "LIFESTEAL_UPDATE", "AVOIDANCE_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED" }) do
+        Window.STAT_EVENTS[e] = true
+    end
+    Window.EVENTS[#Window.EVENTS + 1] = "PLAYER_AVG_ITEM_LEVEL_UPDATE"
+end
 
 -- id -> page definition.
 Window.pages = {}
 
 function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key] end
 
-function Window.Register(id, def) Window.pages[id] = def end
+function Window.Register(id, def)
+    if DUI.IS_RETAIL and Window.FOREVER_ONLY[id] then return end
+    Window.pages[id] = def
+end
 function Window.HasPage(id) return Window.pages[id] ~= nil end
 function Window.Width()
     return (ns.Setting("names") == false and Window.W_ICONS or Window.W) + (Window.extra or 0)

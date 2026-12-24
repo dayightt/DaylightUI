@@ -118,10 +118,12 @@ function CharacterPage.Place(page)
     end
     -- The ammo: small, right beside the ranged icon, as in the game's window.
     local ammo = page.slots.Ammo
-    ammo:SetShown(page.usesAmmo)
-    Slots.Layout(ammo, Slots.AMMO, false)
-    ammo:ClearAllPoints()
-    ammo:SetPoint("LEFT", page.slots.Ranged.icon, "RIGHT", Slots.AMMO_GAP, 0)
+    if ammo then
+        ammo:SetShown(page.usesAmmo)
+        Slots.Layout(ammo, Slots.AMMO, false)
+        ammo:ClearAllPoints()
+        ammo:SetPoint("LEFT", page.slots.Ranged.icon, "RIGHT", Slots.AMMO_GAP, 0)
+    end
     put(page, page.model, R.model)
     ns.Model.Spread(R.model.x - R.left.x)   -- the model's box out under the slot columns
     put(page, page.stats, R.stats)
