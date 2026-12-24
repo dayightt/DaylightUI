@@ -1012,6 +1012,23 @@ local RECIPES = {
         if tab then AB.CdmCard.SetTab(tab) end
         return _G.DaylightUICdmEditor
     end },
+    retailcdmmenu = { about = "retail: the cooldown layout editor's menu, each spec with its own layouts", game = "retail", world = "retailworld",
+        without = { "bags", "quests", "auctionhouse" },
+        before = function(RW)
+            RW.Player({ class = "DEATHKNIGHT", spec = 1 }) RW.Resources({ runes = {} })
+            require("cdmworld").Install({ with = 48707, known = { 48707 }, showAll = true })
+        end, open = function()
+            local AB = stub.actionbars
+            local D, Ed = AB.CdmData, AB.CdmEditor
+            Ed.Open()
+            for g, names in ipairs({ { "Raid", "Keys" }, { "Raid" }, { "Raid", "PvP" } }) do
+                for _, n in ipairs(names) do D.Assign(g, D.NewProfile(n, nil, nil, g)) end
+            end
+            Ed.Draw()
+            Ed.LayoutMenu(Ed.PillButton("set"))
+            stub.RunTimers()
+            return _G.DaylightUICdmEditor
+        end },
     glows = { about = "the Cooldown Manager's glow signals at rest: proc, usable, ready, buff up, recast, missing, the ring, and a proc on a bar", open = function(DUI)
         local W, Fx = DUI.Widgets, stub.actionbars.CdmEffects
         local box = CreateFrame("Frame", nil, UIParent)

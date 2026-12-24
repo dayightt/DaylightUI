@@ -172,3 +172,180 @@ T.test("retail cdm: an imported layout goes to the spec in use and is said by th
     T.truthy(said[1]:find("Retribution", 1, true), said[1])
     T.falsy(said[1]:find("talent set", 1, true), said[1])
 end)
+
+-- The layout menu as the editor opens it.
+local function layoutMenu(DUI, AB)
+    local got
+    local W = DUI.Widgets
+    local was = W.OpenMenu
+    W.OpenMenu = function(_, keys, values, _, onPick, _, opts)
+        got = { keys = keys, values = values, pick = onPick, opts = opts }
+    end
+    AB.CdmEditor.LayoutMenu(UIParent)
+    W.OpenMenu = was
+    return got
+end
+
+T.test("retail cdm: each spec has its own layouts, as many as you like, made from the menu", function()
+    local DUI, AB, D = world()
+    local Ed = AB.CdmEditor
+    Ed.Open()
+    local first = D.Use(RET)
+    T.truthy(first, "opening the editor saves a layout for the spec in use")
+    T.eq(D.Profile(first).name, "Layout", "not named after the class, the same for every spec")
+    local W = DUI.Widgets
+    local was, answer = W.Prompt, nil
+    W.Prompt = function(_, _, onAccept) onAccept(answer) end
+    answer = "Raid"
+    layoutMenu(DUI, AB).pick("3:new")
+    local raid = D.Use(RET)
+    T.truthy(raid ~= first, "a second layout for Retribution, picked at once")
+    T.eq(D.Profile(raid).name, "Raid")
+    -- Another spec: the same name is free there, and the editor goes to it.
+    layoutMenu(DUI, AB).pick("1:new")
+    W.Prompt = was
+    local holy = D.Use(HOLY)
+    T.eq(D.Profile(holy).name, "Raid")
+    T.eq(Ed.Group(), HOLY, "the editor shows the new one")
+    T.eq(D.Use(RET), raid, "Retribution keeps its own")
+    local m = layoutMenu(DUI, AB)
+    T.eq(table.concat(m.keys, " "), table.concat({ "set1", "1:" .. holy, "1:new", "set2", "2:new",
+        "set3", "3:" .. first, "3:" .. raid, "3:new" }, " "), "each spec lists only its own")
+    T.truthy(m.opts.checked("3:" .. raid)); T.falsy(m.opts.checked("3:" .. first)); T.falsy(m.opts.checked("2:new"))
+    m.pick("3:" .. first)
+    T.eq(D.Use(RET), first, "back to the first with one click")
+    T.eq(D.Use(HOLY), holy)
+    Ed.Close()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: a layout two specs shared becomes one for each, both looking as before", function()
+    local DUI, AB, D = world()
+    local id = CW.ID(BLADE, ESSENTIAL)
+    local c = D.Store()
+    DUI.DB.Root().cdmProfiles.p9 = { name = "Paladin", class = "PALADIN",
+        set = { v = D.FORMAT, pieces = { [id] = { shape = "icon", x = 5, y = 7 } }, chains = {} } }
+    c.use[HOLY], c.use[RET] = "p9", "p9"
+    D.Changed()
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    T.truthy(D.Use(HOLY) and D.Use(RET), "both still have one")
+    T.truthy(D.Use(HOLY) ~= D.Use(RET), "but not the same one")
+    T.truthy(D.Get(HOLY).pieces[id] and D.Get(RET).pieces[id], "with the same spells")
+    T.eq(D.Get(HOLY).pieces[id].x, 5); T.eq(D.Get(RET).pieces[id].x, 5)
+    D.Get(HOLY).pieces[id].x = 50
+    T.eq(D.Get(RET).pieces[id].x, 5, "a change in Holy leaves Retribution alone")
+    local n = 0
+    for _ in pairs(DUI.DB.Root().cdmProfiles) do n = n + 1 end
+    AB.CdmRows.Refresh(); D.Store()
+    for _ in pairs(DUI.DB.Root().cdmProfiles) do n = n - 1 end
+    T.eq(n, 0, "split once, not on every pass")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm options: a spec's row lists that spec's layouts; New, Copy and Import stay with it", function()
+    local DUI, AB, D = world()
+    local rows = {}
+    for _, g in ipairs(DUI.Options.GetPage("cdm.layout").groups) do
+        for _, it in ipairs(g.items) do if it.key then rows[it.key] = it end end
+    end
+    local W = DUI.Widgets
+    local was = W.Prompt
+    W.Prompt = function(_, _, onAccept) onAccept("Raid") end
+    rows["cdm.new"].func()
+    local made = D.Use(RET)
+    rows["cdm.copy"].func()
+    W.Prompt = was
+    local copied = D.Use(RET)
+    T.eq(D.Profile(copied).name, "Raid 2")
+    local own = AB.CdmImport.TakeOwn({ name = "Shared", set = { v = D.FORMAT, pieces = {}, chains = {} } }, HOLY)
+    local ret, holy = rows["cdm.use3"].choices(), rows["cdm.use1"].choices()
+    T.truthy(ret[made] and ret[copied]); T.isnil(ret[own])
+    T.truthy(holy[own]); T.isnil(holy[made]); T.isnil(holy[copied])
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("forever cdm: both talent sets still pick from all the class's layouts, and may share one", function()
+    stub.neverSecretAuras = {}
+    local DUI = stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "WARRIOR", friend = true } })
+        CW.Install({ with = 6673, known = { 6673 }, showAll = true })
+    end })
+    local AB = stub.actionbars
+    local D = AB.CdmData
+    local a = D.NewProfile("Fury")
+    D.Assign(1, a); D.Assign(2, a); D.Store()
+    T.eq(D.Use(1), a); T.eq(D.Use(2), a)
+    T.isnil(D.Profile(a).spec)
+    T.eq(table.concat(layoutMenu(DUI, AB).keys, " "), "set1 1:" .. a .. " set2 2:" .. a, "the menu as it was")
+end)
+
+T.test("retail cdm: Delete in the top bar takes the layout shown, then the spec's next one, then an empty one", function()
+    local DUI, AB, D = world()
+    local Ed = AB.CdmEditor
+    local keep = D.NewProfile("Holy one", nil, nil, HOLY)
+    D.Assign(HOLY, keep)
+    local a, b, c = D.NewProfile("A", nil, nil, RET), D.NewProfile("B", nil, nil, RET), D.NewProfile("C", nil, nil, RET)
+    D.Assign(RET, b)
+    Ed.Open()
+    local del = Ed.PillButton("delete")
+    T.truthy(del and del:IsShown(), "a Delete button")
+    local wide, n = 14 * 3, 0
+    for _, x in ipairs({ Ed.Pill():GetChildren() }) do
+        if x:IsShown() and x:GetObjectType() == "Button" then wide = wide + x:GetWidth(); n = n + 1 end
+    end
+    T.eq(n, 10); T.truthy(Ed.Pill():GetWidth() >= wide + (n - 1) * 8, "the bar holds them all")
+    del:Click()
+    T.truthy(D.Profile(b), "the first click only asks")
+    stub.Advance(1)
+    -- Another layout picked while it asks: that one was never asked about.
+    layoutMenu(DUI, AB).pick("3:" .. a)
+    T.falsy(del.armed, "picking another layout takes the question back")
+    layoutMenu(DUI, AB).pick("3:" .. b)
+    local function delete() del:Click(); stub.Advance(1); del:Click() end
+    delete()
+    T.isnil(D.Profile(b), "gone")
+    T.eq(D.Use(RET), c, "the next in the list takes its place")
+    delete()
+    T.isnil(D.Profile(c)); T.eq(D.Use(RET), a, "the last one gone: the one before it")
+    delete()
+    local fresh = D.Use(RET)
+    T.truthy(fresh and fresh ~= a, "none left: a new empty one, so edits have a place")
+    T.falsy(D.HasPieces(D.Get(RET)))
+    T.eq(D.Use(HOLY), keep, "other specs' layouts stay")
+    -- Another spec's, without switching to that spec.
+    Ed.SetGroup(HOLY)
+    delete()
+    T.isnil(D.Profile(keep)); T.eq(Ed.Group(), HOLY); T.eq(D.Use(RET), fresh)
+    Ed.Close()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("forever cdm: the editor's top bar has no Delete", function()
+    stub.neverSecretAuras = {}
+    stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "WARRIOR", friend = true } })
+        CW.Install({ with = 6673, known = { 6673 }, showAll = true })
+    end })
+    local Ed = stub.actionbars.CdmEditor
+    Ed.Open()
+    T.truthy(Ed.PillButton("rename")); T.isnil(Ed.PillButton("delete"))
+end)
+
+T.test("retail cdm: the top bar shrinks to stay on a narrow screen with long names", function()
+    local _, AB, D = world()
+    local Ed = AB.CdmEditor
+    Ed.Open()
+    local pill = Ed.Pill()
+    local was = UIParent.GetWidth
+    UIParent.GetWidth = function() return 2200 end
+    Ed.Draw()
+    T.eq(pill:GetScale(), 1, "full size where it fits")
+    UIParent.GetWidth = function() return pill:GetWidth() - 40 end
+    D.RenameProfile(D.Use(RET), "Mythic raid, second tank, long fights")
+    Ed.Draw()
+    local room = UIParent:GetWidth()
+    UIParent.GetWidth = was
+    T.truthy(pill:GetWidth() * pill:GetScale() <= room, "all of it on screen")
+    Ed.Draw()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

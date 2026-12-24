@@ -1056,9 +1056,9 @@ local function refreshAll()
     local Panel = DaylightUI.OptionsPanel
     if Panel and Panel.Refresh then Panel.Refresh() end
 end
-local function profileChoices()
+local function profileChoices(g)
     local values, order = { none = DaylightUI.L["None"] }, { "none" }
-    for _, p in ipairs(Data.Profiles()) do values[p.id] = p.name; order[#order + 1] = p.id end
+    for _, p in ipairs(Data.Profiles(nil, g)) do values[p.id] = p.name; order[#order + 1] = p.id end
     return values, order
 end
 local function setRow(g)
@@ -1066,11 +1066,11 @@ local function setRow(g)
     local retail = DaylightUI.IS_RETAIL
     return { type = "dropdown", key = "cdm.use" .. g,
         label = string.format(retail and "Spec %d cooldown layout" or "Talent set %d cooldown layout", g),
-        desc = retail and "Which cooldown layout this spec uses. Your class's layouts show here, from every character of this class."
+        desc = retail and "Which cooldown layout this spec uses. The spec's own layouts show here, from every character of this class."
             or "Which cooldown layout this talent set uses. Your class's layouts show here, from every character of this class.",
         hidden = retail and function() return g > Data.Count() end or nil,
         disabled = function(get) return get("cooldowns") ~= true end,
-        choices = profileChoices,
+        choices = function() return profileChoices(g) end,
         get = function() return Data.Use(g) or "none" end,
         set = function(id) Data.Assign(g, id ~= "none" and id or nil); refreshAll() end }
 end
@@ -1096,7 +1096,9 @@ local cdmOff = function(get) return get("cooldowns") ~= true end
 local noProfile = function(get) return cdmOff(get) or current() == nil end
 local cdmPages = {
     { id = "cdm.layout", label = "Cooldown layout",
-      desc = "Your own cooldown layout: every spell the Cooldown Manager tracks as an icon or a bar, placed where you like and snapped together. Layouts are profiles: as many per class as you like, one for each talent set.",
+      desc = DaylightUI.IS_RETAIL
+          and "Your own cooldown layout: every spell the Cooldown Manager tracks as an icon or a bar, placed where you like and snapped together. Layouts are profiles: each spec has its own, as many as you like."
+          or "Your own cooldown layout: every spell the Cooldown Manager tracks as an icon or a bar, placed where you like and snapped together. Layouts are profiles: as many per class as you like, one for each talent set.",
       groups = {
           { switch = "cooldowns", label = "Cooldown Manager", items = {
               { type = "toggle", key = "cooldowns", label = "Use Daylight UI's Cooldown Manager", reload = true,
@@ -1128,7 +1130,7 @@ local cdmPages = {
                 disabled = cdmOff,
                 func = function()
                     DaylightUI.Widgets.Prompt(DaylightUI.L["Name for the new profile:"], "", function(name)
-                        Data.Assign(inUse(), Data.NewProfile(name))
+                        Data.Assign(inUse(), Data.NewProfile(name, nil, nil, inUse()))
                         refreshAll()
                     end)
                 end },

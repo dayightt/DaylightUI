@@ -300,34 +300,64 @@ end
 
 -- The layout pill's menu: a heading per talent set with the class's layouts
 -- under it. A pick is that talent set's layout from now on, kept after the editor
--- closes, and the editor shows it.
+-- closes, and the editor shows it. On retail each spec lists its own layouts and
+-- ends with a row that makes one more.
 local function layoutKey(k)
     local g, id = string.match(tostring(k), "^(%d+):(.+)$")
     return tonumber(g), id
 end
 function Ed.LayoutMenu(owner)
     local keys, values, titles, inks = {}, {}, {}, {}
-    local list = Data.Profiles()
     for g = 1, Data.Count() do
         local head = "set" .. g
         keys[#keys + 1] = head
         values[head] = Data.SetName(g, g == Data.Active())
         titles[head] = true
         inks[head] = Data.SetColor(g)
-        for _, p in ipairs(list) do
+        for _, p in ipairs(Data.Profiles(nil, g)) do
             local k = g .. ":" .. p.id
             keys[#keys + 1] = k
             values[k] = p.name
         end
+        if DUI.IS_RETAIL then
+            local k = g .. ":new"
+            keys[#keys + 1] = k
+            values[k] = L["New layout..."]
+            inks[k] = DUI.Style.INK.LABEL
+        end
     end
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
         local g, id = layoutKey(k)
+        if g and id == "new" then Ed.AskNew(g) return end
         if not g or not Data.Assign(g, id) then return end
         Ed.SetGroup(g)
     end, nil, { titles = titles, inks = inks, checked = function(k)
         local g, id = layoutKey(k)
         return g ~= nil and Data.Use(g) == id
     end })
+end
+
+-- Asks a name for one more layout for spec g, empty, and shows it.
+function Ed.AskNew(g)
+    DUI.Widgets.Prompt(L["Name for the new layout:"], "", function(name)
+        if not isOpen or not Data.Assign(g, Data.NewProfile(name, nil, nil, g)) then return end
+        Ed.SetGroup(g)
+    end)
+end
+
+-- Deletes the layout being edited. Its spec goes on with the next one in its list, or
+-- a new empty one when that was the last.
+function Ed.Delete()
+    local g = Ed.Group()
+    local id, at = Data.Use(g), 1
+    for i, p in ipairs(Data.Profiles(nil, g)) do
+        if p.id == id then at = i end
+    end
+    if not Data.DeleteProfile(id) then return end
+    local left = Data.Profiles(nil, g)
+    local nextOne = left[min(at, #left)]
+    Data.Assign(g, nextOne and nextOne.id or nil)
+    Ed.SetGroup(g)
 end
 
 -- Asks a new name for the layout this talent set uses. One not saved yet is
@@ -350,6 +380,11 @@ end
 -- Which talent set's layout is being edited (nil = the one in use).
 function Ed.Group() return Data.CurrentIndex() end
 function Ed.SetGroup(g)
+    -- "Click again" was asked about the layout shown until now, not this one.
+    if ui then
+        ui.reset.Disarm()
+        if ui.delete then ui.delete.Disarm() end
+    end
     if g == Data.Active() then g = nil end
     Data.SetViewing(g)
     Data.Ensure(Data.CurrentIndex())
@@ -1608,7 +1643,12 @@ function build()
     ui.import = pillButton(pill, L["Import"], function()
         ns.CdmImport.Open(Ed.Group(), function() Ed.SetGroup(Ed.Group()) end)
     end)
-    ui.import:SetPoint("LEFT", ui.rename, "RIGHT", 8, 0)
+    if DUI.IS_RETAIL then
+        ui.delete = pillButton(pill, DELETE or L["Delete"], nil)
+        W().Confirm(ui.delete, DELETE or L["Delete"], function() Ed.Delete() end)
+        ui.delete:SetPoint("LEFT", ui.rename, "RIGHT", 8, 0)
+    end
+    ui.import:SetPoint("LEFT", ui.delete or ui.rename, "RIGHT", 8, 0)
     ui.export = pillButton(pill, L["Export"], function()
         ns.CdmImport.ShowExport(Data.Use(Ed.Group()))
     end)
@@ -1629,8 +1669,12 @@ function build()
     local function fitPill()
         local tw = title:GetStringWidth()
         if type(tw) ~= "number" then tw = 120 end
-        pill:SetWidth(14 + tw + 14 + ui.set:GetWidth() + 8 + ui.rename:GetWidth() + 8 + ui.import:GetWidth() + 8 + ui.export:GetWidth() + 8 + ui.reset:GetWidth() + 8 + ui.live:GetWidth()
+        pill:SetWidth(14 + tw + 14 + ui.set:GetWidth() + 8 + ui.rename:GetWidth() + (ui.delete and 8 + ui.delete:GetWidth() or 0) + 8 + ui.import:GetWidth() + 8 + ui.export:GetWidth() + 8 + ui.reset:GetWidth() + 8 + ui.live:GetWidth()
             + 8 + ui.snap:GetWidth() + 8 + ui.mag:GetWidth() + 8 + ui.done:GetWidth() + 14)
+        -- Long names on a narrow screen would push the end buttons off its edges.
+        local room = tonumber(UIParent:GetWidth()) or 0
+        local wide = pill:GetWidth() + 16
+        pill:SetScale(room > 0 and wide > room and room / wide or 1)
     end
     ui.fitPill = fitPill
 

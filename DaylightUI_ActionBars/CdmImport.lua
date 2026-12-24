@@ -467,7 +467,7 @@ end
 -- profile's id.
 function Import.TakeOwn(t, g, as)
     local name = as or (type(t.name) == "string" and t.name ~= "" and t.name) or L["Imported"]
-    local id = Data.NewProfile(name, nil, shareable(t.set))
+    local id = Data.NewProfile(name, nil, shareable(t.set), g)
     Data.Assign(g, id)
     -- Written as one batch: the bars redraw once for the whole look, not once a key.
     if type(t.look) == "table" then
@@ -551,7 +551,7 @@ function Import.Open(g, refresh)
             local set = Import.Build({ v = Data.FORMAT, pieces = {}, chains = {} }, what.rows, Import.ViewerLooks())
             local name = typed ~= "" and typed or what.pick.name
             if type(name) ~= "string" or name == "" then name = L["Imported"] end
-            local id = Data.NewProfile(name, nil, set)
+            local id = Data.NewProfile(name, nil, set, g)
             Data.Assign(g, id)
             if refresh then refresh() end
             Import.Say(id, g)
