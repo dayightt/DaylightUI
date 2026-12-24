@@ -60,8 +60,9 @@ local function color(fs, c, a) DUI.Palette.Paint(fs, "SetTextColor", c, a or 1) 
 
 local function seenKey(cell) return cell.baseID or cell.spellID or cell.name end
 
--- Rows only retail has that aren't a spell of yours to cast: another spec's
--- spell, a group that pops out, the one-button assistant.
+-- Rows that aren't a spell of yours to cast: another spec's spell, a group
+-- that pops out (retail's, and Classic's book flyouts where the game's book
+-- shows them as one entry), the one-button assistant.
 local function apart(cell) return cell.offSpec or cell.flyout or cell.assist end
 
 -- The very first read only records what's there, so nothing glows.
@@ -263,6 +264,7 @@ end
 function Spells.Missing(cell)
     if cell.pet or cell.future or cell.passive or cell.offSpec then return false end
     if DUI.IS_RETAIL then return ns.RetailSpells.OffBars(cell) end
+    if cell.flyout then return false end   -- the book's flyouts: their spells live on the flyout
     return Spells.OffBars(cell.spellID)
 end
 
@@ -409,6 +411,7 @@ function Spells.Mark(spellID, group)
     end)
 end
 
+
 -- The hovered spell's tooltip: the game's own lines, then whether it's on a bar
 -- and what a fight allows. Drawn again when cooldowns change (Spells.Cooldowns).
 function Spells.Tip(b)
@@ -430,6 +433,19 @@ function Spells.Tip(b)
     local any = Spells.Missing(cell) and Spells.OffLine(Tips) or cell.assist
     local uses = DUI.IS_RETAIL and ns.RetailSpells.AssistLine(cell)
     if uses then Tips.Text(uses, { Style.Accent() }); any = true end
+    if cell.flyout and not DUI.IS_RETAIL then
+        -- The spells it pops out, all alike under the flyout's name: plain white,
+        -- as the game lists them (a tinted first line reads as a heading on the
+        -- rich tooltip, Rich/Foreign.lua's Foreign.Heading). Should the game
+        -- write nothing for the book slot, the flyout's name is the title.
+        local blank = (tonumber(tip:NumLines()) or 0) == 0
+        if blank then Tips.Title(cell.name) end
+        for _, name in ipairs(cell.members or ns.SpellData.FlyoutSpells(cell.flyout)) do
+            Tips.Text(name, Style.INK.VALUE)
+            any = true
+        end
+        any = any or blank
+    end
     if InCombatLockdown() and not cell.passive then
         -- When frozen, Fight.lua's buttons still cast; only dragging is blocked.
         Tips.Text((Spells.frozen or apart(cell)) and L["Dragging spells to your bars works out of combat."]
@@ -808,6 +824,10 @@ local function matches(cell, want)
     if not want then return true end
     if string.find(string.lower(cell.name), want, 1, true) then return true end
     if cell.rank ~= nil and string.find(string.lower(cell.rank), want, 1, true) then return true end
+    -- A flyout matches on the spells it pops out.
+    for _, name in ipairs(cell.members or {}) do
+        if string.find(string.lower(name), want, 1, true) then return true end
+    end
     local d = description(cell)
     return d ~= nil and string.find(d, want, 1, true) ~= nil
 end
@@ -1057,7 +1077,7 @@ function Spells.Fill(page, keep, ease)
     Spells.dirty = nil
     local at = keep and page.stack:Scrolled() or 0
     Spells.descs = {}
-    Spells.data = ns.SpellData.Read(ns.Setting("hideLowRanks") == false)
+    Spells.data = ns.SpellData.Read(ns.Setting("hideLowRanks") == false, { flyouts = true })
     layoutChips(page)
     page.switch:SetShown(Spells.data.anyLow)
     paintSwitch(page.switch)
