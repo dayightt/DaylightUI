@@ -143,8 +143,8 @@ local function world()
 end
 
 -- Daylight UI's own windows off: the game's own ones are what a player sees.
-local function login(before)
-    stub.Load({ skins = true, before = function()
+local function login(before, game)
+    stub.Load({ game = game, skins = true, before = function()
         world()
         _G.DaylightUIDB = { modules = { NPC = { enabled = false }, Professions = { enabled = false }, Social = { enabled = false } } }   -- the game's windows, not the addon's
         if before then before() end
@@ -2534,6 +2534,54 @@ T.test("skins: a game menu button the pool makes while the menu is open gets dre
     GameMenuFrame:GetScript("OnEvent")(GameMenuFrame, "STORE_STATUS_CHANGED")
     stub.RunTimers()
     T.truthy(Kit.ButtonOf(pool[4]), "the new one too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- On retail the menu's buttons are dressed quietly. AddButton clears OnEnter and
+-- OnLeave on every opening, and again when the game refills the open menu.
+T.test("skins: retail's game menu buttons light under the mouse on every opening", function()
+    local pool
+    login(function() pool = pooledMenu() end, "retail")
+    local Kit = stub.skins.Kit
+    local fill = GameMenuFrame.InitButtons
+    function GameMenuFrame:InitButtons()
+        fill(self)
+        for _, b in ipairs(pool) do
+            b:SetMotionScriptsWhileDisabled(true)
+            b:SetScript("OnEnter", nil); b:SetScript("OnLeave", nil)
+        end
+    end
+    local function settle()
+        for _ = 1, 40 do
+            if Kit.quietPoller:IsShown() then stub.RunOnUpdate(Kit.quietPoller, 0.02) end
+            stub.RunOnUpdate(DaylightUI.Motion.Driver(), 0.02)
+        end
+    end
+    local function lights(when)
+        local b = pool[2]
+        local s = Kit.ButtonOf(b)
+        stub.MouseEnter(b); settle()
+        T.eq(s.trace.p, 1, when .. ": the mouse lights it")
+        b:SetButtonState("PUSHED"); settle()
+        T.truthy(s.down, when .. ": it looks pressed")
+        T.eq(s.trace.p, 1, when .. ": and stays lit")
+        b:SetButtonState("NORMAL"); settle()
+        T.falsy(s.down, when .. ": let go")
+        stub.MouseLeave(b); settle()
+        T.eq(s.trace.p, 0, when .. ": dark once the mouse is off")
+    end
+    GameMenuFrame:Show(); stub.RunTimers()
+    lights("first opening")
+    GameMenuFrame:Hide(); GameMenuFrame:Show(); stub.RunTimers()
+    lights("second opening")
+    GameMenuFrame:GetScript("OnEvent")(GameMenuFrame, "STORE_STATUS_CHANGED"); stub.RunTimers()
+    lights("refilled while open")
+    -- Closed under the mouse, as a click does: dark when it's opened again.
+    stub.MouseEnter(pool[2]); settle()
+    GameMenuFrame:Hide()
+    pool[2].__over = nil
+    GameMenuFrame:Show(); stub.RunTimers(); settle()
+    T.eq(Kit.ButtonOf(pool[2]).trace.p, 0, "not left lit by the click that closed it")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

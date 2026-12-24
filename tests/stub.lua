@@ -1526,6 +1526,8 @@ function stub.MouseLeave(b)
 end
 -- IsMouseOver() with no insets: true while stub.MouseEnter has the mouse on it.
 function Widget:IsMouseOver() return self.__over == true end
+-- True on the one frame that gets the mouse's OnEnter and OnLeave.
+function Widget:IsMouseMotionFocus() return self.__over == true end
 -- Buttons are enabled unless disabled, and run OnEnable/OnDisable on a change.
 function Widget:IsEnabled() return self.__disabled ~= true end
 function Widget:SetEnabled(on)
@@ -5650,7 +5652,7 @@ stub.CHARACTER_FILES = { "Defaults.lua", "Colors.lua", "Gear.lua", "Stats.lua", 
                          "Options.lua", "Module.lua" }
 stub.NPC_FILES = { "Defaults.lua", "Data.lua", "Shop.lua", "Train.lua", "Window.lua", "Scene.lua", "Popups.lua", "Options.lua", "Module.lua" }
 stub.BOOK_FILES = { "Defaults.lua", "TalentData.lua", "RetailTrees.lua", "Arrows.lua", "Spend.lua", "Talents.lua", "RetailPage.lua", "Hero.lua", "Specs.lua", "PvpTalents.lua", "LoadoutString.lua", "Builds.lua", "Loadouts.lua", "SpellData.lua", "RetailSpells.lua", "Cast.lua", "Spells.lua", "Training.lua", "Fight.lua", "Window.lua", "Options.lua", "Module.lua" }
-stub.INSPECT_FILES = { "Defaults.lua", "Model.lua", "Gear.lua", "RetailTalents.lua", "Talents.lua", "Stats.lua", "StatsPanel.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.INSPECT_FILES = { "Defaults.lua", "Model.lua", "Gear.lua", "RetailTalents.lua", "Talents.lua", "Pvp.lua", "GuildCard.lua", "Stats.lua", "StatsPanel.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "Share.lua", "Spells.lua", "List.lua", "Recipe.lua", "Make.lua", "View.lua", "Key.lua", "Track.lua", "Window.lua", "Swap.lua", "Options.lua", "Module.lua" }
 stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Lookup.lua", "Names.lua", "Say.lua", "Order.lua", "Filters.lua", "Rows.lua", "Panel.lua", "Browse.lua", "Listing.lua", "Who.lua", "Whispers.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.MAIL_FILES = { "Defaults.lua", "Ledger.lua", "Inbox.lua", "Send.lua", "LedgerPage.lua", "Window.lua", "Options.lua", "Module.lua" }

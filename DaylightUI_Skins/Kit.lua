@@ -982,6 +982,29 @@ local function hoverHooks(btn, enter, leave)
     btn:HookScript("OnShow", wire)
 end
 
+-- The mouse on a quiet control. Its enter and leave are hooked, but the game wipes
+-- those scripts from some buttons each time it fills a window (the game menu's
+-- pooled ones), so the returned function, called each frame while the window is
+-- shown, also asks the button itself. turn(on) runs on a change only.
+-- Called with gone = true it forgets the mouse, for a window that closed.
+local function watchMouse(btn, turn)
+    local over, focus = false, false
+    local function set(on)
+        if on == over then return end
+        over = on
+        turn(on)
+    end
+    btn:HookScript("OnEnter", function() set(true) end)
+    btn:HookScript("OnLeave", function() set(false) end)
+    return function(gone)
+        if gone then over, focus = false, false; return end
+        local now = btn:IsMouseMotionFocus() == true
+        if now == focus then return end
+        focus = now
+        set(now)
+    end
+end
+
 local quietHost
 -- The window whose pass is running, when that window is dressed quietly (every
 -- window on retail). Each control dressed meanwhile takes it as its host.
@@ -1005,15 +1028,20 @@ local function look(btn, shell, host)
     looks[btn] = l
     l.wash = Kit.HoverWash(btn)
     if host then
-        btn:HookScript("OnEnter", function() l.hover = true; paintLook(btn) end)
-        btn:HookScript("OnLeave", function() l.hover, l.down = false, false; paintLook(btn) end)
         local off
+        local mouse = watchMouse(btn, function(on)
+            l.hover = on
+            if not on then l.down = false end
+            paintLook(btn)
+        end)
         quietHost(host)[btn] = function(gone)
             if gone then
+                mouse(true)
                 l.hover, l.down, off = false, false, nil
                 paintLook(btn)
                 return
             end
+            mouse()
             local nowOff = (btn.IsEnabled and not btn:IsEnabled()) or false
             local down = (not nowOff and btn.GetButtonState and btn:GetButtonState() == "PUSHED") or false
             if nowOff == off and down == (l.down or false) then return end
@@ -1071,7 +1099,7 @@ end
 -- OnShow, and addon code there taints whatever the game does next. A confirm
 -- box is where that hurts: with the controller UI on, the game stores the
 -- box's focus actions in its OnShow, and a tainted Cancel was then blocked.
--- So a quiet control only hooks the mouse entering and leaving it. Its
+-- So a quiet control only hooks the mouse entering and leaving it. Its hovered,
 -- pressed, grayed-out and focused looks are read each frame while its box is
 -- shown, from the box's own OnShow and OnHide hooks, which run after the
 -- game's.
@@ -1154,10 +1182,10 @@ function Kit.Button(btn, host, ink)
         end
         words()
         if faced then stateFaces[btn] = words end
-        btn:HookScript("OnEnter", function() s.Hover(true) end)
-        btn:HookScript("OnLeave", function() s.Hover(false) end)
+        local mouse = watchMouse(btn, s.Hover)
         quietHost(host)[btn] = function(gone)
-            if gone then s.Rest(); return end
+            if gone then mouse(true); s.Rest(); return end
+            mouse()
             local off = (btn.IsEnabled and not btn:IsEnabled()) or nil
             local down = (not off and btn:GetButtonState() == "PUSHED") or false
             if off == s.off and down == (s.down or false) then return end
