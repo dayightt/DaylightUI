@@ -28,6 +28,7 @@ CharacterPage.STAT_PAD = 3      -- above and under a name that wraps
 CharacterPage.STAT_GAP = 10     -- between a stat's name and its value
 CharacterPage.STAT_SECRET_W = 56  -- the room kept for a value that can't be measured
 CharacterPage.STAT_INSET = 5    -- a stat's words in from its stripe's edges
+CharacterPage.RATING_GAP = 6    -- a rating to its percent
 CharacterPage.GROUP_HEAD = 26
 CharacterPage.GROUP_GAP = 6
 CharacterPage.LINE_ALPHA = 0.85 -- the line under a group's header
@@ -126,7 +127,7 @@ function CharacterPage.Place(page)
     end
     put(page, page.model, R.model)
     ns.Model.Spread(R.model.x - R.left.x)   -- the model's box out under the slot columns
-    put(page, page.stats, R.stats)
+    if ns.Sidebar then ns.Sidebar.Place(page, R.stats) else put(page, page.stats, R.stats) end
     page.stats.content:SetWidth(CharacterPage.STATS_W - 2 * CharacterPage.STATS_PAD)
     put(page, page.foot, R.footer)
 end
@@ -202,6 +203,12 @@ local function statRow(content, pool, i)
     r.value = Style.Text(r, CharacterPage.STAT_SIZE, "RIGHT")
     r.value:SetPoint("TOPRIGHT", r, "TOPRIGHT", -inset, 0)
     r.value:SetWordWrap(false)
+    -- The rating behind a percent, small and dim beside it (retail's sheet keeps it in the hover).
+    r.rating = Style.Text(r, Style.SIZE.tiny, "RIGHT")
+    r.rating:SetPoint("RIGHT", r.value, "LEFT", -CharacterPage.RATING_GAP, 0)
+    r.rating:SetWordWrap(false)
+    Style.InkText(r.rating, "OFF")
+    r.rating:Hide()
     r:EnableMouse(true)
     r:SetScript("OnEnter", CharacterPage.StatTip)
     r:SetScript("OnLeave", hideTip)
@@ -258,6 +265,9 @@ function CharacterPage.FitStat(r, w)
     local vw = measure(r.value, "GetStringWidth")
     if vw then r.valueW = vw else vw = r.valueW or CharacterPage.STAT_SECRET_W end
     local indent = r.row and r.row.indent and ns.List.INDENT or 0
+    if r.rating:IsShown() then
+        vw = vw + CharacterPage.RATING_GAP + (measure(r.rating, "GetStringWidth") or CharacterPage.STAT_SECRET_W / 2)
+    end
     local room = math.max(20, w - 2 * inset - indent - vw - CharacterPage.STAT_GAP)
     r.label:SetWidth(room)
     local lh, vh = tall(r.label, size), tall(r.value, size)
@@ -335,6 +345,8 @@ function CharacterPage.RefreshStats(page)
                 ns.Colors.Stripe(r.stripe, i)
                 r.label:SetText(row.label)
                 ns.Stats.Paint(r.value, row)
+                r.rating:SetShown(row.rating ~= nil)
+                if row.rating then r.rating:SetText(ns.List.Number(row.rating)) end
                 local h = CharacterPage.FitStat(r, w)
                 local c = (row.stale and CharacterPage.STALE) or (row.buff == "up" and CharacterPage.UP)
                     or (row.buff == "down" and CharacterPage.DOWN) or nil
@@ -425,7 +437,14 @@ function CharacterPage.BuildFooter(page)
     sets.FitWidth(124)   -- at least 124, wider when a language's words need it
     sets:SetPoint("RIGHT", foot, "RIGHT", 0, 0)
     foot.ammo:SetPoint("RIGHT", sets, "LEFT", -16, 0)   -- a long ammo name ends in dots before the button
-    sets:SetScript("OnClick", function() if ns.Sets then ns.Sets.Toggle() end end)
+    sets:SetScript("OnClick", function()
+        if ns.Sidebar then ns.Sidebar.Show("sets") elseif ns.Sets then ns.Sets.Toggle() end
+    end)
+    -- Retail has the item level over the stats, so the durability starts the line.
+    if ns.Sidebar then
+        foot.dura:ClearAllPoints()
+        foot.dura:SetPoint("LEFT", foot, "LEFT", 0, 0)
+    end
     foot.sets = sets
     return foot
 end
@@ -465,6 +484,7 @@ end
 -- waiting, A is CharacterPage.PadApply instead, so nothing happens here. The
 -- mouse never gets here: it clicks the game's own button lent on top of the slot.
 local function swapMenu(h)
+    if h.leave and not DUI.Pad.On() then return h.leave() end   -- a set is picked (SetList)
     if not DUI.Pad.On() or CharacterPage.Aiming() then return end
     local pop = h.button and h.button.popoutButton
     if pop and pop:IsShown() then pop:Click() end
@@ -475,6 +495,7 @@ end
 -- spell on an item is protected: PickupInventoryItem called from addon code is
 -- blocked, even inside the player's press.
 function CharacterPage.PadApply(f, b)
+    if f.current == "character" and ns.Titles and type(b) == "table" and b.titleRow then return ns.Titles.PadApply(b) end
     if f.current ~= "character" or type(b) ~= "table" or not b.key or ns.Slots.frames[b.key] ~= b then return nil end
     if not CharacterPage.Aiming() or slotItem(b) == nil then return nil end
     local button = b.button
@@ -559,8 +580,14 @@ function CharacterPage.More(h)
         bind = CONTEXT_ACTION_LABEL_BIND_TO_GAMEPAD_ACTION_BAR or L["Put on a controller bar"],
         share = SHARE_IN_CHAT or L["Share in chat"],
     }
+    if h.leave then
+        keys[#keys + 1] = "leave"
+        values.leave = h.leftOut and L["Put back in the set"] or L["Leave out of the set"]
+    end
     DUI.Widgets.OpenMenu(h, keys, values, nil, function(k)
-        if k == "unequip" then
+        if k == "leave" then
+            if h.leave then h.leave() end
+        elseif k == "unequip" then
             CharacterPage.Unequip(id)
         elseif k == "compare" then
             local on = not CharacterPage.AutoCompare()
@@ -614,6 +641,7 @@ function CharacterPage.Build(page)
     page.model:SetFrameLevel(base)
     if ns.Model.scene then ns.Model.scene:SetFrameLevel(base) end
     page.stats = CharacterPage.BuildStats(page)
+    if ns.Sidebar then ns.Sidebar.Build(page) end
     page.foot = CharacterPage.BuildFooter(page)
     page:SetScript("OnUpdate", CharacterPage.OnUpdate)
     ns.Slots.Lend()
@@ -633,7 +661,7 @@ function CharacterPage.PaintFooter(page, sum, repairAt)
     local foot = page.foot
     local was = foot.levelShown
     foot.levelShown = sum.level
-    local counts = DUI.Motion.CountTo(foot.level, sum.level, function(n)
+    local counts = not ns.Sidebar and DUI.Motion.CountTo(foot.level, sum.level, function(n)
         if not n then return "" end
         local level = tostring(n)
         if color then level = C.Wrap(level, unpack(color)) end
@@ -676,6 +704,7 @@ function CharacterPage.Refresh(page)
     CharacterPage.PaintFooter(page, ns.Gear.Summary(all), cfg.repairAt)
     ns.Model.Paint()
     CharacterPage.RefreshStats(page)
+    if ns.Sidebar then ns.Sidebar.Refresh(page) end
     ns.Slots.Holding()
     DUI.AfterCombat(ns.Slots.Pin, "characterPin")
 end

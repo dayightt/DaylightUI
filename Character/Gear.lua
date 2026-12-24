@@ -243,6 +243,18 @@ function Gear.Summary(all, unit)
              quality = qN > 0 and math.floor(qSum / qN + 0.5) or nil, ammo = ammo, ammoName = ammoName }
 end
 
+-- Your item levels as retail's sheet works them out: the one it shows (what's
+-- equipped, never under the lowest the client allows, rounded down), the overall
+-- average with the bags, the equipped one as read, and the PvP one.
+function Gear.Levels()
+    if type(GetAverageItemLevel) ~= "function" then return nil end
+    local ok, overall, equipped, pvp = DUI.SafeReturn(GetAverageItemLevel)
+    if not ok or type(overall) ~= "number" or type(equipped) ~= "number" then return nil end
+    local low = C_PaperDollInfo and C_PaperDollInfo.GetMinItemLevel and C_PaperDollInfo.GetMinItemLevel()
+    local shown = math.floor(math.max(type(low) == "number" and low or 0, equipped))
+    return shown, math.floor(overall), equipped, type(pvp) == "number" and math.floor(pvp) or nil
+end
+
 -- Colors a number inside a label line as a value, then restores the line color.
 function Gear.Value(v) return DUI.Win.Parts.Hex(DUI.Style.INK.VALUE) .. tostring(v) .. "|r" end
 

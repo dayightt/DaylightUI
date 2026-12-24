@@ -358,8 +358,9 @@ DUI.WithLanguage(function()
             end
             return math.max(melee or 0, ranged or 0, spell or 0)
         end
-        local function percent(id, label, fn, game)
-            return { id = id, label = label, fmt = "%.2f%%", show = 1, game = game, hideAt = 0, read = function() return call(fn) end }
+        local function percent(id, label, fn, game, rating)
+            return { id = id, label = label, fmt = "%.2f%%", show = 1, game = game, hideAt = 0, rating = rating,
+                     read = function() return call(fn) end }
         end
         Stats.ROWS.attributes = {
             main(1, "str", SPELL_STAT1_NAME or L["Strength"]),
@@ -380,17 +381,18 @@ DUI.WithLanguage(function()
         }
         Stats.ROWS.enhancements = {
             { id = "crit", label = STAT_CRITICAL_STRIKE or L["Critical strike"], fmt = "%.2f%%", game = "PaperDollFrame_SetCritChance", hideAt = 0,
-              read = critParts, compute = bestCrit },
-            percent("haste", STAT_HASTE or L["Haste"], "GetHaste", "PaperDollFrame_SetHaste"),
-            percent("mastery", STAT_MASTERY or L["Mastery"], "GetMasteryEffect", "PaperDollFrame_SetMastery"),
+              read = critParts, compute = bestCrit, rating = CR_CRIT_MELEE or 9 },
+            percent("haste", STAT_HASTE or L["Haste"], "GetHaste", "PaperDollFrame_SetHaste", CR_HASTE_MELEE or 18),
+            percent("mastery", STAT_MASTERY or L["Mastery"], "GetMasteryEffect", "PaperDollFrame_SetMastery", CR_MASTERY or 26),
             { id = "versatility", label = STAT_VERSATILITY or L["Versatility"], fmt = "%.2f%%", game = "PaperDollFrame_SetVersatility", hideAt = 0,
+              rating = CR_VERSATILITY_DAMAGE_DONE or 29,
               read = function()
                   local cr = CR_VERSATILITY_DAMAGE_DONE or 29
                   return call("GetCombatRatingBonus", cr), call("GetVersatilityBonus", cr)
               end, compute = sum },
-            percent("leech", STAT_LIFESTEAL or L["Leech"], "GetLifesteal", "PaperDollFrame_SetLifesteal"),
-            percent("avoidance", STAT_AVOIDANCE or L["Avoidance"], "GetAvoidance", "PaperDollFrame_SetAvoidance"),
-            percent("speed", STAT_SPEED or L["Speed"], "GetSpeed", "PaperDollFrame_SetSpeed"),
+            percent("leech", STAT_LIFESTEAL or L["Leech"], "GetLifesteal", "PaperDollFrame_SetLifesteal", CR_LIFESTEAL or 17),
+            percent("avoidance", STAT_AVOIDANCE or L["Avoidance"], "GetAvoidance", "PaperDollFrame_SetAvoidance", CR_AVOIDANCE or 21),
+            percent("speed", STAT_SPEED or L["Speed"], "GetSpeed", "PaperDollFrame_SetSpeed", CR_SPEED or 14),
             { id = "dodge", label = STAT_DODGE or L["Dodge"], fmt = "%.2f%%", game = "PaperDollFrame_SetDodge", skip = notRole("TANK"),
               read = function() return call("GetDodgeChance") end },
             { id = "parry", label = STAT_PARRY or L["Parry"], fmt = "%.2f%%", game = "PaperDollFrame_SetParry", hideAt = 0, skip = notRole("TANK"),
@@ -436,6 +438,13 @@ function Stats.Row(def)
         for i = 1, (def.show or n) do row.values[i] = raw[i] end
     end
     if not secret and def.buff then row.buff = def.buff(unpack(raw, 1, n)) end
+    -- The rating a percent comes from. A fight hides it: the last one read stays.
+    if def.rating then
+        local key = def.id .. "_rating"
+        local v = call("GetCombatRating", def.rating)
+        if type(v) == "number" and not isSecret(v) then last[key] = v > 0 and v or nil end
+        row.rating = last[key]
+    end
     return row
 end
 

@@ -46,8 +46,10 @@ end
 
 local GLOBALS = { "GetHaste", "GetMasteryEffect", "GetVersatilityBonus", "GetLifesteal", "GetAvoidance", "GetSpeed",
     "GetShieldBlock", "LE_UNIT_STAT_STRENGTH", "LE_UNIT_STAT_AGILITY", "LE_UNIT_STAT_STAMINA", "LE_UNIT_STAT_INTELLECT",
-    "CR_VERSATILITY_DAMAGE_DONE", "CR_VERSATILITY_DAMAGE_TAKEN", "C_SpecializationInfo", "MAX_REPUTATION_REACTION",
-    "RENOWN_LEVEL_LABEL" }
+    "CR_VERSATILITY_DAMAGE_DONE", "CR_VERSATILITY_DAMAGE_TAKEN", "C_SpecializationInfo", "MAX_REPUTATION_REACTION", "GetCombatRating", "STAT_AVERAGE_ITEM_LEVEL", "STAT_AVERAGE_ITEM_LEVEL_TOOLTIP",
+    "RENOWN_LEVEL_LABEL", "REPUTATION_SORT_TYPE_SHOW_ALL", "REPUTATION_SORT_TYPE_ACCOUNT", "REPUTATION_CHECKBOX_SHOW_LEGACY_REPUTATIONS",
+    "GetExpansionLevel", "GetServerExpansionLevel", "LE_EXPANSION_CLASSIC", "RenownRewardUtil", "ReputationUtil", "EmbeddedItemTooltip",
+    "EJMicroButton", "EncounterJournal", "OpenEncounterJournalToJourney" }
 
 local function install(spec)
     local S = CW.state
@@ -88,6 +90,14 @@ local function install(spec)
     _G.GetSpecializationRole = function(index) return specs[index] and specs[index][3] end
     _G.LE_UNIT_STAT_STRENGTH, _G.LE_UNIT_STAT_AGILITY, _G.LE_UNIT_STAT_STAMINA, _G.LE_UNIT_STAT_INTELLECT = 1, 2, 3, 4
 
+    -- A set's spec: spec.sets[i].spec = the spec's number.
+    local function setById(id)
+        for _, s in ipairs(S.sets) do if s.id == id then return s end end
+    end
+    C_EquipmentSet.GetEquipmentSetAssignedSpec = function(id) return setById(id) and setById(id).spec end
+    C_EquipmentSet.AssignSpecToEquipmentSet = function(id, index) CW.record("AssignSpec", { id, index }); setById(id).spec = index end
+    C_EquipmentSet.UnassignEquipmentSetSpec = function(id) CW.record("UnassignSpec", id); setById(id).spec = nil end
+
     -- The sheet's Enhancements (Mainline PaperDollFrame.lua).
     _G.CR_VERSATILITY_DAMAGE_DONE, _G.CR_VERSATILITY_DAMAGE_TAKEN = 29, 31
     local rating = _G.GetCombatRatingBonus
@@ -103,6 +113,17 @@ local function install(spec)
     _G.GetAvoidance = function() return secret(S.retail.avoidance) end
     _G.GetSpeed = function() return secret(S.retail.speed) end
     _G.GetShieldBlock = function() return 0 end
+    -- A rating behind a percent (CR_* ids: 9 crit, 14 speed, 17 leech, 18 haste, 21
+    -- avoidance, 26 mastery, 29 versatility). A test fills S.retail.ratings.
+    _G.GetCombatRating = function(id) return secret((S.retail.ratings or {})[id] or 0) end
+    -- Overall, equipped, PvP (the PvP one equals the overall unless a test says otherwise).
+    local levels = _G.GetAverageItemLevel
+    _G.GetAverageItemLevel = function()
+        local overall, equipped = levels()
+        return overall, equipped, S.retail.pvpLevel or overall
+    end
+    _G.STAT_AVERAGE_ITEM_LEVEL = "Item Level"
+    _G.STAT_AVERAGE_ITEM_LEVEL_TOOLTIP = "The average item level of your best equipment."
 
     -- Reputation (Mainline ReputationFrame.lua): a faction is a friendship
     -- (spec.factions[i].friend = { reaction, standing, reactionThreshold,
@@ -136,11 +157,56 @@ local function install(spec)
         local f = factionById(id)
         if not (f and f.renown) then return nil end
         return { factionID = id, name = f.name, renownLevel = f.renown.level, renownReputationEarned = f.renown.earned,
-                 renownLevelThreshold = f.renown.threshold }
+                 renownLevelThreshold = f.renown.threshold, isUnlocked = f.renown.unlocked == true, unlockDescription = "Do the story first." }
     end
     C_MajorFactions.HasMaximumRenown = function(id)
         local f = factionById(id)
         return f ~= nil and f.renown ~= nil and f.renown.max == true
+    end
+    -- A friendship's ranks (friend.level of friend.levels), and paragon caches:
+    -- .paragon = { value, threshold, pending, low }.
+    C_GossipInfo.GetFriendshipReputationRanks = function(id)
+        local f = factionById(id)
+        return { currentLevel = f and f.friend and f.friend.level or 0, maxLevel = f and f.friend and f.friend.levels or 0 }
+    end
+    C_Reputation.IsFactionParagonForCurrentPlayer = function(id)
+        local f = factionById(id)
+        return f ~= nil and f.paragon ~= nil
+    end
+    C_Reputation.GetFactionParagonInfo = function(id)
+        local p = factionById(id) and factionById(id).paragon
+        if p then return p.value, p.threshold, 1, p.pending == true, p.low == true, 0 end
+    end
+    C_Reputation.RequestFactionParagonPreloadRewardData = function(id) CW.record("ParagonPreload", id) end
+    C_Reputation.IsAccountWideReputation = function(id) return factionById(id) ~= nil and factionById(id).warband == true end
+    S.retail.sort, S.retail.legacy = 0, false
+    C_Reputation.GetReputationSortType = function() return S.retail.sort end
+    C_Reputation.SetReputationSortType = function(v) CW.record("SetSort", v); S.retail.sort = v end
+    C_Reputation.AreLegacyReputationsShown = function() return S.retail.legacy end
+    C_Reputation.SetLegacyReputationsShown = function(on) CW.record("SetLegacy", on); S.retail.legacy = on end
+    _G.Enum = _G.Enum or {}
+    Enum.ReputationSortType = { None = 0, Account = 1, Character = 2 }
+    _G.REPUTATION_SORT_TYPE_SHOW_ALL, _G.REPUTATION_SORT_TYPE_ACCOUNT = "All", "Warband"
+    _G.REPUTATION_CHECKBOX_SHOW_LEGACY_REPUTATIONS = "Show Legacy Reputations"
+    _G.GetExpansionLevel, _G.GetServerExpansionLevel, _G.LE_EXPANSION_CLASSIC = function() return 11 end, function() return 11 end, 0
+    _G.RenownRewardUtil = { AddMajorFactionToTooltip = function(tip, id) CW.record("RenownTip", id); tip:SetText("renown") end }
+    _G.ReputationUtil = { AddParagonRewardsToTooltip = function(_, id) CW.record("ParagonTip", id) end }
+    local paragonTip = {}
+    for _, m in ipairs({ "SetOwner", "Show", "Hide" }) do paragonTip[m] = function() end end
+    paragonTip.IsOwned = function() return true end
+    _G.EmbeddedItemTooltip = paragonTip
+    -- The currency page (Blizzard_TokenUI/Mainline): what the list holds is the game's filter.
+    Enum.CurrencyFilterType = { DiscoveredOnly = 1, DiscoveredAndAllAccountTransferable = 2 }
+    S.retail.currencyFilter = 1
+    C_CurrencyInfo.GetCurrencyFilter = function() return S.retail.currencyFilter end
+    C_CurrencyInfo.SetCurrencyFilter = function(v) CW.record("CurrencyFilter", v); S.retail.currencyFilter = v end
+    C_CurrencyInfo.DoesCurrentFilterRequireAccountCurrencyData = function() return S.retail.currencyFilter == 2 end
+    -- The journal is a game addon loaded on demand; its micro button toggles it.
+    _G.EJMicroButton = CreateFrame("Button", nil, UIParent)
+    _G.EncounterJournal = nil
+    function CW.LoadJournal()
+        _G.EncounterJournal = CreateFrame("Frame", nil, UIParent)
+        _G.OpenEncounterJournalToJourney = function(id) CW.record("Journey", id) end
     end
 
     stub.onReset = stub.onReset or {}
