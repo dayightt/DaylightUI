@@ -62,6 +62,7 @@ BugReport.lua
 PlateReport.lua
 WorldWatch.lua
 Gradients.lua
+ResourceKinds.lua
 BarFx.lua
 BarFxStyles.lua
 BarFxWave.lua

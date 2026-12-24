@@ -137,6 +137,17 @@ local function castTextCard()
     return { label = "Cast bar text", items = items }
 end
 
+-- The points under your target's plate: combo points, or on retail whatever your class has.
+local POINTS = DaylightUI.ForGame("Combo points", "Class resource")
+local POINT = DaylightUI.ForGame("Combo point", "Class resource")
+local POINT_WHAT = DaylightUI.ForGame("the combo points on your target's nameplate", "the class resource on your target's nameplate")
+local POINTS_CARD = DaylightUI.ForGame(
+    "Rogues and druids in cat form: your combo points on your target's plate. Colors follow Unit frames › Combo Points & Range.",
+    "Your class's points on your target's plate: Holy Power, combo points, runes, soul shards, chi, arcane charges or essence. Colors follow the Resources tab in Unit frames › Player.")
+local POINTS_ROW = DaylightUI.ForGame(
+    "Rogues and druids in cat form: your combo points on your target's health bar.",
+    "Your class's points on your target's health bar.")
+
 ns.OPTIONS = { pages = {
     { id = "plates", label = "General",
       desc = "Size, look and stacking of every plate.",
@@ -258,24 +269,24 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "rangeAlpha", label = "Out of range opacity", min = 0.1, max = 0.9, step = 0.05, unit = "%",
               desc = "How see-through enemy plates get while they're out of range.", disabled = off("rangeFade") },
         }) },
-        { switch = "comboPoints", label = "Combo points", desc = "Rogues and druids in cat form: your combo points on your target's plate. Colors follow Unit frames › Combo Points & Range.", items = {
-            { type = "toggle", key = "comboPoints", label = "Combo points",
-              desc = "Rogues and druids in cat form: your combo points on your target's health bar." },
-            { type = "dropdown", key = "comboPosition", label = "Combo point position",
+        { switch = "comboPoints", label = POINTS, desc = POINTS_CARD, items = {
+            { type = "toggle", key = "comboPoints", label = POINTS,
+              desc = POINTS_ROW },
+            { type = "dropdown", key = "comboPosition", label = DaylightUI.ForGame("Combo point position", "Class resource position"),
               values = { below = "Below the health bar", above = "Above the health bar" }, order = { "below", "above" },
               desc = "Under the bar (the cast bar moves down) or over it (the name moves up).", disabled = off("comboPoints") },
-            { type = "slider", key = "comboHeight", label = "Combo point height", min = 3, max = 16, step = 1, unit = "px",
+            { type = "slider", key = "comboHeight", label = DaylightUI.ForGame("Combo point height", "Class resource height"), min = 3, max = 16, step = 1, unit = "px",
               desc = "Taller pips are easier to read at a glance.", disabled = off("comboPoints") },
-            { type = "slider", key = "comboWidth", label = "Combo point row width", min = 0.3, max = 1, step = 0.05, unit = "%",
+            { type = "slider", key = "comboWidth", label = DaylightUI.ForGame("Combo point row width", "Class resource row width"), min = 0.3, max = 1, step = 0.05, unit = "%",
               desc = "How much of the health bar's width the row spans, centered.", disabled = off("comboPoints") },
-            { type = "slider", key = "comboGap", label = "Combo point spacing", min = 0, max = 8, step = 1, unit = "px",
-              desc = "The gap between combo points.", disabled = off("comboPoints") },
-            { type = "slider", key = "comboBorder", label = "Combo point outline", min = 0, max = 3, step = 1, unit = "px",
+            { type = "slider", key = "comboGap", label = DaylightUI.ForGame("Combo point spacing", "Class resource spacing"), min = 0, max = 8, step = 1, unit = "px",
+              desc = DaylightUI.ForGame("The gap between combo points.", "The gap between points."), disabled = off("comboPoints") },
+            { type = "slider", key = "comboBorder", label = DaylightUI.ForGame("Combo point outline", "Class resource outline"), min = 0, max = 3, step = 1, unit = "px",
               desc = "A thinner outline leaves more of each pip for the color. Set to 0 for none.", disabled = off("comboPoints") },
-            { type = "toggle", key = "comboSlant", label = "Combo point angled ends",
+            { type = "toggle", key = "comboSlant", label = DaylightUI.ForGame("Combo point angled ends", "Class resource angled ends"),
               desc = "Each pip's end cut at an angle, like the health bar's.", disabled = off("comboPoints") },
-            DaylightUI.Options.BarRow("media.combo", "Combo point", "the combo points on your target's nameplate", off("comboPoints")),
-            DaylightUI.Options.BackRow("media.combo", "Combo point", "the combo points on your target's nameplate", off("comboPoints")),
+            DaylightUI.Options.BarRow("media.combo", POINT, POINT_WHAT, off("comboPoints")),
+            DaylightUI.Options.BackRow("media.combo", POINT, POINT_WHAT, off("comboPoints")),
         } },
         { switch = "targetScale", label = "Sizing", items = {
             { type = "toggle", key = "targetScale", label = "Size target separately",

@@ -3112,7 +3112,7 @@ local function comboEnds(inner, hidden)
         disabled = off("combo.enabled"), hidden = hidden })
 end
 
--- Row builders the Class Resources page shares (ResourceOptions.lua).
+-- Row builders the Player page's Resources tab shares (ResourceOptions.lua).
 ns.OptionRows = { barRows = barRows, fontRow = fontRow, stopsRows = stopsRows, angleRows = angleRows, shellCard = shellCard }
 
 ns.OPTIONS = { pages = {

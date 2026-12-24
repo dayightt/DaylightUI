@@ -226,7 +226,7 @@ T.test("skyriding: it has every setting a class resource has, and they reach the
     local DUI, ns, Res, Sky = login({ charges = 4, mounted = true })
     stub.FireEvent("PLAYER_ENTERING_WORLD")
     stub.RunTimers()
-    local K = ns.ResourceKinds
+    local K = DaylightUI.ResourceKinds
     local cfg = ns.module.db.resources.skyriding
     local base = K.Defaults(K.BY_ID.holyPower)
     for key in pairs(base) do

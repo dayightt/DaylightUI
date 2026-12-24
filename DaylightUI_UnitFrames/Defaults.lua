@@ -623,7 +623,7 @@ end
 -- Retail's class resources, one settings table each (ResourceKinds.lua).
 if DaylightUI.IS_RETAIL then
     ns.DEFAULTS.resources = {}
-    for _, kind in ipairs(ns.ResourceKinds.LIST) do ns.DEFAULTS.resources[kind.id] = ns.ResourceKinds.Defaults(kind) end
+    for _, kind in ipairs(DaylightUI.ResourceKinds.LIST) do ns.DEFAULTS.resources[kind.id] = DaylightUI.ResourceKinds.Defaults(kind) end
 end
 
 -- A piece's own border (its shell with own on) also has its own opacity,

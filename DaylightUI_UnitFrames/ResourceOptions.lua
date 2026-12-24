@@ -1,4 +1,4 @@
--- The Class Resources page (retail): one card per resource your class has,
+-- The Player page's Resources tab (retail): one card per resource your class has,
 -- each holding everything the player's power bar has on its own page. Added to
 -- the module's pages only on retail, and only for a class with a resource.
 
@@ -7,13 +7,14 @@ local DUI = DaylightUI
 if not DUI.IS_RETAIL then return end
 
 local R = ns.OptionRows
-local K, Res = ns.ResourceKinds, ns.Resources
+local K, Res = DaylightUI.ResourceKinds, ns.Resources
 local Options = DUI.Options
 
 local COLORS = { type = "Resource color", color = "One color", blend = "Color to full color", class = "Class color",
                  gradient = "One gradient", points = "A gradient per point", customGradient = "Custom gradient" }
 local BACK_COLORS = { global = "Same as Shared look", dim = "Dimmed bar color", custom = "One color" }
 local FORMATS = { value = "Amount", valuemax = "Amount / most" }
+local STAGGER_FORMATS = { value = "Amount", valuemax = "Amount / your health", percent = "Percent of your health" }
 
 local function card(kind)
     local id, name = kind.id, kind.label
@@ -146,15 +147,33 @@ local function card(kind)
     local noText = any(gone, function(get) return get(k("showText")) ~= true end)
     add({ type = "toggle", key = k("showText"), label = name .. " text",
         desc = kind.shape == "aura" and "The time left, on the bar." or "The amount, on the bar." })
-    add({ type = "dropdown", key = k("textFormat"), label = name .. " text format", values = FORMATS, order = { "value", "valuemax" },
-        desc = "The amount alone, or with the most it can reach.", disabled = noText })
+    -- Stagger alone gets a percent: the others have the power bar's own.
+    local percent = id == "stagger"
+    add({ type = "dropdown", key = k("textFormat"), label = name .. " text format",
+        values = percent and STAGGER_FORMATS or FORMATS, order = percent and { "value", "valuemax", "percent" } or { "value", "valuemax" },
+        desc = percent and "The amount alone, with your health beside it, or as a percent of your health. In a fight the percent can read as the amount."
+            or "The amount alone, or with the most it can reach.", disabled = noText })
     add({ type = "toggle", key = k("textHideFull"), invert = true, label = "Show " .. what .. " text at full",
         desc = "The text shows while the bar is full too. When off, it disappears at full.", disabled = noText })
     add({ type = "dropdown", key = k("textPos"), label = name .. " text position",
         values = ns.UF.POWER_TEXT_POS, order = ns.UF.POWER_TEXT_POS_ORDER,
         desc = "Where along the bar the text sits.", disabled = noText })
+    -- The seconds until a rune or a point is back, counted down on it.
+    local timed = K.Timed(kind)
+    local noTime = any(gone, function(get) return get(k("showTime")) ~= true end)
+    if timed then
+        add({ type = "toggle", key = k("showTime"), label = name .. " recharge time",
+            desc = "Counts down the seconds until each one is back, on the point itself." })
+        add({ type = "slider", key = k("timeSize"), label = name .. " time size", min = 0, max = 24, step = 1,
+            desc = "How big the seconds are. 0 fits them to the point.", disabled = noTime })
+        add({ type = "slider", key = k("timeX"), label = name .. " time left / right", min = -50, max = 50, step = 1, unit = "px",
+            desc = "Nudges the seconds sideways from the middle of the point.", disabled = noTime })
+        add({ type = "slider", key = k("timeY"), label = name .. " time up / down", min = -50, max = 50, step = 1, unit = "px",
+            desc = "Nudges the seconds up or down from the middle of the point.", disabled = noTime })
+    end
     if not lacks("media.font") then
-        local font = R.fontRow(k("media.font"), name .. " text font", "Its text", noText)
+        local font = pips and R.fontRow(k("media.font"), name .. " time font", "Its seconds", noTime)
+            or R.fontRow(k("media.font"), name .. " text font", "Its text", noText)
         items[#items + 1] = font
     end
     add({ type = "slider", key = k("textSize"), label = name .. " text size", min = 0, max = 24, step = 1,
@@ -190,7 +209,7 @@ local function card(kind)
         choices = { { id = "res" .. id, label = name, base = k("barFx."), kind = "power", gate = gone } } })
     for _, item in ipairs(fx.items) do items[#items + 1] = item end
 
-    return { label = name, switch = k("enabled"), items = items,
+    return { label = name, tab = "Resources", switch = k("enabled"), items = items,
         desc = "Your " .. what .. ": where it sits, its size, colors, border, ends, fade and animation." }
 end
 
@@ -209,9 +228,11 @@ for _, page in ipairs(pages) do
         page.label, page.desc = "Range Fade", "How frames fade out of range."
     end
 end
-if #groups > 0 then
-    local at = #pages + 1
-    for i, page in ipairs(pages) do if page.id == "personal" then at = i + 1 end end
-    table.insert(pages, at, { id = "resources", label = "Class Resources", groups = groups,
-        desc = "Your class's own resource, drawn in Daylight UI's look: on the player frame, on the personal display, or on its own." })
+-- The cards go on the Player page as a tab of their own, right after its bars.
+for _, page in ipairs(pages) do
+    if page.id == "player" then
+        local at = 0
+        for i, group in ipairs(page.groups) do if group.tab == "Bars" then at = i end end
+        for n, group in ipairs(groups) do table.insert(page.groups, at + n, group) end
+    end
 end

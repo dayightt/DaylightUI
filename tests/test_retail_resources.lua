@@ -475,7 +475,7 @@ end)
 T.test("resources: Devourer's fragments count Dark Heart, then Silence the Whispers in the form, and keep what shows in a fight", function()
     local K
     local _, ns, Res = login("DEMONHUNTER", 3, { maxStacks = 35, starCost = 30 })
-    K = ns.ResourceKinds
+    K = DaylightUI.ResourceKinds
     local r = Res.rows.soulFragments
     local bar = r.pips[1].bar
     stub.SetAuras("player", "HELPFUL", { { spellId = K.DARK_HEART, applications = 12 } })
@@ -497,7 +497,7 @@ T.test("resources: Ebon Might's bar is the game's own aura button, filled and ti
     T.truthy(r.aura, "a container for the one buff")
     local group = r.aura.__groups and r.aura.__groups.ebon
     T.truthy(group, "its aura group")
-    T.eq(group.opts.candidateFilters.includeSpellIDs[1], ns.ResourceKinds.EBON_MIGHT)
+    T.eq(group.opts.candidateFilters.includeSpellIDs[1], DaylightUI.ResourceKinds.EBON_MIGHT)
     T.eq(group.opts.maxFrameCount, 1)
     T.eq(#stub.errors, 0, errors())
 end)
@@ -701,7 +701,7 @@ end
 T.test("resources: each color mode paints the pips its way", function()
     local DUI, ns, Res = login("PALADIN", 3, HOLY)
     local r, S, G = Res.rows.holyPower, DUI.Style, DUI.Gradients
-    local kind = ns.ResourceKinds.BY_ID.holyPower
+    local kind = DaylightUI.ResourceKinds.BY_ID.holyPower
     near3(r.pips[1].color, { S.Soften(kind.color[1], kind.color[2], kind.color[3]) }, "the game's own color to start with")
     set(DUI, "holyPower.color", { 0.2, 0.8, 0.4 })
     set(DUI, "holyPower.colorMode", "color")
@@ -913,5 +913,68 @@ T.test("resources: Forever's combo points switched off does not switch retail's 
     T.eq(DUI:Get("UnitFrames", "combo.enabled"), false, "the Forever setting is as saved")
     T.truthy(Res.rows.comboPoints:IsShown(), "retail's row is its own setting, on")
     T.eq(filled(Res.rows.comboPoints), 3)
+    T.eq(#stub.errors, 0, errors())
+end)
+
+-- ---------------------------------------------------------------------
+-- Numbers: the seconds until a rune or a point is back, stagger as a percent
+-- ---------------------------------------------------------------------
+
+T.test("resources: a recharging rune can show the seconds left, off until asked for", function()
+    local DUI, _, Res = login("DEATHKNIGHT", 2, { runes = runes({ [1] = { start = 90, duration = 10, ready = false } }) })
+    local r = Res.rows.runes
+    T.eq(DUI:Get("UnitFrames", "resources.runes.showTime"), false, "off on a new profile")
+    for i = 1, 6 do T.isnil(r.pips[i].time, "nothing made for it while off") end
+    set(DUI, "runes.showTime", true)
+    local cd = r.pips[6].time
+    T.truthy(cd, "the recharging rune has a countdown")
+    T.eq(cd.__cooldown[1], 90); T.eq(cd.__cooldown[2], 10)
+    T.falsy(cd.__hideNumbers, "its numbers show")
+    T.falsy(cd.__drawSwipe, "numbers only, no dark sweep")
+    for i = 1, 5 do T.isnil(r.pips[i].time and r.pips[i].time.__cooldown, "a ready rune has no number") end
+    set(DUI, "runes.showTime", false)
+    T.isnil(r.pips[6].time.__cooldown, "switched off: the number goes")
+    T.eq(#stub.errors, 0, errors())
+end)
+
+T.test("resources: the rune time's size and nudges move its number", function()
+    local DUI, _, Res = login("DEATHKNIGHT", 2, { runes = runes({ [1] = { start = 90, duration = 10, ready = false } }) })
+    set(DUI, "runes.showTime", true)
+    set(DUI, "runes.timeSize", 14)
+    set(DUI, "runes.timeX", 3)
+    set(DUI, "runes.timeY", -2)
+    local pip = Res.rows.runes.pips[6]
+    local fs = pip.time:GetCountdownFontString()
+    T.eq(select(2, fs:GetFont()), 14)
+    local p, rel, rp, x, y = fs:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(rel, pip.bar); T.eq(x, 3); T.eq(y, -2)
+    T.eq(#stub.errors, 0, errors())
+end)
+
+T.test("resources: the essence coming back can show its seconds, and none while the count is secret", function()
+    local DUI, _, Res = login("EVOKER", 1, { powers = { [P.Essence] = 2 }, maxPowers = { [P.Essence] = 5 },
+                                             partial = { [P.Essence] = 500 }, regen = { [P.Essence] = 0.25 } })
+    set(DUI, "essence.showTime", true)
+    local r = Res.rows.essence
+    local cd = r.pips[3].time
+    T.truthy(cd and cd.__cooldown, "on the point filling")
+    T.near(cd.__cooldown[1], GetTime() - 2, 0.01); T.eq(cd.__cooldown[2], 4)
+    T.isnil(r.pips[4].time and r.pips[4].time.__cooldown)
+    stub.EnterCombat()
+    RW.SetPower(P.Essence, "ESSENCE", 3)
+    for i = 1, 5 do T.isnil(r.pips[i].time and r.pips[i].time.__cooldown, "no number while the count is secret") end
+    T.eq(#stub.errors, 0, errors())
+end)
+
+T.test("resources: stagger's text can be a percent of your health, and falls back to the amount while it is secret", function()
+    local DUI, _, Res = login("MONK", 1, { stagger = 250 })
+    set(DUI, "stagger.showText", true)
+    set(DUI, "stagger.textFormat", "percent")
+    local r = Res.rows.stagger
+    stub.FireEvent("UNIT_AURA", "player", {})
+    T.eq(r.text:GetText(), "25%")
+    stub.EnterCombat()
+    stub.FireEvent("UNIT_AURA", "player", {})
+    T.truthy(r.text:IsShown(), "still a number in a fight")
     T.eq(#stub.errors, 0, errors())
 end)

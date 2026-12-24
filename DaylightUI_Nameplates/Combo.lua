@@ -5,11 +5,14 @@
 -- bar drops below it, or its name rises above it.
 -- Each pip is a tiny bar spanning (i - 1, i), so it fills once the count reaches
 -- it and a secret count still draws.
+-- On retail the same row holds whatever points your class has (Holy Power, runes,
+-- soul shards...), read and filled by the core's ResourceKinds.lua.
 
 local _, ns = ...
 local DUI = DaylightUI
 local isSecret = DUI.IsSecret
 local Style, Pixel = DUI.Style, DUI.Pixel
+local K = DUI.ResourceKinds
 
 local Combo = {}
 ns.Combo = Combo
@@ -23,18 +26,80 @@ Combo.BORDER_PX = 2 -- default outline
 Combo.COLOR = DUI.Gradients.COMBO_COLOR -- the unit frames' combo gold
 Combo.FULL_COLOR = DUI.Gradients.COMBO_FULL -- last pip fill when the unit frames set it red
 
+-- Retail: a resource's colors from its card on the unit frames, or its own ones
+-- with the unit frames off, in the shape PaintCombo reads.
+local look, NONE = {}, {}
+local function resourceLook(kind)
+    local cfg = DUI:Get("UnitFrames", "resources." .. kind.id)
+    cfg = type(cfg) == "table" and cfg or NONE
+    local mode, pair = cfg.colorMode or "type", "RES_" .. string.upper(kind.id)
+    if mode == "type" or (mode == "gradient" and not DUI.Gradients.Has(pair)) then
+        look.colorMode, look.color = "color", K.PointColor(kind)
+    else
+        look.colorMode, look.color = mode, cfg.color or kind.color
+    end
+    look.pair, look.customGradient, look.fullColor = pair, cfg.customGradient, cfg.fullColor
+    look.fullRed, look.fullAll = cfg.fullRed == true, cfg.fullAll == true
+    return look, cfg
+end
+
+local function lift(x) return x + (1 - x) * K.READY_LIFT end
+
+-- Retail: the points past what PaintCombo draws: a rogue's charged ones, Holy
+-- Power once there's enough to spend, the essence on its way back.
+local function paintResource(row)
+    local kind = row.kind
+    local colors, cfg = resourceLook(kind)
+    DUI.Gradients.PaintCombo(row.pips, colors)
+    for i, pip in ipairs(row.pips) do
+        if row.charged and row.charged[i] then
+            local c = cfg.chargedColor or K.CHARGED_COLOR
+            local r, g, b = Style.Soften(c[1], c[2], c[3])
+            Style.SetBarColor(pip.bar, r, g, b)
+            pip.color, pip.pair = { r, g, b }, nil
+            local dim = K.CHARGED_EMPTY
+            Style.BarBack(pip.bar):SetVertexColor(r * dim, g * dim, b * dim, Style.BAR_BACK_ALPHA)
+        end
+        local c = pip.color
+        if pip.ready then pip.ready:SetStatusBarColor(lift(c[1]), lift(c[2]), lift(c[3]), 1) end
+        if pip.refill then pip.refill:SetStatusBarColor(c[1], c[2], c[3], 0.55) end
+    end
+end
+
 -- Pip colors from the unit frames' combo settings (their defaults if the unit
 -- frames are off), painted the same way.
 function Combo.Paint(row)
+    if row.kind then return paintResource(row) end
     DUI.Gradients.PaintCombo(row.pips, DUI:Get("UnitFrames", "combo"))
 end
 
 local plain = ns.Plate.Plain   -- a call's plain first return, or nil (Plate.lua loads first)
 
--- Whether you play a class with combo points.
+-- Retail: your class's points, or nil.
+local function kindOf(class)
+    if DUI.IS_RETAIL and not isSecret(class) then return K.PointsOf(class) end
+end
+
+-- Whether you play a class with combo points (retail: a spec with points).
 function Combo.Mine()
     local _, class = UnitClass("player")
+    if DUI.IS_RETAIL then
+        local kind = kindOf(class)
+        local s = K.Spec()
+        return kind ~= nil and not (kind.specs and s and not kind.specs[s]), class
+    end
     return class == "ROGUE" or class == "DRUID", class
+end
+
+-- One more bar over a pip's own, hidden until something fills it.
+local function overlay(pip, up)
+    local o = Style.Bar(pip, nil, ns.Plate.MEDIA.bars.combo)
+    o:SetMinMaxValues(0, 1)
+    o:SetValue(0)
+    o:SetAllPoints(pip.bar)
+    o:SetFrameLevel(pip.bar:GetFrameLevel() + up)
+    Style.BarBack(o):SetAlpha(0)
+    return o
 end
 
 -- A hidden row of pips on parent: the one on your target's plate (Combo.Create)
@@ -42,6 +107,9 @@ end
 function Combo.NewRow(parent)
     local row = CreateFrame("Frame", nil, parent)
     row.pips = {}
+    row.kind = kindOf(select(2, UnitClass("player")))
+    local kind = row.kind
+    if kind then row.runes = {} end
     for i = 1, Combo.MOST do
         local pip = CreateFrame("Frame", nil, row)
         -- Shell look without masks (Body.lua).
@@ -59,11 +127,17 @@ function Combo.NewRow(parent)
         pip.full:SetFrameLevel(pip.bar:GetFrameLevel() + 1)
         Style.BarBack(pip.full):SetAlpha(0)
         pip.full:Hide()
+        if kind and kind.readyAt then pip.ready = overlay(pip, 1) end
+        if kind and kind.refill then
+            pip.refill = overlay(pip, 0)
+            pip.refill:Hide()
+        end
         row.pips[i] = pip
     end
     DUI.Gradients.ComboSweep(row) -- highlight at max points
     row.all = row.pips
-    if Combo.MOST > Combo.MAX then Combo.Count(row, Combo.MAX) end
+    if Combo.MOST > Combo.MAX then Combo.Count(row, kind and kind.max or Combo.MAX) end
+    if kind then K.SetRanges(row, 1) end
     row:Hide()
     return row
 end
@@ -78,13 +152,51 @@ function Combo.Count(row, n)
         pip.full:SetMinMaxValues(n - 1, n)
         if i <= n then row.pips[i] = pip end
     end
-    row.pipW = nil
+    row.pipW, row.ranged = nil, nil
     return true
+end
+
+-- Retail's own listening: only your resource's events, each reading it whole.
+local UNIT_EVENTS = { "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_POWER_POINT_CHARGE",
+    "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE", "PLAYER_SPECIALIZATION_CHANGED" }
+local function listenRetail(row)
+    local kind = row.kind
+    for _, e in ipairs(UNIT_EVENTS) do DUI.SafeCall(row.RegisterUnitEvent, row, e, "player") end
+    for _, e in ipairs({ "PLAYER_TALENT_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "PLAYER_REGEN_ENABLED" }) do
+        DUI.SafeCall(row.RegisterEvent, row, e)
+    end
+    if kind.shape == "runes" then DUI.SafeCall(row.RegisterEvent, row, "RUNE_POWER_UPDATE") end
+    row:SetScript("OnEvent", function(self, event, _, token)
+        if event == "UNIT_POWER_FREQUENT" then
+            if isSecret(token) or token == kind.token then Combo.Place(true) end
+        elseif event == "RUNE_POWER_UPDATE" or event == "UNIT_POWER_POINT_CHARGE" then
+            Combo.Place(true)
+        else
+            Combo.Count(self, K.Max(kind, self))
+            Combo.Place()
+        end
+    end)
+    -- Its card on the unit frames changed: repaint.
+    DUI.On("SettingChanged", function(scope, path)
+        if scope == "UnitFrames" and type(path) == "string" and path:find("^resources%." .. kind.id) then Combo.Paint(row) end
+    end)
+end
+
+local function createRetail(class)
+    if not kindOf(class) then return nil end
+    local row = Combo.NewRow(UIParent)
+    row.class = class
+    Combo.Count(row, K.Max(row.kind, row))
+    listenRetail(row)
+    Combo.row = row
+    Combo.Paint(row)
+    return row
 end
 
 -- The row for a combo class, or nil for everyone else.
 function Combo.Create()
     local mine, class = Combo.Mine()
+    if DUI.IS_RETAIL then return createRetail(class) end
     if not mine then return nil end
     local row = Combo.NewRow(UIParent)
     row.class = class
@@ -99,9 +211,6 @@ function Combo.Create()
     -- Points carried to a new target keep their count without a power event.
     DUI.SafeCall(row.RegisterEvent, row, "COMBO_TARGET_CHANGED")
     row:SetScript("OnEvent", function(self, event, _, powerType)
-        if DUI.IS_RETAIL and event ~= "UNIT_POWER_FREQUENT" and Combo.Count(self, UnitPowerMax("player", 4)) then
-            return Combo.Place()
-        end
         if event == "UNIT_POWER_FREQUENT" and DUI.Gradients.ComboSame(self, powerType) then return end
         Combo.Place(true)
     end)
@@ -112,7 +221,6 @@ function Combo.Create()
         end
     end)
     row:Hide()
-    if DUI.IS_RETAIL then Combo.Count(row, UnitPowerMax("player", 4)) end
     Combo.row = row
     Combo.Paint(row)
     return row
@@ -136,7 +244,9 @@ end
 local function wanted()
     local row = Combo.row
     if not (row and ns.cfg and ns.cfg.comboPoints) then return false end
-    if row.class == "DRUID" then
+    if row.kind then
+        if not K.Applies(row.kind, row.class) or K.InVehicle() then return false end
+    elseif row.class == "DRUID" then
         local _, token = UnitPowerType("player")
         if not isSecret(token) and token ~= "ENERGY" then return false end
     end
@@ -200,6 +310,10 @@ local function layout(row, p)
         local fillCut, under = ns.Body.InnerCut(pip.body)
         Style.AngleFill(pip.full, fillCut > 0 and "right" or nil, fillCut, under)
         ns.Body.ClipLeft(pip.full, ns.Body.InnerCut(pip.body, "l"))
+        for _, o in ipairs({ pip.ready or pip.refill }) do
+            Style.AngleFill(o, fillCut > 0 and "right" or nil, fillCut, under)
+            ns.Body.ClipLeft(o, ns.Body.InnerCut(pip.body, "l"))
+        end
     end
 end
 Combo.LayoutRow = layout
@@ -280,12 +394,24 @@ function Combo.Place(countOnly)
         Combo.Paint(row) -- follows the unit frames' combo colors
         layout(row, target)
     end
+    local fresh = target ~= old or not countOnly
+    if row.kind then
+        if row.kind.shape == "runes" then
+            K.FillRunes(row)
+        else
+            local n, recharge = K.FillPips(row, row.class)
+            if recharge then Combo.Paint(row) end
+            DUI.Gradients.PopCombo(row, n, fresh)
+        end
+        row:Show()
+        return
+    end
     -- No truth test on the count: it may be secret.
     local n = 0
     if GetComboPoints then n = GetComboPoints("player", "target") end
     -- A gained point flashes with five sweeps. Moving onto a plate (new target, or
     -- anything but a power tick) only records the count.
-    DUI.Gradients.PopCombo(row, n, target ~= old or not countOnly)
+    DUI.Gradients.PopCombo(row, n, fresh)
     for _, pip in ipairs(row.pips) do
         pip.bar:SetValue(n)
         pip.full:SetValue(n)

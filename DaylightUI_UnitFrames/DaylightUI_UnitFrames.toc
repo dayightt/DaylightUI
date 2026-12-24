@@ -15,7 +15,6 @@
 ## Dependencies: DaylightUI
 ## OptionalDeps: Clique
 
-ResourceKinds.lua
 Skyriding.lua
 Defaults.lua
 UnitFrames.lua

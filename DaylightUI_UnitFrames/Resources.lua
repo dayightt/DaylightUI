@@ -15,7 +15,7 @@
 local _, ns = ...
 local DUI = DaylightUI
 local Style, Pixel = DUI.Style, DUI.Pixel
-local K = ns.ResourceKinds
+local K = DaylightUI.ResourceKinds
 
 local Res = {}
 ns.Resources = Res
@@ -28,9 +28,6 @@ Res.BORDER_PX = K.BORDER_PX   -- a pip's border while it has none of its own
 Res.TEXT_MIN = 8      -- a number sized to fit never goes smaller
 Res.TEXT_PAD = 4
 Res.DEAD_ALPHA = 0.5  -- bar resources while you are dead, as the game's
-Res.RUNE_DIM = 0.45   -- a recharging rune that can't be timed
-Res.READY_LIFT = 0.45 -- how far holy power's ready pips move toward white
-Res.CHARGED_EMPTY = 0.5
 Res.STAGGER_POLL = 0.1
 Res.HOME_Y, Res.HOME_STEP = -150, 16
 
@@ -90,6 +87,7 @@ Res.TWINS = {
 }
 -- Rows a kind leaves out, each with why (the options card hides them).
 function Res.Lacks(kind, key)
+    if kind.pips and key == "media.font" and K.Timed(kind) then return nil end
     if kind.pips and (string.find(key, "^text") or key == "showText" or key == "media.font") then
         return "the game shows no number on points, only on its bars"
     end
@@ -226,13 +224,9 @@ local function lift(x, v) return x + (1 - x) * v end
 -- Devourer, the step for stagger.
 local function ownColor(r)
     local kind = r.kind
-    if kind.specColors then
-        local s = K.Spec()
-        return kind.specColors[s or 0] or kind.color
-    end
     if kind.formColor and r.form then return kind.formColor end
     if kind.steps then return kind.steps[r.step or 1] end
-    return kind.color
+    return K.PointColor(kind)
 end
 
 local function paintBack(bar, look, r, g, b)
@@ -319,14 +313,14 @@ function Res.Paint(r)
         paintBack(bar, look, br, bg, bb)
         if r.charged and r.charged[i] then
             local back = Style.BarBack(bar)
-            if back then back:SetVertexColor(br * Res.CHARGED_EMPTY, bg * Res.CHARGED_EMPTY, bb * Res.CHARGED_EMPTY, Style.BAR_BACK_ALPHA) end
+            if back then back:SetVertexColor(br * K.CHARGED_EMPTY, bg * K.CHARGED_EMPTY, bb * K.CHARGED_EMPTY, Style.BAR_BACK_ALPHA) end
         end
         if pip.full then
             pip.full:SetStatusBarColor(fr, fg, fb, 1)
             pip.full:SetShown(red and cfg.fullAll == true)
         end
         if pip.ready then
-            pip.ready:SetStatusBarColor(lift(cr, Res.READY_LIFT), lift(cg, Res.READY_LIFT), lift(cb, Res.READY_LIFT), 1)
+            pip.ready:SetStatusBarColor(lift(cr, K.READY_LIFT), lift(cg, K.READY_LIFT), lift(cb, K.READY_LIFT), 1)
             pip.ready:Show()
         end
         if pip.refill then
@@ -369,16 +363,12 @@ local function targetOf(r, at, cfg, db)
     return f
 end
 
-local function vehicle()
-    return K.Plain(UnitHasVehicleUI, "player") == true
-end
-
 function Res.Wanted(r)
     if r.test then return r.cfg ~= nil and r.cfg.enabled == true end
     local cfg = r.cfg
     if not (cfg and cfg.enabled == true) then return false end
     if not K.Applies(r.kind, Res.class) then return false end
-    return not vehicle()
+    return not K.InVehicle()
 end
 
 -- Shows or hides a row and its holder. The row is a plain frame, so this is
@@ -493,6 +483,7 @@ function Res.LayoutRow(r, db, stack)
     end
     r.cut, r.span = cut, W
     placeText(r, cfg, H, cut)
+    Res.DressTimes(r)
     if kind.shape == "aura" then Res.LayoutAura(r, w, H, T) end
     Res.Paint(r)
     Res.Reshow(r)
@@ -526,7 +517,9 @@ local function writeText(r, value, max)
         fs:Hide()
         return
     end
-    if cfg.textFormat == "valuemax" and type(max) ~= "nil" then
+    if cfg.textFormat == "percent" and not isSecret(value) and type(max) == "number" and max > 0 then
+        fs:SetFormattedText("%d%%", math.floor(value / max * 100 + 0.5))
+    elseif cfg.textFormat == "valuemax" and type(max) ~= "nil" then
         fs:SetFormattedText("%d / %d", value, max)
     else
         fs:SetFormattedText("%d", value)
@@ -540,123 +533,79 @@ local function writeText(r, value, max)
     fs:Show()
 end
 
-local function setAll(r, value)
-    for _, pip in ipairs(r.pips) do
-        pip.bar:SetValue(value)
-        if pip.full then pip.full:SetValue(value) end
-        if pip.ready then pip.ready:SetValue(value) end
-    end
-end
-
--- Each pip's range. mod: power units per pip (10 for Destruction's shards).
-local function setRanges(r, mod)
-    local n = #r.pips
-    local at = r.kind.readyAt
-    for i, pip in ipairs(r.pips) do
-        pip.bar:SetMinMaxValues((i - 1) * mod, i * mod)
-        if pip.full then pip.full:SetMinMaxValues((n - 1) * mod, n * mod) end
-        if pip.ready then
-            local from = math.max(i, at)
-            pip.ready:SetMinMaxValues((from - 1) * mod, from * mod)
-        end
-    end
-    r.mod = mod
-end
-
-local function sameSet(a, b)
-    if a == b then return true end
-    if not (a and b) then return false end
-    for k in pairs(a) do if not b[k] then return false end end
-    for k in pairs(b) do if not a[k] then return false end end
-    return true
-end
-
-local function timer(bar, start, duration, remaining)
-    local d = bar.duration or C_DurationUtil.CreateDuration()
-    bar.duration = d
-    d:SetTimeFromStart(start, duration)
-    local dir = Enum.StatusBarTimerDirection
-    bar:SetTimerDuration(d, Enum.StatusBarInterpolation.Immediate, remaining and dir.RemainingTime or dir.ElapsedTime)
-    bar.timed = true
-end
-
+local timer, untimed = K.Timer, K.Untimed
 Res.Timer = timer
 
-local function untimed(bar, value)
-    bar.timed = nil
-    bar:SetMinMaxValues(0, 1)
-    bar:SetValue(value)
+-- The countdown over a pip: the client's own numbers, with no dark sweep. It
+-- is made the first time its number is asked for.
+local function dressTime(r, pip)
+    local cfg, cd = r.cfg, pip.time
+    local fs = cd:GetCountdownFontString()
+    local size = tonumber(cfg.timeSize) or 0
+    if size <= 0 then size = math.max(Res.TEXT_MIN, math.floor(pip.bar:GetHeight()) + 2) end
+    Style.DressText(fs, size, { slot = Res.MediaOf(r.id).font })
+    Style.InkText(fs, "VALUE")
+    fs:ClearAllPoints()
+    fs:SetPoint("CENTER", pip.bar, "CENTER", tonumber(cfg.timeX) or 0, tonumber(cfg.timeY) or 0)
+end
+
+local function timeOf(r, pip)
+    local cd = pip.time
+    if cd then return cd end
+    cd = CreateFrame("Cooldown", nil, pip.bar)
+    cd:SetAllPoints(pip.bar)
+    cd:SetDrawSwipe(false)
+    cd:SetDrawEdge(false)
+    cd:SetDrawBling(false)
+    cd:SetHideCountdownNumbers(false)
+    pip.time = cd
+    dressTime(r, pip)
+    return cd
+end
+
+function Res.DressTimes(r)
+    for _, pip in ipairs(r.pips) do
+        if pip.time then dressTime(r, pip) end
+    end
+end
+
+-- Each pip's seconds: on the bar the client is filling, gone everywhere else.
+local function updateTimes(r)
+    local on = r.cfg and r.cfg.showTime == true and K.Timed(r.kind) and not r.test
+    local runes = r.kind.shape == "runes"
+    for _, pip in ipairs(r.pips) do
+        local src = runes and pip.bar or pip.refill
+        local start, length, object
+        if on and src and src.timed then start, length, object = src.timerStart, src.timerLength, src.timerObject end
+        if object then
+            timeOf(r, pip):SetCooldownFromDurationObject(object, true)
+            pip.timeKey = object
+        elseif start and length then
+            -- The same rune or point as last time keeps its countdown running.
+            local key = start .. ":" .. length
+            if pip.timeKey ~= key then
+                timeOf(r, pip):SetCooldown(start, length)
+                pip.timeKey = key
+            end
+        elseif pip.time and pip.timeKey then
+            pip.time:Clear()
+            pip.timeKey = nil
+        end
+    end
 end
 
 local function updatePips(r, fresh)
-    local kind = r.kind
-    local mod = K.PartialMod(kind)
-    if mod ~= r.mod or r.ranged ~= #r.pips then
-        setRanges(r, mod)
-        r.ranged = #r.pips
-    end
-    local value = K.Count(kind, mod > 1)
-    setAll(r, value)
-    if kind.charged then
-        local charged = K.Charged(kind, Res.class)
-        if not sameSet(charged, r.charged) then
-            r.charged = charged
-            Res.Paint(r)
-        end
-    end
-    local points = value
-    if mod > 1 then points = K.Count(kind, false) end
-    if not (isSecret(points) or type(points) ~= "number") then points = math.floor(points) end
+    local points, recharge = K.FillPips(r, Res.class)
+    if recharge then Res.Paint(r) end
     DUI.Gradients.PopCombo(r, points, fresh)
-    if kind.refill then
-        -- The next point coming back: timed here from the regen, or on a
-        -- duration object the kind hands over (kind.refillOf).
-        local period, left, duration
-        if not isSecret(points) and type(points) == "number" and points < #r.pips then
-            if kind.refillOf then duration = kind.refillOf(r, points) else left, period = K.EssenceRefill(kind) end
-        end
-        for i, pip in ipairs(r.pips) do
-            local o = pip.refill
-            if duration and i == points + 1 then
-                o:SetMinMaxValues(0, 1)
-                o:SetTimerDuration(duration, Enum.StatusBarInterpolation.Immediate, Enum.StatusBarTimerDirection.ElapsedTime)
-                o.timed = true
-                o:Show()
-            elseif period and i == points + 1 then
-                timer(o, GetTime() - (period - left), period)
-                o:Show()
-            else
-                o.timed = nil
-                o:Hide()
-            end
-        end
-    end
     writeText(r, points, #r.pips)
+    updateTimes(r)
 end
 
 local function updateRunes(r)
-    local runes, sorted = K.Runes(r.runes)
-    local ready = 0
-    for slot, pip in ipairs(r.pips) do
-        local rune = runes[slot]
-        local bar = pip.bar
-        bar:SetAlpha(1)
-        if rune.ready == true then
-            untimed(bar, 1)
-            ready = ready + 1
-        elseif rune.ready == false and rune.start and rune.duration and rune.duration > 0 then
-            bar:SetMinMaxValues(0, 1)
-            timer(bar, rune.start, rune.duration)
-        elseif rune.secretReady ~= nil then
-            -- Can't be timed or read: full, bright or dim by the game's own flag.
-            untimed(bar, 1)
-            bar:SetAlphaFromBoolean(rune.secretReady, 1, Res.RUNE_DIM)
-        else
-            untimed(bar, 0)
-        end
-    end
-    r.sorted = sorted
-    writeText(r, sorted and ready or nil, #r.pips)
+    local ready = K.FillRunes(r)
+    writeText(r, r.sorted and ready or nil, #r.pips)
+    updateTimes(r)
 end
 
 local function stopPoll(r)
@@ -913,7 +862,7 @@ function Res.PlaceFade(r)
         local mine = {}
         r.fadeArea = { key = Res.FadeKey(r.id), scope = "UnitFrames", path = Res.Path(r.id) .. ".fade" }
         DUI.Fade.Register{ key = r.fadeArea.key, scope = "UnitFrames", path = r.fadeArea.path,
-            page = "UnitFrames.resources", cap = fadeCap(r), paint = paintFade(r), float = false,
+            page = "UnitFrames.player", cap = fadeCap(r), paint = paintFade(r), float = false,
             frames = function()
                 mine[1] = Res.FadesAlone(r) and r.holder or nil
                 return mine
@@ -943,14 +892,14 @@ function Res.ShowSample()
             local n = #r.pips
             if r.kind.pips then
                 local have = math.max(1, math.ceil(n * 0.6))
-                if r.mod ~= 1 then setRanges(r, 1) end
+                if r.mod ~= 1 then K.SetRanges(r, 1) end
                 for _, pip in ipairs(r.pips) do
                     pip.bar.timed = nil
                     pip.bar:SetAlpha(1)
                     pip.bar:SetMinMaxValues(pip.bar == r.pips[1].bar and 0 or 0, 1)
                 end
-                setRanges(r, 1)
-                setAll(r, have)
+                K.SetRanges(r, 1)
+                K.SetAll(r, have)
                 for _, pip in ipairs(r.pips) do if pip.refill then pip.refill:Hide() end end
                 r.text:SetFormattedText(r.cfg.textFormat == "valuemax" and "%d / %d" or "%d", have, n)
             else

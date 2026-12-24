@@ -16,13 +16,6 @@ local UNIT_FRAMES = {
     "UnitFrames.auralists", "UnitFrames.leader",
 }
 
--- Retail's class resources have their own page, after the personal display.
-if DUI.IS_RETAIL then
-    for i, id in ipairs(UNIT_FRAMES) do
-        if id == "UnitFrames.personal" then table.insert(UNIT_FRAMES, i + 1, "UnitFrames.resources") break end
-    end
-end
-
 -- Top to bottom. heading starts a run of groups under a small title. A page
 -- that isn't registered in a given game (its module off, the controller mode
 -- off, no plugins) is simply not there.

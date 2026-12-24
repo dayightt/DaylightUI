@@ -177,7 +177,7 @@ Layers.PARTS = {
 if DUI.IS_RETAIL then
     local at
     for i, p in ipairs(Layers.PARTS.player) do if p.key == "power" then at = i end end
-    for n, kind in ipairs(ns.ResourceKinds.LIST) do
+    for n, kind in ipairs(DaylightUI.ResourceKinds.LIST) do
         local id = kind.id
         local function row() return ns.Resources.rows[id] end
         table.insert(Layers.PARTS.player, at + n, part(ns.Resources.PartKey(id), kind.label, function(f)

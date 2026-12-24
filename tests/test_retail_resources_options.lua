@@ -1,4 +1,4 @@
--- The Class Resources options page (retail): one card per resource your class
+-- The Player page's Resources tab (retail): one card per resource your class
 -- has, each with everything the player's power bar has. The expected rows are
 -- read off the power bar's own rows on the Player page, so a power bar setting
 -- added later without a twin here fails.
@@ -54,9 +54,9 @@ local function twinOf(Res, key)
 end
 
 local function card(DUI, label)
-    local page = DUI.Options.GetPage("UnitFrames.resources")
+    local page = DUI.Options.GetPage("UnitFrames.player")
     for _, group in ipairs(page and page.groups or {}) do
-        if group.label == label then return group, page end
+        if group.label == label and group.tab == "Resources" then return group, page end
     end
 end
 
@@ -65,7 +65,7 @@ T.test("resource options: every power bar row has its twin on every resource, or
     for _, who in ipairs({ { "PALADIN", 3 }, { "ROGUE", 1 }, { "DEATHKNIGHT", 1 }, { "WARLOCK", 3 }, { "MONK", 1 }, { "MAGE", 1 },
                            { "EVOKER", 3 }, { "DEMONHUNTER", 3 }, { "PRIEST", 3 } }) do
         local DUI, ns = login(who[1], who[2])
-        local Res, K = ns.Resources, ns.ResourceKinds
+        local Res, K = ns.Resources, DaylightUI.ResourceKinds
         local power = powerKeys(DUI)
         T.truthy(#power > 40, "the power bar's rows were found: " .. #power)
         for _, kind in ipairs(K.LIST) do
@@ -104,25 +104,28 @@ T.test("resource options: a card only for the resources your class has, and no p
     T.truthy(card(DUI, "Chi")); T.truthy(card(DUI, "Stagger"))
     T.isnil(card(DUI, "Holy Power"))
     local function classCards(D, K)
-        local page, n = D.Options.GetPage("UnitFrames.resources"), 0
+        local page, n = D.Options.GetPage("UnitFrames.player"), 0
         for _, group in ipairs(page and page.groups or {}) do
             for _, kind in ipairs(K.LIST) do
-                if kind.label == group.label and not kind.everyone then n = n + 1 end
+                if group.tab == "Resources" and kind.label == group.label and not kind.everyone then n = n + 1 end
             end
         end
         return n
     end
     local ns
     DUI, ns = login("MONK", 3)
-    T.eq(classCards(DUI, ns.ResourceKinds), 2)
+    T.eq(classCards(DUI, DaylightUI.ResourceKinds), 2)
     DUI, ns = login("WARRIOR", 1)
-    T.eq(classCards(DUI, ns.ResourceKinds), 0, "a warrior has no class resource to set")
+    T.eq(classCards(DUI, DaylightUI.ResourceKinds), 0, "a warrior has no class resource to set")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("forever: no Class Resources page, and the combo points card as before", function()
+T.test("forever: no Resources tab on the Player page, and the combo points card as before", function()
     local DUI = login("ROGUE", 1, "forever")
     T.isnil(DUI.Options.GetPage("UnitFrames.resources"))
+    for _, group in ipairs(DUI.Options.GetPage("UnitFrames.player").groups) do
+        T.truthy(group.tab ~= "Resources", "no such tab on Forever")
+    end
     local extras = DUI.Options.GetPage("UnitFrames.extras")
     local found
     for _, item in ipairs(extras.groups[1].items) do
@@ -133,7 +136,7 @@ T.test("forever: no Class Resources page, and the combo points card as before", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("resource options: retail has no combo points card on the range page, and its own page is in the Unit frames list", function()
+T.test("resource options: retail has no combo points card on the range page, and no page of its own in the list", function()
     local DUI = login("ROGUE", 1)
     local extras = DUI.Options.GetPage("UnitFrames.extras")
     for _, group in ipairs(extras.groups) do
@@ -145,7 +148,22 @@ T.test("resource options: retail has no combo points card on the range page, and
     for _, g in ipairs(DUI.Options.GROUPS) do
         for _, id in ipairs(g.pages or {}) do if id == "UnitFrames.resources" then listed = true end end
     end
-    T.truthy(listed, "in the options list")
+    T.falsy(listed, "no page of its own in the options list")
+    T.isnil(DUI.Options.GetPage("UnitFrames.resources"))
+end)
+
+T.test("resource options: the cards sit on the Player page's Resources tab, right after Bars", function()
+    local DUI = login("MONK", 1)
+    local tabs, last = {}, nil
+    for _, group in ipairs(DUI.Options.GetPage("UnitFrames.player").groups) do
+        if group.tab ~= last then tabs[#tabs + 1] = group.tab; last = group.tab end
+    end
+    local at
+    for i, tab in ipairs(tabs) do if tab == "Resources" then T.isnil(at, "one run of cards"); at = i end end
+    T.truthy(at, "the tab is there")
+    T.eq(tabs[at - 1], "Bars")
+    T.truthy(card(DUI, "Stagger"), "the cards are on it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 local function rowOf(DUI, label, key)
@@ -210,4 +228,25 @@ T.test("resource options: points get the per-point colors and the full color, a 
     T.isnil(rowOf(DUI, "Stagger", "resources.stagger.colorMode").values.points)
     DUI = login("ROGUE", 1)
     T.truthy(rowOf(DUI, "Combo Points", "resources.comboPoints.chargedColor"))
+end)
+
+T.test("resource options: runes and essence get the recharge time rows, plain points none, stagger a percent format", function()
+    local DUI = login("DEATHKNIGHT", 1)
+    for _, key in ipairs({ "showTime", "timeSize", "timeX", "timeY", "media.font" }) do
+        T.truthy(rowOf(DUI, "Runes", "resources.runes." .. key), "runes: " .. key)
+    end
+    local size = rowOf(DUI, "Runes", "resources.runes.timeSize")
+    DUI:Set("UnitFrames", "resources.runes.showTime", false)
+    T.truthy(DUI.Options.IsDisabled(DUI.Options.GetPage("UnitFrames.player"), size), "waits for the time to be on")
+    DUI:Set("UnitFrames", "resources.runes.showTime", true)
+    T.falsy(DUI.Options.IsDisabled(DUI.Options.GetPage("UnitFrames.player"), size))
+    DUI = login("EVOKER", 1)
+    T.truthy(rowOf(DUI, "Essence", "resources.essence.showTime"))
+    DUI = login("PALADIN", 3)
+    T.isnil(rowOf(DUI, "Holy Power", "resources.holyPower.showTime"), "nothing comes back on a timer")
+    DUI = login("MONK", 1)
+    T.truthy(rowOf(DUI, "Stagger", "resources.stagger.textFormat").values.percent)
+    DUI = login("PRIEST", 3)
+    T.isnil(rowOf(DUI, "Extra Mana Bar", "resources.mana.textFormat").values.percent, "only stagger: the others have the game's percent of their own")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -10,7 +10,7 @@ local DUI = DaylightUI
 local Sky = {}
 ns.Skyriding = Sky
 
-local K = ns.ResourceKinds
+local K = DaylightUI.ResourceKinds
 if not (DUI.IS_RETAIL and K) then return end
 
 local Style = DUI.Style

@@ -1,17 +1,17 @@
 -- Retail's class resources, one entry each: who has it, how it is drawn and
--- how its value is read. Resources.lua builds a piece from each entry your
--- class can have. Nothing here runs on WoW: Forever.
+-- how its value is read. The unit frames build a row from each entry your
+-- class can have, and the nameplates put its points on your target's plate.
+-- Nothing here runs on WoW: Forever.
 --
 -- shape "pips": one small bar per point. The count goes whole into every pip,
 -- each spanning one point, so a secret count still fills the right ones.
 -- shape "runes": six bars, each filled by the client while its rune recharges.
 -- shape "bar": one bar. shape "aura": one bar the client fills from a buff.
 
-local _, ns = ...
-local DUI = DaylightUI
+local _, DUI = ...
 
 local K = {}
-ns.ResourceKinds = K
+DUI.ResourceKinds = K
 
 local isSecret = DUI.IsSecret
 local PT = type(Enum) == "table" and Enum.PowerType or {}
@@ -31,6 +31,10 @@ K.SILENCE_WHISPERS = 1227702    -- and the stacks inside it
 K.STAGGER_YELLOW, K.STAGGER_RED = 0.3, 0.6   -- shares of your health, as the game's
 K.ESSENCE_REFILL = 5            -- seconds per essence when the regen can't be read
 K.RUNES = 6
+K.RUNE_DIM = 0.45               -- a recharging rune that can't be timed
+K.READY_LIFT = 0.45             -- how far holy power's ready pips move toward white
+K.CHARGED_COLOR = { 0.44, 0.77, 1.00 }
+K.CHARGED_EMPTY = 0.5           -- a rogue's charged point while empty
 
 -- A game call whose answer may be missing or secret: the plain value, or nil.
 local function plain(fn, ...)
@@ -132,11 +136,16 @@ function K.Defaults(kind)
     if kind.shape == "pips" then
         d.fullRed, d.fullAll, d.fullColor = false, false, { 0.95, 0.22, 0.2 }
     end
-    if kind.charged then d.chargedColor = { 0.44, 0.77, 1.00 } end
+    if kind.charged then local c = K.CHARGED_COLOR; d.chargedColor = { c[1], c[2], c[3] } end
+    -- The seconds until a rune or a point is back, on the pip itself.
+    if K.Timed(kind) then d.showTime, d.timeSize, d.timeX, d.timeY = false, 0, 0, 0 end
     -- A kind that starts somewhere else (kind.defaults) says so itself.
     for k, v in pairs(kind.defaults or {}) do d[k] = v end
     return d
 end
+
+-- Whether its points come back on a timer a number can count down.
+function K.Timed(kind) return kind.shape == "runes" or kind.refill == true end
 
 -- Whether a class can ever have the resource (decides what is built at all).
 -- everyone: a kind every class has.
@@ -254,6 +263,152 @@ function K.EssenceRefill(kind)
     local period = (type(regen) == "number" and regen > 0) and (1 / regen) or K.ESSENCE_REFILL
     local done = math.max(0, math.min(1, partial / 1000))
     return period * (1 - done), period
+end
+
+-- Filling a row's pips. A row holds kind, pips (each { bar, full?, ready?,
+-- refill? }) and, for runes, a runes table.
+
+function K.SetAll(r, value)
+    for _, pip in ipairs(r.pips) do
+        pip.bar:SetValue(value)
+        if pip.full then pip.full:SetValue(value) end
+        if pip.ready then pip.ready:SetValue(value) end
+    end
+end
+
+-- Each pip's range. mod: power units per pip (10 for Destruction's shards).
+function K.SetRanges(r, mod)
+    local n = #r.pips
+    local at = r.kind.readyAt
+    for i, pip in ipairs(r.pips) do
+        pip.bar:SetMinMaxValues((i - 1) * mod, i * mod)
+        if pip.full then pip.full:SetMinMaxValues((n - 1) * mod, n * mod) end
+        if pip.ready then
+            local from = math.max(i, at)
+            pip.ready:SetMinMaxValues((from - 1) * mod, from * mod)
+        end
+    end
+    r.mod = mod
+end
+
+local function sameSet(a, b)
+    if a == b then return true end
+    if not (a and b) then return false end
+    for k in pairs(a) do if not b[k] then return false end end
+    for k in pairs(b) do if not a[k] then return false end end
+    return true
+end
+
+function K.Timer(bar, start, duration, remaining)
+    local d = bar.duration or C_DurationUtil.CreateDuration()
+    bar.duration = d
+    d:SetTimeFromStart(start, duration)
+    local dir = Enum.StatusBarTimerDirection
+    bar:SetTimerDuration(d, Enum.StatusBarInterpolation.Immediate, remaining and dir.RemainingTime or dir.ElapsedTime)
+    bar.timed = true
+    -- Kept for a countdown number over the bar.
+    bar.timerStart, bar.timerLength, bar.timerObject = start, duration, nil
+end
+
+function K.Untimed(bar, value)
+    bar.timed = nil
+    bar.timerStart, bar.timerLength, bar.timerObject = nil, nil, nil
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(value)
+end
+
+-- A pip row's count, handed whole to each pip. Returns the whole points
+-- (possibly secret) and whether the charged points changed (r.charged), which
+-- wants a repaint.
+function K.FillPips(r, class)
+    local kind = r.kind
+    local mod = K.PartialMod(kind)
+    if mod ~= r.mod or r.ranged ~= #r.pips then
+        K.SetRanges(r, mod)
+        r.ranged = #r.pips
+    end
+    local value = K.Count(kind, mod > 1)
+    K.SetAll(r, value)
+    local recharge = false
+    if kind.charged then
+        local charged = K.Charged(kind, class)
+        if not sameSet(charged, r.charged) then
+            r.charged = charged
+            recharge = true
+        end
+    end
+    local points = value
+    if mod > 1 then points = K.Count(kind, false) end
+    if not (isSecret(points) or type(points) ~= "number") then points = math.floor(points) end
+    if kind.refill then
+        -- The next point coming back: timed here from the regen, or on a
+        -- duration object the kind hands over (kind.refillOf).
+        local period, left, duration
+        if not isSecret(points) and type(points) == "number" and points < #r.pips then
+            if kind.refillOf then duration = kind.refillOf(r, points) else left, period = K.EssenceRefill(kind) end
+        end
+        for i, pip in ipairs(r.pips) do
+            local o = pip.refill
+            if duration and i == points + 1 then
+                o:SetMinMaxValues(0, 1)
+                o:SetTimerDuration(duration, Enum.StatusBarInterpolation.Immediate, Enum.StatusBarTimerDirection.ElapsedTime)
+                o.timed = true
+                o.timerStart, o.timerLength, o.timerObject = nil, nil, duration
+                o:Show()
+            elseif period and i == points + 1 then
+                K.Timer(o, GetTime() - (period - left), period)
+                o:Show()
+            else
+                o.timed = nil
+                o.timerStart, o.timerLength, o.timerObject = nil, nil, nil
+                o:Hide()
+            end
+        end
+    end
+    return points, recharge
+end
+
+-- A rune row: ready ones full, the rest filled by the client as they come
+-- back. Returns how many are ready; r.sorted = every one could be read.
+function K.FillRunes(r)
+    local runes, sorted = K.Runes(r.runes)
+    local ready = 0
+    for slot, pip in ipairs(r.pips) do
+        local rune = runes[slot]
+        local bar = pip.bar
+        bar:SetAlpha(1)
+        if rune.ready == true then
+            K.Untimed(bar, 1)
+            ready = ready + 1
+        elseif rune.ready == false and rune.start and rune.duration and rune.duration > 0 then
+            bar:SetMinMaxValues(0, 1)
+            K.Timer(bar, rune.start, rune.duration)
+        elseif rune.secretReady ~= nil then
+            -- Can't be timed or read: full, bright or dim by the game's own flag.
+            K.Untimed(bar, 1)
+            bar:SetAlphaFromBoolean(rune.secretReady, 1, K.RUNE_DIM)
+        else
+            K.Untimed(bar, 0)
+        end
+    end
+    r.sorted = sorted
+    return ready
+end
+
+-- The color a resource drawn as points has in the game: by spec for runes.
+function K.PointColor(kind)
+    return kind.specColors and kind.specColors[spec() or 0] or kind.color
+end
+
+-- The one resource of a class drawn as points, or nil.
+function K.PointsOf(class)
+    for _, kind in ipairs(K.LIST) do
+        if kind.pips and kind.classes and kind.classes[class] then return kind end
+    end
+end
+
+function K.InVehicle()
+    return plain(UnitHasVehicleUI, "player") == true
 end
 
 -- Stagger: the value (maybe secret) and your health maximum (plain or nil).

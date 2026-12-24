@@ -220,7 +220,7 @@ Sample.PARTS = {
       size = { h = { "powerHeight" } } },
     { label = "Spell icon", at = function(p) return p.cast.iconBox end, keys = { "castIcon", "castIconPos" },
       move = { spot = { "castIconPos" }, only = { outleft = true, outright = true }, owner = castOf, box = castBox } },
-    { label = "Combo points", at = at("comboRow"),
+    { label = DaylightUI.ForGame("Combo points", "Class resource"), at = at("comboRow"),
       keys = { "comboPoints", "comboPosition", "comboHeight", "comboWidth", "comboGap", "comboBorder", "comboSlant", "media.combo" },
       move = { spot = { "comboPosition" }, only = { above = true, below = true } },
       size = { h = { "comboHeight" } } },
@@ -660,6 +660,7 @@ local function refresh(s, width, maxH)
         for _, pip in ipairs(row.pips) do
             pip.bar:SetValue(u.combo)
             pip.full:SetValue(u.combo)
+            if pip.ready then pip.ready:SetValue(u.combo) end
         end
         row:Show()
     elseif s.combo then
