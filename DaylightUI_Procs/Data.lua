@@ -101,6 +101,8 @@ for _, id in ipairs(R.searing) do decimRenew[#decimRenew + 1] = id end
 -- power doesn't count. afterDodge: your dodged attack also opens it, in any
 -- stance, though the game says no outside Battle Stance (Engine.lua). combatOnly: the default of "Only in combat". off: not
 -- shown until ticked. sound "none": the default sound (buffs only the game sees).
+-- buff: the proc's own buff, read while the game shows buffs to addons (a fast
+-- proc: the boosted spell's usual speed is learned again whenever it isn't up).
 -- gameAlertOff: the game alerts for it too, and it has a signal of its own, so
 -- the game's art (which would double the flare) is turned off while it's watched.
 Data.PROCS = {
@@ -108,7 +110,7 @@ Data.PROCS = {
     { key = "trance", class = "WARLOCK", spell = 17941, mode = "trance", design = "wings", anim = "pulse", dur = 10,
       cast = R.shadowbolt, overlayIds = { 17941 }, gameAlertOff = true },
     { key = "decimation", class = "WARLOCK", spell = 440870, mode = "faster", design = "flames", anim = "pulse", dur = 10,
-      cast = R.soulfire, refs = { R.shadowbolt, R.immolate }, renew = decimRenew },
+      cast = R.soulfire, refs = { R.shadowbolt, R.immolate }, renew = decimRenew, buff = 440873 },
     { key = "conflagrate", class = "WARLOCK", spell = 1293817, mode = "usable", design = "sigil", anim = "pulse", dur = 5,
       cast = R.conflag, noPower = false, onTarget = true, cd = 10, holdCd = true, noTimer = true, combatOnly = true, off = true },
     -- Warrior

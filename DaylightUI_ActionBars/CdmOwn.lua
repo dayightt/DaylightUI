@@ -243,10 +243,12 @@ Own.PROC_TALENTS = {
 }
 
 -- The other way round: a passive talent the game's row lists whose buff is
--- another spell nobody casts, so the buff is never learned from a cast (the
--- game's data: the talent's effect triggers it). By the talent's id.
+-- another spell nobody casts, so the buff is never learned from a cast. By the
+-- talent's id.
 Own.PROC_BUFFS = {
     [1223031] = { 1238931 },   -- Improved Stormstrike
+    [440870] = { 440873 },     -- Decimation
+    [16256] = { 16257 },       -- Flurry (shaman)
 }
 
 local function spellKnown(sid)
