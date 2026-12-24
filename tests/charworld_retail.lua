@@ -49,7 +49,7 @@ local GLOBALS = { "GetHaste", "GetMasteryEffect", "GetVersatilityBonus", "GetLif
     "CR_VERSATILITY_DAMAGE_DONE", "CR_VERSATILITY_DAMAGE_TAKEN", "C_SpecializationInfo", "MAX_REPUTATION_REACTION", "GetCombatRating", "STAT_AVERAGE_ITEM_LEVEL", "STAT_AVERAGE_ITEM_LEVEL_TOOLTIP",
     "RENOWN_LEVEL_LABEL", "REPUTATION_SORT_TYPE_SHOW_ALL", "REPUTATION_SORT_TYPE_ACCOUNT", "REPUTATION_CHECKBOX_SHOW_LEGACY_REPUTATIONS",
     "GetExpansionLevel", "GetServerExpansionLevel", "LE_EXPANSION_CLASSIC", "RenownRewardUtil", "ReputationUtil", "EmbeddedItemTooltip",
-    "EJMicroButton", "EncounterJournal", "OpenEncounterJournalToJourney" }
+    "EJMicroButton", "EncounterJournal", "OpenEncounterJournalToJourney", "GetSpecializationInfoByID" }
 
 local function install(spec)
     local S = CW.state
@@ -87,6 +87,11 @@ local function install(spec)
             if s then return s[1], s[2], "", 1, s[3], s[4] end
         end,
     }
+    _G.GetSpecializationInfoByID = function(id)
+        for class, list in pairs(CR.SPECS) do
+            for _, s in ipairs(list) do if s[1] == id then return id, s[2], "", 1, s[3], class, class end end
+        end
+    end
     _G.GetSpecializationRole = function(index) return specs[index] and specs[index][3] end
     _G.LE_UNIT_STAT_STRENGTH, _G.LE_UNIT_STAT_AGILITY, _G.LE_UNIT_STAT_STAMINA, _G.LE_UNIT_STAT_INTELLECT = 1, 2, 3, 4
 

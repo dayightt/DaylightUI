@@ -36,7 +36,42 @@ DUI.WithLanguage(function()
             "RESISTANCE5_NAME", "RESISTANCE1_NAME" } },
         { id = "other", label = L["Other"], keys = {} },
     }
+    -- Retail's gear carries a main stat, stamina and ratings, as its own sheet groups them.
+    if DUI.IS_RETAIL then
+        Stats.GROUPS = {
+            { id = "attributes", label = L["Attributes"], keys = { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT",
+                "ITEM_MOD_INTELLECT_SHORT", "ITEM_MOD_STAMINA_SHORT", "RESISTANCE0_NAME" } },
+            { id = "enhancements", label = STAT_CATEGORY_ENHANCEMENTS or L["Enhancements"], keys = { "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_HASTE_RATING_SHORT",
+                "ITEM_MOD_MASTERY_RATING_SHORT", "ITEM_MOD_VERSATILITY", "ITEM_MOD_CR_LIFESTEAL_SHORT",
+                "ITEM_MOD_CR_AVOIDANCE_SHORT", "ITEM_MOD_CR_SPEED_SHORT" } },
+            { id = "other", label = L["Other"], keys = {} },
+        }
+    end
 end)
+
+-- An item for several specs names every main stat it can give; only their spec's counts
+-- (LE_UNIT_STAT: 1 Strength, 2 Agility, 4 Intellect).
+Stats.MAIN = { [1] = "ITEM_MOD_STRENGTH_SHORT", [2] = "ITEM_MOD_AGILITY_SHORT", [4] = "ITEM_MOD_INTELLECT_SHORT" }
+function Stats.MainStat(unit)
+    local S = C_SpecializationInfo
+    if type(S) ~= "table" or type(S.GetInspectSpecialization) ~= "function" or type(S.GetSpecializationInfo) ~= "function" then return nil end
+    local want = S.GetInspectSpecialization(unit)
+    local _, _, classID = UnitClass(unit)
+    if secret(want) or type(want) ~= "number" or want <= 0 or secret(classID) or type(classID) ~= "number" then return nil end
+    for i = 1, 4 do
+        local id, _, _, _, _, main = S.GetSpecializationInfo(i, false, false, nil, nil, nil, classID)
+        if id == want then return Stats.MAIN[main] end
+    end
+end
+
+local function onlyMain(r, unit)
+    local main = Stats.MainStat(unit)
+    if not main then return r end
+    for _, key in pairs(Stats.MAIN) do
+        if key ~= main then r.totals[key], r.from[key] = nil, nil end
+    end
+    return r
+end
 
 -- Keys that aren't something worn adds up: a weapon's damage per second, empty sockets.
 Stats.SKIP = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = true }
@@ -113,6 +148,7 @@ function Stats.Of(link, unit, slot)
         end
     end
     local lines, loaded = equipLines(unit, slot)
+    if DUI.IS_RETAIL then lines = {} end   -- its Equip sentences are effects, never a plain stat
     local said = {}
     for _, words in ipairs(lines) do DUI.ItemStats.Read(words, said) end
     for key, n in pairs(said) do
@@ -302,5 +338,6 @@ end
 
 function Stats.Read(unit)
     local all = DUI.Char.Gear.All(nil, unit)
+    if DUI.IS_RETAIL then return onlyMain(Stats.Sum(all, unit), unit) end   -- no attribute turns into another stat there
     return Stats.Convert(Stats.Sum(all, unit), unit, all)
 end

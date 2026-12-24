@@ -71,6 +71,20 @@ local function empty(page)
     page.shownBefore = page:IsVisible() or nil   -- trees that arrive later fade in
 end
 
+-- Each tree's name and points, in the tree's color. Retail says the hero tree last,
+-- though it sits in the middle.
+function Page.Points(data, token)
+    local T, INK, parts = tree(), Style.INK, {}
+    for i, t in ipairs(data.trees) do
+        local r, g, b = T.NameColor(t, i, token, data)
+        local nr, ng, nb = r * 0.85 + INK.LABEL[1] * 0.15, g * 0.85 + INK.LABEL[2] * 0.15, b * 0.85 + INK.LABEL[3] * 0.15
+        local num = t.spent > 0 and { Style.Pop() } or INK.OFF
+        parts[#parts + 1] = string.format("%s%s|r %s%d|r", hex(nr, ng, nb), t.name, hex(num[1], num[2], num[3]), t.spent)
+    end
+    if data.retail and #parts == 3 then parts[2], parts[3] = parts[3], parts[2] end
+    return parts
+end
+
 function Page.Fill(page)
     local unit = ns.Window.unit
     local T = tree()
@@ -109,19 +123,16 @@ function Page.Fill(page)
         T.FillTree(box, t, pitch, size, data, px)
         Style.InkText(box.pts, t.spent > 0 and "pop" or "OFF")   -- points are a number a glance needs
         if fresh then DUI.Motion.Tween(box, 0, 1, DUI.Motion.FAST, function(a) box:SetAlpha(a) end) end
-        local r, g, b = T.NameColor(t, i, token, data)
-        local nr, ng, nb = r * 0.85 + INK.LABEL[1] * 0.15, g * 0.85 + INK.LABEL[2] * 0.15, b * 0.85 + INK.LABEL[3] * 0.15
-        local num = t.spent > 0 and { Style.Pop() } or INK.OFF
-        parts[#parts + 1] = string.format("%s%s|r %s%d|r", hex(nr, ng, nb), t.name, hex(num[1], num[2], num[3]), t.spent)
     end
     for i = n + 1, #page.trees do page.trees[i]:Hide() end
-    page.split:SetText(table.concat(parts, "  ·  "))
+    page.split:SetText(table.concat(Page.Points(data, token), "  ·  "))
     page.drawn = key
     page.shownBefore = true
 end
 
 -- Lift-in order: trees left to right, then the points line.
 function Page.Pieces(page)
+    if ns.RetailTalents and not page.note:IsShown() then return ns.RetailTalents.Pieces(page) end
     local out = {}
     for _, box in ipairs(page.trees) do if box:IsShown() then out[#out + 1] = box end end
     out[#out + 1] = page.note:IsShown() and page.note or page.split
@@ -129,4 +140,4 @@ function Page.Pieces(page)
 end
 
 ns.PAGES[#ns.PAGES + 1] = { id = "talents", text = TALENTS or L["Talents"], Build = Page.Build, Fill = Page.Fill,
-    pieces = Page.Pieces }
+    pieces = Page.Pieces, size = ns.RetailTalents and ns.RetailTalents.Size or nil }

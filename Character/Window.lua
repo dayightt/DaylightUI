@@ -64,7 +64,8 @@ Window.STAT_EVENTS = { UNIT_AURA = true, UNIT_ATTACK = true, CHARACTER_POINTS_CH
     PLAYER_TALENT_UPDATE = true, PLAYER_DAMAGE_DONE_MODS = true, SPEED_UPDATE = true }
 -- Retail's own stats and a spec change, from its sheet's event list.
 if DUI.IS_RETAIL then
-    for _, e in ipairs({ "MASTERY_UPDATE", "LIFESTEAL_UPDATE", "AVOIDANCE_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED" }) do
+    for _, e in ipairs({ "MASTERY_UPDATE", "LIFESTEAL_UPDATE", "AVOIDANCE_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED",
+        "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" }) do
         Window.STAT_EVENTS[e] = true
     end
     Window.EVENTS[#Window.EVENTS + 1] = "PLAYER_AVG_ITEM_LEVEL_UPDATE"
@@ -213,6 +214,15 @@ function Window.PaintTabs()
     for _, b in ipairs(f.tabs) do b.Pick(b.id == f.current, true) end
 end
 
+-- Your spec's id, or nil before you've picked one.
+local function ownSpec()
+    local S = C_SpecializationInfo
+    if type(S) ~= "table" or type(S.GetSpecialization) ~= "function" or type(S.GetSpecializationInfo) ~= "function" then return nil end
+    local index = S.GetSpecialization()
+    if DUI.IsSecret(index) or type(index) ~= "number" then return nil end
+    return (S.GetSpecializationInfo(index))
+end
+
 function Window.PaintHeader()
     local f = ns.window
     local className, token = UnitClass("player")
@@ -223,6 +233,7 @@ function Window.PaintHeader()
     f.nameButton:SetWidth(type(w) == "number" and math.max(1, w) or 1)
     local race = UnitRace and UnitRace("player") or ""
     local class = className and ns.Colors.Wrap(className, Style.ClassColor(token)) or ""
+    if DUI.IS_RETAIL then class = ns.Colors.SpecAndClass(ownSpec(), "player", class) end
     f.sub:SetText(string.format(L["Level %s %s %s"], ns.Colors.Wrap(tostring(UnitLevel("player") or 1), Style.Pop()), race or "", class))
 end
 
@@ -416,6 +427,7 @@ function Window.OnEvent(_, event, ...)
         DUI.Pad.Refresh(f)   -- A's hint follows a spell starting or stopping its wait for an item
         return
     end
+    if event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" then Window.PaintHeader() end   -- the header names your spec on retail
     if Window.STAT_EVENTS[event] then return Window.RefreshStats() end
     if not Window.Wants(f.current, event) then return end
     local def = f.current and Window.pages[f.current]

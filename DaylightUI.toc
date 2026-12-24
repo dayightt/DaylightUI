@@ -184,6 +184,7 @@ Book\Module.lua
 Inspect\Defaults.lua
 Inspect\Model.lua
 Inspect\Gear.lua
+Inspect\RetailTalents.lua
 Inspect\Talents.lua
 Inspect\Stats.lua
 Inspect\StatsPanel.lua
