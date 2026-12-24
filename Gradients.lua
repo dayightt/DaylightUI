@@ -387,6 +387,10 @@ end
 -- color as secret numbers.
 Gradients.CLASS_IDS = { WARRIOR = 1, PALADIN = 2, HUNTER = 3, ROGUE = 4, PRIEST = 5,
     DEATHKNIGHT = 6, SHAMAN = 7, MAGE = 8, WARLOCK = 9, DRUID = 11 }
+-- Retail's other classes. WoW: Forever has none of them, so it makes no layers for them.
+if DUI.IS_RETAIL then
+    Gradients.CLASS_IDS.MONK, Gradients.CLASS_IDS.DEMONHUNTER, Gradients.CLASS_IDS.EVOKER = 10, 12, 13
+end
 Gradients.CLASS_SHEET = DUI.MEDIA .. "classcell-" -- .. id .. ".png", a 4 x 4 sheet
 
 -- A player whose class the game hides: returns its (secret) class id, else

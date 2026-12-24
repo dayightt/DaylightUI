@@ -1170,6 +1170,7 @@ end
 Style.CLASS_ICON_TOKENS = {
     WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true,
     SHAMAN = true, MAGE = true, WARLOCK = true, DRUID = true,
+    DEATHKNIGHT = true, MONK = true, DEMONHUNTER = true, EVOKER = true,
 }
 function Style.ClassIcon(token)
     if type(token) ~= "string" or isSecret(token) then return nil end

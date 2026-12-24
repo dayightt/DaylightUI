@@ -613,6 +613,8 @@ UF.CLASS_ICONS = {
     WARRIOR = "class\\warrior.tga", PALADIN = "class\\paladin.tga", HUNTER = "class\\hunter.tga",
     ROGUE = "class\\rogue.tga", PRIEST = "class\\priest.tga", SHAMAN = "class\\shaman.tga",
     MAGE = "class\\mage.tga", WARLOCK = "class\\warlock.tga", DRUID = "class\\druid.tga",
+    DEATHKNIGHT = "class\\deathknight.tga", MONK = "class\\monk.tga", DEMONHUNTER = "class\\demonhunter.tga",
+    EVOKER = "class\\evoker.tga",
 }
 -- The pack's folder names, newest first. It used to be ElvUI_JiberishIcons.
 UF.ICON_PACKS = { "JiberishIcons", "ElvUI_JiberishIcons" }
@@ -629,6 +631,11 @@ UF.ICON_STYLE_ORDER = { "daylight", "game", "daylightbare", "fabled", "fabledcla
 UF.ICON_NEW_PACK_ONLY = { fabledclass = true, fabledregalia = true }
 -- The classes in this game, for the per-class picks.
 UF.ICON_CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
+if DUI.IS_RETAIL then
+    for _, token in ipairs({ "DEATHKNIGHT", "MONK", "DEMONHUNTER", "EVOKER" }) do
+        UF.ICON_CLASSES[#UF.ICON_CLASSES + 1] = token
+    end
+end
 -- The pack's spec sheet (8 x 8, filled row by row): this game's classes' specs,
 -- keyed by spec ID, with their square on the sheet.
 UF.ICON_SPECS = {
@@ -799,7 +806,7 @@ end
 -- (id - X) slots right of the portrait, so only the right class's window
 -- covers it; the pictures stay on the portrait and the others clip away.
 -- Built the first time a hidden class shows, so only in battlegrounds.
-UF.HIDDEN_MAX_ID = 11 -- the highest class id (druid)
+UF.HIDDEN_MAX_ID = DUI.ForGame(11, 13) -- the highest class id (druid, or retail's evoker)
 
 local function hiddenIcons(p)
     if p.hiddenIcons then return p.hiddenIcons end
@@ -6419,9 +6426,9 @@ local function endsCurve(lo, hi, empty, full)
     return c
 end
 
-function UF.PowerEndsAlpha(u, lo, hi, empty, full)
+function UF.PowerEndsAlpha(u, lo, hi, empty, full, powerType)
     local c = endsCurve(lo, hi, empty, full)
-    if c and UnitPowerPercent then return UnitPowerPercent(u, nil, false, c) end
+    if c and UnitPowerPercent then return UnitPowerPercent(u, powerType, false, c) end
     return hi
 end
 

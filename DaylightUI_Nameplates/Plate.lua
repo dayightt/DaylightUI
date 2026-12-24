@@ -1629,7 +1629,7 @@ end
 -- unit's own class's window lands over the name.
 Plate.CLASS_SLOT = 1000 -- window width: wider than any name
 Plate.CLASS_SLOT_H = 400 -- window height: covers the name and guild line wherever they sit
-Plate.CLASS_MAX = 12 -- bar range: past the highest class id
+Plate.CLASS_MAX = DUI.ForGame(12, 14) -- bar range: past the highest class id
 
 local function classText(p)
     if p.classText then return p.classText end

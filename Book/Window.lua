@@ -39,7 +39,8 @@ Book.TOP = -104   -- fallback when there's no game frame to read: the game's cen
 -- Fallback class icons from the core media, used when the UnitFrames module
 -- isn't loaded to report the chosen icon style.
 Book.ICONS = { WARRIOR = "warrior.tga", PALADIN = "paladin.tga", HUNTER = "hunter.tga", ROGUE = "rogue.tga",
-    PRIEST = "priest.tga", SHAMAN = "shaman.tga", MAGE = "mage.tga", WARLOCK = "warlock.tga", DRUID = "druid.tga" }
+    PRIEST = "priest.tga", SHAMAN = "shaman.tga", MAGE = "mage.tga", WARLOCK = "warlock.tga", DRUID = "druid.tga",
+    DEATHKNIGHT = "deathknight.tga", MONK = "monk.tga", DEMONHUNTER = "demonhunter.tga", EVOKER = "evoker.tga" }
 
 function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key] end
 
