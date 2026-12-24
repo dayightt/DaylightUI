@@ -20,7 +20,12 @@ Layers.STEP = 12
 Layers.STRATA_RANK = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6,
                        FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
 
-local function frameOf(unit) return unit == "personal" and ns.Personal.frame or (ns.frames and ns.frames[unit]) end
+-- A stacked set's frames all take one list; its first stands for them (Stacks.lua).
+local STACKED = DUI.IS_RETAIL and { boss = "Boss", arena = "Arena" } or {}
+local function frameOf(unit)
+    if STACKED[unit] then return ns[STACKED[unit]].buttons[1] end
+    return unit == "personal" and ns.Personal.frame or (ns.frames and ns.frames[unit])
+end
 
 local function db() return ns.module and ns.module.db end
 
@@ -36,7 +41,8 @@ local LIVE_AURAS = { target = "auras", player = "playerAuras", focus = "focusAur
 local function auraRow(unit, kind)
     return function(f)
         local set = f.sampleAuras
-        if not set then set = unit == "personal" and ns.Personal.auras or ns[LIVE_AURAS[unit]] end
+        if not set and STACKED[unit] then set = f.auras end
+        if not set and not STACKED[unit] then set = unit == "personal" and ns.Personal.auras or ns[LIVE_AURAS[unit]] end
         local row = set and set[kind]
         if not row then return nil end
         -- Sample icons (the options preview, test mode) draw on a holder beside the row.
@@ -123,6 +129,10 @@ local PVP = statusIcon("pvp", "PvP flag", "pvp")
 local REST = statusIcon("rest", "Resting", "rest", function(st) return st.icons.combat end)
 local function debuffs(unit) return part("debuffs", "Debuffs", auraRow(unit, "debuffs")) end
 local function buffs(unit) return part("buffs", "Buffs", auraRow(unit, "buffs")) end
+-- One of these per frame, so it has no handle of its own.
+local function stackedCast()
+    return part("castbar", "Cast bar", function(f) return f.casts and f.casts.own end, { ownLayer = true })
+end
 local function castbar(unit, field)
     return part("castbar", "Cast bar", function(f) if not f.layerPreview then return ns[field] end end,
         { free = function() return castFree(unit) end, ownLayer = true,
@@ -171,6 +181,10 @@ Layers.PARTS = {
         { NAME, part("happiness", "Pet happiness", happinessOf, { foreverOnly = true }) }),
     personal = { debuffs("personal"), buffs("personal") },
 }
+for unit in pairs(STACKED) do
+    Layers.PARTS[unit] = extraTexts({ stackedCast(), HEALTH, power(unit), debuffs(unit), buffs(unit),
+        NAME, HEALTH_TEXT, POWER_TEXT }, { PORTRAIT, MARKER, LEVEL, LEADER, PVP })
+end
 
 -- Retail's class resources, one part each, over the power bar. Only the ones
 -- your class has take part (uses).
@@ -570,7 +584,13 @@ function Layers.ApplyTo(f, unit)
 end
 
 function Layers.Apply()
-    for unit in pairs(Layers.PARTS) do Layers.ApplyTo(frameOf(unit), unit) end
+    for unit in pairs(Layers.PARTS) do
+        if STACKED[unit] then
+            for _, b in ipairs(ns[STACKED[unit]].buttons) do Layers.ApplyTo(b, unit) end
+        else
+            Layers.ApplyTo(frameOf(unit), unit)
+        end
+    end
     -- An open unlock editor grays Bring forward and Send back from the new levels.
     DUI.Movers.RefreshEditor()
 end

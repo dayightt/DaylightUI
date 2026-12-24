@@ -71,6 +71,26 @@ local RECIPES = {
         return ReadyCheckFrame
     end },
     ui = { about = "the screen after login: unit frames, bars, panel, chat", open = function() end },
+    bossframes = { about = "retail: test mode's boss and arena frames [below|above|slide|free: where their cast bars sit] [auras]",
+      game = "retail", world = "retailworld", without = { "actionbars", "bags", "quests", "auctionhouse" },
+      before = function(RW) RW.Player({ class = "MAGE" }) end,
+      open = function(DUI, arg)
+        local ns = DUI:GetModule("UnitFrames").ns
+        arg = arg or ""
+        for _, k in ipairs({ "boss", "arena" }) do
+            local at = arg:match("below") or arg:match("above") or arg:match("slide") or arg:match("free")
+            if at then DUI:Set("UnitFrames", k .. "Castbar.at", at) end
+            if arg:find("auras") then DUI:Set("UnitFrames", k .. "Auras.debuffs", true); DUI:Set("UnitFrames", k .. "Auras.buffs", true) end
+        end
+        stub.RunTimers()
+        DUI.SetTestMode(true)
+        stub.UnitWatch()
+        stub.RunTimers()
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", ns.Boss.holder, "TOPLEFT", -190, 50)
+        box:SetPoint("BOTTOMRIGHT", ns.Arena.holder, "BOTTOMRIGHT", 110, -40)
+        return box
+      end },
     raidpets = { about = "test mode's raid of 20 with the pets on [left|free: that spot] [wide: pets 20 px wider, 6 shorter]", open = function(DUI, arg)
         local ns = DUI:GetModule("UnitFrames").ns
         DUI:Set("UnitFrames", "raid.pets.show", true)

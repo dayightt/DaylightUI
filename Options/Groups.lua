@@ -15,6 +15,11 @@ local UNIT_FRAMES = {
     "UnitFrames.druidbars", "UnitFrames.personal", "UnitFrames.extras", "UnitFrames.clickcast",
     "UnitFrames.auralists", "UnitFrames.leader",
 }
+if DUI.IS_RETAIL then
+    for i, id in ipairs(UNIT_FRAMES) do
+        if id == "UnitFrames.arena" then table.insert(UNIT_FRAMES, i, "UnitFrames.boss") break end
+    end
+end
 
 -- Top to bottom. heading starts a run of groups under a small title. A page
 -- that isn't registered in a given game (its module off, the controller mode

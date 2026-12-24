@@ -152,6 +152,10 @@ end
 -- Page id -> its aura settings and inner end (the side the rows grow toward).
 PageSample.AURA_SETS = { target = { key = "targetAuras", side = "left" }, player = { key = "playerAuras", side = "right" },
                          focus = { key = "focusAuras", side = "right" }, pet = { key = "petAuras", side = "right" } }
+if DUI.IS_RETAIL then
+    PageSample.AURA_SETS.boss = { key = "bossAuras", side = "left" }
+    PageSample.AURA_SETS.arena = { key = "arenaAuras", side = "left" }
+end
 PageSample.AURA_PARTS = {}
 for id, a in pairs(PageSample.AURA_SETS) do
     PageSample.AURA_PARTS[id] = { auraRow(a.key, "debuff"), auraRow(a.key, "buff") }
@@ -416,6 +420,7 @@ end
 
 local function specOf(unit)
     if unit == "arena" then return ns.Arena.Spec(1) end
+    if unit == "boss" then return ns.Boss.Spec(1) end
     if unit == "partyTarget" then return ns.PartyTargets.SPEC end
     for _, spec in ipairs(ns.SPECS) do
         if spec.unit == unit then return spec end
@@ -433,6 +438,7 @@ local function sampleUnit(id)
         return s
     end
     if id == "arena" then return ns.Arena.SAMPLES[1] end
+    if id == "boss" then return ns.Boss.SAMPLES[1] end
     if id == "partyTarget" then return ns.PartyTargets.PageSample() end
     return ns.Test.SampleFor(id)
 end
@@ -520,6 +526,7 @@ local function refreshSingle(s, width, maxH)
         local a = d[PageSample.AURA_SETS[s.id].key]
         if s.id == "target" then s.auras.aboveLift, s.auras.buffDrop = ns.TargetAuraRoom(d) end
         if s.id == "focus" then s.auras.aboveLift, s.auras.buffDrop = ns.FocusAuraRoom(d) end
+        if s.id == "boss" or s.id == "arena" then s.auras.aboveLift, s.auras.buffDrop = ns.Stacks.AuraRoom(d, s.id) end
         Auras.Apply(s.auras, a)
         local top, bottom = Auras.Place(s.auras, f, cfg)
         Auras.ShowSample(s.auras, f, a, ns.Test.AURAS)
@@ -862,7 +869,13 @@ end
 -- frame and its bar; the Cast Bars page has one chip per kind of bar.
 
 PageSample.CAST_KINDS = { "player", "target", "focus", "party" }
-PageSample.CAST_LABELS = { player = "Your cast bar", target = "Target cast bar", focus = "Focus cast bar", party = "Party cast bars" }
+PageSample.CAST_LABELS = { player = "Your cast bar", target = "Target cast bar", focus = "Focus cast bar", party = "Party cast bars",
+                           boss = "Boss cast bars", arena = "Arena cast bars" }
+if DUI.IS_RETAIL then
+    for _, kind in ipairs({ "boss", "arena" }) do PageSample.CAST_KINDS[#PageSample.CAST_KINDS + 1] = kind end
+end
+-- A real unit of each kind: the color code asks the game about it (false would error there).
+local CAST_UNITS = { party = "party1", boss = "boss1", arena = "arena1" }
 -- The bar's own settings a click on it can open, by field.
 PageSample.CAST_FIELDS = { "at", "x", "y", "width", "height", "showIcon", "slant", "slantLeft", "slantUnder", "slantUnderLeft", "ownAngle", "lean", "reverseFill",
                            "strata", "spell.size", "time.size", "spell.show", "time.show", "media.bar", "media.font" }
@@ -882,8 +895,7 @@ end
 
 -- One bar of a kind in a stage (a frame): made once, drawn from the settings each time.
 local function castBar(stage, kind)
-    -- A real unit token: the color code asks the game about it (false would error there).
-    local unit = kind == "party" and "party1" or kind
+    local unit = CAST_UNITS[kind] or kind
     local h = ns.CastBar.Create(unit, nil, nil, { kind = kind, parent = stage, preview = true })
     h:EnableMouse(false)   -- display only, the strip's hotspots take the clicks
     h.preview = true
@@ -950,9 +962,9 @@ local function castBars(s, f, kind)
     local CB = ns.CastBar
     local bars = {}
     if kind ~= "player" and f.power then
-        bars.inside = CB.Create(kind, f, f.power, { kind = kind, preview = true })
+        bars.inside = CB.Create(CAST_UNITS[kind] or kind, f, f.power, { kind = kind, preview = true })
     end
-    bars.near = CB.Create(kind, nil, nil, { kind = kind, parent = f, preview = true })
+    bars.near = CB.Create(CAST_UNITS[kind] or kind, nil, nil, { kind = kind, parent = f, preview = true })
     bars.near.near = f
     for _, h in pairs(bars) do
         h:EnableMouse(false)   -- display only, the strip's hotspots take the clicks

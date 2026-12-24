@@ -87,3 +87,18 @@ T.test("switched off: no frames, the game's arena frame left alone", function()
     T.falsy(ns.Arena.buttons[1].__unitWatch)
     T.eq(CompactArenaFrame:GetParent(), UIParent)
 end)
+
+T.test("PvP frames: a raid marker set or cleared on a carrier shows at once", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.units.arena1 = { name = "Dalinar", class = "WARRIOR", isPlayer = true, enemy = true, reaction = 2, health = 40, maxHealth = 100 }
+    stub.UnitWatch()
+    stub.FireEvent("ARENA_OPPONENT_UPDATE", "arena1", "seen")
+    stub.RunTimers()
+    local b = ns.Arena.buttons[1]
+    T.truthy(b:IsShown())
+    T.falsy(b.marker:IsShown())
+    stub.units.arena1.raidTarget = 8
+    stub.FireEvent("RAID_TARGET_UPDATE")
+    stub.RunTimers()
+    T.truthy(b.marker:IsShown())
+end)

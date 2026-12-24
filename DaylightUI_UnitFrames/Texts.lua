@@ -35,6 +35,7 @@ Texts.SEP_LABELS = { space = "A space", dot = "A dot ( \194\183 )", bar = "A bar
                      dash = "A dash ( - )" }
 -- The frames that have slots (Defaults.lua).
 Texts.FRAMES = { player = true, target = true, focus = true, party = true, raid = true }
+if DUI.IS_RETAIL then Texts.FRAMES.boss, Texts.FRAMES.arena = true, true end
 -- Which update writes which kind: the frame's health, power and identity
 -- updates, PLAYER_FLAGS_CHANGED (flags: AFK, DND), and the roster (group).
 local ON = { health = { health = true, status = true }, power = { power = true },

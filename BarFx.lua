@@ -773,6 +773,11 @@ BarFx.HOMES = {
     },
     ActionBars = { "cdmBarFx" },
 }
+if DUI.IS_RETAIL then
+    for _, path in ipairs({ "boss.barFx.health", "boss.barFx.power", "bossCastbar.barFx", "arenaCastbar.barFx" }) do
+        table.insert(BarFx.HOMES.UnitFrames, path)
+    end
+end
 
 -- The style keys of every home but skip (the setup guide's card sets one and
 -- these along with it): a key of module itself, the others as { module, key }.

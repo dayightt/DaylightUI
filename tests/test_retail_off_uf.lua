@@ -393,30 +393,6 @@ local function enemySeen()
     stub.RunTimers()
 end
 
-T.test("retail off: the game's arena frames are left alone, and Daylight UI shows none beside them", function()
-    local DUI, ns = login("retail", arenaWorld)
-    T.eq(DUI:Get("UnitFrames", "arena.enabled"), true, "the setting says on")
-    enemySeen()
-    ns.Blizzard.HideArena()
-    for _, f in ipairs({ CompactArenaFrame, ArenaEnemyFramesContainer }) do
-        T.truthy(f:IsShown(), f:GetName())
-        T.eq(f:GetParent(), UIParent, f:GetName())
-    end
-    for _, b in ipairs(ns.Arena.buttons) do
-        T.falsy(b:IsShown())
-        T.falsy(b.__unitWatch, "never shows for an arena enemy")
-    end
-    T.truthy(DUI.SetTestMode(true))
-    T.falsy(ns.Arena.buttons[1]:IsShown(), "no samples")
-    DUI.SetTestMode(false)
-    stub.RunTimers()
-    T.falsy(ns.Arena.buttons[1].__unitWatch, "still off after test mode")
-    T.truthy(DUI.Movers.Get("unitframes.arena").suspended, "no handle to place")
-    T.isnil(DUI.Options.GetPage("UnitFrames.arena"), "its page is gone")
-    T.eq(#stub.errors, 0, errors())
-    _G.CompactArenaFrame, _G.ArenaEnemyFramesContainer = nil, nil
-end)
-
 T.test("forever: the PvP frames replace the game's arena frames", function()
     local DUI, ns = login(nil, arenaWorld)
     enemySeen()

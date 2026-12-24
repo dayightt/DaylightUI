@@ -39,7 +39,7 @@ local function angleRows(o)
           disabled = function(get) return dis(get) or get(o.own) ~= true end, hidden = o.hidden },
     }
 end
-local INNER_END = { target = "left", targettarget = "left", pettarget = "left", arena = "left" }
+local INNER_END = { target = "left", targettarget = "left", pettarget = "left", arena = "left", boss = "left" }
 local function frameEndRows(prefix, id, name, disabled, portrait, note)
     local k = function(s) return prefix .. "." .. s end
     local inner = INNER_END[id] or "right"
@@ -895,13 +895,13 @@ end
 -- the page's settings key, hidden (optional) hides the card.
 local COPY_NAMES = { player = "Player", target = "Target", focus = "Focus", targettarget = "Target of Target", focustarget = "Focus Target",
                      pet = "Pet", pettarget = "Pet Target", party = "Party", raid = "Raid 10", raid20 = "Raid 20", raid40 = "Raid 40",
-                     arena = "PvP Frames", partyTarget = "Party Targets" }
+                     arena = DaylightUI.ForGame("PvP Frames", "Arena Frames"), boss = "Boss Frames", partyTarget = "Party Targets" }
 local copyPick = {}
 local function copyCard(id, hidden)
     local function others()
         local values, order = {}, {}
         for _, key in ipairs(ns.COPY_FRAMES) do
-            if key ~= id and not (key == "arena" and onRetail()) then values[key], order[#order + 1] = COPY_NAMES[key], key end
+            if key ~= id then values[key], order[#order + 1] = COPY_NAMES[key], key end
         end
         return values, order
     end
@@ -1186,6 +1186,14 @@ local PLAYER_AURA_GROUPS = unitAuraCards("playerAuras", true, {
 local FOCUS_AURA_GROUPS = unitAuraCards("focusAuras", false, {
     debuffs = "Over the focus from its right end. Only yours by default.",
     buffs = "Small icons over the focus from its left end." })
+
+-- Bosses and arena opponents (retail), off until switched on like the focus's.
+local function stackAuras(unit)
+    if not ns.DEFAULTS[unit .. "Auras"] then return nil end
+    return unitAuraCards(unit .. "Auras", false, {
+        debuffs = "Over each frame from its right end. Only yours by default.",
+        buffs = "Small icons over each frame from its left end." })
+end
 
 local PET_AURA_GROUPS = unitAuraCards("petAuras", "pet", {
     debuffs = "Every debuff on your pet, under its frame.",
@@ -1948,9 +1956,13 @@ local function framePage(id, label, desc, opts)
         frame[#frame + 1] = { type = "toggle", key = k("fillVertical"), label = "Fill upward",
             desc = "The health bar fills bottom to top instead of across.", disabled = shown }
     end
+    if opts.direction then
+        frame[#frame + 1] = { type = "dropdown", key = k("direction"), label = "Frames grow", values = ns.Stacks.GROW_LABELS, order = ns.Stacks.GROW_ORDER,
+            desc = "Which way the next frame goes from the first one.", disabled = shown }
+    end
     if opts.spacing then
-        frame[#frame + 1] = { type = "slider", key = k("spacing"), label = "Frame spacing", min = 0, max = 80, step = 1,
-            desc = id == "arena" and "The gap between one PvP frame and the next." or "The gap between one party frame and the next.", disabled = shown }
+        frame[#frame + 1] = { type = "slider", key = k("spacing"), label = "Frame spacing", min = 0, max = opts.maxSpacing or 80, step = 1,
+            desc = opts.spacingDesc or "The gap between one party frame and the next.", disabled = shown }
     end
     if opts.portrait then
         -- Any pick, even the same one again, ends what an older profile's NPCs kept (UF.NpcLook).
@@ -2563,6 +2575,7 @@ local function framePage(id, label, desc, opts)
     if opts.auraGroups then
         for _, card in ipairs(extraAuraCards(id, k("enabled"))) do groups[#groups + 1] = card end
     end
+    for _, card in ipairs(opts.moreCards or {}) do groups[#groups + 1] = card end
     -- The page's "Test frame" switch shows just this frame (not for the player,
     -- which is always real). Its live sample sits above its settings.
     local preview = id ~= "player" and { id } or nil
@@ -2593,12 +2606,15 @@ end
 -- there. ownSize: a bar of its own (not inside the frame, not hung under it).
 local CB = ns.CastBar
 -- Each cast bar's name at the start of its row labels.
-local CAST_WHO = { player = "Your cast bar", target = "Target cast bar", focus = "Focus cast bar", party = "Party cast bar" }
+local CAST_WHO = { player = "Your cast bar", target = "Target cast bar", focus = "Focus cast bar", party = "Party cast bar",
+                   boss = "Boss cast bar", arena = "Arena cast bar" }
+-- The bars with one per frame of a stack or group: "free" is beside each frame.
+local BESIDE = { party = true, boss = true, arena = true }
 local function atChoice(unit, desc)
     local values = {}
     for _, v in ipairs(CB.AT[unit]) do values[v] = CB.AT_LABELS[v] end
     if unit == "player" then values.below = "Under the frame (slides out)" end
-    if unit == "party" then values.free = "Detached, beside the frame" end
+    if BESIDE[unit] then values.free = "Detached, beside the frame" end
     -- In a style with a power line it's a thin line, and with power bars off there's
     -- none, so no cast can go inside it. A bar set to sit there sits below
     -- instead (CB.At).
@@ -2634,12 +2650,14 @@ local function nudge(unit, axis)
     local x = axis == "x"
     return { type = "slider", key = unit .. "Castbar." .. axis, label = CAST_WHO[unit] .. (x and " left / right" or " up / down"),
              min = x and -200 or -100, max = x and 200 or 100, step = 1, unit = "px",
-             desc = x and "Above or below the frame: moves the bar sideways from the middle."
+             desc = BESIDE[unit] and (x and "Above, below or beside the frame: moves the bar sideways from its spot."
+                     or "Above, below or beside the frame: moves the bar up or down from its spot.")
+                 or x and "Above or below the frame: moves the bar sideways from the middle."
                  or "Above or below the frame: moves the bar up or down.",
              disabled = function(get)
                  local at = atOf(get, unit)
                  if not x and at == "middle" then return get(unit .. "Castbar.enabled") ~= true end
-                 return get(unit .. "Castbar.enabled") ~= true or not (at == "above" or (at == "below" and unit ~= "player"))
+                 return get(unit .. "Castbar.enabled") ~= true or not (at == "above" or (at == "below" and unit ~= "player") or (at == "free" and BESIDE[unit]))
              end }
 end
 -- Above or below the frame, the bar can take the frame's width (fitFrame).
@@ -3068,6 +3086,48 @@ local FOCUS_CAST = {
     castShell("focusCastbar", notOwnSize("focus")),
     castTextCard("focus", "Focus", "your focus's"),
 }
+-- Bosses and arena opponents (retail): the focus's rows, one bar beside or in each
+-- frame. first: its name in labels ("Boss"), whose: in sentences ("each boss's").
+local function stackCast(unit, first, whose)
+    if not ns.DEFAULTS[unit .. "Castbar"] then return nil end
+    local k = function(field) return unit .. "Castbar." .. field end
+    local who, on = CAST_WHO[unit], off(unit .. "Castbar.enabled")
+    local free = function(get) return get(k("enabled")) ~= true or atOf(get, unit) ~= "free" end
+    local ends = castEnds(unit, endsOff(unit), endsOff(unit), "Not inside the frame. Sliding out under it or matching it above or below, it wears the frame's ends while it follows the Slant angle, and these once it has its own angle.")
+    local angle, bars = castAngle(unit, whose), barRows(k("media.bar"), whose .. " cast bar", who, on)
+    return {
+        { label = who, switch = k("enabled"), items = {
+            { type = "toggle", key = k("enabled"), label = "Show " .. string.lower(first) .. " cast bars",
+              desc = "Casts on " .. whose .. " own frame, while they last. They use the target cast bar's colors." },
+            atChoice(unit, "Inside the frame it covers the power bar, as wide as it (in the Ribbon style it sits below the frame instead). Above, below or beside the frame it's a bar you size here. Under the frame it slides out during a cast, and the buffs below keep room for it."),
+            { type = "dropdown", key = k("spot"), label = who .. " side", values = ns.PartyCasts.SPOTS, order = ns.PartyCasts.SPOT_ORDER,
+              desc = "Which side of each frame a detached cast bar sits on.", disabled = free },
+            nudge(unit, "x"),
+            nudge(unit, "y"),
+            fitRow(unit),
+            { type = "slider", key = k("width"), label = who .. " width", min = 80, max = 500, step = 1,
+              desc = "How wide " .. whose .. " cast bar is. Not inside the frame, or while it matches the frame's width.",
+              disabled = notOwnWidth(unit) },
+            { type = "slider", key = k("height"), label = who .. " height", min = 8, max = 40, step = 1,
+              desc = "How tall " .. whose .. " cast bar is. Not inside the frame, where it takes the power bar's place.",
+              disabled = notOwnSize(unit) },
+            bars[1], bars[2],
+            fontRow(k("media.font"), who .. " font", "The spell name and time on " .. whose .. " cast bar", on),
+            { type = "toggle", key = k("showIcon"), label = who .. " spell icon",
+              desc = "The spell's icon at the end of " .. whose .. " cast bar. Not inside the frame or sliding out under it.",
+              disabled = notOwnBar(unit) },
+            ends[1], ends[2], angle[1], angle[2],
+            { type = "toggle", key = k("reverseFill"), label = who .. " fills right to left",
+              desc = "The cast bar fills from the right. Not inside the frame or sliding out under it.",
+              disabled = notOwnBar(unit) },
+            strataRow(k("strata"), who .. " layer", "The layer " .. whose .. " cast bar draws in.",
+                notOwnBar(unit), " Inside the frame or sliding out under it, it draws with the frame instead. Same as frame keeps it with the frame wherever it stands.", true),
+        } },
+        castShell(unit .. "Castbar", notOwnSize(unit)),
+        castTextCard(unit, first, whose),
+    }
+end
+
 local PARTY_CAST = {
     { label = "Party cast bars", switch = "partyCastbar.enabled", items = {
         { type = "toggle", key = "partyCastbar.enabled", label = "Show party cast bars",
@@ -3115,6 +3175,53 @@ end
 -- Row builders the Player page's Resources tab shares (ResourceOptions.lua).
 ns.OptionRows = { barRows = barRows, fontRow = fontRow, stopsRows = stopsRows, angleRows = angleRows, shellCard = shellCard }
 
+-- Forever's PvP frames (flag carriers); on retail your arena opponents, with a cast
+-- bar, auras and what the game shows beside them (ArenaParts.lua).
+local ARENA_PAGE, BOSS_PAGE
+if DaylightUI.IS_RETAIL then
+    local function icon(key, label, what, max, desc)
+        local k = function(s) return "arena." .. key .. "." .. s end
+        local dis = offAny("arena.enabled", k("show"))
+        return { label = label, desc = desc, switch = k("show"), tab = "Extras", items = {
+            { type = "toggle", key = k("show"), label = label, desc = what, disabled = off("arena.enabled") },
+            { type = "slider", key = k("size"), label = label .. " size", min = 10, max = max, step = 1, unit = "px",
+              desc = "How big the icons are.", disabled = dis },
+            { type = "slider", key = k("x"), label = label .. " left / right", min = -200, max = 200, step = 1, unit = "px",
+              desc = "Moves it sideways from its spot.", disabled = dis },
+            { type = "slider", key = k("y"), label = label .. " up / down", min = -100, max = 100, step = 1, unit = "px",
+              desc = "Moves it up or down from its spot.", disabled = dis },
+        } }
+    end
+    ARENA_PAGE = framePage("arena", "Arena Frames", "Your opponents in an arena, and flag carriers in a battleground. Right-click one to set it as your focus.",
+        { castCards = stackCast("arena", "Arena", "each opponent's"), auras = stackAuras("arena"),
+          power = true, powerToggle = true, powerPos = true, tab = true, healthText = true, textPos = true, marker = true, portrait = true,
+          spacing = true, maxSpacing = 120, spacingDesc = "The gap between one arena frame and the next.", direction = true,
+          strataWhat = "The layer the arena frames draw in.",
+          showLabel = "Show the arena frames", showDesc = "Turn the arena frames on or off. When off, the game shows its own after a reload.",
+          moreCards = {
+              icon("trinket", "Trinket", "Each opponent's crowd control trinket beside their frame, with its cooldown.", 60),
+              icon("cc", "Crowd control", "The crowd control on each opponent beside their frame, with the time left.", 80),
+              icon("dr", "Diminishing returns", "The game's icons for how much shorter your next stun, root or fear on them lasts, under each frame.", 40),
+              { label = "Out of sight", tab = "Extras", items = {
+                  { type = "toggle", key = "arena.showPrep", label = "Specs before the match",
+                    desc = "Shows each opponent's class and spec while you wait for the gates to open.", disabled = off("arena.enabled") },
+                  { type = "toggle", key = "arena.showUnseen", label = "Stealthed opponents",
+                    desc = "Keeps a faint frame up for an opponent you can't see. When off, a frame shows only once they're seen.", disabled = off("arena.enabled") },
+              } },
+          } })
+    BOSS_PAGE = framePage("boss", "Boss Frames", "The bosses you're fighting, one frame each, up to five.",
+        { castCards = stackCast("boss", "Boss", "each boss's"), auras = stackAuras("boss"),
+          power = true, powerToggle = true, powerPos = true, tab = true, healthText = true, textPos = true, marker = true, portrait = true, threat = true,
+          spacing = true, maxSpacing = 120, spacingDesc = "The gap between one boss frame and the next.", direction = true,
+          strataWhat = "The layer the boss frames draw in.",
+          showLabel = "Show the boss frames", showDesc = "Turn the boss frames on or off. When off, the game shows its own after a reload." })
+else
+    ARENA_PAGE = framePage("arena", "PvP Frames", "Enemy players carrying a flag in a battleground, one frame each. Right-click one to set it as your focus.",
+        { power = true, powerToggle = true, powerPos = true, tab = true, healthText = true, textPos = true, marker = true, portrait = true, spacing = true,
+          spacingDesc = "The gap between one PvP frame and the next.", strataWhat = "The layer the PvP frames draw in.",
+          showLabel = "Show the PvP frames", showDesc = "Turn the PvP frames on or off. When off, the game shows its own after a reload." })
+end
+
 ns.OPTIONS = { pages = {
     framePage("player", "Player", "Your own frame.",
         { castCards = PLAYER_CAST, power = true, powerToggle = true, powerFree = true, portraitFree = true, powerPos = true, tab = true, healthText = true, textPos = true, big = true, portrait = true, dragon = true, combat = true, auras = PLAYER_AURA_GROUPS,
@@ -3130,10 +3237,7 @@ ns.OPTIONS = { pages = {
           layout = true, tile = true, powerToggle = true, minWidth = 20, maxHeight = 120, strataWhat = "The layer the party frames draw in.",
           showDesc = "Turn the party frames on or off. While Use raid frames in a party (Unit frames › Raid 10) is on, the raid frames show in a party instead and the rows on this page do nothing." }),
     raidPage(10), raidPage(20), raidPage(40), leaderPage(),
-    framePage("arena", "PvP Frames", "Enemy players carrying a flag in a battleground, one frame each. Right-click one to set it as your focus.",
-        { power = true, powerToggle = true, powerPos = true, tab = true, healthText = true, textPos = true, marker = true, portrait = true, spacing = true,
-          hidden = onRetail, strataWhat = "The layer the PvP frames draw in.",
-          showLabel = "Show the PvP frames", showDesc = "Turn the PvP frames on or off. When off, the game shows its own after a reload." }),
+    ARENA_PAGE,
     framePage("targettarget", "Target of Target", "Who your target is looking at.", { healthText = true, textPos = true, flip = true,
         power = true, powerToggle = true, powerPos = true, portrait = true }),
     framePage("focustarget", "Focus Target", "Who your focus is looking at.", { healthText = true, textPos = true,
@@ -3299,6 +3403,8 @@ ns.OPTIONS = { pages = {
             { id = "target", label = "Target cast bar", base = "targetCastbar.barFx.", kind = "cast", gate = off("targetCastbar.enabled") },
             { id = "focus", label = "Focus cast bar", base = "focusCastbar.barFx.", kind = "cast", gate = off("focusCastbar.enabled") },
             { id = "party", label = "Party cast bars", base = "partyCastbar.barFx.", kind = "cast", gate = off("partyCastbar.enabled") },
+            BOSS_PAGE and { id = "boss", label = "Boss cast bars", base = "bossCastbar.barFx.", kind = "cast", gate = off("bossCastbar.enabled") } or nil,
+            BOSS_PAGE and { id = "arena", label = "Arena cast bars", base = "arenaCastbar.barFx.", kind = "cast", gate = off("arenaCastbar.enabled") } or nil,
         } }),
         { label = "Cast bar fill", items = {
             { type = "dropdown", key = "casts.fill", label = "Cast bar fill style", values = FILL_STYLES, order = FILL_ORDER,
@@ -3761,3 +3867,9 @@ ns.OPTIONS = { pages = {
     -- Aura lists (AuraListsPage.lua).
     ns.AuraListsPage,
 } }
+
+if BOSS_PAGE then
+    for i, page in ipairs(ns.OPTIONS.pages) do
+        if page == ARENA_PAGE then table.insert(ns.OPTIONS.pages, i, BOSS_PAGE) break end
+    end
+end

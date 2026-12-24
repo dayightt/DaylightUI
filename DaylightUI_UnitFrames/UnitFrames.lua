@@ -41,7 +41,9 @@ local function barAndFont(id, key)
     Media.RegisterSlot(id .. ".font", "UnitFrames", key .. ".media.font", "font")
     return { bar = id, font = id .. ".font" }
 end
-for _, u in ipairs({ "player", "target", "focus", "party" }) do UF.MEDIA.cast[u] = barAndFont("uf.cast." .. u, u .. "Castbar") end
+for _, u in ipairs({ "player", "target", "focus", "party", "boss", "arena" }) do
+    if ns.DEFAULTS[u .. "Castbar"] then UF.MEDIA.cast[u] = barAndFont("uf.cast." .. u, u .. "Castbar") end
+end
 UF.MEDIA.swing = barAndFont("uf.swing", "swing")
 -- The target's threat % tag. With "general" it uses the health font.
 UF.MEDIA.target.fonts.threat = "uf.target.font.threat"
@@ -78,6 +80,7 @@ function UF.FrameKey(spec)
     if string.find(u, "^partypet") then return "partyPet" end
     if string.find(u, "^party%dtarget$") then return "partyTarget" end
     if string.find(u, "^arena%d") then return "arena" end
+    if string.find(u, "^boss%d") then return "boss" end
     return u
 end
 
@@ -4831,10 +4834,11 @@ function UF.PaintLevelBadge(f, c)
 end
 
 -- Whether a cast bar or swing timer hangs from this frame's bottom edge.
+local HUNG = { player = true, target = true, focus = true, boss = true, arena = true }
 function UF.BarUnder(f)
-    local unit = f.spec and f.spec.unit
+    local unit = f.spec and UF.FrameKey(f.spec)
     local db = ns.module and ns.module.db
-    if type(db) ~= "table" or (unit ~= "player" and unit ~= "target" and unit ~= "focus") then return false end
+    if type(db) ~= "table" or not HUNG[unit] then return false end
     local cast = db[unit .. "Castbar"]
     if type(cast) ~= "table" then return false end
     local at = ns.CastBar.At(unit, cast)
@@ -5795,8 +5799,8 @@ function UF.UpdateHealth(f, instant, hit)
     -- A change of state recolors the bar (gray while dead or away).
     if instant then UF.UpdatePrediction(f, max) else UF.PredictSoon(f, max) end
     if f.dotVeil then UF.UpdateDots(f) end
-    -- Your target or focus dying before your eyes (not a swap to a corpse).
-    local died = state == "dead" and not f.state and not instant and (u == "target" or u == "focus")
+    -- Your target, your focus or a boss dying before your eyes (not a swap to a corpse).
+    local died = state == "dead" and not f.state and not instant and (u == "target" or u == "focus" or f.spec.breath)
     if state ~= f.state then
         f.state = state
         UF.UpdateIdentity(f)
@@ -6273,7 +6277,8 @@ function UF.CombatAlpha(f)
     if o.test then return 1 end
     local n = f.fadeNow
     if type(n) ~= "number" then n = o.fadeNow end
-    return type(n) == "number" and n or 1
+    -- dimmed: an arena opponent out of sight (ArenaParts.lua).
+    return (type(n) == "number" and n or 1) * (o.dimmed or 1)
 end
 
 -- While the fade engine eases (every frame, every tile) the range isn't asked
@@ -6323,7 +6328,7 @@ end
 -- The whole UI fading (the AFK screen, the NPC scene) moves every model at once.
 DUI.On("UIAlpha", function()
     for _, f in pairs(ns.frames or {}) do UF.FollowModels(f) end
-    if ns.Arena then for _, f in ipairs(ns.Arena.buttons) do UF.FollowModels(f) end end
+    if ns.Stacks then ns.Stacks.EachShown(UF.FollowModels) end
     if ns.Group then for _, b in ns.Group.Buttons() do UF.FollowModels(b) end end
 end)
 

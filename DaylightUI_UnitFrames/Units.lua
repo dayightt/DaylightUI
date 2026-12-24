@@ -43,6 +43,7 @@ end
 -- key, and what a copy leaves alone: the frame's switch, fade, and group
 -- layout and sorting (plus a raid size's own follow).
 ns.COPY_FRAMES = { "player", "target", "focus", "targettarget", "focustarget", "pet", "pettarget", "party", "partyTarget", "raid", "raid20", "raid40", "arena" }
+if ns.DEFAULTS.boss then table.insert(ns.COPY_FRAMES, "boss") end
 ns.COPY_KEEP = { enabled = true, showInParty = true, fade = true, follow = true, own = true,
                  direction = true, perLine = true, groupSpacing = true, sortBy = true, groups = true,
                  hideSelf = true, showSolo = true, growUp = true, growLeft = true, growCenter = true, ownSpot = true, strata = true }
@@ -366,7 +367,8 @@ end
 local ONE, FRAMES, NO_RAID, ALL = 1, 2, 3, 4
 local REACH = { playerCastbar = FRAMES, targetCastbar = FRAMES, focusCastbar = FRAMES, swing = FRAMES, druid = FRAMES,
                 targetAuras = FRAMES, playerAuras = FRAMES, focusAuras = FRAMES, petAuras = FRAMES, combo = FRAMES, personal = ONE, resources = ONE,
-                arena = FRAMES, arenaText = FRAMES,
+                arena = FRAMES, arenaText = FRAMES, arenaCastbar = FRAMES, arenaAuras = FRAMES,
+                boss = FRAMES, bossText = FRAMES, bossCastbar = FRAMES, bossAuras = FRAMES,
                 party = NO_RAID, partyText = NO_RAID, partyCastbar = NO_RAID, partyPet = NO_RAID, partyPetText = NO_RAID,
                 partyTarget = NO_RAID, partyTargetText = NO_RAID,
                 -- The leader drawer and pull timer redo themselves at the end of every refresh.
@@ -394,8 +396,8 @@ function ns.ApplyStrata(db)
         local s = ns.StrataOf(db[spec.unit])
         for _, piece in ipairs(f and f.pieces or {}) do piece:SetFrameStrata(s) end
     end
-    local holders = { { ns.Party.holder, db.party }, { ns.Raid.holder, db.raid }, { ns.RaidPets.holder, db.raid },
-                      { ns.Arena.holder, db.arena } }
+    local holders = { { ns.Party.holder, db.party }, { ns.Raid.holder, db.raid }, { ns.RaidPets.holder, db.raid } }
+    for _, S in ipairs(ns.Stacks.list) do holders[#holders + 1] = { S.holder or false, db[S.key] } end
     for _, h in ipairs(holders) do
         if h[1] then h[1]:SetFrameStrata(ns.StrataOf(h[2])) end
     end
@@ -442,7 +444,9 @@ function ns.Refresh(mod, path, hold)
                 if f.restyled and f:IsShown() then ns.Arrive.Start(f) end
             end
         end
-        if reach >= FRAMES then ns.Arena.Layout(db) end
+        if reach >= FRAMES then
+            for _, S in ipairs(ns.Stacks.list) do S:Layout(db) end
+        end
         if reach >= ALL then ns.Raid.LayoutNow(db) end
         if reach >= NO_RAID then
             ns.Party.group:Layout(db.party, db.partyText, db.range)
@@ -533,11 +537,7 @@ local function startRangeTicker()
             local f = ns.frames[spec.unit]
             if f and spec.range and f:IsShown() then UF.UpdateRange(f) end
         end
-        if ns.Arena.shown > 0 then
-            for _, b in ipairs(ns.Arena.buttons) do
-                if b:IsShown() then UF.UpdateRange(b) end
-            end
-        end
+        ns.Stacks.EachShown(UF.UpdateRange)
         for _, b in ns.Group.Buttons() do
             if b:IsShown() then
                 UF.UpdateRange(b)
@@ -553,7 +553,7 @@ ns.RangeTicker = function() return rangeTicker end
 local OWN_UNITS = { player = true, pet = true, target = true, focus = true, targettarget = true, focustarget = true, pettarget = true }
 function ns.OurUnit(unit)
     if type(unit) ~= "string" or isSecret(unit) then return false end
-    return OWN_UNITS[unit] == true or unit:find("^party%d") ~= nil or unit:find("^arena%d") ~= nil or unit:find("^raid%d") ~= nil
+    return OWN_UNITS[unit] == true or unit:find("^party%d") ~= nil or unit:find("^arena%d") ~= nil or unit:find("^boss%d") ~= nil or unit:find("^raid%d") ~= nil
 end
 
 -- Who is on a unit token, as a plain string to compare with last time: the
@@ -610,7 +610,7 @@ local function registerEvents()
         for _, b in ipairs(ns.Party.group.buttons) do one(b) end
         for _, b in ipairs(ns.Raid.buttons) do one(b) end
         for _, b in ipairs(ns.RaidPets.buttons) do one(b) end
-        for _, b in ipairs(ns.Arena.buttons) do one(b) end
+        ns.Stacks.Each(one)
     end)
     -- The client redrew its portrait images, and a face drawn before can now
     -- show someone else (your own, the focus's), or be the blank one handed
@@ -623,7 +623,7 @@ local function registerEvents()
         end
         for _, f in pairs(ns.frames) do one(f) end
         for _, b in ns.Group.Buttons() do one(b) end
-        for _, b in ipairs(ns.Arena.buttons) do one(b) end
+        ns.Stacks.Each(one)
         for _, b in ipairs(ns.PartyTargets.buttons) do one(b) end
     end)
     DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
@@ -684,6 +684,7 @@ local function registerEvents()
     local function threat()
         UF.UpdateThreat(ns.frames.target)
         UF.UpdateThreat(ns.frames.focus)
+        ns.Stacks.EachShown(UF.UpdateThreat)
         if not (allDue or next(tilesDue)) then return end
         for _, b in ns.Group.Buttons() do
             if allDue or tilesDue[b.unitToken] then UF.UpdateThreat(b) end
@@ -725,6 +726,7 @@ local function registerEvents()
         for _, f in pairs(ns.frames) do
             if not f.test then UF.UpdateStatus(f, nil, true) end
         end
+        ns.Stacks.EachShown(function(b) if not b.test then UF.UpdateStatus(b, nil, true) end end)
         if statusAll or next(statusDue) then
             for _, b in ns.Group.Buttons() do
                 if statusAll or statusDue[b.unitToken] then
@@ -887,6 +889,7 @@ local function registerEvents()
     -- each one asking every frame and tile: one pass on the next frame.
     local function markers()
         for _, f in pairs(ns.frames) do UF.UpdateMarker(f, true) end
+        ns.Stacks.EachShown(function(b) UF.UpdateMarker(b, true) end)
         for _, b in ns.Group.Buttons() do UF.UpdateMarker(b, true) end
     end
     DUI.RegisterEvent("RAID_TARGET_UPDATE", function() later(markers) end)
@@ -1328,6 +1331,7 @@ function ns.Build(mod)
         end
         -- Enemy flag carriers in a battleground (Arena.lua).
         ns.Arena.Create()
+        ns.Boss.Create()
         -- Your bars at your feet (Personal.lua).
         ns.Personal.Create()
         -- The raid: a header of buttons in a plain holder that carries the mover.

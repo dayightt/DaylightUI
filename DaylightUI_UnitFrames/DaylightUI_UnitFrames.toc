@@ -41,7 +41,10 @@ PartyPets.lua
 PartyTargets.lua
 PartyCasts.lua
 Party.lua
+Stacks.lua
 Arena.lua
+ArenaParts.lua
+Boss.lua
 Leader.lua
 Pull.lua
 ClickCast.lua

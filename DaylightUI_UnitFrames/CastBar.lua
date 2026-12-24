@@ -72,6 +72,10 @@ CB.AT = {
     -- Each party member's (PartyCasts.lua): "free" sits beside its frame.
     party = { "power", "slide", "free" },
 }
+-- Bosses and arena opponents (Stacks.lua): the focus's places, "free" beside its frame.
+if DUI.IS_RETAIL then CB.AT.boss, CB.AT.arena = CB.AT.focus, CB.AT.focus end
+-- Whose bars can be an enemy's cast to interrupt.
+CB.KICKABLE = { target = true, focus = true, boss = true, arena = true }
 CB.AT_LABELS = { power = "Inside the frame", above = "Above the frame", below = "Below the frame",
                  slide = "Under the frame (slides out)", middle = "Between your frame and the target's",
                  free = "On its own (unlock to move)" }
@@ -386,7 +390,7 @@ function CB.Create(unit, attachTo, into, opts)
         h.kickTag = DUI.Motion.NewKickTag(attachTo or home, media.font)
     end
     -- Where your interrupt comes off cooldown (casts.kickMark), under the texts.
-    if (h.kind == "target" or h.kind == "focus") and DUI.Interrupt then
+    if CB.KICKABLE[h.kind] and DUI.Interrupt then
         h.kickMark = DUI.Interrupt.NewMark(h.bar)
         marked[h] = true
     end
