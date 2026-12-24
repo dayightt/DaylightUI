@@ -64,7 +64,9 @@ ns.DEFAULTS = {
     -- shape = cross | row; glyphs = held | all | none. hint is unused on top,
     -- marks and markSize on all but top. tight: the sets in the Tight layout
     -- (PadBars.TightSpots) instead of the game's.
-    padBars = { enabled = true, flash = true, ripple = true, tight = false, sets = {
+    padBars = { enabled = true, flash = true, ripple = true, tight = false,
+        groupX = 0, groupY = 0,   -- the whole group's shift from where the game puts its bars, px
+        sets = {
         top = { visible = "always", heldSize = 125, restSize = 100, restAlpha = 100, spacing = 100, shape = "cross",
                 empty = true, glyphs = "held", glyphSize = 14, glyphCorner = "BOTTOMRIGHT", hint = true, hintSize = 14,
                 marks = true, markSize = 28 },
