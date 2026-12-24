@@ -77,10 +77,11 @@ function Talents.TreeColor(i, token)
     return out[1], out[2], out[3]
 end
 
--- A tree's name: retail's spec tree has its spec's own color.
+-- A tree's name: retail's spec tree has its spec's own color, the class tree its class's.
 function Talents.NameColor(t, i, token, data)
     local c = t.kind == "spec" and Style.SpecColor(data and data.specID)
     if c then return c[1], c[2], c[3] end
+    if t.kind == "class" then return Style.ClassTextColor(token) end
     return Talents.TreeColor(i, token)
 end
 

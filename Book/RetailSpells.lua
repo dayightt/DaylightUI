@@ -95,6 +95,13 @@ local function assistant()
         icon = info.iconID, passive = false, future = false, pet = false, lows = {}, assist = true }
 end
 
+-- The color a section's name has: its spec's, or yours for the class one.
+function RS.Ink(section)
+    if not section.class then return DUI.Style.SpecColor(section.specID) end
+    local _, token = UnitClass("player")
+    return { DUI.Style.ClassTextColor(token) }
+end
+
 function RS.Read()
     local data = { sections = {}, anyLow = false, anyPassive = false }
     local B = C_SpellBook
@@ -107,6 +114,7 @@ function RS.Read()
         if type(line) == "table" and not line.shouldHide then
             local section = { name = line.name or "", icon = line.iconID, specID = line.specID, spells = {} }
             if i == 1 then section.spells[1] = assistant() end
+            section.class = i == RS.FIRST_SPEC - 1 or nil
             if line.specID and not line.offSpecID then spec = line.specID end
             readLine(section, bank, (line.itemIndexOffset or 0) + 1, line.numSpellBookItems or 0, line, data)
             if #section.spells > 0 then data.sections[#data.sections + 1] = section end

@@ -24,6 +24,9 @@ RW.CLASSES = {
     EVOKER = { id = 13, specs = { { 1467, "Devastation" }, { 1468, "Preservation" }, { 1473, "Augmentation" } } },
 }
 
+-- Retail's class colors the classic list lacks.
+RW.CLASS_COLORS = { DEATHKNIGHT = { 0.77, 0.12, 0.23 }, MONK = { 0, 1, 0.6 }, DEMONHUNTER = { 0.64, 0.19, 0.79 }, EVOKER = { 0.2, 0.58, 0.5 } }
+
 function RW.Player(opts)
     opts = opts or {}
     local class = opts.class or "PALADIN"
@@ -33,9 +36,11 @@ function RW.Player(opts)
     local p = stub.units.player
     p.name, p.class, p.isPlayer, p.friend = opts.name or p.name or "Tester", class, true, true
     if opts.realm then stub.playerRealm = opts.realm end
+    for token, c in pairs(RW.CLASS_COLORS) do RAID_CLASS_COLORS[token] = { r = c[1], g = c[2], b = c[3] } end
     stub.onReset = stub.onReset or {}
     stub.onReset[#stub.onReset + 1] = function()
         _G.C_SpecializationInfo, _G.GetSpecializationInfoForClassID = nil, nil
+        for token in pairs(RW.CLASS_COLORS) do RAID_CLASS_COLORS[token] = nil end
     end
     _G.UnitSex = _G.UnitSex or function() return 2 end
     -- Retail has one talent group; the spec is an index into the class's specs.

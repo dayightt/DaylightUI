@@ -94,7 +94,9 @@ local function subLine(c)
     local parts = {}
     if c.level then parts[#parts + 1] = string.format(L["Level %s"], c.level) end
     if c.class then
-        parts[#parts + 1] = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[c.class]) or c.class
+        local name = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[c.class]) or c.class
+        if DUI.IS_RETAIL then name = DUI.Win.Parts.Hex({ Style.ClassTextColor(c.class) }) .. name .. "|r" end
+        parts[#parts + 1] = name
     end
     return table.concat(parts, " · ")
 end

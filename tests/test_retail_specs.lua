@@ -309,6 +309,12 @@ T.test("forever: no spec has a color", function()
     T.falsy(DaylightUI.Palette.Known("spec.71"))
 end)
 
+local function classColor()
+    local r, g, b = DaylightUI.Style.ClassTextColor("DEATHKNIGHT")
+    T.truthy(r > g + 0.3 and r > b + 0.3, "a death knight's red, not the white of an unknown class")
+    return { r, g, b }
+end
+
 local function like(fs, id, k)
     local c = DaylightUI.Style.SpecColor(id)
     T.rgb({ fs:GetTextColor() }, { c[1] * (k or 1), c[2] * (k or 1), c[3] * (k or 1) })
@@ -330,9 +336,10 @@ T.test("retail specs: tabs, card and tree wear the spec's color, the picture is 
     local own = page.trees[#ns.Talents.data.trees]
     T.eq(own.name:GetText(), "Frost")
     like(own.name, 251)
+    T.rgb({ page.trees[1].name:GetTextColor() }, classColor())
 end)
 
-T.test("retail spellbook: a spec's jump button and heading wear its color, General and the class don't", function()
+T.test("retail spellbook: a class's and a spec's jump button and heading wear its color, General's don't", function()
     stub.Load({ game = "retail", before = function()
         require("spellworld").world()()
         DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Book = { enabled = true } } } } }
@@ -341,10 +348,13 @@ T.test("retail spellbook: a spec's jump button and heading wear its color, Gener
     frame(30)
     local page = stub.book.Window.frame.pages.spells
     local want = { Blood = 250, Frost = 251, Unholy = 252 }
-    local chips, heads = 0, 0
+    local chips, heads, class = 0, 0, 0
     for _, c in ipairs(page.chips) do
         local id = want[c.text:GetText()]
-        if id then like(c.text, id); chips = chips + 1 else T.isnil(c.ink, c.text:GetText()) end
+        if id then like(c.text, id); chips = chips + 1
+        elseif c.section.class then
+            T.rgb({ c.text:GetTextColor() }, classColor()); class = class + 1
+        else T.isnil(c.ink, c.text:GetText()) end
     end
     for _, b in ipairs(page.stack.used) do
         local id = b.isSection and want[b.section.name]
@@ -352,8 +362,14 @@ T.test("retail spellbook: a spec's jump button and heading wear its color, Gener
             like(b.text, id); heads = heads + 1
             b:GetScript("OnEnter")(b); b:GetScript("OnLeave")(b)
             like(b.text, id)
+        elseif b.isSection and b.section.class then
+            T.eq(b.section.name, "Death Knight")
+            T.rgb({ b.text:GetTextColor() }, classColor()); class = class + 1
         end
     end
+    T.eq(class, 2, "the class's button and heading")
+    local hex = DaylightUI.Win.Parts.Hex(classColor())
+    T.truthy(string.find(stub.book.Window.frame.sub:GetText(), hex, 1, true), "the window's sub line")
     T.eq(chips, 3); T.truthy(heads >= 1)
 end)
 

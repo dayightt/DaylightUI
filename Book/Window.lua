@@ -73,7 +73,11 @@ end
 local function header(f, page)
     local title = page == "talents" and (TALENTS or L["Talents"])
         or page == "training" and L["Training"] or (SPELLBOOK or L["Spellbook"])
-    local className = type(UnitClass) == "function" and UnitClass("player") or nil
+    local className, token
+    if type(UnitClass) == "function" then className, token = UnitClass("player") end
+    if DUI.IS_RETAIL and type(className) == "string" then
+        className = Win.Parts.Hex({ DUI.Style.ClassTextColor(token) }) .. className .. "|r"
+    end
     local level = Book.level or (type(UnitLevel) == "function" and UnitLevel("player")) or nil
     local sub = (type(className) == "string" and type(level) == "number") and string.format(L["%s · Level %d"], className, level) or ""
     Win.SetTitle(f, title, nil, sub)

@@ -606,6 +606,9 @@ end
 -- Page
 -- ---------------------------------------------------------------------
 
+-- Retail's class and spec sections have a color of their own.
+local function sectionInk(section) return DUI.IS_RETAIL and ns.RetailSpells.Ink(section) or nil end
+
 -- Section chip; clicking jumps to that section.
 local function makeChip(parent)
     local b = DUI.Widgets.Chip(parent)
@@ -780,7 +783,7 @@ local function head(s, section, folded)
     b.section = section
     b.text:SetText(DUI.Style.Upper(section.name or ""))
     b.state:SetText(folded and "+" or "")
-    b.ink = Style.SpecColor(section.specID)   -- retail's spec sections
+    b.ink = sectionInk(section)
     color(b.text, b.ink or Spells.QUIET)
     color(b.state, Spells.QUIET)
     return b
@@ -966,7 +969,7 @@ function Spells.MoreMenu(owner)
     for i, section in ipairs(Spells.folded or {}) do
         keys[i] = i
         values[i] = section.name
-        inks[i] = Style.SpecColor(section.specID)
+        inks[i] = sectionInk(section)
     end
     local current
     for i, section in ipairs(Spells.folded or {}) do if section == Spells.jumped then current = i end end
@@ -995,7 +998,7 @@ function layoutChips(page, w)
         if not c then c = makeChip(page); page.chips[i] = c end
         c.section = section
         c.text:SetText(section.name)
-        c.ink = Style.SpecColor(section.specID)
+        c.ink = sectionInk(section)
         c.Paint()
         c.FitWidth()
     end

@@ -731,12 +731,15 @@ local customList = { type = "custom", label = "Custom spells",
             DUI.Style.InkText(line.text, "TEXT")
             line.del:SetScript("OnClick", function() BL.ReminderSelf.RemoveCustom(id); refreshPanel() end)
             line.classes:SetScript("OnClick", function(self)
-                local values = {}
-                for _, c in ipairs(CLASSES) do values[c] = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[c]) or c end
+                local values, inks = {}, {}
+                for _, c in ipairs(CLASSES) do
+                    values[c] = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[c]) or c
+                    if DUI.IS_RETAIL then inks[c] = { DUI.Style.ClassTextColor(c) } end
+                end
                 W.OpenMenu(self, CLASSES, values, nil, function(c)
                     local cl = (DaylightUI:Get(BL.MODULE, R .. "self.custom.classes") or {})[id]
                     BL.ReminderSelf.SetCustomClass(id, c, type(cl) == "table" and cl[c] == false)
-                end, 180, { keepOpen = true, rows = #CLASSES, checked = function(c)
+                end, 180, { keepOpen = true, rows = #CLASSES, inks = inks, checked = function(c)
                     local cl = (DaylightUI:Get(BL.MODULE, R .. "self.custom.classes") or {})[id]
                     return not (type(cl) == "table" and cl[c] == false)
                 end })
