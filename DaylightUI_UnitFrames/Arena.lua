@@ -33,6 +33,13 @@ Arena.SAMPLES = {
 
 local function db() return ns.module and ns.module.db end
 
+-- Whether these frames are in use. Retail shows arena enemies in the game's own
+-- frames, which stay (Blizzard.HideArena), so these would be a second set.
+function Arena.On(d)
+    if DUI.IS_RETAIL then return false end
+    return d.arena.enabled
+end
+
 function Arena.Count()
     local n = 0
     for _, b in ipairs(Arena.buttons) do
@@ -62,6 +69,10 @@ function Arena.Create()
     DUI.Fade.Register{ key = "UnitFrames.arena", scope = "UnitFrames", path = "arena.fade",
         page = "UnitFrames.arena", frames = function() return Arena.buttons end, paint = UF.PaintFade, whole = true,
         float = false }
+    if DUI.IS_RETAIL then
+        DUI.Movers.Suspend(Arena.KEY, true)   -- nothing to place
+        return holder
+    end
     -- A carrier appeared, went out of sight or left. Redraw their frame.
     DUI.RegisterEvent("ARENA_OPPONENT_UPDATE", function(_, unit)
         local d = db()
@@ -86,7 +97,7 @@ function Arena.Layout(d)
         UF.Layout(b, cfg, text)
         b:ClearAllPoints()
         b:SetPoint("TOPRIGHT", Arena.holder, "TOPRIGHT", 0, -(i - 1) * step)
-        if not b.test then ns.SetEnabled(b, cfg.enabled) end
+        if not b.test then ns.SetEnabled(b, Arena.On(d)) end
         UF.UpdateAll(b, true)
     end
     Arena.holder:SetSize(cfg.width, Arena.MAX * step - (tonumber(cfg.spacing) or 0))
@@ -95,7 +106,7 @@ end
 -- Test mode: two sample carriers. Test.lua starts and stops it.
 function Arena.ShowSamples()
     local d = db()
-    if not (d and d.arena.enabled and DUI.TestPartShown("arena")) then return end
+    if not (d and Arena.On(d) and DUI.TestPartShown("arena")) then return end
     for i, b in ipairs(Arena.buttons) do
         local s = Arena.SAMPLES[i]
         if s then
@@ -124,12 +135,12 @@ function Arena.Rewatch()
     if not d then return end
     for _, b in ipairs(Arena.buttons) do
         b:SetAlpha(1)
-        ns.SetEnabled(b, d.arena.enabled)
+        ns.SetEnabled(b, Arena.On(d))
         UF.UpdateAll(b, true)
     end
 end
 
 DUI.RegisterTestPart("arena", "PvP frames", 35, function()
     local d = db()
-    return d ~= nil and d.arena.enabled == true
+    return d ~= nil and Arena.On(d) == true
 end)

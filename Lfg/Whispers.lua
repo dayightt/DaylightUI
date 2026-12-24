@@ -116,20 +116,23 @@ function Whispers.Clear()
 end
 
 -- Only whispers to the player: not their own (WHISPER_INFORM), not Battle.net's.
-DUI.RegisterEvent("CHAT_MSG_WHISPER", function(_, ...)
+-- None are kept on retail, where the window that lists them is never made.
+local function onWhisper(_, ...)
     local text, name = ...
     local lineID, guid = select(11, ...)
     Whispers.Add(text, name, guid, lineID)
-end)
+end
+if not DUI.IS_RETAIL then DUI.RegisterEvent("CHAT_MSG_WHISPER", onWhisper) end
 
 -- The setting lowered: trimmed at once, in a fight too (only Daylight UI's own rows change).
-DUI.On("SettingChanged", function(scope, path)
+local function onSetting(scope, path)
     if scope ~= "GroupFinder" or path ~= "whisperLog" then return end
     if Whispers.Trim() then
         DUI.Fire("LfgWhisper")
         Whispers.Render()
     end
-end)
+end
+if not DUI.IS_RETAIL then DUI.On("SettingChanged", onSetting) end
 
 -- What a row offers
 

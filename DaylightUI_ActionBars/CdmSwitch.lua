@@ -351,6 +351,8 @@ local arrived, started = false, false
 -- nobody placed out of sight. A player who shows those, or uses the game's own
 -- layout on this character, would get a row of buff icons they never asked for.
 function Switch.Wanted()
+    -- Retail's layouts are left as the player keeps them in the game's own settings.
+    if DUI.IS_RETAIL then return false end
     return ns.db ~= nil and ns.db.cooldowns == true and Data.Switch("on") and Data.Switch("hideUnplaced")
 end
 

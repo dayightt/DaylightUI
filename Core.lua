@@ -304,8 +304,9 @@ local function retailName(unit, style)
     local rpFirst, rpLast = roleplayName(unit)
     if rpFirst then return DUI.StyleName(rpFirst, rpLast, style) end
     name = DUI.StyleName(name, nil, style)
-    if plainString(realm) and realm ~= "" and type(FOREIGN_SERVER_LABEL) == "string" then
-        local relation = type(UnitRealmRelationship) == "function" and UnitRealmRelationship(unit) or nil
+    if not DUI.IsSecret(realm) and type(realm) == "string" and realm ~= "" and type(FOREIGN_SERVER_LABEL) == "string" then
+        local relation
+        if type(UnitRealmRelationship) == "function" then relation = UnitRealmRelationship(unit) end
         if DUI.IsSecret(relation) or relation ~= LE_REALM_RELATION_VIRTUAL then name = name .. FOREIGN_SERVER_LABEL end
     end
     return name

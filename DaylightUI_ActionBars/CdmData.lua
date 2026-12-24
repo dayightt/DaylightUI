@@ -117,6 +117,7 @@ local function copy(v)
 end
 
 Data.SETS = 2        -- layouts per character, one per talent set
+Data.MAX_SPECS = 4   -- on retail a layout per spec instead; no class has more specs
 Data.MOVE = 2        -- version of the one-time move from profiles; bump when it has more to do
 
 -- Profile keys from before the layout was per character. The move removes them.
@@ -242,6 +243,54 @@ local function myClass()
 end
 Data.MyClass = myClass
 
+-- How many layouts this character picks: one per talent set, on retail one per spec.
+function Data.Count()
+    if not DUI.IS_RETAIL then return Data.SETS end
+    local S = C_SpecializationInfo
+    local _, _, classID = UnitClass("player")
+    if type(S) == "table" and type(S.GetNumSpecializationsForClassID) == "function"
+            and type(classID) == "number" and not isSecret(classID) then
+        local n = S.GetNumSpecializationsForClassID(classID)
+        if type(n) == "number" and not isSecret(n) and n >= 1 then return min(n, Data.MAX_SPECS) end
+    end
+    return Data.MAX_SPECS
+end
+
+-- The most layouts any character can pick, for what is made once at load.
+function Data.Max() return DUI.IS_RETAIL and Data.MAX_SPECS or Data.SETS end
+
+-- The one in use: the active talent set, on retail the spec. A character with no
+-- spec yet uses the first.
+function Data.Active()
+    if not DUI.IS_RETAIL then return DUI.DB.SpecGroup() end
+    local S = C_SpecializationInfo
+    local spec = type(S) == "table" and type(S.GetSpecialization) == "function" and S.GetSpecialization() or nil
+    if type(spec) ~= "number" or isSecret(spec) or spec % 1 ~= 0 or spec < 1 or spec > Data.Count() then return 1 end
+    return spec
+end
+
+-- What a layout slot is called: "Talent set 2", on retail the spec's name.
+function Data.SetName(g, inUse)
+    local L = DUI.L
+    if not DUI.IS_RETAIL then
+        return string.format(inUse and L["Talent set %d (in use)"] or L["Talent set %d"], g)
+    end
+    local name
+    local _, _, classID = UnitClass("player")
+    if type(GetSpecializationInfoForClassID) == "function" and type(classID) == "number" and not isSecret(classID) then
+        local _, n = GetSpecializationInfoForClassID(classID, g)
+        if type(n) == "string" and not isSecret(n) and n ~= "" then name = n end
+    end
+    name = name or string.format(L["Spec %d"], g)
+    return inUse and string.format(L["%s (in use)"], name) or name
+end
+
+-- Runs fn when the layout in use changes with the talent set or the spec.
+function Data.OnSetChanged(fn)
+    DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", fn)
+    if DUI.IS_RETAIL then DUI.RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", fn) end
+end
+
 local function profiles()
     local root = DUI.DB.Root()
     if type(root.cdmProfiles) ~= "table" then root.cdmProfiles = {} end
@@ -346,7 +395,7 @@ end
 
 -- Talent set g uses profile id from now on (nil for none).
 function Data.Assign(g, id)
-    if type(g) ~= "number" or g < 1 or g > Data.SETS or g % 1 ~= 0 then return false end
+    if type(g) ~= "number" or g < 1 or g > Data.Count() or g % 1 ~= 0 then return false end
     if id ~= nil and not Data.Profile(id) then return false end
     Data.Store().use[g] = id
     Data.Changed()
@@ -357,7 +406,7 @@ end
 -- session only (Data.Ensure saves it as a profile once it's edited).
 local scratch = {}
 function Data.Get(g)
-    if type(g) ~= "number" or g < 1 or g > Data.SETS or g % 1 ~= 0 then return emptySet() end
+    if type(g) ~= "number" or g < 1 or g > Data.Count() or g % 1 ~= 0 then return emptySet() end
     Data.Store()
     local p = Data.Profile(Data.Use(g))
     if p then return normalize(p.set) end
@@ -662,7 +711,7 @@ end
 -- (nil = follow talents).
 local viewing
 function Data.SetViewing(g) viewing = g end
-function Data.CurrentIndex() return viewing or DUI.DB.SpecGroup() end
+function Data.CurrentIndex() return viewing or Data.Active() end
 
 function Data.Current()
     return Data.Get(Data.CurrentIndex())

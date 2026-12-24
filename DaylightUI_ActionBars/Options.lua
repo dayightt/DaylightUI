@@ -432,7 +432,7 @@ local look = {
           desc = "Slots with nothing on them show as empty frames. When off, they disappear and show again while you drag a spell or item. Not the pet bar: the game hides its empty slots itself." },
         { type = "toggle", key = "readyPing", label = "Ping when ready", disabled = motionOff,
           desc = "A spell's icon pops and lights up once when it comes off a real cooldown (never for the global cooldown). Needs Motion effects (Look › Appearance)." },
-        { type = "toggle", key = "rankUp", label = "New ranks on your bars",
+        { type = "toggle", key = "rankUp", label = "New ranks on your bars", hidden = function() return DaylightUI.IS_RETAIL end,
           desc = "When you learn a new rank of a spell, it takes the place of the rank before it on your bars. A lower rank you keep on purpose, like rank 1 to save mana, stays. Not macros." },
         { type = "button", label = "Reset bar positions", text = "Reset", confirm = true,
           desc = "Puts every bar back in the default arrangement.",
@@ -1002,7 +1002,8 @@ local shownAs = {}
 local barChoices = {}
 for _, def in ipairs(ns.Bars.DEFS) do
     local cards, vis = barCards(def)
-    if def.key == "totem" then
+    -- Retail's totem frame stays the game's, so its bar has no timers card.
+    if def.key == "totem" and not DUI.IS_RETAIL then
         -- Right under the bar's own cards: it belongs with them.
         cards[#cards + 1] = { label = "Totem timers", items = timerItems, stack = true,
             desc = "The countdown icons for your totems, above the player frame. Move them in unlock mode." }
@@ -1049,7 +1050,7 @@ local layoutDesc = "Switch bars on and off, and set each one's size and shape."
 local Data = ns.CdmData
 -- Profiles: named layouts for your class, one picked per talent set. New, Copy,
 -- Rename and Delete act on the profile of the talent set in use.
-local function inUse() return DaylightUI.DB.SpecGroup() end
+local function inUse() return Data.Active() end
 local function refreshAll()
     ns.CdmRows.Refresh()
     local Panel = DaylightUI.OptionsPanel
@@ -1061,8 +1062,13 @@ local function profileChoices()
     return values, order
 end
 local function setRow(g)
-    return { type = "dropdown", key = "cdm.use" .. g, label = string.format("Talent set %d cooldown layout", g),
-        desc = "Which cooldown layout this talent set uses. Your class's layouts show here, from every character of this class.",
+    -- Retail picks a layout per spec, and no class has every row's spec.
+    local retail = DaylightUI.IS_RETAIL
+    return { type = "dropdown", key = "cdm.use" .. g,
+        label = string.format(retail and "Spec %d cooldown layout" or "Talent set %d cooldown layout", g),
+        desc = retail and "Which cooldown layout this spec uses. Your class's layouts show here, from every character of this class."
+            or "Which cooldown layout this talent set uses. Your class's layouts show here, from every character of this class.",
+        hidden = retail and function() return g > Data.Count() end or nil,
         disabled = function(get) return get("cooldowns") ~= true end,
         choices = profileChoices,
         get = function() return Data.Use(g) or "none" end,
@@ -1073,6 +1079,18 @@ local function currentName()
     local p = Data.Profile(current())
     return p and tostring(p.name) or ""
 end
+-- Retail has a row per spec; the ones past the class's own are hidden. Added after
+-- the first two once the page is built (addSpecRows).
+local function addSpecRows(pages)
+    if not DaylightUI.IS_RETAIL then return pages end
+    for _, g in ipairs(pages[1].groups) do
+        if g.label == "Profiles" then
+            for n = 3, Data.MAX_SPECS do table.insert(g.items, n, setRow(n)) end
+        end
+    end
+    return pages
+end
+
 -- Everything below the master switch does nothing while it's off.
 local cdmOff = function(get) return get("cooldowns") ~= true end
 local noProfile = function(get) return cdmOff(get) or current() == nil end
@@ -1094,6 +1112,12 @@ local cdmPages = {
               { type = "text", label = function()
                     local L = DaylightUI.L
                     local name = currentName()
+                    if DaylightUI.IS_RETAIL then
+                        if name == "" then
+                            return string.format(L["You're in %s, which has no profile. New and Import make one for it."], Data.SetName(inUse()))
+                        end
+                        return string.format(L["You're in %s. The buttons below work on its profile, %s."], Data.SetName(inUse()), name)
+                    end
                     if name == "" then
                         return string.format(L["You're on talent set %d, which has no profile. New and Import make one for it."], inUse())
                     end
@@ -1167,6 +1191,7 @@ local cdmPages = {
 -- The Cooldown Manager's own icon look, after its Look card. Off with the
 -- Cooldown Manager.
 do
+    addSpecRows(cdmPages)
     local groups = cdmPages[1].groups
     local at = #groups
     for i, g in ipairs(groups) do if g.label == "Look" then at = i end end

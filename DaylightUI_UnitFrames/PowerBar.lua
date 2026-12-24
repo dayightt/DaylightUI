@@ -297,8 +297,10 @@ function PB.HasMana()
     return not PB.REGEN_NO_MANA[regen.class or ""]
 end
 
--- The look in use. Off for classes with no mana to regen.
+-- The look in use. Off for classes with no mana to regen, and on retail, where
+-- casting doesn't hold regen back and mana doesn't come in ticks.
 function PB.RegenLook()
+    if DUI.IS_RETAIL then return "off" end
     local db = ns.module and ns.module.db
     local look = db and db.player and db.player.regenSweep or "off"
     return PB.HasMana() and look or "off"

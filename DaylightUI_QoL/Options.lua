@@ -9,9 +9,18 @@ ns.CAMERA_SLIDER = setmetatable({ type = "slider", key = "cameraZoom", label = "
     desc = "How far the camera can zoom out. 100% is the game's normal limit; the far right end is as far as this client allows. At 100% the game's own setting is left alone." },
     { __index = function(_, k) if k == "max" then return ns.Camera.SliderTop() end end })
 
+local function onRetail() return DaylightUI.IS_RETAIL end
+-- Rows of a part made for WoW: Forever alone, left off the options on retail.
+local function foreverOnly(items)
+    if DaylightUI.IS_RETAIL then
+        for _, item in ipairs(items) do item.hidden = function() return true end end
+    end
+    return items
+end
+
 -- Battleground timer rows do nothing while the whole feature is off.
 local function bgOff(get) return get("bgTimers") ~= true end
-local bgLook = DaylightUI.Options.LookRows("bgFrame", bgOff, "2.8")
+local bgLook = foreverOnly(DaylightUI.Options.LookRows("bgFrame", bgOff, "2.8"))
 
 -- The loot feed page's pieces.
 local LOOT_MOVER = "qol.loot"
@@ -197,18 +206,18 @@ ns.OPTIONS = { pages = {
             { type = "button", label = "Preview the AFK screen", text = "Preview",
               desc = "Shows the AFK screen now. Click or press any key to close it. Also /dui afk.",
               func = function() if ns.Afk then ns.Afk.Preview() end end },
-            { type = "toggle", key = "campfire", label = "Campfire glow",
+            { type = "toggle", key = "campfire", hidden = onRetail, label = "Campfire glow",
               desc = "Sitting by a campfire warms the screen with firelight and embers, a soft crackle plays, and your action bars and unit frames fade away. Move, target or cast and everything comes back; a fight brings it back at once. The sounds follow Soft UI sounds (Look › Appearance)." },
-            { type = "toggle", key = "campfireAll", label = "Fade everything at the campfire",
+            { type = "toggle", key = "campfireAll", hidden = onRetail, label = "Fade everything at the campfire",
               desc = "Your buffs, minimap and info panel, quest tracker and chat fade away too, so only the fire and the world are left. Point at any of them to see it.",
               disabled = function(get) return get("campfire") ~= true end },
-            { type = "toggle", key = "campfireChat", label = "Float the chat at the campfire",
+            { type = "toggle", key = "campfireChat", hidden = onRetail, label = "Float the chat at the campfire",
               desc = "Only the chat's messages stay over the world, each fading after a while, like Chat hides set to Always (Chat page). It stays even with Fade everything at the campfire on.",
               disabled = function(get) return get("campfire") ~= true end },
-            { type = "slider", key = "campfireRest", label = "Campfire rest time", min = 0, max = 30, step = 1,
+            { type = "slider", key = "campfireRest", hidden = onRetail, label = "Campfire rest time", min = 0, max = 30, step = 1,
               desc = "Once you're warmed by the fire, sitting on doesn't fade your UI away again for this many minutes, so you can chat by the fire. 0 fades it every minute.",
               disabled = function(get) return get("campfire") ~= true end },
-            { type = "button", label = "Preview the campfire glow", text = "Preview",
+            { type = "button", label = "Preview the campfire glow", hidden = onRetail, text = "Preview",
               desc = "Plays it now; move to end it. Also /dui campfire.",
               func = function() if ns.Campfire then ns.Campfire.Preview() end end },
             { type = "toggle", key = "lastLight", since = "2.6", label = "Last light",
@@ -216,13 +225,13 @@ ns.OPTIONS = { pages = {
             { type = "button", label = "Preview Last light", text = "Preview",
               desc = "Plays the fall and the return now. Also /dui lastlight.",
               func = function() if ns.LastLight then ns.LastLight.Preview() end end },
-            { type = "toggle", key = "sleepingBag", since = "1.7.2", label = "Sleeping bag timer",
+            { type = "toggle", key = "sleepingBag", hidden = onRetail, since = "1.7.2", label = "Sleeping bag timer",
               desc = "While you rest in a sleeping bag, a timer near the bottom of the screen counts down until Well-Rested is full (one stack a minute, three in all), so you can see it with your UI faded at the campfire." },
-            { type = "button", label = "Preview the sleeping bag timer", text = "Preview",
+            { type = "button", label = "Preview the sleeping bag timer", hidden = onRetail, text = "Preview",
               desc = "Shows it now; move to end it. Also /dui sleepingbag.",
               func = function() if ns.Campfire then ns.Campfire.PreviewBag() end end },
         } },
-        { label = "Battlegrounds", items = {
+        { label = "Battlegrounds", items = foreverOnly({
             { type = "toggle", key = "bgTimers", since = "2.7", label = "Battleground timers",
               search = "battleground alterac arathi av ab capture base tower graveyard timer win",
               desc = "A start countdown in Daylight UI's look in every battleground. In Alterac Valley and Arathi Basin, each side's towers and graveyards (or bases held) under the score, and a chip for each base being taken that fills up until it falls. In Arathi Basin it also tells you which side wins first and when. Shift-click a chip to tell your team in chat." },
@@ -275,7 +284,7 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "bgChipTextSize", since = "2.7", label = "Capture chip text size", min = 8, max = 16, step = 1, unit = "px",
               desc = "The chips' short names and seconds.",
               disabled = function(get) return bgOff(get) or get("bgChips") == false end },
-        } },
+        }) },
         { label = "Battleground borders and background", items = bgLook },
         { label = "Error messages", items = {
             { type = "toggle", key = "quietErrors", label = "Quiet error messages",
@@ -365,7 +374,7 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Borders and background", items = lootLook },
       } },
-    { id = "flight", label = "Flight timer",
+    { id = "flight", label = "Flight timer", hidden = onRetail,
       desc = "Where you're going and the time left while on a flight path, and a welcome when you land.",
       groups = {
         { switch = "flightTimer", label = "Flight timer", items = {

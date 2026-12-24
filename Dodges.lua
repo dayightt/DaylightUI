@@ -96,9 +96,10 @@ end
 -- Starts listening, once, for whoever needs it (a warrior watching Overpower).
 -- Fires DUI.On("TargetDodgedYou", fn(at)) as a window opens or starts over (at =
 -- when the point came, up to AFTER s ago), and DUI.On("DodgeWindowEnded", fn)
--- when a plain count says it's over early.
+-- when a plain count says it's over early. Neither ever fires on retail, where
+-- Overpower doesn't wait for a dodge.
 function Dodges.Watch()
-    if watching then return end
+    if watching or DUI.IS_RETAIL then return end
     watching = true
     points = read()
     -- Swing timings learned by an older version: no longer used.

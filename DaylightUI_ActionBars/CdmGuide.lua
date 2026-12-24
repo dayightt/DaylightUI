@@ -91,7 +91,8 @@ Guide.STEPS = {
     { id = "top",
       title = L["Your layouts"],
       text = function()
-          return string.format(L["Each talent set has its own layout: click it up here to switch. %s brings in a layout from the game's Cooldown Manager. Everything saves as you go, and %s shows this tour again."],
+          return string.format(DUI.IS_RETAIL and L["Each spec has its own layout: click it up here to switch. %s brings in a layout from the game's Cooldown Manager. Everything saves as you go, and %s shows this tour again."]
+              or L["Each talent set has its own layout: click it up here to switch. %s brings in a layout from the game's Cooldown Manager. Everything saves as you go, and %s shows this tour again."],
               pop(L["Import"]), pop("/cdm tour"))
       end,
       part = function() return Ed().Pill() end },

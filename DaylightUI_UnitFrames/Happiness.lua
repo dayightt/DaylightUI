@@ -46,6 +46,7 @@ function Happiness.HunterPet()
 end
 
 function Happiness.Integrated(cfg)
+    if DUI.IS_RETAIL then return false end
     return type(cfg) == "table" and cfg.happiness == true and cfg.happinessLook == "frame"
 end
 
@@ -229,7 +230,10 @@ local function showTooltip(self)
     GameTooltip:Show()
 end
 
+-- Returns nil on retail, where pets have no happiness. Everything here takes a
+-- missing indicator.
 function Happiness.Create(pet)
+    if DUI.IS_RETAIL then return nil end
     local h = CreateFrame("Frame", nil, pet)
     h.pet = pet
     ensureBand(h)

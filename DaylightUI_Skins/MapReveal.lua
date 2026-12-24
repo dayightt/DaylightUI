@@ -176,16 +176,19 @@ local function build()
 end
 
 -- Waits for the map like a skin (retried as addons load) but in no pack, so it
--- works whether or not the map is skinned.
-ns.Engine.Register({ key = "worldmap.reveal", apply = function()
-    if frame then return end
-    if not build() then return false end
-    -- Off: hidden, so nothing is drawn.
-    frame:SetShown(Reveal.On())
-    Reveal.Draw()
-end })
+-- works whether or not the map is skinned. The pieces are WoW: Forever's maps.
+if not DUI.IS_RETAIL then
+    ns.Engine.Register({ key = "worldmap.reveal", apply = function()
+        if frame then return end
+        if not build() then return false end
+        -- Off: hidden, so nothing is drawn.
+        frame:SetShown(Reveal.On())
+        Reveal.Draw()
+    end })
+end
 
 function Reveal.Start(c)
+    if DUI.IS_RETAIL then return end
     cfg = c
     if frame then
         frame:SetShown(Reveal.On())

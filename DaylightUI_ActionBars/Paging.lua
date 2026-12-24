@@ -69,6 +69,8 @@ end
 -- for any other class, or one who knows none of the forms yet (then the bonus bar
 -- is used, as before).
 function Paging.FormConds()
+    -- The form lists here are WoW: Forever's. Retail pages by its bonus bar.
+    if DUI.IS_RETAIL then return nil end
     if Paging.Class() == "PRIEST" then return knowsShadowform() and Paging.PRIEST_FORMS or {} end
     if not Paging.FORM_CLASSES[Paging.Class() or ""] then return nil end
     if type(GetNumShapeshiftForms) ~= "function" or type(GetShapeshiftFormInfo) ~= "function" then return nil end

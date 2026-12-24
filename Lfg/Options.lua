@@ -4,7 +4,15 @@ local _, DUI = ...
 DUI.Lfg = DUI.Lfg or {}
 local ns = DUI.Lfg
 
-local lookRows = DUI.Options.LookRows("frameStyle", nil)
+-- Rows of a part made for WoW: Forever alone, left off the options on retail.
+local function foreverOnly(items)
+    if DUI.IS_RETAIL then
+        for _, item in ipairs(items) do item.hidden = function() return true end end
+    end
+    return items
+end
+
+local lookRows = foreverOnly(DUI.Options.LookRows("frameStyle", nil))
 
 -- The words a message may hold, filled from you and the listing when it is sent.
 local TOKENS = "%class%  %level%  %talents%  %role%  %dungeon%  %dungeon_en%"
@@ -81,7 +89,7 @@ ns.OPTIONS = { pages = {
     { id = "window", label = "Group Finder",
       desc = "Finding a group, listing yourself and the who list, in one window, in Daylight UI style.",
       groups = {
-        { label = "Window", items = {
+        { label = "Window", items = foreverOnly({
             { type = "toggle", key = "enabled", label = "Daylight UI style group finder window",
               desc = "Opening the group finder shows Daylight UI's window: groups to join, listing yourself, and who's about. Turn it off to use the game's own window, in Daylight UI's look. Each window also has a button to switch to the other." },
             { type = "slider", key = "scale", label = "Group finder scale", min = 0.7, max = 1.3, step = 0.05, unit = "x",
@@ -89,8 +97,8 @@ ns.OPTIONS = { pages = {
             { type = "dropdown", key = "activitySort", label = "Sort activities by", since = "1.6.4",
               values = { level = "Level", name = "Name" }, order = { "level", "name" },
               desc = "How dungeons, quests and zones are listed when you list yourself: lowest level first, or A to Z. The Sort button on that page changes it too." },
-        } },
-        { label = "Find a group", items = {
+        }) },
+        { label = "Find a group", items = foreverOnly({
             { type = "toggle", key = "showNotes", label = "Show notes in the list",
               desc = "Each group's note shows on its own line under the group. When off, the note shows only when you hover the group or open it." },
             { type = "toggle", key = "marks", label = "Mark friends and guild members",
@@ -102,13 +110,13 @@ ns.OPTIONS = { pages = {
                   return values, ns.Order.SOLO_SORTS
               end,
               desc = "The order of players listed alone, after your friends and guild members." },
-        } },
-        { label = "Whispers", items = {
+        }) },
+        { label = "Whispers", items = foreverOnly({
             { type = "slider", key = "whisperLog", label = "Whispers kept", min = 50, max = 500, step = 50,
               search = "whisper whispers tab log history messages kept",
               desc = "How many whispers the Whispers tab lists, newest first. When it is full, the oldest one goes. The list starts empty after a reload or logout." },
             messages,
-        } },
+        }) },
         { label = "Borders and background", items = lookRows },
     } },
 } }

@@ -139,7 +139,8 @@ Items.SUFFIX_FIRST, Items.SUFFIX_LAST = 14296, 14473
 -- suffix's price on another.
 local taught = false
 local function teach(itemID)
-    if taught then return end
+    -- The suffix numbers above are WoW: Forever's.
+    if taught or DaylightUI.IS_RETAIL then return end
     local get = C_TooltipInfo and C_TooltipInfo.GetItemKey
     if type(get) ~= "function" then return end
     taught = true

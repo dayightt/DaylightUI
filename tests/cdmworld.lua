@@ -53,10 +53,10 @@ local function fresh(v)
 end
 
 -- Enumerations and constants from the game's API docs.
-local docEnums, docConstants
+local docEnums, docConstants, docsOf
 local function enums()
-    if docEnums then return docEnums, docConstants end
-    docEnums, docConstants = {}, {}
+    if docEnums and docsOf == Blizz.DIR then return docEnums, docConstants end
+    docEnums, docConstants, docsOf = {}, {}, Blizz.DIR
     local docs = {}
     function docs:AddDocumentationTable(t)
         for _, e in ipairs(t.Tables or {}) do
@@ -83,12 +83,13 @@ local function enums()
     return docEnums, docConstants
 end
 
-local catalogue
+-- Each game has its own catalogue (stub.game): Forever's, or retail's with a set per spec.
+local catalogues = {}
+local CATALOGUE_FILES = { forever = "tests/cooldown_sets.lua", retail = "tests/cooldown_sets_retail.lua" }
 local function rows()
-    if not catalogue then
-        catalogue = dofile("tests/cooldown_sets.lua")
-    end
-    return catalogue
+    local game = stub.game or "forever"
+    if not catalogues[game] then catalogues[game] = dofile(CATALOGUE_FILES[game]) end
+    return catalogues[game]
 end
 
 -- Every row of the catalogue (read only).
@@ -249,11 +250,16 @@ function CW.Install(opts)
     local function auras(unit, kind) return stub.auras[unit] and stub.auras[unit][kind] or {} end
     game.Space("C_UnitAuras", {
         GetUnitAuras = function(unit, filter)
-            local kind = string.find(filter or "", "HARMFUL", 1, true) and "HARMFUL" or "HELPFUL"
+            -- Retail's item asks a friendly unit for both kinds at once
+            -- ("HELPFUL_OR_HARMFUL|PLAYER|INCLUDE_NAME_PLATE_ONLY", CooldownViewerItemData.lua).
+            local kinds = { string.find(filter or "", "HARMFUL", 1, true) and "HARMFUL" or "HELPFUL" }
+            if string.find(filter or "", "HELPFUL_OR_HARMFUL", 1, true) then kinds = { "HELPFUL", "HARMFUL" } end
             local own = string.find(filter or "", "PLAYER", 1, true) ~= nil
             local out = {}
-            for _, a in ipairs(auras(unit, kind)) do
-                if not own or mine(a) then out[#out + 1] = fresh(a) end
+            for _, kind in ipairs(kinds) do
+                for _, a in ipairs(auras(unit, kind)) do
+                    if not own or mine(a) then out[#out + 1] = fresh(a) end
+                end
             end
             return out
         end,

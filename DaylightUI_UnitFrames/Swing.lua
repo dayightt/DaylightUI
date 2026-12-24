@@ -91,7 +91,9 @@ ST.RANGE_ITEMS = {
 -- can't reach is the dead zone.
 ST.DEAD_ZONE_YD = 15
 
+-- WoW: Forever only: retail gets no swing timer, whatever its client offers.
 function ST.Supported()
+    if DUI.IS_RETAIL then return false end
     return type(C_SwingTimer) == "table" and Enum and Enum.PlayerSwingType ~= nil
 end
 

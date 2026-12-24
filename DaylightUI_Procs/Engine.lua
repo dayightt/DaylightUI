@@ -660,6 +660,9 @@ end
 function Engine.Start(mod)
     if started then return end
     started = true
+    -- Nothing of its own to watch on retail. Started all the same, so a changed setting
+    -- still repaints or hides the alerts other addons show.
+    if DUI.IS_RETAIL then return end
     inCombat = InCombatLockdown() == true
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() inCombat = true; soon() end)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() inCombat = false; soon() end)

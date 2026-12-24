@@ -2780,7 +2780,7 @@ local function room(p, piece, c, w, h)
         local size = Plate.ExecuteIconSize(h)
         return true, size, size
     elseif piece == "skull" then
-        if not p.isSample or p.friendly or c.dotSkull == false then return false end -- for the preview's fit
+        if DUI.IS_RETAIL or not p.isSample or p.friendly or c.dotSkull == false then return false end -- for the preview's fit
         local size = p.dotSkull:GetWidth()
         return true, size, size
     end

@@ -50,6 +50,7 @@ end
 -- of frames, or (region = true) a texture or text, which moves into a small
 -- frame of its own once it's given an order. free(f): it stands on its own;
 -- mover(f): its unlock handle. f is the live frame or an options preview.
+-- foreverOnly: a part retail never shows, so its list leaves it out.
 local function part(key, label, get, extra)
     local p = { key = key, label = label, get = get }
     for k, v in pairs(extra or {}) do p[k] = v end
@@ -143,11 +144,11 @@ local function swing()
         local out = { ns.swing }
         for _, pod in pairs(ns.swing.pods or {}) do out[#out + 1] = pod end
         return out
-    end, { ownLayer = true, free = function() return true end, mover = function() return "unitframes.swing" end })
+    end, { ownLayer = true, foreverOnly = true, free = function() return true end, mover = function() return "unitframes.swing" end })
 end
 local function druid()
     return part("druid", "Druid form bars", function(f) if not f.layerPreview then return ns.DruidBars.Holder() end end,
-        { free = function() return true end, mover = function() return ns.DruidBars.KEY end })
+        { foreverOnly = true, free = function() return true end, mover = function() return ns.DruidBars.KEY end })
 end
 local THREAT = part("threat", "Threat %", function(f) return f.threatHolder end,
     { free = function(f) return f.threatTag ~= nil and f.threatTag:GetParent() == f.threatHolder end,
@@ -167,7 +168,7 @@ Layers.PARTS = {
     focus = extraTexts({ castbar("focus", "focusCastbarFree"), HEALTH, power("focus"), debuffs("focus"), buffs("focus"),
         NAME, HEALTH_TEXT, POWER_TEXT }, { PORTRAIT, MARKER, LEVEL, LEADER, PVP }),
     pet = extraTexts({ HEALTH, power("pet"), debuffs("pet"), buffs("pet"), HEALTH_TEXT, POWER_TEXT },
-        { NAME, part("happiness", "Pet happiness", happinessOf) }),
+        { NAME, part("happiness", "Pet happiness", happinessOf, { foreverOnly = true }) }),
     personal = { debuffs("personal"), buffs("personal") },
 }
 
@@ -402,6 +403,7 @@ end
 
 -- Extra texts take part only while added (Add piece).
 function Layers.InUse(unit, part)
+    if part.foreverOnly and DUI.IS_RETAIL then return false end
     if not part.slot then return true end
     return DUI:Get("UnitFrames", unit .. ".texts." .. part.slot .. ".show") == true
 end
@@ -711,6 +713,7 @@ function Layers.Rows(unit, off)
                 get = function() local s = Layers.Saved(unit, key); return s and s.layer or "FRAME" end,
                 set = function(v) DUI:Set("UnitFrames", unit .. ".parts." .. key .. ".layer", v ~= "FRAME" and v or nil) end,
                 default = function() return "FRAME" end,
+                hidden = part.foreverOnly and function() return DUI.IS_RETAIL end or nil,
                 disabled = function(get) return (off and off(get)) or not (f and part.free(f)) end }
         end
     end

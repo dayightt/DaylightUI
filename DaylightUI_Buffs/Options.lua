@@ -951,6 +951,14 @@ local TEXT_ITEMS = {
       desc = "The outline round the time and stack count on buffs and debuffs, apart from the one on Look › Appearance, so the time stays easy to read over any icon." },
 }
 
+-- Missing buffs never run on retail (Reminder.Enabled), so their rows are left off there.
+local function foreverOnly(items)
+    if DUI.IS_RETAIL then
+        for _, item in ipairs(items) do item.hidden = function() return true end end
+    end
+    return items
+end
+
 BL.OPTIONS = { pages = {
     { id = "buffs", label = "Buffs",
       desc = "Your buffs, sorted into colored categories. Right-click a buff to cancel it; shift-click to move it to another category. The bar sits beside the info panel; to move it, turn off Attach to the info panel.",
@@ -960,11 +968,11 @@ BL.OPTIONS = { pages = {
         { label = "Text", desc = TEXT_DESC, items = TEXT_ITEMS },
         { switch = "settings.reminder.enabled", label = "Missing buffs",
           desc = "A row of icons above you shows the buffs you're missing. Middle-click one to hide it until the next loading screen. Move the row in unlock mode.",
-          items = reminderCore() },
-        { label = "Missing buffs look", desc = "How the row of missing buffs looks.", items = reminderLook() },
-        { label = "Raid buffs", desc = "The raid buffs you give, and the ones others give that you lack.", items = reminderRaid() },
-        { label = "Self buffs", desc = "Your class's own buffs, weapon poisons and imbues, tracking and spells you add. Out of a fight only.", items = reminderSelf() },
-        { label = "Consumables", desc = "Food, scrolls and elixirs, the sleeping bag, the Arcane Censer, stones and oils. Out of a fight only.", items = reminderItemsCard() },
+          items = foreverOnly(reminderCore()) },
+        { label = "Missing buffs look", desc = "How the row of missing buffs looks.", items = foreverOnly(reminderLook()) },
+        { label = "Raid buffs", desc = "The raid buffs you give, and the ones others give that you lack.", items = foreverOnly(reminderRaid()) },
+        { label = "Self buffs", desc = "Your class's own buffs, weapon poisons and imbues, tracking and spells you add. Out of a fight only.", items = foreverOnly(reminderSelf()) },
+        { label = "Consumables", desc = "Food, scrolls and elixirs, the sleeping bag, the Arcane Censer, stones and oils. Out of a fight only.", items = foreverOnly(reminderItemsCard()) },
         { label = "Combine into one icon", desc = "Categories set to Combine show as one icon; hover it to see them all.", items = {
             { type = "toggle", key = "settings.consolidateOnlyGroup", label = "Combine only in a group",
               desc = "Needs a category set to Combine (Categories page).", disabled = noneCombine },

@@ -157,9 +157,17 @@ local ACTIONS = {
       func = function() ns.Alerts.Reset(sel()) end },
 }
 
+-- On retail there is no proc of its own to pick, so only the settings every alert shares
+-- are left: they still shape the alerts other addons show.
+if DUI.IS_RETAIL then
+    for _, rows in ipairs({ ALERT, LOOK, WHEN, ACTIONS }) do
+        for _, row in ipairs(rows) do row.hidden = function() return true end end
+    end
+end
+
 ns.OPTIONS = { pages = {
     { id = "alerts", label = "Proc Alerts", preview = { "procs" },
-      sample = function(parent) return ns.Sample.New(parent) end,
+      sample = not DUI.IS_RETAIL and function(parent) return ns.Sample.New(parent) end or nil,
       desc = "A painted flare around your character when a proc is ready: each one with its own look and sound.",
       groups = {
           { label = "Alert", items = ALERT, wide = true },

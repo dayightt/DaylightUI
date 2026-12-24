@@ -216,11 +216,12 @@ function Lfg.FollowWho()
     if not (f and g and g:IsShown() and Lfg.WhoAsked()) then return end
     if Win.IsOpen(f) and Lfg.page ~= "who" then Lfg.ShowTab("who") end
 end
-DUI.RegisterEvent("WHO_LIST_UPDATE", function()
+local function onWho()
     if ns.Lookup and ns.Lookup.Mine() then return end
     Lfg.whoAt = GetTime()
     C_Timer.After(0, function() DUI.SafeCall(Lfg.FollowWho) end)
-end)
+end
+if not DUI.IS_RETAIL then DUI.RegisterEvent("WHO_LIST_UPDATE", onWho) end
 
 -- A /who answer the game's Who list couldn't hear (Location held its event): this
 -- window opens on Who, as the game's list would have opened the game's window
@@ -383,9 +384,10 @@ end
 
 -- The game's own switch flipped (its window, or its search opened with every level):
 -- followed while Daylight UI's hasn't been flipped.
-DUI.RegisterEvent("CVAR_UPDATE", function(_, name)
+local function onCVar(_, name)
     if name == Lfg.ALL_LEVELS and ns.module and followsGame() then Lfg.LevelsChanged() end
-end)
+end
+if not DUI.IS_RETAIL then DUI.RegisterEvent("CVAR_UPDATE", onCVar) end
 
 function Lfg.OptionsMenu(owner)
     local W = DUI.Widgets

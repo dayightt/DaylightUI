@@ -1138,7 +1138,7 @@ end
 -- never lit up for a warrior who'd swap stances to use it. DUI.Dodges reads
 -- the window from the combo point it gives you, in every stance; the game's
 -- own yes in Battle Stance counts too.
-Fx.OVERPOWER = { [7384] = true, [7887] = true, [11584] = true, [11585] = true }
+Fx.OVERPOWER = DUI.IS_RETAIL and {} or { [7384] = true, [7887] = true, [11584] = true, [11585] = true }
 Fx.OVERPOWER_WINDOW = 5
 local dodgedAt = nil
 

@@ -65,6 +65,12 @@ local function isDruid()
     return class == "DRUID"
 end
 
+-- Whether the bars are in use. They predict what Forever's forms start with,
+-- so they never turn on on retail, whatever the profile says.
+local function active()
+    return not DUI.IS_RETAIL and type(cfg) == "table" and cfg.enabled ~= false and isDruid()
+end
+
 -- true / false, or nil while the client won't say (keep the last answer).
 local function knows(id)
     if C_SpellBook and C_SpellBook.IsSpellKnown then
@@ -188,7 +194,7 @@ end
 -- The powers to show now, as POWERS indexes.
 function Bars.Wanted()
     local out = {}
-    if not (cfg and cfg.enabled ~= false and isDruid()) then return out end
+    if not active() then return out end
     local kind = state.kind or "caster"
     -- Unlocked, every bar shows so the stack can be placed.
     local all = DUI.Movers.unlocked == true
@@ -742,7 +748,7 @@ end
 function Bars.Layout(c)
     cfg = c
     if not holder then return end
-    local on = type(cfg) == "table" and cfg.enabled ~= false and isDruid()
+    local on = active()
     holder:UnregisterAllEvents()
     if on then
         holder:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")

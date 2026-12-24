@@ -82,7 +82,8 @@ local Campfire = {
 }
 Campfire.Random = math.random   -- tests fix it
 ns.Campfire = Campfire
-ns.features[#ns.features + 1] = Campfire
+-- Camping and its spells are WoW: Forever's own, so nothing here starts on retail.
+if not DUI.IS_RETAIL then ns.features[#ns.features + 1] = Campfire end
 
 local MEDIA_GLOW = DUI.MEDIA .. "char-glow.png"
 

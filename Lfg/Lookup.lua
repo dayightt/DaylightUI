@@ -218,8 +218,9 @@ local function showTyped()
 end
 
 -- Registered before the window's and the Who page's handlers (this file loads first),
--- so they can ask Lookup.Mine() about the same answer.
-DUI.RegisterEvent(WHO_EVENT, function()
+-- so they can ask Lookup.Mine() about the same answer. Nothing asks on retail, where
+-- the window is never made.
+local function onWho()
     mine = false
     local q = question
     if q and not q.answered then
@@ -240,7 +241,8 @@ DUI.RegisterEvent(WHO_EVENT, function()
         return
     end
     if hushed then showTyped() end
-end)
+end
+if not DUI.IS_RETAIL then DUI.RegisterEvent(WHO_EVENT, onWho) end
 
 -- During a WHO_LIST_UPDATE: true when it is the lookup's own answer, which no page
 -- shows and which never turns or opens the window.

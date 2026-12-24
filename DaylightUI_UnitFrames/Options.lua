@@ -10,6 +10,9 @@ end
 local _, ns = ...
 local UF = ns.UF
 
+-- hidden() for what only WoW: Forever has.
+local function onRetail() return DaylightUI.IS_RETAIL end
+
 -- disabled() helpers. get reads another setting on the same page.
 local function off(key) return function(get) return get(key) ~= true end end
 
@@ -898,7 +901,7 @@ local function copyCard(id, hidden)
     local function others()
         local values, order = {}, {}
         for _, key in ipairs(ns.COPY_FRAMES) do
-            if key ~= id then values[key], order[#order + 1] = COPY_NAMES[key], key end
+            if key ~= id and not (key == "arena" and onRetail()) then values[key], order[#order + 1] = COPY_NAMES[key], key end
         end
         return values, order
     end
@@ -2075,9 +2078,9 @@ local function framePage(id, label, desc, opts)
         desc = "Damage shields, as a pale stretch after any incoming heals.", disabled = shown }
     if opts.dots then
         frame[#frame + 1] = { type = "toggle", key = k("dotTint"), label = "DoT damage left",
-            desc = "Your damage over time spells: the end of the health they will still take is shaded darker.", disabled = shown }
+            desc = "Your damage over time spells: the end of the health they will still take is shaded darker.", disabled = shown, hidden = onRetail }
         frame[#frame + 1] = { type = "toggle", key = k("dotSkull"), label = "Skull when your DoTs will kill it",
-            desc = "A small skull on the portrait once your damage over time is enough to finish the target.", disabled = shown }
+            desc = "A small skull on the portrait once your damage over time is enough to finish the target.", disabled = shown, hidden = onRetail }
     end
 
     local nameOff = offAny(k("enabled"), k("showName"))
@@ -2393,11 +2396,11 @@ local function framePage(id, label, desc, opts)
             values = { off = "Off", spark = "Spark", trail = "Soft trail", line = "Draining line" },
             order = { "off", "spark", "trail", "line" },
             desc = "After you cast a spell that costs mana, a light crosses your mana bar for the 5 seconds until your Spirit regen is back. Shows on your player frame and personal display.",
-            disabled = powerSpellOff, hidden = function() return not ns.PowerBar.HasMana() end }
+            disabled = powerSpellOff, hidden = function() return onRetail() or not ns.PowerBar.HasMana() end }
         extras[#extras + 1] = { type = "toggle", key = k("regenTicks"), since = "2.2.4", label = "Keep ticking",
             desc = "After the 5 seconds, a softer light runs to each mana regen tick until your mana is full. It learns the tick from your mana's own gains, so it starts after the first two.",
             disabled = function(get) return powerSpellOff(get) or get(k("regenSweep")) == "off" end,
-            hidden = function() return not ns.PowerBar.HasMana() end }
+            hidden = function() return onRetail() or not ns.PowerBar.HasMana() end }
         extras[#extras + 1] = { type = "toggle", key = k("showResting"), label = "Resting",
             desc = "Zzz on your portrait ring while you rest in an inn or city.", disabled = shown }
         extras[#extras + 1] = { type = "toggle", key = k("showCombat"), label = "Combat icon", since = "2.8.3",
@@ -2474,6 +2477,7 @@ local function framePage(id, label, desc, opts)
             desc = "The tag's end is angled like the frame. When off, both ends are straight.", disabled = tagOff }
     end
     if opts.happiness then
+        local first = #extras + 1
         local function happyOff(get) return shown(get) or get(k("happiness")) ~= true end
         extras[#extras + 1] = { type = "toggle", key = k("happiness"), label = "Pet happiness (hunters)",
             desc = "Your pet's mood beside the frame: red while it's unhappy, yellow while content, green while happy. Hover for its damage, loyalty and diet.",
@@ -2500,6 +2504,7 @@ local function framePage(id, label, desc, opts)
         extras[#extras + 1] = { type = "toggle", key = k("happinessBar"), label = "Color health bar by happiness",
             desc = "The pet's health bar takes the mood color instead: red unhappy, yellow content, green happy. Turn Pet happiness off to have only this.",
             disabled = shown }
+        for i = first, #extras do extras[i].hidden = onRetail end
     end
     if opts.role then
         iconRow({ type = "toggle", key = k("showRole"), label = "Role icon",
@@ -2577,7 +2582,7 @@ local function framePage(id, label, desc, opts)
             desc = "Which part draws on top where this frame's parts overlap. A part higher in the list draws over the ones below it. A part standing on its own can also take a layer of its own." }
     end
     groups[#groups + 1] = copyCard(id)
-    return { id = id, label = label, desc = desc, groups = tabbed(groups), preview = preview,
+    return { id = id, label = label, desc = desc, groups = tabbed(groups), preview = preview, hidden = opts.hidden,
              resetAll = opts.portrait and function()
                  if DaylightUI:Get("UnitFrames", k("npcFace")) ~= nil then DaylightUI:Set("UnitFrames", k("npcFace"), nil) end
              end or nil,
@@ -3124,7 +3129,7 @@ ns.OPTIONS = { pages = {
     raidPage(10), raidPage(20), raidPage(40), leaderPage(),
     framePage("arena", "PvP Frames", "Enemy players carrying a flag in a battleground, one frame each. Right-click one to set it as your focus.",
         { power = true, powerToggle = true, powerPos = true, tab = true, healthText = true, textPos = true, marker = true, portrait = true, spacing = true,
-          strataWhat = "The layer the PvP frames draw in.",
+          hidden = onRetail, strataWhat = "The layer the PvP frames draw in.",
           showLabel = "Show the PvP frames", showDesc = "Turn the PvP frames on or off. When off, the game shows its own after a reload." }),
     framePage("targettarget", "Target of Target", "Who your target is looking at.", { healthText = true, textPos = true, flip = true,
         power = true, powerToggle = true, powerPos = true, portrait = true }),
@@ -3173,7 +3178,7 @@ ns.OPTIONS = { pages = {
               step = 0.05, unit = "%",
               desc = "How solid the empty part of every health and power bar is. Lower lets the world show through it, like the game's own frames." },
             { type = "color", key = "colors.dotTint", label = "DoT damage left color", alpha = true,
-              desc = "The shade over the health your damage over time spells will still take, on the target and on enemy nameplates." },
+              desc = "The shade over the health your damage over time spells will still take, on the target and on enemy nameplates.", hidden = onRetail },
             { type = "dropdown", key = "colors.name", label = "Name color",
               values = { white = "White", class = "Class and reaction", classGradient = "Class gradient" },
               order = { "white", "class", "classGradient" },
@@ -3367,7 +3372,7 @@ ns.OPTIONS = { pages = {
         } },
     } },
 
-    { id = "swing", label = "Swing Timer", preview = { "swing" }, desc = "When your next auto-attack lands: a bar for each hand you swing with.", groups = {
+    { id = "swing", label = "Swing Timer", preview = { "swing" }, hidden = onRetail, desc = "When your next auto-attack lands: a bar for each hand you swing with.", groups = {
         { label = "Swing timer", switch = "swing.enabled", items = {
             { type = "toggle", key = "swing.enabled", label = "Show the swing timer",
               desc = "Replaces the game's own swing timer. A bar fills over each swing; when your target is out of range it dims and its time turns red." },
@@ -3477,7 +3482,7 @@ ns.OPTIONS = { pages = {
               func = function() DaylightUI.OptionsPanel.Show("gradients") end },
         }, stopsRows("swing.customGradient", "swing.fill", "swing timer", "the swing timer bars", off("swing.enabled"))) },
     } },
-    { id = "druidbars", label = "Druid Form Bars", desc = "Druids: the rage and energy each form will start with, and your mana while in a form.", groups = (function()
+    { id = "druidbars", label = "Druid Form Bars", hidden = onRetail, desc = "Druids: the rage and energy each form will start with, and your mana while in a form.", groups = (function()
         local dis = off("druid.enabled")
         local function moved(get) return get("druid.enabled") ~= true or get("druid.attach") == true end
         return {
@@ -3638,7 +3643,7 @@ ns.OPTIONS = { pages = {
               desc = "Nudges the personal display's row of combo points up or down.", disabled = offAny("personal.enabled", "personal.combo") },
         } },
         { label = "Docked bars", desc = "Your cast bar and swing timers standing on their own move with the personal display as the camera zooms. They keep their own look and the spot you gave them: place them in /dui unlock, where the display holds still. Bars under, above or beside the player frame stay with the frame.", items = {
-            { type = "toggle", key = "personal.swing", label = "Swing timers follow the personal display",
+            { type = "toggle", key = "personal.swing", label = "Swing timers follow the personal display", hidden = onRetail,
               desc = "Your swing timers move with the personal display, keeping their own look and spot. Only swing timers detached from the player frame follow it: turn on Detach as group, or detach a bar on its own, on the Swing Timer page.",
               disabled = function(get)
                   if get("personal.enabled") ~= true then return true end

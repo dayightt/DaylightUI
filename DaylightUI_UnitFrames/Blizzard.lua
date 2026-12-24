@@ -381,7 +381,9 @@ local function silence(frame)
     for _, key in ipairs(CHILD_KEYS) do unregister(frame[key]) end
 end
 
+-- On retail these are the arena's own enemy frames, and they stay the game's.
 function Blizzard.HideArena()
+    if DUI.IS_RETAIL then return end
     Blizzard.Hide("CompactArenaFrame")
     if not _G.ArenaEnemyFramesContainer then return end
     silence(_G.ArenaEnemyMatchFramesContainer)

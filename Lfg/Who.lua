@@ -66,11 +66,12 @@ end
 
 -- Every answer but the lookup's, read when it comes, whether the page shows or not,
 -- in the order the player picked.
-DUI.RegisterEvent("WHO_LIST_UPDATE", function()
+local function onWho()
     if lookupsOwn() then return end
     local list, total = Data().Who()
     kept = { list = sorted(list, Who.sort), total = total }
-end)
+end
+if not DUI.IS_RETAIL then DUI.RegisterEvent("WHO_LIST_UPDATE", onWho) end
 
 -- A /who from the search box (Enter) or a tab click. Empty search = everyone at the
 -- player's level.

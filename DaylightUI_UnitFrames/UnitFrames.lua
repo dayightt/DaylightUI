@@ -4837,7 +4837,8 @@ function UF.BarUnder(f)
     if cast.enabled ~= false and not fromPower and (at == "below" or at == "slide") then return true end
     -- The swing timers hang under the player frame unless they fan out under
     -- the middle cast bar, stand under the personal display, are detached or
-    -- sit inside the cast bar, wherever that is.
+    -- sit inside the cast bar, wherever that is. Retail has none.
+    if DUI.IS_RETAIL then return false end
     local swing = db.swing
     return unit == "player" and type(swing) == "table" and swing.enabled ~= false and swing.attach ~= false
         and not (swing.inCast == true and cast.enabled ~= false)

@@ -31,6 +31,8 @@ local FAMILIES = {
     counterattack = { ids = { 19306, 1242634, 20909, 20910 }, unit = "player", on = { PARRY = true } },
     mongoose = { ids = { 1495, 14269, 14270, 14271 }, unit = "player", on = { DODGE = true } },
 }
+-- These are WoW: Forever's strikes. Retail's spells with the same ids open no window.
+if DaylightUI.IS_RETAIL then FAMILIES = {} end
 local familyOf = {}
 for key, fam in pairs(FAMILIES) do
     for _, id in ipairs(fam.ids) do familyOf[id] = key end
@@ -265,10 +267,12 @@ end
 local function idle() return next(open) == nil and next(spent) == nil and next(openedAt) == nil end
 
 local events = CreateFrame("Frame")
-events:RegisterUnitEvent("UNIT_COMBAT", "player")
--- Casting the strike uses its window up: the next one is new.
-events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-events:RegisterEvent("PLAYER_TARGET_CHANGED")
+if not DaylightUI.IS_RETAIL then
+    events:RegisterUnitEvent("UNIT_COMBAT", "player")
+    -- Casting the strike uses its window up: the next one is new.
+    events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    events:RegisterEvent("PLAYER_TARGET_CHANGED")
+end
 events:SetScript("OnEvent", function(_, event, unit, action, flag)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         local key = CW.FamilyOf(flag)

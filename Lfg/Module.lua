@@ -15,6 +15,9 @@ DUI:RegisterModule("GroupFinder", {
     options = ns.OPTIONS,
     OnEnable = function(mod)
         ns.module = mod
+        -- Retail keeps its own group finder. Watching the role above all stays off
+        -- there, since it can set the player's group role.
+        if DUI.IS_RETAIL then return end
         ns.Window.SwapInit()
         ns.Listing.WatchRole()
         if ns.Window.Ours() then ns.Window.Build(mod) end

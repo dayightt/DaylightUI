@@ -89,6 +89,15 @@ local function with(items, more)
     return items
 end
 
+-- Rows for what only WoW: Forever has, hidden on retail.
+local function foreverOnly(items)
+    for _, item in ipairs(items) do
+        local was = item.hidden
+        item.hidden = function(get) return DaylightUI.IS_RETAIL or (was ~= nil and was(get) == true) end
+    end
+    return items
+end
+
 -- A bar's custom gradient rows, shown while its color menu is on Custom gradient.
 local function stopsRows(key, menu, what, bar, dis)
     return DaylightUI.Options.StopsRows(key, { what = what, bar = bar, disabled = dis, since = "2.2",
@@ -403,10 +412,10 @@ ns.OPTIONS = { pages = {
               desc = "How far along that quest objective is (4/10, or 45%), small, beside the quest mark.",
               disabled = off("quest") },
         }, spotItems("Quest mark", { spot = "questPos", x = "questX", y = "questY" }, false, off("quest"))) },
-        { switch = "dotSkull", label = "DoT skull", items = with({
+        { switch = "dotSkull", label = "DoT skull", items = foreverOnly(with({
             { type = "toggle", key = "dotSkull", label = "Skull when your DoTs will kill it",
               desc = "A small skull by the bar once your damage over time is enough to finish that enemy." },
-        }, since("1.5.2", spotItems("DoT skull", { spot = "dotSkullPos", x = "dotSkullX", y = "dotSkullY" }, false, off("dotSkull")))) },
+        }, since("1.5.2", spotItems("DoT skull", { spot = "dotSkullPos", x = "dotSkullX", y = "dotSkullY" }, false, off("dotSkull"))))) },
         { label = "Raid marker", items = with({
             { type = "slider", key = "markerSize", label = "Raid marker size", min = 10, max = 48, step = 1, unit = "px",
               desc = "How big the skull, star and other raid markers by the bar are." },
@@ -434,10 +443,11 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "predictAbsorbs", label = "Shields",
               desc = "A pale sliver on the health bar for an absorb shield, as the unit frames show them." },
             { type = "toggle", key = "dotTint", label = "DoT damage left",
-              desc = "Your damage over time spells: the end of the health they will still take is shaded darker. The color is on Unit frames › Shared look." },
+              desc = "Your damage over time spells: the end of the health they will still take is shaded darker. The color is on Unit frames › Shared look.",
+              hidden = function() return DaylightUI.IS_RETAIL end },
             { type = "toggle", key = "dotsDoesItDie", label = "Use Does It Die's numbers",
               desc = "With the Does It Die addon installed, it counts your DoTs' damage left for the shade and the skull, here and on the target frame.",
-              since = "2.2.3", hidden = function() return not DaylightUI.Dots.Borrowable() end,
+              since = "2.2.3", hidden = function() return DaylightUI.IS_RETAIL or not DaylightUI.Dots.Borrowable() end,
               disabled = function(get) return get("dotTint") == false and get("dotSkull") == false end },
         })) },
         { label = "Special mobs", items = with(since("1.6.5", {

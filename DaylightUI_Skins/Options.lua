@@ -61,6 +61,9 @@ end)
 
 -- Daylight UI's loot roll window (Rolls/). Every row but the switch rests while
 -- the window is off.
+-- The map's pins, levels and unexplored areas are WoW: Forever's: left off on retail.
+local function onRetail() return DaylightUI.IS_RETAIL end
+
 local function rollsPage()
     local NEW = "2.0"
     local function off(get) return get("rolls.enabled") == false end
@@ -149,25 +152,25 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "mapLogBeside", label = "Quest list beside the map",
               desc = "With the map maximized, the quest list opens beside it, as it does on the small map, instead of taking its room from the map. On a narrow screen the map gives up only what doesn't fit.",
               disabled = function(get) return get("windows.map") == false end },
-            { type = "toggle", key = "mapReveal", label = "Show unexplored areas",
+            { type = "toggle", key = "mapReveal", hidden = onRetail, label = "Show unexplored areas",
               desc = "Parts of the world map you haven't explored yet show too, dimmed so you can still tell where you haven't been." },
-            { type = "slider", key = "mapRevealDim", label = "Unexplored area brightness", min = 0.2, max = 1, step = 0.05, unit = "%",
+            { type = "slider", key = "mapRevealDim", hidden = onRetail, label = "Unexplored area brightness", min = 0.2, max = 1, step = 0.05, unit = "%",
               desc = "How bright the unexplored areas are. At 100% they look like the parts you've explored.",
               disabled = function(get) return get("mapReveal") ~= true end },
-            { type = "toggle", key = "mapLevels", label = "Zone levels",
+            { type = "toggle", key = "mapLevels", hidden = onRetail, label = "Zone levels",
               desc = "Hover a zone on the world map to see its level range after its name, colored by how hard it is for you: green is easy, yellow is right for you, red is too high." },
-            { type = "toggle", key = "mapDungeons", label = "Dungeon and raid entrances",
+            { type = "toggle", key = "mapDungeons", hidden = onRetail, label = "Dungeon and raid entrances",
               desc = "A symbol on the world map at each dungeon and raid entrance. Hover it for the name and the levels." },
-            { type = "toggle", key = "mapFlights", label = "Flight masters",
+            { type = "toggle", key = "mapFlights", hidden = onRetail, label = "Flight masters",
               desc = "A bird on the world map at each flight master you can use: blue for Alliance, red for Horde, gold for both." },
-            { type = "toggle", key = "mapTravel", label = "Boats and zeppelins",
+            { type = "toggle", key = "mapTravel", hidden = onRetail, label = "Boats and zeppelins",
               desc = "A symbol on the world map at each boat dock and zeppelin tower. Hover it to see where it goes." },
-            { type = "toggle", key = "mapFlightsAll", label = "Other faction's flight masters",
+            { type = "toggle", key = "mapFlightsAll", hidden = onRetail, label = "Other faction's flight masters",
               desc = "Show the other faction's flight masters on the world map as well, in their own color. Handy for knowing where the enemy flies from.",
               disabled = function(get) return get("mapFlights") == false end },
-            { type = "slider", key = "mapPinScale", label = "Map symbol scale", min = 0.5, max = 2, step = 0.05, unit = "x",
+            { type = "slider", key = "mapPinScale", hidden = onRetail, label = "Map symbol scale", min = 0.5, max = 2, step = 0.05, unit = "x",
               desc = "The size of the entrance, flight master, boat and zeppelin symbols on the world map. They keep this size as you zoom." },
-            { type = "slider", key = "mapPinAlpha", label = "Map symbol opacity", min = 0.2, max = 1, step = 0.05, unit = "%",
+            { type = "slider", key = "mapPinAlpha", hidden = onRetail, label = "Map symbol opacity", min = 0.2, max = 1, step = 0.05, unit = "%",
               desc = "How solid the world map's symbols are. Lower it to see more of the map under them." },
         } },
     } },

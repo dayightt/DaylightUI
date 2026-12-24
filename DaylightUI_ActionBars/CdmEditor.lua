@@ -308,10 +308,10 @@ end
 function Ed.LayoutMenu(owner)
     local keys, values, titles = {}, {}, {}
     local list = Data.Profiles()
-    for g = 1, Data.SETS do
+    for g = 1, Data.Count() do
         local head = "set" .. g
         keys[#keys + 1] = head
-        values[head] = string.format(g == DUI.DB.SpecGroup() and L["Talent set %d (in use)"] or L["Talent set %d"], g)
+        values[head] = Data.SetName(g, g == Data.Active())
         titles[head] = true
         for _, p in ipairs(list) do
             local k = g .. ":" .. p.id
@@ -349,7 +349,7 @@ end
 -- Which talent set's layout is being edited (nil = the one in use).
 function Ed.Group() return Data.CurrentIndex() end
 function Ed.SetGroup(g)
-    if g == DUI.DB.SpecGroup() then g = nil end
+    if g == Data.Active() then g = nil end
     Data.SetViewing(g)
     Data.Ensure(Data.CurrentIndex())
     selected, attach, pending = nil, nil, nil
@@ -764,7 +764,7 @@ function Ed.Open(g)
     Rows.Init()
     isOpen = true
     selected, attach, pending, drag, trayMove = nil, nil, nil, nil, nil
-    if g == DUI.DB.SpecGroup() then g = nil end
+    if g == Data.Active() then g = nil end
     Data.SetViewing(g)
     Data.Ensure(Data.CurrentIndex())   -- so edits land in a saved profile
     local Panel = DUI.OptionsPanel
@@ -1157,9 +1157,9 @@ end
 
 local function drawPill()
     local g = Ed.Group()
-    local using = g == DUI.DB.SpecGroup()
+    local using = g == Data.Active()
     local prof = Data.Profile(Data.Use(g))
-    local setText = string.format(using and L["Talent set %d (in use)"] or L["Talent set %d"], g)
+    local setText = Data.SetName(g, using)
     ui.set.SetLabel(prof and string.format(L["%s: %s"], setText, tostring(prof.name)) or setText, 120)
     ui.live.SetActive(live)
     ui.snap.Sync()
@@ -1807,7 +1807,7 @@ DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
     Ed.Close()
     DUI.Print(L["Cooldown layout closed for combat."])
 end)
-DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function()
+Data.OnSetChanged(function()
     if not isOpen then return end
     Data.SetViewing(nil)
     selected, attach, pending = nil, nil, nil

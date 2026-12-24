@@ -41,7 +41,9 @@ local function section(name)
 end
 Reminder.Section = section
 
+-- Never on retail: every buff, item and rank it looks for is WoW: Forever's.
 function Reminder.Enabled()
+    if DUI.IS_RETAIL then return false end
     local c = cfg()
     return c ~= nil and c.enabled == true
 end
@@ -650,8 +652,7 @@ function Reminder.Collect()
     hasLast, hasNow = hasNow, hasLast
     wipe(hasNow)
     Reminder.nextLook, Reminder.giving, Reminder.unread = nil, false, {}
-    local c = cfg()
-    if not c or c.enabled ~= true then return out end
+    if not Reminder.Enabled() then return out end
     local away = Reminder.Away()
     local fighting = Reminder.Fighting()
     if away then
@@ -768,7 +769,7 @@ end
 local haveScratch = {}
 function Reminder.Refresh()
     local R = row()
-    if not R or Reminder.sample then return end
+    if not R or Reminder.sample or DUI.IS_RETAIL then return end
     if not Reminder.Enabled() then
         R.Set({})
         Reminder.Watch()
@@ -1052,6 +1053,8 @@ DUI.RegisterTestPart("buffreminder", "Buff reminder", 85, function()
 end)
 
 BL.On("DB_READY", function()
+    -- No row made, so unlock mode has no handle for it either.
+    if DUI.IS_RETAIL then return end
     local R = row()
     if R then R.Build() end
     Reminder.sample = nil

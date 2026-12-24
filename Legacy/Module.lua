@@ -15,11 +15,14 @@ DUI:RegisterModule("Legacy", {
     options = ns.OPTIONS,
     OnEnable = function(mod)
         ns.module = mod
+        -- Retail has no Legacy.
+        if DUI.IS_RETAIL then return end
         DUI.legacyOwnWindow = mod.db.enabled == true
         ns.Window.InitSwap()
         if mod.db.enabled == true then ns.Window.Build(mod) end
     end,
     OnSettingChanged = function()
+        if DUI.IS_RETAIL then return end
         ns.Window.swap.Apply()
         if ns.Window then ns.Window.Apply() end
     end,
