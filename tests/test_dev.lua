@@ -1398,14 +1398,15 @@ do
         T.eq(DaylightUI_LfgProbeChainRandomBG1:GetAttribute("clickbutton"), HonorFrame.BonusFrame.RandomBGButton)
         T.eq(DaylightUI_LfgProbeChainRandomBG2:GetAttribute("clickbutton"), HonorFrame.QueueButton)
         T.eq(row.press:GetAttribute("macrotext"), "/click DaylightUI_LfgProbeChainRandomBG1\n/click DaylightUI_LfgProbeChainRandomBG2")
-        T.truthy(W.Row("ChainShuffle").note:find("open the game's page"), "the rated page isn't loaded")
-        T.truthy(DaylightUIDevDB.lfgClicks["ChainShuffle (not ready)"])
+        T.eq(W.Row("JoinPicked").press:GetAttribute("clickbutton"), HonorFrame.QueueButton, "one target is clicked straight")
+        T.truthy(W.Row("PickSkirmish").note:find("open the game's page"), "no Skirmish row on this page")
+        T.truthy(DaylightUIDevDB.lfgClicks["PickSkirmish (not ready)"])
         for _, r in ipairs(W.P.ROWS) do if r.holder then r.holder.IsMouseOver = function() return r == row end end end
         W.P.OnEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
         T.eq(W.P.now, row, "the press is heard")
         W.bg = true
         stub.RunTimers()
-        T.truthy(row.answer:find("^ok"), row.answer)
+        T.truthy(row.answer:find("^ok.*picked nothing, Join on"), row.answer)
         T.truthy(row.live and W.bg, "a PvP queue waits for the click")
         T.eq(row.press:IsShown(), false, "so Take it back can be pressed")
         W.P.Press(W.Row("JoinSkirmish"))
