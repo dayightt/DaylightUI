@@ -36,6 +36,8 @@ Minimap.lua
 MapTrack.lua
 Drawer.lua
 DataTexts.lua
+TravelData.lua
+Travel.lua
 DataBar.lua
 Broker.lua
 Tracker.lua

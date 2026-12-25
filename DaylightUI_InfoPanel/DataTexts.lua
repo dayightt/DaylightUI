@@ -1025,11 +1025,12 @@ end
 DT.HEARTH = 6948
 -- Every item that takes you to your home location, the plain one first:
 -- Forever added the Scarlet Hearthstone, which a player may carry instead.
-DT.HEARTHS = DUI.ForGame({ DT.HEARTH, 284163 }, { DT.HEARTH })
+-- Retail's second one is the Timerunner's.
+DT.HEARTHS = DUI.ForGame({ DT.HEARTH, 284163 }, { DT.HEARTH, 250411 })
 -- Retail's hearthstone toys: they live in the toy box, not the bags.
 DT.HEARTH_TOYS = DUI.ForGame({}, { 54452, 64488, 93672, 142542, 162973, 163045, 163206, 165669, 165670, 165802, 166746,
     166747, 168907, 172179, 180290, 182773, 183716, 184353, 188952, 190196, 190237, 193588, 200630, 206195, 208704,
-    209035, 210455, 212337, 228940, 235016, 236687, 245970, 246565, 257736, 263489, 263933, 265100, 276370, 281136,
+    209035, 210455, 212337, 228940, 235016, 236687, 245970, 246565, 257736, 263489, 263933, 264367, 265100, 276370, 281136,
     281615, 288912 })
 
 -- The hearthstone in the bags (the first of DT.HEARTHS found), else a toy you
@@ -1066,17 +1067,28 @@ local function hearthCaster()
         leave = function(slot) if slot.leave then slot.leave(slot) end end })
     return caster
 end
+
+-- True when a click opens the travel menu instead (retail, Travel.lua).
+function DT.HearthMenu()
+    local d = ns.module and ns.module.db and ns.module.db.data
+    return ns.Travel ~= nil and DUI.IS_RETAIL and type(d) == "table" and d.hearthClick == "menu"
+end
+
 -- Places the secure button on mouseover. Skipped in combat or without a
 -- Hearthstone in the bags.
 function DT.HearthOver(slot)
+    if DT.HearthMenu() then return ns.Travel.Ready() end
     local _, _, have, item = DT.ReadHearth()
     if not have or sample() then return end
     local c = hearthCaster()
-    local use = "/use item:" .. item
+    -- The game's own item action, not a "/use" macro: the macro does nothing
+    -- while the client hasn't loaded the item's name yet (first click after a login).
+    local toy = not DUI.IS_FOREVER and call(_G.PlayerHasToy, item) == true
+    local use = toy and item or "item:" .. item
     local b = c and c.button
-    if not c or (b and b.row == slot and b:IsShown() and b:GetAttribute("macrotext1") == use) then return end
+    if not c or (b and b.row == slot and b:IsShown() and b:GetAttribute(toy and "toy1" or "item1") == use) then return end
     c.over = slot
-    c.Over(slot, { type1 = "macro", macrotext1 = use })
+    c.Over(slot, toy and { type1 = "toy", toy1 = use } or { type1 = "item", item1 = use })
 end
 
 -- The guild window only ever opens through a secure /click on the guild micro
@@ -1840,10 +1852,14 @@ DT.TEXTS = {
             line(L["Home"], home or "-")
             line(L["Cooldown"], left > 0 and DT.Duration(left) or L["Ready"], left > 0 and DT.WARN or DT.GOOD)
             gap()
+            if DT.HearthMenu() then hint(L["Click: every way to travel"]) return end
             if not have then hint(L["No Hearthstone in your bags."]) return end
             hint(InCombatLockdown() and L["Click: use (after combat)"] or L["Click: use"])
         end,
-        over = DT.HearthOver },
+        over = DT.HearthOver,
+        click = function(button, slot)
+            if button == "LeftButton" and DT.HearthMenu() then ns.Travel.Open(slot) end
+        end },
     equipset = { name = "Equipment set",
         events = { "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED" },
         onEvent = setsEvent,

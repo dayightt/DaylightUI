@@ -1878,7 +1878,7 @@ T.test("data texts: hearthstone shows home and its cooldown; out of combat a sec
     hover(4)
     local b = _G.DaylightUIDataHearth
     T.truthy(b and b:IsShown(), "a secure button over the slot")
-    T.eq(b:GetAttribute("macrotext1"), "/use item:6948")
+    T.eq(b:GetAttribute("item1"), "item:6948")
     stub.EnterCombat()
     T.falsy(b:IsShown(), "gone as a fight starts: an invisible button would use it on any click there")
     stub.LeaveCombat()
@@ -1907,9 +1907,34 @@ T.test("data texts: hearthstone uses the Scarlet Hearthstone when that's the one
     T.falsy(tipText():find("No Hearthstone", 1, true), "it counts as a Hearthstone")
     local b = _G.DaylightUIDataHearth
     T.truthy(b and b:IsShown(), "a secure button over the slot")
-    T.eq(b:GetAttribute("type1"), "macro")
-    T.eq(b:GetAttribute("macrotext1"), "/use item:284163", "using the stone that's in the bags")
+    T.eq(b:GetAttribute("type1"), "item")
+    T.eq(b:GetAttribute("item1"), "item:284163", "using the stone that's in the bags")
     _G.GetBindLocation, _G.C_Item.GetItemCount = nil, nil
+end)
+
+T.test("data texts: a click uses the hearthstone even before the client has its name loaded", function()
+    local used = {}
+    local I = {}
+    local DUI = login(nil, function()
+        _G.GetBindLocation = function() return "Goldshire" end
+        _G.C_Container.GetItemCooldown = function() return 0, 0, 1 end
+        _G.C_Item = _G.C_Item or {}
+        for _, k in ipairs({ "GetItemCount", "GetItemInfo", "UseItemByName", "IsEquippableItem" }) do I[k] = C_Item[k] end
+        C_Item.GetItemCount = function(id) return id == 6948 and 1 or 0 end
+        C_Item.GetItemInfo = function() return nil end
+        C_Item.IsEquippableItem = function() return false end
+        C_Item.UseItemByName = function(name) used[#used + 1] = name end
+    end)
+    DUI:Set("InfoPanel", "data.slot4", "hearth")
+    stub.RunTimers()
+    measureLikeTheGame()
+    local sl = DT().slots[4]
+    sl.GetLeft, sl.GetBottom = function() return 1700 end, function() return 900 end
+    hover(4)
+    stub.SecureClick(_G.DaylightUIDataHearth, "LeftButton")
+    T.eq(used[1], "item:6948", "the hearthstone is used")
+    _G.GetBindLocation = nil
+    for _, k in ipairs({ "GetItemCount", "GetItemInfo", "UseItemByName", "IsEquippableItem" }) do C_Item[k] = I[k] end
 end)
 
 -- LibDataBroker-1.1 as the real one works: objects behind a proxy, where every

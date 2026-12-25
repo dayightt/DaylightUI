@@ -3157,7 +3157,12 @@ function stub.SecureClick(b, button, down)
         if acts and attr("type") == "macro" then
             local text = attr("macrotext")
             local useItem = type(text) == "string" and string.match(text, "^/use%s+(%d+%s+%d+)$")
-            if text == "/reload" then ReloadUI()
+            -- /use with an item (SlashCommands.lua): only when the client has the
+            -- item's info loaded, else the word is taken for a spell's name.
+            local named = type(text) == "string" and string.match(text, "^/use%s+(item:%d+)$")
+            if named then
+                if C_Item.GetItemInfo and C_Item.GetItemInfo(named) and C_Item.UseItemByName then C_Item.UseItemByName(named) end
+            elseif text == "/reload" then ReloadUI()
             elseif useItem then useBagItem(useItem)
             elseif type(text) == "string" then
                 -- A macro runs its lines one after another. stub.inMacro says a
@@ -3186,10 +3191,19 @@ function stub.SecureClick(b, button, down)
             if name and C_Item and C_Item.IsEquippableItem and C_Item.IsEquippableItem(name)
                 and not (C_Item.IsEquippedItem and C_Item.IsEquippedItem(name)) then
                 if C_Item.EquipItemByName then C_Item.EquipItemByName(name) end
-            else
+            elseif bag then
                 useBagItem(item)
+            elseif name and C_Item and C_Item.UseItemByName then
+                C_Item.UseItemByName(name)   -- SecureCmdUseItem: anything but a slot, by name
             end
         end
+        -- SECURE_ACTIONS.toy, teleporthome, returnhome (SecureTemplates.lua).
+        if acts and attr("type") == "toy" and tonumber(attr("toy")) and UseToy then UseToy(tonumber(attr("toy"))) end
+        if acts and attr("type") == "teleporthome" then
+            local hood, house, plot = attr("house-neighborhood-guid"), attr("house-guid"), tonumber(attr("house-plot-id"))
+            if hood and house and plot then C_Housing.TeleportHome(hood, house, plot) end
+        end
+        if acts and attr("type") == "returnhome" then C_Housing.ReturnAfterVisitingHouse() end
         -- Type "spell": a test world that cares what a cast does sets stub.CastSpell.
         -- SECURE_ACTIONS.spell casts on the click's modified "unit" (nil = the target).
         if acts and attr("type") == "spell" and stub.CastSpell then stub.CastSpell(attr("spell"), attr("unit")) end
@@ -5849,7 +5863,7 @@ function stub.Load(opts)
     end
     if opts.infopanel then
         local IP = {}
-        loadFiles("DaylightUI_InfoPanel/", { "Defaults.lua", "Panel.lua", "XPBar.lua", "XPGain.lua", "XPSource.lua", "XPOrbs.lua", "Rows.lua", "MeterHeader.lua", "Meter.lua", "ThreatView.lua", "ThreatMeter.lua", "DeathLog.lua", "Breakdown.lua", "BreakdownWindow.lua", "Summary.lua", "MeterWindows.lua", "MeterFrame.lua", "Report.lua", "Minimap.lua", "MapTrack.lua", "Drawer.lua", "DataTexts.lua", "DataBar.lua", "Broker.lua", "Tracker.lua",
+        loadFiles("DaylightUI_InfoPanel/", { "Defaults.lua", "Panel.lua", "XPBar.lua", "XPGain.lua", "XPSource.lua", "XPOrbs.lua", "Rows.lua", "MeterHeader.lua", "Meter.lua", "ThreatView.lua", "ThreatMeter.lua", "DeathLog.lua", "Breakdown.lua", "BreakdownWindow.lua", "Summary.lua", "MeterWindows.lua", "MeterFrame.lua", "Report.lua", "Minimap.lua", "MapTrack.lua", "Drawer.lua", "DataTexts.lua", "TravelData.lua", "Travel.lua", "DataBar.lua", "Broker.lua", "Tracker.lua",
                                              "MeterOptions.lua", "Options.lua", "Module.lua" }, "DaylightUI_InfoPanel", IP)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_InfoPanel")
         stub.infopanel = IP

@@ -754,6 +754,44 @@ local RECIPES = {
         ns.BreakdownWindow.Open(ns.Meter, ns.Meter.rows[1].src)
         if tab then ns.BreakdownWindow.Show(tab) end
     end },
+    travel = { about = "retail: the Hearthstone text's travel menu, a mage's [fight]", game = "retail", world = "retailworld",
+      without = { "actionbars", "bags", "quests", "auctionhouse", "unitframes" },
+      before = function(RW)
+        RW.Player({ class = "MAGE", spec = 1 })
+        local names = { [3561] = "Teleport: Stormwind", [446540] = "Teleport: Dornogal", [395277] = "Teleport: Valdrakken", [344587] = "Teleport: Oribos",
+            [10059] = "Portal: Stormwind", [446534] = "Portal: Dornogal", [395289] = "Portal: Valdrakken", [344597] = "Portal: Oribos" }
+        local maps = { [2805] = "Windrunner Spire", [585] = "Magisters' Terrace", [2874] = "Maisara Caverns" }
+        local items = { [110560] = "Garrison Hearthstone", [140192] = "Dalaran Hearthstone", [253629] = "Personal Key to the Arcantina", [63206] = "Wrap of Unity" }
+        local fly = { [8] = { 3561, 446540, 395277, 344587 }, [12] = { 10059, 446534, 395289, 344597 }, [246] = { 1254400, 1254572, 1254559 } }
+        local I = _G.C_Item
+        I.GetItemCount = function(id) return (id == 6948 or id == 63206) and 1 or 0 end
+        I.GetItemNameByID = function(id) return items[id] end
+        I.GetItemIconByID = function() return 134414 end
+        I.GetItemCooldown = function(id) if id == 110560 then return GetTime(), 761, true end return 0, 0, true end
+        I.IsEquippableItem = function(id) return id == 63206 end
+        I.IsEquippedItem = function() return false end
+        _G.PlayerHasToy = function(id) return items[id] ~= nil and id ~= 63206 end
+        _G.GetRealZoneText = function(m) return maps[m] or "Here" end
+        _G.GetFlyoutInfo = function(id) return "", "", fly[id] and #fly[id] or 0, true end
+        _G.GetFlyoutSlotInfo = function(id, i) return fly[id][i], fly[id][i], true end
+        _G.C_Housing = { GetPlayerOwnedHouses = function() end }
+        _G.C_Spell = setmetatable({ GetSpellName = function(id) return names[id] end, GetSpellTexture = function() return 237509 end,
+            GetSpellCooldown = function(id) local d = id >= 1254400 and id <= 1254572 return { startTime = d and GetTime() or 0, duration = d and 22320 or 0 } end },
+            { __index = _G.C_Spell })
+      end,
+      open = function(DUI, arg)
+        DUI:Set("InfoPanel", "data.slot4", "hearth")
+        stub.RunTimers()
+        -- A stand-in for the text, in the middle, where the whole list fits.
+        local slot = CreateFrame("Button", nil, UIParent)
+        slot:SetSize(90, 18)
+        slot:SetPoint("TOP", UIParent, "TOP", 0, -60)
+        stub.infopanel.Travel.Open(slot)
+        stub.FireEvent("PLAYER_HOUSE_LIST_UPDATED", { { houseGUID = "h", neighborhoodGUID = "n", plotID = 1 } })
+        if arg == "fight" then stub.EnterCombat() end
+        stub.RunTimers()
+        return DUI.Widgets.MenuRow(1):GetParent():GetParent():GetParent()
+      end },
     databar = { about = "the data bar along the bottom of the screen [new: combat and volume in it] [ammo: ammo and shards in it]", open = function(DUI, arg)
         DUI:Set("InfoPanel", "databar.enabled", true)
         if arg == "new" then
