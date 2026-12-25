@@ -27,6 +27,7 @@ Rows.Effects = {}      -- filled in by the motion code; empty means nothing play
 -- Blocks and lines drawn by another file: kind -> { new = fn(f), paint = fn(f, b, look) }
 -- for a whole block, kind -> { new = fn(f, l), paint = fn(f, l, ln, b, look, fx) } for a line.
 Rows.KINDS, Rows.LINES = {}, {}
+Rows.FULL_DIM = 0.75          -- a full bar's green, darker than the green of text
 
 local pools = {}
 
@@ -414,6 +415,15 @@ local function paintLine(f, l, ln, b, look, fx)
     elseif ln.kind == "bar" then
         place(l.bar, f, ln.x or Layout.OBJ_X, ln.y, W - (ln.x or Layout.OBJ_X))
         Look.PaintBar(l.bar, look)
+        if ln.full then   -- a key's enemy forces, all in
+            local c, k = Style.INK.GOOD, Rows.FULL_DIM
+            local r, g, bl = c[1] * k, c[2] * k, c[3] * k
+            Style.SetBarGradient(l.bar, false)
+            Style.ClearBarStops(l.bar)
+            Style.SetBarColor(l.bar, r, g, bl)
+            -- Over whatever sweep the accent left on the fill.
+            Style.Gradient(l.bar:GetStatusBarTexture(), "HORIZONTAL", r, g, bl, 1, r, g, bl, 1)
+        end
         if fx and l.last and l.last.pct ~= ln.pct and Rows.Effects.Bar then
             Rows.Effects.Bar(f, l, l.last.pct, ln.pct)
         else

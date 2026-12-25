@@ -29,6 +29,7 @@ DUI.PatchNotes = {
         { "Cast bars", "Interrupt colors: an enemy's cast bar turns blue while your interrupt is on cooldown. Turn it on under Nameplates, Cast Bar, and for the target under Unit Frames", "forever" },
         { "Battle res tracker", "An icon with how many battle resurrections your group has left and the time until the next one, in Mythic+ keys and raid boss fights. Turn it on under Quality of Life", "retail" },
         { "Missing buffs", "More class reminders: the right stance, Moonkin Form, Beacons, Source of Magic, Blistering Scales, Symbiotic Relationship, Tidecaller's Guard, Earth Shield on an ally, Soulstone, the wrong demon and more. Most are on in new profiles. On an existing one, tick them under Buffs, Missing buffs, Class buffs", "retail" },
+        { "Quest tracker", "A Mythic+ key's timer now shows how long +2 and +3 are still possible, when each boss died, enemy forces with decimals and what your current pull will add. Past the end, the clock counts on. New profiles have it on. On an existing one, turn on Detailed Mythic+ timer under Quests", "retail" },
         { "Click-casting", "Each spec keeps its own click-casts. Every spec starts with the ones you already had", "retail" },
         { "Quality of Life", "Automatic combat logging: starts the combat log in the kinds of places you pick, like raids or dungeons, and stops it when you leave. Off until you turn it on", "both" },
         { "Quality of Life", "Turn off talking heads, their voices, or both", "retail" },

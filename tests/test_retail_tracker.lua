@@ -62,7 +62,8 @@ end)
 
 T.test("retail tracker: a key's clock, marks, affixes, deaths and forces", function()
     local key = { level = 12, affixes = { 9, 10, 147 }, limit = 1980, elapsed = 858, deaths = 3, lost = 45 }
-    local _, ns = load({ instance = "Windrunner Spire", scenario = SW.dungeon(true), key = key })
+    local DUI, ns = load({ instance = "Windrunner Spire", scenario = SW.dungeon(true), key = key })
+    DUI:Set("Quests", "keyDetails", false); settle()
     local _, b = at(ns, "section:scenario")
     T.eq(b.count, "+12"); T.eq(b.ink, "pop")
     local f = ns.Tracker.frames["scen:run"]
@@ -290,4 +291,180 @@ T.test("forever: none of retail's sections", function()
     T.truthy(DUI.Craft.Track.Needed())
     T.truthy(ns.Clicks.WOWHEAD:find("/forever/", 1, true))
     clean()
+end)
+
+-- ---------------------------------------------------------------------
+-- More in the key timer (keyDetails)
+-- ---------------------------------------------------------------------
+
+local function keyRun(opts)
+    opts = opts or {}
+    local key = { level = 12, affixes = { 9 }, limit = 1980, elapsed = 858, deaths = 0, lost = 0 }
+    for k, v in pairs(opts.key or {}) do key[k] = v end
+    local DUI, ns = load({ instance = "Windrunner Spire", scenario = SW.dungeon(true), key = key, pull = opts.pull })
+    DUI:Set("Quests", "keyDetails", opts.off ~= true)
+    settle()
+    return DUI, ns, key, SW.state.scenario.criteria
+end
+local function goalText(ns, i) return text(ns.Tracker.frames["scen:goals"].lines["goal:" .. i].count) end
+local function changed() stub.FireEvent("SCENARIO_CRITERIA_UPDATE"); settle() end
+
+T.test("key timer: each mark says how long its upgrade lasts, and only its name once it's gone", function()
+    local _, ns, key = keyRun()
+    local f = ns.Tracker.frames["scen:run"]
+    T.eq(f.marks[1].label:GetText(), "+2  12:06"); T.eq(f.marks[2].label:GetText(), "+3  5:30")
+    key.elapsed = 1188; ns.Tracker.TickTimers()
+    T.eq(f.marks[2].label:GetText(), "+3  0:00")
+    T.rgb({ f.marks[2].label:GetTextColor() }, DaylightUI.Style.INK.GOOD)
+    key.elapsed = 1189; ns.Tracker.TickTimers()
+    T.eq(f.marks[2].label:GetText(), "+3")
+    T.rgb({ f.marks[2].label:GetTextColor() }, DaylightUI.Style.INK.OFF)
+    clean()
+end)
+
+T.test("key timer: past the end the clock counts on, also when the game hides the time", function()
+    local _, ns, key = keyRun({ key = { elapsed = 1980 } })
+    local f = ns.Tracker.frames["scen:run"]
+    T.eq(f.time:GetText(), "0:00"); T.eq(f.limit:GetText(), "/ 33:00")
+    key.elapsed = 2063; ns.Tracker.TickTimers()
+    T.eq(f.time:GetText(), "+1:23"); T.eq(f.limit:GetText(), "over time")
+    T.rgb({ f.time:GetTextColor() }, DaylightUI.Style.INK.BAD)
+    changed()
+    T.eq(f.limit:GetText(), "over time", "a repaint keeps it")
+    key.elapsed = stub.Secret(2100)
+    stub.Advance(10); ns.Tracker.TickTimers()
+    T.eq(f.time:GetText(), "+1:33")
+    changed()
+    T.truthy(ns.Tracker.frames["scen:run"], "the block stays")
+    clean()
+end)
+
+T.test("key timer: a boss shows when it died, none for one nobody saw die", function()
+    local _, ns, key, c = keyRun()
+    T.eq(goalText(ns, 1), "", "dead before the first look: no made-up time")
+    T.eq(goalText(ns, 3), "", "alive: no 0/1")
+    key.elapsed = 1268
+    c[3].done, c[4].done = true, true
+    changed()
+    T.eq(goalText(ns, 3), "21:08"); T.eq(goalText(ns, 4), "21:08", "two at once")
+    key.elapsed = 1500; changed()
+    T.eq(goalText(ns, 3), "21:08", "it stays")
+    clean()
+end)
+
+T.test("key timer: boss times survive a reload, and never reach another key", function()
+    local _, ns, key, c = keyRun()
+    key.elapsed = 1268; c[3].done = true; changed()
+    local kept = DaylightUI.DB.Character().questKey
+    T.truthy(kept)
+    local function again(k, elapsed, deaths, lost)
+        local _, n2 = load({ instance = "Windrunner Spire", scenario = SW.dungeon(true),
+            key = { level = k, affixes = {}, limit = 1980, elapsed = elapsed, deaths = deaths, lost = lost }, serverTime = kept.start + 1288 })
+        DaylightUI.DB.Character().questKey = DaylightUI.DB.Copy(kept)
+        SW.state.scenario.criteria[3].done = true
+        wipe(n2.Scenario.seen)
+        n2.Scenario.splits = nil
+        DaylightUI:Set("Quests", "keyDetails", true); settle(); changed()
+        return goalText(n2, 3)
+    end
+    -- The start moves with the clock: 20 s later, one death (15 s) in between.
+    T.eq(again(12, 1303, 1, 15), "21:08", "the same run")
+    T.eq(again(13, 1303, 1, 15), "", "another level")
+    T.eq(again(12, 400, 0, 0), "", "the same dungeon and level, started later")
+    clean()
+end)
+
+T.test("key timer: enemy forces have decimals, whole percent when the game's own count doesn't fit", function()
+    local _, ns, _, c = keyRun()
+    T.eq(goalText(ns, 5), "68.24%")
+    T.near(ns.Tracker.frames["scen:goals"].lines["bar:5"].bar:GetValue(), 68.24, 0.001)
+    c[5].raw = 68; changed()
+    T.eq(goalText(ns, 5), "68%", "a count that says something else isn't believed")
+    c[5].raw = nil; changed()
+    T.eq(goalText(ns, 5), "68%")
+    c[5].done, c[5].have, c[5].raw = true, 100, 345; changed()
+    T.eq(goalText(ns, 5), "100.00%")
+    local full = ns.Tracker.frames["scen:goals"].lines["bar:5"]
+    T.truthy(full, "a full bar stays")
+    local r, g, b = full.bar:GetStatusBarColor()
+    T.truthy(g > r and g > b, "and turns green")
+    clean()
+end)
+
+local function plates(ns, units)
+    local old = { UnitExists, UnitCanAttack, UnitAffectingCombat, UnitIsDead }
+    _G.UnitExists = function(u) if units[u] then return true end return old[1](u) end
+    _G.UnitCanAttack = function(a, u) if units[u] then return true end return old[2](a, u) end
+    _G.UnitAffectingCombat = function(u) if units[u] then return units[u] == "fights" end return old[3](u) end
+    _G.UnitIsDead = function(u) if units[u] then return false end return old[4](u) end
+    table.insert(stub.onReset, 1, function() _G.UnitExists, _G.UnitCanAttack, _G.UnitAffectingCombat, _G.UnitIsDead = unpack(old) end)
+end
+local function segs(ns)
+    local out = {}
+    for _, s in ipairs(ns.Scenario.pull and ns.Scenario.pull.segs or {}) do if s:IsShown() then out[#out + 1] = s end end
+    return out
+end
+
+T.test("key timer: the pull's forces lie after the bar's fill, every value secret", function()
+    local _, ns, _, c = keyRun({ pull = { nameplate1 = stub.Secret(12), nameplate3 = stub.Secret(9), nameplate4 = 5 } })
+    local units = { nameplate1 = "fights", nameplate2 = "fights", nameplate3 = "fights", nameplate4 = "idle" }
+    plates(ns, units)
+    T.eq(#segs(ns), 0)
+    stub.EnterCombat(); stub.SetRestriction("ChallengeMode", true)
+    stub.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1"); settle()
+    local s = segs(ns)
+    T.eq(#s, 2, "one worth nothing and one not in the fight are left out")
+    T.eq(stub.Plain(s[1]:GetValue()), 12); T.eq(stub.Plain(s[2]:GetValue()), 9)
+    T.eq(select(2, s[1]:GetMinMaxValues()), 340, "on the scale of the whole dungeon")
+    units.nameplate1 = nil
+    ns.Tracker.TickTimers()
+    T.eq(#segs(ns), 1, "a dead one goes within a second")
+    c[5].done = true; changed()
+    T.eq(#segs(ns), 0, "all forces in: nothing left to add")
+    stub.SetRestriction("ChallengeMode", false); stub.LeaveCombat()
+    clean()
+end)
+
+T.test("key timer: leaving the key or folding the section takes the pull off the bar and stops looking", function()
+    local _, ns = keyRun({ pull = { nameplate1 = 12 } })
+    plates(ns, { nameplate1 = "fights" })
+    ns.Tracker.TickTimers()
+    T.eq(#segs(ns), 1)
+    SW.state.scenario, SW.state.key, SW.state.instance = nil, nil, nil
+    stub.FireEvent("SCENARIO_UPDATE"); settle()
+    T.eq(#segs(ns), 0)
+    ns.Tracker.TickTimers(); stub.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1"); settle()
+    T.eq(#segs(ns), 0)
+    clean()
+end)
+
+T.test("key timer: off, the block is what it was", function()
+    local _, ns, key, c = keyRun({ off = true, pull = { nameplate1 = 12 } })
+    plates(ns, { nameplate1 = "fights" })
+    DaylightUI.DB.Character().questKey = nil
+    local f = ns.Tracker.frames["scen:run"]
+    T.eq(f.marks[1].label:GetText(), "+2")
+    T.eq(goalText(ns, 1), "1/1"); T.eq(goalText(ns, 3), "0/1"); T.eq(goalText(ns, 5), "68%")
+    key.elapsed = 2063; c[3].done, c[3].have = true, 1; changed(); ns.Tracker.TickTimers()
+    T.eq(f.time:GetText(), "0:00"); T.eq(f.limit:GetText(), "/ 33:00")
+    T.eq(goalText(ns, 3), "1/1"); T.eq(#segs(ns), 0)
+    T.isnil(DaylightUI.DB.Character().questKey, "and nothing is saved")
+    clean()
+end)
+
+T.test("key timer: on for a new profile, off for one from before, once", function()
+    local _, ns = load({})
+    T.eq(ns.DEFAULTS.keyDetails, true)
+    local old = { barEnds1 = true, modules = { Quests = {} } }
+    ns.UpgradeKeyTimer(old)
+    T.eq(old.modules.Quests.keyDetails, false)
+    old.modules.Quests.keyDetails = nil          -- switched on: the default isn't saved
+    ns.UpgradeKeyTimer(old)
+    T.isnil(old.modules.Quests.keyDetails, "their own choice stays")
+    local new = { modules = {} }
+    ns.UpgradeKeyTimer(new)
+    T.isnil(new.modules.Quests.keyDetails)
+    new.barEnds1 = true
+    ns.UpgradeKeyTimer(new)
+    T.isnil(new.modules.Quests.keyDetails, "the next login leaves it on")
 end)

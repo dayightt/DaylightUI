@@ -363,6 +363,8 @@ end)
 -- Seconds left on a dungeon of 33 minutes, where +2 needs 396 and +3 needs 792.
 local function marks(key)
     stub.Load({ game = "retail", quests = true, before = SW.world({ instance = "Windrunner Spire", scenario = SW.dungeon(true), key = key }) })
+    -- The plain labels: with their times they may move apart to fit (test_retail_tracker).
+    DaylightUI:Set("Quests", "keyDetails", false)
     stub.FireEvent("PLAYER_ENTERING_WORLD"); for _ = 1, 3 do stub.RunTimers() end
     local ns = stub.quests
     local INK = DaylightUI.Style.INK

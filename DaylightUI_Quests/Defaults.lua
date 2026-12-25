@@ -42,6 +42,7 @@ ns.DEFAULTS = {
     rowTipKind = "short",     -- that tooltip: short (objectives) | details (quest text, objectives, every reward)
     growUp = false,           -- list grows upward from the handle (for a tracker placed low)
     emptyHeader = false,      -- show the Quests header with nothing tracked
+    keyDetails = true,        -- a key's timer also shows how long each upgrade lasts, boss times, forces with decimals and the pull (retail, Scenario.lua)
     sound = true,             -- when a quest is ready to turn in
     tracker = true,           -- with Questie on: this tracker (off = Questie's tracker; Choice.lua)
     -- What each click on a quest does (Clicks.ACTIONS). Right-click is always the menu.
@@ -121,3 +122,16 @@ function ns.UpgradeSort(p)
     q.recentFirst = nil
 end
 DaylightUI.DB.RegisterUpgrade(ns.UpgradeSort)
+
+-- The fuller key timer came after the profiles there were: those keep the timer
+-- they know. The core marks every saved profile at login (barEnds1), before this
+-- runs; one made just now doesn't have the mark yet.
+function ns.UpgradeKeyTimer(p)
+    if type(p) ~= "table" or type(p.modules) ~= "table" then return end
+    if type(p.modules.Quests) ~= "table" then p.modules.Quests = {} end
+    local q = p.modules.Quests
+    if q.keyTimer1 then return end
+    q.keyTimer1 = true
+    if p.barEnds1 then q.keyDetails = false end
+end
+DaylightUI.DB.RegisterUpgrade(ns.UpgradeKeyTimer)
