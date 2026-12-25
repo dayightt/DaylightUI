@@ -122,16 +122,3 @@ function ns.UpgradeSort(p)
     q.recentFirst = nil
 end
 DaylightUI.DB.RegisterUpgrade(ns.UpgradeSort)
-
--- The fuller key timer came after the profiles there were: those keep the timer
--- they know. The core marks every saved profile at login (barEnds1), before this
--- runs; one made just now doesn't have the mark yet.
-function ns.UpgradeKeyTimer(p)
-    if type(p) ~= "table" or type(p.modules) ~= "table" then return end
-    if type(p.modules.Quests) ~= "table" then p.modules.Quests = {} end
-    local q = p.modules.Quests
-    if q.keyTimer1 then return end
-    q.keyTimer1 = true
-    if p.barEnds1 then q.keyDetails = false end
-end
-DaylightUI.DB.RegisterUpgrade(ns.UpgradeKeyTimer)

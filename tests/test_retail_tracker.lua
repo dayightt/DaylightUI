@@ -452,19 +452,11 @@ T.test("key timer: off, the block is what it was", function()
     clean()
 end)
 
-T.test("key timer: on for a new profile, off for one from before, once", function()
-    local _, ns = load({})
+T.test("key timer: on for everyone, a profile from before too", function()
+    local _, ns = load({ instance = "Windrunner Spire", scenario = SW.dungeon(true), key = SW.KEY })
     T.eq(ns.DEFAULTS.keyDetails, true)
+    T.eq(ns.Tracker.frames["scen:run"].marks[1].label:GetText(), "+2  12:06")
     local old = { barEnds1 = true, modules = { Quests = {} } }
-    ns.UpgradeKeyTimer(old)
-    T.eq(old.modules.Quests.keyDetails, false)
-    old.modules.Quests.keyDetails = nil          -- switched on: the default isn't saved
-    ns.UpgradeKeyTimer(old)
-    T.isnil(old.modules.Quests.keyDetails, "their own choice stays")
-    local new = { modules = {} }
-    ns.UpgradeKeyTimer(new)
-    T.isnil(new.modules.Quests.keyDetails)
-    new.barEnds1 = true
-    ns.UpgradeKeyTimer(new)
-    T.isnil(new.modules.Quests.keyDetails, "the next login leaves it on")
+    DaylightUI.DB.RunUpgrades(old)
+    T.isnil(old.modules.Quests.keyDetails, "nothing pins it off")
 end)
