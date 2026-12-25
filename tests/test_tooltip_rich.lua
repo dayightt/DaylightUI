@@ -4065,6 +4065,89 @@ T.test("a header tag reused after a secret still draws its word", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The secrecy of a tooltip's words reaches what hangs on it, and a text that
+-- hung there keeps it until its own anchor is cleared.
+T.test("rich tooltip: header tags fit their words after hanging on a secret tooltip", function()
+    local _, Panel = login("rich")
+    items()
+    fillItem(GameTooltip, "greaves", GREAVES)
+    update()
+    local p = Panel.Get(GameTooltip)
+    T.truthy(#p.items[1].tags >= 2, "the item has tags")
+    for _, tag in ipairs(p.pool.tag) do stub.AnchoredSecret(tag.text) end
+    fillItem(GameTooltip, "greaves", { { "Dawnforged Greaves", nil, EPIC }, "Binds when equipped",
+        { "Legs", "Plate" }, "743 Armor" })
+    update()
+    local W = DaylightUI.Widgets
+    local widths = {}
+    for i, tag in ipairs(p.items[1].tags) do
+        local words = tag.text:GetStringWidth()
+        T.falsy(issecretvalue(words), "tag " .. i .. " can be measured")
+        if tag:GetHeight() <= W.TAG_H + 1 then
+            T.truthy(tag:GetWidth() >= words + 2 * W.TAG_PAD - 1, "tag " .. i .. "'s box holds its words")
+        end
+        T.eq(tag.text:GetNumPoints(), 1, "and its text sits in it")
+        widths[tag:GetWidth()] = true
+    end
+    T.truthy(next(widths, (next(widths))), "each as wide as its own words")
+    local tile = W.Tile(UIParent)
+    T.eq(tile.valueRuler:GetNumPoints(), 0, "a tile's rulers hang on nothing")
+    T.eq(tile.captionRuler:GetNumPoints(), 0)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A map event or world quest: GameTooltip_InsertFrame adds blank lines and pins
+-- a progress bar or the event's widgets to the first of them.
+T.test("rich tooltip: the game's own frames among the lines keep their place and room", function()
+    local _, Panel = login("rich")
+    local bar = CreateFrame("Frame", nil, GameTooltip)
+    bar:SetSize(219, 25)
+    local function event()
+        fill(99, { "Arcane Reallocation", "- Arcane gathered (0%)" }, function(t)
+            t:AddLine(" ")
+            t:AddLine(" ")
+            bar:SetPoint("TOPLEFT", GameTooltipTextLeft3, "TOPLEFT", 0, 0)
+            t.insertedFrames = { bar }
+            bar:Show()
+        end)
+        update()
+    end
+    for i = 1, 2 do
+        event()
+        local p = Panel.Get(GameTooltip)
+        T.truthy(p:IsShown() and p.chrome, "hover " .. i .. ": the frame only")
+        T.eq(bar:GetAlpha(), 1, "the bar shows")
+        T.eq(GameTooltipTextLeft2:GetAlpha(), 1, "over the game's own lines, which left it room")
+        local r, b = GameTooltip:GetPadding()
+        T.eq(r, 0); T.eq(b, 0, "at the game's own size")
+    end
+    -- The next plain tooltip is the card again.
+    bar:Hide()
+    GameTooltip.insertedFrames = nil
+    fill(99, { "Silvermoon Court", "A place." })
+    update()
+    T.falsy(Panel.Get(GameTooltip).chrome, "the card is back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("rich tooltip: a reward box that comes late keeps the room the game made for it", function()
+    local _, Panel = login("rich")
+    fill(99, { "World quest", "Rewards" })
+    update()
+    local p = Panel.Get(GameTooltip)
+    T.falsy(p.chrome, "the card, with no box yet")
+    local box = CreateFrame("Frame", nil, GameTooltip)
+    GameTooltip.ItemTooltip = box
+    box:Show()
+    GameTooltip:SetPadding(30, 45, 0, 0)
+    update()
+    T.truthy(p.chrome, "the frame only, around the game's lines and the box")
+    local r, b = GameTooltip:GetPadding()
+    T.eq(r, 30); T.eq(b, 45, "the game's padding stays")
+    GameTooltip.ItemTooltip = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("other addons: a score popped; Questie's rows as a quest", function()
     foreignLogin()
     local p = withAddon({ "Aelindra" }, function(t)

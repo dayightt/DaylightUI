@@ -6129,13 +6129,17 @@ function W.Tag(parent, font)
     t.text = Style.Text(t, SIZE.small, "CENTER", font)
     t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
     t.text:SetWordWrap(false)
+    -- A tag that once sat on a tooltip with secret words passes that on to the
+    -- text hanging in it, whose width then reads secret for good: every later
+    -- word got the same box and ran out of it. Letting go of the anchor clears
+    -- it, so the text is measured loose and put back in the middle after.
+    local function loose() t.text:ClearAllPoints() end
+    local function seat() t.text:SetPoint("CENTER", t, "CENTER", 0, 0) end
     function t.Set(text, color, edge)
         -- Pooled on the tooltip card: a mob's secret creature type left the
         -- text unmeasurable, and every later tag came out the same width.
-        -- Clearing it also drops the text's anchor, so it goes back in the middle.
-        if Style.ClearSecret(t.text) then
-            t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
-        end
+        -- Clearing it also drops the text's anchor: FitWidth puts it back.
+        Style.ClearSecret(t.text)
         t.text:SetText(Style.Upper(text or ""))
         local c = color or Style.INK.LABEL
         DUI.Palette.Paint(t.text, "SetTextColor", c, 1)
@@ -6145,6 +6149,7 @@ function W.Tag(parent, font)
     end
     -- max: the most room it may take; a longer word is cut there with "...".
     function t.FitWidth(max)
+        loose()
         t.text:SetWidth(0)
         t.text:SetWordWrap(false)
         t:SetHeight(W.TAG_H)
@@ -6154,6 +6159,7 @@ function W.Tag(parent, font)
             w = math.max(1, max - 2 * W.TAG_PAD)
             t.text:SetWidth(w)
         end
+        seat()
         t:SetWidth(math.floor(w + 2 * W.TAG_PAD + 0.5))
         return t:GetWidth()
     end
@@ -6163,6 +6169,7 @@ function W.Tag(parent, font)
     function t.FitTo(most)
         if t:GetWidth() <= most then return t:GetHeight() end
         local inner = math.max(1, most - 2 * W.TAG_PAD)
+        loose()
         t.text:SetWidth(inner)
         t.text:SetWordWrap(true)
         t.text:SetMaxLines(2)
@@ -6171,6 +6178,7 @@ function W.Tag(parent, font)
         local h = t.text:GetStringHeight()
         local one = SIZE.small + 3
         if type(h) ~= "number" or DUI.IsSecret(h) or h <= 0 then h = 2 * one + W.TAG_LINE_GAP end
+        seat()
         t:SetHeight(math.floor(W.TAG_H - one + h + 0.5))
         return t:GetHeight()
     end
@@ -6265,13 +6273,12 @@ function W.Tile(parent, font)
     t.caption:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -W.TILE_PAD, 6)
     t.caption:SetWordWrap(false)
     -- What the words need across: read from the shown texts it comes back cut to
-    -- the tile's width, so each has an unseen twin with no anchors to its sides.
+    -- the tile's width, so each has an unseen twin. The twins hang on nothing:
+    -- on a tooltip with secret words the tile would make their width secret too.
     t.valueRuler = Style.Text(t, SIZE.body, "LEFT", font)
-    t.valueRuler:SetPoint("TOPLEFT", t, "TOPLEFT", 0, 0)
     t.valueRuler:SetWordWrap(false)
     t.valueRuler:SetAlpha(0)
     t.captionRuler = Style.Text(t, SIZE.tiny, "LEFT", font)
-    t.captionRuler:SetPoint("TOPLEFT", t, "TOPLEFT", 0, 0)
     t.captionRuler:SetWordWrap(false)
     t.captionRuler:SetAlpha(0)
     function t.Need()

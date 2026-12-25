@@ -89,13 +89,14 @@ function Rich.Piece(tip, piece)
     s.pieces[n] = piece
 end
 
--- The frame only, around the game's own lines (a secret line): its lines come
--- back, a spell's painted the way the skinned look paints them.
+-- The frame only, around the game's own lines (a secret line, or guests: the
+-- game's own frames among them): its lines come back, a spell's painted the
+-- way the skinned look paints them.
 local NO_LINES = {}
 
-local function frameOnly(tip, s, p)
+local function frameOnly(tip, s, p, guests)
     Panel.Unmute(p)
-    Panel.Chrome(p)
+    Panel.Chrome(p, guests)
     showBar(tip, true)
     if s.kind == "spell" then ns.Tooltip.PaintSpell(tip, s.data) end
 end
@@ -158,7 +159,9 @@ function Rich.Shown(tip)
     local s = state[tip]
     -- Hidden and shown in one frame (an owner's refill): the same kind of card
     -- comes back, so the tooltip keeps the size it had (Panel.KeepSize).
-    if s and s.hiddenAt == GetTime() and s.kind ~= "unit" and Rich.Kind(s.data) == s.kind then
+    -- Not under the game's own frames: the game has just made room for those.
+    if s and s.hiddenAt == GetTime() and s.kind ~= "unit" and Rich.Kind(s.data) == s.kind
+        and not (s.kind == "other" and Panel.Guests(tip)) then
         Panel.KeepSize(Panel.Get(tip))
     end
     if s and s.filling then return end
@@ -198,6 +201,8 @@ function Rich.Step(tip)
     if not (p and p:IsShown()) then return Rich.Build(tip, true) end
     local n = tip.NumLines and tip:NumLines()
     if not isSecret(n) and n ~= s.lines then return Rich.Build(tip, true) end
+    -- A reward's item box can come after the lines, once its item has loaded.
+    if s.kind == "other" and not p.chrome and Panel.Guests(tip) then return Rich.Build(tip, true) end
     if not p.chrome then
         Panel.MuteNew(p)
         Panel.KeepTags(p)
@@ -801,6 +806,10 @@ function Rich.Build(tip, final)
     local fromUnit = secret and unit ~= nil
     s.fromUnit = fromUnit
     if fromUnit then n, lines, secret = 0, NO_LINES, false end
+    -- An event's or a world quest's tooltip on the map: the game's progress bar,
+    -- widgets or reward box sit among its lines. The card would leave them over
+    -- its own rows, or hide them and keep their empty room.
+    local guests = kind == "other" and not secret and Panel.Guests(tip)
     s.seen = s.seen or {}
     -- A refill with the very same lines as the card shows (an item's, every
     -- 0.2 s, an action button's spell, a unit frame's unit): nothing to build.
@@ -811,7 +820,7 @@ function Rich.Build(tip, final)
     -- and shows it again in one frame: the card it had comes back as it was.
     local extrasOK = not secret and not fromUnit and readExtras(tip, s, kind, unit)
     local back = not p:IsShown() and s.cardUp and s.hiddenAt == GetTime() and s.was
-    local canSkip = refill and not secret and not fromUnit and kind == lastKind and not p.chrome
+    local canSkip = refill and not secret and not guests and not fromUnit and kind == lastKind and not p.chrome
         and (p:IsShown() or (back and not unit and kind ~= "spell"))
     if canSkip and (unit or kind == "spell") then
         canSkip = extrasOK and sameExtras(s.seen)
@@ -864,8 +873,8 @@ function Rich.Build(tip, final)
     s.lines = tip.NumLines and tip:NumLines() or 0
     if isSecret(s.lines) then s.lines = nil end
     Panel.Begin(p, kind, light, fade)
-    if secret then
-        frameOnly(tip, s, p)
+    if secret or guests then
+        frameOnly(tip, s, p, guests)
     else
         local item
         if unit and ns.RichPlayers.Is(unit) then

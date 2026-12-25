@@ -723,6 +723,8 @@ function Widget:SetHeight(h) guard(self, "SetHeight"); self.__h = h end
 -- too: its sizes, points and text widths read back secret. The fake game
 -- doesn't follow anchors, so a test marks a widget with stub.HeldSecret.
 function stub.HeldSecret(w, on) w.__heldSecret = on ~= false or nil end
+-- One that only hangs on such a frame: its own ClearAllPoints lets go of it.
+function stub.AnchoredSecret(w) w.__anchoredSecret = true end
 
 -- The game's color picker (Blizzard_ColorPickerFrame ColorPickerFrame.lua), as
 -- ColorPickerFrame. Its wheel's OnColorSelect calls swatchFunc then
@@ -825,7 +827,7 @@ function Widget:GetSize()
     end
     return self.__w or 0, self.__h or 0
 end
-function Widget:ClearAllPoints() guard(self, "ClearAllPoints"); self.__points = {} end
+function Widget:ClearAllPoints() guard(self, "ClearAllPoints"); self.__points, self.__anchoredSecret = {}, nil end
 -- The client refuses to anchor a frame to an aura container that has aura
 -- groups, unless the frame opts out of untrusted layout scripts (or is such
 -- a container itself, already carrying the same aspect).
@@ -1806,7 +1808,8 @@ local function tinyScale(w, self)
     return w
 end
 function Widget:GetStringWidth()
-    if isSecret(self.__text) or self.__secretAspect or rawget(self, "__heldSecret") then return stub.Secret(56) end
+    if isSecret(self.__text) or self.__secretAspect or rawget(self, "__heldSecret")
+        or rawget(self, "__anchoredSecret") then return stub.Secret(56) end
     if type(self.__text) ~= "string" then return 0 end
     if stub.measure then return (stub.measure(self)) end
     -- Color codes take no room; an inline icon (|T...|t, |A...|a) is one

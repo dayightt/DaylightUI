@@ -1384,11 +1384,41 @@ local function unpad(p)
     tip:SetPadding(0, 0, tonumber(l) or 0, tonumber(t) or 0)
 end
 
--- Only the frame (a secret line): no pieces, sized by the game.
-function Panel.Chrome(p)
+-- Whether the game laid frames of its own in the tooltip: a progress bar or an
+-- event's widgets over blank lines it added for them (GameTooltip_InsertFrame),
+-- or a reward's item box under the lines. They hang on the game's lines and on
+-- the room it kept, so the card can't lay its own rows over them.
+local function onShow(f)
+    if type(f) ~= "table" or type(f.IsShown) ~= "function" then return false end
+    local on = f:IsShown()
+    return not isSecret(on) and on == true
+end
+function Panel.Guests(tip)
+    if onShow(tip.ItemTooltip) then return true end
+    local list = tip.insertedFrames
+    if type(list) ~= "table" then return false end
+    for _, f in ipairs(list) do
+        if onShow(f) then return true end
+    end
+    return false
+end
+
+-- Whether the tooltip's padding is still the one the card gave it.
+local function paddedByCard(p)
+    local kept = p.padded
+    if not kept then return false end
+    local r, b = p.tip:GetPadding()
+    if isSecret(r) or isSecret(b) then return true end
+    return math.abs((tonumber(r) or 0) - kept[1]) < 0.5 and math.abs((tonumber(b) or 0) - kept[2]) < 0.5
+end
+
+-- Only the frame (a secret line, or the game's own frames among its lines): no
+-- pieces, sized by the game. guests: those frames, whose room is padding the
+-- game set itself, so only the card's own padding is taken back.
+function Panel.Chrome(p, guests)
     Panel.Begin(p, p.kind, p.lightPair, p.lightFade)
     p.chrome = true
-    unpad(p)
+    if not guests or paddedByCard(p) then unpad(p) end
     p.wantW, p.wantH, p.padded, p.fitTried = nil, nil, nil, nil
     if p.pinned then Panel.Stretch(p, p.tip) end
     Panel.Cut(p)
