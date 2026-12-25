@@ -488,7 +488,7 @@ end)
 
 -- What 3.1 saved for a player who changed nothing, with the game's window still theirs.
 local function from31(game, enabled)
-    local saved = require("release_check").Copy(require("release_data").saved)
+    local saved = require("release_check").From31("forever")
     for _, p in pairs(saved.profileData) do
         p.modules.Social = enabled ~= nil and { enabled = enabled } or nil
     end

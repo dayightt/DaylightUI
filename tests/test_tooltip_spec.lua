@@ -371,10 +371,9 @@ T.test("tooltip spec: a new profile has it on and is never asked", function()
     T.eq(DaylightUI:Get("Tooltip", "showSpec"), true)
 end)
 
-T.test("tooltip spec: the last release's players see nothing change", function()
-    local saved = require("release_data").saved
-    local DUI = require("release_check").Load(saved)
-    T.eq(DUI:Get("Tooltip", "showSpec"), false)
+T.test("tooltip spec: a player from 3.1 sees nothing change", function()
+    local Check = require("release_check")
+    T.eq(Check.Load(Check.From31("forever")):Get("Tooltip", "showSpec"), false)
 end)
 
 T.test("tooltip spec: the question never comes up in a battleground or dungeon, but once you're out", function()

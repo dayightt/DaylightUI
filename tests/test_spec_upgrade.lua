@@ -2,22 +2,21 @@ local stub = require("stub")
 local Check = require("release_check")
 local RW = require("retailworld")
 
--- What happens to a player from the last release when spec icons become the
+-- What happens to a player from 3.1 when spec icons become the
 -- start for new profiles. Forever: they keep their icons and are asked once.
 -- Retail: Daylight UI's class icons turn into its spec icons, once, and a
 -- player on another addon's icons, 2D or 3D keeps those and is asked once.
 -- Someone with no portraits at all isn't asked in either game.
 
-local DATA = { forever = require("release_data"), retail = require("release_data_retail") }
 local GAME = { retail = "retail" }
 
 local function get(key) return DaylightUI:Get("UnitFrames", key) end
 local function errors() return tostring(stub.errors[1]) end
 
--- Logs in on saved data from the last release. change(uf) = what the player
+-- Logs in on saved data from 3.1. change(uf) = what the player
 -- had picked in it, uf the unit frames' saved table.
 local function login(game, change, sv, noPack)
-    sv = sv or Check.Copy(DATA[game].saved)
+    sv = sv or Check.From31(game)
     if change then
         for _, p in pairs(sv.profileData) do
             p.modules = p.modules or {}
@@ -310,11 +309,11 @@ T.test("spec icons upgrade: a profile that kept its class icons keeps them in th
     local kept = saveAndQuit()
     DUI = login("retail", nil, kept)
     T.eq(get("portraits.icons"), "daylight")
-    -- And one still from the last release takes the way of the game it is in.
-    DUI = login("retail", nil, Check.Copy(DATA.forever.saved))
+    -- And one still from 3.1 takes the way of the game it is in.
+    DUI = login("retail", nil, Check.From31("forever"))
     T.eq(get("portraits.icons"), "daylightspec")
     T.falsy(waitForAsk(DUI))
-    DUI = login("forever", nil, Check.Copy(DATA.retail.saved))
+    DUI = login("forever", nil, Check.From31("retail"))
     T.eq(get("portraits.icons"), "daylight")
     T.truthy(waitForAsk(DUI))
 end)

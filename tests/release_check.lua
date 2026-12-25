@@ -19,6 +19,20 @@ local function copy(v)
 end
 Check.Copy = copy
 
+-- A 3.1 player's saved data, whichever release the snapshot is from: 3.2's
+-- one-time steps are marked as not done yet, so they run at login.
+function Check.From31(game)
+    local saved = copy(require(game == "retail" and "release_data_retail" or "release_data").saved)
+    saved.specIconsAsked = nil
+    for _, p in pairs(saved.profileData) do
+        p.socialRetail1, p.classReminders1, p.travelMenu1 = nil, nil, nil
+        local uf, tip = p.modules.UnitFrames, p.modules.Tooltip
+        assert(uf.groupFrames >= 33 and tip.tipUpgrade >= 2, "the snapshot is older than 3.1")
+        uf.groupFrames, tip.tipUpgrade = 33, 2
+    end
+    return saved
+end
+
 -- The game's nameplates, enough to put one enemy plate on screen.
 local function newPlate(i)
     local np = CreateFrame("Frame", "NamePlate" .. i, UIParent)
