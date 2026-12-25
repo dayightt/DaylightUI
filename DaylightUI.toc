@@ -236,10 +236,13 @@ Mail\Module.lua
 Social\Defaults.lua
 Social\Data.lua
 Social\Detail.lua
+Social\Filter.lua
 Social\Friends.lua
 Social\Allies.lua
 Social\Requests.lua
 Social\Raid.lua
+Social\QuickJoin.lua
+Social\Recruit.lua
 Social\Window.lua
 Social\Options.lua
 Social\Module.lua

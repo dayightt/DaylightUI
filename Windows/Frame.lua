@@ -351,6 +351,33 @@ function Win.Tabs(f, tabs, onPick, opts)
     for _, b in ipairs(f.tabs) do b.Pick(f.tab == b.id) end
 end
 
+-- Shows only the tabs shown(id) answers true for, for a window whose pages can come
+-- and go. f.tabs then lists those alone, so the title's room, the controller's
+-- bumpers and the drag all follow. f.allTabs keeps every tab that was made.
+-- Answers true when something changed.
+function Win.ShowTabs(f, shown)
+    if not f.tabs then return false end
+    f.allTabs = f.allTabs or f.tabs
+    local list, same = {}, true
+    for _, b in ipairs(f.allTabs) do
+        local on = shown(b.id) == true
+        if b:IsShown() ~= on then same = false end
+        if on then list[#list + 1] = b end
+    end
+    if same and #list == #f.tabs then return false end
+    f.tabs = list
+    for _, b in ipairs(f.allTabs) do b:Hide() end
+    local right = f.headerRight or f.close
+    for i = #list, 1, -1 do
+        list[i]:ClearAllPoints()
+        list[i]:SetPoint("RIGHT", right, "LEFT", -Win.TAB_GAP, 0)
+        list[i]:Show()
+        right = list[i]
+    end
+    Win.FitTabs(f)
+    return true
+end
+
 -- Sizes each tab to its label and keeps the title and sub line clear of them.
 -- Run again when the window shows and on a style change: a new font, or one the
 -- client hadn't finished loading at the first measure, changes the labels' width.

@@ -860,6 +860,15 @@ function DB.InspectStatsOff(p)
     if p.modules.Inspect.stats == nil then p.modules.Inspect.stats = false end
 end
 
+-- Retail's social window came after these profiles were made: theirs keeps opening the
+-- game's until the player switches it, from either window.
+function DB.SocialOff(p)
+    if not DUI.IS_RETAIL then return end
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.Social) ~= "table" then p.modules.Social = {} end
+    if p.modules.Social.enabled == nil then p.modules.Social.enabled = false end
+end
+
 -- Bar ends became one setting per end. Where one switch covered both ends,
 -- the saved choice is split so each end looks as it did: the data bar's
 -- angled (now its left end) gives its right end the same, and the loot
@@ -963,7 +972,11 @@ local function migrate(sv)
             p.inspectStats1 = true
             DB.InspectStatsOff(p)
         end
-        if type(p) == "table" and not p.ahDisenchant1 then
+        if type(p) == "table" and not p.socialRetail1 then
+        p.socialRetail1 = true
+        DB.SocialOff(p)
+    end
+    if type(p) == "table" and not p.ahDisenchant1 then
             p.ahDisenchant1 = true
             DB.DisenchantTipOff(p)
         end
@@ -1066,7 +1079,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, ahDisenchant1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, socialRetail1 = true, ahDisenchant1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil

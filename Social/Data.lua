@@ -174,7 +174,8 @@ local function friend(info, index)
     local g = type(info.gameAccountInfo) == "table" and info.gameAccountInfo or {}
     local f = { id = num(info.bnetAccountID), account = str(info.accountName) or str(info.battleTag) or "?",
         tag = str(info.battleTag), favorite = info.isFavorite == true, note = str(info.note),
-        broadcast = str(info.customMessage), gameAccountID = num(g.gameAccountID), friendLevel = num(info.friendLevel) }
+        broadcast = str(info.customMessage), gameAccountID = num(g.gameAccountID), friendLevel = num(info.friendLevel),
+        tags = type(info.friendTags) == "table" and info.friendTags or nil }
     -- When the broadcast was sent: the game's card says it for one sent within a year.
     local sent = f.broadcast and ago(info.customMessageTime)
     if sent and sent < 365 * 86400 then f.broadcastAgo = sent end
@@ -206,6 +207,9 @@ local function friend(info, index)
     f.others = others
     return f
 end
+
+-- A friend from account info read elsewhere (a recruit's).
+function Data.FriendOf(info) return friend(info) end
 
 -- One friend by Battle.net account id (from a whisper conversation).
 function Data.Friend(id)
@@ -334,6 +338,127 @@ function Data.InviteFriend(f)
         return
     end
     call(B.InviteFriend, f.gameAccountID)
+end
+
+-- Recruit A Friend's summon (retail): to or from a recruit you're in a group with.
+-- SummonFriend is what the game's own menu calls.
+local function raf() return DUI.IS_RETAIL and type(C_RecruitAFriend) == "table" and C_RecruitAFriend or nil end
+function Data.CanSummon(f)
+    local R = raf()
+    return R ~= nil and f ~= nil and f.guid ~= nil and f.inGame == true and call(R.IsRecruitAFriendLinked, f.guid) == true
+end
+
+-- Seconds until the next one, 0 when it's ready.
+function Data.SummonWait()
+    local R = raf()
+    if not R then return 0 end
+    local start, duration = R.GetSummonFriendCooldown()
+    start, duration = num(start) or 0, num(duration) or 0
+    return start > 0 and math.max(0, start + duration - GetTime()) or 0
+end
+
+function Data.SummonReady(f)
+    return Data.CanSummon(f) and Data.SummonWait() <= 0 and call(raf().CanSummonFriend, f.guid) == true
+end
+
+function Data.SummonWord()
+    local left = Data.SummonWait()
+    if left > 0 then return string.format(RAF_SUMMON_WITH_COOLDOWN or L["Summon (%s)"], SecondsToTime(left, true)) end
+    return RAF_SUMMON or L["Summon"]
+end
+
+function Data.Summon(f)
+    if not Data.SummonReady(f) then return end
+    local name = f.char or ""
+    if f.realmName and f.realmName ~= "" then name = name .. "-" .. f.realmName end
+    raf().SummonFriend(f.guid, name)
+end
+
+-- Friend tags (retail): what a friend plays, set by you.
+function Data.TagsOn()
+    local B = bn()
+    return DUI.IS_RETAIL and B ~= nil and call(B.AreFriendTagsEnabled) == true and type(SocialUIUtil) == "table"
+end
+
+-- Interests, then roles, in the game's order.
+function Data.TagLists()
+    if not Data.TagsOn() then return {}, {} end
+    return SocialUIUtil.GetSupportedBattleNetFriendTagInterestsForCurrentGameType() or {},
+        SocialUIUtil.GetSupportedBattleNetFriendTagRolesForCurrentGameType() or {}
+end
+
+function Data.TagWord(tag) return SocialUIUtil.GetLabelForBattleNetFriendTag(tag) or "" end
+
+function Data.TagWords(f)
+    if not (f and f.tags and Data.TagsOn()) then return nil end
+    local out = {}
+    for _, t in ipairs(f.tags) do
+        local w = Data.TagWord(t)
+        if w ~= "" then out[#out + 1] = w end
+    end
+    return #out > 0 and table.concat(out, LIST_DELIMITER or ", ") or nil
+end
+
+function Data.HasTag(f, tag)
+    for _, t in ipairs(f.tags or {}) do if t == tag then return true end end
+    return false
+end
+
+function Data.SetTags(f, tags) local B = bn(); if B and f and f.id then B.SetFriendTags(f.id, tags) end end
+
+-- The queued or listed group a friend is in, by any of their characters.
+function Data.QueueGroup(f)
+    local Q = DUI.IS_RETAIL and type(C_SocialQueue) == "table" and C_SocialQueue or nil
+    if not (Q and f and f.guid) then return nil end
+    local guid = call(Q.GetGroupForPlayer, f.guid)
+    local queues = guid and call(Q.GetGroupQueues, guid)
+    return type(queues) == "table" and #queues > 0 and guid or nil
+end
+
+-- A World of Warcraft friend's own name for you to pick (retail), and asking one of them
+-- to be a BattleTag friend.
+Data.TITLE_FRIEND = 3   -- Enum.BattleNetFriendLevel.Title
+function Data.IsTitleFriend(f)
+    local B = bn()
+    return DUI.IS_RETAIL and f ~= nil and f.friendLevel == Data.TITLE_FRIEND and B ~= nil and call(B.AreTitleFriendsEnabled) == true
+end
+function Data.CanNameFriend(f) return Data.IsTitleFriend(f) and call(bn().AreTitleFriendCustomNamesEnabled) == true end
+function Data.FriendName(f) return str(call(bn().GetCustomTitleFriendName, f.id)) or "" end
+function Data.NameFriend(f, text) bn().SetCustomTitleFriendName(f.id, text or "") end
+
+-- Someone's houses (retail). The answer comes with VIEW_HOUSES_LIST_RECIEVED.
+function Data.CanViewHouses(f)
+    return DUI.IS_RETAIL and f ~= nil and f.guid ~= nil and type(C_Housing) == "table" and call(C_Housing.IsHousingServiceEnabled) == true
+end
+function Data.AskHouses(f) C_Housing.GetOthersOwnedHouses(f.guid, f.id, false) end
+function Data.Visit(h) C_Housing.VisitHouse(h.neighborhoodGUID, h.houseGUID, h.plotID) end
+
+-- Names the game would complete in its own Add friend box.
+function Data.CompleteName(text, cursor)
+    if not (DUI.IS_RETAIL and type(C_AutoComplete) == "table" and type(AUTOCOMPLETE_LIST) == "table") then return {} end
+    text = str(text) or ""
+    if #text < 2 or text:find("[#@]") then return {} end
+    local out = {}
+    local lists = AUTOCOMPLETE_LIST.ADDFRIEND
+    for _, r in ipairs(call(C_AutoComplete.GetAutoCompleteResults, text, 6, cursor or #text, false, lists.include, lists.exclude) or {}) do
+        local name = str(r.name)
+        if name then out[#out + 1] = { insert = name, from = 1, to = #text, label = name } end
+    end
+    return out
+end
+
+-- The ones among your recent allies the client files under these categories: it alone
+-- knows which activity is a dungeon and which a raid.
+function Data.AlliesIn(category)
+    local A = allies()
+    local found = A and call(A.SearchRecentAllies, { searchText = "", isOnline = false, isAFK = false, isDND = false, isOffline = false,
+        interactionCategoryFilters = { category } })
+    local out = {}
+    for _, a in ipairs(type(found) == "table" and found or {}) do
+        local guid = type(a.characterData) == "table" and str(a.characterData.guid)
+        if guid then out[guid] = true end
+    end
+    return out
 end
 
 local blockOf

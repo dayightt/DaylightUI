@@ -335,6 +335,13 @@ local function put(s, b, h, gap)
     return b
 end
 
+-- The piece just placed turned out taller once it had its words (a wrapped name).
+function Stack:Grow(b, h)
+    if b ~= self.pieces[#self.pieces] then return end
+    self.y = b.stackY + h
+    b:SetHeight(h)
+end
+
 function Stack:Gap(px) self.y = self.y + (px or 8) end
 
 -- Two lists side by side on a wide window: Stack:Column(1) or (2) picks where the next

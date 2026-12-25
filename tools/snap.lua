@@ -1620,6 +1620,33 @@ local RECIPES = {
         settle()
         return _G.DaylightUISocial
     end },
+    socialretail = { about = "retail: the social window [game tab number: 1 friends, 6 allies, 3 quick join, 2 requests, 5 recruit, 4 raid | rewards | older | card | join | link | filter]",
+      game = "retail", world = "socialworld", before = function()
+        require("socialretail").world({ game = "retail" })()
+    end, open = function(_, tab, SW)
+        local Win, ns = DaylightUI.Win, DaylightUI.Social
+        local function settle()
+            for _ = 1, 30 do
+                stub.RunTimers()
+                Win.Followers.Tick()
+                local d = Win.Feel.Driver()
+                if d then stub.RunOnUpdate(d, 1 / 30) end
+                local m = DaylightUI.Motion.Driver()
+                if m then stub.RunOnUpdate(m, 1 / 30) end
+            end
+        end
+        _G.SocialUIFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+        local raf = { rewards = true, older = true, card = true, link = true }
+        SW.Toggle(raf[tab] and 5 or tab == "join" and 3 or tab == "filter" and 1 or tonumber(tab) or 1)
+        settle()
+        local R = ns.Recruit
+        local press = tab == "rewards" and R.page.chips[1] or tab == "older" and R.page.chips[2] or tab == "card" and R.rows[1]
+            or tab == "link" and R.page.add or tab == "filter" and ns.Friends.page.filter
+        if press then stub.Key(function() press:Click() end) end
+        if tab == "join" then stub.Key(function() ns.QuickJoin.Join(ns.QuickJoin.list[1]) end) end
+        settle()
+        return _G.DaylightUISocial
+    end },
     guild = { about = "the guild window [roster|chat|news|info: the tab] [card: a member's card open] (left column: guild, two communities, a Battle.net group, an invitation)", world = "guildworld", before = function(GW)
         GW.world({ communities = true, voice = true,
             clubs = {

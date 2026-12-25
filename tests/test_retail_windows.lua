@@ -1,15 +1,15 @@
 -- On retail a new profile opens the game's own windows where Daylight UI's are
 -- shaped for WoW: Forever (professions, guild,
--- inspect, social, quest log, auction house). The swap button on each still
+-- quest log, auction house). The swap button on each still
 -- brings Daylight UI's. Forever keeps Daylight UI's windows by default.
 local stub = require("stub")
 
 local WINDOWS = {
     { "Professions", "enabled" }, { "Guild", "enabled" },
-    { "Social", "enabled" }, { "Quests", "journal" }, { "AuctionHouse", "enabled" },
+    { "Quests", "journal" }, { "AuctionHouse", "enabled" },
 }
 -- These fit both games and stay Daylight UI's on retail too.
-local KEPT = { { "Book", "enabled" }, { "Character", "enabled" }, { "NPC", "enabled" }, { "Mailbox", "enabled" }, { "Inspect", "enabled" } }
+local KEPT = { { "Book", "enabled" }, { "Character", "enabled" }, { "NPC", "enabled" }, { "Mailbox", "enabled" }, { "Inspect", "enabled" }, { "Social", "enabled" } }
 
 local function login(game)
     local DUI = stub.Load({ game = game, quests = true, auctionhouse = true })
@@ -17,7 +17,7 @@ local function login(game)
     return DUI
 end
 
-T.test("retail: a new profile opens the game's professions, guild, social, quest log and auction house, and Daylight UI's spellbook and inspect", function()
+T.test("retail: a new profile opens the game's professions, guild, quest log and auction house, and Daylight UI's spellbook, inspect and social", function()
     local DUI = login("retail")
     for _, w in ipairs(WINDOWS) do
         T.eq(DUI:Get(w[1], w[2]), false, w[1] .. "." .. w[2])
@@ -28,10 +28,10 @@ end)
 
 T.test("retail: picking Daylight UI's window is kept, and picking the game's again saves nothing", function()
     local DUI = login("retail")
-    DUI:Set("Social", "enabled", true); stub.RunTimers()
-    T.eq(DUI:Get("Social", "enabled"), true)
-    DUI:Set("Social", "enabled", false); stub.RunTimers()
-    T.eq(DUI:Get("Social", "enabled"), false)
+    DUI:Set("Guild", "enabled", true); stub.RunTimers()
+    T.eq(DUI:Get("Guild", "enabled"), true)
+    DUI:Set("Guild", "enabled", false); stub.RunTimers()
+    T.eq(DUI:Get("Guild", "enabled"), false)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

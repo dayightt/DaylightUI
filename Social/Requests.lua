@@ -139,7 +139,7 @@ function Requests.Build(page)
     page.add = W().IconButton(page, "ui-plus.png", function()
         return L["Add friend"], Data().FriendsOff() and (ADDING_FRIENDS_DISABLED or L["Adding friends is turned off."]) or nil
     end, function()
-        W().Prompt(L["Add a friend: a BattleTag (Name#1234) or a character's name."], "", function(text) Data().AddFriend(text) end, { now = true })
+        ns.Friends.AskAdd()
     end, W().INPUT_H)
     page.add:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, -10)
     page.stack = Win.Parts.Stack(page, { top = Requests.TOP, bottom = 12 })
@@ -152,7 +152,22 @@ function Requests.Build(page)
     -- current whatever page is shown.
 end
 
-function Requests.Fill() Requests.Render() end
+-- Before the first Real ID request, the game tells once what accepting one shares.
+function Requests.Warn()
+    if not DUI.IS_RETAIL or GetCVarBool("pendingInviteInfoShown") or not select(7, BNGetInfo()) then return end
+    for _, r in ipairs(Data().Invites()) do
+        if r.level == 2 then
+            return W().Ask({ key = "realid", title = Requests.Kind(r), yes = CONTINUE or L["Continue"], no = false,
+                text = SOCIAL_UI_FRIEND_REQUESTS_REAL_ID_WARNING or L["A Real ID friend sees your real name, and so do their friends. Only accept people you know."],
+                onYes = function() SetCVar("pendingInviteInfoShown", 1) end })
+        end
+    end
+end
+
+function Requests.Fill()
+    Requests.Render()
+    Requests.Warn()
+end
 
 function Requests.Pieces(page)
     local out = { page.add }
