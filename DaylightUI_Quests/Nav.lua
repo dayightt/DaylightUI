@@ -264,9 +264,10 @@ end
 
 local function targetAlpha(clamped, d)
     if navCall("HasValidScreenPosition") ~= true then return 0 end
-    -- With the dungeon map open the client can call a target outside the dungeon valid, with
-    -- no distance to it at all, and move that spot around the screen. A secret one is a distance.
-    if IsInInstance() and type(navCall("GetDistance")) == "nil" then return 0 end
+    -- Forever, with the dungeon map open, can call a target outside the dungeon valid, with no
+    -- distance to it at all, and move that spot around the screen. A secret one is a distance.
+    -- Not on retail: there no distance can just mean your position is restricted.
+    if DUI.IS_FOREVER and IsInInstance() and type(navCall("GetDistance")) == "nil" then return 0 end
     local state = navCall("GetTargetState")
     local a = (type(state) == "number" and not secret(state)) and Nav.STATE_ALPHA[state] or 1
     if a > 0 and clamped then a = 1 end

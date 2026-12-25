@@ -62,7 +62,7 @@ end
 local function load(spec)
     local nav, map = { on = true }, {}
     local world = QW.world(spec.world or { quests = {} })
-    stub.Load({ quests = true, before = function()
+    stub.Load({ quests = true, game = spec.game, before = function()
         world()
         navWorld(nav)
         mapWorld(map)
@@ -167,6 +167,19 @@ T.test("quest marker: in a dungeon, a spot with no distance shows nothing", func
     T.truthy(ns.Nav.Trail():GetAlpha() < 0.05, "and no breadcrumbs")
     stub.instance = nil
     T.truthy(alpha() > 0.9, "out in the world it is left as it was")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Retail's GetDistance returns nothing wherever the client restricts your position, as it can in
+-- dungeons, and the game's own marker still shows there.
+T.test("quest marker: on retail, a marker with no distance still shows in a dungeon", function()
+    local ns, nav = load({ game = "retail" })
+    C_Navigation.GetDistance = function() return nil end
+    stub.instance = "party"
+    local f = ns.Nav.Frame()
+    for _ = 1, 30 do stub.RunOnUpdate(f, 0.1) end
+    T.truthy(f:GetAlpha() > 0.9, "the marker shows, alpha " .. f:GetAlpha())
+    stub.instance = nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
