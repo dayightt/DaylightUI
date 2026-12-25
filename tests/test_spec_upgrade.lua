@@ -222,7 +222,7 @@ T.test("spec icons upgrade, retail: Jiberish, Classic, a plugin's, 2D and 3D sta
         local DUI = retail(function(uf) uf.portraits = { icons = icons } end)
         T.eq(get("portraits.icons"), icons)
         T.truthy(waitForAsk(DUI), icons)
-        T.truthy(DUI.Widgets.Asking().text:find("every spec", 1, true), "in retail's words")
+        T.truthy(DUI.Widgets.Asking().text:find("spec icons", 1, true), "asks about spec icons")
         T.eq(#shownSpecs(), 3)
         DUI.Widgets.Answer(false)
         stub.RunTimers()

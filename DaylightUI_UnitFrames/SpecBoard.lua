@@ -848,8 +848,7 @@ function B.Ask()
     if InCombatLockdown() then return DUI.AfterCombat(B.Ask, "spec icons ask") end
     W.Ask({
         key = "specIcons", title = L["Spec icons"],
-        text = DUI.ForGame(L["New: an icon for every talent tree. Show what you, your target and your party play instead of just the class? Anyone whose talents aren't known keeps the class icon. You can change it back under Unit frames, Portrait Icons."],
-            L["New: an icon for every spec. Show what you, your target and your party play instead of just the class? Anyone whose spec isn't known keeps the class icon. You can change it back under Unit frames, Portrait Icons."]),
+        text = L["Show spec icons on portraits instead of class icons?"],
         yes = L["Show specs"], no = L["Keep my icons"],
         preview = { height = ASK_ICON + 30, show = askPreview },
         onYes = B.TakeSpecs,
