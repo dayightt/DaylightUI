@@ -10692,7 +10692,7 @@ L["When friendly plates show their cast bar: always, only while you're in a figh
 L["%s tried to change or remove a saved profile. A plugin can add a profile, never replace or delete one, so nothing was changed."] = "%s試圖變更或刪除已儲存的設定檔。插件只能新增設定檔，不能取代或刪除，因此沒有做任何變更。"
 L["%s: a bar animation needs a key, a label, a build and a paint function."] = "%s：計量條動畫需要鍵名、標籤、建構函式和繪製函式。"
 L["%s: a frame style can be for player, target, focus, party or arena, not %s."] = "%s：框架樣式只能用於玩家、目標、專注目標、隊伍或競技場，不能用於%s。"
-L["%s: class icons need a key, a label and a picture for at least one class."] = "%s：職業圖示需要鍵名、標籤，以及至少一個職業的圖片。"
+L["%s: class icons need a key, a label and a picture for at least one class or spec."] = "%s：職業圖示需要鍵名、標籤，以及至少一個職業或專精的圖片。"
 L["%s: its bar animation stopped working, so bars wearing it stand still."] = "%s：它的計量條動畫失效了，套用它的計量條會靜止不動。"
 L["/h"] = "/小時"
 L["2.0 runs the frame's border on around the portrait, so the two read as one piece. Classic lays the ring over the frame's end, as before. A portrait on its own wears the same border as a ring. No background drops the ring and the dark circle behind the picture, so icon art floats on its own; the game's 2D face keeps its round edge, and aggro reddens the frame's border."] = "2.0 會讓框架的邊框延伸環繞頭像，兩者看起來就是一體。經典則和以前一樣，把頭像環疊在框架末端。單獨顯示的頭像會套用和頭像環相同的邊框。「無背景」會拿掉頭像環和圖片後方的深色圓底，讓圖示獨立呈現；遊戲內建的 2D 臉孔仍保留圓形邊緣，仇恨時改由框架邊框變紅。"

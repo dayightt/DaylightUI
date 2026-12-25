@@ -747,6 +747,27 @@ T.test("class icon sets: a plugin sorts its sets into groups, one heading each",
     T.truthy(heads["Cat Portraits · Winter"], "NPC sets too")
 end)
 
+T.test("class icon sets: a plugin's spec pictures look your target up, and wait for the answer", function()
+    local DUI, ns = world()
+    DUI.API.For("Cats").AddClassIcons("cats", { label = "Cats",
+        icons = { WARRIOR = "Interface\\AddOns\\Cats\\warrior.png" }, specs = { [73] = "Interface\\AddOns\\Cats\\prot.png" } })
+    set("portraits.icons", "spec:Cats:cats")
+    wait(3)
+    local icon = ns.frames.target.portrait.icon
+    icon.IsObjectLoaded = function() return true end
+    stub.units.target = someone(1)
+    stub.UnitWatch()
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.eq(asked(), 1)
+    T.falsy(icon:IsShown(), "no class icon that has to change")
+    clock = clock + 0.2
+    stub.FireEvent("INSPECT_READY", "Player-901")
+    T.truthy(icon:IsShown())
+    T.eq(icon.__texture, "Interface\\AddOns\\Cats\\prot.png")
+    T.eq(iconOf(ns, "player"), "Interface\\AddOns\\Cats\\warrior.png", "Fury has no picture of its own")
+    T.eq(#stub.errors, 0, errors())
+end)
+
 T.test("class icon sets: an icon on a sheet gives its own corners, and a bad set is refused", function()
     local DUI = login()
     T.eq(classIcons("Cats", "sheet", "Sheet", { MAGE = { "Interface\\AddOns\\Cats\\all.png", 0.25, 0.5, 0, 0.25 } }), true)

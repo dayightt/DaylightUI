@@ -97,7 +97,7 @@ end
 
 -- Whether everyone shows their spec, and the switch between the two. The way
 -- back finds the set and the single picks you had.
-local function showsSpec() return UF.SPEC_STYLES[get("icons")] ~= nil end
+local function showsSpec() return UF.SpecSet(get("icons")) ~= nil end
 local had = {}
 local function show(spec)
     if showsSpec() == spec then return end
@@ -132,11 +132,13 @@ end
 -- The set that is really drawn for a pick: one whose addon is gone shows as
 -- Daylight UI's.
 local function drawn(key)
-    if type(key) ~= "string" or UF.SPEC_STYLES[key] or key:find(":%d+$") then return key end
-    for _, k in ipairs(setChoices(false)) do
+    if type(key) ~= "string" or UF.SPEC_STYLES[key] then return key end
+    local spec = UF.SpecSet(key) ~= nil
+    if not spec and key:find(":%d+$") then return key end
+    for _, k in ipairs(setChoices(spec)) do
         if k == key then return key end
     end
-    return "daylight"
+    return spec and "daylightspec" or "daylight"
 end
 
 -- The set every class or spec wears, or nil with sets mixed.
@@ -155,7 +157,7 @@ local function everyones()
             if wornBy(token, s.id) ~= all then return nil end
         end
     end
-    return all
+    return drawn(all)
 end
 
 -- ---------------------------------------------------------------------
@@ -411,9 +413,14 @@ local function sections()
     local spec = showsSpec()
     local also = UF.SPEC_ALSO[B.spec]
     for _, key in ipairs(spec and setChoices(true) or {}) do
-        add(L["Spec icon"], { key = key, name = cellName(key) })
-        if also and key:find("^daylightspec") and UF.SPEC_ART[also.id] then
-            add(L["Spec icon"], { key = key .. ":" .. also.id, name = also.name })
+        local title, set = L["Spec icon"], UF.PluginIconSet(UF.PluginSpecKey(key))
+        if set then
+            local _, addon, group = UF.IconStyleSource(key)
+            title = title .. " · " .. (group and addon .. " · " .. group or addon)
+        end
+        add(title, { key = key, name = cellName(key) })
+        if also and (set and set.specs[also.id] or key:find("^daylightspec") and UF.SPEC_ART[also.id]) then
+            add(title, { key = key .. ":" .. also.id, name = also.name })
         end
     end
     for _, key in ipairs(setChoices(false)) do

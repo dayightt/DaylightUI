@@ -24,6 +24,7 @@ DUI.PatchNotes = {
         { "Portrait Icons", "An icon for every spec, with or without a background. Portraits, damage meters, name plates, chat, the group finder and more show everyone's spec instead of just their class. If you use Daylight UI's portraits they change by themselves; with other icons, 2D or 3D you're asked once, and nothing changes unless you say yes. To go back: Unit Frames, Portrait Icons, Everyone shows: Class", "retail" },
         { "Portrait Icons", "An icon for every talent tree, with or without a background. Portraits, damage meters, name plates, chat and more can show what you and the players around you play instead of just the class. You're asked once if you want them, and nothing changes unless you say yes. Feral druids can pick the panther or the bear", "forever" },
         { "Portrait Icons", "A new page for picking them: one icon per class or one per spec, and any of them can have an icon of its own", "both" },
+        { "Plugins", "Plugins can add their own icon for every spec, to pick under Unit Frames, Portrait Icons", "both" },
         { "Click-casting", "Each spec keeps its own click-casts. Every spec starts with the ones you already had", "retail" },
         { "Quality of Life", "Automatic combat logging: starts the combat log in the kinds of places you pick, like raids or dungeons, and stops it when you leave. Off until you turn it on", "both" },
         { "Quality of Life", "Turn off talking heads, their voices, or both", "retail" },

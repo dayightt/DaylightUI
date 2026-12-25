@@ -310,12 +310,59 @@ UF.SPEC_STYLES = {
     end },
 }
 
+-- A plugin's set with spec pictures (DaylightUI.API's AddClassIcons) is saved as
+-- "spec:<plugin>:<key>", so the same set can also be worn for its class icons.
+-- That stays a spec set while its plugin is off, and shows Daylight UI's icons.
+function UF.PluginSpecKey(style)
+    return type(style) == "string" and style:match("^spec:(.+:.+)$") or nil
+end
+
+local pluginStyles = {}
+local function pluginStyle(style, key)
+    local made = pluginStyles[style]
+    if not made then
+        made = { class = key, art = function(s)
+            local set = UF.PluginIconSet(key)
+            local art = set and set.specs[s.id]
+            if art then return art[1], art[2], art[3], art[4], art[5] end
+            if not (set and set.icons[s.token]) then return UF.SPEC_STYLES.daylightspec.art(s) end
+        end }
+        pluginStyles[style] = made
+    end
+    return made
+end
+
+-- A style key as its spec set and the spec in it, nil without one: "gamespec",
+-- "gamespec:71", "spec:Cats:cats", "spec:Cats:cats:71". Nil for a class set.
+local function readStyle(style)
+    if type(style) ~= "string" then return nil end
+    local set = UF.SPEC_STYLES[style]
+    if set then return set end
+    local kind, id = style:match("^(%a+):(%d+)$")
+    if kind then return UF.SPEC_STYLES[kind], tonumber(id) end
+    local key = UF.PluginSpecKey(style)
+    if not key then return nil end
+    -- A plugin's own key can end in a number too.
+    local left, spec = style:match("^(spec:.+:.+):(%d+)$")
+    if left and not UF.PluginIconSet(key) then return pluginStyle(left, UF.PluginSpecKey(left)), tonumber(spec) end
+    return pluginStyle(style, key)
+end
+
+-- The set with a picture per spec for a style key, or nil for any other key.
+function UF.SpecSet(style)
+    local set, id = readStyle(style)
+    return not id and set or nil
+end
+
 -- The sets with a picture per spec there are to pick from now. They stand
 -- apart from the class sets (UF.IconStyleChoices): showing the spec or the
 -- class is one choice, whose pictures is another.
 function UF.SpecStyleChoices()
     local out = { "daylightspec", "daylightspecbare", "gamespec" }
     if UF.IconPack() == UF.ICON_PACKS[1] then out[#out + 1] = "fabledspec" end
+    for _, s in ipairs(UF.PluginIconSets()) do
+        if next(s.specs) then out[#out + 1] = "spec:" .. s.key end
+    end
     return out
 end
 
@@ -324,9 +371,13 @@ local SPEC_TWIN = { daylight = "daylightspec", daylightbare = "daylightspecbare"
 -- The set with the same look for the other choice: a class set's for specs, or
 -- a spec set's for classes.
 function UF.SpecTwin(style)
-    local set = UF.SPEC_STYLES[style]
-    if set then return set.class end
-    local want = SPEC_TWIN[style] or "fabledspec"
+    local set = UF.SpecSet(style)
+    if set then
+        local plugin = UF.PluginIconSet(set.class)
+        return plugin and not next(plugin.icons) and "daylight" or set.class
+    end
+    local plugin = UF.PluginIconSet(style)
+    local want = SPEC_TWIN[style] or plugin and "spec:" .. style or "fabledspec"
     for _, key in ipairs(UF.SpecStyleChoices()) do
         if key == want then return key end
     end
@@ -336,10 +387,8 @@ end
 -- A style key with a spec in it ("gamespec:71") as its picture, or nil and the
 -- set to show the class from.
 function UF.SpecArt(token, style)
-    local kind, id = string.match(type(style) == "string" and style or "", "^(%a+):?(%d*)$")
-    local set = kind and UF.SPEC_STYLES[kind]
+    local set, id = readStyle(style)
     if not set then return nil, nil end
-    id = tonumber(id)
     local s = id and Spec.Info(id)
     if id and not s then
         for _, also in pairs(UF.SPEC_ALSO) do if also.id == id then s = also end end
@@ -365,20 +414,20 @@ end
 
 function UF.StyleFor(token, spec, style, classPicks, specPicks)
     local pick = UF.PickFor(token, spec, style, classPicks, specPicks)
-    if spec and UF.SPEC_STYLES[pick] then return pick .. ":" .. spec end
+    if spec and UF.SpecSet(pick) then return pick .. ":" .. spec end
     return pick
 end
 
 -- A set of square pictures, which need the round mask in a ring.
 function UF.SquareIcon(style)
-    local set = UF.SPEC_STYLES[string.match(type(style) == "string" and style or "", "^(%a+):%d+$") or ""]
-    return set ~= nil and set.square == true
+    local set, id = readStyle(style)
+    return set ~= nil and id ~= nil and set.square == true
 end
 
 -- Whether anyone of this class can look different by spec.
 function UF.SpecMatters(token, style, classPicks, specPicks)
     if #Spec.List(token) == 0 then return false end
-    if UF.SPEC_STYLES[pickIn(classPicks, token) or style] then return true end
+    if UF.SpecSet(pickIn(classPicks, token) or style) then return true end
     if type(specPicks) ~= "table" or not next(specPicks) then return false end
     for _, s in ipairs(Spec.List(token)) do
         if pickIn(specPicks, tostring(s.id)) then return true end
@@ -429,7 +478,7 @@ function DUI.ClassIcon(token, who, icon)
     elseif type(who) == "string" then
         if who:find("^Player%-") then spec = Spec.OfGuid(who, token) else spec = Spec.Of(who, token) end
     end
-    if DUI.IS_RETAIL and not spec and UF.SPEC_STYLES[UF.PickFor(token, nil, all, classes)]
+    if DUI.IS_RETAIL and not spec and UF.SpecSet(UF.PickFor(token, nil, all, classes))
         and (isSecret(icon) or type(icon) == "number" and icon > 0) then
         local c = DUI.Style.ICON_CROP
         return icon, c[1], c[2], c[3], c[4], true

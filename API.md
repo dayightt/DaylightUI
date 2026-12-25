@@ -61,7 +61,7 @@ print(API.major, API.minor)   -- 1, 32
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 32 }` for bar animations of your own (`me.AddBarMotion`), `API.Pop`, `API.SlideIn` and `me.Tween` (1.32), `{ 1, 31 }` for the auction, mail, quest item and recipe result frames (`"auctionrow"`, `"mailrow"`, `"mailitem"`, `"senditem"`, `"questitem"`, `"craftresult"`) and `lines.Chip`, `{ 1, 29 }` for a whole look on party and raid frames (the `shell`, `lineShell`, `percent`, `nameFont` and `percentFont` claims, `FrameThreat`, `API.FrameState`, `API.FrameReach`, a frame style's `rowAlways`, `rowNumber`, `frames` and `lineEnds`, the `separatorPx` setting, 1.29), `{ 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 33 }` for a picture per spec in your class icons (`specs` in `me.AddClassIcons`, 1.33), `{ 1, 32 }` for bar animations of your own (`me.AddBarMotion`), `API.Pop`, `API.SlideIn` and `me.Tween` (1.32), `{ 1, 31 }` for the auction, mail, quest item and recipe result frames (`"auctionrow"`, `"mailrow"`, `"mailitem"`, `"senditem"`, `"questitem"`, `"craftresult"`) and `lines.Chip`, `{ 1, 29 }` for a whole look on party and raid frames (the `shell`, `lineShell`, `percent`, `nameFont` and `percentFont` claims, `FrameThreat`, `API.FrameState`, `API.FrameReach`, a frame style's `rowAlways`, `rowNumber`, `frames` and `lineEnds`, the `separatorPx` setting, 1.29), `{ 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -228,7 +228,7 @@ frames. From the smallest change to the biggest:
 - **Unit frames shaped your way:** `me.AddFrameStyle` ([Frame styles](#frame-styles-18)), with your
   own heights and pieces.
 - **Your own glow:** `me.AddGlowStyle` ([Glow styles](#glow-styles-19)).
-- **Your own class icons (1.28):** `me.AddClassIcons` ([Class icons](#class-icons-128)).
+- **Your own class icons (1.28), and one per spec (1.33):** `me.AddClassIcons` ([Class icons](#class-icons-128)).
 - **Your own NPC pictures (1.27):** `me.AddNpcPortraits` ([NPC portraits](#npc-portraits-127)).
 - **Every frame's border, corners and shadow (1.20):** `me.AddShellStyle`
   ([Shell styles](#shell-styles-120)), picked by players in General.
@@ -1769,8 +1769,53 @@ Add as many sets as you like, each with its own key. They sit together under you
 give some the same `group` and those get their own heading there ("MyPortraits · Pets").
 `me.AddNpcPortraits` takes `group` too.
 
+### A picture per spec (1.33)
+
+```lua
+me.AddClassIcons("cats", {
+    label = "Cats",
+    icons = { WARRIOR = dir .. "warrior.png" },               -- shown while a player's spec isn't known
+    specs = {
+        [71] = dir .. "arms.png",
+        [72] = { dir .. "specs.png", 0.25, 0.5, 0, 0.25 },   -- one on a sheet, as in icons
+        [73] = dir .. "warrior-protection.png",
+    },
+})
+```
+
+With `specs`, your set also stands with the spec icons at Unit frames › Portrait Icons (Everyone
+shows: Spec), and Daylight UI finds out each player's spec for you. The icons show on portraits and
+wherever else Daylight UI draws a player's icon. Pictures go by spec id, the same in both games.
+Forever has no specs, so a player's talent tree with the most points stands for one:
+
+| Class | Spec ids |
+|---|---|
+| Death Knight (retail) | 250 Blood, 251 Frost, 252 Unholy |
+| Demon Hunter (retail) | 577 Havoc, 581 Vengeance, 1480 Devourer |
+| Druid | 102 Balance, 103 Feral, 104 Guardian, 105 Restoration |
+| Evoker (retail) | 1467 Devastation, 1468 Preservation, 1473 Augmentation |
+| Hunter | 253 Beast Mastery, 254 Marksmanship, 255 Survival |
+| Mage | 62 Arcane, 63 Fire, 64 Frost |
+| Monk (retail) | 268 Brewmaster, 269 Windwalker, 270 Mistweaver |
+| Paladin | 65 Holy, 66 Protection, 70 Retribution |
+| Priest | 256 Discipline, 257 Holy, 258 Shadow |
+| Rogue | 259 Assassination, 260 Outlaw (Combat on Forever), 261 Subtlety |
+| Shaman | 262 Elemental, 263 Enhancement, 264 Restoration |
+| Warlock | 265 Affliction, 266 Demonology, 267 Destruction |
+| Warrior | 71 Arms, 72 Fury, 73 Protection |
+
+Forever's Feral covers cat and bear. A picture for 104 is offered there as Feral's second one, Bear.
+
+A spec you leave out shows your icon for its class, or Daylight UI's own spec icon when you have
+none. A player whose spec isn't known shows the class icon. A set can have `icons`, `specs` or both:
+with `specs` alone it stands only with the spec icons. An older Daylight UI ignores `specs`, and
+refuses a set without `icons`.
+
+### Both
+
 Returns `true`, or `false` with a line in chat when the key, the label or every picture is missing.
-The set's key is saved as `"<your plugin>:<key>"`. With your plugin off, whoever picked it sees
+The set's key is saved as `"<your plugin>:<key>"`, and as `"spec:<your plugin>:<key>"` where its spec
+pictures are worn. With your plugin off, whoever picked it sees
 Daylight UI's icons until it's back. Register it when your addon loads; called again with the same
 key, it updates the set. Every picture is a power of two on each side.
 

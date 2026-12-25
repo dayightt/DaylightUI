@@ -707,6 +707,7 @@ local function pluginIconSet(key)
         if s.key == key then return s end
     end
 end
+UF.PluginIconSets, UF.PluginIconSet = pluginIconSets, pluginIconSet
 
 -- The sets there are to pick from: the built-in ones, the ones the installed
 -- pack has, then plugins'.
@@ -716,7 +717,9 @@ function UF.IconStyleChoices()
     for _, style in ipairs(UF.ICON_STYLE_ORDER) do
         if UF.ICON_BUILT_IN[style] or (pack and not oldPackLacks(style)) then order[#order + 1] = style end
     end
-    for _, s in ipairs(pluginIconSets()) do order[#order + 1] = s.key end
+    for _, s in ipairs(pluginIconSets()) do
+        if next(s.icons) then order[#order + 1] = s.key end
+    end
     return UF.ICON_STYLES, order
 end
 
@@ -738,7 +741,7 @@ end
 -- wherever its pictures are. Returns the addon's folder, its title and the
 -- plugin's own group for the set (nil without one).
 function UF.IconStyleSource(style)
-    local s = pluginIconSet(style)
+    local s = pluginIconSet(UF.PluginSpecKey(style) or style)
     if s then
         local folder, title = UF.AddOnSource(s.owner)
         return folder, title, s.group
@@ -759,7 +762,7 @@ function UF.ClassIconName(key)
     local spec = specOf(key)
     if spec then return string.format(DUI.L["%s (spec)"], spec[2]) end
     if UF.ICON_STYLES[key] then return UF.ICON_STYLES[key] end
-    local set = pluginIconSet(key)
+    local set = pluginIconSet(UF.PluginSpecKey(key) or key)
     return set and set.label
 end
 
