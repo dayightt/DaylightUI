@@ -1297,7 +1297,8 @@ do
             GetNumBattlegroundTypes = function() return 2 end,
             LFDQueueFrame = { type = 900 }, LFDQueueFrameFindGroupButton = frame(UIParent),
             LFGListFrame = { SearchPanel = { SearchBox = frame(UIParent) }, EntryCreation = { Name = frame(UIParent) } },
-            IsInGroup = function() return W.group or false end,
+            IsInGroup = function() return W.group or W.listed end, GetNumGroupMembers = function() return W.group and 5 or W.listed and 1 or 0 end,
+            HonorFrame = { QueueButton = CreateFrame("Button", nil, UIParent) },
             C_LFGList = {
                 GetAvailableActivities = function() return { 5 } end, GetActivityInfoTable = function() return { groupFinderActivityGroupID = 9 } end,
                 HasActiveEntryInfo = function() return W.listed end, GetApplicants = function() return {} end,
@@ -1351,6 +1352,62 @@ do
         W.P.Press(W.Row("JoinLFG"))
         T.eq(#W.calls, before)
         T.eq(W.Row("JoinLFG").note, "leave your group first")
+    end)
+
+    run("your own listing is not a group", function(W)
+        C_LFGList.CreateListing = function() W.listed = true end
+        C_LFGList.RemoveListing = function() W.listed = false end
+        local updated
+        -- Timers that keep their time: the stub's run all at once.
+        local now, waiting, after = 0, {}, C_Timer.After
+        C_Timer.After = function(s, fn) waiting[#waiting + 1] = { at = now + s, fn = fn } end
+        local function pass(seconds)
+            local stop = now + seconds
+            while true do
+                table.sort(waiting, function(a, c) return a.at < c.at end)
+                if not waiting[1] or waiting[1].at > stop then break end
+                local t = table.remove(waiting, 1)
+                now = t.at
+                t.fn()
+            end
+            now = stop
+        end
+        C_LFGList.UpdateListing = function() updated = true end
+        W.P.Open()
+        W.P.Press(W.Row("CreateListing"))
+        pass(1)
+        T.truthy(W.Row("CreateListing").live)
+        W.P.Press(W.Row("UpdateListing"))
+        T.truthy(updated, tostring(W.Row("UpdateListing").note))
+        W.P.Answer(W.Row("UpdateListing"), "ok")
+        -- Taken back, then listed again at once: the first one's timers leave it alone.
+        W.P.Press(W.Row("CreateListing"))
+        W.P.Press(W.Row("CreateListing"))
+        pass(3)
+        T.truthy(W.Row("CreateListing").live)
+        pass(56)
+        T.truthy(W.listed, "the first listing's minute doesn't end the second")
+        W.P.frame:Hide()
+        C_Timer.After = after
+    end)
+
+    run("hears a queue from the game's own battleground button", function(W)
+        W.P.Open()
+        T.eq(HonorFrame.QueueButton:GetParent(), W.Row("HonorButton").holder)
+        W.bg = true
+        W.P.OnEvent("UPDATE_BATTLEFIELD_STATUS")
+        T.truthy(W.Row("HonorButton").answer:find("^ok"))
+        W.P.frame:Hide()
+        T.eq(W.bg, false)
+    end)
+
+    run("hides the game's hint once you type", function(W)
+        local box = LFGListFrame.EntryCreation.Name
+        box.Instructions = box:CreateFontString()
+        W.P.Open()
+        box:SetText("a")
+        box:GetScript("OnTextChanged")(box)
+        T.eq(box.Instructions:IsShown(), false)
     end)
 
     run("gives the game its boxes and button back", function(W)
