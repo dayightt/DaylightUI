@@ -5271,7 +5271,7 @@ function UF.UpdateStatus(f, sample, animate)
             and not plainFlag(UnitIsPVPFreeForAll, u)) or false
         UF.UpdatePvPTimer(f)
     end
-    -- Level: yours in white, anyone else's by how hard they'd be for you.
+    -- Level: enemies by how hard they'd be for you, everyone else in white.
     local level
     -- An empty group slot has no unit yet, so no level.
     if sample then level = sample.level elseif u then level = UnitLevel(u) end
@@ -5297,9 +5297,22 @@ function UF.UpdateStatus(f, sample, animate)
     UF.PaintLevel(f, u, sample, level)
 end
 
+-- How hard a unit you can attack is for you, as r, g, b. Nil for yourself and
+-- friends, where it means nothing. A sample has no unit, just a reaction.
+function UF.LevelDanger(u, level, sample)
+    if sample then
+        if (sample.reaction or 5) > 4 then return nil end
+        u = nil
+    elseif type(u) ~= "string" or not plainFlag(UnitCanAttack, "player", u) then
+        return nil
+    end
+    local c = DUI.LevelColor(u, level)
+    if c then return Style.Lighten(c.r, c.g, c.b, UF.LEVEL_LIFT) end
+end
+
 -- The level number's color. The frame's own pick (white, the class color or
--- one color) wins; otherwise yours is white and anyone else's shows how hard
--- they'd be for you. Painted straight away: the status pass runs for every
+-- one color) wins; otherwise it shows how hard an enemy would be for you, and
+-- you and your friends are white. Painted straight away: the status pass runs for every
 -- frame and tile.
 function UF.PaintLevel(f, u, sample, level)
     local fs, mode = f.status.levelText, f.levelColorMode
@@ -5332,11 +5345,10 @@ function UF.PaintLevel(f, u, sample, level)
             fs:SetTextColor(Style.Lighten(r, g, b, UF.LEVEL_LIFT))
             return
         end
-    elseif mode ~= "white" and u ~= "player" and not isSecret(level) then
-        -- A sample has no unit, just its level.
-        local dc = DUI.LevelColor(not sample and u or nil, level)
-        if dc then
-            fs:SetTextColor(Style.Lighten(dc.r, dc.g, dc.b, UF.LEVEL_LIFT))
+    elseif mode ~= "white" and not isSecret(level) then
+        local r, g, b = UF.LevelDanger(u, level, sample)
+        if r then
+            fs:SetTextColor(r, g, b)
             return
         end
     end

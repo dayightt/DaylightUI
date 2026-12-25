@@ -1,7 +1,7 @@
 local stub = require("stub")
 
-local function login(before)
-    local DUI, ns = stub.Load({ module = true, before = before })
+local function login(before, game)
+    local DUI, ns = stub.Load({ module = true, before = before, game = game })
     return DUI, ns
 end
 
@@ -1132,6 +1132,54 @@ T.test("Level text color: by difficulty until the frame picks white, the class c
     _G.UnitClass = class
     local w = Style.INK.VALUE
     T.rgb(p.status.levelText.__textColor, { Style.Lighten(w[1], w[2], w[3], ns.UF.LEVEL_LIFT) }, "an unknown class: white")
+end)
+
+-- How hard someone is only matters if you can fight them. The game's own target
+-- frame splits it the same way.
+T.test("Level text color: difficulty only for units you can attack, friends stay white", function()
+    for _, game in ipairs({ "forever", "retail" }) do
+        local DUI, ns = login(function()
+            stub.units.player = { name = "Me", isPlayer = true, class = "HUNTER", level = 25 }
+        end, game)
+        T.eq(DUI.IS_RETAIL and "retail" or "forever", game, "the game under test")
+        local Style, UF = DUI.Style, ns.UF
+        local function lifted(c) return { Style.Lighten(c.r, c.g, c.b, UF.LEVEL_LIFT) } end
+        local white, hard = UF.LEVEL_SELF_COLOR, lifted(QuestDifficultyColors.verydifficult)
+        local f = ns.frames.target
+        local num = f.status.levelText
+        ns.Texts.Add("target", "level")
+        stub.RunTimers()
+        local extra = f.extraTexts and f.extraTexts[1]
+        T.truthy(extra, game .. ": the extra level text")
+        local function both(want, what)
+            T.rgb(num.__textColor, want, game .. ": " .. what)
+            T.truthy(extra.__text and extra.__text:find("27"), game .. ": the extra text shows the level")
+            T.rgb(extra.__textColor, want, game .. ": extra text, " .. what)
+        end
+        stub.units.target = { name = "Frosty", isPlayer = true, class = "MAGE", reaction = 5, level = 27, difficulty = 3 }
+        UF.UpdateAll(f, true)
+        both(white, "a friendly player")
+        stub.units.target = { name = "Guard", isPlayer = false, reaction = 5, level = 27, difficulty = 3 }
+        UF.UpdateAll(f, true)
+        both(white, "a friendly NPC")
+        stub.units.target = { name = "Boar", isPlayer = false, reaction = 4, level = 27, difficulty = 3 }
+        UF.UpdateAll(f, true)
+        both(hard, "a neutral mob you can attack")
+        -- A duel starts on the friend you already have targeted, then ends.
+        stub.units.target = { name = "Frosty", isPlayer = true, class = "MAGE", reaction = 5, level = 27, difficulty = 3 }
+        UF.UpdateAll(f, true)
+        for _, duel in ipairs({ true, false }) do
+            stub.units.target.attackable = duel
+            stub.FireEvent("UNIT_FACTION", "target")
+            stub.RunTimers()
+            both(duel and hard or white, duel and "a duel started" or "the duel ended")
+        end
+        -- Test mode's samples have no unit to ask, just a reaction.
+        UF.UpdateStatus(f, { name = "Navani", class = "PRIEST", level = 27 })
+        T.rgb(num.__textColor, white, game .. ": a friendly sample")
+        UF.UpdateStatus(f, { name = "Torol", reaction = 2, level = 27 })
+        T.falsy(num.__textColor[1] == white[1] and num.__textColor[3] == white[3], game .. ": a hostile sample keeps its color")
+    end
 end)
 
 T.test("Level text font: the name font until the level gets its own", function()

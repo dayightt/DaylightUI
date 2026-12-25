@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Unit frames", "Friendly players' and NPCs' levels are white. Only enemies' levels are colored by how hard they are", "both" },
+    } },
     { version = "3.2", date = "2026-12-25", summary = "Retail gets an icon for every spec, its own social window, a detailed Mythic+ timer, a battle res tracker and more class reminders. Forever can show everyone's talent spec on portraits and tooltips. Both games get an Undo button in the options, profile backups, interrupt colors and a round of fixes.", new = {
         { "Portrait Icons", "An icon for every spec, on portraits, damage meters, nameplates and chat. Daylight UI's own icons switch by themselves; with others you're asked once", "retail" },
         { "Social", "Friends, recent allies, Quick Join, requests and your raid in one window. New profiles have it on; others switch with a button on the game's window", "retail" },
