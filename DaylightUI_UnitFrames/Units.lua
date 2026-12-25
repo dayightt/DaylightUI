@@ -442,6 +442,7 @@ function ns.Refresh(mod, path, hold)
         ns.SwapSizes(db)
         ns.ApplyStrata(db)
         UF.ConfigureColors(db.colors)
+        ns.UnitSpec.Watch(db.portraits)
         UF.SLANT = tonumber(db.look and db.look.slant) or 0.21
         CB.Configure(db.casts, db.targetCasts)
         for _, spec in ipairs(ns.SPECS) do

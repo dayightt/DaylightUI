@@ -419,23 +419,32 @@ local RECIPES = {
             stub.installedAddOns.JiberishIcons = true
         end, open = function(DUI, arg)
             stub.addonMeta.JiberishIcons = { Title = "Jiberish Fabled Icons" }
-            DUI:Set("UnitFrames", "portraits.icons", arg == "class" and "daylight" or "gamespec")
+            DUI:Set("UnitFrames", "portraits.icons", arg == "class" and "daylight" or "daylightspec")
             DUI.OptionsPanel.Show("UnitFrames.portraits")
             if arg == "npc" then DUI:GetModule("UnitFrames").ns.SpecBoard.Pick(nil, nil) end
             return _G.DaylightUIOptions
         end },
-    portraiticons = { about = "the portrait icon gallery, Jiberish and two plugins' sets in [all|npc|a class token]", before = function()
+    portraiticons = { about = "Forever's Portrait Icons page: every talent tree on one board, with Jiberish [class|npc]", before = function()
         stub.installedAddOns.JiberishIcons = true
     end, open = function(DUI, arg)
-        local G = DUI:GetModule("UnitFrames").ns.IconGallery
-        stub.installedAddOns.JiberishIcons = true
         stub.addonMeta.JiberishIcons = { Title = "Jiberish Fabled Icons" }
-        DUI.API.For("Cats").AddNpcPortraits("cats", { label = "Cats", friendly = DUI.MEDIA .. "npc/friendly.png", foes = DUI.MEDIA .. "npc/sheet.png", size = 256 })
-        stub.addonMeta.Cats = { Title = "Cat Portraits" }
-        DUI:Set("UnitFrames", "portraits.classIcons.MAGE", "fabled")
+        DUI:Set("UnitFrames", "portraits.icons", arg == "class" and "daylight" or "daylightspec")
         DUI.OptionsPanel.Show("UnitFrames.portraits")
-        G.Show(arg ~= "" and arg or "all")
+        if arg == "npc" then DUI:GetModule("UnitFrames").ns.SpecBoard.Pick(nil, nil) end
         return _G.DaylightUIOptions
+    end },
+    specask = { about = "the question a Forever player gets once about spec icons [bare]", open = function(DUI, arg)
+        stub.units.player = { name = "Me", isPlayer = true, class = "DRUID", health = 5, maxHealth = 10 }
+        DUI:Set("general", "motion", false)   -- the words settled, not mid-fade
+        DUI:Set("UnitFrames", "portraits.icons", "daylight")
+        stub.Dismiss()
+        if arg == "bare" then DUI:Set("UnitFrames", "portraits.icons", "daylightbare") end
+        if _G.DaylightUIInstaller then _G.DaylightUIInstaller:Hide() end
+        DUI.DB.Root().specIconsAsked = nil
+        DUI.DB.fresh = false
+        DUI.DB.Active().unsaved = nil
+        DUI:GetModule("UnitFrames").ns.SpecBoard.Ask()
+        return _G.DaylightUIAsk
     end },
     portraitlooks = { about ="player and target faces, square portraits in a fight: [classic|socket],[normal|hairline|none],[square|wide|tall]", open = function(DUI, arg)
         local look, width, box = string.match(arg or "", "^(%a*),?(%a*),?(%a*)$")
@@ -1655,14 +1664,19 @@ local RECIPES = {
         settle()
         return _G.DaylightUISocial
     end },
-    lfgretail = { about = "retail: the group finder window [page id: dungeons, find:2, group, keys... | pick | deserter | locked | badges | plunder | remix]",
+    lfgretail = { about = "retail: the group finder window [page id: dungeons, find:2, group, keys... | pick | raid | scenarios | deserter | locked | badges | plunder | remix]",
       game = "retail", world = "lfgretail", without = { "module", "actionbars", "infopanel", "chat", "quests", "bags", "buffs" }, before = function(LR, arg)
-        LR.world({ plunder = arg == "plunder", remix = arg == "remix", level = arg == "locked" and 20 or 90,
+        LR.world({ plunder = arg == "plunder", scenarios = arg == "scenarios", remix = arg == "remix", level = arg == "locked" and 20 or 90,
             locked = arg == "locked" and { lfr = "Requires level 80.", rated = "Requires level 90.", training = "Requires level 30." } or nil,
             queue = ({
                 dungeons = { short = { [2747] = { { tank = true, items = { { "Bonus bag for tanks", 1, 1, "item", 9, 4 } } } } }, pays = { [2747] = { 2, true } }, best = 2747 },
                 pick = { ticked = { [3192] = true, [3105] = true, [3109] = true, [3052] = true }, roleLocks = { [3109] = { [1] = { {} } } } },
                 deserter = { deserter = GetTime() + 1500 },
+                raid = { rf = { [3302] = GetTime() - 700, [3303] = GetTime() - 185 }, bestRaid = 3302, locks = { [3304] = { { 1, 4, 273, 250 } } },
+                    raids = { 3301, 3302, 3303, 3304, 3310 }, affix = { [2910] = { "Interface\\Icons\\INV_Misc_Coin_17", "A season's affix." } },
+                    rewards = { [3302] = { money = 0, xp = 0, { "Season currency", 463446, 10, "currency", 3008, 3 } } },
+                    bosses = { [3301] = { { "Nek'zali", true }, { "Entombed Sentinels", true } }, [3302] = { { "The Lost Explorers", true }, { "Vashnik the Malignant" } },
+                        [3303] = { { "Sszorak" }, { "The Twin Fangs" } }, [3304] = { { "The Coiled Altar" }, { "Ula'tek" } }, [3310] = { { "The Tidecaller" } } } },
             })[arg] })()
       end, open = function(DUI, arg, LR)
         local R = DUI.Lfg.Retail
@@ -1676,8 +1690,8 @@ local RECIPES = {
             P.keys = { badge = function() return { text = "2541", color = { 0.64, 0.21, 0.93 } } end }
             P.whispers = { badge = function() return { text = "2", ink = "pop" } end }
         end
-        local queue = arg == "dungeons" or arg == "pick" or arg == "deserter"
-        R.page = arg == "locked" and "raidfinder" or queue and "dungeons" or arg and (arg == "group" or arg == "who" or arg:find(":")) and arg or "find:2"
+        local queue = arg == "dungeons" or arg == "pick" or arg == "deserter" or arg == "raid" or arg == "scenarios"
+        R.page = (arg == "locked" or arg == "raid") and "raidfinder" or arg == "scenarios" and arg or queue and "dungeons" or arg and (arg == "group" or arg == "who" or arg:find(":")) and arg or "find:2"
         LR.Key("finder")
         LR.Settle(30)
         if arg == "pick" then
@@ -1687,7 +1701,7 @@ local RECIPES = {
         end
         if queue then
             -- The fake game never runs OnSizeChanged, which sizes the list.
-            local page = R.frame.pages.dungeons
+            local page = R.frame.pages[R.frame.current]
             page:SetSize(R.frame:GetWidth() - DUI.Win.RAIL_INSET - DUI.Win.RAIL_W, R.frame:GetHeight() - DUI.Win.HEADER - 1)
             page.table.view:GetScript("OnSizeChanged")(page.table.view)
         end

@@ -1,15 +1,21 @@
--- Which talent spec a player is in, on retail, for portraits that show it, and
--- the icon sets that have a picture per spec.
+-- Which talent spec a player is in, for portraits that show it, and the icon
+-- sets that have a picture per spec.
 --
--- Your own spec the client knows. Someone else's is on the game's tooltip for
--- them ("Frost Mage"), with no inspect needed. Reading a tooltip builds a big
--- table, so it is only done while a spec's icon is worn somewhere, and the
--- answer is remembered for that player.
+-- On retail the client knows your own spec, and someone else's is on the game's
+-- tooltip for them ("Frost Mage"), with no inspect needed. Reading a tooltip
+-- builds a big table, so it is only done while a spec's icon is worn somewhere,
+-- and the answer is remembered for that player.
+--
+-- Forever has no specs: the talent tree with the most points stands for one,
+-- read by the core's Specs.lua, which inspects your target and party for it.
+-- That too only runs while a spec's icon is worn. Its trees go by the retail id
+-- of the same spec, so a pick and an icon pack's picture fit both games.
 
 local _, ns = ...
 local DUI = DaylightUI
 local UF = ns.UF
 local isSecret = DUI.IsSecret
+local L = DUI.L
 
 local Spec = {}
 ns.UnitSpec = Spec
@@ -30,13 +36,38 @@ end
 
 local lists, byID = {}, {}
 
+-- Forever's talent trees in the order of the talent window: id, name, and the
+-- icon that window gives the tree.
+Spec.TREES = {
+    WARRIOR = { { 71, L["Arms"], 132292 }, { 72, L["Fury"], 132347 }, { 73, L["Protection"], 132341 } },
+    PALADIN = { { 65, L["Holy"], 135920 }, { 66, L["Protection"], 135893 }, { 70, L["Retribution"], 135873 } },
+    HUNTER = { { 253, L["Beast Mastery"], 132164 }, { 254, L["Marksmanship"], 132222 }, { 255, L["Survival"], 132215 } },
+    ROGUE = { { 259, L["Assassination"], 132292 }, { 260, L["Combat"], 132090 }, { 261, L["Subtlety"], 132320 } },
+    PRIEST = { { 256, L["Discipline"], 135987 }, { 257, L["Holy"], 135920 }, { 258, L["Shadow"], 136207 } },
+    SHAMAN = { { 262, L["Elemental"], 136048 }, { 263, L["Enhancement"], 136051 }, { 264, L["Restoration"], 136052 } },
+    MAGE = { { 62, L["Arcane"], 135932 }, { 63, L["Fire"], 135810 }, { 64, L["Frost"], 135846 } },
+    WARLOCK = { { 265, L["Affliction"], 136145 }, { 266, L["Demonology"], 136172 }, { 267, L["Destruction"], 136186 } },
+    DRUID = { { 102, L["Balance"], 136096 }, { 103, L["Feral"], 132276 }, { 105, L["Restoration"], 136041 } },
+}
+
+local function trees(token)
+    local out = {}
+    for i, t in ipairs(Spec.TREES[token] or {}) do
+        out[i] = { id = t[1], name = t[2], icon = t[3], token = token }
+        byID[t[1]] = out[i]
+    end
+    lists[token] = out
+    return out
+end
+
 -- A class's specs in the game's order: { id, name, icon, token } each.
 function Spec.List(token)
     if lists[token] then return lists[token] end
+    if not DUI.IS_RETAIL then return trees(token) end
     local S = C_SpecializationInfo
     local count = type(S) == "table" and S.GetNumSpecializationsForClassID
     local info, classID = _G.GetSpecializationInfoForClassID, DUI.Gradients.CLASS_IDS[token]
-    if not DUI.IS_RETAIL or not classID or type(count) ~= "function" or type(info) ~= "function" then return {} end
+    if not classID or type(count) ~= "function" or type(info) ~= "function" then return {} end
     local out = {}
     for i = 1, count(classID) or 0 do
         local id, name, _, icon = info(classID, i)
@@ -105,9 +136,26 @@ local function redraw(guid)
     DUI.Fire("PlayerSpec", guid)
 end
 
+-- Forever: the class's tree with the most points, or nil with none ahead.
+local function treeOf(data, token)
+    local s = data and data.top and Spec.List(token)[data.top]
+    return s and s.id or nil
+end
+
+-- Your own, kept until your talents change: reading them goes through every
+-- talent you have. false = no tree is ahead.
+local mine
+local function ownTree(token)
+    if mine == nil then mine = treeOf(DUI.Specs.Of("player"), token) or false end
+    return mine or nil
+end
+
 -- The spec's id, or nil when it isn't known. token is the unit's class.
 function Spec.Of(unit, token)
-    if not DUI.IS_RETAIL then return nil end
+    if not DUI.IS_RETAIL then
+        if DUI.Specs.IsYou(unit) then return ownTree(token) end
+        return treeOf(DUI.Specs.Of(unit), token)
+    end
     local id
     if plain(UnitIsUnit(unit, "player")) == true then
         id = own()
@@ -147,8 +195,8 @@ end
 -- The same for a player there's only a guid of (a meter's row, a guild member):
 -- what was seen of them, or a look at them when they are near.
 function Spec.OfGuid(guid, token)
-    if not DUI.IS_RETAIL then return nil end
     if guid == plain(UnitGUID("player")) then return Spec.Of("player", token) end
+    if not DUI.IS_RETAIL then return treeOf(DUI.Specs.ByGUID(guid), token) end
     local unit = plain(UnitTokenFromGUID(guid))
     if type(unit) == "string" then return Spec.Of(unit, token) end
     local info = known[guid] and Spec.Info(known[guid].id)
@@ -179,15 +227,62 @@ if DUI.IS_RETAIL then
     DUI.RegisterEvent("INSPECT_READY", function(_, guid)
         if not isSecret(guid) and known[guid] then changed(guid) end
     end)
+else
+    local function yours()
+        mine = nil
+        local guid = plain(UnitGUID("player"))
+        if type(guid) == "string" then redraw(guid) end
+    end
+    for _, event in ipairs({ "TRAIT_CONFIG_UPDATED", "ACTIVE_TALENT_GROUP_CHANGED" }) do DUI.RegisterEvent(event, yours) end
+    -- Your talents can come a moment after the loading screen.
+    DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(1, yours) end)
+    DUI.On("SpecKnown", function(guid)
+        if guid == plain(UnitGUID("player")) then mine = nil end
+        redraw(guid)
+    end)
+end
+
+-- Forever: your target and party are looked up while any class can show a spec.
+function Spec.Watch(p)
+    if DUI.IS_RETAIL then return end
+    local on = false
+    for _, token in ipairs(UF.ICON_CLASSES) do
+        on = on or UF.SpecMatters(token, p.icons, p.classIcons, p.specIcons)
+    end
+    DUI.Specs.Use("portraits", on)
 end
 
 -- ---------------------------------------------------------------------
 -- The icon sets with a picture per spec
 -- ---------------------------------------------------------------------
 
--- Daylight UI's own art per spec: [spec id] = a file in Media. The set is
--- offered once there is one, and a spec without art shows its class icon.
+-- Daylight UI's own art per spec: [spec id] = a file in Media, and the same
+-- name in the bare folder without its circle. A spec without art shows its
+-- class icon.
 UF.SPEC_ART = {}
+for id, name in pairs({
+    [71] = "warrior-arms", [72] = "warrior-fury", [73] = "warrior-protection",
+    [65] = "paladin-holy", [66] = "paladin-protection", [70] = "paladin-retribution",
+    [253] = "hunter-beastmastery", [254] = "hunter-marksmanship", [255] = "hunter-survival",
+    [259] = "rogue-assassination", [260] = DUI.ForGame("rogue-combat", "rogue-outlaw"), [261] = "rogue-subtlety",
+    [256] = "priest-discipline", [257] = "priest-holy", [258] = "priest-shadow",
+    [262] = "shaman-elemental", [263] = "shaman-enhancement", [264] = "shaman-restoration",
+    [62] = "mage-arcane", [63] = "mage-fire", [64] = "mage-frost",
+    [265] = "warlock-affliction", [266] = "warlock-demonology", [267] = "warlock-destruction",
+    [102] = "druid-balance", [103] = "druid-feral", [104] = "druid-guardian", [105] = "druid-restoration",
+}) do UF.SPEC_ART[id] = "class\\spec\\" .. name .. ".tga" end
+if DUI.IS_RETAIL then
+    for id, name in pairs({
+        [250] = "deathknight-blood", [251] = "deathknight-frost", [252] = "deathknight-unholy",
+        [268] = "monk-brewmaster", [270] = "monk-mistweaver", [269] = "monk-windwalker",
+        [577] = "demonhunter-havoc", [581] = "demonhunter-vengeance", [1480] = "demonhunter-devourer",
+        [1467] = "evoker-devastation", [1468] = "evoker-preservation", [1473] = "evoker-augmentation",
+    }) do UF.SPEC_ART[id] = "class\\spec\\" .. name .. ".tga" end
+end
+
+-- A second picture a spec can pick. Forever's Feral tree is cat and bear in
+-- one, so it can wear retail's Guardian. Saved as "<set>:<id>".
+UF.SPEC_ALSO = DUI.ForGame({ [103] = { id = 104, name = L["Bear"], token = "DRUID" } }, {})
 
 local SHEET_SIDE = 8
 
@@ -202,6 +297,10 @@ UF.SPEC_STYLES = {
         local file = UF.SPEC_ART[s.id]
         if file then return DUI.MEDIA .. file, 0, 1, 0, 1 end
     end },
+    daylightspecbare = { class = "daylightbare", art = function(s)
+        local file = UF.SPEC_ART[s.id]
+        if file then return DUI.MEDIA .. "class\\spec\\bare\\" .. file:match("[^\\]+$"), 0, 1, 0, 1 end
+    end },
     fabledspec = { class = "fabled", art = function(s)
         local cell, pack = UF.ICON_SPECS[s.id], UF.IconPack()
         if not cell or pack ~= UF.ICON_PACKS[1] then return nil end
@@ -215,24 +314,23 @@ UF.SPEC_STYLES = {
 -- apart from the class sets (UF.IconStyleChoices): showing the spec or the
 -- class is one choice, whose pictures is another.
 function UF.SpecStyleChoices()
-    local out = {}
-    if not DUI.IS_RETAIL then return out end
-    out[1] = "gamespec"
-    if next(UF.SPEC_ART) then out[#out + 1] = "daylightspec" end
+    local out = { "daylightspec", "daylightspecbare", "gamespec" }
     if UF.IconPack() == UF.ICON_PACKS[1] then out[#out + 1] = "fabledspec" end
     return out
 end
+
+local SPEC_TWIN = { daylight = "daylightspec", daylightbare = "daylightspecbare", game = "gamespec" }
 
 -- The set with the same look for the other choice: a class set's for specs, or
 -- a spec set's for classes.
 function UF.SpecTwin(style)
     local set = UF.SPEC_STYLES[style]
     if set then return set.class end
-    local want = UF.ICON_BUILT_IN[style] and (style == "game" and "gamespec" or "daylightspec") or "fabledspec"
+    local want = SPEC_TWIN[style] or "fabledspec"
     for _, key in ipairs(UF.SpecStyleChoices()) do
         if key == want then return key end
     end
-    return "gamespec"
+    return "daylightspec"
 end
 
 -- A style key with a spec in it ("gamespec:71") as its picture, or nil and the
@@ -241,7 +339,11 @@ function UF.SpecArt(token, style)
     local kind, id = string.match(type(style) == "string" and style or "", "^(%a+):?(%d*)$")
     local set = kind and UF.SPEC_STYLES[kind]
     if not set then return nil, nil end
-    local s = id ~= "" and Spec.Info(tonumber(id))
+    id = tonumber(id)
+    local s = id and Spec.Info(id)
+    if id and not s then
+        for _, also in pairs(UF.SPEC_ALSO) do if also.id == id then s = also end end
+    end
     if s and s.token == token then
         local file, l, r, t, b = set.art(s)
         if file then return file, l, r, t, b end
@@ -275,7 +377,7 @@ end
 
 -- Whether anyone of this class can look different by spec.
 function UF.SpecMatters(token, style, classPicks, specPicks)
-    if not DUI.IS_RETAIL or #Spec.List(token) == 0 then return false end
+    if #Spec.List(token) == 0 then return false end
     if UF.SPEC_STYLES[pickIn(classPicks, token) or style] then return true end
     if type(specPicks) ~= "table" or not next(specPicks) then return false end
     for _, s in ipairs(Spec.List(token)) do
@@ -305,7 +407,8 @@ end
 -- has it. who = their spec's id, a unit, a guid, "sample" (a made-up player:
 -- the class's first spec) or nil for the class alone.
 -- icon = the game's own icon for their spec where it gives one, secret or not:
--- drawn when the class shows specs and which one it is can't be told. Returns
+-- drawn when the class shows specs and which one it is can't be told. Not on
+-- Forever, which has no specs to give an icon of. Returns
 -- file, left, right, top, bottom, and true for a square picture.
 function DUI.ClassIcon(token, who, icon)
     if isSecret(token) or type(token) ~= "string" then return nil end
@@ -326,7 +429,7 @@ function DUI.ClassIcon(token, who, icon)
     elseif type(who) == "string" then
         if who:find("^Player%-") then spec = Spec.OfGuid(who, token) else spec = Spec.Of(who, token) end
     end
-    if not spec and UF.SPEC_STYLES[UF.PickFor(token, nil, all, classes)]
+    if DUI.IS_RETAIL and not spec and UF.SPEC_STYLES[UF.PickFor(token, nil, all, classes)]
         and (isSecret(icon) or type(icon) == "number" and icon > 0) then
         local c = DUI.Style.ICON_CROP
         return icon, c[1], c[2], c[3], c[4], true

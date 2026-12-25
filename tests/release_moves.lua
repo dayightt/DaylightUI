@@ -14,5 +14,6 @@ return {
     plates = {},
     retail = { values = {
         ["GroupFinder.enabled"] = "retail's window didn't exist in 3.1, so the switch did nothing: the game's opened and still does",
+        ["UnitFrames.portraits.icons"] = "Daylight UI's class icons become its spec icons on retail, wanted for everyone wearing them",
     }, frames = {}, plates = {} },
 }

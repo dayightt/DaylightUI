@@ -3392,8 +3392,8 @@ ns.OPTIONS = { pages = {
     } },
 
     { id = "portraits", label = "Portrait Icons", desc = "What players and NPCs show in portraits set to Icon.",
-      resetAll = function() ns.IconGallery.Reset() end, groups = {
-        { label = "Portrait icons", bare = true, items = { DaylightUI.IS_RETAIL and ns.SpecBoard.Row or ns.IconGallery.Row } },
+      resetAll = function() ns.SpecBoard.Reset() end, groups = {
+        { label = "Portrait icons", bare = true, items = { ns.SpecBoard.Row } },
     } },
 
     { id = "castbars", label = "Cast Bars", preview = { "castbars", "target", "focus", "party" },

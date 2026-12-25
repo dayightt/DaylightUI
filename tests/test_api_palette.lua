@@ -208,7 +208,9 @@ local function stale(DUI, root)
             local seen = reg:GetAlpha() > 0 and not (c4 and c4[4] == 0)
             -- A color swatch shows a setting's own color, which may match a built-in one.
             local swatch = reg == f.fill and f.edge and f.Refresh
-            if reg:IsShown() and seen and not swatch then
+            -- A spec's name keeps the spec's own color (Fire's is the fire school's too).
+            local specName = f.spec and reg == f.name
+            if reg:IsShown() and seen and not swatch and not specName then
                 if reg.GetTextColor and reg.GetText and reg:GetText() and reg:GetText() ~= "" then
                     local r, g, b = reg:GetTextColor()
                     check(reg, r, g, b, "text")

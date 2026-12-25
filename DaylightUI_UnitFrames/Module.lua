@@ -8,7 +8,7 @@ DaylightUI:RegisterModule("UnitFrames", {
     ns = ns,
     parts = { "UF", "UnitSpec", "HealSpells", "AuraLists", "Auras", "Spots", "AuraGroups", "Indicators", "Texts", "Looks", "Combo", "Happiness", "HealLook", "FormModel", "DruidBars", "Blizzard", "Group", "Raid", "RaidPets", "PartyPets", "PartyTargets", "PartyCasts", "Party", "Stacks", "Arena", "ArenaParts", "Boss", "Leader", "Pull", "Test", "Sample",
                "PageSample", "Sweep", "Layers", "CastBar", "PowerBar", "Personal", "Skyriding", "Resources", "Arrive", "Moments", "Socket", "Ignite", "Swing", "GroupParts", "GroupPrivate",
-               "ClickCast", "ClickBinder", "ClickCastPage", "AuraListsPage", "IconGallery", "SpecBoard" },
+               "ClickCast", "ClickBinder", "ClickCastPage", "AuraListsPage", "SpecBoard" },
     label = "Unit Frames",
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,

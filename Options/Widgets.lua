@@ -6351,6 +6351,8 @@ function W.Chip(parent, text)
             W.TextColor(b.text, b.glow > 0.5 and C.text or C.dim)
         end
     end
+    -- The colors can change while it is hidden.
+    b:HookScript("OnShow", function() b.Paint() end)
     local function ease(to)
         local M = DUI.Motion
         if M then

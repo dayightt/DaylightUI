@@ -301,15 +301,11 @@ T.test("every class in the game has a row of choices", function()
     local UF = ns.UF
     stub.installedAddOns.JiberishIcons = true
     T.eq(#UF.ICON_CLASSES, 9)
-    local keys = UF.ClassIconChoices("DRUID")
+    local _, keys = UF.IconStyleChoices()
     T.eq(keys[1], "daylight")
-    local specs = 0
-    for _, k in ipairs(keys) do
-        if k:sub(1, 5) == "spec:" then specs = specs + 1 end
-        T.truthy(UF.ClassIconName(k), k)
-    end
-    T.eq(specs, 4, "four druid specs")
-    T.eq(#keys, 1 + (#UF.ICON_STYLE_ORDER - 1) + 4)
+    T.eq(#keys, #UF.ICON_STYLE_ORDER)
+    for _, k in ipairs(keys) do T.truthy(UF.ClassIconName(k), k) end
+    for _, token in ipairs(UF.ICON_CLASSES) do T.eq(#ns.UnitSpec.List(token), 3, token) end
 end)
 
 T.test("the icon pack's old folder name still counts as installed", function()
@@ -339,16 +335,14 @@ T.test("the icon pack's old folder never offers or draws what it doesn't have", 
     T.truthy(has(order, "daylight"))
     T.falsy(has(order, "fabledregalia"))
     T.falsy(has(order, "fabledclass"))
-    local keys = UF.ClassIconChoices("PRIEST")
-    T.truthy(has(keys, "fabledrealm"))
-    T.falsy(has(keys, "fabledregalia"))
-    T.falsy(has(keys, "spec:258"))
+    T.truthy(has(order, "fabledrealm"))
+    T.falsy(has(UF.SpecStyleChoices(), "fabledspec"))
 
     -- The new folder wins when both are there, and has them all.
     stub.installedAddOns.JiberishIcons = true
     _, order = UF.IconStyleChoices()
     T.eq(#order, #UF.ICON_STYLE_ORDER)
-    T.truthy(has(UF.ClassIconChoices("PRIEST"), "spec:258"))
+    T.truthy(has(UF.SpecStyleChoices(), "fabledspec"))
 end)
 
 T.test("Ribbon: an elite draws no edge line across the name row (it has no tab to edge)", function()
@@ -1884,7 +1878,7 @@ T.test("the game's own class icons: its classicon atlas, Daylight UI's own when 
     end)
     local UF = ns.UF
     local _, order = UF.IconStyleChoices()
-    T.eq(order[2], "game", "in the menu with no icon pack installed")
+    T.eq(order[3], "game", "in the menu with no icon pack installed")
     local had = C_Texture and C_Texture.GetAtlasInfo
     _G.C_Texture = _G.C_Texture or {}
     C_Texture.GetAtlasInfo = function(name)

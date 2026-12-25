@@ -54,8 +54,18 @@ local function target(u, lines, wait)
 end
 local function iconOf(ns, key) return ns.frames[key].portrait.icon.__texture end
 
+-- Saved data of someone who picked a set of class icons.
+local function classIcons(icons)
+    local sv = require("release_check").Copy(require("release_data_retail").saved)
+    for _, p in pairs(sv.profileData) do
+        p.modules = p.modules or {}
+        p.modules.UnitFrames = { groupFrames = 34, portraits = { icons = icons or "daylight" } }
+    end
+    return sv
+end
+
 T.test("spec portraits: nothing changes until spec icons are picked, and nobody's spec is looked up", function()
-    local DUI, ns = login()
+    local DUI, ns = login({ before = function() DaylightUIDB = classIcons() end })
     target({ name = "Jaina", class = "MAGE", guid = "Player-1-A" }, { "Jaina", "Level 90 Human", "Frost Mage" })
     T.eq(iconOf(ns, "player"), DUI.MEDIA .. "class\\warrior.tga")
     T.eq(iconOf(ns, "target"), DUI.MEDIA .. "class\\mage.tga")
@@ -120,6 +130,29 @@ T.test("spec portraits: a spec not known yet is looked for again, then left alon
     T.eq(reads, before, "no endless asking")
 end)
 
+T.test("spec portraits: an unknown spec is always the class icon of the same look, and changes when it's known", function()
+    for set_, dir in pairs({ daylightspec = "", daylightspecbare = "bare\\" }) do
+        -- Too low for a spec, then out in the world with one.
+        local DUI, ns = login({ spec = 5 })
+        set("portraits.icons", set_)
+        T.eq(iconOf(ns, "player"), DUI.MEDIA .. "class\\" .. dir .. "warrior.tga", set_)
+        RW.SetSpec(1)
+        T.eq(iconOf(ns, "player"), DUI.MEDIA .. "class\\spec\\" .. dir .. "warrior-arms.tga", set_)
+        -- Someone the game says nothing about yet.
+        target({ name = "Jaina", class = "MAGE", guid = "Player-1-A" }, { "Jaina", "Level 90 Human" }, true)
+        T.eq(iconOf(ns, "target"), DUI.MEDIA .. "class\\" .. dir .. "mage.tga", set_)
+        tips.target[3] = "Frost Mage"
+        stub.Advance(3)
+        stub.RunTimers()
+        T.eq(iconOf(ns, "target"), DUI.MEDIA .. "class\\spec\\" .. dir .. "mage-frost.tga", set_)
+        -- A spec Daylight UI has no picture of.
+        ns.UF.SPEC_ART[64] = nil
+        T.eq((DUI.ClassIcon("MAGE", 64)), DUI.MEDIA .. "class\\" .. dir .. "mage.tga", set_)
+        T.eq((DUI.ClassIcon("MAGE", 9999)), DUI.MEDIA .. "class\\" .. dir .. "mage.tga", set_)
+        T.eq(#stub.errors, 0, errors())
+    end
+end)
+
 T.test("spec portraits: a hidden name, class or guid shows what it did before, with no error", function()
     local _, ns = login()
     set("portraits.icons", "gamespec")
@@ -138,6 +171,7 @@ end)
 
 T.test("spec portraits: one spec's pick leaves the others", function()
     local DUI, ns = login()
+    set("portraits.icons", "daylight")
     set("portraits.specIcons.72", "gamespec")
     T.eq(iconOf(ns, "player"), DUI.MEDIA .. "class\\warrior.tga", "Arms keeps the class icon")
     RW.SetSpec(2)
@@ -160,20 +194,26 @@ T.test("spec portraits: Jiberish's spec art for all forty, and the class's own w
     T.eq(icon.__texture, DUI.MEDIA .. "class\\demonhunter.tga")
 end)
 
-T.test("spec portraits: Daylight UI's own spec art joins once a file is listed", function()
+T.test("spec portraits: every spec has Daylight UI's own art, with and without its circle", function()
     local DUI, ns = login()
-    local UF = ns.UF
-    local function offered()
-        for _, k in ipairs(UF.SpecStyleChoices()) do if k == "daylightspec" then return true end end
-        return false
+    local n = 0
+    for _, token in ipairs(ns.UF.ICON_CLASSES) do
+        for _, s in ipairs(ns.UnitSpec.List(token)) do
+            n = n + 1
+            for style, dir in pairs({ daylightspec = "class\\spec\\", daylightspecbare = "class\\spec\\bare\\" }) do
+                local file = ns.UF.ClassIcon(token, style .. ":" .. s.id)
+                T.truthy(file:find(DUI.MEDIA .. dir .. token:lower() .. "-", 1, true), file)
+                local f = io.open("Media/" .. file:sub(#DUI.MEDIA + 1):gsub("\\", "/"), "rb")
+                T.truthy(f, file .. " is there")
+                f:close()
+            end
+        end
     end
-    T.eq(offered(), next(UF.SPEC_ART) ~= nil, "not offered with no art")
-    UF.SPEC_ART[71] = "class\\bare\\warrior.tga"
-    T.truthy(offered())
+    T.eq(n, 40)
+    ns.UF.SPEC_ART[72] = nil
     set("portraits.icons", "daylightspec")
-    T.eq(iconOf(ns, "player"), DUI.MEDIA .. "class\\bare\\warrior.tga")
     RW.SetSpec(2)
-    T.eq(iconOf(ns, "player"), DUI.MEDIA .. "class\\warrior.tga", "a spec with no art yet shows its class")
+    T.eq(iconOf(ns, "player"), DUI.MEDIA .. "class\\warrior.tga", "a spec with no art shows its class")
 end)
 
 T.test("spec portraits: an icon plugin's wrap around the class icons still draws", function()
@@ -238,13 +278,13 @@ T.test("spec board: a click opens a spec, its set changes that spec alone", func
     click(byKey(B.row.board.cells, "gamespec"))
     T.eq(get("portraits.specIcons.72"), "gamespec")
     T.eq(spec(B, 72).icon.__texture, GAME[4])
-    T.eq(spec(B, 71).icon.__texture, DUI.MEDIA .. "class\\warrior.tga")
+    T.eq(spec(B, 71).icon.__texture, DUI.MEDIA .. "class\\spec\\warrior-arms.tga")
     T.truthy(byKey(B.row.board.cells, "gamespec").on)
     -- Back to what everyone wears: nothing left saved.
-    click(byKey(B.row.board.cells, "daylight"))
+    click(byKey(B.row.board.cells, "daylightspec"))
     T.isnil(get("portraits.specIcons.72"))
-    T.eq(get("portraits.icons"), "daylight")
-    T.eq(iconOf(ns, "player"), DUI.MEDIA .. "class\\warrior.tga")
+    T.eq(get("portraits.icons"), "daylightspec")
+    T.eq(iconOf(ns, "player"), DUI.MEDIA .. "class\\spec\\warrior-arms.tga")
 end)
 
 T.test("spec board: the button gives every spec of the class what this one wears", function()
@@ -267,13 +307,17 @@ T.test("spec board: class or spec is one choice, whose icons is another", functi
     local b = B.row.board
     local function keys(list) local o = {}; for _, x in ipairs(shown(list)) do o[#o + 1] = x.key end; return table.concat(o, " ") end
     T.eq(keys(b.shows), "class spec")
-    T.truthy(byKey(b.shows, "class").on)
+    T.truthy(byKey(b.shows, "spec").on, "where a new player starts")
+    click(byKey(b.shows, "class"))
+    T.eq(get("portraits.icons"), "daylight")
+    T.eq(#shown(b.classes), 14, "a tile per class and the NPCs")
+    for _, s in ipairs(b.specs) do T.falsy(s:IsVisible()) end
     T.isnil(byKey(b.chips, "gamespec"), "no spec icons among the class sets")
     click(byKey(b.chips, "fabledrealm"))
     click(byKey(b.shows, "spec"))
-    T.eq(get("portraits.icons"), "fabledspec", "Fabled's specs for someone wearing Fabled")
-    T.eq(keys(b.chips), "gamespec fabledspec", "only sets that draw specs")
-    T.truthy(byKey(b.chips, "fabledspec").on)
+    T.eq(get("portraits.icons"), "daylightspec", "the spec set they had")
+    T.eq(keys(b.chips), "daylightspec daylightspecbare gamespec fabledspec", "only sets that draw specs")
+    T.truthy(byKey(b.chips, "daylightspec").on)
     -- Back gives the class set they had. Clicking the one that's on changes nothing.
     click(byKey(b.shows, "class"))
     T.eq(get("portraits.icons"), "fabledrealm")
@@ -281,17 +325,26 @@ T.test("spec board: class or spec is one choice, whose icons is another", functi
     click(byKey(b.shows, "class"))
     T.eq(get("portraits.specIcons.72"), "daylight")
     set("portraits.specIcons.72", nil)
-    click(byKey(b.chips, "daylight"))
-    click(byKey(b.shows, "spec"))
-    T.eq(get("portraits.icons"), "gamespec", "no Daylight UI spec art yet: the game's")
+end)
+
+T.test("spec board: someone on class icons goes to the spec icons of the same look", function()
+    for was, want in pairs({ daylight = "daylightspec", daylightbare = "daylightspecbare", game = "gamespec", fabledcore = "fabledspec" }) do
+        local _, _, B = board({ before = function()
+            stub.installedAddOns.JiberishIcons = true
+            DaylightUIDB = classIcons(was)
+        end })
+        T.eq(get("portraits.icons"), was)
+        click(byKey(B.row.board.shows, "spec"))
+        T.eq(get("portraits.icons"), want)
+    end
 end)
 
 T.test("spec board: a set for everyone goes over every pick", function()
     local _, _, B = board()
     set("portraits.specIcons.72", "daylightbare")
     set("portraits.classIcons.MAGE", "game")
-    T.falsy(byKey(B.row.board.chips, "daylight").on, "not everyone wears it now")
-    click(byKey(B.row.board.shows, "spec"))
+    T.falsy(byKey(B.row.board.chips, "daylightspec").on, "not everyone wears it now")
+    click(byKey(B.row.board.chips, "gamespec"))
     T.eq(get("portraits.icons"), "gamespec")
     T.isnil(get("portraits.specIcons.72"))
     T.isnil(get("portraits.classIcons.MAGE"))
@@ -315,7 +368,7 @@ T.test("spec board: a plugin's class icons can go on one spec", function()
     click(spec(B, 71))
     click(byKey(B.row.board.cells, "Cats:cats"))
     T.eq(iconOf(ns, "player"), "Interface\\AddOns\\Cats\\w.png")
-    T.eq(spec(B, 72).icon.__texture, DUI.MEDIA .. "class\\warrior.tga")
+    T.eq(spec(B, 72).icon.__texture, DUI.MEDIA .. "class\\spec\\warrior-fury.tga")
 end)
 
 T.test("spec board: 40 plugin sets stay inside the page, which grows to hold them", function()
@@ -358,18 +411,6 @@ T.test("spec board: Reset page and search work, and it opens and picks in a figh
     T.eq(#stub.errors, 0, errors())
 end)
 
-T.test("spec board: Forever keeps its own page and never shows a spec", function()
-    local DUI, ns = stub.Load({ module = true })
-    DUI.OptionsPanel.Show("UnitFrames.portraits")
-    T.truthy(ns.IconGallery.row, "the page it had")
-    T.isnil(ns.SpecBoard.row)
-    DUI:Set("UnitFrames", "portraits.icons", "gamespec")
-    stub.RunTimers()
-    T.eq(#stub.errors, 0, errors())
-    local _, order = ns.UF.IconStyleChoices()
-    for _, k in ipairs(order) do T.falsy(k:find("spec"), k) end
-end)
-
 -- ---------------------------------------------------------------------
 -- Everywhere else a class icon shows
 -- ---------------------------------------------------------------------
@@ -409,6 +450,8 @@ T.test("spec icons: a class icon asked for with a spec, a unit or a guid", funct
     local DUI = everywhere({})
     stub.units.party1 = { name = "Jaina", class = "MAGE", guid = "Player-1-A", isPlayer = true, party = true }
     tips.party1 = { "Jaina", "Level 90 Human", "Frost MAGE" }
+    set("portraits.icons", "daylight")
+    reads = 0
     T.eq((DUI.ClassIcon("MAGE", "party1")), DUI.MEDIA .. "class\\mage.tga", "class icons picked: no spec")
     T.eq(reads, 0, "and nobody looked up")
     set("portraits.icons", "gamespec")
@@ -435,6 +478,7 @@ T.test("spec icons: a meter shows everyone's spec, in a fight too", function()
         { name = "Me", classFilename = "WARRIOR", specIconID = GAME[2], totalAmount = 20, isLocalPlayer = true, sourceGUID = UnitGUID("player") },
         { name = "Wolf", classFilename = "", specIconID = 0, totalAmount = 10, isLocalPlayer = false } }
     local function icon(i) return M.rows[i].icon.__texture end
+    set("portraits.icons", "daylight")
     M.Draw()
     T.eq(icon(1), DUI.MEDIA .. "class\\warrior.tga", "class icons: as before")
     set("portraits.icons", "gamespec")
@@ -532,15 +576,6 @@ T.test("spec icons: a group finder listing knows its leader's and members' specs
     T.isnil(r.members[2].spec)
     set("portraits.icons", "gamespec")
     T.eq((DUI.ClassIcon(r.leader.class, r.leader.spec)), 135846)
-end)
-
-T.test("spec icons: Forever's class icons are the same whoever is asked about", function()
-    local DUI = stub.Load({ module = true })
-    stub.units.target = { name = "Jaina", class = "MAGE", guid = "Player-1-A", isPlayer = true }
-    T.eq((DUI.ClassIcon("MAGE", "target")), DUI.MEDIA .. "class\\mage.tga")
-    T.eq((DUI.ClassIcon("MAGE", "Player-1-A")), DUI.MEDIA .. "class\\mage.tga")
-    T.isnil(DUI.SpecByName("MAGE", "Frost"))
-    T.isnil(DUI.MySpec())
 end)
 
 T.test("spec icons: a hidden class or spec name gives no icon or the class's, never an error", function()

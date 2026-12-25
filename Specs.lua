@@ -9,8 +9,10 @@
 --
 --   Specs.Of(unit), Specs.ByGUID(guid)  what's known: { spec, top, points, level }
 --   Specs.Listen(key, on)               keep the answers that come in
---   Specs.Use(key, on)                  the same, and look up your target and party
+--   Specs.Use(key, on)                  the same, and look up your target, your
+--                                       group and the players around you
 --   Specs.Want(unit, guid, unitOf)      look this one up first (the mouse's)
+--   Specs.Asking(guid)                  the answer is on its way, so worth a short wait
 --   "SpecKnown" (guid)                  fired when one gets known or changes
 --
 -- On retail nothing here runs: the client tells specs by itself.
@@ -32,17 +34,39 @@ Specs.OWN_FRESH = 2  -- your own talents are read again after this
 Specs.LEVEL_AT = 1.5 -- their items land a moment after the answer
 Specs.KEEP = 300     -- players remembered
 
+-- What differs from those for some. A target is asked about at once: you are
+-- looking at them. Everyone else near you comes last and one at a time, so they
+-- are known by the time you click them. They get one try before a rest, and an
+-- answer keeps longer.
+Specs.TARGET = { dwell = 0, gap = 0.2, urgent = true }
+Specs.HOLD = 1.5    -- no answer by then: likely none is coming
+Specs.SCAN = { dwell = 0, gap = 2.5, tries = 1, wait = 2.5, fresh = 3600, scan = true }
+Specs.SCAN_LEVEL = 10              -- talents start here
+Specs.BURST, Specs.BURST_IN = 6, 10 -- never more requests than this in so many seconds
+
 Specs.UNITS = { "target", "party1", "party2", "party3", "party4" }
+
+-- Who there is a unit for besides those: the mouse's, the raid, and everyone
+-- whose name plate shows. The game has no way to ask about anyone else.
+local NEARBY = { "mouseover" }
+for i = 1, 40 do NEARBY[#NEARBY + 1] = "raid" .. i end
+for i = 1, 40 do NEARBY[#NEARBY + 1] = "nameplate" .. i end
 
 local known, count = {}, 0  -- guid -> { spec, points, top, level, at }
 local failed = {}           -- guid -> { tries, rest }
 local own = { at = -1000 }
 local first                 -- wanted before the rest: { guid, since, unitOf }
 local listeners, users = {}, {}
-local changedAt = 0         -- when the target or party last changed
+local changedAt = 0         -- when the party last changed
+local targetAt = 0          -- and the target
+local recent = {}           -- when the last few requests went out
 local lastAny = -1000       -- when anyone last asked for an inspect
 local observed              -- the guid it was for
+local observedUnit
 local pendingUntil = 0      -- our own request is out until then
+local pendingScan = false   -- and it was only for someone nearby
+local pendingGuid           -- who that was
+local askedGuid, askedAt = nil, 0  -- whose answer is on its way, and since when
 local mine, hooked = false, false
 local timerAt, timerID = nil, 0
 
@@ -165,12 +189,17 @@ local function arm(delay)
 end
 
 -- When this player may be asked about: a time, or nil when there's no need.
-local function due(guid, since)
+local NORMAL = {}
+local function due(guid, since, how)
+    how = how or NORMAL
     local e = known[guid]
-    if e and GetTime() - e.at < Specs.FRESH then return nil end
-    local at = math.max(since + Specs.DWELL, lastAny + Specs.GAP, pendingUntil)
+    if e and GetTime() - e.at < (how.fresh or Specs.FRESH) then return nil end
+    local at = math.max(since + (how.dwell or Specs.DWELL), lastAny + (how.gap or Specs.GAP))
+    -- A target doesn't wait for the answer about someone nearby.
+    if not (how.urgent and pendingScan and pendingGuid ~= guid) then at = math.max(at, pendingUntil) end
+    if #recent >= Specs.BURST then at = math.max(at, recent[#recent - Specs.BURST + 1] + Specs.BURST_IN) end
     local f = failed[guid]
-    if f and f.tries >= Specs.TRIES then
+    if f and f.tries >= (how.tries or Specs.TRIES) then
         f.rest = f.rest or math.max(GetTime(), pendingUntil) + Specs.REST
         if GetTime() >= f.rest then failed[guid] = nil else at = math.max(at, f.rest) end
     end
@@ -179,8 +208,9 @@ end
 
 -- Asks now if it can. Returns how long until it's worth another look, and
 -- whether the request went out.
-local function try(unit, guid, since, far)
-    local at = due(guid, since)
+local function try(unit, guid, since, far, how)
+    how = how or NORMAL
+    local at = due(guid, since, how)
     if not at then return nil end
     local now = GetTime()
     if at > now then return at - now end
@@ -189,11 +219,31 @@ local function try(unit, guid, since, far)
     local f = failed[guid] or { tries = 0 }
     failed[guid] = f
     f.tries = f.tries + 1
-    pendingUntil = now + Specs.WAIT
+    pendingUntil = now + (how.wait or Specs.WAIT)
+    pendingScan = how.scan == true
+    pendingGuid, askedGuid, askedAt = guid, guid, now
     mine = true
     NotifyInspect(unit)
     mine = false
-    return Specs.WAIT, true
+    return how.wait or Specs.WAIT, true
+end
+
+local function player(unit)
+    return plain(UnitExists(unit)) == true and plain(UnitIsPlayer(unit)) == true and not Specs.IsYou(unit)
+end
+
+-- Only the first try: someone who didn't answer isn't waited for again.
+function Specs.Asking(guid)
+    if isSecret(guid) or guid == nil or guid ~= askedGuid or known[guid] then return false end
+    local f = failed[guid]
+    return GetTime() - askedAt < Specs.HOLD and (f == nil or f.tries == 1)
+end
+
+-- Someone old enough to have talents. A skull (-1) is.
+local function scannable(unit)
+    if not player(unit) then return false end
+    local level = plain(UnitLevel(unit))
+    return type(level) == "number" and (level >= Specs.SCAN_LEVEL or level < 0)
 end
 
 step = function()
@@ -202,6 +252,17 @@ step = function()
         return
     end
     local now = GetTime()
+    local wants = next(users) ~= nil
+    if wants and player("target") then
+        local guid, wait, asked = guidOf("target"), nil, nil
+        if guid then wait, asked = try("target", guid, targetAt, Specs.FAR, Specs.TARGET) end
+        if wait then arm(wait) end
+        -- Up in a moment, after someone else's request.
+        if wait and not asked and not failed[guid] and wait <= Specs.TARGET.gap and plain(CanInspect("target")) == true then
+            askedGuid, askedAt = guid, now
+        end
+        if asked or wait and now < targetAt + Specs.TARGET.dwell then return end
+    end
     if first then
         -- Moved on: the next time starts over.
         local unit = first.unitOf(first.guid)
@@ -215,12 +276,21 @@ step = function()
             if asked or now < first.since + Specs.DWELL then return end
         end
     end
-    if next(users) == nil then return end
+    if not wants then return end
     for _, unit in ipairs(Specs.UNITS) do
-        if plain(UnitExists(unit)) == true and plain(UnitIsPlayer(unit)) == true and not Specs.IsYou(unit) then
+        if unit ~= "target" and player(unit) then
             local guid = guidOf(unit)
             local wait, asked
             if guid then wait, asked = try(unit, guid, changedAt, Specs.FAR) end
+            if wait then arm(wait) end
+            if asked then return end
+        end
+    end
+    for _, unit in ipairs(NEARBY) do
+        if scannable(unit) then
+            local guid = guidOf(unit)
+            local wait, asked
+            if guid then wait, asked = try(unit, guid, 0, Specs.FAR, Specs.SCAN) end
             if wait then arm(wait) end
             if asked then return end
         end
@@ -230,7 +300,10 @@ end
 -- Every request, whoever made it: when, and who the next answer is for.
 local function noted(unit)
     lastAny = GetTime()
+    recent[#recent + 1] = lastAny
+    if #recent > Specs.BURST then table.remove(recent, 1) end
     observed = not isSecret(unit) and type(unit) == "string" and guidOf(unit) or nil
+    observedUnit = observed and unit or nil
     if not mine then pendingUntil = 0 end
 end
 
@@ -258,7 +331,7 @@ function Specs.Use(key, on)
     watch()
     if on and not was then
         changedAt = GetTime()
-        arm(Specs.DWELL)
+        arm(Specs.TARGET.dwell)
     end
 end
 
@@ -282,6 +355,7 @@ local function unitFor(guid)
     for _, u in ipairs(Specs.UNITS) do
         if guidOf(u) == guid then return u end
     end
+    if observedUnit and guidOf(observedUnit) == guid then return observedUnit end
     return nil
 end
 
@@ -330,7 +404,23 @@ if DUI.IS_RETAIL then return end
 
 DUI.RegisterEvent("INSPECT_READY", function(_, guid) answered(guid) end)
 
-for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
+DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
+    if next(users) == nil then return end
+    targetAt = GetTime()
+    DUI.SafeCall(step)
+end)
+
+-- Someone new in sight. Most plates are mobs: those are out right here.
+local function seen(unit)
+    if next(users) == nil or InCombatLockdown() or not scannable(unit) then return end
+    local guid = guidOf(unit)
+    local at = guid and due(guid, 0, Specs.SCAN)
+    if at then arm(at - GetTime()) end
+end
+DUI.RegisterEvent("NAME_PLATE_UNIT_ADDED", function(_, unit) if type(plain(unit)) == "string" then seen(unit) end end)
+DUI.RegisterEvent("UPDATE_MOUSEOVER_UNIT", function() seen("mouseover") end)
+
+for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
     DUI.RegisterEvent(event, function()
         if next(users) == nil then return end
         changedAt = GetTime()

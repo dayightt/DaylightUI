@@ -627,9 +627,9 @@ UF.ICON_STYLES = {
     fabledmyth = "Fabled Myth", fabledpixels = "Fabled Pixels", fabledpixelsv2 = "Fabled Pixels v2",
     fabledrealm = "Fabled Realm", fabledrealmv2 = "Fabled Realm v2", intothevoid = "Into the Void",
     fabledclass = "Fabled Class", fabledregalia = "Fabled Regalia",
-    gamespec = "World of Warcraft", daylightspec = "DaylightUI", fabledspec = "Fabled",
+    gamespec = "World of Warcraft", daylightspec = "DaylightUI", daylightspecbare = "DaylightUI no background", fabledspec = "Fabled",
 }
-UF.ICON_STYLE_ORDER = { "daylight", "game", "daylightbare", "fabled", "fabledclass", "fabledcore", "fableddimension", "fabledmyth",
+UF.ICON_STYLE_ORDER = { "daylight", "daylightbare", "game", "fabled", "fabledclass", "fabledcore", "fableddimension", "fabledmyth",
     "fabledpixels", "fabledpixelsv2", "fabledrealm", "fabledrealmv2", "fabledregalia", "intothevoid" }
 -- Sheets only the new folder has (the old one has no spec sheet either). The
 -- old folder is never asked for them, since a missing file draws nothing.
@@ -755,22 +755,6 @@ function UF.GameClassIcon(token)
     return info.file, info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord
 end
 
--- A class's choices: every set, then its specs.
-function UF.ClassIconChoices(token)
-    local _, keys = UF.IconStyleChoices()
-    if not UF.HasIconPack() then return keys end
-    local ids = {}
-    for id, spec in pairs(UF.ICON_SPECS) do
-        if spec[3] == token then ids[#ids + 1] = id end
-    end
-    table.sort(ids, function(a, b) return UF.ICON_SPECS[a][1] < UF.ICON_SPECS[b][1] end)
-    for _, id in ipairs(ids) do
-        local key = "spec:" .. id
-        if not oldPackLacks(key) then keys[#keys + 1] = key end
-    end
-    return keys
-end
-
 function UF.ClassIconName(key)
     local spec = specOf(key)
     if spec then return string.format(DUI.L["%s (spec)"], spec[2]) end
@@ -783,7 +767,7 @@ end
 -- (a style or "spec:<id>") if it has one, else the style.
 function UF.ClassIcon(token, style, picks)
     local pick = type(picks) == "table" and picks[token]
-    local bare = style == "daylightbare"
+    local bare = style == "daylightbare" or type(style) == "string" and style:match("^daylightspecbare") == "daylightspecbare"
     if type(pick) == "string" and pick ~= "" then style = pick end
     local art, l, r, t, b = UF.SpecArt(token, style)
     if art then return art, l, r, t, b end
@@ -3123,6 +3107,80 @@ function UF.BarePortrait(f, p, cfg, R)
     p.backGlow:SetShown(p.glowOn)
 end
 
+-- Fades a portrait's icon in, its shadow with it. A picture the game hasn't
+-- loaded yet would miss most of the fade, so that waits for it a moment.
+UF.ICON_LOAD_TRIES = 8
+local function fadeIcon(p, tries)
+    local M = DUI.Motion
+    if not M.On() then return end
+    p.icon:SetAlpha(0)
+    if p.drop then p.drop:SetAlpha(0) end
+    local ready = type(p.icon.IsObjectLoaded) ~= "function" or p.icon:IsObjectLoaded()
+    if not ready and tries > 0 then
+        local wait = {}
+        p.iconWaits = wait
+        C_Timer.After(0.03, function()
+            if p.iconWaits == wait then fadeIcon(p, tries - 1) end
+        end)
+        return
+    end
+    p.iconWaits = nil
+    M.Fade(p.icon, 0, 1, M.SLOW)
+    if p.drop then M.Fade(p.drop, 0, 1, M.SLOW) end
+end
+
+-- The same person's icon changing (their spec got known, or another set was
+-- picked): the one from before fades out under the new one. Someone else's is
+-- there at once.
+local function easeIcon(p, unit, file, l, r, t, b)
+    local guid = UnitGUID(unit)
+    if isSecret(guid) or isSecret(file) then guid = nil end
+    local was, now = p.iconArt, guid and { file, l, r, t, b, of = guid } or nil
+    p.iconArt = now
+    if was and now and was.of == guid and was[1] == file and was[2] == l and was[4] == t then return end
+    local g = p.iconWas
+    if not (was and now and was.of == guid and p:IsVisible()) then
+        if g then g:Hide() end
+        return
+    end
+    if not g then
+        g = p:CreateTexture(nil, "ARTWORK", nil, -1)
+        g:SetPoint("CENTER", p.icon, "CENTER", 0, 0)
+        p.iconWas = g
+    end
+    g:SetTexture(was[1])
+    g:SetTexCoord(was[2], was[3], was[4], was[5])
+    g:SetSize(p.icon:GetSize())
+    local masked = p.icon:GetNumMaskTextures() > 0
+    if masked ~= (p.wasMasked == true) then
+        if masked then g:AddMaskTexture(p.mask) else g:RemoveMaskTexture(p.mask) end
+        p.wasMasked = masked
+    end
+    g:Show()
+    DUI.Motion.Fade(g, 1, 0, DUI.Motion.SLOW)
+    fadeIcon(p, UF.ICON_LOAD_TRIES)
+end
+
+-- Someone whose spec was asked about this moment: their icon waits for the
+-- answer, so it comes in once instead of changing while you look at it.
+local function holdIcon(f, p, unit)
+    local guid = UnitGUID(unit)
+    if DUI.IS_RETAIL or isSecret(guid) or not DUI.Specs.Asking(guid) then return false end
+    p.icon:Hide()
+    UF.BareIcon(p, false)
+    p.iconArt = nil
+    if p.iconWas then p.iconWas:Hide() end
+    p.iconHeld = guid
+    if p.holdTimer ~= guid then
+        p.holdTimer = guid
+        C_Timer.After(DUI.Specs.HOLD + 0.02, function()
+            if p.holdTimer == guid then p.holdTimer = nil end
+            if p.iconHeld == guid then UF.UpdatePortrait(f) end
+        end)
+    end
+    return true
+end
+
 -- Under No background, the icon goes uncropped with its shadow; anything
 -- else (a face, a model, every other look) keeps the crop and no shadow.
 function UF.BareIcon(p, icon)
@@ -3536,6 +3594,16 @@ function UF.UpdatePortrait(f)
     local u = sample and "player" or f.unitToken
     local mode = f.portraitMode
     UF.HideHiddenIcons(p)
+    -- Redrawn while its picture still loads: someone else's icon is there at once.
+    if p.iconWaits and (sample or not p.iconArt or isSecret(UnitGUID(u)) or UnitGUID(u) ~= p.iconArt.of) then
+        p.iconWaits = nil
+        p.icon:SetAlpha(1)
+        if p.drop then p.drop:SetAlpha(1) end
+    end
+    if mode ~= "class" or sample then
+        p.iconArt = nil
+        if p.iconWas then p.iconWas:Hide() end
+    end
     -- An NPC on an Icon frame wears the picked NPC icons.
     local npc = not sample and UF.NpcLook(f, u)
     if npc == "icons" then
@@ -3569,6 +3637,13 @@ function UF.UpdatePortrait(f)
         if type(file) ~= "nil" then
             p.model:Hide()
             p.rim:Hide()
+            if not sample and known and UF.SpecMatters(token, f.iconStyle, f.classIcons, f.specIcons) and holdIcon(f, p, u) then return end
+            local held = p.iconHeld
+            if held then
+                local guid = UnitGUID(u)
+                held = not isSecret(guid) and held == guid
+            end
+            p.iconHeld = nil
             p.icon:SetTexture(file)
             -- A ring on the right (the target) mirrors its icon to face inward.
             if f.spec.slant == "left" then l, r = r, l end
@@ -3576,6 +3651,8 @@ function UF.UpdatePortrait(f)
             p.icon:SetSize(p.classSize, p.classSize)
             p.icon:Show()
             UF.BareIcon(p, not square)
+            if sample then p.iconArt = nil else easeIcon(p, u, file, l, r, t, b) end
+            if held then fadeIcon(p, UF.ICON_LOAD_TRIES) end
             return
         end
         local hiddenID
