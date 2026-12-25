@@ -23,8 +23,9 @@ AI tools often write WoW code for the wrong version of the game (old Classic rul
 calls that don't exist. Paste this at the start of your chat so it writes code that works:
 
 ```
-I'm writing a World of Warcraft addon for WoW: Forever (Interface 16001). It runs on the modern
-client (Midnight 12.x rules): secret values in combat and under addon restrictions, C_* namespaces.
+I'm writing a World of Warcraft addon for WoW: Forever (Interface 16001) and/or retail (Interface
+120107): ask me which if I haven't said. Both run on the modern client (Midnight 12.x rules):
+secret values in combat and under addon restrictions, C_* namespaces.
 It builds on the Daylight UI addon, through DaylightUI.API. Rules:
 - Use the calls in Daylight UI's API.md (I'll paste it) first. When none does what I want, you may
   use Daylight UI's own functions and tables (DaylightUI.Style, DaylightUI:GetModule(name).ns...),
@@ -2141,7 +2142,7 @@ Daylight UI runs on the modern client's addon rules, and so does your code:
 
 - **Nothing happens at all.** Check the folder name, the `.toc` name and the file list in the
   `.toc` all match. Open the AddOns list on the character screen and check your addon is ticked and
-  not marked "out of date" (the `## Interface: 16001` line).
+  not marked "out of date" (the `## Interface: 16001` line; `## Interface: 16001, 120107` for retail too).
 - **A Lua error pops up.** Get [BugSack](https://www.curseforge.com/wow/addons/bugsack) so you can
   see and copy the whole error. Give it to your AI, or read the first line: it names the file and
   line number.
