@@ -460,7 +460,7 @@ local function paintNames(p, c, u)
     if not Plate.Owned("name") then name = nameColor(p, c, u) end
     p.name:SetText(name)
     Plate.ShowGroupMark(p, u.party == true and (c.partyMark or "none") ~= "none")
-    Plate.ShowClassIcon(p, u.class)
+    Plate.ShowClassIcon(p, u.class, "sample")
     -- An enemy player represents the other faction (factionIcon), any enemy a flagged one (pvpIcon).
     local other
     if (u.otherFaction and c.factionIcon == true) or (c.pvpIcon == true and not p.friendly) then

@@ -129,7 +129,7 @@ local function fillRow(b, d, cols, size)
     local nc = cols.name
     b.icon:ClearAllPoints()
     b.icon:SetPoint("LEFT", b, "LEFT", (nc and nc.x or 0) + 2, 0)
-    ns.Rows.PaintClassIcon(b.icon, d.class)
+    ns.Rows.PaintClassIcon(b.icon, d.class, d.src)
     local name = b.cells.name
     if size and b.size ~= size then
         b.size = size

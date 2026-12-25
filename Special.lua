@@ -103,7 +103,7 @@ Profiles.PRESETS["Daylight Special"] = {
     Tooltip = {
         frameStyle = { glowPart = "off" }, healthBar = false,
         layout = { mob = "quests|facts,target|health|addons" }, questBars = false, style = "verysimple",
-        tipUpgrade = 2,
+        tipUpgrade = 3,
     },
     UnitFrames = {
         arena = {

@@ -60,6 +60,7 @@ function UF.You(element, base, fallbackClass)
     s.class = type(class) == "string" and class or fallbackClass
     s.name = type(name) == "string" and name or DUI.L["You"]
     s.portraitClass = s.class
+    s.spec = ns.UnitSpec.Yours()
     return s
 end
 UF.MEDIA.combo = { bar = "uf.combo" }
@@ -626,6 +627,7 @@ UF.ICON_STYLES = {
     fabledmyth = "Fabled Myth", fabledpixels = "Fabled Pixels", fabledpixelsv2 = "Fabled Pixels v2",
     fabledrealm = "Fabled Realm", fabledrealmv2 = "Fabled Realm v2", intothevoid = "Into the Void",
     fabledclass = "Fabled Class", fabledregalia = "Fabled Regalia",
+    gamespec = "World of Warcraft", daylightspec = "DaylightUI", fabledspec = "Fabled",
 }
 UF.ICON_STYLE_ORDER = { "daylight", "game", "daylightbare", "fabled", "fabledclass", "fabledcore", "fableddimension", "fabledmyth",
     "fabledpixels", "fabledpixelsv2", "fabledrealm", "fabledrealmv2", "fabledregalia", "intothevoid" }
@@ -653,6 +655,14 @@ UF.ICON_SPECS = {
     [265] = { 29, DUI.L["Affliction"], "WARLOCK" }, [266] = { 30, DUI.L["Demonology"], "WARLOCK" }, [267] = { 31, DUI.L["Destruction"], "WARLOCK" },
     [71] = { 32, DUI.L["Arms"], "WARRIOR" }, [72] = { 33, DUI.L["Fury"], "WARRIOR" }, [73] = { 34, DUI.L["Protection"], "WARRIOR" },
 }
+-- Retail's other classes, for the spec icon sets (UnitSpec.lua), which take
+-- the names from the game.
+if DUI.IS_RETAIL then
+    for id, cell in pairs({ [250] = 1, [251] = 2, [252] = 3, [268] = 14, [270] = 15, [269] = 16, [577] = 35, [581] = 36,
+                            [1467] = 37, [1468] = 38, [1473] = 39, [1480] = 40 }) do
+        UF.ICON_SPECS[id] = { cell }
+    end
+end
 -- Where each class sits on the pack's sheets: an 8 x 8 grid, column and row.
 UF.ICON_PACK_CELLS = {
     WARRIOR = { 0, 0 }, MAGE = { 1, 0 }, ROGUE = { 2, 0 }, DRUID = { 3, 0 }, EVOKER = { 4, 0 },
@@ -775,12 +785,15 @@ function UF.ClassIcon(token, style, picks)
     local pick = type(picks) == "table" and picks[token]
     local bare = style == "daylightbare"
     if type(pick) == "string" and pick ~= "" then style = pick end
+    local art, l, r, t, b = UF.SpecArt(token, style)
+    if art then return art, l, r, t, b end
+    style = l or style   -- a spec that isn't known, or has no picture: its class
     if style == "game" then
         local file, l, r, t, b = UF.GameClassIcon(token)
         if file then return file, l, r, t, b end
     end
     local set = pluginIconSet(style)
-    local art = set and set.icons[token]
+    art = set and set.icons[token]
     if art then return art[1], art[2], art[3], art[4], art[5] end
     local pack = style and not UF.ICON_BUILT_IN[style] and not oldPackLacks(style) and UF.IconPack()
     local spec = pack and specOf(style)
@@ -964,16 +977,9 @@ end
 -- portraits table, nil for none).
 function UF.WearIcons(f, portraits)
     local p = type(portraits) == "table" and portraits or nil
-    f.iconStyle, f.classIcons = p and p.icons, p and p.classIcons
+    f.iconStyle, f.classIcons, f.specIcons = p and p.icons, p and p.classIcons, p and p.specIcons
     f.npcLook = p and p.npc == true and (p.npcLook or "daylight") or nil
 end
-
--- For other areas (chat whisper portraits): a class's icon as the unit frames'
--- Class icons setting picks it (Daylight UI's own, or a Jiberish style).
-function DUI.ClassIcon(token)
-    return UF.ClassIcon(token, DUI:Get("UnitFrames", "portraits.icons"), DUI:Get("UnitFrames", "portraits.classIcons"))
-end
-
 
 -- Incoming heals and absorbs: bars hung off the end of the health fill (heals
 -- first, absorbs after), fed the client's amounts untouched since they may be
@@ -3468,7 +3474,7 @@ function UF.UpdateBackdrop(f)
         end
         local known = not isSecret(isPlayer) and isPlayer == true and not isSecret(token) and type(token) == "string"
         local file, l, r, t, bt
-        if known then file, l, r, t, bt = UF.ClassIcon(token, f.iconStyle, f.classIcons) end
+        if known then file, l, r, t, bt = UF.PortraitIcon(f, u, token, sample) end
         if file then
             b.model:Hide()
             b.art:SetTexture(file)
@@ -3552,9 +3558,15 @@ function UF.UpdatePortrait(f)
             token = select(2, UnitClass(u))
         end
         local known = not isSecret(isPlayer) and isPlayer == true and not isSecret(token) and type(token) == "string"
-        local file, l, r, t, b
-        if known then file, l, r, t, b = UF.ClassIcon(token, f.iconStyle, f.classIcons) end
-        if file then
+        local file, l, r, t, b, square
+        local arena = not sample and UF.ArenaSpecIcon(f, u)
+        if type(arena) ~= "nil" and arena ~= false then
+            local c = Style.ICON_CROP
+            file, l, r, t, b, square = arena, c[1], c[2], c[3], c[4], true
+        elseif known then
+            file, l, r, t, b, square = UF.PortraitIcon(f, u, token, sample)
+        end
+        if type(file) ~= "nil" then
             p.model:Hide()
             p.rim:Hide()
             p.icon:SetTexture(file)
@@ -3563,7 +3575,7 @@ function UF.UpdatePortrait(f)
             p.icon:SetTexCoord(l, r, t, b)
             p.icon:SetSize(p.classSize, p.classSize)
             p.icon:Show()
-            UF.BareIcon(p, true)
+            UF.BareIcon(p, not square)
             return
         end
         local hiddenID

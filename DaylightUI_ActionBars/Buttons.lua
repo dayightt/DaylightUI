@@ -95,6 +95,20 @@ end
 -- painter. These no-ops keep Daylight UI's buttons out of all that.
 local function stayOut() end
 
+-- Retail's rotation manager takes a button of ours in whenever its slot changes and
+-- lays the game's own ring on it. It finds this hidden one there already, so only
+-- Daylight UI's light shows (Buttons.Assist).
+local noRing
+local function ringStandIn()
+    if noRing then return noRing end
+    local hidden = CreateFrame("Frame")
+    hidden:Hide()
+    noRing = CreateFrame("Frame", nil, hidden)
+    noRing.Flipbook = noRing:CreateTexture()
+    noRing.Flipbook.Anim = noRing.Flipbook:CreateAnimationGroup()
+    return noRing
+end
+
 -- A bar's twelve buttons. SecureActionButtonTemplate goes last on purpose so the
 -- click handler is the plain secure one, not the template's, which reads its own
 -- fields under the addon's taint and gets blocked in combat. Clicks act on release, like
@@ -127,6 +141,16 @@ function Buttons.Make(def, holder)
         -- blocked in combat.
         btn.UpdatePressAndHoldAction = stayOut
         btn.UpdatePingAttributes = stayOut
+        if DUI.IS_RETAIL then
+            -- Made while the setting was on already, it may wear one from its first slot.
+            local ring = rawget(btn, "AssistedCombatHighlightFrame")
+            if type(ring) == "table" then ring:Hide() end
+            btn.AssistedCombatHighlightFrame = ringStandIn()
+            -- The One-Button Assistant's slot refreshes several times a second, and
+            -- during a cast each refresh would start the game's cast fill, which
+            -- blanks the cooldown sweep and leaves it in the game's color.
+            btn.UpdateCastingAnimation = stayOut
+        end
         -- Its Update redraws the cooldown with SetCooldown, which refuses the
         -- client's secret combat times in tainted code (seen on a hover after
         -- leaving stealth). Buttons.Paint draws it instead.
@@ -705,6 +729,121 @@ Buttons.EVENTS = {
     ACTIONBAR_PAGE_CHANGED = "all", UPDATE_VEHICLE_ACTIONBAR = "all", UPDATE_OVERRIDE_ACTIONBAR = "all",
 }
 
+-- ---------------------------------------------------------------------
+-- Retail's rotation helpers. The game drives both through its own button lists,
+-- which Daylight UI's buttons stay out of, so they're told here: from the game's
+-- callbacks, never by asking every frame.
+-- ---------------------------------------------------------------------
+if DUI.IS_RETAIL then
+    local Assist = { on = false, fighting = false }
+    Buttons.Assist = Assist
+    local ASSISTANT, SUGGEST = only("assistant"), only("suggest")
+
+    -- The One-Button Assistant. The game's frame on its button is what asks for the
+    -- next spell's icon, and it's only made when a button's slot number changes, so an
+    -- assistant dropped on a bar kept its first icon. First in the list: the proc
+    -- painter after it needs that frame, or the game's alert fails on the button.
+    local function assistant(btn, slot)
+        if btn.action ~= slot or type(btn.UpdateAssistedCombatRotationFrame) ~= "function" then return end
+        local AB, st = C_ActionBar, Buttons.State(btn)
+        local on = type(AB.IsAssistedCombatAction) == "function" and AB.IsAssistedCombatAction(slot) == true
+        if on or type(btn.AssistedCombatRotationFrame) == "table" then btn:UpdateAssistedCombatRotationFrame() end
+        if (st.assistant == true) == on then return end
+        st.assistant = on
+        -- Its proc glow sits on that frame, any other spell's on the button, so one
+        -- still up starts over in the right place.
+        if st.proc and type(ActionButtonSpellAlertManager) == "table" then
+            ActionButtonSpellAlertManager:HideAlert(btn)
+            st.proc = false
+        end
+    end
+
+    -- The spell a slot can be lit for. The assistant's own button never is
+    -- (AssistedCombatManager:GetActionButtonSpellForAssistedHighlight).
+    local function lightable(slot)
+        local kind, id, sub = GetActionInfo(slot)
+        if kind == "spell" and sub ~= "assistedcombat" then return id end
+        if kind == "macro" and sub == "spell" then return id end
+    end
+
+    local function how(slot)
+        if not Assist.spell or lightable(slot) ~= Assist.spell then return nil end
+        return Assist.fighting and "turning" or "still"
+    end
+
+    -- While the highlight is on, the game shows a rotation spell's proc as a soft glow,
+    -- so the suggested spell is the one that stands out.
+    local function softenProc(btn, slot, st)
+        local alert = btn.SpellActivationAlert
+        if type(alert) ~= "table" or type(alert.ProcAltGlow) ~= "table" then return end
+        local M, id = AssistedCombatManager, lightable(slot)
+        local soft = Assist.on and type(id) == "number" and type(M) == "table" and M:IsRotationSpell(id) == true
+        if (st.softProc == true) == soft then return end
+        st.softProc = soft
+        alert.ProcStartFlipbook:SetShown(not soft)
+        alert.ProcLoopFlipbook:SetShown(not soft)
+        alert.ProcAltGlow:SetShown(soft)
+    end
+
+    local function suggest(btn, slot)
+        local st = Buttons.State(btn)
+        st.suggest = how(slot)
+        ns.Skin.SetSuggested(btn, st.suggest)
+        softenProc(btn, slot, st)
+    end
+
+    table.insert(Buttons.PAINTERS, 1, { name = "assistant", fn = assistant })
+    Buttons.PAINTERS[#Buttons.PAINTERS + 1] = { name = "suggest", fn = suggest }
+    UNCHANGED.suggest = function(btn, slot) return Buttons.State(btn).suggest == how(slot) end
+    Buttons.EVENTS.SPELL_ACTIVATION_OVERLAY_GLOW_SHOW = only("proc", "suggest")
+
+    -- The spell to press next, asked the way the game does: only one with a button
+    -- on screen counts.
+    function Assist.Read()
+        local AC, id = C_AssistedCombat, nil
+        if Assist.on and type(AC) == "table" and type(AC.GetNextCastSpell) == "function" then
+            id = AC.GetNextCastSpell(true)
+        end
+        if type(id) ~= "number" or DUI.IsSecret(id) then id = nil end
+        Assist.spell = id
+        Buttons.QueuePaint(SUGGEST)
+    end
+
+    -- The game's own setting (Assisted Highlight). With it off nothing listens.
+    function Assist.Switch(on)
+        on = on == true
+        if Assist.on == on then return end
+        Assist.on = on
+        local f = Assist.frame
+        if on then
+            if not f then
+                f = CreateFrame("Frame")
+                Assist.frame = f
+                f:SetScript("OnEvent", function(_, event)
+                    Assist.fighting = event == "PLAYER_REGEN_DISABLED"
+                    DUI.SafeCall(Assist.Read)
+                end)
+            end
+            Assist.fighting = UnitAffectingCombat("player") == true
+            f:RegisterEvent("PLAYER_REGEN_DISABLED")
+            f:RegisterEvent("PLAYER_REGEN_ENABLED")
+        elseif f then
+            f:UnregisterAllEvents()
+        end
+        Assist.Read()
+        Buttons.QueueAll()      -- procs already up change their glow too
+    end
+
+    function Assist.Wire()
+        local R = EventRegistry
+        if type(R) ~= "table" or type(R.RegisterCallback) ~= "function" then return end
+        R:RegisterCallback("AssistedCombatManager.OnSetUseAssistedHighlight", function(_, on) DUI.SafeCall(Assist.Switch, on) end, Assist)
+        R:RegisterCallback("AssistedCombatManager.OnAssistedHighlightSpellChange", function() DUI.SafeCall(Assist.Read) end, Assist)
+        R:RegisterCallback("AssistedCombatManager.OnSetActionSpell", function() Buttons.QueuePaint(ASSISTANT) end, Assist)
+        Assist.Switch(type(GetCVarBool) == "function" and GetCVarBool("assistedCombatHighlight") == true)
+    end
+end
+
 function Buttons.OnEvent(event, ...)
     local what = Buttons.EVENTS[event]
     if type(what) == "function" then return what(...) end
@@ -722,6 +861,7 @@ function Buttons.Wire()
     f:SetScript("OnEvent", function(_, event, ...) DUI.SafeCall(Buttons.OnEvent, event, ...) end)
     blinking()
     Buttons.WatchRange()      -- in case of a /reload with a target already set
+    if Buttons.Assist then DUI.SafeCall(Buttons.Assist.Wire) end
     for _, btn in ipairs(list) do
         btn:HookScript("OnAttributeChanged", function(self, name)
             if name == "action" then

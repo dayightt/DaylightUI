@@ -424,7 +424,7 @@ end
 -- members { { name, class, level, role, leader } }, solo, size (activity's max, 0 none),
 -- counts (the game's), roles (a solo player's lfgRoles), note, age, mine, delisted,
 -- newcomers, style (playstyle label), styleInk (its color) }
--- Members and leader carry zone (the client's areaName; a solo player is their own
+-- Members and leader carry spec (retail: its id, for DUI.ClassIcon) and zone (the client's areaName; a solo player is their own
 -- leader), nil when not given.
 function Data.Result(id)
     local r = ask("GetSearchResultInfo", id)
@@ -441,7 +441,8 @@ function Data.Result(id)
         if type(m) == "table" then
             local zone = plain(m.areaName)
             out.members[#out.members + 1] = { name = plain(m.name), class = plain(m.classFilename), level = plain(m.level),
-                role = plain(m.assignedRole), leader = plain(m.isLeader) == true or i == 1, zone = zone ~= "" and zone or nil }
+                role = plain(m.assignedRole), leader = plain(m.isLeader) == true or i == 1, zone = zone ~= "" and zone or nil,
+                spec = DUI.SpecByName and DUI.SpecByName(plain(m.classFilename), plain(m.specName)) or nil }
             if i == 1 then
                 local lr = plain(m.lfgRoles)
                 if type(lr) == "table" then out.roles = { tank = plain(lr.tank) == true, healer = plain(lr.healer) == true, dps = plain(lr.dps) == true } end
@@ -449,7 +450,7 @@ function Data.Result(id)
         end
     end
     local lead = out.members[1] or {}
-    out.leader = { name = lead.name or plain(r.leaderName), class = lead.class, level = lead.level, zone = lead.zone }
+    out.leader = { name = lead.name or plain(r.leaderName), class = lead.class, level = lead.level, zone = lead.zone, spec = lead.spec }
     local c = ask("GetSearchResultMemberCounts", id)
     out.counts = type(c) == "table" and c or {}
     return named(out)

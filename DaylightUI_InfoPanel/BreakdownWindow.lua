@@ -63,7 +63,7 @@ end
 
 local function fillPlayer(b, d)
     local src = d.src
-    ns.Rows.PaintClassIcon(b.icon, src.classFilename)
+    ns.Rows.PaintClassIcon(b.icon, src.classFilename, src)
     b.name:SetText(src.name)
     b.name:SetTextColor(Style.ClassTextColor(src.classFilename))
     b.picked = d.picked == true

@@ -57,7 +57,7 @@ function Hub.Render()
     local function line(c)
         local last = c.msgs[#c.msgs]
         local unread = c.unread or 0
-        local file, l, r, top, bt = ns.Thread.ClassIcon(c.class)
+        local file, l, r, top, bt = ns.Thread.ClassIcon(c.class, c.guid)
         local b = s:Line({ text = ns.Thread.Name(c), color = { Style.ClassTextColor(c.class) },
             icon = file or (DUI.MEDIA .. "ui-chat.png"),
             sub = last and last.text or "",

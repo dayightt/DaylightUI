@@ -50,6 +50,7 @@ Media.lua
 Health.lua
 Weapons.lua
 Threat.lua
+Specs.lua
 Interrupt.lua
 Dodges.lua
 Spots.lua
@@ -224,6 +225,9 @@ Lfg\Who.lua
 Lfg\Whispers.lua
 Lfg\Window.lua
 Lfg\Options.lua
+Lfg\Retail\Data.lua
+Lfg\Retail\Rail.lua
+Lfg\Retail\Window.lua
 Lfg\Module.lua
 Mail\Defaults.lua
 Mail\Ledger.lua

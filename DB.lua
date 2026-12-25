@@ -389,6 +389,7 @@ function DB.AdoptOldKeys()
 end
 
 -- A character's entry: { install, profile, specProfiles = { [1], [2] }, padProfile, lastSpec }.
+-- On retail specProfiles and lastSpec go by spec id (DB.SpecSlot).
 -- This character's old "First-Realm" key (an older DaylightMogul's) finds its own
 -- entry too. Another key with no entry is nil: asking about a character never
 -- makes an empty entry for it (DaylightMogul asks by its own key).
@@ -428,6 +429,48 @@ function DB.SpecGroup()
     return (type(c) == "table" and c.lastSpec == 2) and 2 or 1
 end
 
+-- The specs this character's class has on retail, in the game's order:
+-- { { id, name } }. Empty on Forever, or while the class can't be read.
+function DB.Specs()
+    local out = {}
+    local S = C_SpecializationInfo
+    if not DUI.IS_RETAIL or type(S) ~= "table" or type(S.GetNumSpecializationsForClassID) ~= "function"
+            or type(GetSpecializationInfoForClassID) ~= "function" then
+        return out
+    end
+    local _, _, classID = UnitClass("player")
+    if DUI.IsSecret(classID) or type(classID) ~= "number" then return out end
+    local n = S.GetNumSpecializationsForClassID(classID)
+    if DUI.IsSecret(n) or type(n) ~= "number" then return out end
+    for i = 1, n do
+        local id, name = GetSpecializationInfoForClassID(classID, i)
+        if DUI.IsSecret(id) or type(id) ~= "number" then return {} end
+        out[i] = { id = id, name = type(name) == "string" and not DUI.IsSecret(name) and name ~= "" and name or nil }
+    end
+    return out
+end
+
+-- What a character's per-spec choices are saved under: the talent set (1 or 2) on
+-- Forever, the spec's id on retail. Spec ids start at 62, so they never meet a talent
+-- set's number in saved data. Before login, or while the game doesn't say, the spec
+-- last played on. Nil on retail for a character that has never had one.
+function DB.SpecSlot()
+    if not DUI.IS_RETAIL then return DB.SpecGroup() end
+    local S = C_SpecializationInfo
+    if DB.specKnown and type(S) == "table" and type(S.GetSpecialization) == "function" then
+        local i = S.GetSpecialization()
+        -- A character too low for a spec reads as one past the class's last.
+        local spec = not DUI.IsSecret(i) and type(i) == "number" and DB.Specs()[i]
+        if spec then return spec.id end
+    end
+    local chars = DB.sv and DB.sv.characters
+    local key = DB.CharKey()
+    local c = key and type(chars) == "table" and chars[key]
+    local last = type(c) == "table" and c.lastSpec
+    -- 1 is what retail characters had saved before their spec was.
+    return type(last) == "number" and last > 2 and last or nil
+end
+
 -- Whether the game's controller UI is on. Readable while the addon loads,
 -- before Blizzard_Gamepad is (which DUI.Pad.On() needs). The game's own
 -- InputUtil.IsGamepadUIEnabled checks the same thing.
@@ -440,9 +483,9 @@ function DB.PadUI()
     return ok and style == E.Gamepad
 end
 
--- The profile this character should be on for a talent set (the active one
--- when not given): the controller profile while the controller UI is on, else
--- that set's profile with dual spec, else the character's, else the standard
+-- The profile this character should be on for a talent set or retail spec (the
+-- active one when not given): the controller profile while the controller UI is
+-- on, else that set's or spec's own, else the character's, else the standard
 -- one. A profile that no longer exists counts as unset.
 function DB.Pick(spec)
     local sv = DB.sv
@@ -458,7 +501,8 @@ function DB.Pick(spec)
     -- would ask to switch on every login.
     local perSet = type(c.specProfiles) == "table" and next(c.specProfiles) ~= nil
     if not name and (DB.DualSpec() or perSet) and type(c.specProfiles) == "table" then
-        name = real(c.specProfiles[spec or DB.SpecGroup()])
+        local slot = spec or DB.SpecSlot()
+        name = slot and real(c.specProfiles[slot])
     end
     return name or real(c.profile) or DB.Fallback()
 end
@@ -887,6 +931,78 @@ function DB.SplitBarEnds(p)
     end
 end
 
+-- The one-time steps a profile saved by an older version still has to take. Runs on
+-- every profile at load, and on a backup being put back (Profiles.RestoreBackup).
+function DB.UpgradeProfile(p)
+    if type(p) == "table" and not p.gradients1 then
+        p.gradients1 = true
+        DB.GradientsOn(p.modules)
+    end
+    if type(p) == "table" and not p.hiddenBars1 then
+        p.hiddenBars1 = true
+        DB.KeepBars5to8(p)
+    end
+    if type(p) == "table" and not p.backs1 then
+        p.backs1 = true
+        DB.OwnBacks(p)
+    end
+    if type(p) == "table" and not p.tagLetters1 then
+        p.tagLetters1 = true
+        DB.KeepEnglishTags(p)
+    end
+    if type(p) == "table" and not p.tipStyle1 then
+        p.tipStyle1 = true
+        DB.KeepSimpleTips(p)
+    end
+    if type(p) == "table" and not p.procsOff1 then
+        p.procsOff1 = true
+        DB.ProcsOff(p)
+    end
+    if type(p) == "table" and not p.lastLightOff1 then
+        p.lastLightOff1 = true
+        DB.LastLightOff(p)
+    end
+    if type(p) == "table" and not p.plateLow1 then
+        p.plateLow1 = true
+        DB.KeepPlateHeight(p)
+    end
+    if type(p) == "table" and not p.questDone1 then
+        p.questDone1 = true
+        DB.KeepQuestItems(p)
+    end
+    if type(p) == "table" and not p.bgTimersOff1 then
+        p.bgTimersOff1 = true
+        DB.BgTimersOff(p)
+    end
+    if type(p) == "table" and not p.xpEmpty1 then
+        p.xpEmpty1 = true
+        DB.KeepEmptyXPBar(p)
+    end
+    if type(p) == "table" and not p.inspectStats1 then
+        p.inspectStats1 = true
+        DB.InspectStatsOff(p)
+    end
+    if type(p) == "table" and not p.socialRetail1 then
+        p.socialRetail1 = true
+        DB.SocialOff(p)
+    end
+    if type(p) == "table" and not p.ahDisenchant1 then
+        p.ahDisenchant1 = true
+        DB.DisenchantTipOff(p)
+    end
+    if type(p) == "table" and not p.barEnds1 then
+        p.barEnds1 = true
+        DB.SplitBarEnds(p)
+    end
+    if type(p) == "table" and not p.localFont1 then
+        p.localFont1 = true
+        if DB.NonLatinClient() then
+            if type(p.general) ~= "table" then p.general = {} end
+            p.general.localFont = true
+        end
+    end
+end
+
 local function migrate(sv)
     if type(sv.profileData) ~= "table" then sv.profileData = {} end
     local pd = sv.profileData
@@ -923,75 +1039,7 @@ local function migrate(sv)
         end
         sv.profiles = nil
     end
-    for _, p in pairs(pd) do
-        if type(p) == "table" and not p.gradients1 then
-            p.gradients1 = true
-            DB.GradientsOn(p.modules)
-        end
-        if type(p) == "table" and not p.hiddenBars1 then
-            p.hiddenBars1 = true
-            DB.KeepBars5to8(p)
-        end
-        if type(p) == "table" and not p.backs1 then
-            p.backs1 = true
-            DB.OwnBacks(p)
-        end
-        if type(p) == "table" and not p.tagLetters1 then
-            p.tagLetters1 = true
-            DB.KeepEnglishTags(p)
-        end
-        if type(p) == "table" and not p.tipStyle1 then
-            p.tipStyle1 = true
-            DB.KeepSimpleTips(p)
-        end
-        if type(p) == "table" and not p.procsOff1 then
-            p.procsOff1 = true
-            DB.ProcsOff(p)
-        end
-        if type(p) == "table" and not p.lastLightOff1 then
-            p.lastLightOff1 = true
-            DB.LastLightOff(p)
-        end
-        if type(p) == "table" and not p.plateLow1 then
-            p.plateLow1 = true
-            DB.KeepPlateHeight(p)
-        end
-        if type(p) == "table" and not p.questDone1 then
-            p.questDone1 = true
-            DB.KeepQuestItems(p)
-        end
-        if type(p) == "table" and not p.bgTimersOff1 then
-            p.bgTimersOff1 = true
-            DB.BgTimersOff(p)
-        end
-        if type(p) == "table" and not p.xpEmpty1 then
-            p.xpEmpty1 = true
-            DB.KeepEmptyXPBar(p)
-        end
-        if type(p) == "table" and not p.inspectStats1 then
-            p.inspectStats1 = true
-            DB.InspectStatsOff(p)
-        end
-        if type(p) == "table" and not p.socialRetail1 then
-        p.socialRetail1 = true
-        DB.SocialOff(p)
-    end
-    if type(p) == "table" and not p.ahDisenchant1 then
-            p.ahDisenchant1 = true
-            DB.DisenchantTipOff(p)
-        end
-        if type(p) == "table" and not p.barEnds1 then
-            p.barEnds1 = true
-            DB.SplitBarEnds(p)
-        end
-        if type(p) == "table" and not p.localFont1 then
-            p.localFont1 = true
-            if DB.NonLatinClient() then
-                if type(p.general) ~= "table" then p.general = {} end
-                p.general.localFont = true
-            end
-        end
-    end
+    for _, p in pairs(pd) do DB.UpgradeProfile(p) end
     if type(sv.characters) ~= "table" then sv.characters = {} end
     for key, v in pairs(sv.characters) do
         if type(v) ~= "table" then sv.characters[key] = { install = v } end
@@ -1124,7 +1172,7 @@ function DB.OnLogin()
     if DUI.InstallerDraft and DB.CharKey() then DUI.InstallerDraft.RestoreSaved() end
     if DB.CharKey() then
         local c = DB.Character()
-        c.lastSpec = DB.SpecGroup()
+        c.lastSpec = DB.SpecSlot() or c.lastSpec
         -- Removed from the lists by hand (DUI.Alts.Forget), and here after all.
         c.forgotten = nil
     end
@@ -1202,6 +1250,15 @@ end
 -- switches become styles before wrong kinds are dropped.
 DB.RegisterUpgrade(DB.NameStyles)
 
+-- Takes the values that match the defaults out of a profile's tables.
+function DB.StripProfile(p)
+    if type(p.general) == "table" then DB.StripDefaults(p.general, DB.GENERAL_DEFAULTS) end
+    for name, defaults in pairs(moduleDefaults) do
+        local t = type(p.modules) == "table" and p.modules[name]
+        if type(t) == "table" then DB.StripDefaults(t, defaults) end
+    end
+end
+
 -- Only what differs from the defaults is saved, in every profile. The unsaved
 -- stand-in isn't saved at all.
 function DB.OnLogout()
@@ -1211,11 +1268,7 @@ function DB.OnLogout()
         if type(p) == "table" and p.unsaved then
             sv.profileData[name] = nil
         elseif type(p) == "table" then
-            if type(p.general) == "table" then DB.StripDefaults(p.general, DB.GENERAL_DEFAULTS) end
-            for name, defaults in pairs(moduleDefaults) do
-                local t = type(p.modules) == "table" and p.modules[name]
-                if type(t) == "table" then DB.StripDefaults(t, defaults) end
-            end
+            DB.StripProfile(p)
         end
     end
 end

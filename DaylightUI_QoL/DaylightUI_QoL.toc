@@ -40,5 +40,8 @@ LastLight.lua
 Fishing.lua
 CursorRing.lua
 Battleground.lua
+CombatLog.lua
+TalkingHead.lua
+Keystone.lua
 Options.lua
 Module.lua

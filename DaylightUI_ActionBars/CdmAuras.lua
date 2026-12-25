@@ -1675,6 +1675,11 @@ for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLC
     "UNIT_SPELL_HASTE" }) do
     clipCasts:RegisterUnitEvent(e, "player")
 end
+if DUI.IS_RETAIL then   -- an Evoker's empowered casts
+    for _, e in ipairs({ "UNIT_SPELLCAST_EMPOWER_START", "UNIT_SPELLCAST_EMPOWER_UPDATE", "UNIT_SPELLCAST_EMPOWER_STOP" }) do
+        clipCasts:RegisterUnitEvent(e, "player")
+    end
+end
 for _, e in ipairs({ "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED" }) do clipCasts:RegisterEvent(e) end
 clipCasts:SetScript("OnEvent", function(_, event, _, _, sid)
     if event == "UNIT_SPELL_HASTE" or event == "SPELLS_CHANGED" or event == "PLAYER_EQUIPMENT_CHANGED" then
@@ -1687,7 +1692,7 @@ clipCasts:SetScript("OnEvent", function(_, event, _, _, sid)
     -- A cast with a cast time started the global cooldown as it began; an instant
     -- does as it goes off.
     if sid and (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START"
-        or (event == "UNIT_SPELLCAST_SUCCEEDED" and castTime(sid) == 0 and castEnd <= GetTime())) then
+        or event == "UNIT_SPELLCAST_EMPOWER_START" or (event == "UNIT_SPELLCAST_SUCCEEDED" and castTime(sid) == 0 and castEnd <= GetTime())) then
         startGcd(sid)
     end
     clipCheck()

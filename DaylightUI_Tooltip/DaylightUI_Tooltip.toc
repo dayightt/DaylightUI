@@ -16,6 +16,7 @@
 
 Defaults.lua
 Tooltip.lua
+Specs.lua
 Rich\Read.lua
 Rich\Panel.lua
 Rich\Layout.lua

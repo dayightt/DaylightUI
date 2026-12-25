@@ -386,22 +386,34 @@ end
 
 -- Each faction is counted from when it was first seen watched. Watching one
 -- again picks up what it gained meanwhile, since a standing only adds up
--- (across ranks too). A loss isn't counted.
+-- (across ranks too). A loss isn't counted. On retail a renown, a friendship and a
+-- paragon cache start over at each rank, so the rank is kept as well (the XP
+-- bar's reading knows them all).
 function DT.RepSeen()
     local d, id, standing = watched()
     if not d then return end
+    local r = DUI.IS_RETAIL and ns.XP.ReadRep()
+    if DUI.IS_RETAIL then
+        if not r then return end
+        standing = r.word and not r.ready and 0 or r.value   -- a full bar has no numbers
+    end
     local s, c = saved("repSession")
     if not s then
         s = { start = GetTime(), factions = {} }
         c.repSession = s
     end
     local f = s.factions[id]
-    if not f then
-        s.factions[id] = { start = GetTime(), gained = 0, cur = standing }
+    if not f or (r and not f.rank) then
+        s.factions[id] = { start = GetTime(), gained = 0, cur = standing, rank = r and r.rank, max = r and r.max }
         return
     end
-    addGain(f, standing - f.cur)
+    if r and r.rank > f.rank then
+        addGain(f, math.max(0, f.max - f.cur) + standing)
+    else
+        addGain(f, standing - f.cur)
+    end
     f.cur = standing
+    if r then f.rank, f.max = r.rank, r.max end
 end
 
 -- A click, or a new login: both counts start over.
@@ -1584,6 +1596,10 @@ DT.TEXTS = {
                 if type(name) == "string" then line(L["Faction"], name) end
                 rateLines(rate, recent, gained, spent)
                 local nextAt, standing = known(d.nextReactionThreshold), known(d.currentStanding)
+                if DUI.IS_RETAIL then
+                    local r = ns.XP.ReadRep()
+                    nextAt, standing = r and not r.word and r.max, r and r.value
+                end
                 if type(nextAt) == "number" and type(standing) == "number" and nextAt > standing then
                     line(L["Next standing in"], timeTo(nextAt - standing, rate))
                 end

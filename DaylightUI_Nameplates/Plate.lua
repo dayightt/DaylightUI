@@ -576,6 +576,10 @@ function Plate.Create(parent, sample)
     cls.halo:SetPoint("CENTER")
     cls.icon = cls:CreateTexture(nil, "OVERLAY")
     cls.icon:SetAllPoints(cls)
+    -- Cuts a square picture (retail's spec icons) round, like the halo.
+    cls.round = cls:CreateMaskTexture()
+    cls.round:SetTexture(DUI.MEDIA .. "crest-disc.png", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    cls.round:SetAllPoints(cls)
     cls:Hide()
     p.classIcon = cls
     p.nameFrame = words
@@ -2669,11 +2673,12 @@ Plate.CLASS_ICON_LIFT = 1 -- above the name: the gap under it
 Plate.CLASS_ICON_SIDES = { before = true, after = true, above = true }
 
 -- The file and coordinates for a class's icon: the unit frames' pick, or
--- Daylight UI's own set when that module is off.
-function Plate.ClassIconArt(token)
+-- Daylight UI's own set when that module is off. who = the unit, whose spec's
+-- icon it is when that's picked (retail). The last return: a square picture.
+function Plate.ClassIconArt(token, who)
     if type(DUI.ClassIcon) == "function" then
-        local file, l, r, t, b = DUI.ClassIcon(token)
-        if file then return file, l or 0, r or 1, t or 0, b or 1 end
+        local file, l, r, t, b, square = DUI.ClassIcon(token, who)
+        if file then return file, l or 0, r or 1, t or 0, b or 1, square end
     end
     if type(token) ~= "string" or not DUI.Gradients.CLASS_IDS[token] then return nil end
     return DUI.MEDIA .. "class\\" .. string.lower(token) .. ".tga", 0, 1, 0, 1
@@ -2711,14 +2716,21 @@ function Plate.ClassIconRoom(p, c, side)
     return Plate.ClassIconSize(p, c) + (side == "above" and Plate.CLASS_ICON_LIFT or Plate.CLASS_ICON_GAP)
 end
 
--- token: the unit's class, or nil for none.
-function Plate.ShowClassIcon(p, token)
+-- token: the unit's class, or nil for none. who: a sample, not the plate's unit.
+function Plate.ShowClassIcon(p, token, who)
     local cls = p.classIcon
     if not cls then return end
     local c = Plate.Cfg(p)
-    local file, l, r, t, b
-    if token and Plate.ClassIconSide(p, c) and p.name:IsShown() then file, l, r, t, b = Plate.ClassIconArt(token) end
+    local file, l, r, t, b, square
+    if token and Plate.ClassIconSide(p, c) and p.name:IsShown() then
+        file, l, r, t, b, square = Plate.ClassIconArt(token, who or p.unit)
+    end
     if file then
+        square = square == true
+        if cls.square ~= square then
+            cls.square = square
+            if square then cls.icon:AddMaskTexture(cls.round) else cls.icon:RemoveMaskTexture(cls.round) end
+        end
         cls.icon:SetTexture(file)
         cls.icon:SetTexCoord(l, r, t, b)
         p.classIconOn = Plate.PlaceClassIcon(p)

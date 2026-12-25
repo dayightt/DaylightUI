@@ -768,7 +768,7 @@ T.test("mobBar bottom and addonLines mixed/hidden become layouts once", function
     T.isnil(t.mobBar, "the old key goes")
     T.isnil(t.addonLines)
     T.eq(t.layout.mob, "quests|facts,target,addons|health", "the bar at the end, other addons with the facts")
-    T.eq(t.layout.player, "guild,zone,ilvl,target,addons|health,power,buffs")
+    T.eq(t.layout.player, "guild,zone,ilvl,target,talents,addons|health,power,buffs")
     T.eq(t.layout.item, "numbers,stats|effects,set,facts,quote,addons|made|foot")
     T.eq(t.layout.spell, "tiles,cooldown,desc,reagents,facts,addons")
     T.eq(t.tipUpgrade, 2)
@@ -920,7 +920,7 @@ T.test("a list drag shows the insert line at the nearest slot and the piece land
     T.eq(at, sl.y, "at the nearest slot")
     T.truthy(lifted, "the piece rode in its lifted box")
     T.falsy(strip.Lifted():IsShown(), "and put down")
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "guild,ilvl,target|zone|health,power,buffs|addons", "a section of its own")
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "guild,ilvl,target,talents|zone|health,power,buffs|addons", "a section of its own")
     T.eq(strip.Selected(), "Zone", "picked")
     -- Onto the tray: hidden.
     b = spot(P, "Zone")
@@ -939,7 +939,7 @@ T.test("a list drag shows the insert line at the nearest slot and the piece land
     sl = slotWhere(b, function(s) return not s.new and s.section == 1 and s.index == 0 end)
     drag(P, b, 40, sl.y)
     T.eq(DaylightUI:Get("Tooltip", "pieces.player.zone"), true, "a drop back turns it on")
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "zone,guild,ilvl,target|health,power,buffs|addons",
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "zone,guild,ilvl,target,talents|health,power,buffs|addons",
         "at the top of the first section; its empty section closed")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -951,7 +951,7 @@ T.test("a list drag dropped outside any slot changes nothing; nor does a window 
     local b = spot(P, "Guild")
     local shown = drag(P, b, 1500, 40)
     T.falsy(shown, "far off the card: no line")
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), stub.tooltip.RichLayout.DefaultText("player"), "nothing moved")
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), stub.tooltip.DEFAULTS.layout.player, "nothing moved")
     T.eq(DaylightUI:Get("Tooltip", "pieces.player.guild"), true)
     -- Held, then the window closes: dropped unsaved.
     b = spot(P, "Guild")
@@ -967,7 +967,7 @@ T.test("a list drag dropped outside any slot changes nothing; nor does a window 
     stub.FinishFade(P.Frame())
     T.falsy(P.Frame():IsShown(), "the window closed")
     T.falsy(strip.Lifted():IsShown(), "the lifted box goes")
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), stub.tooltip.RichLayout.DefaultText("player"), "still nothing moved")
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), stub.tooltip.DEFAULTS.layout.player, "still nothing moved")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -981,12 +981,12 @@ T.test("the arrow keys move the picked piece one slot; dots never show for a lis
     T.truthy(strip.keys:IsKeyboardEnabled(), "picked: the arrows are ours")
     local press = strip.keys:GetScript("OnKeyDown")
     press(strip.keys, "UP")
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "guild,ilvl,zone,target|health,power,buffs|addons", "one up")
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "guild,ilvl,zone,target,talents|health,power,buffs|addons", "one up")
     press(strip.keys, "DOWN")
     press(strip.keys, "DOWN")
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "guild,zone,target,ilvl|health,power,buffs|addons", "two down")
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "guild,zone,target,ilvl,talents|health,power,buffs|addons", "two down")
     press(strip.keys, "LEFT")
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "guild,zone,target,ilvl|health,power,buffs|addons", "sideways: nothing")
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "guild,zone,target,ilvl,talents|health,power,buffs|addons", "sideways: nothing")
     b = spot(P, "Guild")
     drag(P, b, 40, 30)
     T.eq(strip.DotsShown(), 0, "no dots")
@@ -1010,7 +1010,7 @@ T.test("a piece only lands on a slot: never in the header, never sideways", func
     end
     -- Dropped high up on the header: it lands on the first slot below it.
     drag(P, b, 40, 2)
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "target|guild,zone,ilvl|health,power,buffs|addons",
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), "target|guild,zone,ilvl,talents|health,power,buffs|addons",
         "on the top line, a section of its own")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

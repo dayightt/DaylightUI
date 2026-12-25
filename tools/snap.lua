@@ -413,6 +413,17 @@ local RECIPES = {
         stub.FireEvent("PLAYER_FOCUS_CHANGED")
         stub.EnterCombat()
     end },
+    specboard = { about = "retail's Portrait Icons page: every spec on one board [class|npc]", game = "retail", world = "retailworld",
+        without = { "actionbars", "bags", "quests", "auctionhouse" }, before = function(RW)
+            RW.Player({ class = "WARRIOR", spec = 1 })
+            stub.installedAddOns.JiberishIcons = true
+        end, open = function(DUI, arg)
+            stub.addonMeta.JiberishIcons = { Title = "Jiberish Fabled Icons" }
+            DUI:Set("UnitFrames", "portraits.icons", arg == "class" and "daylight" or "gamespec")
+            DUI.OptionsPanel.Show("UnitFrames.portraits")
+            if arg == "npc" then DUI:GetModule("UnitFrames").ns.SpecBoard.Pick(nil, nil) end
+            return _G.DaylightUIOptions
+        end },
     portraiticons = { about = "the portrait icon gallery, Jiberish and two plugins' sets in [all|npc|a class token]", before = function()
         stub.installedAddOns.JiberishIcons = true
     end, open = function(DUI, arg)
@@ -956,6 +967,30 @@ local RECIPES = {
             LW.Land(_G.LossOfControlFrame, v(LOSS_OF_CONTROL_DISPLAY_STUN), v(135860), v("4.2"), 2, dur)
             local h = _G.LossOfControlFrame
             return h
+        end },
+    talkinghead = { about = "retail's talking head, two of four lines in [long: many words; one: a single line; sample: test mode]",
+        game = "retail", world = "headworld", before = function(HW) HW.Install() end, open = function(DUI, kind, HW)
+            stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            stub.RunTimers()
+            local Head = stub.skins.TalkingHead
+            if kind == "sample" then
+                DUI.SetTestMode(true)
+                stub.RunTimers()
+                return Head.sample
+            end
+            local words = "The elements are restless, champion. Something stirs beneath the Maelstrom, and they will not name it."
+            if kind == "long" then words = words .. " Go to the Earthen Ring at once, tell them what you have seen here, and do not come back without an answer. I will hold the shore until then." end
+            HW.Say({ name = "Thrall", text = words, line = 0, lines = kind == "one" and 1 or 4, new = true, duration = 8 })
+            local d = DUI.Motion.Driver()
+            for _ = 1, 30 do stub.RunOnUpdate(d, 0.05) end
+            if kind ~= "one" then
+                HW.Say({ name = "Thrall", text = words, line = 1, lines = 4, duration = 8 })
+                for _ = 1, 30 do stub.RunOnUpdate(d, 0.05) end
+            end
+            -- The game's fade in, which the fake one doesn't run.
+            HW.frame.MainFrame.Model:SetAlpha(1)
+            HW.frame.MainFrame.CloseButton:SetAlpha(1)
+            return Head.frame
         end },
     loot = { about = "the loot window on a corpse [long: enough to scroll]", world = "lootworld",
         before = function(LW) LW.Install() end, open = function(_, kind, LW)
@@ -1619,6 +1654,27 @@ local RECIPES = {
         end
         settle()
         return _G.DaylightUISocial
+    end },
+    lfgretail = { about = "retail: the group finder window [page id: dungeons, find:2, group, keys... | locked | badges | plunder | remix]",
+      game = "retail", world = "lfgretail", without = { "module", "actionbars", "infopanel", "chat", "quests", "bags", "buffs" }, before = function(LR, arg)
+        LR.world({ plunder = arg == "plunder", remix = arg == "remix", level = arg == "locked" and 20 or 90,
+            locked = arg == "locked" and { lfr = "Requires level 80.", rated = "Requires level 90.", training = "Requires level 30." } or nil })()
+      end, open = function(DUI, arg, LR)
+        local R = DUI.Lfg.Retail
+        if arg == "badges" then
+            local P = R.Pages
+            P.dungeons = { badge = function() return { text = "4:12", ink = "GOOD", quiet = true } end }
+            P.quick = { badge = function() return { text = "bonus", ink = "MONEY", icon = "Interface\\Icons\\INV_Shield_06" } end }
+            P.rated = { badge = function() return { text = "1840" } end }
+            P.find = { badge = function(id) return id == "find:2" and { text = "2", ink = "pop" } or nil end }
+            P.group = { badge = function() return { text = "3 new", ink = "pop" } end }
+            P.keys = { badge = function() return { text = "2541", color = { 0.64, 0.21, 0.93 } } end }
+            P.whispers = { badge = function() return { text = "2", ink = "pop" } end }
+        end
+        R.page = arg == "locked" and "raidfinder" or arg and (arg == "group" or arg == "who" or arg:find(":")) and arg or "find:2"
+        LR.Key("finder")
+        LR.Settle(30)
+        return R.frame
     end },
     socialretail = { about = "retail: the social window [game tab number: 1 friends, 6 allies, 3 quick join, 2 requests, 5 recruit, 4 raid | rewards | older | card | join | link | filter]",
       game = "retail", world = "socialworld", before = function()

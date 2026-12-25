@@ -23,7 +23,9 @@ S.ON = DUI.IS_RETAIL == true
 
 S.CLOCK = 25                    -- the time left in a key, the biggest text of the list
 S.BAR_Y = 37                    -- the time bar, below the clock
-S.MARKS = { { 0.2, "+2" }, { 0.4, "+3" } }   -- share of the time that must be left for each upgrade
+S.MARKS = { { 0.2, "+2" }, { 0.4, "+3" } }   -- share of the dungeon's own time that must be left for each upgrade
+-- Challenger's Peril adds 90 seconds to the clock but not to the dungeon's own time.
+S.PERIL, S.PERIL_TIME = 152, 90
 S.RUN_H, S.WAVE_H = 63, 52      -- a key with its marks, a Proving Grounds wave without
 S.AFFIX, S.AFFIX_STEP = 16, 19
 S.STRIP_H = 22                  -- a delve's lives and powers
@@ -126,8 +128,14 @@ local function readKey(id)
                   depleted = charged == false or nil, deaths = num(deaths) or 0, lost = num(lost) or 0 }
     for _, a in ipairs(list(affixes)) do
         if num(a) then run.affixes[#run.affixes + 1] = a end
+        if num(a) == S.PERIL and limit > S.PERIL_TIME then run.extra = S.PERIL_TIME end
     end
     return run
+end
+
+-- The seconds that must be left on a run for an upgrade.
+function S.MarkAt(run, share)
+    return math.floor(share * (run.limit - (run.extra or 0)) + 0.5)
 end
 
 local function readWave(id)
@@ -574,7 +582,7 @@ local function newRun(f)
         local label = Style.Text(f, Style.SIZE.tiny, "CENTER", ns.MEDIA.font)
         label:SetText(m[2])
         label.english = true
-        f.marks[i] = { line = t, label = label, at = m[1] }
+        f.marks[i] = { line = t, label = label, share = m[1] }
     end
 end
 
@@ -587,7 +595,7 @@ local function paintClock(f)
     ink(f.time, left <= 0 and Style.INK.BAD or Style.INK.VALUE)
     f.bar:SetValue(left)   -- a second is a tenth of a pixel: nothing to ease
     for _, m in ipairs(f.marks) do
-        ink(m.label, left / run.limit >= m.at and Style.INK.GOOD or Style.INK.OFF)
+        ink(m.label, left >= S.MarkAt(run, m.share) and Style.INK.GOOD or Style.INK.OFF)
     end
 end
 
@@ -625,7 +633,7 @@ local function paintRun(f, b, look)
     f.bar:SetMinMaxValues(0, run.limit)
     Look.PaintBar(f.bar, look)
     for _, m in ipairs(f.marks) do
-        local x = (w - 2) * m.at
+        local x = (w - 2) * S.MarkAt(run, m.share) / run.limit
         m.line:SetShown(not run.wave)
         m.label:SetShown(not run.wave)
         m.line:ClearAllPoints()

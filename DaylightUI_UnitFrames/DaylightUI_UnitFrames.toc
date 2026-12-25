@@ -18,6 +18,7 @@
 Skyriding.lua
 Defaults.lua
 UnitFrames.lua
+UnitSpec.lua
 Colors.lua
 CastBar.lua
 Swing.lua
@@ -68,6 +69,7 @@ PageSample.lua
 Sweep.lua
 Layers.lua
 IconGallery.lua
+SpecBoard.lua
 Options.lua
 ResourceOptions.lua
 Module.lua

@@ -989,13 +989,15 @@ end
 local timersOff = function(get) return get("totemTimers") ~= true end
 local timerItems = {
     { type = "toggle", key = "totemTimers", label = "Show totem timers",
-      desc = "A countdown icon for each totem you have down." },
+      desc = DaylightUI.IS_RETAIL and "A countdown icon for each totem, guardian or other summon you have out."
+          or "A countdown icon for each totem you have down." },
     { type = "slider", key = "totemTimersSize", label = "Size", min = 50, max = 200, step = 5,
       desc = "How big the totem timers are, in percent.", disabled = timersOff },
     { type = "slider", key = "totemTimersGap", label = "Spacing", min = 0, max = 20, step = 1,
       desc = "The space between two totem timers.", disabled = timersOff },
     { type = "toggle", key = "totemTimersElements", label = "Color by element",
       desc = "Each timer's edge in its element's color: fire, earth, water or air. Off, they share the usual border color.",
+      hidden = function() return DaylightUI.IS_RETAIL end,
       disabled = timersOff },
     { type = "toggle", key = "totemTimersSwipe", label = "Show the sweep",
       desc = "A dark sweep across each icon as its totem runs out.", disabled = timersOff },
@@ -1016,11 +1018,11 @@ local shownAs = {}
 local barChoices = {}
 for _, def in ipairs(ns.Bars.DEFS) do
     local cards, vis = barCards(def)
-    -- Retail's totem frame stays the game's, so its bar has no timers card.
-    if def.key == "totem" and not DUI.IS_RETAIL then
+    if def.key == "totem" then
         -- Right under the bar's own cards: it belongs with them.
         cards[#cards + 1] = { label = "Totem timers", items = timerItems, stack = true,
-            desc = "The countdown icons for your totems, above the player frame. Move them in unlock mode." }
+            desc = DUI.IS_RETAIL and "The countdown icons for your totems, guardians and other summons, above the player frame. Move them in unlock mode. They need Daylight UI's player frame: the game's own shows them itself."
+                or "The countdown icons for your totems, above the player frame. Move them in unlock mode." }
     end
     local key = "bars." .. def.key .. ".visible"
     local function on()

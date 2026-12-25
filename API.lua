@@ -65,6 +65,7 @@ function DUI.WithSource(src, fn, ...)
     source = src
     return sourceDone(DUI.SafeReturn(fn, ...))
 end
+function Report.Source() return source end
 
 local FRAME_EVENTS = { FrameMade = true, FrameUnitChanged = true, FrameRemoved = true, FrameStyled = true,
     FrameThreat = true }

@@ -104,14 +104,20 @@ local function bareEnchant(text)
     return text:match(pattern) or text
 end
 
--- Slots that take a permanent enchant: enchanting's, plus head, leg and
--- shoulder enchants.
-Gear.ENCHANTABLE = { Head = true, Shoulder = true, Back = true, Chest = true, Wrist = true, Hands = true,
-    Legs = true, Feet = true, MainHand = true, SecondaryHand = true, Ranged = true }
+-- Slots that take a permanent enchant. On Forever: enchanting's, plus head, leg and
+-- shoulder enchants. On retail: what Midnight's enchants and leg kits go on, from the
+-- game's item tables (12.1.7: ItemSparse, SpellEquippedItems). It has none for cloaks
+-- or bracers any more. Gloves only take a drop meant for delves, so they are left out.
+Gear.ENCHANTABLE = DUI.ForGame(
+    { Head = true, Shoulder = true, Back = true, Chest = true, Wrist = true, Hands = true,
+      Legs = true, Feet = true, MainHand = true, SecondaryHand = true, Ranged = true },
+    { Head = true, Shoulder = true, Chest = true, Legs = true, Feet = true, Finger0 = true, Finger1 = true,
+      MainHand = true, SecondaryHand = true })
+Gear.SHIELD_ENCHANTS = DUI.IS_FOREVER
 
 -- Whether this item could carry an enchant it doesn't have. An off hand takes
--- one as a weapon or a shield (not a held-in-off-hand item), a ranged slot
--- only as a bow, gun or crossbow (a scope), never a wand, thrown or relic.
+-- one as a weapon, on Forever as a shield too (not a held-in-off-hand item), a
+-- ranged slot only as a bow, gun or crossbow (a scope), never a wand, thrown or relic.
 function Gear.MissingEnchant(e)
     if e.empty or e.enchant or not Gear.ENCHANTABLE[e.key] then return false end
     if e.key ~= "SecondaryHand" and e.key ~= "Ranged" then return true end
@@ -119,7 +125,7 @@ function Gear.MissingEnchant(e)
     if not (e.link and get) then return false end
     local _, _, _, _, _, class, sub = get(e.link)
     if e.key == "Ranged" then return class == 2 and Gear.AMMO_WEAPONS[sub] == true end
-    return class == 2 or (class == 4 and sub == 6)
+    return class == 2 or (Gear.SHIELD_ENCHANTS and class == 4 and sub == 6)
 end
 
 function Gear.Enchant(link, slotId, unit)

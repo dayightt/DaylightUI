@@ -112,7 +112,7 @@ T.test("the Gradients page: a row per pair, swatches, resets", function()
     T.eq(#page.groups[2].items, #G.Keys("class") - 4, "not the four classes this client has not got")
 
     local picked
-    _G.ColorPickerFrame = { SetupColorPickerAndShow = function(_, info) picked = info end,
+    _G.ColorPickerFrame = { IsShown = function() return picked ~= nil end, SetupColorPickerAndShow = function(_, info) picked = info end,
                             GetColorRGB = function() return 0.1, 0.2, 0.3 end }
     DUI.OptionsPanel.Show("gradients")
     local row = gradientRow(DUI.OptionsPanel.PageFrame(), "Rogue")

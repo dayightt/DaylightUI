@@ -824,7 +824,8 @@ function Tip.AddExtras(tip, unit)
             end
         end
     end
-    -- The rich card draws the buffs, the target and the zone itself.
+    ns.TipSpecs.Want(tip, unit)
+    -- The rich card draws the buffs, the target, the zone and the spec itself.
     if ns.Rich.On(tip) then return end
     -- The same switch hides it in every style: in a battleground every player
     -- around is in the raid, so the line showed on all of them.
@@ -857,6 +858,8 @@ function Tip.AddExtras(tip, unit)
             end
         end
     end
+    -- Last, so nothing above it moves when the answer lands.
+    ns.TipSpecs.Lines(tip, unit)
 end
 
 Tip.TARGET_LABEL = L["Target:"]

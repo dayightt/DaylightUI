@@ -66,6 +66,12 @@ T.test("Daylight Special: holds nothing personal and needs no other addon", func
     T.isnil(DUI.DB.GetPath(P.PRESETS[NAME], "ActionBars.bars.main.autoPage"), "bar 1 still follows stances and forms")
 end)
 
+T.test("Daylight Special: made now it has talent specs on tooltips, and is never asked about them", function()
+    local tip = login().Profiles.ReadyData(NAME).modules.Tooltip
+    T.truthy(tip.showSpec ~= false)
+    T.isnil(tip.specAsk)
+end)
+
 T.test("Daylight Special: built as made, and every frame it places stays on screens of other sizes", function()
     local DUI = login()
     local P = DUI.Profiles

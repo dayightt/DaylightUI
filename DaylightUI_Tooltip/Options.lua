@@ -64,8 +64,7 @@ local function pieceChoices()
         items[#items + 1] = { type = "button", label = c.reset, text = "Reset",
             confirm = true, since = SINCE, hidden = notRich, desc = c.resetDesc,
             func = function()
-                local L = ns.RichLayout
-                DaylightUI:Set("Tooltip", "layout." .. c.id, L.DefaultText(c.id))
+                DaylightUI:Set("Tooltip", "layout." .. c.id, ns.DEFAULTS.layout[c.id])
             end }
         out[#out + 1] = { id = c.id, label = c.label, items = items }
     end
@@ -250,6 +249,9 @@ ns.OPTIONS = { pages = {
         { label = "Player and creature lines", items = {
             { type = "toggle", key = "showTarget", label = "Show who they're targeting",
               desc = "Who a player or creature is targeting, in their color (\">> You <<\" when it's you)." },
+            { type = "toggle", key = "showSpec", label = "Talent spec", since = "3.2",
+              desc = "Another player's talent spec and points (\"Fury Warrior\", \"5 / 46 / 0\"), from the talent tree with the most points. Rest your mouse on someone close by for a moment and it looks them up, then remembers them. Not in a fight.",
+              hidden = function() return DaylightUI.IS_RETAIL end },
             { type = "toggle", key = "guildRank", label = "Guild rank", desc = "A player's guild rank, after their guild name." },
             { type = "toggle", key = "buffs", label = "Friendly players' buffs",
               desc = "A friendly player's buffs as a row of small icons, so you can see what they're missing before you rebuff. Not in combat: the game hides other players' buffs then." },

@@ -1023,9 +1023,23 @@ function Manager.Start()
     end)
     -- Total RP 3 learned a roleplay name (DUI.UnitName).
     DUI.On("NamesChanged", function() Manager.Each(ns.Plate.UpdateName) end)
+    -- Somebody's spec got known, or changed (retail).
+    DUI.On("PlayerSpec", function(guid)
+        Manager.Each(function(p)
+            local theirs = p.classIconOn and p.unit and UnitGUID(p.unit)
+            if not DUI.IsSecret(theirs) and theirs == guid then ns.Plate.ShowClassIcon(p, ns.Plate.ClassIconToken(p)) end
+        end)
+    end)
     -- The veil color lives on Unit Frames > Colors.
     DUI.On("SettingChanged", function(scope, path)
-        if scope ~= "UnitFrames" or path ~= "colors.dotTint" then return end
+        if scope ~= "UnitFrames" then return end
+        -- The class icons are the ones picked on Portrait Icons.
+        if type(path) == "string" and path:find("^portraits%.") then
+            Manager.Each(function(p)
+                if p.classIconOn then ns.Plate.ShowClassIcon(p, ns.Plate.ClassIconToken(p)) end
+            end)
+        end
+        if path ~= "colors.dotTint" then return end
         local tint = DUI.Dots.Tint()
         Manager.Each(function(p) DUI.Dots.TintVeil(p.dotVeil, tint) end)
     end)

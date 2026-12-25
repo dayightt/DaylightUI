@@ -40,13 +40,26 @@ end
 
 local function wornBy(token) return pickOf(token) or get("icons") end
 
+-- Takes back the picks of single specs (retail), of one class or of all.
+function G.ClearSpecs(token)
+    local t = get("specIcons")
+    if type(t) ~= "table" then return end
+    local ids = {}
+    for id in pairs(t) do
+        local s = token and ns.UnitSpec.Info(tonumber(id))
+        if not token or s and s.token == token then ids[#ids + 1] = id end
+    end
+    for _, id in ipairs(ids) do set("specIcons." .. id, nil) end
+end
+
 local function clearPicks()
+    G.ClearSpecs()
     for _, token in ipairs(UF.ICON_CLASSES) do
         if pickOf(token) then set("classIcons." .. token, nil) end
     end
 end
 
-local function useAll(key)
+function G.UseAll(key)
     clearPicks()
     set("icons", key)
 end
@@ -275,7 +288,7 @@ local function newCard()
         c.icons[i] = b
     end
     c:SetScript("OnClick", function()
-        if G.view == "npc" then useNpc(c.key) else useAll(c.key) end
+        if G.view == "npc" then useNpc(c.key) else G.UseAll(c.key) end
     end)
     return c
 end
@@ -337,6 +350,9 @@ end
 local function hideFrom(pool, n)
     for i = n, #pool do pool[i]:Hide() end
 end
+
+-- For retail's board (SpecBoard.lua).
+G.kit = { get = get, set = set, useNpc = useNpc, npcArt = npcArt, className = className, lit = makeLit, nth = nth, hideFrom = hideFrom }
 
 -- ---------------------------------------------------------------------
 -- The page

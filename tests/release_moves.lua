@@ -12,5 +12,7 @@ return {
     values = {},
     frames = {},
     plates = {},
-    retail = { values = {}, frames = {}, plates = {} },
+    retail = { values = {
+        ["GroupFinder.enabled"] = "retail's window didn't exist in 3.1, so the switch did nothing: the game's opened and still does",
+    }, frames = {}, plates = {} },
 }

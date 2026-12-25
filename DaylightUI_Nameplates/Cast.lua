@@ -415,10 +415,12 @@ function Cast.Update(p)
     -- can come without a display name, and then the spell's own name stands in.
     -- The flag and spell id are only kept for plugins (Cast.Painted), passed on whole.
     local spell, name, texture, _, _, _, _, ni, spellID = UnitCastingInfo(u)
-    local channel = false
+    local channel, empowered = false, nil
     if type(spell) == "nil" then
-        spell, name, texture, _, _, _, ni, spellID = UnitChannelInfo(u)
-        channel = type(spell) ~= "nil"
+        spell, name, texture, _, _, _, ni, spellID, empowered = UnitChannelInfo(u)
+        -- An Evoker's empowered cast comes as a channel, but its bar fills.
+        empowered = not DUI.IsSecret(empowered) and empowered == true
+        channel = type(spell) ~= "nil" and not empowered
         -- For most channels the display name is only the word "Channeling", so the spell's
         -- own name goes there. In a fight it can't be compared: its own name too.
         if DUI.IsSecret(name) or name == CHANNELING then name = spell end
@@ -426,7 +428,11 @@ function Cast.Update(p)
     if type(spell) == "nil" then return Cast.Stop(p) end
     if type(name) == "nil" then name = spell end
     local duration
-    if channel then
+    if empowered then
+        -- To the end of the hold at full charge, where the spell lets go by itself.
+        duration = UnitEmpoweredChannelDuration and UnitEmpoweredChannelDuration(u, true)
+        if not duration then duration = UnitChannelDuration and UnitChannelDuration(u) end
+    elseif channel then
         duration = UnitChannelDuration and UnitChannelDuration(u)
     else
         duration = UnitCastingDuration and UnitCastingDuration(u)
