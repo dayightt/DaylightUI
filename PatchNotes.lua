@@ -24,6 +24,7 @@ DUI.PatchNotes = {
         { "Leader tools", "Ready check, Role check and the pull timer can be clicked inside dungeons and raids between fights", "both" },
         { "Cooldown Manager", "Blood Fury and other short buffs used in a fight no longer leave a gap in a group with Slide over when they run out", "both" },
         { "Cooldown Manager", "Hide while buff is up now also takes the dark sweep off tracked buff icons", "both" },
+        { "Quests", "Tracking or untracking a quest with the world map open no longer causes blocked action errors", "both" },
     } },
     { version = "3.1", date = "2026-12-24", summary = "Daylight UI is officially in beta on retail! One download now works on both retail and Forever, with all 13 retail classes. It's a beta: lots of windows aren't built yet and you will run into bugs, but it works and you can play with it today. Both games get a round of fixes, and Forever gets new controller options.", new = {
         { "Beta", "Daylight UI is officially in beta on retail! The same download works on retail and Forever", "retail" },
