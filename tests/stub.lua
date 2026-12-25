@@ -4130,12 +4130,13 @@ end
 _G.HasLFGRestrictions = function() return stub.lfgGroup == true end
 _G.UnitInBattleground = function(u) if u == "player" and stub.inBattleground then return 1 end end
 -- Group calls the game marks HasRestrictions do nothing for addon code in a fight
--- or under the client's restrictions. Each call that ran is logged in
+-- or in chat lockdown (Blizzard's 12.0.5 API notes), not on a restricted map
+-- alone. Each call that ran is logged in
 -- stub.groupCalls as "Name(args)".
 stub.groupCalls = {}
 local function groupCall(name, run)
     return function(...)
-        if stub.combat or next(stub.restrictions or {}) then
+        if stub.combat or stub.chatLocked or stub.restrictions[Enum.AddOnRestrictionType.Chat] then
             stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: " .. name
             return false
         end
