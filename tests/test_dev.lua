@@ -1275,3 +1275,98 @@ T.test("dev: /dui healcheck counts the heal events each raid tile gets in a batt
     DUI.RunCommand("healcheck off")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+do
+    -- /dui lfgclicks: the in-game test of which group finder calls an addon may press.
+
+    local function world(extra)
+        local W = { queued = {}, calls = {}, applied = nil, listed = false, bg = false }
+        local function note(name) return function(...) W.calls[#W.calls + 1] = name; if W.on and W.on[name] then return W.on[name](...) end end end
+        local frame = function(parent) local f = CreateFrame("EditBox", nil, parent); f:SetPoint("CENTER", parent, "CENTER"); f:SetSize(50, 20); return f end
+        local g = {
+            LE_LFG_CATEGORY_LFD = 1, LE_LFG_CATEGORY_RF = 3,
+            GetLFGMode = function(c) return W.queued[c] and "queued" or nil end,
+            GetRandomDungeonBestChoice = function() return 900 end, GetNumRFDungeons = function() return 1 end,
+            GetRFDungeonInfo = function() return 77 end, IsLFGDungeonJoinable = function() return true, true end,
+            ClearAllLFGDungeons = note("clear"), SetLFGDungeon = note("set"), SetLFGRoles = note("roles"), GetLFGRoles = function() return false, false, false, true end,
+            JoinLFG = function(c) W.calls[#W.calls + 1] = "JoinLFG"; W.queued[c] = true end,
+            LeaveLFG = function(c) W.calls[#W.calls + 1] = "LeaveLFG"; W.queued[c] = nil end,
+            JoinSkirmish = note("JoinSkirmish"), GetMaxBattlefieldID = function() return 1 end,
+            GetBattlefieldStatus = function() return W.bg and "queued" or "none" end,
+            AcceptBattlefieldPort = function() W.bg = false end,
+            GetNumBattlegroundTypes = function() return 2 end,
+            LFDQueueFrame = { type = 900 }, LFDQueueFrameFindGroupButton = frame(UIParent),
+            LFGListFrame = { SearchPanel = { SearchBox = frame(UIParent) }, EntryCreation = { Name = frame(UIParent) } },
+            IsInGroup = function() return W.group or false end,
+            C_LFGList = {
+                GetAvailableActivities = function() return { 5 } end, GetActivityInfoTable = function() return { groupFinderActivityGroupID = 9 } end,
+                HasActiveEntryInfo = function() return W.listed end, GetApplicants = function() return {} end,
+                GetFilteredSearchResults = function() return 0, {} end,
+            },
+            Enum = setmetatable({ LFGListFilter = { Recommended = 1, PvE = 4 }, LFGEntryPlaystyle = { None = 0 } }, { __index = _G.Enum }),
+        }
+        local old = {}
+        for k, v in pairs(g) do old[k] = { v = _G[k] }; _G[k] = v end
+        W.Undo = function() for k, o in pairs(old) do _G[k] = o.v end end
+        local ns = {}
+        assert(loadfile("DaylightUI_Dev/LfgClickProbe.lua"))("DaylightUI_Dev", ns)
+        W.P = ns.LfgClickProbe
+        W.Row = function(key) for _, r in ipairs(W.P.ROWS) do if r.key == key then return r end end end
+        return W
+    end
+
+    local function run(name, fn)
+        T.test("dev: lfgclicks " .. name, function()
+            _G.DaylightUIDevDB = nil
+            stub.Load({ game = "retail" })
+            local W = world()
+            local good, err = pcall(fn, W)
+            W.Undo()
+            if not good then error(err, 0) end
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end)
+    end
+
+    run("opens, queues, and takes the queue back by itself", function(W)
+        W.P.Open()
+        T.truthy(W.P.frame:IsShown())
+        local row = W.Row("JoinLFG")
+        W.P.Press(row)
+        stub.RunTimers()
+        T.truthy(row.answer:find("^ok"), row.answer)
+        T.eq(W.queued[1], nil, "left again")
+        T.truthy(row.back:find("taken back"), row.back)
+        T.truthy(_G.DaylightUIDevDB.lfgClicks.JoinLFG:find("ok"))
+    end)
+
+    run("a refused call says so, and never presses in a group", function(W)
+        W.P.Open()
+        local row = W.Row("JoinSkirmish")
+        W.P.Press(row)
+        W.P.OnEvent("ADDON_ACTION_FORBIDDEN", "DaylightUI_Dev", "JoinSkirmish()")
+        stub.RunTimers()
+        T.truthy(row.answer:find("^REFUSED"), row.answer)
+        W.group = true
+        local before = #W.calls
+        W.P.Press(W.Row("JoinLFG"))
+        T.eq(#W.calls, before)
+        T.eq(W.Row("JoinLFG").note, "leave your group first")
+    end)
+
+    run("gives the game its boxes and button back", function(W)
+        local box, button = LFGListFrame.SearchPanel.SearchBox, LFDQueueFrameFindGroupButton
+        local typed = function() end
+        box:SetScript("OnTextChanged", typed)
+        W.P.Open()
+        T.eq(box:GetParent(), W.Row("SearchBox").holder)
+        T.eq(button:GetAlpha(), 0)
+        W.queued[1] = true
+        W.P.OnEvent("LFG_UPDATE")
+        T.truthy(W.Row("GameButton").answer:find("^ok"), "a queue nobody of ours made is the game's button")
+        W.P.frame:Hide()
+        T.eq(box:GetParent(), UIParent)
+        T.eq(box:GetScript("OnTextChanged"), typed)
+        T.eq(button:GetAlpha(), 1)
+        T.eq(W.queued[1], nil, "closing leaves the queue")
+    end)
+end
