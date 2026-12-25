@@ -986,3 +986,283 @@ T.test("nameplates: the options preview's cast follows the text settings", funct
     T.truthy(p.cast.text:IsShown())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Interrupt colors on the cast bars (castKickColor), with a world of their own that runs in both games.
+do
+
+local function newPlate(i)
+    local np = CreateFrame("Frame", "NamePlate" .. i, UIParent)
+    np.UnitFrame = CreateFrame("Button", nil, np)
+    np.UnitFrame.castBar = CreateFrame("StatusBar", nil, np.UnitFrame)
+    function np:CanChangeHitTestPoints() return true end
+    function np:SetAllHitTestPoints(f) self.__hit = f end
+    function np:SetHitTestPoints() self.__hit = "the game's" end
+    function np:ClearAllHitTestPoints() self.__hit = nil end
+    function np:SetStackingBoundsFrame(f) self.__stack = f end
+    return np
+end
+
+local cd -- your interrupt's cooldown: { on = true } while it runs, secret = true in a boss fight
+
+local function login(retail, opts)
+    plates, cd = {}, { on = false }
+    stub.Load({ nameplates = true, game = retail and "retail" or nil, before = function()
+        _G.C_NamePlate = { GetNamePlateForUnit = function(unit)
+            local i = tonumber(string.match(unit, "%d+"))
+            if not i or not stub.units[unit] then return nil end
+            plates[i] = plates[i] or newPlate(i)
+            return plates[i]
+        end }
+        _G.issecure = function() return false end
+        _G.UnitCanAttack = function(_, u) local x = stub.units[u]; return x ~= nil and x.hostile == true end
+        _G.UnitReaction = function(u) local x = stub.units[u]; return x and x.reaction end
+        _G.IsInInstance = function() return false end
+        _G.UnitGroupRolesAssigned = function() return "DAMAGER" end
+        -- The client's: takes a secret flag and hands the picked value back secret.
+        _G.C_CurveUtil = _G.C_CurveUtil or {}
+        _G.C_CurveUtil.EvaluateColorValueFromBoolean = function(v, t, f)
+            local out = stub.Plain(v) and t or f
+            return issecretvalue(v) and stub.Secret(out) or out
+        end
+        stub.units = {
+            player = { name = "Me", class = "WARRIOR", isPlayer = true },
+            nameplate1 = { name = "Searing Whelp", hostile = true, reaction = 2, health = 60, maxHealth = 100, pct = 60 },
+            nameplate2 = { name = "A Friend", hostile = false, reaction = 5, isPlayer = true, class = "MAGE",
+                           health = 90, maxHealth = 100, pct = 90 },
+        }
+    end })
+    stub.knownSpells = { [6552] = true }
+    _G.GetShapeshiftForm = function() return 3 end
+    _G.C_Spell.GetSpellCooldown = function()
+        local start = cd.on and 1 or 0
+        if cd.secret then start = stub.Secret(start) end
+        return { isActive = cd.on == true, isOnGCD = cd.gcd, isEnabled = true, startTime = start, duration = start }
+    end
+    _G.C_Spell.GetSpellCooldownDuration = function() return nil end
+    stub.FireEvent("SPELLS_CHANGED")
+    stub.RunTimers()
+    if not (opts and opts.off) then
+        DaylightUI:Set("Nameplates", "castKickColor", true)
+        stub.RunTimers()
+    end
+    return stub.nameplates
+end
+
+local function added(unit)
+    stub.FireEvent("NAME_PLATE_UNIT_ADDED", unit)
+    stub.RunTimers()
+    return stub.nameplates.Manager.byUnit[unit]
+end
+
+local function cast(p, ni, kind)
+    local u = stub.units[p.unit]
+    u.cast, u.channel = nil, nil
+    u[kind or "cast"] = { name = "Shadow Bolt", texture = 1, notInterruptible = ni, duration = stub.Duration(2) }
+    stub.FireEvent(kind == "channel" and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", p.unit)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end
+
+local function interrupt(on)
+    cd.on = on
+    stub.FireEvent("SPELL_UPDATE_COOLDOWN")
+    stub.RunTimers()
+    local d = DaylightUI.Motion.Driver() -- the blue eases in and out
+    for _ = 1, 4 do if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.05) end end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end
+
+-- What the player sees: is a layer over the fill showing?
+local function shows(tex)
+    return tex ~= nil and tex:IsShown() == true and (stub.Plain(tex:GetAlpha()) or 0) > 0.99
+end
+local function blue(p) return p.cast.look ~= nil and shows(p.cast.look.wait) end
+local function gray(p) return p.cast.look ~= nil and shows(p.cast.look.lock) end
+local function padlock(p) return p.cast.look ~= nil and shows(p.cast.look.icon) end
+
+for _, retail in ipairs({ false, true }) do
+    local game = retail and "retail" or "Forever"
+
+    T.test("interrupt colors, " .. game .. ": off as shipped, and then nothing is drawn over a cast", function()
+        local NP = login(retail, { off = true })
+        T.eq(NP.DEFAULTS.castKickColor, false)
+        local p = added("nameplate1")
+        cd.on = true
+        cast(p, true)
+        T.isnil(p.cast.look and p.cast.look.wait, "no blue layer made")
+        T.isnil(p.cast.look and p.cast.look.lock, "no gray layer made")
+        T.falsy(padlock(p))
+    end)
+
+    T.test("interrupt colors, " .. game .. ": usual color while ready, blue while it cools down, back at once", function()
+        login(retail)
+        local p = added("nameplate1")
+        cast(p, false)
+        T.falsy(blue(p), "ready: the usual color")
+        interrupt(true)
+        T.truthy(blue(p), "used mid-cast: blue")
+        interrupt(false)
+        T.falsy(blue(p), "back mid-cast: the usual color")
+        cd.on = true
+        stub.FireEvent("SPELL_UPDATE_COOLDOWN")
+        cast(p, false)
+        T.truthy(blue(p), "a cast that starts while it cools down: blue at once")
+        cd.gcd = true
+        interrupt(true)
+        T.falsy(blue(p), "only the global cooldown: still ready")
+        cd.gcd = nil
+        interrupt(true)
+        cast(p, false, "channel")
+        T.truthy(blue(p), "channels too")
+        local bar, lay = p.cast.bar, p.cast.look.wait
+        local _, rel = lay:GetPoint(1)
+        T.eq(rel, bar:GetStatusBarTexture(), "it grows with the fill")
+        DaylightUI:Set("Nameplates", "castKickColor", false)
+        stub.RunTimers()
+        cast(p, false)
+        T.falsy(blue(p), "switched off: gone")
+    end)
+
+    T.test("interrupt colors, " .. game .. ": every plate casting changes in one go, and a friend's never", function()
+        login(retail)
+        DaylightUI:Set("Nameplates", "friendly.enabled", true)
+        DaylightUI:Set("Nameplates", "friendly.cast", true)
+        stub.units.nameplate3 = { name = "Second", hostile = true, reaction = 2, health = 60, maxHealth = 100, pct = 60 }
+        stub.RunTimers()
+        local a, b, friend = added("nameplate1"), added("nameplate3"), added("nameplate2")
+        cast(a, false); cast(b, false); cast(friend, false)
+        T.truthy(friend.cast:IsShown(), "the friend's cast shows")
+        interrupt(true)
+        T.truthy(blue(a)); T.truthy(blue(b))
+        T.falsy(blue(friend), "never yours to interrupt")
+    end)
+
+    T.test("interrupt colors, " .. game .. ": no interrupt known keeps the usual color", function()
+        login(retail)
+        stub.knownSpells = {}
+        stub.FireEvent("SPELLS_CHANGED")
+        local p = added("nameplate1")
+        cd.on = true
+        cast(p, false)
+        T.falsy(blue(p))
+    end)
+
+    T.test("interrupt colors, " .. game .. ": an interrupted cast is plain red, no blue over it", function()
+        login(retail)
+        local p = added("nameplate1")
+        cd.on = true
+        stub.FireEvent("SPELL_UPDATE_COOLDOWN")
+        cast(p, true)
+        stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", 1, 1, "Player-1")
+        T.falsy(blue(p)); T.falsy(gray(p)); T.falsy(padlock(p))
+        interrupt(false)
+        interrupt(true)
+        T.falsy(blue(p), "a cooldown change doesn't paint over the red")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+T.test("interrupt colors, Forever: the game's 'can't interrupt' flag is never shown, it is wrong there", function()
+    login(false)
+    local p = added("nameplate1")
+    cast(p, true)
+    T.falsy(gray(p)); T.falsy(padlock(p))
+    cd.on = true
+    stub.FireEvent("SPELL_UPDATE_COOLDOWN")
+    cast(p, true)
+    T.truthy(blue(p), "your cooldown still counts")
+    T.falsy(p:IsEventRegistered("UNIT_SPELLCAST_NOT_INTERRUPTIBLE"))
+end)
+
+T.test("interrupt colors, retail: gray with a lock when nobody can interrupt it", function()
+    login(true)
+    local p = added("nameplate1")
+    cast(p, true)
+    T.truthy(gray(p), "gray"); T.truthy(padlock(p), "and the lock")
+    cd.on = true
+    stub.FireEvent("SPELL_UPDATE_COOLDOWN")
+    cast(p, true)
+    T.truthy(gray(p), "gray wins over blue")
+    T.truthy(select(2, p.cast.look.lock:GetDrawLayer()) > select(2, p.cast.look.wait:GetDrawLayer()), "it lies on top")
+    cast(p, false)
+    T.falsy(gray(p)); T.falsy(padlock(p)); T.truthy(blue(p))
+    -- A shield dropping mid-cast.
+    cast(p, true)
+    stub.units.nameplate1.cast.notInterruptible = false
+    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTIBLE", "nameplate1")
+    T.falsy(gray(p), "it can be interrupted now: gone at once")
+    stub.units.nameplate1.cast.notInterruptible = true
+    stub.FireEvent("UNIT_SPELLCAST_NOT_INTERRUPTIBLE", "nameplate1")
+    T.truthy(gray(p))
+end)
+
+T.test("interrupt colors, retail: in a boss fight, flag and cooldown secret, still right with no error", function()
+    login(true)
+    local p = added("nameplate1")
+    stub.EnterCombat()
+    stub.SetRestriction("Encounter", true)
+    cd.secret = true
+    cast(p, stub.Secret(true))
+    T.truthy(gray(p)); T.truthy(padlock(p))
+    T.eq(stub.Plain(p.cast.look.room:GetValue()), 1, "the name makes room for the lock")
+    cast(p, stub.Secret(false))
+    T.falsy(gray(p)); T.falsy(padlock(p))
+    T.eq(stub.Plain(p.cast.look.room:GetValue()), 0, "no lock: no room")
+    interrupt(true)
+    T.truthy(blue(p), "used in the fight: blue")
+    cast(p, stub.Secret(true))
+    T.truthy(gray(p))
+    interrupt(false)
+    T.falsy(blue(p))
+    cast(p, stub.Secret(true), "channel")
+    T.truthy(gray(p))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.SetRestriction("Encounter", false)
+    stub.LeaveCombat()
+end)
+
+T.test("interrupt colors, retail: the spell name moves right only where there is a lock to clear", function()
+    login(true, { off = true })
+    local p = added("nameplate1")
+    cast(p, true)
+    local _, rel = p.cast.text:GetPoint(1)
+    T.eq(rel, p.cast.bar, "off: where it always was")
+    DaylightUI:Set("Nameplates", "castKickColor", true)
+    stub.RunTimers()
+    _, rel = p.cast.text:GetPoint(1)
+    T.eq(rel, p.cast.look.room:GetStatusBarTexture(), "on: after the lock's room")
+end)
+
+T.test("interrupt colors: a cooldown event that changes nothing repaints nothing", function()
+    login(true)
+    local p = added("nameplate1")
+    stub.EnterCombat()
+    cd.secret, cd.on = true, true
+    cast(p, false)
+    local n, set = 0, p.cast.look.wait.SetGradient
+    p.cast.look.wait.SetGradient = function(...) n = n + 1; return set(...) end
+    for _ = 1, 5 do interrupt(true) end
+    T.eq(n, 0)
+    stub.LeaveCombat()
+end)
+
+T.test("interrupt colors: the preview shows each state its chips pick", function()
+    for _, retail in ipairs({ false, true }) do
+        local NP = login(retail, { off = true })
+        local s = NP.Sample.New("cast", UIParent)
+        s.Refresh(400, 200)
+        T.eq(#s.Views(), 0, "off: no chips")
+        DaylightUI:Set("Nameplates", "castKickColor", true)
+        stub.RunTimers()
+        s.Refresh(400, 200)
+        T.eq(#s.Views(), retail and 3 or 2)
+        T.truthy(blue(s.p), "starts on cooldown, so the switch shows a change")
+        s.SetView("kickready", true); s.Refresh(400, 200)
+        T.falsy(blue(s.p))
+        if retail then
+            s.SetView("kicklocked", true); s.Refresh(400, 200)
+            T.truthy(gray(s.p)); T.truthy(padlock(s.p))
+        end
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+end

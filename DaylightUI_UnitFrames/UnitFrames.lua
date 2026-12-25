@@ -60,6 +60,7 @@ function UF.You(element, base, fallbackClass)
     s.class = type(class) == "string" and class or fallbackClass
     s.name = type(name) == "string" and name or DUI.L["You"]
     s.portraitClass = s.class
+    s.spec = ns.UnitSpec.Yours()
     return s
 end
 UF.MEDIA.combo = { bar = "uf.combo" }
@@ -626,8 +627,9 @@ UF.ICON_STYLES = {
     fabledmyth = "Fabled Myth", fabledpixels = "Fabled Pixels", fabledpixelsv2 = "Fabled Pixels v2",
     fabledrealm = "Fabled Realm", fabledrealmv2 = "Fabled Realm v2", intothevoid = "Into the Void",
     fabledclass = "Fabled Class", fabledregalia = "Fabled Regalia",
+    gamespec = "World of Warcraft", daylightspec = "DaylightUI", daylightspecbare = "DaylightUI no background", fabledspec = "Fabled",
 }
-UF.ICON_STYLE_ORDER = { "daylight", "game", "daylightbare", "fabled", "fabledclass", "fabledcore", "fableddimension", "fabledmyth",
+UF.ICON_STYLE_ORDER = { "daylight", "daylightbare", "game", "fabled", "fabledclass", "fabledcore", "fableddimension", "fabledmyth",
     "fabledpixels", "fabledpixelsv2", "fabledrealm", "fabledrealmv2", "fabledregalia", "intothevoid" }
 -- Sheets only the new folder has (the old one has no spec sheet either). The
 -- old folder is never asked for them, since a missing file draws nothing.
@@ -653,6 +655,14 @@ UF.ICON_SPECS = {
     [265] = { 29, DUI.L["Affliction"], "WARLOCK" }, [266] = { 30, DUI.L["Demonology"], "WARLOCK" }, [267] = { 31, DUI.L["Destruction"], "WARLOCK" },
     [71] = { 32, DUI.L["Arms"], "WARRIOR" }, [72] = { 33, DUI.L["Fury"], "WARRIOR" }, [73] = { 34, DUI.L["Protection"], "WARRIOR" },
 }
+-- Retail's other classes, for the spec icon sets (UnitSpec.lua), which take
+-- the names from the game.
+if DUI.IS_RETAIL then
+    for id, cell in pairs({ [250] = 1, [251] = 2, [252] = 3, [268] = 14, [270] = 15, [269] = 16, [577] = 35, [581] = 36,
+                            [1467] = 37, [1468] = 38, [1473] = 39, [1480] = 40 }) do
+        UF.ICON_SPECS[id] = { cell }
+    end
+end
 -- Where each class sits on the pack's sheets: an 8 x 8 grid, column and row.
 UF.ICON_PACK_CELLS = {
     WARRIOR = { 0, 0 }, MAGE = { 1, 0 }, ROGUE = { 2, 0 }, DRUID = { 3, 0 }, EVOKER = { 4, 0 },
@@ -697,6 +707,7 @@ local function pluginIconSet(key)
         if s.key == key then return s end
     end
 end
+UF.PluginIconSets, UF.PluginIconSet = pluginIconSets, pluginIconSet
 
 -- The sets there are to pick from: the built-in ones, the ones the installed
 -- pack has, then plugins'.
@@ -706,7 +717,9 @@ function UF.IconStyleChoices()
     for _, style in ipairs(UF.ICON_STYLE_ORDER) do
         if UF.ICON_BUILT_IN[style] or (pack and not oldPackLacks(style)) then order[#order + 1] = style end
     end
-    for _, s in ipairs(pluginIconSets()) do order[#order + 1] = s.key end
+    for _, s in ipairs(pluginIconSets()) do
+        if next(s.icons) then order[#order + 1] = s.key end
+    end
     return UF.ICON_STYLES, order
 end
 
@@ -728,7 +741,7 @@ end
 -- wherever its pictures are. Returns the addon's folder, its title and the
 -- plugin's own group for the set (nil without one).
 function UF.IconStyleSource(style)
-    local s = pluginIconSet(style)
+    local s = pluginIconSet(UF.PluginSpecKey(style) or style)
     if s then
         local folder, title = UF.AddOnSource(s.owner)
         return folder, title, s.group
@@ -745,27 +758,11 @@ function UF.GameClassIcon(token)
     return info.file, info.leftTexCoord, info.rightTexCoord, info.topTexCoord, info.bottomTexCoord
 end
 
--- A class's choices: every set, then its specs.
-function UF.ClassIconChoices(token)
-    local _, keys = UF.IconStyleChoices()
-    if not UF.HasIconPack() then return keys end
-    local ids = {}
-    for id, spec in pairs(UF.ICON_SPECS) do
-        if spec[3] == token then ids[#ids + 1] = id end
-    end
-    table.sort(ids, function(a, b) return UF.ICON_SPECS[a][1] < UF.ICON_SPECS[b][1] end)
-    for _, id in ipairs(ids) do
-        local key = "spec:" .. id
-        if not oldPackLacks(key) then keys[#keys + 1] = key end
-    end
-    return keys
-end
-
 function UF.ClassIconName(key)
     local spec = specOf(key)
     if spec then return string.format(DUI.L["%s (spec)"], spec[2]) end
     if UF.ICON_STYLES[key] then return UF.ICON_STYLES[key] end
-    local set = pluginIconSet(key)
+    local set = pluginIconSet(UF.PluginSpecKey(key) or key)
     return set and set.label
 end
 
@@ -773,14 +770,17 @@ end
 -- (a style or "spec:<id>") if it has one, else the style.
 function UF.ClassIcon(token, style, picks)
     local pick = type(picks) == "table" and picks[token]
-    local bare = style == "daylightbare"
+    local bare = style == "daylightbare" or type(style) == "string" and style:match("^daylightspecbare") == "daylightspecbare"
     if type(pick) == "string" and pick ~= "" then style = pick end
+    local art, l, r, t, b = UF.SpecArt(token, style)
+    if art then return art, l, r, t, b end
+    style = l or style   -- a spec that isn't known, or has no picture: its class
     if style == "game" then
         local file, l, r, t, b = UF.GameClassIcon(token)
         if file then return file, l, r, t, b end
     end
     local set = pluginIconSet(style)
-    local art = set and set.icons[token]
+    art = set and set.icons[token]
     if art then return art[1], art[2], art[3], art[4], art[5] end
     local pack = style and not UF.ICON_BUILT_IN[style] and not oldPackLacks(style) and UF.IconPack()
     local spec = pack and specOf(style)
@@ -964,16 +964,9 @@ end
 -- portraits table, nil for none).
 function UF.WearIcons(f, portraits)
     local p = type(portraits) == "table" and portraits or nil
-    f.iconStyle, f.classIcons = p and p.icons, p and p.classIcons
+    f.iconStyle, f.classIcons, f.specIcons = p and p.icons, p and p.classIcons, p and p.specIcons
     f.npcLook = p and p.npc == true and (p.npcLook or "daylight") or nil
 end
-
--- For other areas (chat whisper portraits): a class's icon as the unit frames'
--- Class icons setting picks it (Daylight UI's own, or a Jiberish style).
-function DUI.ClassIcon(token)
-    return UF.ClassIcon(token, DUI:Get("UnitFrames", "portraits.icons"), DUI:Get("UnitFrames", "portraits.classIcons"))
-end
-
 
 -- Incoming heals and absorbs: bars hung off the end of the health fill (heals
 -- first, absorbs after), fed the client's amounts untouched since they may be
@@ -3117,6 +3110,80 @@ function UF.BarePortrait(f, p, cfg, R)
     p.backGlow:SetShown(p.glowOn)
 end
 
+-- Fades a portrait's icon in, its shadow with it. A picture the game hasn't
+-- loaded yet would miss most of the fade, so that waits for it a moment.
+UF.ICON_LOAD_TRIES = 8
+local function fadeIcon(p, tries)
+    local M = DUI.Motion
+    if not M.On() then return end
+    p.icon:SetAlpha(0)
+    if p.drop then p.drop:SetAlpha(0) end
+    local ready = type(p.icon.IsObjectLoaded) ~= "function" or p.icon:IsObjectLoaded()
+    if not ready and tries > 0 then
+        local wait = {}
+        p.iconWaits = wait
+        C_Timer.After(0.03, function()
+            if p.iconWaits == wait then fadeIcon(p, tries - 1) end
+        end)
+        return
+    end
+    p.iconWaits = nil
+    M.Fade(p.icon, 0, 1, M.SLOW)
+    if p.drop then M.Fade(p.drop, 0, 1, M.SLOW) end
+end
+
+-- The same person's icon changing (their spec got known, or another set was
+-- picked): the one from before fades out under the new one. Someone else's is
+-- there at once.
+local function easeIcon(p, unit, file, l, r, t, b)
+    local guid = UnitGUID(unit)
+    if isSecret(guid) or isSecret(file) then guid = nil end
+    local was, now = p.iconArt, guid and { file, l, r, t, b, of = guid } or nil
+    p.iconArt = now
+    if was and now and was.of == guid and was[1] == file and was[2] == l and was[4] == t then return end
+    local g = p.iconWas
+    if not (was and now and was.of == guid and p:IsVisible()) then
+        if g then g:Hide() end
+        return
+    end
+    if not g then
+        g = p:CreateTexture(nil, "ARTWORK", nil, -1)
+        g:SetPoint("CENTER", p.icon, "CENTER", 0, 0)
+        p.iconWas = g
+    end
+    g:SetTexture(was[1])
+    g:SetTexCoord(was[2], was[3], was[4], was[5])
+    g:SetSize(p.icon:GetSize())
+    local masked = p.icon:GetNumMaskTextures() > 0
+    if masked ~= (p.wasMasked == true) then
+        if masked then g:AddMaskTexture(p.mask) else g:RemoveMaskTexture(p.mask) end
+        p.wasMasked = masked
+    end
+    g:Show()
+    DUI.Motion.Fade(g, 1, 0, DUI.Motion.SLOW)
+    fadeIcon(p, UF.ICON_LOAD_TRIES)
+end
+
+-- Someone whose spec was asked about this moment: their icon waits for the
+-- answer, so it comes in once instead of changing while you look at it.
+local function holdIcon(f, p, unit)
+    local guid = UnitGUID(unit)
+    if DUI.IS_RETAIL or isSecret(guid) or not DUI.Specs.Asking(guid) then return false end
+    p.icon:Hide()
+    UF.BareIcon(p, false)
+    p.iconArt = nil
+    if p.iconWas then p.iconWas:Hide() end
+    p.iconHeld = guid
+    if p.holdTimer ~= guid then
+        p.holdTimer = guid
+        C_Timer.After(DUI.Specs.HOLD + 0.02, function()
+            if p.holdTimer == guid then p.holdTimer = nil end
+            if p.iconHeld == guid then UF.UpdatePortrait(f) end
+        end)
+    end
+    return true
+end
+
 -- Under No background, the icon goes uncropped with its shadow; anything
 -- else (a face, a model, every other look) keeps the crop and no shadow.
 function UF.BareIcon(p, icon)
@@ -3468,7 +3535,7 @@ function UF.UpdateBackdrop(f)
         end
         local known = not isSecret(isPlayer) and isPlayer == true and not isSecret(token) and type(token) == "string"
         local file, l, r, t, bt
-        if known then file, l, r, t, bt = UF.ClassIcon(token, f.iconStyle, f.classIcons) end
+        if known then file, l, r, t, bt = UF.PortraitIcon(f, u, token, sample) end
         if file then
             b.model:Hide()
             b.art:SetTexture(file)
@@ -3530,6 +3597,16 @@ function UF.UpdatePortrait(f)
     local u = sample and "player" or f.unitToken
     local mode = f.portraitMode
     UF.HideHiddenIcons(p)
+    -- Redrawn while its picture still loads: someone else's icon is there at once.
+    if p.iconWaits and (sample or not p.iconArt or isSecret(UnitGUID(u)) or UnitGUID(u) ~= p.iconArt.of) then
+        p.iconWaits = nil
+        p.icon:SetAlpha(1)
+        if p.drop then p.drop:SetAlpha(1) end
+    end
+    if mode ~= "class" or sample then
+        p.iconArt = nil
+        if p.iconWas then p.iconWas:Hide() end
+    end
     -- An NPC on an Icon frame wears the picked NPC icons.
     local npc = not sample and UF.NpcLook(f, u)
     if npc == "icons" then
@@ -3552,18 +3629,33 @@ function UF.UpdatePortrait(f)
             token = select(2, UnitClass(u))
         end
         local known = not isSecret(isPlayer) and isPlayer == true and not isSecret(token) and type(token) == "string"
-        local file, l, r, t, b
-        if known then file, l, r, t, b = UF.ClassIcon(token, f.iconStyle, f.classIcons) end
-        if file then
+        local file, l, r, t, b, square
+        local arena = not sample and UF.ArenaSpecIcon(f, u)
+        if type(arena) ~= "nil" and arena ~= false then
+            local c = Style.ICON_CROP
+            file, l, r, t, b, square = arena, c[1], c[2], c[3], c[4], true
+        elseif known then
+            file, l, r, t, b, square = UF.PortraitIcon(f, u, token, sample)
+        end
+        if type(file) ~= "nil" then
             p.model:Hide()
             p.rim:Hide()
+            if not sample and known and UF.SpecMatters(token, f.iconStyle, f.classIcons, f.specIcons) and holdIcon(f, p, u) then return end
+            local held = p.iconHeld
+            if held then
+                local guid = UnitGUID(u)
+                held = not isSecret(guid) and held == guid
+            end
+            p.iconHeld = nil
             p.icon:SetTexture(file)
             -- A ring on the right (the target) mirrors its icon to face inward.
             if f.spec.slant == "left" then l, r = r, l end
             p.icon:SetTexCoord(l, r, t, b)
             p.icon:SetSize(p.classSize, p.classSize)
             p.icon:Show()
-            UF.BareIcon(p, true)
+            UF.BareIcon(p, not square)
+            if sample then p.iconArt = nil else easeIcon(p, u, file, l, r, t, b) end
+            if held then fadeIcon(p, UF.ICON_LOAD_TRIES) end
             return
         end
         local hiddenID
@@ -5179,7 +5271,7 @@ function UF.UpdateStatus(f, sample, animate)
             and not plainFlag(UnitIsPVPFreeForAll, u)) or false
         UF.UpdatePvPTimer(f)
     end
-    -- Level: yours in white, anyone else's by how hard they'd be for you.
+    -- Level: enemies by how hard they'd be for you, everyone else in white.
     local level
     -- An empty group slot has no unit yet, so no level.
     if sample then level = sample.level elseif u then level = UnitLevel(u) end
@@ -5205,9 +5297,22 @@ function UF.UpdateStatus(f, sample, animate)
     UF.PaintLevel(f, u, sample, level)
 end
 
+-- How hard a unit you can attack is for you, as r, g, b. Nil for yourself and
+-- friends, where it means nothing. A sample has no unit, just a reaction.
+function UF.LevelDanger(u, level, sample)
+    if sample then
+        if (sample.reaction or 5) > 4 then return nil end
+        u = nil
+    elseif type(u) ~= "string" or not plainFlag(UnitCanAttack, "player", u) then
+        return nil
+    end
+    local c = DUI.LevelColor(u, level)
+    if c then return Style.Lighten(c.r, c.g, c.b, UF.LEVEL_LIFT) end
+end
+
 -- The level number's color. The frame's own pick (white, the class color or
--- one color) wins; otherwise yours is white and anyone else's shows how hard
--- they'd be for you. Painted straight away: the status pass runs for every
+-- one color) wins; otherwise it shows how hard an enemy would be for you, and
+-- you and your friends are white. Painted straight away: the status pass runs for every
 -- frame and tile.
 function UF.PaintLevel(f, u, sample, level)
     local fs, mode = f.status.levelText, f.levelColorMode
@@ -5240,11 +5345,10 @@ function UF.PaintLevel(f, u, sample, level)
             fs:SetTextColor(Style.Lighten(r, g, b, UF.LEVEL_LIFT))
             return
         end
-    elseif mode ~= "white" and u ~= "player" and not isSecret(level) then
-        -- A sample has no unit, just its level.
-        local dc = DUI.LevelColor(not sample and u or nil, level)
-        if dc then
-            fs:SetTextColor(Style.Lighten(dc.r, dc.g, dc.b, UF.LEVEL_LIFT))
+    elseif mode ~= "white" and not isSecret(level) then
+        local r, g, b = UF.LevelDanger(u, level, sample)
+        if r then
+            fs:SetTextColor(r, g, b)
             return
         end
     end

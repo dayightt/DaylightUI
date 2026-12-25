@@ -294,3 +294,161 @@ end
 function Interrupt.HideMark(m)
     if m and m.clip:IsShown() then DUI.Motion.AlphaTo(m.clip, 0, 0, true) end
 end
+
+-- ---------------------------------------------------------------------
+-- A cast bar colored by your interrupt
+-- ---------------------------------------------------------------------
+--
+-- A blue layer over the fill while your interrupt cools down, and on retail a
+-- gray one with a small lock when the cast can't be interrupted. Layers, so the
+-- fill's own look stays underneath and comes back by itself. "Can't be
+-- interrupted" is secret in a fight, so it only goes to setters that take it.
+-- Forever's answer to it is wrong for many casts, so it's never shown there.
+
+Interrupt.LOCK_SIZE = 0.72 -- the lock, as a part of the bar's height
+Interrupt.LOCK_X = 3       -- in from the bar's left end
+Interrupt.LOCK_ROOM = 0.78 -- how far the text at that end moves over, as a part of the height
+
+-- bar: the cast bar's StatusBar. opts.ownGray: the bar draws its own gray for a
+-- cast that can't be interrupted, so only the lock is added.
+function Interrupt.NewLook(bar, opts)
+    return { bar = bar, ownGray = opts and opts.ownGray or nil, on = false, waiting = false }
+end
+
+-- The lock and the room for it. over: the frame the bar's texts are on; x, y: how
+-- far the text at that end is moved in and up. Returns
+-- the texture whose right edge the text at the bar's left end hangs off: at the
+-- bar's end with no lock, past the lock with one (a secret answer can't move a
+-- text, but it can fill a bar the text is anchored to).
+function Interrupt.LayLock(k, over, height, x, y)
+    local bar = k.bar
+    if not k.icon then
+        k.icon = over:CreateTexture(nil, "OVERLAY")
+        k.icon:SetTexture(DUI.MEDIA .. "ui-lock.png")
+        k.icon:SetAlpha(0)
+        k.room = CreateFrame("StatusBar", nil, bar)
+        k.room:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+        k.room:GetStatusBarTexture():SetAlpha(0)
+        k.room:SetMinMaxValues(0, 1)
+        k.room:SetValue(0)
+    end
+    local size = DUI.Pixel.Snap(bar, height * Interrupt.LOCK_SIZE)
+    k.icon:SetSize(size, size)
+    k.icon:ClearAllPoints()
+    k.icon:SetPoint("LEFT", bar, "LEFT", Interrupt.LOCK_X + (x or 0), y or 0)
+    k.room:ClearAllPoints()
+    k.room:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+    k.room:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+    k.room:SetWidth(DUI.Pixel.Snap(bar, height * Interrupt.LOCK_ROOM))
+    return k.room:GetStatusBarTexture()
+end
+
+-- Cut and moving like the fill, in the fill's own texture. The Daylight fill is a
+-- colored picture that would show through a tint, so it gets a plain one.
+local function layer(k, which, sub, key)
+    local Style, G = DUI.Style, DUI.Gradients
+    local t, bar = k[which], k.bar
+    if not t then
+        t = bar:CreateTexture(nil, "ARTWORK", nil, sub)
+        Style.FollowFill(bar, t)
+        Style.SameMasks(t, bar:GetStatusBarTexture())
+        t:SetAlpha(0)
+        k[which] = t
+    end
+    local grain, sweep = Style.BarGrainOf(bar)
+    if sweep then t:SetTexture(grain and "Interface\\Buttons\\WHITE8X8" or Style.BAR.fill)
+    else t:SetTexture(bar:GetStatusBarTexture():GetTexture()) end
+    if k.flat then
+        t:SetVertexColor(G.Mid(key))
+    else
+        t:SetVertexColor(1, 1, 1, 1)
+        t:SetGradient(G.Orientation(), G.Colors(key))
+    end
+    return t
+end
+
+local function showWait(k, on, glide)
+    if not (on or k.wait) then return end
+    local M = DUI.Motion
+    local t = k.wait
+    local from = t and k.waitAlpha or 0
+    if on then t = layer(k, "wait", 1, "CAST_WAIT") end
+    local to = on and 1 or 0
+    M.Tween(t, from, to, glide and M.FAST or 0, function(a)
+        k.waitAlpha = a
+        t:SetAlpha(a)
+    end)
+end
+
+-- The empty part of the bar follows the color on it, dimmed. k.back: its texture
+-- (nil leaves it alone), k.dim: how dark.
+local function paintBack(k, waiting, locked)
+    local back, G = k.back, DUI.Gradients
+    if not back or not (waiting or type(locked) ~= "nil") then return end
+    local r, g, b, a = back:GetVertexColor()
+    if isSecret(r) or type(r) ~= "number" then return end
+    local dim = k.dim or DUI.Style.BAR_BACK_DIM
+    k.was = k.was or {}
+    k.was[1], k.was[2], k.was[3], k.was[4] = r, g, b, a or 1
+    k.moved = true
+    if waiting then
+        r, g, b = G.Mid("CAST_WAIT")
+        r, g, b = r * dim, g * dim, b * dim
+        back:SetVertexColor(r, g, b, a or 1)
+    end
+    if type(locked) == "nil" then return end
+    -- Kept per bar and refilled: this runs on every cast of a fight.
+    k.no, k.yes = k.no or CreateColor(1, 1, 1, 1), k.yes or CreateColor(1, 1, 1, 1)
+    k.no.r, k.no.g, k.no.b, k.no.a = r, g, b, a or 1
+    r, g, b = G.Mid("CAST_SHIELDED")
+    k.yes.r, k.yes.g, k.yes.b, k.yes.a = r * dim, g * dim, b * dim, a or 1
+    back:SetVertexColorFromBoolean(locked, k.yes, k.no)
+end
+
+-- Puts the empty part back as it was before the last PaintLook. Call it before
+-- the bar paints itself.
+function Interrupt.ResetBack(k)
+    if not k.moved then return end
+    k.moved = nil
+    if k.back then k.back:SetVertexColor(k.was[1], k.was[2], k.was[3], k.was[4]) end
+end
+
+-- Lays the colors over a bar that just painted itself. on: the setting, and only
+-- for an enemy's cast. locked: the cast's own "can't be interrupted", maybe secret.
+-- glide: your cooldown changed mid-cast, so the blue eases in or out.
+-- k.sample ("ready" or "wait") stands in for your cooldown in a preview.
+function Interrupt.PaintLook(k, on, locked, glide)
+    local solid = k.ownGray and not isSecret(locked) and locked == true
+    if not DUI.IS_RETAIL or not on or type(locked) == "nil" then locked = nil end
+    local waiting = false
+    if on then
+        if k.sample then waiting = k.sample == "wait" else waiting = Interrupt.Ready() == false end
+    end
+    k.on, k.waiting = on == true, waiting
+    -- A bar already painted in its own "can't be interrupted" color stays in it.
+    if solid then waiting = false end
+    showWait(k, waiting, glide)
+    if type(locked) ~= "nil" and not k.ownGray then
+        layer(k, "lock", 2, "CAST_SHIELDED"):SetAlphaFromBoolean(locked, 1, 0)
+    elseif k.lock then
+        k.lock:SetAlpha(0)
+    end
+    if k.icon then
+        if type(locked) == "nil" then
+            k.icon:SetAlpha(0)
+            k.room:SetValue(0)
+        else
+            DUI.Palette.Paint(k.icon, "SetVertexColor", DUI.Style.INK.TEXT, 1)
+            k.icon:SetAlphaFromBoolean(locked, 1, 0)
+            local pick = type(C_CurveUtil) == "table" and C_CurveUtil.EvaluateColorValueFromBoolean
+            k.room:SetValue(pick and pick(locked, 1, 0) or 0)
+        end
+    end
+    if k.ownGray then locked = nil end
+    paintBack(k, waiting, locked)
+end
+
+-- Whether your cooldown changed what this bar should show.
+function Interrupt.LookMoved(k, waiting)
+    return k.on and k.waiting ~= waiting
+end

@@ -740,6 +740,7 @@ function Tip.OnUnit(tip)
     if not cfg.classColors then return end
     local first = Tip.Line(tip, 1)
     if type(first) == "table" and first.SetTextColor then first:SetTextColor(r, g, b) end
+    if not ns.Rich.On(tip) then ns.TipSpecs.Paint(tip, unit) end
 end
 
 -- Under a quest on a mob, the game names whose progress each block is: those
@@ -824,7 +825,8 @@ function Tip.AddExtras(tip, unit)
             end
         end
     end
-    -- The rich card draws the buffs, the target and the zone itself.
+    ns.TipSpecs.Want(tip, unit)
+    -- The rich card draws the buffs, the target, the zone and the spec itself.
     if ns.Rich.On(tip) then return end
     -- The same switch hides it in every style: in a battleground every player
     -- around is in the raid, so the line showed on all of them.
@@ -857,6 +859,8 @@ function Tip.AddExtras(tip, unit)
             end
         end
     end
+    -- Last, so nothing above it moves when the answer lands.
+    ns.TipSpecs.Lines(tip, unit)
 end
 
 Tip.TARGET_LABEL = L["Target:"]

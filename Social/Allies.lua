@@ -134,7 +134,7 @@ function Allies.Spec(a)
     add(nil, pin, pinInk)
     if a.requested then add(nil, L["Friend request sent"], ink.LABEL) end
     local icon
-    if a.class and DUI.ClassIcon then icon = { DUI.ClassIcon(a.class) } end
+    if a.class and DUI.ClassIcon then icon = { DUI.ClassIcon(a.class, a.guid) } end
     local color = ink.OFF
     if a.online then color = { Style.ClassTextColor(a.class) } end
     return { icon = icon, title = a.short or a.name, color = color, sub = a.class and Rows().ClassWord(a.class) or nil,
@@ -153,7 +153,8 @@ function Allies.Fit(page, p)
     local room = ns.Detail.SPAN * p
     page.stack.scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -page.stack.side - room, ns.Detail.REST)
     local right = Allies.EDGE + room
-    page.search:SetPoint("TOPRIGHT", page, "TOPRIGHT", -right, -10)
+    if page.filter then page.filter:SetPoint("TOPRIGHT", page, "TOPRIGHT", -right, -10)
+    else page.search:SetPoint("TOPRIGHT", page, "TOPRIGHT", -right, -10) end
 end
 
 function Allies.Filter(id)
@@ -164,6 +165,7 @@ end
 
 local function keep(a, q)
     if Allies.filter ~= "all" and a.kind ~= Allies.filter then return false end
+    if Allies.more and not Allies.more.Keep(a) then return false end
     if q == "" then return true end
     return string.lower(table.concat({ a.name, a.what or "", a.location or "", a.note or "" }, " ")):find(q, 1, true) ~= nil
 end
@@ -184,6 +186,23 @@ local function row(s, a)
     end
 end
 
+-- Retail's filter: status, and the game's own categories (its "Dungeons", "Raiding").
+local function filterGroups()
+    local out = { ns.Filter.Status() }
+    local U = _G.RecentAlliesUtil
+    if type(U) ~= "table" then return out end
+    local g = { id = "category", title = RECENT_ALLIES_CATEGORIES_FILTER_LABEL or L["Activity"],
+        test = function(a, v)
+            Allies.inCategory[v] = Allies.inCategory[v] or Data().AlliesIn(v)
+            return Allies.inCategory[v][a.guid] == true
+        end }
+    for _, c in ipairs(U.GetSupportedInteractionCategoryFiltersForCurrentGameType() or {}) do
+        g[#g + 1] = { value = c, text = U.GetLabelForInteractionCategoryFilter(c) }
+    end
+    if #g > 0 then out[2] = g end
+    return out
+end
+
 function Allies.Render(keepScroll)
     local page = Allies.page
     if not (page and page:IsShown()) then return end
@@ -192,6 +211,7 @@ function Allies.Render(keepScroll)
     local q = string.lower(page.search:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
     local all = Data().Allies()
     Allies.list = all
+    Allies.inCategory = {}   -- asked again each paint, once a category
     local pinned, recent = {}, {}
     for _, a in ipairs(all) do
         if keep(a, q) then
@@ -231,7 +251,14 @@ function Allies.Build(page)
     page.search = W().Input(page, { search = true, hint = L["Search allies..."], maxLetters = 64,
         onChange = function() Allies.Render() end })
     page.search:SetPoint("TOPLEFT", page, "TOPLEFT", Allies.EDGE, -10)
-    page.search:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Allies.EDGE, -10)
+    if DUI.IS_RETAIL then
+        Allies.more = ns.Filter.New(page, filterGroups, function() Allies.Render() end)
+        page.filter = Allies.more.button
+        page.filter:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Allies.EDGE, -10)
+        page.search:SetPoint("TOPRIGHT", page.filter, "TOPLEFT", -6, 0)
+    else
+        page.search:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Allies.EDGE, -10)
+    end
     page.chips = {}
     local x = Allies.EDGE
     for _, id in ipairs(Allies.FILTERS) do

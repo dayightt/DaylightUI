@@ -233,7 +233,7 @@ end
 local function paintLetter(b, c)
     -- Class icon instead (per the setting), from the unit frames' icon set.
     local file, l, r, top, bt
-    if cfg and cfg.tileArt == "icon" then file, l, r, top, bt = ns.Thread.ClassIcon(c.class) end
+    if cfg and cfg.tileArt == "icon" then file, l, r, top, bt = ns.Thread.ClassIcon(c.class, c.guid) end
     if not b.icon then
         b.icon = b:CreateTexture(nil, "ARTWORK", nil, 1)
         b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 3, -3)
@@ -292,6 +292,8 @@ local function paintAlert(b, c, unread)
         M().Tween(b.glow, b.glow:GetAlpha(), 0, M().NORMAL, function(a) b.glow:SetAlpha(a) end)
     end
 end
+
+function Tiles.Pulsing() return alerting > 0 end
 
 -- Each pulse step from Feel (k 0-1, 1 with motion off).
 function Tiles.Breathe(k)
@@ -661,6 +663,7 @@ function Tiles.Build()
             Tiles.cardDone = nil
             if fn and sl.p == 0 then fn() end
         end })
+    DUI.On("PlayerSpec", function() if cfg and cfg.tileArt == "icon" then Tiles.Refresh() end end)
     DUI.On("ChatTalk", function(key, what)
         Tiles.Refresh()
         ns.Convo.Changed(key, what)

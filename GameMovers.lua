@@ -451,6 +451,18 @@ GM.EDIT_FRAMES = {
       end,
       savedText = function() return L["DaylightUI saved the breath bar's position. Reload to put it in place?"] end,
       ownText = function() return L["The breath bar's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] end },
+    -- Retail's talking head, an NPC speaking to you. It has no spot to read until its
+    -- first line, so its handle starts at the game's default, low in the middle.
+    { name = "TalkingHeadFrame", system = "TalkingHeadFrame", label = "Talking head", minW = 570, minH = 155,
+      home = function(spec)
+          local f, s = _G[spec.name], DUI.Movers.Scale(GM.Key(spec.name))
+          local cx, cy = f:GetCenter()
+          if not cx then return 0, 96 + spec.minH * s / 2 - UIParent:GetHeight() / 2 end
+          local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+          return cx * r - UIParent:GetWidth() / 2, cy * r - UIParent:GetHeight() / 2
+      end,
+      savedText = function() return L["DaylightUI saved the talking head's position. Reload to put it in place?"] end,
+      ownText = function() return L["The talking head's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] end },
 }
 
 local editMoved = {} -- name -> spec: handle moved or reset since unlocking

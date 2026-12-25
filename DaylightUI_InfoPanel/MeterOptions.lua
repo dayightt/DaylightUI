@@ -559,6 +559,12 @@ function MO.Page()
         -- Rows that don't apply to the picked window: never written.
         locked = function(_, item) return item.applies ~= nil and not item.applies(item) end,
         within = MO.Within,
+        -- The window a setting belongs to, picked before the page opens at it.
+        reveal = function(path)
+            for _, e in ipairs(Windows().List()) do
+                if type(e.path) == "string" and path:sub(1, #e.path + 1) == e.path .. "." then return MO.Pick(e.id) end
+            end
+        end,
         groups = {
             { label = "Your windows", tab = "Windows", desc = "Click a name to rename it. A click on Settings edits that window on the other tabs.",
               items = { windowList, newWindow } },

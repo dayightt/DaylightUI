@@ -193,6 +193,17 @@ T.test("buffs reminder self: target tracking: a hostile beast target, Track Beas
     stub.LeaveCombat()
 end)
 
+T.test("buffs reminder self: target tracking: the icon stays in sight for the whole fight", function()
+    local BL = hunterWorld({ 1494 })
+    stub.EnterCombat(); stub.RunTimers(); RW.Settle()
+    BL.Reminder.Refresh(); RW.Settle()
+    local t
+    for _, x in ipairs(BL.ReminderRow.active) do if x.key == "huntertracking" then t = x end end
+    T.truthy(t and t:IsShown(), "drawn")
+    T.truthy(t:GetAlpha() > 0.4, "alpha " .. tostring(t:GetAlpha()))
+    stub.LeaveCombat()
+end)
+
 T.test("buffs reminder self: target tracking: its events only while it can show", function()
     local BL = hunterWorld({ 1494 })
     BL.Reminder.Refresh()

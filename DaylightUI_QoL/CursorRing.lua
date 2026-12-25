@@ -338,7 +338,11 @@ function Ring.Cast(event)
     if not (f and f:IsShown()) then return end
     if cfg().cursorRingCast == false then f.cast:Clear(); return end
     local d
-    if event and event:find("CHANNEL") then
+    if event and event:find("EMPOWER") then
+        -- To the end of the hold at full charge, where the spell lets go by itself.
+        d = UnitEmpoweredChannelDuration and UnitEmpoweredChannelDuration("player", true)
+        if type(d) == "nil" then d = UnitChannelDuration and UnitChannelDuration("player") end
+    elseif event and event:find("CHANNEL") then
         d = UnitChannelDuration and UnitChannelDuration("player")
     else
         d = UnitCastingDuration and UnitCastingDuration("player")
@@ -379,6 +383,11 @@ local function listen()
     for _, e in ipairs({ "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
         "UNIT_SPELLCAST_CHANNEL_STOP" }) do
         DUI.RegisterUnitEvent(e, castOver, "player")
+    end
+    if DUI.IS_RETAIL then   -- an Evoker's empowered casts
+        DUI.RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_START", Ring.Cast, "player")
+        DUI.RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_UPDATE", Ring.Cast, "player")
+        DUI.RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_STOP", castOver, "player")
     end
 end
 

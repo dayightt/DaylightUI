@@ -43,6 +43,7 @@ Panel.CONTENT_WIDTH = Panel.SIZE[1] - 2 - Nav.RAIL_W - Panel.CONTENT_LEFT - Pane
 
 local frame, nav, grip
 local header, resetPage, testSwitch, designSwitch, sampleStrip, tabRow, results, scroll, scrollBar, emptyText
+local undoButton, undoOn     -- undoOn: there is something to undo, so the button is there or fading in
 -- A bleed page's scroll child: as wide as the whole content area, the page
 -- inside it at the usual margin, so a piece of the page can reach past it.
 local holder
@@ -233,6 +234,13 @@ local function buildHeader()
     end)
     resetPage:HookScript("OnLeave", W.HideTooltip)
 
+    -- Left of the others, so it comes and goes without moving them.
+    undoButton = W.Button(header.controls, L["Undo"], Panel.ROW2)
+    undoButton:Hide()
+    undoButton:SetScript("OnClick", function() Panel.Undo() end)
+    undoButton:HookScript("OnEnter", function() Panel.UndoTip() end)
+    undoButton:HookScript("OnLeave", W.HideTooltip)
+
     -- "Test frame" switch for pages with preview parts. Shows a test sample
     -- of just that frame (DUI.SetTestSolo).
     testSwitch = headerSwitch(header.controls, L["Test frame"], {
@@ -263,11 +271,13 @@ end
 local function saveMove(changes)
     local page = Options.GetPage(current)
     if not page then return end
-    for _, c in ipairs(changes) do
-        if c[1] ~= nil and c[2] ~= nil and not Options.Locked(page, { key = c[1] }) then
-            DUI:Set(page.scope, Options.Key(page, c[1]), c[2])
+    Options.Undo.Run(page, nil, "move", function()
+        for _, c in ipairs(changes) do
+            if c[1] ~= nil and c[2] ~= nil and not Options.Locked(page, { key = c[1] }) then
+                DUI:Set(page.scope, Options.Key(page, c[1]), c[2])
+            end
         end
-    end
+    end)
 end
 
 local function buildScroll()
@@ -291,7 +301,10 @@ local function buildScroll()
     sampleStrip.onPreview = function(key, value)
         local page = Options.GetPage(current)
         local mod = page and DUI:GetModule(page.scope)
-        if mod and type(mod.db) == "table" then DUI.DB.SetPath(mod.db, Options.Key(page, key), value) end
+        if mod and type(mod.db) == "table" then
+            Options.Undo.Quiet(page.scope, Options.Key(page, key))
+            DUI.DB.SetPath(mod.db, Options.Key(page, key), value)
+        end
     end
     -- A drag fires many times a frame on a fast machine and each redraw lays the whole sample out
     -- again, so redraw at most REDRAW_EVERY seconds apart: the first at once, the rest as one
@@ -319,6 +332,7 @@ local function buildScroll()
             or not sampleStrip.lastWidth or type(into) ~= "table" then
             return false
         end
+        Options.Undo.Quiet(page.scope, Options.Key(page, item.key))
         DUI.DB.SetPath(into, Options.Key(page, item.key), value)
         redrawSoon()
         return true
@@ -425,10 +439,16 @@ local function build()
         W.CloseMenu()
         W.HideTooltip()
         DUI.Win.KeysOn(frame, false)
+        -- A color or slider let go by the closing itself still counts.
+        C_Timer.After(0, function() if not frame:IsShown() then Options.Undo.Close() end end)
     end)
-    -- Ctrl + F goes to the search: Home's own line when Home is on show,
-    -- else the box at the top of the rail. Other keys pass on to the game.
+    -- Ctrl + Z undoes, unless the player has it bound to something. Ctrl + F goes
+    -- to the search: Home's own line when Home is on show, else the box at the top
+    -- of the rail. Other keys pass on to the game.
     DUI.Win.Keys(frame, function(key)
+        if key == "Z" and Panel.UndoKeyFree() and IsControlKeyDown() and not IsShiftKeyDown() and not IsAltKeyDown() then
+            return Panel.Undo()
+        end
         if key ~= "F" or not IsControlKeyDown() then return false end
         local home = DUI.OptionsHome
         if home and home.Focus and home.Focus() == true then return true end
@@ -439,7 +459,10 @@ local function build()
         end
         return false
     end)
-    frame:HookScript("OnShow", function() DUI.Win.KeysOn(frame, true) end)
+    frame:HookScript("OnShow", function()
+        DUI.Win.KeysOn(frame, true)
+        Options.Undo.Open()
+    end)
     Style.Shell(frame, { bgAlpha = 0.97, borderPx = Panel.OUTLINE })
     frame.bg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
     DUI.Palette.Paint(frame.bg, "SetColorTexture", C.stage, 0.97)
@@ -733,9 +756,10 @@ function Panel.HeaderExtra()
 end
 
 -- The page's controls on the description's row, right-aligned, left to right:
--- Reset page, Test frame, Design mode.
+-- Undo while there is something to undo, Reset page, Test frame, Design mode.
 function Panel.HeaderControls()
     local out = {}
+    if undoOn then out[1] = undoButton end
     for _, c in ipairs({ resetPage, testSwitch, designSwitch }) do
         if c:IsShown() then out[#out + 1] = c end
     end
@@ -769,6 +793,142 @@ end
 Panel.PlaceHeaderButtons = placeHeaderButtons
 
 -- ---------------------------------------------------------------------
+-- Undo (Options.Undo keeps the list)
+-- ---------------------------------------------------------------------
+
+-- Shows the button while there is something to undo. It fades either way, and
+-- the controls right of it stay where they are.
+local function syncUndo()
+    if not undoButton then return end
+    local step = Options.Undo.Peek()
+    local on = step ~= nil
+    if on == (undoOn == true) then
+        if on and undoButton:IsMouseOver() and undoButton:IsVisible() then Panel.UndoTip() end
+        return
+    end
+    undoOn = on
+    if on then undoButton.FitWidth(64) else undoButton.Hover(false) end
+    placeHeaderButtons()
+    W.EaseShown(undoButton, on)
+    if not on and undoButton:IsMouseOver() then W.HideTooltip() end
+end
+Options.Undo.onChange = function() if Panel.IsShown() then syncUndo() end end
+
+-- Ctrl + Z is only taken while the player has nothing on it.
+function Panel.UndoKeyFree()
+    if type(GetBindingAction) ~= "function" then return false end
+    local bound = GetBindingAction("CTRL-Z", true)
+    return bound == nil or bound == ""
+end
+
+-- The card a row is on.
+local function groupOf(page, item)
+    for _, group in ipairs(page.groups or {}) do
+        for _, it in ipairs(group.items or {}) do
+            if it == item then return group end
+        end
+    end
+end
+
+function Panel.UndoTip()
+    local step = Options.Undo.Peek()
+    if not step or not undoOn then return W.HideTooltip() end
+    local page = step.shows or step.page
+    local where = Options.Path({ page = page, item = step.row, group = step.row and groupOf(page, step.row) })
+    if Panel.UndoKeyFree() then where = where .. "\n\n" .. L["Ctrl+Z does the same."] end
+    W.Tooltip(undoButton, string.format(L["Undo: %s"], Options.Undo.Label(step)), where)
+end
+
+-- The rows on show for these items, wherever they are: the results of a
+-- search, or the page. Only the ones in view when inView is set.
+local function rowsShowing(items, inView)
+    local out = {}
+    local function seen(row)
+        if row.leaving or not row:IsVisible() then return false end
+        if not inView then return true end
+        local top, bottom, above, below = row:GetTop(), row:GetBottom(), scroll:GetTop(), scroll:GetBottom()
+        if type(top) ~= "number" or type(bottom) ~= "number" or type(above) ~= "number" or type(below) ~= "number" then return false end
+        return top <= above + 1 and bottom >= below - 1
+    end
+    local function look(row) if items[row.item] and seen(row) then out[#out + 1] = row end end
+    if query ~= "" then
+        for _, row in ipairs(results.shown or {}) do look(row) end
+    else
+        for _, card in ipairs(pageFrames[current].cards) do
+            for _, row in ipairs(card.rows) do look(row) end
+        end
+    end
+    return out
+end
+
+-- Undoing always shows what it changed: the row lights up where it is, or its
+-- page opens at it as from a search.
+local function showUndone(step)
+    local page = step.shows or step.page
+    page = page and Options.GetPage(page.id)
+    local path = step.changes[1] and step.changes[1].path
+    if page and page.reveal and path then page.reveal(path) end
+    Panel.Refresh()
+    if not page then return end
+    local items = {}
+    if step.row then
+        items[step.row] = true
+    else
+        for _, c in ipairs(step.changes) do
+            local hit = Options.FindRow(c.scope, c.path)
+            if hit then items[hit.item] = true end
+        end
+        for _, r in ipairs(step.rows) do items[r.item] = true end
+    end
+    local rows = rowsShowing(items, step.row ~= nil)
+    if #rows > 0 and (step.row or (page.id == current and query == "")) then return W.Flash(rows) end
+    if page.id ~= current or searching() then
+        Panel.Show(page.id)
+    elseif designPages[current] then
+        return   -- the preview just showed it, and only the picked piece's cards are out
+    end
+    local item = step.row
+    if item and type(item.key) == "string" then return Panel.JumpTo({ item.key }) end
+    -- A row with a set of its own has no name to jump to: its card's tab, then
+    -- the row itself.
+    local pf = pageFrames[current]
+    if item and pf.tabs then
+        local tab, at = nil, groupOf(page, item)
+        for _, group in ipairs(page.groups) do
+            tab = group.tab or tab
+            if group == at then break end
+        end
+        tab = tab or pf.tabs[1]
+        if tab ~= pf.tab then
+            pf.SetTab(tab)
+            Panel.Refresh()
+        end
+    end
+    rows = rowsShowing(items, false)
+    if item and rows[1] then
+        local row = rows[1]
+        local y = (row:GetParent().offsetY or 0) + (row.offsetY or 0)
+        scroll:SetVerticalScroll(math.min(scrollRange(scroll), math.max(0, y - Panel.JUMP_MARGIN)))
+        updateScrollBar()
+    end
+    W.Flash(rows)
+end
+
+-- Takes back the last change. True when there was one.
+function Panel.Undo()
+    if not Panel.IsShown() then return false end
+    local step = Options.Undo.Back()
+    if not step then
+        syncUndo()
+        return false
+    end
+    W.CloseMenu()
+    showUndone(step)
+    syncUndo()
+    return true
+end
+
+-- ---------------------------------------------------------------------
 -- Pages
 -- ---------------------------------------------------------------------
 
@@ -780,6 +940,7 @@ local function refreshResults(hits)
     header.desc:SetText(n == 1 and L["1 setting matches."] or string.format(L["%d settings match."], n))
     emptyText:SetText(string.format(L["No settings match \"%s\"."], query))
     showEmpty(n == 0)
+    -- Undo stays: a result's setting can be changed right there.
     resetPage:Hide()
     testSwitch:Hide()
     designSwitch:Hide()
@@ -1234,6 +1395,7 @@ function Panel.Show(id)
     if not Panel.IsShown() then frame:Raise() end
     frame:Show()
     Panel.Refresh()
+    syncUndo()
     DUI.Pad.Rescan(frame)
     DUI.Pad.Refresh(frame)   -- LB/RB now cycle this page's tabs or its group's pages
     if switched then
@@ -1511,6 +1673,7 @@ function Panel.Scroll() return scroll end
 function Panel.SearchBox() return nav and nav.searchBox end
 function Panel.PageFrame(id) return pageFrames[id or current] end
 function Panel.ResetButton() return resetPage end
+function Panel.UndoButton() return undoButton end
 function Panel.TestSwitch() return testSwitch end
 function Panel.DesignSwitch() return designSwitch end
 
@@ -1562,6 +1725,7 @@ end
 -- Unlocking hides the window so it's not in the way, and locking again puts
 -- it back where it was. Opening the window while unlocked cancels that.
 DUI.On("SettingChanged", function(scope, path)
+    if Options.Undo.busy then return end   -- an undo refreshes once, when everything is back
     if scope == "general" and not DUI.NoRepaint(path) and not InCombatLockdown() then return end
     refreshIfShown()
 end)

@@ -66,6 +66,12 @@ T.test("Daylight Special: holds nothing personal and needs no other addon", func
     T.isnil(DUI.DB.GetPath(P.PRESETS[NAME], "ActionBars.bars.main.autoPage"), "bar 1 still follows stances and forms")
 end)
 
+T.test("Daylight Special: made now it has talent specs on tooltips, and is never asked about them", function()
+    local tip = login().Profiles.ReadyData(NAME).modules.Tooltip
+    T.truthy(tip.showSpec ~= false)
+    T.isnil(tip.specAsk)
+end)
+
 T.test("Daylight Special: built as made, and every frame it places stays on screens of other sizes", function()
     local DUI = login()
     local P = DUI.Profiles
@@ -109,24 +115,34 @@ T.test("Daylight Special: built as made, and every frame it places stays on scre
     T.isnil(differs(before, { P.PRESETS[NAME], P.PRESET_GENERAL[NAME], whole }), "building one never changes the original")
 end)
 
-T.test("Daylight Special: class icons come from Jiberish when it's there, else Daylight UI's without a background", function()
+T.test("Daylight Special: it shows specs without a background, with Jiberish installed or not", function()
+    for _, pack in ipairs({ false, true }) do
+        local DUI, UF = login()
+        stub.installedAddOns.JiberishIcons = pack or nil
+        local p = DUI.Profiles.ReadyData(NAME).modules.UnitFrames.portraits
+        UF = UF.UF or UF
+        T.eq(p.icons, "daylightspecbare")
+        T.eq(p.npcLook, "daylightbare")
+        for _, token in ipairs(UF.ICON_CLASSES) do
+            for _, s in ipairs(DUI:GetModule("UnitFrames").ns.UnitSpec.List(token)) do
+                local file = UF.ClassIcon(token, UF.StyleFor(token, s.id, p.icons, p.classIcons, p.specIcons))
+                T.truthy(file:find("class\\spec\\bare\\", 1, true), token .. " " .. s.name .. ": " .. file)
+            end
+            local file = UF.ClassIcon(token, UF.StyleFor(token, nil, p.icons, p.classIcons, p.specIcons))
+            T.truthy(file:find("class\\bare\\", 1, true), token .. ", spec not known: " .. file)
+        end
+        stub.installedAddOns.JiberishIcons = nil
+    end
+end)
+
+T.test("icon picks: one of Jiberish's without the addon is Daylight UI's, borderless in the borderless set", function()
     local DUI, UF = login()
-    local p = DUI.Profiles.ReadyData(NAME).modules.UnitFrames.portraits
-    local icon = UF.UF and UF.UF.ClassIcon or UF.ClassIcon
-    for token in pairs(p.classIcons) do
-        local file = icon(token, p.icons, p.classIcons)
-        T.truthy(file:find("class\\bare\\", 1, true), token .. " without the addon: " .. file)
-    end
-    -- Any other set keeps the round icon it always had there, and so does a class given it by hand.
-    T.eq((icon("MAGE", "daylight", p.classIcons)), DUI.MEDIA .. "class\\mage.tga")
-    T.eq((icon("MAGE", "fabled", p.classIcons)), DUI.MEDIA .. "class\\mage.tga")
-    T.eq((icon("MAGE", "daylightbare", { MAGE = "daylight" })), DUI.MEDIA .. "class\\mage.tga")
-    stub.installedAddOns.JiberishIcons = true
-    for token in pairs(p.classIcons) do
-        local file = icon(token, p.icons, p.classIcons)
-        T.truthy(file:find("JiberishIcons\\Media\\Spec", 1, true), token .. " with it: " .. file)
-    end
-    stub.installedAddOns.JiberishIcons = nil
+    UF = UF.UF or UF
+    local picks = { MAGE = "spec:63" }
+    T.eq((UF.ClassIcon("MAGE", "daylightbare", picks)), DUI.MEDIA .. "class\\bare\\mage.tga")
+    T.eq((UF.ClassIcon("MAGE", "daylight", picks)), DUI.MEDIA .. "class\\mage.tga")
+    T.eq((UF.ClassIcon("MAGE", "fabled", picks)), DUI.MEDIA .. "class\\mage.tga")
+    T.eq((UF.ClassIcon("MAGE", "daylightbare", { MAGE = "daylight" })), DUI.MEDIA .. "class\\mage.tga")
 end)
 
 T.test("Immersive: a player on it from the last release keeps every setting, its Reset, and its own profile in Make it mine", function()

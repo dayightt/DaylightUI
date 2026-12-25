@@ -698,7 +698,7 @@ end)
 T.test("picking a custom accent opens the color picker, and the color picked is the accent", function()
     local DUI = stub.Load()
     local shown
-    _G.ColorPickerFrame = { SetupColorPickerAndShow = function(_, info) shown = info end,
+    _G.ColorPickerFrame = { IsShown = function() return shown ~= nil end, SetupColorPickerAndShow = function(_, info) shown = info end,
                             GetColorRGB = function() return 0.2, 0.6, 0.9 end }
     local page = DUI.Options.GetPage("appearance")
     local accent, swatch

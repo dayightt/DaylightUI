@@ -89,7 +89,7 @@ local function classIcon(f)
     local _, token = UnitClass("player")
     local file, l, r, t, b
     if type(token) == "string" then
-        if DUI.ClassIcon then file, l, r, t, b = DUI.ClassIcon(token) end
+        if DUI.ClassIcon then file, l, r, t, b = DUI.ClassIcon(token, "player") end
         if not file and Book.ICONS[token] then
             file, l, r, t, b = DUI.MEDIA .. "class\\" .. Book.ICONS[token], 0, 1, 0, 1
         end
@@ -502,6 +502,10 @@ function Book.Build(mod)
         reg:RegisterCallback("PlayerSpellsFrame.CloseFrame", function() Book.onPet = nil end, Book)
     end
     if DUI.IS_RETAIL then DUI.RegisterEvent("USE_GLYPH", Book.GameNeeded) end
+    -- Your spec changed, and with it your icon where specs are shown.
+    DUI.On("PlayerSpec", function(guid)
+        if guid == UnitGUID("player") and Win.IsOpen(f) then classIcon(f) end
+    end)
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() Book.FightStarts() end)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() Book.FightEnds() end)
     DUI.RegisterEvent("PLAYER_LEVEL_UP", function(_, level)

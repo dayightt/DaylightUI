@@ -247,6 +247,7 @@ return {
         ["ResourceKinds.lua"] = 1,
         ["DaylightUI_UnitFrames/Texts.lua"] = 1,
         ["DaylightUI_UnitFrames/UnitFrames.lua"] = 4,
+        ["DaylightUI_UnitFrames/UnitSpec.lua"] = 1,
         ["Dots.lua"] = 6,
         ["DotsDraw.lua"] = 1,
         ["EditMode.lua"] = 5,

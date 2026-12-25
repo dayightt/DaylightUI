@@ -250,3 +250,36 @@ T.test("resource options: runes and essence get the recharge time rows, plain po
     T.isnil(rowOf(DUI, "Extra Mana Bar", "resources.mana.textFormat").values.percent, "only stagger: the others have the game's percent of their own")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("resource options: a resource's own glow is found by the words a player types, and changes that row alone", function()
+    local DUI, ns = login("DEATHKNIGHT", 2)
+    local style = rowOf(DUI, "Runes", "resources.runes.shell.glowPart")
+    local color = rowOf(DUI, "Runes", "resources.runes.shell.glowColor")
+    local function finds(query, item)
+        for _, hit in ipairs(DUI.Options.Search(query)) do if hit.item == item then return true end end
+        return false
+    end
+    for _, query in ipairs({ "glow", "halo", "border glow", "runes glow", "rune glow", "resource glow", "class resource glow", "Class resources glow" }) do
+        T.truthy(finds(query, style), query)
+    end
+    T.falsy(finds("rune glow color", color), "its color waits for a style of its own")
+
+    DUI:Set("general", "glow", "soft")
+    DUI:Set("UnitFrames", "resources.runes.shell.glowPart", "neon")
+    stub.RunTimers()
+    T.truthy(finds("rune glow color", color))
+    local Glow, Style = DUI.ShellGlow, DUI.Style
+    local function glowOf(frame)
+        local spec = Glow.Of(Style.GetShell(frame))
+        return spec and spec.style or "none"
+    end
+    local rows = ns.Resources.rows
+    for i, pip in ipairs(rows.runes.pips) do T.eq(glowOf(pip), "neon", "rune " .. i) end
+    T.eq(glowOf(rows.skyriding.pips[1]), "soft", "the other resource follows General")
+    T.eq(glowOf(ns.frames.player), "soft", "so does the player frame")
+    DUI:Set("UnitFrames", "resources.runes.shell.glowPart", "off")
+    stub.RunTimers()
+    for i, pip in ipairs(rows.runes.pips) do T.eq(glowOf(pip), "none", "rune " .. i) end
+    T.eq(glowOf(ns.frames.player), "soft")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

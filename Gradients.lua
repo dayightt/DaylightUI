@@ -77,7 +77,10 @@ R("FOCUS",       { group = "power", label = "Focus",        lo = { 0.55, 0.25, 0
 R("CAST",        { group = "cast", label = "Cast",          lo = { 0.55, 0.38, 0.02 }, hi = { 1.00, 0.85, 0.30 } })
 R("CHANNEL",     { group = "cast", label = "Channel",       lo = { 0.10, 0.40, 0.20 }, hi = { 0.50, 1.00, 0.60 } })
 R("CAST_INTERRUPTED", { group = "cast", label = "Interrupted", lo = { 0.32, 0.05, 0.04 }, hi = { 0.85, 0.30, 0.25 } })
+R("CAST_WAIT",   { group = "cast", label = "Interrupt on cooldown", lo = { 0.14, 0.27, 0.41 }, hi = { 0.47, 0.76, 1.00 } })
 R("CAST_LOCKED", { group = "cast", label = "Can't interrupt", lo = { 0.22, 0.20, 0.19 }, hi = { 0.72, 0.68, 0.62 } })
+-- Cooler than CAST_LOCKED, to stand apart from the gold on a small nameplate.
+R("CAST_SHIELDED", { group = "cast", label = "Can't interrupt (nameplates)", lo = { 0.24, 0.24, 0.255 }, hi = { 0.57, 0.57, 0.595 } })
 R("THREAT_ON",   { group = "threat", label = "Attacking you",     lo = { 0.46, 0.07, 0.06 }, hi = { 0.95, 0.28, 0.24 } })
 R("THREAT_WARN", { group = "threat", label = "About to switch",   lo = { 0.55, 0.27, 0.04 }, hi = { 1.00, 0.66, 0.22 } })
 R("THREAT_LOST", { group = "threat", label = "Not attacking you", lo = { 0.60, 0.46, 0.06 }, hi = { 1.00, 0.90, 0.38 } })

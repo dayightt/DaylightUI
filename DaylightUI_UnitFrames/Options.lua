@@ -3392,8 +3392,8 @@ ns.OPTIONS = { pages = {
     } },
 
     { id = "portraits", label = "Portrait Icons", desc = "What players and NPCs show in portraits set to Icon.",
-      resetAll = function() ns.IconGallery.Reset() end, groups = {
-        { label = "Portrait icons", bare = true, items = { ns.IconGallery.Row } },
+      resetAll = function() ns.SpecBoard.Reset() end, groups = {
+        { label = "Portrait icons", bare = true, items = { ns.SpecBoard.Row } },
     } },
 
     { id = "castbars", label = "Cast Bars", preview = { "castbars", "target", "focus", "party" },
@@ -3467,6 +3467,10 @@ ns.OPTIONS = { pages = {
               desc = "The bar's color while the cast can't be interrupted." },
         }, stopsRows("targetCasts.customGradient", "casts.fill", "target cast bar", "the target, focus and party cast bars")) },
         { label = "Interrupts", items = {
+            { type = "toggle", key = "casts.kickColor", label = "Interrupt colors", since = "3.2",
+              desc = DaylightUI.ForGame(
+                  "Colors an enemy's cast bar by your interrupt. Its usual color: yours is ready. Blue: yours is on cooldown.",
+                  "Colors an enemy's cast bar by your interrupt. Its usual color: yours is ready. Blue: yours is on cooldown. Gray with a lock: nobody can interrupt it.") },
             { type = "toggle", key = "casts.kickMark", label = "Interrupt ready mark", since = "1.7.2",
               desc = "While your interrupt is on cooldown, a thin line on an enemy target's or focus's cast bar shows where it comes back. No line: it's ready now, or it won't be back before the cast ends." },
             { type = "dropdown", key = "casts.kickStyle", label = "Interrupt animation",

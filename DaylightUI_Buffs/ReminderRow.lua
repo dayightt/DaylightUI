@@ -99,6 +99,9 @@ Row.Clickable = clickable
 
 local function raid(e) return e and (e.kind == "give" or e.kind == "get") end
 
+-- Meant for the fight itself: a hunter's tracking, and what a class can read there.
+local function forFight(e) return e ~= nil and (e.kind == "track" or e.fight == true) end
+
 local function fighting() return BL.Reminder and BL.Reminder.Fighting() or false end
 
 -- The raid buffs you give ride the mouse while cursor attach is on (with
@@ -752,7 +755,7 @@ end
 -- A fight
 -- ---------------------------------------------------------------------
 
--- The pull: nothing moves. Raid buffs dim, the rest fade away (a macro does
+-- The pull: nothing moves. Raid buffs dim, what is meant for the fight stays as it is, the rest fade away (a macro does
 -- nothing in a fight anyway). Only the first raid buff you give keeps its
 -- button: a second one's button and icon go. Fight info never waits: at
 -- once, FAST.
@@ -770,7 +773,9 @@ function Row.Fight(on)
             if not looping() then stopBreath(t) end
             local b = buttonOf[t]
             local e = t.entry
-            if raid(e) and not e.extra and a > 0 then
+            if forFight(e) then
+                t.fightIn = true
+            elseif raid(e) and not e.extra and a > 0 then
                 if not t.fightIn then Motion.AlphaTo(t, a, Motion.FAST) end
                 t.fightIn = true
             else

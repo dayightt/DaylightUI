@@ -386,22 +386,34 @@ end
 
 -- Each faction is counted from when it was first seen watched. Watching one
 -- again picks up what it gained meanwhile, since a standing only adds up
--- (across ranks too). A loss isn't counted.
+-- (across ranks too). A loss isn't counted. On retail a renown, a friendship and a
+-- paragon cache start over at each rank, so the rank is kept as well (the XP
+-- bar's reading knows them all).
 function DT.RepSeen()
     local d, id, standing = watched()
     if not d then return end
+    local r = DUI.IS_RETAIL and ns.XP.ReadRep()
+    if DUI.IS_RETAIL then
+        if not r then return end
+        standing = r.word and not r.ready and 0 or r.value   -- a full bar has no numbers
+    end
     local s, c = saved("repSession")
     if not s then
         s = { start = GetTime(), factions = {} }
         c.repSession = s
     end
     local f = s.factions[id]
-    if not f then
-        s.factions[id] = { start = GetTime(), gained = 0, cur = standing }
+    if not f or (r and not f.rank) then
+        s.factions[id] = { start = GetTime(), gained = 0, cur = standing, rank = r and r.rank, max = r and r.max }
         return
     end
-    addGain(f, standing - f.cur)
+    if r and r.rank > f.rank then
+        addGain(f, math.max(0, f.max - f.cur) + standing)
+    else
+        addGain(f, standing - f.cur)
+    end
     f.cur = standing
+    if r then f.rank, f.max = r.rank, r.max end
 end
 
 -- A click, or a new login: both counts start over.
@@ -1025,11 +1037,12 @@ end
 DT.HEARTH = 6948
 -- Every item that takes you to your home location, the plain one first:
 -- Forever added the Scarlet Hearthstone, which a player may carry instead.
-DT.HEARTHS = DUI.ForGame({ DT.HEARTH, 284163 }, { DT.HEARTH })
+-- Retail's second one is the Timerunner's.
+DT.HEARTHS = DUI.ForGame({ DT.HEARTH, 284163 }, { DT.HEARTH, 250411 })
 -- Retail's hearthstone toys: they live in the toy box, not the bags.
 DT.HEARTH_TOYS = DUI.ForGame({}, { 54452, 64488, 93672, 142542, 162973, 163045, 163206, 165669, 165670, 165802, 166746,
     166747, 168907, 172179, 180290, 182773, 183716, 184353, 188952, 190196, 190237, 193588, 200630, 206195, 208704,
-    209035, 210455, 212337, 228940, 235016, 236687, 245970, 246565, 257736, 263489, 263933, 265100, 276370, 281136,
+    209035, 210455, 212337, 228940, 235016, 236687, 245970, 246565, 257736, 263489, 263933, 264367, 265100, 276370, 281136,
     281615, 288912 })
 
 -- The hearthstone in the bags (the first of DT.HEARTHS found), else a toy you
@@ -1066,17 +1079,28 @@ local function hearthCaster()
         leave = function(slot) if slot.leave then slot.leave(slot) end end })
     return caster
 end
+
+-- True when a click opens the travel menu instead (retail, Travel.lua).
+function DT.HearthMenu()
+    local d = ns.module and ns.module.db and ns.module.db.data
+    return ns.Travel ~= nil and DUI.IS_RETAIL and type(d) == "table" and d.hearthClick == "menu"
+end
+
 -- Places the secure button on mouseover. Skipped in combat or without a
 -- Hearthstone in the bags.
 function DT.HearthOver(slot)
+    if DT.HearthMenu() then return ns.Travel.Ready() end
     local _, _, have, item = DT.ReadHearth()
     if not have or sample() then return end
     local c = hearthCaster()
-    local use = "/use item:" .. item
+    -- The game's own item action, not a "/use" macro: the macro does nothing
+    -- while the client hasn't loaded the item's name yet (first click after a login).
+    local toy = not DUI.IS_FOREVER and call(_G.PlayerHasToy, item) == true
+    local use = toy and item or "item:" .. item
     local b = c and c.button
-    if not c or (b and b.row == slot and b:IsShown() and b:GetAttribute("macrotext1") == use) then return end
+    if not c or (b and b.row == slot and b:IsShown() and b:GetAttribute(toy and "toy1" or "item1") == use) then return end
     c.over = slot
-    c.Over(slot, { type1 = "macro", macrotext1 = use })
+    c.Over(slot, toy and { type1 = "toy", toy1 = use } or { type1 = "item", item1 = use })
 end
 
 -- The guild window only ever opens through a secure /click on the guild micro
@@ -1572,6 +1596,10 @@ DT.TEXTS = {
                 if type(name) == "string" then line(L["Faction"], name) end
                 rateLines(rate, recent, gained, spent)
                 local nextAt, standing = known(d.nextReactionThreshold), known(d.currentStanding)
+                if DUI.IS_RETAIL then
+                    local r = ns.XP.ReadRep()
+                    nextAt, standing = r and not r.word and r.max, r and r.value
+                end
                 if type(nextAt) == "number" and type(standing) == "number" and nextAt > standing then
                     line(L["Next standing in"], timeTo(nextAt - standing, rate))
                 end
@@ -1840,10 +1868,14 @@ DT.TEXTS = {
             line(L["Home"], home or "-")
             line(L["Cooldown"], left > 0 and DT.Duration(left) or L["Ready"], left > 0 and DT.WARN or DT.GOOD)
             gap()
+            if DT.HearthMenu() then hint(L["Click: every way to travel"]) return end
             if not have then hint(L["No Hearthstone in your bags."]) return end
             hint(InCombatLockdown() and L["Click: use (after combat)"] or L["Click: use"])
         end,
-        over = DT.HearthOver },
+        over = DT.HearthOver,
+        click = function(button, slot)
+            if button == "LeftButton" and DT.HearthMenu() then ns.Travel.Open(slot) end
+        end },
     equipset = { name = "Equipment set",
         events = { "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED" },
         onEvent = setsEvent,

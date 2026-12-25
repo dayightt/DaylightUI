@@ -65,6 +65,7 @@ function DUI.WithSource(src, fn, ...)
     source = src
     return sourceDone(DUI.SafeReturn(fn, ...))
 end
+function Report.Source() return source end
 
 local FRAME_EVENTS = { FrameMade = true, FrameUnitChanged = true, FrameRemoved = true, FrameStyled = true,
     FrameThreat = true }
@@ -2398,12 +2399,15 @@ function View.AddNpcPortraits(v, key, spec)
     return true
 end
 
--- Class icons (1.28): me.AddClassIcons(key, { label, icons, group }) adds a set of
--- class icons to Unit Frames > Portrait Icons as "Plugin:key", to wear
+-- Class icons (1.28): me.AddClassIcons(key, { label, icons, specs, group }) adds
+-- a set of class icons to Unit Frames > Portrait Icons as "Plugin:key", to wear
 -- whole or mixed class by class. icons = { WARRIOR = path, or { path, left,
 -- right, top, bottom } for one on a sheet, ... }; a class left out keeps
 -- Daylight UI's own. Sets with the same group sit together under that name.
--- Called again, it updates the set.
+-- specs (1.33) = the same by spec id ([71] = path, ...), for a picture per spec.
+-- Forever's talent trees go by the id of the same retail spec. The set then
+-- also stands with the spec icons there, as "spec:Plugin:key". A set can have
+-- icons, specs or both. Called again, it updates the set.
 do
     local sets = {}
     function Report.ClassIcons() return sets end
@@ -2419,14 +2423,19 @@ do
     end
 
     function View.AddClassIcons(v, key, spec)
-        local icons = {}
+        local icons, specs = {}, {}
         if type(spec) == "table" and type(spec.icons) == "table" then
             for token, x in pairs(spec.icons) do
                 if str(token) then icons[string.upper(token)] = art(x) end
             end
         end
-        if not str(key) or next(icons) == nil or not str(spec.label) then
-            chat(L["%s: class icons need a key, a label and a picture for at least one class."], v.name)
+        if type(spec) == "table" and type(spec.specs) == "table" then
+            for id, x in pairs(spec.specs) do
+                if type(id) == "number" then specs[id] = art(x) end
+            end
+        end
+        if not str(key) or (next(icons) == nil and next(specs) == nil) or not str(spec.label) then
+            chat(L["%s: class icons need a key, a label and a picture for at least one class or spec."], v.name)
             return false
         end
         local full = v.name .. ":" .. key
@@ -2438,6 +2447,7 @@ do
             Report.Count(v.name, "classicons")
         end
         entry.label, entry.icons, entry.group = spec.label, icons, str(spec.group)
+        entry.specs = specs
         DUI.Fire("ClassIconsChanged")
         return true
     end

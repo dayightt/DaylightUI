@@ -1,6 +1,7 @@
 -- Click-casting: cast a spell on a unit by clicking its frame (any mouse
 -- button, with Shift, Ctrl or Alt). Bindings are per character, one list per
--- talent set (DB.Character().clickCast[1|2]), edited by the spellbook binder
+-- talent set (DB.Character().clickCast[1|2]) or per spec on retail
+-- (clickCast[spec id]), edited by the spellbook binder
 -- (ClickBinder.lua) and the options page (Unit Frames > Click-casting).
 -- Nothing is bound until the player binds something, so left-click targets
 -- and right-click opens the menu as usual.
@@ -73,7 +74,7 @@ local function valid(b)
         and type(b.spell) == "number"
 end
 
--- The bindings (this character, one list per talent set)
+-- The bindings (this character, one list per talent set, or per spec on retail)
 
 -- With Clique loaded, Clique handles click-casting and nothing is written here.
 -- The Forever port of Clique loads as CliqueForever.
@@ -86,20 +87,32 @@ function CC.Stepped()
     return false
 end
 
--- The talent set's list (the active one when not given). Read-only while
--- nothing is bound, so the saved file only gets the table once it's used.
+-- Retail once kept one list for every spec, under 1. A spec without its own list
+-- still reads that one, and gets a copy of it the first time it's changed. The old
+-- list itself is only ever written by a character that has no spec yet.
+CC.SHARED = 1
+
+local function slot() return DUI.DB.SpecSlot() or CC.SHARED end
+
+-- The list of a talent set or retail spec (the active one when not given).
+-- Read-only: changes go through writable, so the saved file only gets a table
+-- once something is bound.
 function CC.List(group)
     local all = DUI.DB.Character().clickCast
-    local list = type(all) == "table" and all[group or DUI.DB.SpecGroup()]
+    if type(all) ~= "table" then return EMPTY end
+    local list = all[group or slot()]
+    if type(list) ~= "table" and DUI.IS_RETAIL then list = all[CC.SHARED] end
     return type(list) == "table" and list or EMPTY
 end
 
 local function writable()
     local c = DUI.DB.Character()
     if type(c.clickCast) ~= "table" then c.clickCast = {} end
-    local g = DUI.DB.SpecGroup()
-    if type(c.clickCast[g]) ~= "table" then c.clickCast[g] = {} end
-    return c.clickCast[g]
+    local all, g = c.clickCast, slot()
+    if type(all[g]) ~= "table" then
+        all[g] = DUI.IS_RETAIL and type(all[CC.SHARED]) == "table" and DUI.DB.Copy(all[CC.SHARED]) or {}
+    end
+    return all[g]
 end
 
 -- The binding on a click: index, binding.
@@ -152,19 +165,19 @@ function CC.Toggle(mods, button, spell, name, rank)
 end
 
 function CC.Unbind(i)
-    local list = CC.List()
-    if list[i] == nil then return end
-    table.remove(list, i)
+    if CC.List()[i] == nil then return end
+    table.remove(writable(), i)
     CC.Changed()
 end
 
 -- Moves binding i to another click, replacing any binding already there.
 function CC.Rebind(i, mods, button)
-    local list = CC.List()
-    local b = list[i]
+    local b = CC.List()[i]
     if not (valid(b) and CC.SUFFIX[button] and validMods(mods)) then return false end
     if b.mods == mods and b.button == button then return true end
     local other = CC.Find(mods, button)
+    local list = writable()
+    b = list[i]
     b.mods, b.button = mods, button
     if other then table.remove(list, other) end
     CC.Changed()
@@ -173,7 +186,8 @@ end
 
 function CC.Clear()
     local c = DUI.DB.Character()
-    if type(c.clickCast) == "table" then c.clickCast[DUI.DB.SpecGroup()] = nil end
+    -- On retail an empty list stays, or the spec would read the shared one again.
+    if type(c.clickCast) == "table" then c.clickCast[slot()] = DUI.IS_RETAIL and {} or nil end
     CC.Changed()
 end
 
@@ -472,14 +486,19 @@ function CC.Dress(b)
     end
 end
 
--- The bindings changed: apply to the frames after combat and redraw the page.
-function CC.Changed()
-    if ns.module then CC.Apply() end
+-- Shows the current list in the open options page and the spellbook.
+local function redraw()
     DUI.Fire("ClickCastChanged")
     local panel = DUI.OptionsPanel
     if panel and type(panel.IsShown) == "function" and panel.IsShown() and type(panel.Refresh) == "function" then
         panel.Refresh()
     end
+end
+
+-- The bindings changed: apply to the frames after combat and redraw the page.
+function CC.Changed()
+    if ns.module then CC.Apply() end
+    redraw()
 end
 
 -- Whether the frames carry exactly what this character's list holds now, the
@@ -508,7 +527,14 @@ function CC.Sync()
     if started and not CC.InSync() then CC.Apply() end
 end
 
--- Once the frames are built (Units.lua). A talent set swap brings the other
+-- Another talent set or spec: its list goes on the frames, and an open page has to
+-- show it too, or its Remove would act on a list that isn't the one on screen.
+local function swapped()
+    CC.Sync()
+    redraw()
+end
+
+-- Once the frames are built (Units.lua). A talent set or spec swap brings the other
 -- list, a spell's name can arrive late (SPELLS_CHANGED), key bindings can move
 -- a forwarded mouse button (UPDATE_BINDINGS), and entering the world is a
 -- second look once the character is known. Frames are only rewritten when
@@ -517,8 +543,9 @@ function CC.Start()
     CC.ApplyNow()
     if started then return end
     started = true
-    for _, e in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED",
-                         "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD" }) do
+    DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", swapped)
+    if DUI.IS_RETAIL then DUI.RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", swapped) end
+    for _, e in ipairs({ "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED", "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD" }) do
         DUI.RegisterEvent(e, CC.Sync)
     end
 end

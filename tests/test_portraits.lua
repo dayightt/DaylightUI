@@ -1,7 +1,7 @@
 local stub = require("stub")
 
-local function login(before)
-    local DUI, ns = stub.Load({ module = true, before = before })
+local function login(before, game)
+    local DUI, ns = stub.Load({ module = true, before = before, game = game })
     return DUI, ns
 end
 
@@ -301,15 +301,11 @@ T.test("every class in the game has a row of choices", function()
     local UF = ns.UF
     stub.installedAddOns.JiberishIcons = true
     T.eq(#UF.ICON_CLASSES, 9)
-    local keys = UF.ClassIconChoices("DRUID")
+    local _, keys = UF.IconStyleChoices()
     T.eq(keys[1], "daylight")
-    local specs = 0
-    for _, k in ipairs(keys) do
-        if k:sub(1, 5) == "spec:" then specs = specs + 1 end
-        T.truthy(UF.ClassIconName(k), k)
-    end
-    T.eq(specs, 4, "four druid specs")
-    T.eq(#keys, 1 + (#UF.ICON_STYLE_ORDER - 1) + 4)
+    T.eq(#keys, #UF.ICON_STYLE_ORDER)
+    for _, k in ipairs(keys) do T.truthy(UF.ClassIconName(k), k) end
+    for _, token in ipairs(UF.ICON_CLASSES) do T.eq(#ns.UnitSpec.List(token), 3, token) end
 end)
 
 T.test("the icon pack's old folder name still counts as installed", function()
@@ -339,16 +335,14 @@ T.test("the icon pack's old folder never offers or draws what it doesn't have", 
     T.truthy(has(order, "daylight"))
     T.falsy(has(order, "fabledregalia"))
     T.falsy(has(order, "fabledclass"))
-    local keys = UF.ClassIconChoices("PRIEST")
-    T.truthy(has(keys, "fabledrealm"))
-    T.falsy(has(keys, "fabledregalia"))
-    T.falsy(has(keys, "spec:258"))
+    T.truthy(has(order, "fabledrealm"))
+    T.falsy(has(UF.SpecStyleChoices(), "fabledspec"))
 
     -- The new folder wins when both are there, and has them all.
     stub.installedAddOns.JiberishIcons = true
     _, order = UF.IconStyleChoices()
     T.eq(#order, #UF.ICON_STYLE_ORDER)
-    T.truthy(has(UF.ClassIconChoices("PRIEST"), "spec:258"))
+    T.truthy(has(UF.SpecStyleChoices(), "fabledspec"))
 end)
 
 T.test("Ribbon: an elite draws no edge line across the name row (it has no tab to edge)", function()
@@ -1140,6 +1134,54 @@ T.test("Level text color: by difficulty until the frame picks white, the class c
     T.rgb(p.status.levelText.__textColor, { Style.Lighten(w[1], w[2], w[3], ns.UF.LEVEL_LIFT) }, "an unknown class: white")
 end)
 
+-- How hard someone is only matters if you can fight them. The game's own target
+-- frame splits it the same way.
+T.test("Level text color: difficulty only for units you can attack, friends stay white", function()
+    for _, game in ipairs({ "forever", "retail" }) do
+        local DUI, ns = login(function()
+            stub.units.player = { name = "Me", isPlayer = true, class = "HUNTER", level = 25 }
+        end, game)
+        T.eq(DUI.IS_RETAIL and "retail" or "forever", game, "the game under test")
+        local Style, UF = DUI.Style, ns.UF
+        local function lifted(c) return { Style.Lighten(c.r, c.g, c.b, UF.LEVEL_LIFT) } end
+        local white, hard = UF.LEVEL_SELF_COLOR, lifted(QuestDifficultyColors.verydifficult)
+        local f = ns.frames.target
+        local num = f.status.levelText
+        ns.Texts.Add("target", "level")
+        stub.RunTimers()
+        local extra = f.extraTexts and f.extraTexts[1]
+        T.truthy(extra, game .. ": the extra level text")
+        local function both(want, what)
+            T.rgb(num.__textColor, want, game .. ": " .. what)
+            T.truthy(extra.__text and extra.__text:find("27"), game .. ": the extra text shows the level")
+            T.rgb(extra.__textColor, want, game .. ": extra text, " .. what)
+        end
+        stub.units.target = { name = "Frosty", isPlayer = true, class = "MAGE", reaction = 5, level = 27, difficulty = 3 }
+        UF.UpdateAll(f, true)
+        both(white, "a friendly player")
+        stub.units.target = { name = "Guard", isPlayer = false, reaction = 5, level = 27, difficulty = 3 }
+        UF.UpdateAll(f, true)
+        both(white, "a friendly NPC")
+        stub.units.target = { name = "Boar", isPlayer = false, reaction = 4, level = 27, difficulty = 3 }
+        UF.UpdateAll(f, true)
+        both(hard, "a neutral mob you can attack")
+        -- A duel starts on the friend you already have targeted, then ends.
+        stub.units.target = { name = "Frosty", isPlayer = true, class = "MAGE", reaction = 5, level = 27, difficulty = 3 }
+        UF.UpdateAll(f, true)
+        for _, duel in ipairs({ true, false }) do
+            stub.units.target.attackable = duel
+            stub.FireEvent("UNIT_FACTION", "target")
+            stub.RunTimers()
+            both(duel and hard or white, duel and "a duel started" or "the duel ended")
+        end
+        -- Test mode's samples have no unit to ask, just a reaction.
+        UF.UpdateStatus(f, { name = "Navani", class = "PRIEST", level = 27 })
+        T.rgb(num.__textColor, white, game .. ": a friendly sample")
+        UF.UpdateStatus(f, { name = "Torol", reaction = 2, level = 27 })
+        T.falsy(num.__textColor[1] == white[1] and num.__textColor[3] == white[3], game .. ": a hostile sample keeps its color")
+    end
+end)
+
 T.test("Level text font: the name font until the level gets its own", function()
     local DUI, ns = login()
     local Style = DUI.Style
@@ -1884,7 +1926,7 @@ T.test("the game's own class icons: its classicon atlas, Daylight UI's own when 
     end)
     local UF = ns.UF
     local _, order = UF.IconStyleChoices()
-    T.eq(order[2], "game", "in the menu with no icon pack installed")
+    T.eq(order[3], "game", "in the menu with no icon pack installed")
     local had = C_Texture and C_Texture.GetAtlasInfo
     _G.C_Texture = _G.C_Texture or {}
     C_Texture.GetAtlasInfo = function(name)

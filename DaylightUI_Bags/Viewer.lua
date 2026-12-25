@@ -98,7 +98,7 @@ local function paintTitle(f)
     f.title:SetTextColor(DUI.Style.ClassTextColor(inv and inv.class))
     -- Their class icon in the portrait, the bag's own icon when it is unknown.
     local file, l, r, t, b
-    if DUI.ClassIcon and inv and type(inv.class) == "string" then file, l, r, t, b = DUI.ClassIcon(inv.class) end
+    if DUI.ClassIcon and inv and type(inv.class) == "string" then file, l, r, t, b = DUI.ClassIcon(inv.class, inv.spec) end
     if file then ns.Window.SetPortrait(f, file, l, r, t, b) else ns.Window.SetPortrait(f, ns.Window.BAGS_ICON) end
 end
 

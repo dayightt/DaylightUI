@@ -1,4 +1,5 @@
--- Social window with four tabs: Friends, Recent allies, Requests and Raid. The game
+-- Social window with four tabs: Friends, Recent allies, Requests and Raid. Retail has
+-- two more, Quick Join and Recruit, and can switch any of them off. The game
 -- still runs its own: O (ToggleFriendsFrame), ToggleRaidFrame and the micro button
 -- open SocialUIFrame (Blizzard_SocialUI), which is parked under the kit's hidden frame
 -- (Win.Follow). This window shows in its place and closes with it.
@@ -29,6 +30,37 @@ Social.ICON = "Interface\\Icons\\Achievement_GuildPerk_EverybodysFriend"
 Social.PAGES = { "friends", "allies", "requests", "raid" }
 -- The game's tab ids (SocialUITabType) mapped to page names.
 Social.GAME_TAB = { [1] = "friends", [2] = "requests", [4] = "raid", [6] = "allies" }
+if DUI.IS_RETAIL then
+    Social.W = 690   -- six header tabs
+    Social.PAGES = { "friends", "allies", "quickjoin", "requests", "recruit", "raid" }
+    Social.GAME_TAB[3], Social.GAME_TAB[5] = "quickjoin", "recruit"
+end
+
+-- Retail turns each tab's system on or off while playing, and drops its tab with it.
+-- { namespace, supported, enabled }, as in its own SocialUI.lua.
+Social.SYSTEM = {
+    friends = { "C_BattleNet", "IsBattleNetFriendsListSupported", "IsBattleNetFriendsListEnabled" },
+    allies = { "C_RecentAllies", "IsSystemSupported", "IsSystemEnabled" },
+    quickjoin = { "C_SocialQueue", "IsSystemSupported", "IsSystemEnabled" },
+    requests = { "C_BattleNet", "IsBattleNetFriendsListSupported", "IsBattleNetFriendsListEnabled" },
+    recruit = { "C_RecruitAFriend", "IsSystemSupported", "IsSystemEnabled" },
+    raid = { "C_PartyInfo", "IsRaidListSupported", "IsRaidListEnabled" },
+}
+Social.SYSTEM_EVENTS = { "SOCIAL_UI_SYSTEM_STATUS_UPDATED", "SOCIAL_UI_FRIENDS_LIST_SYSTEM_STATUS_UPDATED",
+    "RECENT_ALLIES_SYSTEM_STATUS_UPDATED", "SOCIAL_UI_SOCIAL_QUEUE_SYSTEM_STATUS_UPDATED",
+    "SOCIAL_UI_RAID_LIST_SYSTEM_STATUS_UPDATED", "RAF_SYSTEM_ENABLED_STATUS" }
+
+-- Whether a tab is there now. A client without the question keeps the tab.
+function Social.Has(id)
+    if not DUI.IS_RETAIL then return true end
+    local s = Social.SYSTEM[id]
+    local space = s and _G[s[1]]
+    if type(space) ~= "table" then return false end
+    for i = 2, 3 do
+        if type(space[s[i]]) == "function" and space[s[i]]() ~= true then return false end
+    end
+    return true
+end
 
 Social.page = "friends"   -- page to open on: the last one shown this session
 
@@ -51,7 +83,8 @@ function Social.Game()
 end
 
 local function pageOf(id)
-    return id == "friends" and ns.Friends or id == "allies" and ns.Allies or id == "requests" and ns.Requests or ns.Raid
+    return id == "friends" and ns.Friends or id == "allies" and ns.Allies or id == "requests" and ns.Requests
+        or id == "quickjoin" and ns.QuickJoin or id == "recruit" and ns.Recruit or ns.Raid
 end
 
 -- Header: title, the player's status (a link that opens the menu), friends online,
@@ -83,15 +116,50 @@ function Social.Header()
         f.online:SetPoint("LEFT", f.statusDot, "LEFT", 0, 0)
         f.online:SetPoint("RIGHT", f, "RIGHT", -Win.EDGE, 0)
     end
-    -- Requests: count on its tab, in the accent.
-    local n = #ns.Data.Invites()
-    local tab = Social.Tab("requests")
-    if tab then
-        local word = L["Requests"]
-        DUI.Motion.Roll(tab.text, n > 0 and (word .. " " .. Win.Parts.Hex({ Style.Pop() }) .. n .. "|r") or word)
-        tab.FitWidth()
-        Social.FitTitle()
+    -- Requests and groups to join: a count on their tab, in the accent.
+    Social.TabCount("requests", #ns.Data.Invites())
+    if DUI.IS_RETAIL then
+        local n = ns.QuickJoin.Count()
+        Social.TabCount("quickjoin", n)
+        ns.QuickJoin.PointOut(Social.Tab("quickjoin"), n)
+        Social.LockRaid()
     end
+end
+
+function Social.TabCount(id, n)
+    local tab = Social.Tab(id)
+    if not tab then return end
+    local word = Social.Word(id)
+    DUI.Motion.Roll(tab.text, n > 0 and (word .. " " .. Win.Parts.Hex({ Style.Pop() }) .. n .. "|r") or word)
+    tab.FitWidth()
+    Social.FitTitle()
+end
+
+-- A story raid has no raid list: the tab is off and its hover says why, as in the game.
+function Social.LockRaid()
+    local tab = Social.Tab("raid")
+    if not tab then return end
+    if not tab.duiWhy then
+        tab.duiWhy = true
+        tab:SetMotionScriptsWhileDisabled(true)
+        tab:HookScript("OnEnter", function(self)
+            if self.off then DUI.Widgets.Tooltip(self, Social.Word("raid"), DIFFICULTY_LOCKED_REASON_STORY_RAID or L["Not in a story raid."]) end
+        end)
+        tab:HookScript("OnLeave", function() DUI.Widgets.HideTooltip() end)
+    end
+    local off = DifficultyUtil.InStoryRaid() == true
+    if off ~= (tab.off == true) then tab.SetOff(off) end
+    if off and Social.page == "raid" then
+        Social.page = "friends"
+        if Win.IsOpen(Social.frame) then Social.ShowTab("friends") end
+    end
+end
+
+-- A tab's name, before any count.
+function Social.Word(id)
+    return id == "friends" and (FRIENDS or L["Friends"]) or id == "allies" and L["Recent allies"]
+        or id == "requests" and L["Requests"] or id == "quickjoin" and (QUICK_JOIN or L["Quick Join"])
+        or id == "recruit" and L["Recruit"] or (RAID or L["Raid"])
 end
 
 function Social.Tab(id)
@@ -205,6 +273,17 @@ function Social.ShowTab(id, clicked)
     if clicked and P and P.Clicked then P.Clicked() end
 end
 
+-- Tabs the game has on now. An open page whose tab just went moves to the first one left.
+function Social.SyncTabs()
+    local f = Social.frame
+    if not (f and DUI.IS_RETAIL) then return end
+    Win.ShowTabs(f, Social.Has)
+    if not Social.Has(Social.page) and f.tabs[1] then
+        Social.page = f.tabs[1].id
+        if Win.IsOpen(f) then Social.ShowTab(Social.page) end
+    end
+end
+
 -- Repaint whatever changed once, next frame (the client sends BN_FRIEND_INFO_CHANGED in
 -- bursts).
 local dirty = {}
@@ -251,6 +330,7 @@ function Social.Open(page)
     local f = Social.frame
     if not f then return end
     if page then Social.page = page end
+    Social.SyncTabs()
     Social.Header()
     if Win.IsOpen(f) then return Social.ShowTab(Social.page) end
     place(f)
@@ -442,10 +522,15 @@ function Social.Build(mod)
     -- Each page is made the first time it shows (Win.ShowPage), in a fight too: the Raid
     -- page's secure target buttons are a layer of their own, made only out of a fight.
     ns.Allies.Listen()
+    if DUI.IS_RETAIL then ns.QuickJoin.Listen() end
     if Social.swap then Social.swap.Icon(f) end   -- left of the X: the game's own window instead
-    Win.Tabs(f, { { id = "friends", text = FRIENDS or L["Friends"] }, { id = "allies", text = L["Recent allies"] },
-        { id = "requests", text = L["Requests"] }, { id = "raid", text = RAID or L["Raid"] } },
-        function(id) Social.ShowTab(id, true) end)
+    local tabs = {}
+    for i, id in ipairs(Social.PAGES) do tabs[i] = { id = id, text = Social.Word(id) } end
+    Win.Tabs(f, tabs, function(id) Social.ShowTab(id, true) end)
+    if DUI.IS_RETAIL then
+        Social.SyncTabs()
+        for _, e in ipairs(Social.SYSTEM_EVENTS) do DUI.RegisterEvent(e, Social.SyncTabs) end
+    end
     Social.LayTag(f, (select(3, ns.Data.Me())))
     -- Controller: the game's friends list has no buttons of its own, so this one
     -- follows its Communities window. Y is a row's menu and X the footer's main

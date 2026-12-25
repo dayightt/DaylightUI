@@ -58,6 +58,7 @@ local function hardware(what)
     return stub.HardwareOnly(what)
 end
 SW.AsGame = asGame
+SW.Hardware = hardware
 
 SW.TAB = { Friends = 1, FriendRequests = 2, QuickJoin = 3, RaidList = 4, RecruitAFriend = 5, RecentAllies = 6 }
 SW.ORDER = { 1, 6, 2, 4 }   -- the tabs this client has (tabOrder: Friends, RecentAllies, QuickJoin, FriendRequests, RAF, RaidList; QuickJoin and RAF off)

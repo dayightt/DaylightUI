@@ -3,7 +3,7 @@
 ## Notes: Daylight UI's text in a language other than the game's. Loads only when one is picked on Daylight UI's Home page.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 3.1
+## Version: 3.2
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 ## LoadOnDemand: 1

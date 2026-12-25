@@ -160,6 +160,7 @@ ns.DEFAULTS = {
     castSpell = { show = true, size = 0, pos = "left", x = 0, y = 0, color = { INK.VALUE[1], INK.VALUE[2], INK.VALUE[3] } },
     castTime = { show = true, format = "left", size = 0, pos = "right", x = 0, y = 0, color = { INK.VALUE[1], INK.VALUE[2], INK.VALUE[3] } },
     castTarget = false, -- who an enemy's cast is aimed at, in their class color, on its cast bar
+    castKickColor = false, -- color enemy casts by your interrupt: blue while it cools down, on retail gray with a lock when it can't be interrupted
     castKickMark = false, -- a thin mark on enemy casts where your interrupt comes off cooldown (DUI.Interrupt)
     kickStyle = "blade", -- interrupted cast animation, one of Motion.KICKS
     kickedBy = true, -- briefly show "Kicked by <name>" beside an interrupted cast

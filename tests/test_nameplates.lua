@@ -874,6 +874,50 @@ T.test("nameplates: a soft gleam rides the front of the outline as it draws on, 
     stub.units.target = nil
 end)
 
+T.test("nameplates: a target mark's right end draws on only once the sweep reaches it, and ends whole", function()
+    login()
+    local p = added("nameplate1")
+    local Plate = stub.nameplates.Plate
+    local w = p.hp:GetWidth()
+    T.truthy(w > 0, "a bar to sweep across")
+    local radius = p.body.radius
+    -- cuts: how far in the right end sits at the top and bottom. The glow has square corners.
+    for _, case in ipairs({ { p.glow, 12, 0, 10 }, { p.glow, 12, 0, 0 }, { p.outline, 2, 0, 10, radius }, { p.outline, 2, 0, 0, radius } }) do
+        local ring, depth, topCut, bottomCut, r = case[1], case[2], case[3], case[4], case[5]
+        Plate.LayoutRing(ring, p.hp, depth, topCut, bottomCut, r)
+        -- A corner's curve starts this far in: only a square outline end has one.
+        local bend = bottomCut == 0 and r or 0
+        local e, g = ring.pieces, ring.edges
+        local whole = {}
+        for _, key in ipairs({ "TOPRIGHT", "BOTTOMRIGHT", "RIGHT" }) do
+            whole[key] = { w = e[key]:GetWidth(), tc = { e[key]:GetTexCoord() } }
+        end
+        local function drawn(tex) return tex:GetAlpha() > 0 and tex:GetWidth() > 0.01 end
+        local last = 0
+        for i = 0, 100 do
+            Plate.WipeStep(ring, i / 100)
+            -- Short of the corner's start, nothing of the right end shows.
+            local topAt = g.topStart + e.TOP:GetWidth()
+            local bottomAt = g.bottomStart + e.BOTTOM:GetWidth()
+            if topAt < w - topCut - bend - 0.01 then T.falsy(drawn(e.TOPRIGHT), "top corner early at " .. i) end
+            if bottomAt < w - bottomCut - bend - 0.01 then T.falsy(drawn(e.BOTTOMRIGHT), "bottom corner early at " .. i) end
+            if topAt < w - topCut - bend - 0.01 then T.falsy(drawn(e.RIGHT), "right side early at " .. i) end
+            T.truthy(e.TOPRIGHT:GetWidth() >= last - 1e-6, "it only grows")
+            last = e.TOPRIGHT:GetWidth()
+        end
+        for key, was in pairs(whole) do
+            T.near(e[key]:GetWidth(), was.w, 1e-6, key .. " at its full width")
+            T.eq(e[key]:GetAlpha(), 1, key .. " at full strength")
+            local tc = { e[key]:GetTexCoord() }
+            if #was.tc == 4 then
+                for n = 1, 4 do T.near(tc[n], was.tc[n], 1e-6, key .. " with its art whole") end
+            end
+        end
+        Plate.WipeStep(ring, 1)
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: the target can be marked with an outline, a glow or nothing, in a chosen color", function()
     login()
     local p = added("nameplate1")

@@ -723,6 +723,8 @@ function Widget:SetHeight(h) guard(self, "SetHeight"); self.__h = h end
 -- too: its sizes, points and text widths read back secret. The fake game
 -- doesn't follow anchors, so a test marks a widget with stub.HeldSecret.
 function stub.HeldSecret(w, on) w.__heldSecret = on ~= false or nil end
+-- One that only hangs on such a frame: its own ClearAllPoints lets go of it.
+function stub.AnchoredSecret(w) w.__anchoredSecret = true end
 
 -- The game's color picker (Blizzard_ColorPickerFrame ColorPickerFrame.lua), as
 -- ColorPickerFrame. Its wheel's OnColorSelect calls swatchFunc then
@@ -825,7 +827,7 @@ function Widget:GetSize()
     end
     return self.__w or 0, self.__h or 0
 end
-function Widget:ClearAllPoints() guard(self, "ClearAllPoints"); self.__points = {} end
+function Widget:ClearAllPoints() guard(self, "ClearAllPoints"); self.__points, self.__anchoredSecret = {}, nil end
 -- The client refuses to anchor a frame to an aura container that has aura
 -- groups, unless the frame opts out of untrusted layout scripts (or is such
 -- a container itself, already carrying the same aspect).
@@ -1732,6 +1734,17 @@ function Widget:SetReverse(v) self.__cdReverse = v == true end
 function Widget:GetReverse() return self.__cdReverse == true end
 function Widget:SetClipsChildren(v) self.__clips = v == true end
 function Widget:DoesClipChildren() return self.__clips == true end
+-- The level a frame is drawn at. The client draws everything inside a clipping frame at
+-- that frame's own level, whatever levels the pieces inside have (seen in game on the
+-- options window's scroll frame and on retail's talking head).
+function stub.DrawnLevel(f)
+    local level, p = f:GetFrameLevel(), f:GetParent()
+    while p do
+        if p.DoesClipChildren and p:DoesClipChildren() then level = p:GetFrameLevel() end
+        p = p:GetParent()
+    end
+    return level
+end
 function Widget:SetOrientation(v) self.__orientation = v end
 function Widget:GetOrientation() return self.__orientation or "HORIZONTAL" end
 -- Masks
@@ -1806,7 +1819,8 @@ local function tinyScale(w, self)
     return w
 end
 function Widget:GetStringWidth()
-    if isSecret(self.__text) or self.__secretAspect or rawget(self, "__heldSecret") then return stub.Secret(56) end
+    if isSecret(self.__text) or self.__secretAspect or rawget(self, "__heldSecret")
+        or rawget(self, "__anchoredSecret") then return stub.Secret(56) end
     if type(self.__text) ~= "string" then return 0 end
     if stub.measure then return (stub.measure(self)) end
     -- Color codes take no room; an inline icon (|T...|t, |A...|a) is one
@@ -3157,7 +3171,12 @@ function stub.SecureClick(b, button, down)
         if acts and attr("type") == "macro" then
             local text = attr("macrotext")
             local useItem = type(text) == "string" and string.match(text, "^/use%s+(%d+%s+%d+)$")
-            if text == "/reload" then ReloadUI()
+            -- /use with an item (SlashCommands.lua): only when the client has the
+            -- item's info loaded, else the word is taken for a spell's name.
+            local named = type(text) == "string" and string.match(text, "^/use%s+(item:%d+)$")
+            if named then
+                if C_Item.GetItemInfo and C_Item.GetItemInfo(named) and C_Item.UseItemByName then C_Item.UseItemByName(named) end
+            elseif text == "/reload" then ReloadUI()
             elseif useItem then useBagItem(useItem)
             elseif type(text) == "string" then
                 -- A macro runs its lines one after another. stub.inMacro says a
@@ -3186,10 +3205,19 @@ function stub.SecureClick(b, button, down)
             if name and C_Item and C_Item.IsEquippableItem and C_Item.IsEquippableItem(name)
                 and not (C_Item.IsEquippedItem and C_Item.IsEquippedItem(name)) then
                 if C_Item.EquipItemByName then C_Item.EquipItemByName(name) end
-            else
+            elseif bag then
                 useBagItem(item)
+            elseif name and C_Item and C_Item.UseItemByName then
+                C_Item.UseItemByName(name)   -- SecureCmdUseItem: anything but a slot, by name
             end
         end
+        -- SECURE_ACTIONS.toy, teleporthome, returnhome (SecureTemplates.lua).
+        if acts and attr("type") == "toy" and tonumber(attr("toy")) and UseToy then UseToy(tonumber(attr("toy"))) end
+        if acts and attr("type") == "teleporthome" then
+            local hood, house, plot = attr("house-neighborhood-guid"), attr("house-guid"), tonumber(attr("house-plot-id"))
+            if hood and house and plot then C_Housing.TeleportHome(hood, house, plot) end
+        end
+        if acts and attr("type") == "returnhome" then C_Housing.ReturnAfterVisitingHouse() end
         -- Type "spell": a test world that cares what a cast does sets stub.CastSpell.
         -- SECURE_ACTIONS.spell casts on the click's modified "unit" (nil = the target).
         if acts and attr("type") == "spell" and stub.CastSpell then stub.CastSpell(attr("spell"), attr("unit")) end
@@ -4113,12 +4141,13 @@ end
 _G.HasLFGRestrictions = function() return stub.lfgGroup == true end
 _G.UnitInBattleground = function(u) if u == "player" and stub.inBattleground then return 1 end end
 -- Group calls the game marks HasRestrictions do nothing for addon code in a fight
--- or under the client's restrictions. Each call that ran is logged in
+-- or in chat lockdown (Blizzard's 12.0.5 API notes), not on a restricted map
+-- alone. Each call that ran is logged in
 -- stub.groupCalls as "Name(args)".
 stub.groupCalls = {}
 local function groupCall(name, run)
     return function(...)
-        if stub.combat or next(stub.restrictions or {}) then
+        if stub.combat or stub.chatLocked or stub.restrictions[Enum.AddOnRestrictionType.Chat] then
             stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: " .. name
             return false
         end
@@ -4475,7 +4504,7 @@ _G.C_UnitAuras = {
         local mine = filter:find("PLAYER") ~= nil
         local list = stub.auras[unit] and stub.auras[unit][kind]
         for _, a in ipairs(list or {}) do
-            if a.name == name and (not mine or a.sourceUnit == "player" or a.isFromPlayerOrPlayerPet == true)
+            if a.name == name and (not mine or a.sourceUnit == "player" or (a.sourceUnit == nil and a.isFromPlayerOrPlayerPet == true))
                 and not (restricted and not stub.neverSecretAuras[a.spellId]) then
                 local out = {}
                 for k, v in pairs(a) do out[k] = v end
@@ -5638,10 +5667,10 @@ function stub.UnwrapSecrets()
     end
 end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/zhTW.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Locales/ptBR.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "ShellGlow.lua", "Palette.lua", "Tips.lua", "ItemStats.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "PadInvite.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "ResourceKinds.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "BarFxPlugin.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Groups.lua", "Options/Theme.lua",
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/zhTW.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Locales/ptBR.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "ShellGlow.lua", "Palette.lua", "Tips.lua", "ItemStats.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "PadInvite.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Specs.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "ResourceKinds.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "BarFxPlugin.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Groups.lua", "Options/Theme.lua",
                     "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "Options/Home.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Special.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Side.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
 stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "DataRetail.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
-                     "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderDataRetail.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
+                     "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderDataRetail.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderRetail.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
                      "Options.lua", "Module.lua" }
 stub.QUESTS_FILES = { "Blizzard.lua", "Defaults.lua", "Data.lua", "Layout.lua", "Look.lua", "Rows.lua", "Animate.lua",
                       "Items.lua", "Clicks.lua", "Details.lua", "Scenario.lua", "Sections.lua", "Journal.lua", "Scroll.lua", "Tracker.lua", "Progress.lua", "Nav.lua", "Spots.lua", "Route.lua", "Arrow.lua", "QuestieBridge.lua", "Gather.lua", "Voice.lua", "Choice.lua", "GiverTips.lua", "Options.lua", "Module.lua" }
@@ -5654,9 +5683,9 @@ stub.NPC_FILES = { "Defaults.lua", "Data.lua", "Shop.lua", "Train.lua", "Window.
 stub.BOOK_FILES = { "Defaults.lua", "TalentData.lua", "RetailTrees.lua", "Arrows.lua", "Spend.lua", "Talents.lua", "RetailPage.lua", "Hero.lua", "Specs.lua", "PvpTalents.lua", "LoadoutString.lua", "Builds.lua", "Loadouts.lua", "SpellData.lua", "RetailSpells.lua", "Cast.lua", "Spells.lua", "Training.lua", "Fight.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.INSPECT_FILES = { "Defaults.lua", "Model.lua", "Gear.lua", "RetailTalents.lua", "Talents.lua", "Pvp.lua", "GuildCard.lua", "Stats.lua", "StatsPanel.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "Share.lua", "Spells.lua", "List.lua", "Recipe.lua", "Make.lua", "View.lua", "Key.lua", "Track.lua", "Window.lua", "Swap.lua", "Options.lua", "Module.lua" }
-stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Lookup.lua", "Names.lua", "Say.lua", "Order.lua", "Filters.lua", "Rows.lua", "Panel.lua", "Browse.lua", "Listing.lua", "Who.lua", "Whispers.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Lookup.lua", "Names.lua", "Say.lua", "Order.lua", "Filters.lua", "Rows.lua", "Panel.lua", "Browse.lua", "Listing.lua", "Who.lua", "Whispers.lua", "Window.lua", "Options.lua", "Retail/Data.lua", "Retail/Rail.lua", "Retail/Window.lua", "Retail/Queue.lua", "Retail/Roles.lua", "Retail/Card.lua", "Retail/Moment.lua", "Retail/Dungeons.lua", "Retail/Raid.lua", "Module.lua" }
 stub.MAIL_FILES = { "Defaults.lua", "Ledger.lua", "Inbox.lua", "Send.lua", "LedgerPage.lua", "Window.lua", "Options.lua", "Module.lua" }
-stub.SOCIAL_FILES = { "Defaults.lua", "Data.lua", "Detail.lua", "Friends.lua", "Allies.lua", "Requests.lua", "Raid.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.SOCIAL_FILES = { "Defaults.lua", "Data.lua", "Detail.lua", "Filter.lua", "Friends.lua", "Allies.lua", "Requests.lua", "Raid.lua", "QuickJoin.lua", "Recruit.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Menus.lua", "Card.lua", "Roster.lua", "Chat.lua", "Info.lua", "News.lua", "Options.lua", "Module.lua" }
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "DataRetail.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
@@ -5664,8 +5693,8 @@ stub.MODULE_DIR = "DaylightUI_UnitFrames/"
 stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
-stub.MODULE_FILES = { "Skyriding.lua", "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
-                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Stacks.lua", "Arena.lua", "ArenaParts.lua", "Boss.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Resources.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Ignite.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "IconGallery.lua", "Options.lua", "ResourceOptions.lua", "Module.lua" }
+stub.MODULE_FILES = { "Skyriding.lua", "Defaults.lua", "UnitFrames.lua", "UnitSpec.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
+                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Stacks.lua", "Arena.lua", "ArenaParts.lua", "Boss.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Resources.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Ignite.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "SpecBoard.lua", "Options.lua", "ResourceOptions.lua", "Module.lua" }
 
 -- Each file is read and compiled once per run (false = not on disk). Every Load
 -- runs the compiled chunk again, which gives fresh locals as a reload does.
@@ -5742,7 +5771,7 @@ end
 -- Another addon's tests load their own files the same way (DaylightMogul).
 stub.LoadFiles = loadFiles
 
-stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Packs/Retail.lua", "Rolls/Chat.lua", "Rolls/Data.lua", "Rolls/Card.lua", "Rolls/Sample.lua", "Rolls/Stack.lua", "Rolls/PadList.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/Hekili.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "Packs/Addons/Spoken.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
+stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Packs/Retail.lua", "Packs/TalkingHead.lua", "Rolls/Chat.lua", "Rolls/Data.lua", "Rolls/Card.lua", "Rolls/Sample.lua", "Rolls/Stack.lua", "Rolls/PadList.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/Hekili.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "Packs/Addons/Spoken.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
 
 -- Loads the core (and optionally the unit frames module) into fresh namespaces
 -- the way the client does, then fires the load events.
@@ -5819,7 +5848,7 @@ function stub.Load(opts)
     end
     if opts.tooltip then
         local TT = {}
-        loadFiles("DaylightUI_Tooltip/", { "Defaults.lua", "Tooltip.lua", "Rich/Read.lua", "Rich/Panel.lua", "Rich/Layout.lua", "Rich/Players.lua", "Rich/Items.lua", "Rich/Spells.lua", "Rich/World.lua", "Rich/Foreign.lua", "Rich/Pill.lua", "Rich/Rich.lua", "Rich/Sample.lua", "Ghost.lua", "Options.lua", "Rich/Design.lua", "Module.lua" }, "DaylightUI_Tooltip", TT)
+        loadFiles("DaylightUI_Tooltip/", { "Defaults.lua", "Tooltip.lua", "Specs.lua", "Rich/Read.lua", "Rich/Panel.lua", "Rich/Layout.lua", "Rich/Players.lua", "Rich/Items.lua", "Rich/Spells.lua", "Rich/World.lua", "Rich/Foreign.lua", "Rich/Pill.lua", "Rich/Rich.lua", "Rich/Sample.lua", "Ghost.lua", "Options.lua", "Rich/Design.lua", "Module.lua" }, "DaylightUI_Tooltip", TT)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_Tooltip")
         stub.tooltip = TT
     end
@@ -5831,7 +5860,7 @@ function stub.Load(opts)
     end
     if opts.qol then
         local Q = {}
-        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Battleground.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
+        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Battleground.lua", "CombatLog.lua", "TalkingHead.lua", "Keystone.lua", "BattleRes.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_QoL")
         stub.qol = Q
     end
@@ -5849,7 +5878,7 @@ function stub.Load(opts)
     end
     if opts.infopanel then
         local IP = {}
-        loadFiles("DaylightUI_InfoPanel/", { "Defaults.lua", "Panel.lua", "XPBar.lua", "XPGain.lua", "XPSource.lua", "XPOrbs.lua", "Rows.lua", "MeterHeader.lua", "Meter.lua", "ThreatView.lua", "ThreatMeter.lua", "DeathLog.lua", "Breakdown.lua", "BreakdownWindow.lua", "Summary.lua", "MeterWindows.lua", "MeterFrame.lua", "Report.lua", "Minimap.lua", "MapTrack.lua", "Drawer.lua", "DataTexts.lua", "DataBar.lua", "Broker.lua", "Tracker.lua",
+        loadFiles("DaylightUI_InfoPanel/", { "Defaults.lua", "Panel.lua", "XPBar.lua", "XPGain.lua", "XPSource.lua", "XPOrbs.lua", "Rows.lua", "MeterHeader.lua", "Meter.lua", "ThreatView.lua", "ThreatMeter.lua", "DeathLog.lua", "Breakdown.lua", "BreakdownWindow.lua", "Summary.lua", "MeterWindows.lua", "MeterFrame.lua", "Report.lua", "Minimap.lua", "MapTrack.lua", "Drawer.lua", "DataTexts.lua", "TravelData.lua", "Travel.lua", "DataBar.lua", "Broker.lua", "Tracker.lua",
                                              "MeterOptions.lua", "Options.lua", "Module.lua" }, "DaylightUI_InfoPanel", IP)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_InfoPanel")
         stub.infopanel = IP

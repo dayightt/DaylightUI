@@ -191,6 +191,44 @@ T.test("leader drawer: in a fight the game's calls dim, the markers stay open", 
     T.falsy(L.readyButtons[1].button.off)
 end)
 
+T.test("leader drawer: in a dungeon or raid the game's calls work between fights, not in chat lockdown", function()
+    local _, ns = login("leader")
+    local L = ns.Leader
+    local before = rawget(_G, "C_ChatInfo")
+    _G.C_ChatInfo = { InChatMessagingLockdown = function()
+        return stub.restrictions[Enum.AddOnRestrictionType.Chat] == true
+    end }
+    L.Open()
+    sweep(L)
+    local ready, pull = L.readyButtons[1].button, L.pullButtons[2].button
+    -- Zoning in: the map's restriction holds in and out of fights.
+    stub.SetRestriction("Map", true)
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.falsy(ready.off, "ready check stays on")
+    T.falsy(pull.off, "pull stays on")
+    stub.groupCalls = {}
+    ready:Click()
+    pull:Click()
+    T.eq(table.concat(stub.groupCalls, " "), "DoReadyCheck() DoCountdown(10)")
+    -- A trash pull, then its end.
+    stub.EnterCombat()
+    T.truthy(ready.off and pull.off, "a fight dims them")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.falsy(ready.off or pull.off, "back after it")
+    -- A boss fight goes on after you died in it.
+    stub.SetRestriction("Chat", true)
+    stub.RunTimers()
+    T.truthy(ready.off and pull.off, "chat lockdown dims them")
+    stub.SetRestriction("Chat", false)
+    stub.RunTimers()
+    T.falsy(ready.off or pull.off, "back once it lifts")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+    stub.SetRestriction("Map", false)
+    _G.C_ChatInfo = before
+end)
+
 T.test("leader drawer: the tab opens and closes it in a fight, the markers ready at once", function()
     local _, ns = login("leader")
     local L = ns.Leader

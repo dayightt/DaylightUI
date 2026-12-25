@@ -109,7 +109,7 @@ ns.DEFAULTS = {
               -- "Kicked by <name>" to the right of the bar or "below" it.
               -- kickMark: a thin line on an enemy's cast where your
               -- interrupt comes off cooldown (DUI.Interrupt).
-              kickStyle = "blade", kickedBy = true, kickedByPos = "right", kickMark = false,
+              kickStyle = "blade", kickedBy = true, kickedByPos = "right", kickMark = false, kickColor = false,
               -- channelTicks: lines on your own bar where each tick of a channel lands.
               channelTicks = false,
               -- instant: your bar also shows spells with no cast time, over
@@ -232,7 +232,7 @@ ns.DEFAULTS = {
              -- the raid tile's size plus the extras.
              pets = { show = false, at = "right", perLine = 5, extraWidth = 0, extraHeight = 0 } },
     raidText = { name = 10, percent = 10 },
-    portraits = { icons = "daylight", classIcons = {}, npc = true, npcLook = "daylight" },   -- classIcons: a pick per class token; npc/npcLook: whether NPCs show icons on frames set to Icon, and which set (UF.NpcLook)
+    portraits = { icons = "daylightspec", classIcons = {}, specIcons = {}, npc = true, npcLook = "daylight" },   -- classIcons: a pick per class token; specIcons: a pick per spec id; npc/npcLook: whether NPCs show icons on frames set to Icon, and which set (UF.NpcLook)
     range = { enabled = true, alpha = 0.45, groupOwn = false, alphaGroup = 0.45, spell = "none" },
     -- The leader drawer beside the group frames (Leader.lua).
     leader = { enabled = true, show = "tank", opens = "auto", slim = false },

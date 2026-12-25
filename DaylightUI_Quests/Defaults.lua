@@ -28,6 +28,7 @@ ns.DEFAULTS = {
     questParty = true,        -- party members on a quest, at the end of its line
     hideDone = false,
     filter = "all",           -- all (tracked) | zone | log (every quest in the log, without adding watches)
+    logZone = false,          -- This zone picked over the list while filter is "log"
     filterRow = false,        -- the All / This zone filter as words under the header's line instead of buttons on its line when you hover
     sort = "recent",          -- recent (a quest that progresses moves to the top with its zone) | zone | level | levelAll | near | ready
     hereFirst = false,        -- the zones you're in stay at the top, whatever the order
@@ -41,6 +42,7 @@ ns.DEFAULTS = {
     rowTipKind = "short",     -- that tooltip: short (objectives) | details (quest text, objectives, every reward)
     growUp = false,           -- list grows upward from the handle (for a tracker placed low)
     emptyHeader = false,      -- show the Quests header with nothing tracked
+    keyDetails = true,        -- a key's timer also shows how long each upgrade lasts, boss times, forces with decimals and the pull (retail, Scenario.lua)
     sound = true,             -- when a quest is ready to turn in
     tracker = true,           -- with Questie on: this tracker (off = Questie's tracker; Choice.lua)
     -- What each click on a quest does (Clicks.ACTIONS). Right-click is always the menu.

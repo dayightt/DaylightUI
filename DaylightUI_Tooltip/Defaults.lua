@@ -70,6 +70,7 @@ ns.DEFAULTS = {
     classBorder = true, -- class-colored border too
     borderGradient = false, -- border uses the unit's class (or reaction) gradient
     showTarget = true, -- a "Target:" line showing who the unit is targeting
+    showSpec = true, -- Forever: a player's talent spec and points, asked for with an inspect (Specs.lua)
     guildRank = true,       -- a player's rank after their guild
     buffs = false, -- a friendly player's buffs as icons (out of combat only; secret in combat)
     greenStats = true, -- shorten items' green "Equip:" lines ("+1% Hit")
@@ -156,3 +157,20 @@ function ns.UpgradeLayout(p)
     if next(t.layout) == nil then t.layout = nil end
 end
 DaylightUI.DB.RegisterUpgrade(ns.UpgradeLayout)
+
+-- Players' talent specs on tooltips came after the profiles there were: those
+-- keep their tooltips as they are, and their player is asked once (Specs.lua).
+-- The core marks every saved profile at login (barEnds1), before this runs; one
+-- made just now doesn't have the mark yet. The setting itself can't tell: its
+-- default is already filled in here. Runs once per profile (tipUpgrade 3).
+function ns.UpgradeSpec(p)
+    if type(p) ~= "table" or type(p.modules) ~= "table" then return end
+    if type(p.modules.Tooltip) ~= "table" then p.modules.Tooltip = {} end
+    local t = p.modules.Tooltip
+    if (tonumber(t.tipUpgrade) or 0) >= 3 then return end
+    ns.UpgradeLayout(p)
+    t.tipUpgrade = 3
+    if not p.barEnds1 then return end
+    t.showSpec, t.specAsk = false, true
+end
+DaylightUI.DB.RegisterUpgrade(ns.UpgradeSpec)

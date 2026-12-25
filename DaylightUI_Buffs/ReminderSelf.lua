@@ -27,11 +27,11 @@ Self.ShortLabel = shortLabel
 -- client won't say who cast it.
 local function own(aura)
     local h = H()
-    local from = h.plain(aura.isFromPlayerOrPlayerPet)
-    if from == true then return true end
+    -- Who cast it comes first: the flag below is true for any player's.
     local src = h.plain(aura.sourceUnit)
     if type(src) == "string" then return h.call(UnitIsUnit, src, "player") == true end
-    if from == false then return false end
+    local from = h.plain(aura.isFromPlayerOrPlayerPet)
+    if from ~= nil then return from == true end
     return nil
 end
 
@@ -164,7 +164,47 @@ local function standsDown(buff)
     if buff.needs and not h.known(buff.needs) then return true end
     if buff.unless and h.known(buff.unless) then return true end
     if buff.shield and not shieldInHand() then return true end
+    if buff.yields and h.known(buff.yields[1]) then
+        for _, b in ipairs(Data.CLASS_BUFFS.SHAMAN) do
+            if b.key == buff.yields[2] and Self.ClassBuffOn(b) then return true end
+        end
+    end
     return buff.enchants ~= nil and enchanted(buff.enchants) ~= false
+end
+
+Self.StandsDown = standsDown
+
+-- Two of these at once (a rogue with Dragon-Tempered Blades): the spell for the
+-- next one missing, nil with enough up or when the client won't say. The pair
+-- last seen up comes first, then the buff's own order.
+local function secondLine(state, buff, store)
+    local h, lines = H(), buff.lines
+    local on, count, knowing = {}, 0, 0
+    for i = 1, #lines do
+        if state.secret and not lineReadable(lines, i) then return nil end
+        local up = lineUp(lines, i)
+        if up == nil then return nil end
+        if up then on[i], count = true, count + 1 end
+        if h.highest(lines[i]) then knowing = knowing + 1 end
+    end
+    local pair = buff.key .. "2"
+    if count >= 2 and store then
+        local a
+        for i = 1, #lines do
+            if on[i] and a then store.last[pair] = i elseif on[i] then a = i end
+        end
+        store.last[buff.key] = a
+    end
+    if count >= math.min(knowing, 2) then return nil end
+    local order = { store and store.last[buff.key] or 0, store and store.last[pair] or 0 }
+    for _, i in ipairs(buff.twice[2]) do order[#order + 1] = i end
+    local left = {}
+    for i = 1, #lines do if not on[i] then left[#left + 1] = lines[i] end end
+    for _, i in ipairs(order) do
+        local id = lines[i] and not on[i] and h.highest(lines[i])
+        if id then return id, left end
+    end
+    return nil
 end
 
 local function classBuffs(state, out, mine)
@@ -172,7 +212,17 @@ local function classBuffs(state, out, mine)
     local store = h.charStore()
     local riding = h.call(IsMounted) == true
     for _, buff in ipairs(Data.CLASS_BUFFS[mine] or {}) do
-        if Self.ClassBuffOn(buff) and not (buff.unmounted and riding) and not standsDown(buff) then
+        if buff.kind then
+            -- ReminderRetail.lua's.
+        elseif Self.ClassBuffOn(buff) and buff.twice and h.known(buff.twice[1]) then
+            local id, left = secondLine(state, buff, store)
+            if id then
+                local e = spellEntry(out, buff.key, id, buff.label)
+                e.buff = buff
+                -- One already on isn't a choice.
+                if BL.ReminderPicker then BL.ReminderPicker.ClassBuff(e, { key = buff.key, lines = left }) end
+            end
+        elseif Self.ClassBuffOn(buff) and not (buff.unmounted and riding) and not standsDown(buff) then
             local last = store and store.last[buff.key]
             if not last and buff.prefer and h.known(buff.prefer[1]) then last = buff.prefer[2] end
             local also = not (buff.alsoUnless and h.known(buff.alsoUnless)) and buff.also or nil
@@ -468,9 +518,22 @@ local function weaponEntry(out, hand, label, key, section, buff, spell, item, hi
     out[#out + 1] = e
 end
 
+-- You can put an imbue of your own on a weapon (retail's shamans and paladins
+-- with a rite): an oil would replace it.
+local function imbuesWeapon(class)
+    local h = H()
+    for _, buff in ipairs(Data.CLASS_BUFFS[class] or {}) do
+        if buff.enchants and not buff.shield then
+            for _, line in ipairs(buff.lines) do if h.highest(line) then return true end end
+        end
+    end
+    return false
+end
+
 -- wantImbue: this section's poisons and imbues; wantTemp: Consumables' stones
 -- and oils.
 function Self.Weapons(state, out, class, wantImbue, wantTemp)
+    if wantTemp and imbuesWeapon(class) then wantTemp = false end
     if not (wantImbue or wantTemp) then return end
     local c = cfg()
     local all = BL.Reminder.Config()
@@ -793,6 +856,7 @@ function Self.Collect(state, out, mine)
     else
         classBuffs(state, out, mine)
     end
+    if BL.ReminderRetail then BL.ReminderRetail.Collect(state, out, mine) end
     if mine == "WARLOCK" and Data.DEMONIC_SACRIFICE and c.sacrifice == true then sacrifice(state, out) end
     if c.imbue == true and Self.HasImbue(mine) then Self.Weapons(state, out, mine, true, false) end
     if Data.GATHER_TRACKING[1] and c.gather == true then gather(state, out) end
@@ -816,9 +880,10 @@ function Self.WantsBags()
     return (cfg().imbue == true and Self.HasImbue(H().myClass())) or BL.Reminder.Section("items").oil == true
 end
 
--- In a fight: only a hunter's target tracking.
+-- In a fight: a hunter's target tracking, and retail's few that can be read there.
 function Self.Fight(state, out, mine)
     if trackingWanted(mine) then hunterTracking(out) end
+    if BL.ReminderRetail then BL.ReminderRetail.Collect(state, out, mine) end
 end
 
 -- The events the section needs now (Reminder.Watch).
@@ -830,7 +895,8 @@ function Self.Watch(want)
     want("UNIT_FACTION", tracking, "target")
     local c = cfg()
     want("MINIMAP_UPDATE_TRACKING", tracking or c.gather == true or c.treasure == true)
-    want("UNIT_PET", h.myClass() == "WARLOCK" and c.sacrifice == true, "player")
+    if BL.ReminderRetail then BL.ReminderRetail.Watch(want, h.myClass())
+    else want("UNIT_PET", h.myClass() == "WARLOCK" and c.sacrifice == true, "player") end
 end
 
 BL.Reminder.handlers.self = function(event)

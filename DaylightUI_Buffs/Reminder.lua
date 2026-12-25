@@ -466,6 +466,14 @@ local function groupHas(u, fam)
     return v
 end
 
+-- Read in the last look, and none of their auras changed since.
+local function unchanged(u)
+    return reuse and watched[u] == true and not changedUnits[u]
+end
+
+local H = Reminder.H
+H.tokens, H.unitOk, H.inRange, H.isMe, H.unchanged = tokens, unitOk, inRange, isMe, unchanged
+
 -- The classes of the others here, in range: { [CLASS] = how many }.
 local function groupClasses()
     local set = {}
@@ -655,7 +663,7 @@ Reminder.NewState = newState
 -- "give"|"get"|"self"|"weapon"|"item"|"plugin"|"track", family, have, total,
 -- unit, spell, item, macro, expireAt, icon, short, count }. Also sets
 -- Reminder.nextLook (the next Show Below crossing), Reminder.giving (you give
--- a raid buff, so the group is watched) and, in a fight, Reminder.unread (the
+-- the group a buff, so its auras are watched) and, in a fight, Reminder.unread (the
 -- raid buffs the client won't let be read: their icons hold as they were).
 --
 -- In a fight only raid buffs are read, as EllesmereUI does, and only the one
@@ -724,6 +732,8 @@ function Reminder.Collect()
         end
     end
     Reminder.nextLook = state.nextLook
+    -- A buff you keep on someone else is read from the group's auras too.
+    if state.watch and grouped then Reminder.giving = true end
     -- Middle-clicked away until the next loading screen.
     for i = #out, 1, -1 do
         if Reminder.hidden[out[i].key] then table.remove(out, i) end

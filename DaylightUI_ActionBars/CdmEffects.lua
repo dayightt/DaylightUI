@@ -926,6 +926,11 @@ local function applyTint(item)
         else
             want = Fx.ActiveColor(b, accentSwipe)
         end
+    -- The game's Tracked Buffs icon only ever counts its buff, in the plain cooldown
+    -- shade, and never marks it as an aura's time.
+    elseif b and kinds[item] == "icon" and buffOnly[item] and not own[item]
+        and Fx.Get(b, "noDurationSwipe") == true then
+        want = NO_SWIPE
     end
     if want then
         tinted[item] = true

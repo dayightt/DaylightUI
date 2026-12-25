@@ -108,12 +108,9 @@ function Texts.Layout(f, cfg)
 end
 
 local function levelColor(u, level)
-    local c = INK.VALUE
-    if u ~= "player" and type(level) == "number" then
-        local dc = DUI.LevelColor(u, level)
-        if dc then c = { Style.Lighten(dc.r, dc.g, dc.b, ns.UF.LEVEL_LIFT) } end
-    end
-    return c
+    local r, g, b = ns.UF.LevelDanger(u, level)
+    if r then return { r, g, b } end
+    return INK.VALUE
 end
 
 local function classColor(token)

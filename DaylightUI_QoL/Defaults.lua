@@ -206,4 +206,14 @@ ns.DEFAULTS = {
     bgChipWidth = 46,
     bgChipHeight = 32,
     bgFrame = DaylightUI.Style.LookDefaults(), -- the halves', chips' and start bar's border, shadow and background, or General's
+    battleRes = false,      -- the group's battle resurrections and the next one's time on an icon, in keys and raid boss fights (BattleRes.lua, retail)
+    combatLog = false,      -- start and stop the game's combat log by itself (CombatLog.lua), in the places below
+    combatLogDungeons = true,
+    combatLogRaids = true,
+    combatLogKeys = true,   -- a Mythic+ key running (retail)
+    combatLogBattlegrounds = false,
+    combatLogArenas = false, -- retail
+    hideTalkingHead = false, -- retail: the NPC box at the bottom of the screen never shows (TalkingHead.lua)
+    muteTalkingHead = false, -- retail: no voice from it
+    autoKeystone = false,   -- retail: your key goes into the font of power by itself (Keystone.lua)
 }

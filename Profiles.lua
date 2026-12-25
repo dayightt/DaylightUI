@@ -1,8 +1,8 @@
 -- Profiles. Every setting lives in a profile (stored by DB.lua). Each
--- character uses one, or one per talent set with dual spec, and changes on
--- every page go into the active profile. This file handles creating,
--- renaming and deleting profiles, choosing this character's, switching when
--- talents change, and sharing a profile as text.
+-- character uses one, or one per talent set with dual spec (per spec on
+-- retail), and changes on every page go into the active profile. This file
+-- handles creating, renaming and deleting profiles, choosing this character's,
+-- switching when talents change, sharing a profile as text, and backups.
 --
 -- A profile holds the general settings, every module's settings, frame
 -- positions from unlock mode, and has its own Edit Mode layout (EditMode.lua).
@@ -877,7 +877,9 @@ function Profiles.Build(shared, from, keep)
     p.bgTimersOff1 = true  -- and with the battleground timers on, never asked about them
     p.xpEmpty1 = true      -- and with an empty experience bar stepping aside
     p.inspectStats1 = true -- and with the inspect window's stats panel on
+    p.socialRetail1 = true -- and with Daylight UI's social window on retail
     p.ahDisenchant1 = true -- and with the tooltip's disenchant value on
+    p.classReminders1 = true -- and with retail's class reminders on
     -- A shared or blank profile picks up this client's font now, like a brand
     -- new profile does (DB.lua). A copy keeps the pick of the one it copies.
     if shared and DB.NonLatinClient() and p.general.localFont == nil then p.general.localFont = true end
@@ -893,13 +895,22 @@ function Profiles.Build(shared, from, keep)
     return DB.Fill(p)
 end
 
+-- Whether one of a character's talent sets or specs has a profile of its own.
+local function picksPerSpec(c, name)
+    if type(c.specProfiles) ~= "table" then return false end
+    for _, n in pairs(c.specProfiles) do
+        if n == name then return true end
+    end
+    return false
+end
+
 -- The characters ("Name-Realm") whose choices name a profile. One the player
 -- removed (DUI.Alts) is left out until it logs in again.
 function Profiles.UsersOf(name)
     local out = {}
     for key, c in pairs(DUI.DB.Root().characters) do
-        if type(c) == "table" and not DUI.Alts.Forgotten(c) and (c.profile == name or c.padProfile == name or (type(c.specProfiles) == "table"
-                and (c.specProfiles[1] == name or c.specProfiles[2] == name))) then
+        if type(c) == "table" and not DUI.Alts.Forgotten(c)
+                and (c.profile == name or c.padProfile == name or picksPerSpec(c, name)) then
             out[#out + 1] = key
         end
     end
@@ -914,8 +925,8 @@ local function reassign(from, to)
             if c.profile == from then c.profile = to end
             if c.padProfile == from then c.padProfile = to end
             if type(c.specProfiles) == "table" then
-                for i = 1, 2 do
-                    if c.specProfiles[i] == from then c.specProfiles[i] = to end
+                for slot, n in pairs(c.specProfiles) do
+                    if n == from then c.specProfiles[slot] = to end
                 end
             end
         end
@@ -956,6 +967,7 @@ function Profiles.Delete(name)
     local DB = DUI.DB
     if name == DB.ActiveName() then return false, L["it's the one in use; switch to another first"] end
     if type(data()[name]) ~= "table" then return false, string.format(L["there's no profile called %s"], tostring(name)) end
+    Profiles.Backup(name, "deleted")
     data()[name] = nil
     reassign(name, nil)
     return true
@@ -963,9 +975,18 @@ end
 
 -- This character's choice, and switching
 
--- The profile chosen for "character", talent set 1 or 2 (with dual spec, a
--- set with none chosen uses the character's), or "pad" (used while the
--- game's controller UI is on; Profiles.NONE when there's none).
+-- Slots: "character", a talent set (1 or 2) or retail spec (its id), and "pad"
+-- (used while the game's controller UI is on).
+
+-- A talent set's or spec's own profile, or nil when it follows the character's.
+local function ownPick(slot)
+    local c = DUI.DB.Character()
+    local n = type(c.specProfiles) == "table" and c.specProfiles[slot]
+    return type(n) == "string" and type(data()[n]) == "table" and n or nil
+end
+
+-- The profile chosen for a slot. A talent set or spec with none of its own uses
+-- the character's; "pad" gives Profiles.NONE when there's none.
 Profiles.NONE = "none"
 function Profiles.Chosen(slot)
     local c = DUI.DB.Character()
@@ -973,39 +994,43 @@ function Profiles.Chosen(slot)
     if slot == "pad" then
         return type(c.padProfile) == "string" and data()[c.padProfile] and c.padProfile or Profiles.NONE
     end
-    if slot == 1 or slot == 2 then
-        local n = type(c.specProfiles) == "table" and c.specProfiles[slot]
-        if type(n) == "string" and data()[n] then return n end
-    end
+    local own = type(slot) == "number" and ownPick(slot)
+    if own then return own end
     if type(c.profile) == "string" and data()[c.profile] then return c.profile end
     return DB.Fallback()
 end
 
--- Quietly sets the profile for "character", talent set 1 or 2, or "pad"
--- (Profiles.NONE or nil means none).
+-- Quietly sets a slot's profile. Profiles.NONE or nil means none: a talent set or
+-- spec then follows the character's.
 function Profiles.Assign(slot, name)
     local c = DUI.DB.Character()
     if slot == "pad" then
         c.padProfile = name ~= Profiles.NONE and name or nil
-    elseif slot == 1 or slot == 2 then
+    elseif type(slot) == "number" then
         if type(c.specProfiles) ~= "table" then c.specProfiles = {} end
-        c.specProfiles[slot] = name
+        c.specProfiles[slot] = name ~= Profiles.NONE and name or nil
     else
         c.profile = name
     end
 end
 
--- Chooses a profile for "character" or talent set 1 or 2, and asks to reload
--- if that changes which profile this character should be on now.
+-- Chooses a profile for a slot, and asks to reload if that changes which
+-- profile this character should be on now.
 function Profiles.Choose(slot, name)
     Profiles.Assign(slot, name)
     refresh()
     Profiles.CheckSwitch()
 end
 
--- The talent set a choice is made for: the active one with dual spec.
+-- The slot a choice for right now goes to (an import, the setup guide): the
+-- active talent set with dual spec. On retail the spec in use, but only once it
+-- has a profile of its own: until then every spec shares the character's, and
+-- picking a profile changes it for all of them.
 function Profiles.CurrentSlot()
-    return DUI.DB.DualSpec() and DUI.DB.SpecGroup() or "character"
+    local DB = DUI.DB
+    if DB.DualSpec() then return DB.SpecGroup() end
+    local spec = DUI.IS_RETAIL and DB.SpecSlot()
+    return spec and ownPick(spec) and spec or "character"
 end
 
 -- Ready-made profiles: the standard one with a few settings changed
@@ -1385,15 +1410,28 @@ end
 -- Replaces a saved profile's contents in place (the active profile is this
 -- very table, and the caller reloads into it). Its module tables are new, so
 -- modules are pointed at them and a change made before that reload (prompt
--- answered with Later) isn't lost. Refused (false and why) for a plugin.
+-- answered with Later) isn't lost. What it held is backed up first, so an import,
+-- a reset or a pack's update can be taken back. Refused (false and why) for a plugin.
 function Profiles.Replace(name, new)
     local no = DUI.Plugins.KeepsProfiles()
     if no then return false, no end
     local t = data()[name]
     if type(t) ~= "table" then return end
+    Profiles.Backup(name, "replaced")
     for k in pairs(t) do t[k] = nil end
     for k, v in pairs(new) do t[k] = v end
     if name == DUI.DB.ActiveName() then DUI.DB.Repoint() end
+end
+
+-- Swaps the Edit Mode layout of the profile in use for this one, after the
+-- fight when in one, and says so when it can't.
+local function bringLayout(layout, name)
+    DUI.AfterCombat(function()
+        local ok, why = EditMode.Replace(layout, name)
+        if not ok then
+            DUI.Print(string.format(L["Couldn't bring in its Edit Mode layout: %s."], tostring(why)))
+        end
+    end, "profile import layout")
 end
 
 -- Brings the parts in take (a set of Parts keys) of a shared profile into the
@@ -1418,16 +1456,135 @@ function Profiles.ImportInto(shared, take)
     new.pendingLayout = old.pendingLayout
     Profiles.Replace(name, new)
     local layout = take[Profiles.LAYOUT] and shared.layout
-    if type(layout) == "string" then
-        DUI.AfterCombat(function()
-            local ok, why = EditMode.Replace(layout, name)
-            if not ok then
-                DUI.Print(string.format(L["Couldn't bring in its Edit Mode layout: %s."], tostring(why)))
-            end
-        end, "profile import layout")
-    end
+    if type(layout) == "string" then bringLayout(layout, name) end
     Profiles.AskReload()
     return name, from, to
+end
+
+-- Backups: whole copies of a profile, kept for the account outside the profiles.
+-- One is made by hand on the Profiles page, or by itself right before a profile
+-- is deleted or overwritten. Each is { profile = its name, at = when, auto =
+-- "deleted" | "replaced" | nil, text }, packed like a shared profile (a few
+-- thousand characters) but with nothing left out. If the client can't pack it,
+-- it's kept as a plain table (data) instead.
+Profiles.BACKUP_PREFIX = "!DUIB1_"
+Profiles.AUTO_BACKUPS = 10 -- automatic ones kept; the ones made by hand never go by themselves
+
+-- Every backup, oldest first. Not to be written to: the saved file has no table
+-- until there's a backup.
+function Profiles.Backups()
+    local list = DUI.DB.Root().profileBackups
+    return type(list) == "table" and list or {}
+end
+
+-- What a backup holds: only what differs from the defaults, like the saved file.
+-- The setup guide writes its previews into the profile in use while it's open;
+-- the settings from before them are the player's.
+local function backupOf(name)
+    local DB = DUI.DB
+    local p = copy(data()[name])
+    local draft = DB.Character().installDraft
+    if type(draft) == "table" and draft.profile == name and type(draft.values) == "table" then
+        for k, v in pairs(draft.values) do
+            local scope, path = string.match(k, "^(.-)\t(.+)$")
+            local t = scope == "general" and p.general or scope and type(p.modules) == "table" and p.modules[scope]
+            if v == DUI.InstallerDraft.NIL then v = nil end
+            if type(t) == "table" then DB.SetPath(t, path, copy(v)) end
+        end
+    end
+    DB.StripProfile(p)
+    return { profile = p, layout = EditMode.Export(name) or p.pendingLayout }
+end
+
+-- Backs up a profile (the one in use when not given). auto = why it's made by
+-- itself. Returns the backup, or nil and a reason.
+function Profiles.Backup(name, auto)
+    name = name or Profiles.Current()
+    if not DUI.DB.Saved(name) then return nil, string.format(L["there's no profile called %s"], tostring(name)) end
+    local made = backupOf(name)
+    local text = Profiles.Pack(made, Profiles.BACKUP_PREFIX)
+    -- One that can't be read back is no backup.
+    if text and not Profiles.Unpack(text, Profiles.BACKUP_PREFIX) then text = nil end
+    local root = DUI.DB.Root()
+    if type(root.profileBackups) ~= "table" then root.profileBackups = {} end
+    local list = root.profileBackups
+    if auto and text then
+        for i = #list, 1, -1 do
+            if list[i].profile == name then
+                if list[i].text == text then return list[i] end -- nothing changed since
+                break
+            end
+        end
+    end
+    local entry = { profile = name, at = time(), auto = auto, text = text or nil, data = not text and made or nil }
+    list[#list + 1] = entry
+    local extra = -Profiles.AUTO_BACKUPS
+    for _, b in ipairs(list) do if b.auto then extra = extra + 1 end end
+    local i = 1
+    while extra > 0 do
+        if list[i].auto then
+            table.remove(list, i)
+            extra = extra - 1
+        else
+            i = i + 1
+        end
+    end
+    return entry
+end
+
+-- The saved name a backup goes back to: its profile's, in whatever case it's
+-- written now.
+local function backupTarget(b)
+    for n, p in pairs(data()) do
+        if type(p) == "table" and string.lower(n) == string.lower(b.profile) then return n end
+    end
+    return b.profile
+end
+
+-- Puts a profile back the way a backup holds it: over the profile of that name
+-- (backed up first), or as a new one when it's gone. The profile in use gets its
+-- Edit Mode layout back too and asks to reload. Another one keeps the layout it
+-- has, since writing one makes it the layout on screen. Returns the profile's
+-- name, or nil and a reason.
+function Profiles.RestoreBackup(b)
+    local no = DUI.Plugins.KeepsProfiles()
+    if no then return nil, no end
+    local DB = DUI.DB
+    local held
+    if type(b.text) == "string" then held = Profiles.Unpack(b.text, Profiles.BACKUP_PREFIX) else held = copy(b.data) end
+    if type(held) ~= "table" or type(held.profile) ~= "table" then return nil, L["the backup is damaged"] end
+    local p, layout = held.profile, held.layout
+    local name = backupTarget(b)
+    p.unsaved = nil
+    if type(p.general) ~= "table" then p.general = {} end
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.positions) ~= "table" then p.positions = {} end
+    -- It may be from an older version: it takes the same steps a profile saved
+    -- back then takes at load, so it looks the way it did.
+    DB.UpgradeProfile(p)
+    DB.RunUpgrades(p)
+    local had = EditMode.Exists(name)
+    if type(layout) == "string" and not had then p.pendingLayout = layout end
+    if type(data()[name]) == "table" then Profiles.Replace(name, p) else data()[name] = p end
+    if name == DB.ActiveName() then
+        if type(layout) == "string" and layout ~= EditMode.Export(name) then bringLayout(layout, name) end
+        Profiles.AskReload()
+    end
+    return name
+end
+
+-- Returns true, or false and a reason.
+function Profiles.DeleteBackup(b)
+    local no = DUI.Plugins.KeepsProfiles()
+    if no then return false, no end
+    local list = Profiles.Backups()
+    for i = #list, 1, -1 do
+        if list[i] == b then
+            table.remove(list, i)
+            return true
+        end
+    end
+    return false, L["it's gone already"]
 end
 
 -- Creates a pack's profile, like AddPreset does for ours (under its name, or
@@ -1560,10 +1717,20 @@ end
 -- login, which picks it anyway.
 function Profiles.CheckSwitch(text)
     local want = DUI.DB.Pick()
-    if want == DUI.DB.ActiveName() then return end
+    if want == DUI.DB.ActiveName() then
+        -- Back on the profile in use (the spec changed there and back): a question
+        -- still up about the other one has nothing left to ask.
+        local up = DUI.Widgets.Asking()
+        if up and up.key == "profile" then DUI.Widgets.CloseAsk() end
+        return
+    end
     DUI.Widgets.Ask({ key = "profile", text = string.format(text or L["Switch to the profile %s?"], want)
         .. " " .. L["It takes a reload."], yes = RELOADUI or L["Reload"], no = LATER or L["Later"], reload = true,
-        onYes = function() Profiles.SwitchNow(want, true) end })
+        onYes = function()
+            -- The spec or talents may have changed again while this waited its turn.
+            local now = DUI.DB.Pick()
+            if now ~= DUI.DB.ActiveName() then Profiles.SwitchNow(now, true) end
+        end })
 end
 
 -- ReloadUI is blocked unless a click calls it directly, so anything that had
@@ -1600,14 +1767,23 @@ function Profiles.SwitchNow(name, clicked)
     C_Timer.After(ok and Profiles.SWITCH_DELAY or 0, Profiles.AskReload)
 end
 
--- Talents swapped: switch to the new set's profile if it's different.
+-- Talents or, on retail, the spec swapped: switch to its profile if it's different.
 function Profiles.OnTalentsChanged()
     DUI.DB.AdoptOldKeys()
-    DUI.DB.Character().lastSpec = DUI.DB.SpecGroup()
-    Profiles.CheckSwitch(L["These talents use the profile %s. Switch to it?"])
+    local c = DUI.DB.Character()
+    c.lastSpec = DUI.DB.SpecSlot() or c.lastSpec
+    Profiles.CheckSwitch(DUI.IS_RETAIL and L["This spec uses the profile %s. Switch to it?"]
+        or L["These talents use the profile %s. Switch to it?"])
 end
 
 pcall(DUI.RegisterEvent, "ACTIVE_TALENT_GROUP_CHANGED", function() Profiles.OnTalentsChanged() end)
+if DUI.IS_RETAIL then
+    -- It can come while the character is still loading in; the check once in the
+    -- world covers that one.
+    DUI.RegisterEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", function()
+        if DUI.DB.loggedIn then Profiles.OnTalentsChanged() end
+    end)
+end
 
 -- The game's controller UI was turned on or off (Settings > Gameplay >
 -- Gamepad): switch to or from its controller profile if that's different.
@@ -2174,6 +2350,67 @@ end
 local function dual() return DUI.DB.DualSpec() end
 local function single() return not DUI.DB.DualSpec() end
 
+-- Retail: a row per spec under the character's own, starting on "Same as
+-- Profile". The class isn't known while the addon loads, so each row takes its
+-- spec's name and color at login; the ones past the class's last stay hidden.
+Profiles.MAX_SPECS = 4
+local specRows = {}
+for i = 1, DUI.IS_RETAIL and Profiles.MAX_SPECS or 0 do
+    local function id()
+        local spec = DUI.DB.Specs()[i]
+        return spec and spec.id
+    end
+    specRows[i] = { type = "dropdown", label = string.format("Spec %d", i), search = "spec specialization",
+        desc = "The profile for this spec. Same as Profile follows the one above; changing to a spec with another profile asks to switch.",
+        choices = function()
+            local values, keys = choices()
+            values[Profiles.NONE] = L["Same as Profile"]
+            table.insert(keys, 1, Profiles.NONE)
+            return values, keys
+        end,
+        hidden = function() return id() == nil end,
+        get = function() return id() and ownPick(id()) or Profiles.NONE end,
+        set = function(v) if id() then Profiles.Choose(id(), v) end end }
+end
+if DUI.IS_RETAIL then
+    DUI.RegisterEvent("PLAYER_LOGIN", function()
+        for i, spec in ipairs(DUI.DB.Specs()) do
+            local ink = Style.SpecColor(spec.id)
+            if specRows[i] and spec.name then
+                specRows[i].label = ink and (DUI.Win.Parts.Hex(ink) .. spec.name .. "|r") or spec.name
+            end
+        end
+    end)
+end
+
+-- One line of a list on this page: a name, a tag after it, Delete on the right and
+-- another button left of it. Made the first time, then reused.
+local function lineAt(row, i, top, other)
+    local line = row.lines[i]
+    if not line then
+        local W = DUI.Widgets
+        local C = W.COLORS
+        line = CreateFrame("Frame", nil, row)
+        line:SetHeight(LINE)
+        line.label = W.Font(line, W.BODY, SIZE.body, C.text, "LEFT")
+        line.label:SetPoint("LEFT", line, "LEFT", 0, 0)
+        line.tag = W.Font(line, W.BODY, SIZE.small, C.dim, "LEFT")
+        line.tag:SetPoint("LEFT", line.label, "RIGHT", 8, 0)
+        line.delete = W.Button(line, DELETE or L["Delete"], 24)
+        line.delete:SetWidth(90)
+        line.delete:SetPoint("RIGHT", line, "RIGHT", 0, 0)
+        line.other = W.Button(line, other, 24)
+        line.other:SetWidth(90)
+        line.other:SetPoint("RIGHT", line.delete, "LEFT", -8, 0)
+        row.lines[i] = line
+    end
+    line:ClearAllPoints()
+    line:SetPoint("TOPLEFT", row, "TOPLEFT", DUI.Widgets.PAD, -(top + (i - 1) * LINE))
+    line:SetPoint("RIGHT", row, "RIGHT", -DUI.Widgets.PAD, 0)
+    line:Show()
+    return line
+end
+
 -- The profiles, each with Rename and Delete. "New" copies the active one.
 local list = {
     type = "custom", label = "Profiles",
@@ -2191,29 +2428,11 @@ local list = {
     end,
     update = function(row)
         local W = DUI.Widgets
-        local C = W.COLORS
         local names = Profiles.Names()
         local current = Profiles.Current()
         for i, n in ipairs(names) do
-            local line = row.lines[i]
-            if not line then
-                line = CreateFrame("Frame", nil, row)
-                line:SetHeight(LINE)
-                line.label = W.Font(line, W.BODY, SIZE.body, C.text, "LEFT")
-                line.label:SetPoint("LEFT", line, "LEFT", 0, 0)
-                line.tag = W.Font(line, W.BODY, SIZE.small, C.dim, "LEFT")
-                line.tag:SetPoint("LEFT", line.label, "RIGHT", 8, 0)
-                line.delete = W.Button(line, DELETE or L["Delete"], 24)
-                line.delete:SetWidth(90)
-                line.delete:SetPoint("RIGHT", line, "RIGHT", 0, 0)
-                line.rename = W.Button(line, L["Rename"], 24)
-                line.rename:SetWidth(90)
-                line.rename:SetPoint("RIGHT", line.delete, "LEFT", -8, 0)
-                row.lines[i] = line
-            end
-            line:ClearAllPoints()
-            line:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, -(44 + (i - 1) * LINE))
-            line:SetPoint("RIGHT", row, "RIGHT", -W.PAD, 0)
+            local line = lineAt(row, i, 44, L["Rename"])
+            line.rename = line.other
             line.label:SetText(n)
             local users = #Profiles.UsersOf(n)
             local tag = n == current and L["in use"] or ""
@@ -2230,12 +2449,64 @@ local list = {
                 local ok, why = Profiles.Delete(n)
                 if said(ok, why, L["Couldn't delete it: %s."]) then refresh() end
             end)
-            line:Show()
         end
         for i = #names + 1, #row.lines do row.lines[i]:Hide() end
         row.count = #names
     end,
     height = function(row) return 44 + (row.count or #Profiles.Names()) * LINE + 6 end,
+}
+
+-- When a backup was made, and why when it made itself.
+local function backupWhen(b) return date("%Y-%m-%d %H:%M", b.at) end
+local function backupTag(b)
+    local why = b.auto and (b.auto == "deleted" and L["before it was deleted"] or L["before it was overwritten"])
+    return why and string.format(L["%s, %s"], backupWhen(b), why) or backupWhen(b)
+end
+
+function Profiles.AskRestore(b)
+    local name = backupTarget(b)
+    local text = DUI.DB.Saved(name) and L["Put %s back as it was on %s? What it's like now is backed up first."]
+        or L["Bring %s back as it was on %s?"]
+    DUI.Widgets.Ask({ key = "profileRestore", text = string.format(text, name, backupWhen(b)),
+        yes = L["Restore"], no = CANCEL or L["Cancel"], onYes = function()
+            local made, why = Profiles.RestoreBackup(b)
+            if not said(made, why, L["Couldn't restore it: %s."]) then return end
+            DUI.Print(string.format(made == Profiles.Current() and L["%s is back as it was on %s."]
+                or L["%s is back as it was on %s. Choose it for this character to use it."], made, backupWhen(b)))
+            refresh()
+        end })
+end
+
+-- The backups, newest first, each with Restore and Delete.
+local backupList = {
+    type = "custom", label = "Backups", search = "backup restore undo",
+    build = function(row)
+        local W = DUI.Widgets
+        row.empty = W.Font(row, W.BODY, SIZE.body, Style.INK.LABEL, "LEFT")
+        row.empty:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, -8)
+        row.empty:SetText(L["No backups yet."])
+        row.lines = {}
+    end,
+    update = function(row)
+        local all = Profiles.Backups()
+        for i = 1, #all do
+            local b = all[#all + 1 - i]
+            local line = lineAt(row, i, 4, L["Restore"])
+            line.label:SetText(b.profile)
+            line.tag:SetText("(" .. backupTag(b) .. ")")
+            line.other:SetScript("OnClick", function() Profiles.AskRestore(b) end)
+            DUI.Widgets.Confirm(line.delete, DELETE or L["Delete"], function()
+                local ok, no = Profiles.DeleteBackup(b)
+                if said(ok, no, L["Couldn't delete it: %s."]) then refresh() end
+            end)
+        end
+        for i = #all + 1, #row.lines do row.lines[i]:Hide() end
+        row.empty:SetShown(#all == 0)
+    end,
+    height = function()
+        local n = #Profiles.Backups()
+        return n > 0 and n * LINE + 10 or 30
+    end,
 }
 
 -- A pack's card: its author, then an Add button per profile (and Update when
@@ -2315,29 +2586,45 @@ local function readyMade(list)
     return items
 end
 
+local characterRows = {
+    { type = "text", label = function() return string.format(L["In use: %s"], Profiles.Current()) end },
+    chooser("character", "Profile", "The profile this character uses. Changing it asks to reload.", dual),
+    chooser(1, "Primary talents", "The profile for your first talent set. Changing it asks to reload.", single),
+    chooser(2, "Secondary talents", "The profile for your second talent set; swapping talents asks to switch.", single),
+    { type = "dropdown", label = "Controller mode", since = "1.7.0",
+      desc = "The profile this character uses while the game's controller UI is on (Settings > Gameplay > Gamepad). Turning it on or off asks to switch. With None, it uses the same profile as without it.",
+      choices = function()
+          local values, keys = choices()
+          values[Profiles.NONE] = NONE or L["None"]
+          table.insert(keys, 1, Profiles.NONE)
+          return values, keys
+      end,
+      get = function() return Profiles.Chosen("pad") end,
+      set = function(v) Profiles.Choose("pad", v) end },
+}
+-- The specs' rows go right under the character's own.
+for i = #specRows, 1, -1 do table.insert(characterRows, 3, specRows[i]) end
+
 local PAGE_GROUPS -- the page's own cards, with the packs' placed among them
 local profilesPage = DUI.Options.RegisterPage({
     id = "profiles", section = "core", label = "Profiles", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
-    desc = "Each character uses a profile (one per talent set, with dual spec). Everything on every page changes the profile in use.",
+    desc = DUI.IS_RETAIL and "Each character uses a profile, and each spec can have its own. Everything on every page changes the profile in use."
+        or "Each character uses a profile (one per talent set, with dual spec). Everything on every page changes the profile in use.",
     groups = {
-        { label = "This character", items = {
-            { type = "text", label = function() return string.format(L["In use: %s"], Profiles.Current()) end },
-            chooser("character", "Profile", "The profile this character uses. Changing it asks to reload.", dual),
-            chooser(1, "Primary talents", "The profile for your first talent set. Changing it asks to reload.", single),
-            chooser(2, "Secondary talents", "The profile for your second talent set; swapping talents asks to switch.", single),
-            { type = "dropdown", label = "Controller mode", since = "1.7.0",
-              desc = "The profile this character uses while the game's controller UI is on (Settings > Gameplay > Gamepad). Turning it on or off asks to switch. With None, it uses the same profile as without it.",
-              choices = function()
-                  local values, keys = choices()
-                  values[Profiles.NONE] = NONE or L["None"]
-                  table.insert(keys, 1, Profiles.NONE)
-                  return values, keys
-              end,
-              get = function() return Profiles.Chosen("pad") end,
-              set = function(v) Profiles.Choose("pad", v) end },
-        } },
+        { label = "This character", items = characterRows },
         { label = "Profiles", desc = "Kept for every character on this account, each with its own Edit Mode layout.",
           items = { list } },
+        { label = "Backups", desc = "Whole copies of a profile, kept for every character on this account. One is also made by itself right before a profile is deleted, reset or overwritten; the last 10 of those are kept. Cooldown layouts and click-casts aren't part of a profile.",
+          items = {
+              { type = "button", label = "Back up now", text = "Back up",
+                desc = "Keeps a copy of the profile in use as it is now, with its Edit Mode layout, until you delete it.",
+                disabled = function() return DUI.DB.Unsaved() end,
+                func = function()
+                    local made, why = Profiles.Backup()
+                    if said(made, why, L["Couldn't back it up: %s."]) then refresh() end
+                end },
+              backupList,
+          } },
         { label = "Ready-made", desc = "Built from DPS/Tank (the standard profile) the first time you add one; after that, the one you have is used as it is. Reset puts it back the way it comes.", items = readyMade({
             { "DPS/Tank", "The standard profile, as it comes. Choose it above to use it. "
                   .. "If the profile you're on has moved action bars, it offers to bring them along." },

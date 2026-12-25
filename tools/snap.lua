@@ -413,18 +413,38 @@ local RECIPES = {
         stub.FireEvent("PLAYER_FOCUS_CHANGED")
         stub.EnterCombat()
     end },
-    portraiticons = { about = "the portrait icon gallery, Jiberish and two plugins' sets in [all|npc|a class token]", before = function()
+    specboard = { about = "retail's Portrait Icons page: every spec on one board [class|npc]", game = "retail", world = "retailworld",
+        without = { "actionbars", "bags", "quests", "auctionhouse" }, before = function(RW)
+            RW.Player({ class = "WARRIOR", spec = 1 })
+            stub.installedAddOns.JiberishIcons = true
+        end, open = function(DUI, arg)
+            stub.addonMeta.JiberishIcons = { Title = "Jiberish Fabled Icons" }
+            DUI:Set("UnitFrames", "portraits.icons", arg == "class" and "daylight" or "daylightspec")
+            DUI.OptionsPanel.Show("UnitFrames.portraits")
+            if arg == "npc" then DUI:GetModule("UnitFrames").ns.SpecBoard.Pick(nil, nil) end
+            return _G.DaylightUIOptions
+        end },
+    portraiticons = { about = "Forever's Portrait Icons page: every talent tree on one board, with Jiberish [class|npc]", before = function()
         stub.installedAddOns.JiberishIcons = true
     end, open = function(DUI, arg)
-        local G = DUI:GetModule("UnitFrames").ns.IconGallery
-        stub.installedAddOns.JiberishIcons = true
         stub.addonMeta.JiberishIcons = { Title = "Jiberish Fabled Icons" }
-        DUI.API.For("Cats").AddNpcPortraits("cats", { label = "Cats", friendly = DUI.MEDIA .. "npc/friendly.png", foes = DUI.MEDIA .. "npc/sheet.png", size = 256 })
-        stub.addonMeta.Cats = { Title = "Cat Portraits" }
-        DUI:Set("UnitFrames", "portraits.classIcons.MAGE", "fabled")
+        DUI:Set("UnitFrames", "portraits.icons", arg == "class" and "daylight" or "daylightspec")
         DUI.OptionsPanel.Show("UnitFrames.portraits")
-        G.Show(arg ~= "" and arg or "all")
+        if arg == "npc" then DUI:GetModule("UnitFrames").ns.SpecBoard.Pick(nil, nil) end
         return _G.DaylightUIOptions
+    end },
+    specask = { about = "the question a Forever player gets once about spec icons [bare]", open = function(DUI, arg)
+        stub.units.player = { name = "Me", isPlayer = true, class = "DRUID", health = 5, maxHealth = 10 }
+        DUI:Set("general", "motion", false)   -- the words settled, not mid-fade
+        DUI:Set("UnitFrames", "portraits.icons", "daylight")
+        stub.Dismiss()
+        if arg == "bare" then DUI:Set("UnitFrames", "portraits.icons", "daylightbare") end
+        if _G.DaylightUIInstaller then _G.DaylightUIInstaller:Hide() end
+        DUI.DB.Root().specIconsAsked = nil
+        DUI.DB.fresh = false
+        DUI.DB.Active().unsaved = nil
+        DUI:GetModule("UnitFrames").ns.SpecBoard.Ask()
+        return _G.DaylightUIAsk
     end },
     portraitlooks = { about ="player and target faces, square portraits in a fight: [classic|socket],[normal|hairline|none],[square|wide|tall]", open = function(DUI, arg)
         local look, width, box = string.match(arg or "", "^(%a*),?(%a*),?(%a*)$")
@@ -754,6 +774,44 @@ local RECIPES = {
         ns.BreakdownWindow.Open(ns.Meter, ns.Meter.rows[1].src)
         if tab then ns.BreakdownWindow.Show(tab) end
     end },
+    travel = { about = "retail: the Hearthstone text's travel menu, a mage's [fight]", game = "retail", world = "retailworld",
+      without = { "actionbars", "bags", "quests", "auctionhouse", "unitframes" },
+      before = function(RW)
+        RW.Player({ class = "MAGE", spec = 1 })
+        local names = { [3561] = "Teleport: Stormwind", [446540] = "Teleport: Dornogal", [395277] = "Teleport: Valdrakken", [344587] = "Teleport: Oribos",
+            [10059] = "Portal: Stormwind", [446534] = "Portal: Dornogal", [395289] = "Portal: Valdrakken", [344597] = "Portal: Oribos" }
+        local maps = { [2805] = "Windrunner Spire", [585] = "Magisters' Terrace", [2874] = "Maisara Caverns" }
+        local items = { [110560] = "Garrison Hearthstone", [140192] = "Dalaran Hearthstone", [253629] = "Personal Key to the Arcantina", [63206] = "Wrap of Unity" }
+        local fly = { [8] = { 3561, 446540, 395277, 344587 }, [12] = { 10059, 446534, 395289, 344597 }, [246] = { 1254400, 1254572, 1254559 } }
+        local I = _G.C_Item
+        I.GetItemCount = function(id) return (id == 6948 or id == 63206) and 1 or 0 end
+        I.GetItemNameByID = function(id) return items[id] end
+        I.GetItemIconByID = function() return 134414 end
+        I.GetItemCooldown = function(id) if id == 110560 then return GetTime(), 761, true end return 0, 0, true end
+        I.IsEquippableItem = function(id) return id == 63206 end
+        I.IsEquippedItem = function() return false end
+        _G.PlayerHasToy = function(id) return items[id] ~= nil and id ~= 63206 end
+        _G.GetRealZoneText = function(m) return maps[m] or "Here" end
+        _G.GetFlyoutInfo = function(id) return "", "", fly[id] and #fly[id] or 0, true end
+        _G.GetFlyoutSlotInfo = function(id, i) return fly[id][i], fly[id][i], true end
+        _G.C_Housing = { GetPlayerOwnedHouses = function() end }
+        _G.C_Spell = setmetatable({ GetSpellName = function(id) return names[id] end, GetSpellTexture = function() return 237509 end,
+            GetSpellCooldown = function(id) local d = id >= 1254400 and id <= 1254572 return { startTime = d and GetTime() or 0, duration = d and 22320 or 0 } end },
+            { __index = _G.C_Spell })
+      end,
+      open = function(DUI, arg)
+        DUI:Set("InfoPanel", "data.slot4", "hearth")
+        stub.RunTimers()
+        -- A stand-in for the text, in the middle, where the whole list fits.
+        local slot = CreateFrame("Button", nil, UIParent)
+        slot:SetSize(90, 18)
+        slot:SetPoint("TOP", UIParent, "TOP", 0, -60)
+        stub.infopanel.Travel.Open(slot)
+        stub.FireEvent("PLAYER_HOUSE_LIST_UPDATED", { { houseGUID = "h", neighborhoodGUID = "n", plotID = 1 } })
+        if arg == "fight" then stub.EnterCombat() end
+        stub.RunTimers()
+        return DUI.Widgets.MenuRow(1):GetParent():GetParent():GetParent()
+      end },
     databar = { about = "the data bar along the bottom of the screen [new: combat and volume in it] [ammo: ammo and shards in it]", open = function(DUI, arg)
         DUI:Set("InfoPanel", "databar.enabled", true)
         if arg == "new" then
@@ -918,6 +976,30 @@ local RECIPES = {
             LW.Land(_G.LossOfControlFrame, v(LOSS_OF_CONTROL_DISPLAY_STUN), v(135860), v("4.2"), 2, dur)
             local h = _G.LossOfControlFrame
             return h
+        end },
+    talkinghead = { about = "retail's talking head, two of four lines in [long: many words; one: a single line; sample: test mode]",
+        game = "retail", world = "headworld", before = function(HW) HW.Install() end, open = function(DUI, kind, HW)
+            stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            stub.RunTimers()
+            local Head = stub.skins.TalkingHead
+            if kind == "sample" then
+                DUI.SetTestMode(true)
+                stub.RunTimers()
+                return Head.sample
+            end
+            local words = "The elements are restless, champion. Something stirs beneath the Maelstrom, and they will not name it."
+            if kind == "long" then words = words .. " Go to the Earthen Ring at once, tell them what you have seen here, and do not come back without an answer. I will hold the shore until then." end
+            HW.Say({ name = "Thrall", text = words, line = 0, lines = kind == "one" and 1 or 4, new = true, duration = 8 })
+            local d = DUI.Motion.Driver()
+            for _ = 1, 30 do stub.RunOnUpdate(d, 0.05) end
+            if kind ~= "one" then
+                HW.Say({ name = "Thrall", text = words, line = 1, lines = 4, duration = 8 })
+                for _ = 1, 30 do stub.RunOnUpdate(d, 0.05) end
+            end
+            -- The game's fade in, which the fake one doesn't run.
+            HW.frame.MainFrame.Model:SetAlpha(1)
+            HW.frame.MainFrame.CloseButton:SetAlpha(1)
+            return Head.frame
         end },
     loot = { about = "the loot window on a corpse [long: enough to scroll]", world = "lootworld",
         before = function(LW) LW.Install() end, open = function(_, kind, LW)
@@ -1579,6 +1661,76 @@ local RECIPES = {
             local d = F.page.detail
             stub.Key(function() d.buttons[1]:Click() end)
         end
+        settle()
+        return _G.DaylightUISocial
+    end },
+    lfgretail = { about = "retail: the group finder window [page id: dungeons, find:2, group, keys... | pick | raid | scenarios | deserter | locked | badges | plunder | remix]",
+      game = "retail", world = "lfgretail", without = { "module", "actionbars", "infopanel", "chat", "quests", "bags", "buffs" }, before = function(LR, arg)
+        LR.world({ plunder = arg == "plunder", scenarios = arg == "scenarios", remix = arg == "remix", level = arg == "locked" and 20 or 90,
+            locked = arg == "locked" and { lfr = "Requires level 80.", rated = "Requires level 90.", training = "Requires level 30." } or nil,
+            queue = ({
+                dungeons = { short = { [2747] = { { tank = true, items = { { "Bonus bag for tanks", 1, 1, "item", 9, 4 } } } } }, pays = { [2747] = { 2, true } }, best = 2747 },
+                pick = { ticked = { [3192] = true, [3105] = true, [3109] = true, [3052] = true }, roleLocks = { [3109] = { [1] = { {} } } } },
+                deserter = { deserter = GetTime() + 1500 },
+                raid = { rf = { [3302] = GetTime() - 700, [3303] = GetTime() - 185 }, bestRaid = 3302, locks = { [3304] = { { 1, 4, 273, 250 } } },
+                    raids = { 3301, 3302, 3303, 3304, 3310 }, affix = { [2910] = { "Interface\\Icons\\INV_Misc_Coin_17", "A season's affix." } },
+                    rewards = { [3302] = { money = 0, xp = 0, { "Season currency", 463446, 10, "currency", 3008, 3 } } },
+                    bosses = { [3301] = { { "Nek'zali", true }, { "Entombed Sentinels", true } }, [3302] = { { "The Lost Explorers", true }, { "Vashnik the Malignant" } },
+                        [3303] = { { "Sszorak" }, { "The Twin Fangs" } }, [3304] = { { "The Coiled Altar" }, { "Ula'tek" } }, [3310] = { { "The Tidecaller" } } } },
+            })[arg] })()
+      end, open = function(DUI, arg, LR)
+        local R = DUI.Lfg.Retail
+        if arg == "badges" then
+            local P = R.Pages
+            P.dungeons = { badge = function() return { text = "4:12", ink = "GOOD", quiet = true } end }
+            P.quick = { badge = function() return { text = "bonus", ink = "MONEY", icon = "Interface\\Icons\\INV_Shield_06" } end }
+            P.rated = { badge = function() return { text = "1840" } end }
+            P.find = { badge = function(id) return id == "find:2" and { text = "2", ink = "pop" } or nil end }
+            P.group = { badge = function() return { text = "3 new", ink = "pop" } end }
+            P.keys = { badge = function() return { text = "2541", color = { 0.64, 0.21, 0.93 } } end }
+            P.whispers = { badge = function() return { text = "2", ink = "pop" } end }
+        end
+        local queue = arg == "dungeons" or arg == "pick" or arg == "deserter" or arg == "raid" or arg == "scenarios"
+        R.page = (arg == "locked" or arg == "raid") and "raidfinder" or arg == "scenarios" and arg or queue and "dungeons" or arg and (arg == "group" or arg == "who" or arg:find(":")) and arg or "find:2"
+        LR.Key("finder")
+        LR.Settle(30)
+        if arg == "pick" then
+            local b = R.frame.pages.dungeons.views.specific
+            b:GetScript("OnClick")(b)
+            LR.Settle(30)
+        end
+        if queue then
+            -- The fake game never runs OnSizeChanged, which sizes the list.
+            local page = R.frame.pages[R.frame.current]
+            page:SetSize(R.frame:GetWidth() - DUI.Win.RAIL_INSET - DUI.Win.RAIL_W, R.frame:GetHeight() - DUI.Win.HEADER - 1)
+            page.table.view:GetScript("OnSizeChanged")(page.table.view)
+        end
+        return R.frame
+    end },
+    socialretail = { about = "retail: the social window [game tab number: 1 friends, 6 allies, 3 quick join, 2 requests, 5 recruit, 4 raid | rewards | older | card | join | link | filter]",
+      game = "retail", world = "socialworld", before = function()
+        require("socialretail").world({ game = "retail" })()
+    end, open = function(_, tab, SW)
+        local Win, ns = DaylightUI.Win, DaylightUI.Social
+        local function settle()
+            for _ = 1, 30 do
+                stub.RunTimers()
+                Win.Followers.Tick()
+                local d = Win.Feel.Driver()
+                if d then stub.RunOnUpdate(d, 1 / 30) end
+                local m = DaylightUI.Motion.Driver()
+                if m then stub.RunOnUpdate(m, 1 / 30) end
+            end
+        end
+        _G.SocialUIFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+        local raf = { rewards = true, older = true, card = true, link = true }
+        SW.Toggle(raf[tab] and 5 or tab == "join" and 3 or tab == "filter" and 1 or tonumber(tab) or 1)
+        settle()
+        local R = ns.Recruit
+        local press = tab == "rewards" and R.page.chips[1] or tab == "older" and R.page.chips[2] or tab == "card" and R.rows[1]
+            or tab == "link" and R.page.add or tab == "filter" and ns.Friends.page.filter
+        if press then stub.Key(function() press:Click() end) end
+        if tab == "join" then stub.Key(function() ns.QuickJoin.Join(ns.QuickJoin.list[1]) end) end
         settle()
         return _G.DaylightUISocial
     end },

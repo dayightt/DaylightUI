@@ -29,6 +29,13 @@ local EVENTS = {
     "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_UPDATE",
     "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE",
 }
+-- An Evoker's empowered spells (hold the key to charge, let go to cast) have
+-- events of their own. Only retail has such spells.
+if DUI.IS_RETAIL then
+    for _, e in ipairs({ "UNIT_SPELLCAST_EMPOWER_START", "UNIT_SPELLCAST_EMPOWER_UPDATE", "UNIT_SPELLCAST_EMPOWER_STOP" }) do
+        EVENTS[#EVENTS + 1] = e
+    end
+end
 
 CB.HOLD = 0.6         -- seconds an interrupted cast stays up
 CB.SLIDE = 0.2        -- seconds the bar under the player frame takes to slide out or back
@@ -212,12 +219,12 @@ local function placeTime(h, split)
             h.timeFrac:SetPoint("RIGHT", h.bar, "RIGHT", at.x, at.y)
             h.time:SetPoint("RIGHT", h.timeFrac, "LEFT", pad, 0)
         else
-            h.time:SetPoint("RIGHT", h.bar, at.point, at.x, at.y)
+            h.time:SetPoint("RIGHT", at.from or h.bar, at.fromPoint or at.point, at.x, at.y)
             h.timeFrac:SetPoint("LEFT", h.time, "RIGHT", -pad, 0)
         end
     else
         h.time:SetJustifyH(at.justify)
-        h.time:SetPoint(at.point, h.bar, at.point, at.x, at.y)
+        h.time:SetPoint(at.point, at.from or h.bar, at.fromPoint or at.point, at.x, at.y)
         h.timeFrac:SetText("")
     end
 end
@@ -392,6 +399,9 @@ function CB.Create(unit, attachTo, into, opts)
     -- Where your interrupt comes off cooldown (casts.kickMark), under the texts.
     if CB.KICKABLE[h.kind] and DUI.Interrupt then
         h.kickMark = DUI.Interrupt.NewMark(h.bar)
+        -- The bar's color by your interrupt (casts.kickColor). A cast that can't be
+        -- interrupted already has a color here, so that adds only the lock.
+        h.look = DUI.Interrupt.NewLook(h.bar, { ownGray = true })
         marked[h] = true
     end
     -- A preview (the options' sample) only draws the test cast: it listens to nothing, and
@@ -1005,8 +1015,15 @@ function CB.Layout(h, cfg, parentCfg)
     -- Centered text sits at the middle of the whole bar, icon included, with
     -- the same room on both sides: centered past the icon it read as off.
     local room = math.max(iconLead + leftPad, rightPad)
+    -- What a text at the left end hangs off: the bar, or the room kept there for
+    -- the lock of a cast that can't be interrupted.
+    local left, leftEnd = h.bar, "LEFT"
+    if h.look and DUI.IS_RETAIL and CB.cfg.kickColor == true then
+        left = DUI.Interrupt.LayLock(h.look, h.text:GetParent(), sizeOf(spell, "spell") / CB.LOCK_TEXT, leftPad - CB.PAD, lift)
+        leftEnd = "RIGHT"
+    end
     if tPos == "left" then
-        h.timeAt = { point = "LEFT", justify = "LEFT", x = leftPad + tx, y = ty }
+        h.timeAt = { point = "LEFT", justify = "LEFT", x = leftPad + tx, y = ty, from = left, fromPoint = leftEnd }
     elseif tPos == "center" then
         h.timeAt = { point = "CENTER", justify = "CENTER", x = -iconLead / 2 + tx, y = ty }
     else
@@ -1019,7 +1036,7 @@ function CB.Layout(h, cfg, parentCfg)
     h.text:SetJustifyH(sPos == "right" and "RIGHT" or sPos == "center" and "CENTER" or "LEFT")
     local timeUp = textOpt(time, "show", "time") ~= false
     if timeUp and sPos == "left" and tPos == "right" then
-        h.text:SetPoint("LEFT", h.bar, "LEFT", leftPad + sx, sy)
+        h.text:SetPoint("LEFT", left, leftEnd, leftPad + sx, sy)
         h.text:SetPoint("RIGHT", h.time, "LEFT", -4, sy - ty)
     elseif timeUp and sPos == "right" and tPos == "left" then
         h.text:SetPoint("LEFT", h.time, "RIGHT", 4, sy - ty)
@@ -1028,7 +1045,7 @@ function CB.Layout(h, cfg, parentCfg)
         h.text:SetPoint("LEFT", h.bar, "LEFT", room - iconLead + sx, sy)
         h.text:SetPoint("RIGHT", h.bar, "RIGHT", -room + sx, sy)
     else
-        h.text:SetPoint("LEFT", h.bar, "LEFT", leftPad + sx, sy)
+        h.text:SetPoint("LEFT", left, leftEnd, leftPad + sx, sy)
         h.text:SetPoint("RIGHT", h.bar, "RIGHT", -rightPad + sx, sy)
     end
     h.text:SetWordWrap(false)
@@ -1112,9 +1129,25 @@ end
 
 local paintColor
 
-function CB.ApplyColor(h)
+CB.LOCK_TEXT = 0.7 -- the lock is sized for a bar whose text is this much of its height
+
+-- The fill, then the interrupt colors over it, then the "can't interrupt" gray
+-- over both. glide: your cooldown changed mid-cast.
+local function paintAll(h, glide)
     paintColor(h)
+    local k = h.look
+    if k then
+        k.flat = CB.cfg.fill == "plain" or not CB.cfg.fill
+        if not h.test then k.sample = nil end
+        k.back = not owned("back") and backOf(h) or nil
+        local on = CB.cfg.kickColor == true and (h.test or CB.Hostile(h.unit))
+        DUI.Interrupt.PaintLook(k, on, h.notInterruptible, glide)
+    end
     paintLocked(h, colorsOf(h))
+end
+
+function CB.ApplyColor(h, glide)
+    paintAll(h, glide)
     CB.Painted(h)
 end
 
@@ -1269,6 +1302,7 @@ function paintColor(h)
     local off, back = h.backOff, backOf(h)
     if off and back then back:SetVertexColor(off.r, off.g, off.b, off.a) end
     h.backOff = nil
+    if h.look then DUI.Interrupt.ResetBack(h.look) end
     local tex = h.bar:GetStatusBarTexture()
     -- A plugin's fill: white under its texture, no gradient, no class layers.
     if owned("fill") then
@@ -1452,10 +1486,17 @@ function CB.OnEvent(h, event, ...)
         local b, id = h.batch, select(3, ...)
         if b and not isSecret(id) and id == b.spell then h.batch = nil end
     end
+    if event == "UNIT_SPELLCAST_EMPOWER_STOP" then return CB.EmpowerStop(h, select(4, ...)) end
+    if h.empowered and CB.EMPOWER_WAITS[event] then return CB.EmpowerRecheck(h) end
     local start = event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START"
-    if start then CB.Unkick(h) end
-    -- A channel's success comes right after it starts, not at its end.
-    if start then h.castChannel = event == "UNIT_SPELLCAST_CHANNEL_START" end
+        or event == "UNIT_SPELLCAST_EMPOWER_START"
+    if start then
+        CB.Unkick(h)
+        h.endedBar = nil
+        -- A channel's success comes right after it starts, not at its end, and an
+        -- empowered cast's own stop says how it ended.
+        h.castChannel = event ~= "UNIT_SPELLCAST_START"
+    end
     -- A cast that started is never taken for an instant when it succeeds.
     if start and h.kind == "player" then
         local guid = select(2, ...)
@@ -1485,6 +1526,40 @@ function CB.OnEvent(h, event, ...)
         end
     end
     if h.holding and not start then return end
+    CB.Refresh(h, true)
+end
+
+-- What the game's own bar ignores during an empowered cast: only the cast's own
+-- stop says whether it was let go or cut short. In case that stop never comes,
+-- the client is asked again a moment later.
+CB.EMPOWER_WAITS = { UNIT_SPELLCAST_INTERRUPTED = true, UNIT_SPELLCAST_FAILED = true, UNIT_SPELLCAST_CHANNEL_STOP = true }
+function CB.EmpowerRecheck(h)
+    if h.empowerAsked then return end
+    h.empowerAsked = true
+    C_Timer.After(0, function()
+        h.empowerAsked = nil
+        if h.empowered and h.duration and not h.holding then CB.Refresh(h, true) end
+    end)
+end
+
+-- An empowered cast ended. complete: let go with at least the first stage
+-- reached, or held to the end. Another unit's can be secret in a fight, and then
+-- only an interrupter tells a cut cast from a finished one. barID is the cast's
+-- own number, never secret.
+function CB.EmpowerStop(h, complete, by, barID)
+    if h.holding or h.test then return end
+    -- The next cast is on the bar already.
+    if type(barID) ~= "nil" and type(h.castBarID) ~= "nil" and barID ~= h.castBarID then
+        return CB.Refresh(h, true)
+    end
+    h.endedBar, h.empowerEnd = barID, GetTime()
+    local cut
+    if type(complete) == "nil" or isSecret(complete) then cut = type(by) ~= "nil" else cut = complete ~= true end
+    if cut and h.empowered and h:IsShown() then
+        showBar(h)
+        if type(by) ~= "nil" then CB.Kicked(h, by) end
+        if CB.cfg.flash then return CB.Interrupted(h) end
+    end
     CB.Refresh(h, true)
 end
 
@@ -1561,6 +1636,7 @@ local function hostile(u)
     local v = UnitCanAttack("player", u)
     return not isSecret(v) and v == true
 end
+CB.Hostile = hostile
 
 -- Your interrupt's ready mark on a running cast (casts.kickMark). fade: the
 -- cooldown changed mid-cast.
@@ -1576,8 +1652,12 @@ end
 
 -- Your interrupt went on or came off cooldown (or changed): the bars casting now.
 DUI.On("InterruptChanged", function()
+    local waiting = DUI.Interrupt.Ready() == false
     for h in pairs(marked) do
-        if h.duration then DUI.SafeCall(CB.UpdateKickMark, h, true) end
+        if h.duration then
+            DUI.SafeCall(CB.UpdateKickMark, h, true)
+            if DUI.Interrupt.LookMoved(h.look, waiting) then DUI.SafeCall(CB.ApplyColor, h, true) end
+        end
     end
 end)
 
@@ -1632,6 +1712,10 @@ function CB.Interrupted(h)
     if h.column and h.slide.goal == 0 then h.slide:To(1) end
     h.bar:SetMinMaxValues(0, 1)
     h.bar:SetValue(1)
+    if h.look then
+        DUI.Interrupt.ResetBack(h.look)
+        DUI.Interrupt.PaintLook(h.look, false)
+    end
     if not owned("fill") then
         Style.SetBarGradient(h.bar, false)      -- no Daylight gradient on an interrupt
         if CB.cfg.fill == "pair" and DUI.Gradients then
@@ -1687,6 +1771,7 @@ function CB.ShowSample(h, cast)
             DUI.Interrupt.HideMark(h.kickMark)
         end
     end
+    if h.look then h.look.sample = cast.kick and "wait" or "ready" end
     CB.ApplyColor(h)
     -- Sliding back under after a cast: bring it out again, or it would hide.
     if h.column and h:IsShown() and h.slide.goal == 0 then h.slide:To(1) end
@@ -1814,6 +1899,9 @@ function CB.Instant(h, guid, spell)
     if h.test or h.batch or h.holding or (CB.elsewhere and h.unit == "player") then return end
     if isSecret(guid) or isSecret(spell) or type(spell) ~= "number" then return end
     if type(guid) ~= "nil" and guid == h.castGuid then return end
+    -- An empowered cast's success as it's let go isn't an instant of that spell.
+    if h.empowered and spell == h.spellID
+        and (not h.empowerEnd or GetTime() - h.empowerEnd < CB.INSTANT_MIN) then return end
     local rep = C_Spell and C_Spell.IsAutoRepeatSpell
     if type(rep) == "function" then
         local auto = rep(spell)
@@ -2003,8 +2091,30 @@ local function ticksOf(h, spell, channel)
     return CB.CHANNEL_TICKS[spell] or 0
 end
 
--- n ticks = n - 1 lines between them; the last tick is the bar's end.
-function CB.PlaceTicks(h, n)
+-- Where an empowered cast's stages end along the bar, each 0 to 1, or nil when
+-- the client has none to give or keeps them secret. The last part is the hold at
+-- full charge, so its end is the bar's. The game's own bar marks the same spots.
+local function stagesOf(u)
+    local read = rawget(_G, "UnitEmpoweredStagePercentages")
+    local parts = type(read) == "function" and read(u, true) or nil
+    if type(parts) ~= "table" or not DUI.Readable(parts) then return nil end
+    local sum = 0
+    for _, v in ipairs(parts) do
+        if not plain(v) then return nil end
+        sum = sum + v
+    end
+    if sum <= 0 then return nil end
+    local at, past = {}, 0
+    for i = 1, #parts - 1 do
+        past = past + parts[i]
+        at[i] = past / sum
+    end
+    return at
+end
+
+-- n ticks = n - 1 lines between them; the last tick is the bar's end. at: each
+-- line's own spot along the fill (an empowered cast's stages), else evenly apart.
+function CB.PlaceTicks(h, n, at)
     local lines = h.tickLines
     if n <= 1 and not lines then return end
     if not lines then
@@ -2013,11 +2123,12 @@ function CB.PlaceTicks(h, n)
         -- One over the latency zone (CB.ShowLag), so a tick in it stays seen.
         h.tickFrame:SetFrameLevel(h.bar:GetFrameLevel() + 2)
         -- A new width (a layout mid-channel) moves the lines with it.
-        h.tickFrame:SetScript("OnSizeChanged", function() CB.PlaceTicks(h, h.tickCount or 0) end)
+        h.tickFrame:SetScript("OnSizeChanged", function() CB.PlaceTicks(h, h.tickCount or 0, h.tickAt) end)
         lines = {}
         h.tickLines = lines
     end
-    h.tickCount = n
+    h.tickCount, h.tickAt = n, at
+    local reverse = at and h.bar:GetReverseFill()
     local w = h.bar:GetWidth() or 0
     local px = DUI.Pixel.Px(h.bar, 2)
     local ink = Style.INK.VALUE
@@ -2029,9 +2140,11 @@ function CB.PlaceTicks(h, n)
                 lines[i] = t
             end
             DUI.Palette.Paint(t, "SetColorTexture", ink, 0.7)
+            local x = w * i / n
+            if at then x = w * (reverse and 1 - at[i] or at[i]) end
             t:ClearAllPoints()
-            t:SetPoint("TOP", h.bar, "TOPLEFT", w * i / n, 0)
-            t:SetPoint("BOTTOM", h.bar, "BOTTOMLEFT", w * i / n, 0)
+            t:SetPoint("TOP", h.bar, "TOPLEFT", x, 0)
+            t:SetPoint("BOTTOM", h.bar, "BOTTOMLEFT", x, 0)
             t:SetWidth(px)
             t:Show()
         elseif t then
@@ -2120,6 +2233,7 @@ function CB.Refresh(h, glide)
     if not glide then                    -- not a cast event: a new unit or a setting
         CB.Unkick(h)
         DUI.Motion.KickTagOff(h.kickTag)
+        h.empowered, h.endedBar = nil, nil
     end
     if h.test then return end
     h.holding = nil
@@ -2134,7 +2248,7 @@ function CB.Refresh(h, glide)
     local real, name, texture, from, to, craft, _, notInterruptible, spell = UnitCastingInfo(u)
     -- A craft reports it can't be interrupted, but the locked gray is meant as
     -- a warning about casts you can't kick, so draw a craft like any other cast.
-    local batch
+    local batch, empowered, barID
     if not isSecret(craft) and craft == true then
         notInterruptible = false
         batch = CB.Batch(h, spell, from, to)
@@ -2142,8 +2256,12 @@ function CB.Refresh(h, glide)
         h.batch = nil
     end
     if type(real) == "nil" then
-        real, name, texture, from, to, _, notInterruptible, spell = UnitChannelInfo(u)
-        channel = true
+        real, name, texture, from, to, _, notInterruptible, spell, empowered, _, barID = UnitChannelInfo(u)
+        -- An empowered cast comes as a channel, but its bar fills.
+        empowered = not isSecret(empowered) and empowered == true
+        channel = not empowered
+        -- Right at its stop the client can still name the cast that just ended.
+        if empowered and type(barID) ~= "nil" and barID == h.endedBar then real = nil end
         -- For most channels the display name is only the word "Channeling", so the spell's
         -- own name goes there. Another unit's can't be compared in a fight: its own name too.
         if isSecret(name) or name == CHANNELING then name = real end
@@ -2165,6 +2283,10 @@ function CB.Refresh(h, glide)
         local b = h.batch
         count = string.format("%d/%d", math.min(b.done + 1, b.total), b.total)
         name = string.format(DUI.L["%s %s"], name, count)
+    elseif empowered then
+        -- To the end of the hold at full charge, where the spell lets go by itself.
+        duration = UnitEmpoweredChannelDuration(u, true)
+        if type(duration) == "nil" then duration = UnitChannelDuration(u) end
     elseif channel then duration = UnitChannelDuration(u) else duration = UnitCastingDuration(u) end
     if type(duration) == "nil" then CB.Stop(h, glide); return end
     local dir = Enum.StatusBarTimerDirection
@@ -2174,8 +2296,12 @@ function CB.Refresh(h, glide)
     h.notInterruptible = notInterruptible
     h.channel = channel
     h.spellID = spell
-    CB.PlaceTicks(h, ticksOf(h, spell, channel))
-    CB.ShowLag(h, not batch and lagShare(h, from, to) or nil, channel)
+    h.empowered, h.castBarID, h.empowerEnd = empowered or nil, barID, nil
+    local stages = empowered and stagesOf(u) or nil
+    CB.PlaceTicks(h, stages and #stages + 1 or ticksOf(h, spell, channel), stages)
+    -- You end an empowered cast by letting go, not by waiting for its end, so
+    -- it has no latency zone.
+    CB.ShowLag(h, not batch and not empowered and lagShare(h, from, to) or nil, channel)
     CB.UpdateKickMark(h)
     -- With the name off, a batch still shows its progress.
     if showsName(h) then h.text:SetText(name) else h.text:SetText(count or "") end
@@ -2195,7 +2321,6 @@ if DUI.APIReport then
     end)
     DUI.APIReport.Repainter("castbar", function(h)
         if not owned("fill") then Style.ResetBarFill(h.bar) end   -- drop the plugin's texture
-        paintColor(h)
-        paintLocked(h, colorsOf(h))
+        paintAll(h)
     end)
 end

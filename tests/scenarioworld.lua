@@ -18,7 +18,7 @@ SW.WIDGET = { StatusBar = 2, ScenarioHeaderTimer = 20, ScenarioHeaderDelves = 29
 local NAMES = { "C_ScenarioInfo", "C_Scenario", "C_ChallengeMode", "C_UIWidgetManager", "C_TaskQuest", "C_TradeSkillUI", "C_PerksActivities",
     "C_NeighborhoodInitiative", "C_QuestInfoSystem", "C_DelvesUI", "C_MawBuffs", "C_LFGList", "GetWorldElapsedTimers", "GetWorldElapsedTime",
     "GetTasksTable", "GetTaskInfo", "GetQuestObjectiveInfo", "ScenarioTimerFrame", "GetInstanceInfo", "IsInInstance", "LFGListUtil_FindQuestGroup",
-    "LFGListUtil_FindScenarioGroup" }
+    "LFGListUtil_FindScenarioGroup", "GetServerTime" }
 
 function SW.world(spec)
     local quests = QW.world(spec.quests and { quests = spec.quests, achievements = spec.achievements, zone = spec.zone } or { quests = {} })
@@ -47,7 +47,7 @@ function SW.world(spec)
         local function criteria(c)
             return c and { description = c.text, criteriaType = 0, completed = c.done == true, quantity = c.have or 0, totalQuantity = c.need or 0,
                 flags = 0, assetID = 0, criteriaID = c.id or 0, duration = c.duration or 0, elapsed = c.elapsed or 0, failed = c.failed == true,
-                isWeightedProgress = c.weighted == true, isFormatted = c.formatted == true, quantityString = "" }
+                isWeightedProgress = c.weighted == true, isFormatted = c.formatted == true, quantityString = c.raw and (c.raw .. "%") or "" }
         end
         _G.C_ScenarioInfo = {
             GetScenarioInfo = function()
@@ -67,6 +67,11 @@ function SW.world(spec)
             GetCriteriaInfo = function(i) return sc() and criteria((sc().criteria or {})[i]) end,
             GetCriteriaInfoByStep = function(step, i) return criteria(sc().bonus[step].criteria[i]) end,
             GetDisplayInfo = function() return { startSoundKitID = 777 } end,
+            -- spec.pull[unit] = the forces that enemy is worth, in the same raw numbers as the total.
+            GetUnitCriteriaProgressValues = function(unit)
+                local v = (S().pull or {})[unit]
+                if v then return v, 1, "1%" end
+            end,
             IsTieredEntranceScenario = function() return sc() ~= nil and sc().powers ~= nil end,
             GetTieredEntranceActiveSpells = function() return sc() and sc().powers end,
         }
@@ -89,6 +94,12 @@ function SW.world(spec)
             GetDeathCount = function() local k = S().key or {}; return k.deaths or 0, k.lost or 0 end,
             GetAffixInfo = function(id) return "Affix " .. id, "It hurts.", 1000 + id end,
         }
+        -- Moves with the key's clock, whose deaths add time nobody lived through.
+        _G.GetServerTime = function()
+            local k = S().key or {}
+            local gone = type(k.elapsed) == "number" and k.elapsed or 0
+            return S().serverTime or 1766700000 + gone - (k.lost or 0)
+        end
         _G.GetWorldElapsedTimers = function() if S().key or S().proving then return 1 end end
         _G.GetWorldElapsedTime = function()
             if S().key then return 1, S().key.elapsed or 0, 1 end
@@ -210,7 +221,7 @@ function SW.dungeon(key)
         desc = "Clear the spire.", criteria = {
             { text = "Emberdawn", have = 1, need = 1, done = true }, { text = "Derelict Duo", have = 1, need = 1, done = true },
             { text = "Commander Kroluk", need = 1 }, { text = "The Restless Heart", need = 1 },
-            key and { text = "Enemy Forces", weighted = true, have = 68, need = 100 } or nil } }
+            key and { text = "Enemy Forces", weighted = true, have = 68, need = 340, raw = 232 } or nil } }
 end
 function SW.delve()
     return { name = "Collegiate Calamity", stage = 2, stages = 3, title = "The Lecture Hall", desc = "Save them.", powers = { 501, 502 },

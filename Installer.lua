@@ -220,10 +220,10 @@ function Installer.GreetingParts(color)
 end
 
 -- The talent sets a choice is made for: both with dual spec, otherwise the
--- character's single choice.
+-- character's single choice (on retail the spec in use, once it has its own).
 function Installer.Slots()
     if DUI.DB.DualSpec() then return { 1, 2 } end
-    return { "character" }
+    return { DUI.Profiles.CurrentSlot() }
 end
 
 function Installer.CurrentSlot() return DUI.Profiles.CurrentSlot() end
@@ -1034,8 +1034,9 @@ function Installer.SaveAs()
     -- The profiles this character was put on itself (not a fallback it runs on
     -- before it has one of its own).
     local mine, c = {}, DUI.DB.Character()
-    for _, name in ipairs({ c.profile, type(c.specProfiles) == "table" and c.specProfiles[1] or nil,
-                            type(c.specProfiles) == "table" and c.specProfiles[2] or nil }) do
+    local picks = { c.profile }
+    for _, name in pairs(type(c.specProfiles) == "table" and c.specProfiles or {}) do picks[#picks + 1] = name end
+    for _, name in ipairs(picks) do
         if type(name) == "string" then mine[string.lower(name)] = true end
     end
     local function taken(name)

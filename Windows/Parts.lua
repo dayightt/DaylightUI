@@ -335,6 +335,13 @@ local function put(s, b, h, gap)
     return b
 end
 
+-- The piece just placed turned out taller once it had its words (a wrapped name).
+function Stack:Grow(b, h)
+    if b ~= self.pieces[#self.pieces] then return end
+    self.y = b.stackY + h
+    b:SetHeight(h)
+end
+
 function Stack:Gap(px) self.y = self.y + (px or 8) end
 
 -- Two lists side by side on a wide window: Stack:Column(1) or (2) picks where the next
@@ -2001,4 +2008,219 @@ function Footer:Press(i)
         return true
     end
     return false
+end
+
+-- ---------------------------------------------------------------------
+-- A rail: a window's pages in a column down its left side, under headings,
+-- for a window with more pages than header tabs have room for.
+--   local rail = Win.Rail(f, { onPick = function(id) end })
+--   rail.Set({ { head = "Queue up" }, { id = "dungeons", text = ..., icon = ... }, ... })
+--   rail.Pick("dungeons")       -- onPick isn't called
+-- The window's pages move over to make room. An entry:
+--   id, text, icon (file or id), atlas, paint(tex) (draws the picture itself)
+--   value { text, ink (an INK role or "pop") or color, icon, atlas }: its right end
+--   dim: can't be opened, tip: the reason (or anything else) on hover
+-- rail.rows[id] is an entry's row, rail.list what was set, rail.picked the id.
+-- ---------------------------------------------------------------------
+
+Win.RAIL_W, Win.RAIL_ROW, Win.RAIL_ICON = 206, 31, 22
+Win.RAIL_INSET = 6          -- clear of the window's border, as its top line is
+Win.RAIL_HEAD = 25          -- a heading's height, its gap above included
+Win.RAIL_PAD = 14           -- before a row's picture and after its right end
+Win.RAIL_SHADE = { 0, 0, 0, 0.25 }   -- a step darker than the window
+Win.RAIL_MARK = 14          -- a small picture before the right end's words
+
+local function paintRailRow(b)
+    local e, on = b.spec, b.railPicked == true
+    Style.InkText(b.name, e.dim and "OFF" or on and "VALUE" or "TEXT")
+    b.icon:SetDesaturated(e.dim == true)
+    b.icon:SetAlpha(e.dim and 0.5 or 1)
+    local v = e.value
+    if v and v.color then DUI.Palette.Paint(b.value, "SetTextColor", v.color, 1)
+    else Style.InkText(b.value, v and v.ink or "LABEL") end
+    if on then
+        Style.PaintAccent(b.pick, 0.16)
+        Style.PaintAccent(b.pickEdge, 1, "VERTICAL")
+    end
+end
+
+local function fillRailRow(b, e)
+    local same = b.spec ~= nil and b.spec.id == e.id
+    b.spec = e
+    b.name:SetText(e.text or "")
+    b.icon:SetTexCoord(0, 1, 0, 1)
+    if e.paint then e.paint(b.icon)
+    elseif e.atlas then b.icon:SetAtlas(e.atlas)
+    else b.icon:SetTexture(e.icon); Style.CropIcon(b.icon) end
+    b.edge:SetShown(e.bare ~= true)
+    local v = e.value
+    local words, had = v and v.text or "", b.value:GetText() or ""
+    Parts.Count(b.value, words, e.id)
+    local marked = v ~= nil and (v.icon ~= nil or v.atlas ~= nil)
+    if marked then
+        if v.atlas then b.mark:SetAtlas(v.atlas) else b.mark:SetTexture(v.icon) end
+    end
+    DUI.Widgets.EaseShown(b.mark, marked, not same)
+    -- A number that changed under the player's eyes pops once.
+    if same and words ~= "" and words ~= had and not v.quiet and b:IsVisible() and DUI.Motion then
+        DUI.Motion.Pop(b.value, 0.8)
+    end
+    paintRailRow(b)
+end
+
+local function makeRailRow(r)
+    local b = CreateFrame("Button", nil, r.child)
+    b:SetHeight(Win.RAIL_ROW)
+    b.hi = tex(b, "BACKGROUND", Parts.HI)
+    b.hi:SetAllPoints(b)
+    b.hi:Hide()
+    b.pick = tex(b, "BORDER", Parts.PICKED)
+    b.pick:SetAllPoints(b)
+    b.pick:Hide()
+    b.pickEdge = tex(b, "BORDER")
+    b.pickEdge:SetDrawLayer("BORDER", 1)
+    b.pickEdge:SetWidth(Parts.PICK_EDGE)
+    b.pickEdge:SetPoint("TOPLEFT", b.pick, "TOPLEFT", 0, 0)
+    b.pickEdge:SetPoint("BOTTOMLEFT", b.pick, "BOTTOMLEFT", 0, 0)
+    b.pickEdge:Hide()
+    b.edge = tex(b, "ARTWORK", { 0.02, 0.02, 0.03, 1 })
+    b.edge:SetSize(Win.RAIL_ICON, Win.RAIL_ICON)
+    b.edge:SetPoint("LEFT", b, "LEFT", Win.RAIL_PAD, 0)
+    b.icon = b:CreateTexture(nil, "OVERLAY")
+    b.icon:SetPoint("TOPLEFT", b.edge, "TOPLEFT", 1, -1)
+    b.icon:SetPoint("BOTTOMRIGHT", b.edge, "BOTTOMRIGHT", -1, 1)
+    b.value = Style.Text(b, Style.SIZE.small, "RIGHT")
+    b.value:SetPoint("RIGHT", b, "RIGHT", -Win.RAIL_PAD, 0)
+    b.value:SetWordWrap(false)
+    b.mark = b:CreateTexture(nil, "OVERLAY")
+    b.mark:SetSize(Win.RAIL_MARK, Win.RAIL_MARK)
+    b.mark:SetPoint("RIGHT", b.value, "LEFT", -5, 0)
+    b.mark:Hide()
+    b.name = Style.Text(b, Style.SIZE.body, "LEFT")
+    b.name:SetPoint("LEFT", b.edge, "RIGHT", 9, 0)
+    b.name:SetPoint("RIGHT", b.value, "LEFT", -6, 0)
+    b.name:SetWordWrap(false)
+    b:SetScript("OnEnter", function(self)
+        if not self.spec.dim then Parts.Light(self.hi, true) end
+        local tip = self.spec.tip
+        if not tip or not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        DUI.Tips.Clear()
+        DUI.Tips.Title(self.spec.text)
+        DUI.Tips.Text(tip)
+        DUI.Tips.Flush(GameTooltip)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function(self)
+        Parts.Light(self.hi, false)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    b:SetScript("OnClick", function(self)
+        if self.spec.dim or r.picked == self.spec.id then return end
+        sound("click", "IG_CHARACTER_INFO_TAB")
+        r.spec.onPick(self.spec.id)
+    end)
+    return b
+end
+
+local function makeRailHead(r)
+    local h = CreateFrame("Frame", nil, r.child)
+    h:SetHeight(Win.RAIL_HEAD)
+    h.text = Style.Text(h, Style.SIZE.small, "LEFT")
+    h.text:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT", Win.RAIL_PAD, 4)
+    h.text:SetPoint("RIGHT", h, "RIGHT", -Win.RAIL_PAD, 0)
+    h.text:SetWordWrap(false)
+    return h
+end
+
+function Win.Rail(f, spec)
+    local r = CreateFrame("Frame", nil, f)
+    r.spec, r.rows, r.heads, r.list, r.spare = spec, {}, {}, {}, {}
+    r:SetPoint("TOPLEFT", f, "TOPLEFT", Win.RAIL_INSET, -Win.HEADER - 1)
+    r:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", Win.RAIL_INSET, Win.RAIL_INSET)
+    r:SetWidth(Win.RAIL_W)
+    f.host:SetPoint("TOPLEFT", f, "TOPLEFT", Win.RAIL_INSET + Win.RAIL_W, -Win.HEADER - 1)
+    r.shade = tex(r, "BACKGROUND", Win.RAIL_SHADE)
+    r.shade:SetAllPoints(r)
+    r.rule = Parts.Rule(r, true)
+    r.rule:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, 0)
+    r.rule:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", 0, 0)
+    r.scroll = CreateFrame("ScrollFrame", nil, r)
+    r.scroll:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -4)
+    r.scroll:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", 0, 8)
+    r.child = CreateFrame("Frame", nil, r.scroll)
+    r.child:SetSize(Win.RAIL_W, 1)
+    r.scroll:SetScrollChild(r.child)
+    r.bar = DUI.Widgets.Scroll(r.scroll, { x = -DUI.Widgets.SCROLL.width - 2, step = Win.RAIL_ROW })
+
+    function r.Pick(id)
+        r.picked = id
+        -- The old one off first: the wash then glides from it to the new one.
+        for on = 0, 1 do
+            for key, b in pairs(r.rows) do
+                local lit = key == id
+                if lit == (on == 1) then
+                    b.railPicked = lit
+                    paintRailRow(b)
+                    b.pickEdge:SetShown(lit)
+                    Parts.PickWash(b, b.pick, lit, key)
+                end
+            end
+        end
+    end
+
+    -- Rows keep their id, so a page that comes or goes doesn't redraw the others.
+    function r.Set(entries)
+        r.list = entries
+        local want = {}
+        for _, e in ipairs(entries) do if e.id then want[e.id] = true end end
+        for id, b in pairs(r.rows) do
+            if not want[id] then
+                Parts.PickWash(b, b.pick, false, id)
+                b.pickEdge:Hide()
+                b:Hide()
+                b.spec, r.rows[id] = nil, nil
+                r.spare[#r.spare + 1] = b
+            end
+        end
+        local y, heads = 0, 0
+        for _, e in ipairs(entries) do
+            local piece
+            if e.head then
+                heads = heads + 1
+                piece = r.heads[heads] or makeRailHead(r)
+                r.heads[heads] = piece
+                piece.text:SetText(Style.Upper(e.head))
+                Style.InkText(piece.text, "pop")
+            else
+                piece = r.rows[e.id] or table.remove(r.spare) or makeRailRow(r)
+                r.rows[e.id] = piece
+                fillRailRow(piece, e)
+            end
+            piece:ClearAllPoints()
+            piece:SetPoint("TOPLEFT", r.child, "TOPLEFT", 0, -y)
+            piece:SetPoint("RIGHT", r.child, "RIGHT", 0, 0)
+            piece:Show()
+            y = y + (e.head and Win.RAIL_HEAD or Win.RAIL_ROW)
+        end
+        for i = heads + 1, #r.heads do r.heads[i]:Hide() end
+        r.child:SetHeight(math.max(1, y))
+        r.bar.Update()
+        r.Pick(r.picked)
+    end
+
+    -- One row's right end alone (a queue's clock, a new whisper).
+    function r.Value(id, value)
+        local b = r.rows[id]
+        if not b then return end
+        b.spec.value = value
+        fillRailRow(b, b.spec)
+    end
+
+    function r.Paint()
+        for _, b in pairs(r.rows) do paintRailRow(b) end
+        for _, h in ipairs(r.heads) do Style.InkText(h.text, "pop") end
+    end
+    DUI.On("StyleChanged", r.Paint)
+    return r
 end

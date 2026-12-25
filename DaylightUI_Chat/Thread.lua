@@ -229,10 +229,10 @@ end
 
 -- Class icon from the unit frames' icon set (DUI.ClassIcon, if that module is on),
 -- else Daylight UI's own. Battle.net friends and unknown classes get the chat bubble.
-function Thread.ClassIcon(token)
+function Thread.ClassIcon(token, guid)
     if type(token) == "string" then
         if DUI.ClassIcon then
-            local file, l, r, top, b = DUI.ClassIcon(token)
+            local file, l, r, top, b = DUI.ClassIcon(token, guid)
             if file then return file, l, r, top, b end
         end
         return DUI.MEDIA .. "class\\" .. string.lower(token) .. ".tga", 0, 1, 0, 1
@@ -246,7 +246,7 @@ function Thread.Head(t)
         t.name:SetTextColor(Style.ClassTextColor(c.class))
         t.sub:SetText(subLine(c))
         if t.links.pin then t.links.pin.SetLabel(c.pinned and L["Unpin"] or L["Pin"]) end
-        local file, l, r, top, b = Thread.ClassIcon(c.class)
+        local file, l, r, top, b = Thread.ClassIcon(c.class, c.guid)
         if file then
             t.portrait:SetTexture(file)
             t.portrait:SetTexCoord(l, r, top, b)

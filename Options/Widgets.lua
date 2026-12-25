@@ -4058,9 +4058,15 @@ local function buildMenu()
     catcher.escape = DUI.Motion.EscapeFor(dismiss)
     -- The game's menus close when what opened them stops being visible (a
     -- window closing, a row scrolled away). Runs only while a menu is open.
-    catcher:SetScript("OnUpdate", function()
+    catcher:SetScript("OnUpdate", function(_, elapsed)
         local o = open.watch
-        if o and not o:IsVisible() then W.CloseMenu() end
+        if o and not o:IsVisible() then return W.CloseMenu() end
+        -- A menu with times counts them down.
+        if not (open.opts and open.opts.side) then return end
+        open.since = (open.since or 0) + (elapsed or 0)
+        if open.since < 1 then return end
+        open.since = 0
+        W.RefreshMenuSide()
     end)
     menu = CreateFrame("Frame", nil, catcher)
     -- A row with a secure action (opts.secure): on a controller, A on it clicks
@@ -4100,8 +4106,12 @@ local function buildMenu()
 end
 
 local MENU_ROW = 26
+-- A menu can ask for taller rows (opts.rowH), for icons.
+local function menuRowH() return open.opts and open.opts.rowH or MENU_ROW end
 W.MENU_MAX_ROWS = 12    -- a longer list scrolls with the mouse wheel
 W.MENU_WHEEL = 2        -- rows one notch of the wheel moves
+W.MENU_ICON = 22        -- an icon in a menu row (opts.icons)
+W.MENU_DIM = 0.6        -- that icon on a dimmed row
 W.MENU_DROP = 6         -- px a menu drops out of its owner as it opens
 
 local drawMenu
@@ -4122,6 +4132,37 @@ local function baseRow(parent)
     return r
 end
 
+-- opts.cast: a mouse click runs the row's secure action too. A row's own click
+-- is addon code and can't cast, so one secure button is laid over the row under
+-- the mouse (Win.Caster), out of a fight only. The menu closes after the click.
+local menuCaster
+local function castOver(r)
+    menuCaster = menuCaster or DUI.Win.Caster({ name = "DaylightUIMenuCast",
+        above = function() return menu end,
+        enter = function(row) row.hl:Show() end,
+        leave = function(row) row.hl:Hide() end,
+        post = function(row, button)
+            if button ~= "LeftButton" then return end
+            local pick, key = open.onPick, row.key
+            W.CloseMenu()
+            if pick then DUI.SafeCall(pick, key) end
+        end })
+    menuCaster.Over(r, open.opts.secure(r.key))
+end
+
+-- What opts.side(key) says on the right of a row (a time left): text, color and
+-- whether the whole row is dimmed.
+local function fillSide(r, k, title)
+    local opts = open.opts or {}
+    local text, color, dim
+    if opts.side and not title then text, color, dim = opts.side(k) end
+    r.side:SetText(text or "")
+    if color then W.TextColor(r.side, color) end
+    r.icon:SetDesaturated(dim and true or false)
+    r.icon:SetAlpha(dim and W.MENU_DIM or 1)
+    if dim then W.TextColor(r.text, Style.INK.OFF) end
+end
+
 local function makeRow(i)
     local r = baseRow(menu.strip)
     -- Texture choices show the texture as a strip behind the name.
@@ -4138,6 +4179,20 @@ local function makeRow(i)
     r.more:SetPoint("RIGHT", r, "RIGHT", -12, 0)
     r.more:SetRotation(math.pi / 2)
     r.more:Hide()
+    -- opts.icons, opts.side and opts.rule pieces, hidden in every other menu.
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(W.MENU_ICON, W.MENU_ICON)
+    r.icon:SetPoint("LEFT", r, "LEFT", 12, 0)
+    Style.CropIcon(r.icon)
+    r.icon:Hide()
+    r.side = W.Font(r, W.BODY, SIZE.small, C.text)
+    r.side:SetPoint("RIGHT", r, "RIGHT", -12, 0)
+    r.rule = r:CreateTexture(nil, "ARTWORK")
+    r.rule:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 10, 0)
+    r.rule:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -10, 0)
+    r.rule:SetHeight(1)
+    r.rule:SetColorTexture(1, 1, 1, 1)
+    r.rule:Hide()
     -- On a controller only the visible rows exist (drawRows), so landing on
     -- the last or first visible row scrolls the next choice in and the next
     -- step lands on it (W.PadMenuRow).
@@ -4189,6 +4244,7 @@ local function makeRow(i)
         if self.more:IsShown() then W.TintAccent(self.more) end
         local opts = open.opts
         if opts and opts.onHover then opts.onHover(self.key) end
+        if opts and opts.cast and opts.secure and not self.title then castOver(self) end
     end)
     r:SetScript("OnLeave", function()
         r.hl:Hide()
@@ -4216,8 +4272,10 @@ local function fillRow(r, n)
     local k = keys[n]
     r.index = n
     r:ClearAllPoints()
-    r:SetPoint("TOPLEFT", menu.strip, "TOPLEFT", 0, -((n - 1) * MENU_ROW))
-    r:SetPoint("TOPRIGHT", menu.strip, "TOPRIGHT", 0, -((n - 1) * MENU_ROW))
+    local h = menuRowH()
+    r:SetHeight(h)
+    r:SetPoint("TOPLEFT", menu.strip, "TOPLEFT", 0, -((n - 1) * h))
+    r:SetPoint("TOPRIGHT", menu.strip, "TOPRIGHT", 0, -((n - 1) * h))
     r.text:SetText(values[k])
     -- Previews: a font in its own face, a texture as a strip.
     local file = opts.fetch and opts.fetch(k)
@@ -4264,6 +4322,14 @@ local function fillRow(r, n)
     -- in the accent turned the whole list one color.
     elseif opts.inks and opts.inks[k] then W.TextColor(r.text, opts.inks[k])
     elseif picked and not opts.checked then W.TextAccent(r.text) else W.TextColor(r.text, C.text) end
+    local icon = opts.icons and opts.icons[k]
+    r.icon:SetShown(icon ~= nil)
+    if icon then r.icon:SetTexture(icon) end
+    r.text:SetPoint("LEFT", r, "LEFT", icon and 12 + W.MENU_ICON + 8 or 12, 0)
+    r.text:SetPoint("RIGHT", r, "RIGHT", (opts.side and not r.title) and -(12 + (opts.sideW or 50)) or -30, 0)
+    r.rule:SetShown((title and opts.rule) and true or false)
+    if title and opts.rule then Style.PaintAccent(r.rule, 0.3) end
+    fillSide(r, k, r.title)
     r:Show()
 end
 
@@ -4308,9 +4374,10 @@ function drawMenu()
     for i = 1, count do
         if not menu.rows[i].index then menu.rows[i]:Hide() end
     end
-    menu.view:SetHeight(shown * MENU_ROW)
-    menu.strip:SetHeight(#open.keys * MENU_ROW)
-    menu:SetHeight(shown * MENU_ROW + 8)
+    local h = menuRowH()
+    menu.view:SetHeight(shown * h)
+    menu.strip:SetHeight(#open.keys * h)
+    menu:SetHeight(shown * h + 8)
 end
 
 -- Gamepad on a row at the edge of the visible list: scroll one more choice
@@ -4328,7 +4395,7 @@ end
 -- Scrolls an open list by rows, jumping straight there. The wheel glides via menu.bar.
 function W.ScrollMenu(by)
     if not open.keys then return end
-    menu.bar.To((open.offset + by) * MENU_ROW)
+    menu.bar.To((open.offset + by) * menuRowH())
 end
 
 -- width (optional): list width, for owners narrower than the longest choice.
@@ -4350,6 +4417,10 @@ end
 --   secure = function(key) -> attributes or nil: on a controller, A on that
 --     row runs this secure action (casting a spell on a bag item), then
 --     onPick(key). A mouse click on it only calls onPick.
+--   cast = true: a mouse click on a `secure` row runs that action too.
+--   icons = { [key] = texture }, side = function(key) -> text, color, dim: an icon
+--     on the left and a short text on the right (a cooldown, read again each
+--     second), sideW its room. rowH: taller rows. rule = true: a line under headings.
 --   whisper = { [key] = who }: a mouse click on that row is the game's own
 --     whisper to who (DUI.Pad.WhisperOver); onPick(key) runs on a controller.
 local cursorSpot
@@ -4358,7 +4429,8 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
         buildMenu()
         menu.bar = W.Scroll(menu.view, { parent = menu, x = -7, step = W.MENU_WHEEL * MENU_ROW,
             onScroll = function(v)
-                open.offset = math.floor(v / MENU_ROW + 0.001)
+                open.offset = math.floor(v / menuRowH() + 0.001)
+                if DUI.Win.CastersOff then DUI.Win.CastersOff(menu.view) end
                 drawRows()
             end })
         menu:EnableMouseWheel(true)
@@ -4395,13 +4467,16 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
         if type(sw) == "number" and sw > fit then fit = sw end
     end
     local screenW = tonumber(UIParent:GetWidth()) or 1920
-    fit = math.min(math.ceil(fit) + 42, math.floor(screenW / 2))   -- the text's 12 + 30 insets
+    fit = math.ceil(fit) + 42   -- the text's 12 + 30 insets
+    if opts and opts.icons then fit = fit + W.MENU_ICON + 8 end
+    if opts and opts.side then fit = fit + (opts.sideW or 50) - 18 end
+    fit = math.min(fit, math.floor(screenW / 2))
     local w = math.max(owner:GetWidth(), width or 0, fit)
     menu:SetWidth(w)
     menu.strip:SetWidth(w)
     menu.bar.Stop()
     drawMenu()
-    menu.view:SetVerticalScroll(open.offset * MENU_ROW)
+    menu.view:SetVerticalScroll(open.offset * menuRowH())
     menu:ClearAllPoints()
     -- Below the owner, or above it if the list would run off the bottom of the
     -- screen (the damage meter sits low). Left-aligned with the owner, or
@@ -4434,6 +4509,17 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
     W.menuOwner = owner
 end
 
+-- Redraws only the right-hand texts of the open menu (opts.side).
+function W.RefreshMenuSide()
+    if not (menu and open.keys and open.opts and open.opts.side) then return end
+    for _, r in ipairs(menu.rows) do
+        if r.index and r:IsShown() and not r.title then
+            W.TextColor(r.text, C.text)
+            fillSide(r, r.key)
+        end
+    end
+end
+
 -- The i-th visible row, top first.
 function W.MenuRow(i)
     if not menu or not open.keys then return nil end
@@ -4448,6 +4534,7 @@ function W.CloseMenu()
         DUI.Win.KeysOn(catcher, false)
         DUI.Motion.EscapeShown(catcher.escape, false)
     end
+    if menuCaster then menuCaster.Hide() end
     open.watch = nil
     W.menuOwner = nil
 end
@@ -6042,13 +6129,17 @@ function W.Tag(parent, font)
     t.text = Style.Text(t, SIZE.small, "CENTER", font)
     t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
     t.text:SetWordWrap(false)
+    -- A tag that once sat on a tooltip with secret words passes that on to the
+    -- text hanging in it, whose width then reads secret for good: every later
+    -- word got the same box and ran out of it. Letting go of the anchor clears
+    -- it, so the text is measured loose and put back in the middle after.
+    local function loose() t.text:ClearAllPoints() end
+    local function seat() t.text:SetPoint("CENTER", t, "CENTER", 0, 0) end
     function t.Set(text, color, edge)
         -- Pooled on the tooltip card: a mob's secret creature type left the
         -- text unmeasurable, and every later tag came out the same width.
-        -- Clearing it also drops the text's anchor, so it goes back in the middle.
-        if Style.ClearSecret(t.text) then
-            t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
-        end
+        -- Clearing it also drops the text's anchor: FitWidth puts it back.
+        Style.ClearSecret(t.text)
         t.text:SetText(Style.Upper(text or ""))
         local c = color or Style.INK.LABEL
         DUI.Palette.Paint(t.text, "SetTextColor", c, 1)
@@ -6058,6 +6149,7 @@ function W.Tag(parent, font)
     end
     -- max: the most room it may take; a longer word is cut there with "...".
     function t.FitWidth(max)
+        loose()
         t.text:SetWidth(0)
         t.text:SetWordWrap(false)
         t:SetHeight(W.TAG_H)
@@ -6067,6 +6159,7 @@ function W.Tag(parent, font)
             w = math.max(1, max - 2 * W.TAG_PAD)
             t.text:SetWidth(w)
         end
+        seat()
         t:SetWidth(math.floor(w + 2 * W.TAG_PAD + 0.5))
         return t:GetWidth()
     end
@@ -6076,6 +6169,7 @@ function W.Tag(parent, font)
     function t.FitTo(most)
         if t:GetWidth() <= most then return t:GetHeight() end
         local inner = math.max(1, most - 2 * W.TAG_PAD)
+        loose()
         t.text:SetWidth(inner)
         t.text:SetWordWrap(true)
         t.text:SetMaxLines(2)
@@ -6084,6 +6178,7 @@ function W.Tag(parent, font)
         local h = t.text:GetStringHeight()
         local one = SIZE.small + 3
         if type(h) ~= "number" or DUI.IsSecret(h) or h <= 0 then h = 2 * one + W.TAG_LINE_GAP end
+        seat()
         t:SetHeight(math.floor(W.TAG_H - one + h + 0.5))
         return t:GetHeight()
     end
@@ -6178,13 +6273,12 @@ function W.Tile(parent, font)
     t.caption:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -W.TILE_PAD, 6)
     t.caption:SetWordWrap(false)
     -- What the words need across: read from the shown texts it comes back cut to
-    -- the tile's width, so each has an unseen twin with no anchors to its sides.
+    -- the tile's width, so each has an unseen twin. The twins hang on nothing:
+    -- on a tooltip with secret words the tile would make their width secret too.
     t.valueRuler = Style.Text(t, SIZE.body, "LEFT", font)
-    t.valueRuler:SetPoint("TOPLEFT", t, "TOPLEFT", 0, 0)
     t.valueRuler:SetWordWrap(false)
     t.valueRuler:SetAlpha(0)
     t.captionRuler = Style.Text(t, SIZE.tiny, "LEFT", font)
-    t.captionRuler:SetPoint("TOPLEFT", t, "TOPLEFT", 0, 0)
     t.captionRuler:SetWordWrap(false)
     t.captionRuler:SetAlpha(0)
     function t.Need()
@@ -6257,6 +6351,8 @@ function W.Chip(parent, text)
             W.TextColor(b.text, b.glow > 0.5 and C.text or C.dim)
         end
     end
+    -- The colors can change while it is hidden.
+    b:HookScript("OnShow", function() b.Paint() end)
     local function ease(to)
         local M = DUI.Motion
         if M then
@@ -6716,6 +6812,46 @@ function W.Role(parent, size)
         b.art:SetAlpha(open and W.ROLE_OPEN or 1)
     end
     return b
+end
+
+-- A small tick box in front of a row where any number can be picked. It only shows the
+-- pick: the row (or whatever holds it) takes the click. SetOn(true | false | "some").
+W.TICK = 14
+function W.Tick(parent, size)
+    size = size or W.TICK
+    local t = CreateFrame("Frame", nil, parent)
+    t:SetSize(size, size)
+    local function layer(sub, inset, color)
+        local x = t:CreateTexture(nil, "BACKGROUND", nil, sub)
+        x:SetTexture(WHITE)
+        x:SetPoint("TOPLEFT", t, "TOPLEFT", inset, -inset)
+        x:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -inset, inset)
+        if color then W.Tint(x, color) end
+        return x
+    end
+    local one = DUI.Pixel.Px(t, 1)
+    layer(1, 0, Style.BAND_LIT)
+    layer(2, one, BTN.outline)
+    t.fill = layer(3, one)
+    t.fill:Hide()
+    t.check = W.Icon(t, "ui-check.png", size - 4, C.value, "OVERLAY")
+    t.check:SetPoint("CENTER", t, "CENTER", 0, 0)
+    t.check:Hide()
+    t.dash = t:CreateTexture(nil, "OVERLAY")
+    t.dash:SetTexture(WHITE)
+    t.dash:SetSize(size - 6, 2)
+    t.dash:SetPoint("CENTER", t, "CENTER", 0, 0)
+    W.Tint(t.dash, C.value)
+    t.dash:Hide()
+    function t.SetOn(on, instant)
+        t.on = on or false
+        Style.PaintAccent(t.fill, 1)
+        W.EaseShown(t.fill, t.on ~= false, instant)
+        W.EaseShown(t.check, t.on == true, instant)
+        W.EaseShown(t.dash, t.on == "some", instant)
+    end
+    t.on = false
+    return t
 end
 
 function W.RoleText(role, size)

@@ -122,6 +122,9 @@ ns.DEFAULTS = {
              critKind = "auto",           -- auto (by class), attack, ranged or spell
              apKind = "auto",             -- auto (ranged for hunters), attack or ranged
              goldChars = "all",           -- gold tooltip lists "all" characters or only your "faction"
+             -- Retail, the Hearthstone text: "menu" opens the travel menu, "use" uses the
+             -- hearthstone, "ask" does that too until the player answers which one.
+             hearthClick = DaylightUI.ForGame(nil, "menu"),
              soulBag = false,             -- the Soul Shards text shows the soul bag's size too
              numberColor = "accent", numberCustom = ink(INK.VALUE),   -- accent, white, class or custom
              ownFade = false,             -- false: fades with the panel; true: uses the fade below
@@ -163,6 +166,27 @@ function ns.UpgradeXPStops(p)
     xp.customGradient = stops
 end
 DaylightUI.DB.RegisterUpgrade(ns.UpgradeXPStops)
+
+-- A retail profile that already shows the Hearthstone text keeps its click (use
+-- it at once) until its player answers whether they want the travel menu.
+function ns.UpgradeTravel(p)
+    if DaylightUI.IS_FOREVER or type(p) ~= "table" or p.travelMenu1 or type(p.modules) ~= "table" then return end
+    p.travelMenu1 = true
+    local ip = p.modules.InfoPanel
+    if type(ip) ~= "table" then return end
+    local function shows(t)
+        for _, v in pairs(type(t) == "table" and t or {}) do
+            if v == "hearth" then return true end
+        end
+    end
+    local data = type(ip.data) == "table" and ip.data or {}
+    local found = shows(data) or shows(ip.databar)
+    for _, panel in pairs(type(data.panels) == "table" and data.panels or {}) do found = found or shows(panel) end
+    if not found then return end
+    data.hearthClick = "ask"
+    ip.data = data
+end
+DaylightUI.DB.RegisterUpgrade(ns.UpgradeTravel)
 
 -- The XP and reputation bars' own border now has its own opacity, Border color
 -- and Shadow color, starting from General's defaults.

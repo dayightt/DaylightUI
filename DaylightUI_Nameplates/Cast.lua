@@ -1,7 +1,8 @@
 -- A plate's cast bar, attached under the health bar as one piece that continues
--- its angled end: spell icon, name and time. Every cast looks the same, because
--- the game's interruptible flag says "can be interrupted" for many casts that
--- can't be (Melt Ore, for one), so nothing here reads it.
+-- its angled end: spell icon, name and time. Every cast looks the same unless
+-- Interrupt colors is on (castKickColor). Forever's own flag says "can be
+-- interrupted" for many casts that can't be (Melt Ore, for one), so there only
+-- your cooldown counts.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -16,6 +17,11 @@ Cast.EVENTS = {
     UNIT_SPELLCAST_CHANNEL_START = true, UNIT_SPELLCAST_CHANNEL_UPDATE = true, UNIT_SPELLCAST_CHANNEL_STOP = true,
     UNIT_SPELLCAST_EMPOWER_START = true, UNIT_SPELLCAST_EMPOWER_UPDATE = true, UNIT_SPELLCAST_EMPOWER_STOP = true,
 }
+-- Whether a cast can be interrupted can change halfway (a shield breaking).
+if DUI.IS_RETAIL then
+    Cast.EVENTS.UNIT_SPELLCAST_INTERRUPTIBLE = true
+    Cast.EVENTS.UNIT_SPELLCAST_NOT_INTERRUPTIBLE = true
+end
 -- The cast bar's own border: slim and plain so it reads at a glance.
 Cast.BORDER = 2
 Cast.GAP = 3 -- gap between the health bar and the cast bar
@@ -94,6 +100,9 @@ function Cast.Create(p)
     c.light:SetAlpha(0)
     -- Where your interrupt comes off cooldown (castKickMark), under the texts.
     c.kickMark = DUI.Interrupt.NewMark(c.bar)
+    -- The bar's color by your interrupt (castKickColor).
+    c.look = DUI.Interrupt.NewLook(c.bar)
+    c.over = over
     c:Hide()
     p.cast = c
     -- The kick animation (Motion.Kick) and the interrupter's name live on the plate,
@@ -282,12 +291,18 @@ function Cast.Layout(p)
     local edge = g and (g.cutTop + g.lean * (0.5 + Cast.TEXT * 0.5)) or 0
     local rightPad, leftPad = T + 2 + edge, 3
     local sPos, tPos = spell.pos or "left", time.pos or "right"
+    -- What the text at the bar's left end hangs off: the bar, or the room kept
+    -- there for the lock of a cast that can't be interrupted.
+    local left, leftEnd = c.bar, "LEFT"
+    if DUI.IS_RETAIL and cfg.castKickColor == true then
+        left, leftEnd = DUI.Interrupt.LayLock(c.look, c.over, h), "RIGHT"
+    end
     local sx, sy = tonumber(spell.x) or 0, tonumber(spell.y) or 0
     local tx, ty = tonumber(time.x) or 0, tonumber(time.y) or 0
     c.time:ClearAllPoints()
     if tPos == "left" then
         c.time:SetJustifyH("LEFT")
-        c.time:SetPoint("LEFT", c.bar, "LEFT", leftPad + tx, ty)
+        c.time:SetPoint("LEFT", left, leftEnd, leftPad + tx, ty)
     elseif tPos == "center" then
         c.time:SetJustifyH("CENTER")
         c.time:SetPoint("CENTER", c.bar, "CENTER", tx, ty)
@@ -312,7 +327,7 @@ function Cast.Layout(p)
     c.text:ClearAllPoints()
     c.text:SetJustifyH(sPos == "right" and "RIGHT" or sPos == "center" and "CENTER" or "LEFT")
     if sPos == "left" then
-        c.text:SetPoint("LEFT", c.bar, "LEFT", leftPad + sx, sy)
+        c.text:SetPoint("LEFT", left, leftEnd, leftPad + sx, sy)
         if rightOf then
             c.text:SetPoint("RIGHT", rightOf, "LEFT", -3, sy - (rightOf == c.time and ty or 0))
         else
@@ -327,7 +342,7 @@ function Cast.Layout(p)
         c.text:SetPoint("LEFT", c, "LEFT", room + sx, sy)
         c.text:SetPoint("RIGHT", c, "RIGHT", -room + sx, sy)
     else
-        c.text:SetPoint("LEFT", c.bar, "LEFT", leftPad + sx, sy)
+        c.text:SetPoint("LEFT", left, leftEnd, leftPad + sx, sy)
         c.text:SetPoint("RIGHT", c, "RIGHT", -rightPad + sx, sy)
     end
     c.text:SetWordWrap(false)
@@ -369,6 +384,19 @@ local function paintFill(c, channel)
         local col = castColor()
         Style.SetBarColor(c.bar, col[1], col[2], col[3])
     end
+end
+
+-- The fill, then the interrupt colors over it (castKickColor). glide: your
+-- cooldown changed mid-cast.
+local function paintBar(c, glide)
+    local k, cfg = c.look, ns.cfg
+    DUI.Interrupt.ResetBack(k)
+    paintFill(c, c.channel)
+    k.flat = cfg.castFill == "plain"
+    k.dim = tonumber(cfg.backBrightness) or nil
+    -- An empty part with a color of its own, or a plugin's, keeps it.
+    k.back = not (cfg.backMode == "custom" or owned("back")) and Style.BarBack(c.bar) or nil
+    DUI.Interrupt.PaintLook(k, cfg.castKickColor == true and not c.friendly, c.notInterruptible, glide)
 end
 
 -- The space under the health bar changed (the combo row came or went). Lay out
@@ -415,10 +443,12 @@ function Cast.Update(p)
     -- can come without a display name, and then the spell's own name stands in.
     -- The flag and spell id are only kept for plugins (Cast.Painted), passed on whole.
     local spell, name, texture, _, _, _, _, ni, spellID = UnitCastingInfo(u)
-    local channel = false
+    local channel, empowered = false, nil
     if type(spell) == "nil" then
-        spell, name, texture, _, _, _, ni, spellID = UnitChannelInfo(u)
-        channel = type(spell) ~= "nil"
+        spell, name, texture, _, _, _, ni, spellID, empowered = UnitChannelInfo(u)
+        -- An Evoker's empowered cast comes as a channel, but its bar fills.
+        empowered = not DUI.IsSecret(empowered) and empowered == true
+        channel = type(spell) ~= "nil" and not empowered
         -- For most channels the display name is only the word "Channeling", so the spell's
         -- own name goes there. In a fight it can't be compared: its own name too.
         if DUI.IsSecret(name) or name == CHANNELING then name = spell end
@@ -426,7 +456,11 @@ function Cast.Update(p)
     if type(spell) == "nil" then return Cast.Stop(p) end
     if type(name) == "nil" then name = spell end
     local duration
-    if channel then
+    if empowered then
+        -- To the end of the hold at full charge, where the spell lets go by itself.
+        duration = UnitEmpoweredChannelDuration and UnitEmpoweredChannelDuration(u, true)
+        if not duration then duration = UnitChannelDuration and UnitChannelDuration(u) end
+    elseif channel then
         duration = UnitChannelDuration and UnitChannelDuration(u)
     else
         duration = UnitCastingDuration and UnitCastingDuration(u)
@@ -446,7 +480,7 @@ function Cast.Update(p)
     c.time:SetShown(textOn("time"))
     Cast.UpdateTarget(c, u)
     Cast.Unkick(p)
-    paintFill(c, channel)
+    paintBar(c)
     Cast.UpdateKickMark(c)
     c.leaving = nil
     DUI.Motion.AlphaTo(c, 1, 0) -- immediately, ending any fade-out in progress
@@ -509,7 +543,11 @@ end
 
 -- Your interrupt went on or came off cooldown (or changed): the bars casting now.
 DUI.On("InterruptChanged", function()
-    for c in pairs(casting) do DUI.SafeCall(Cast.UpdateKickMark, c, true) end
+    local waiting = DUI.Interrupt.Ready() == false
+    for c in pairs(casting) do
+        DUI.SafeCall(Cast.UpdateKickMark, c, true)
+        if DUI.Interrupt.LookMoved(c.look, waiting) then DUI.SafeCall(paintBar, c, true) end
+    end
 end)
 
 -- Options preview (Sample.lua): a cast frozen partway, painted like a real one
@@ -547,8 +585,10 @@ function Cast.ShowSample(p, s)
     else
         c.target:Hide()
     end
-    c.spellID, c.channel, c.notInterruptible, c.interrupted = nil, false, false, nil
-    paintFill(c, false)
+    c.spellID, c.channel, c.notInterruptible, c.interrupted = nil, false, s.look == "locked", nil
+    c.friendly = p.friendly == true
+    c.look.sample = s.look == "wait" and "wait" or "ready"
+    paintBar(c)
     c.leaving = nil
     DUI.Motion.AlphaTo(c, 1, 0)
     Cast.Painted(p)
@@ -600,6 +640,8 @@ function Cast.Interrupted(p)
     local mine = c.token
     c.bar:SetMinMaxValues(0, 1)
     c.bar:SetValue(1)
+    DUI.Interrupt.ResetBack(c.look)
+    DUI.Interrupt.PaintLook(c.look, false)
     -- A plugin's fill keeps its look; info.interrupted tells it to show the red.
     c.interrupted = true
     if not owned("fill") then
@@ -651,6 +693,6 @@ if DUI.APIReport then
         if not owned("fill") then Style.ResetBarFill(c.bar) end -- drop the plugin's texture
         local p = c:GetParent()
         if c.interrupted or not Cast.Shown(p) then return end
-        paintFill(c, c.channel)
+        paintBar(c)
     end)
 end

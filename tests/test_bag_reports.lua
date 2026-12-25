@@ -468,3 +468,99 @@ T.test("bags: no blue square shows on any slot, even when something turns it on 
     end
     T.truthy(n > 20, "every slot of the bag was looked at")
 end)
+
+-- Tickets (retail 3.1): a right click on a hearthstone, a recipe or a pet in the
+-- bag was refused, ADDON_ACTION_FORBIDDEN on UseContainerItem, while gear still
+-- went on. The slot is the game's own button, so its click runs as the game's
+-- until it reads something addon code wrote on the slot. Retail's OnClick starts
+-- with self:IsExtended() (Mainline/ContainerFrame.lua, branch live); Forever's
+-- doesn't. The methods here are the game's own, and Read is the taint rule: a
+-- field an addon wrote taints the rest of the click.
+local USABLE = { ["0:3"] = true, ["0:7"] = true }   -- a hearthstone and a recipe
+local function gameSlots(retail)
+    local did, tainted = {}, false
+    local function read(btn, key)
+        if not issecurevariable(btn, key) then tainted = true end
+        return btn[key]
+    end
+    local create = CreateFrame
+    _G.CreateFrame = function(kind, name, parent, template)
+        local f = create(kind, name, parent, template)
+        if template ~= "ContainerFrameItemButtonTemplate" then return f end
+        function f:GetBagID() return read(self, "bagID") or self:GetParent():GetID() end
+        function f:IsExtended() return not not read(self, "isExtended") end
+        function f:SetIsExtended(on)
+            self.isExtended = on
+            if (stub.inSecure or 0) == 0 then stub.Mark(self, "isExtended", "DaylightUI_Bags") end
+        end
+        function f:UpdateExtended()
+            local size = self:GetParent():GetID() == KEYRING_CONTAINER and GetKeyRingSize()
+                or C_Container.GetContainerNumSlots(self:GetBagID())
+            self:SetIsExtended(self:GetID() > size)
+        end
+        f:SetScript("OnClick", function(self, button)
+            tainted = false
+            if retail and self:IsExtended() then return end
+            local bag, slot = self:GetBagID(), self:GetID()
+            if button == "LeftButton" then
+                did[#did + 1] = "pick up " .. bag .. " " .. slot
+            elseif tainted and USABLE[bag .. ":" .. slot] then
+                -- Only a use is protected: gear goes on from tainted code too.
+                stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: UseContainerItem()"
+            else
+                did[#did + 1] = "use " .. bag .. " " .. slot
+            end
+        end)
+        return f
+    end
+    return did
+end
+
+local function usesItems(game)
+    local did
+    stub.Load({ game = game, bags = true, before = function()
+        setup()
+        world.items[0][3] = { iconFileID = 134414, stackCount = 1, quality = 1, hyperlink = "|Hitem:6948|h", itemID = 6948 }
+        world.items[0][7] = { iconFileID = 134939, stackCount = 1, quality = 1, hyperlink = "|Hitem:9|h", itemID = 9 }
+        did = gameSlots(game == "retail")
+        -- Retail's fill also asks about gear bound to the account until worn.
+        _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+        C_Item.DoesItemExist = function() return true end
+        C_Item.IsBoundToAccountUntilEquip = function() return false end
+    end })
+    stub.RunTimers()
+    local ns = stub.bags
+    ns.window.Set("view", "grid")
+    stub.RunTimers()
+    local f = open(ns)
+    ns.FillAll(); stub.RunTimers()
+    local slots = ns.Bags.buttons[0]
+    slots[3]:Click("RightButton")
+    slots[7]:Click("RightButton")
+    slots[4]:Click("RightButton")
+    slots[1]:Click("LeftButton")
+    T.eq(stub.errors[1], nil, "the game refuses nothing")
+    T.deq(did, { "use 0 3", "use 0 7", "use 0 4", "pick up 0 1" }, "each click did what the game's does")
+    -- In a fight, after the slots filled again (an item used up, loot).
+    stub.combat = true
+    ns.Window.Changed(f, { [0] = true })
+    stub.RunTimers()
+    slots[3]:Click("RightButton")
+    stub.combat = false
+    T.eq(did[5], "use 0 3", "and in a fight")
+    T.eq(stub.errors[1], nil, "nothing refused in a fight")
+    -- The second button a new item gets goes through the same click.
+    local twin = ns.Bags.Twin(0, 3)
+    ns.Items.Fill(twin)
+    twin:Click("RightButton")
+    T.eq(did[6], "use 0 3", "the copy of a new item too")
+    T.eq(stub.errors[1], nil, "nothing refused on the copy")
+end
+
+T.test("bags on retail: a right-click uses a hearthstone or a recipe, in a fight too", function()
+    usesItems("retail")
+end)
+
+T.test("bags on Forever: a right-click uses a hearthstone or a recipe, in a fight too", function()
+    usesItems("forever")
+end)
