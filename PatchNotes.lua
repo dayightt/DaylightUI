@@ -16,7 +16,7 @@ DUI.PatchNotes = {
     { version = "3.2", date = "2026-12-25", summary = "Retail gets an icon for every spec, its own social window, a detailed Mythic+ timer, a battle res tracker and more class reminders. Forever can show everyone's talent spec on portraits and tooltips. Both games get an Undo button in the options, profile backups, interrupt colors and a round of fixes.", new = {
         { "Portrait Icons", "An icon for every spec, on portraits, damage meters, nameplates and chat. Daylight UI's own icons switch by themselves; with others you're asked once", "retail" },
         { "Social", "Friends, recent allies, Quick Join, requests and your raid in one window. New profiles have it on; others switch with a button on the game's window", "retail" },
-        { "Quest tracker", "A detailed Mythic+ timer: time left for +2 and +3, boss times and exact enemy forces. On in new profiles, otherwise under Quests", "retail" },
+        { "Quest tracker", "The Mythic+ timer now shows the time left for +2 and +3, when each boss died, exact enemy forces and what your pull adds, and counts on past the end", "retail" },
         { "Battle res tracker", "Your group's battle resurrections and when the next one comes. Turn it on under Quality of Life", "retail" },
         { "Missing buffs", "Many more class reminders, like stances, Beacons and Source of Magic. On an existing profile, tick them under Buffs", "retail" },
         { "Cast bars", "Interrupt colors: blue while your interrupt is on cooldown, gray with a lock when nobody can interrupt. Turn them on under Nameplates or Unit Frames", "retail" },
@@ -40,6 +40,7 @@ DUI.PatchNotes = {
         { "Info panel", "The reputation bar shows renown, friendships and paragon rewards correctly", "retail" },
         { "Minimap", "The dungeon and raid difficulty badge is back", "retail" },
         { "Missing buffs", "Rogues are reminded of both second poisons, and shamans and paladins no longer get oil reminders over their imbue or rite", "retail" },
+        { "Quest tracker", "The +2 and +3 marks on a Mythic+ timer are in the right place with Challenger's Peril", "retail" },
         { "Character", "Missing enchants checks this season's slots, rings included", "retail" },
         { "Missing buffs", "The hunter Track reminder stays on screen during a fight", "forever" },
         { "Data texts", "Clicking the Hearthstone text right after logging in works", "both" },

@@ -7,7 +7,7 @@ Retail gets an icon for every spec, its own social window, a detailed Mythic+ ti
 ### New
 - Portrait Icons: An icon for every spec, on portraits, damage meters, nameplates and chat. Daylight UI's own icons switch by themselves; with others you're asked once
 - Social: Friends, recent allies, Quick Join, requests and your raid in one window. New profiles have it on; others switch with a button on the game's window
-- Quest tracker: A detailed Mythic+ timer: time left for +2 and +3, boss times and exact enemy forces. On in new profiles, otherwise under Quests
+- Quest tracker: The Mythic+ timer now shows the time left for +2 and +3, when each boss died, exact enemy forces and what your pull adds, and counts on past the end
 - Battle res tracker: Your group's battle resurrections and when the next one comes. Turn it on under Quality of Life
 - Missing buffs: Many more class reminders, like stances, Beacons and Source of Magic. On an existing profile, tick them under Buffs
 - Cast bars: Interrupt colors: blue while your interrupt is on cooldown, gray with a lock when nobody can interrupt. Turn them on under Nameplates or Unit Frames
@@ -24,6 +24,7 @@ Retail gets an icon for every spec, its own social window, a detailed Mythic+ ti
 - Info panel: The reputation bar shows renown, friendships and paragon rewards correctly
 - Minimap: The dungeon and raid difficulty badge is back
 - Missing buffs: Rogues are reminded of both second poisons, and shamans and paladins no longer get oil reminders over their imbue or rite
+- Quest tracker: The +2 and +3 marks on a Mythic+ timer are in the right place with Challenger's Peril
 - Character: Missing enchants checks this season's slots, rings included
 
 ## Forever only
