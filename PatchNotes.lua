@@ -16,6 +16,7 @@ DUI.PatchNotes = {
         { "Data texts", "Click the Hearthstone text for a list of every way your character can travel: hearthstones, your house, teleports, portals, dungeons and items, with their cooldowns", "retail" },
     }, fixed = {
         { "Data texts", "Clicking the Hearthstone text could do nothing right after logging in. It now always uses your hearthstone", "both" },
+        { "Bags", "Right-clicking a hearthstone, recipe, pet or other usable item works again, instead of the game blocking it", "retail" },
     } },
     { version = "3.1", date = "2026-12-24", summary = "Daylight UI is officially in beta on retail! One download now works on both retail and Forever, with all 13 retail classes. It's a beta: lots of windows aren't built yet and you will run into bugs, but it works and you can play with it today. Both games get a round of fixes, and Forever gets new controller options.", new = {
         { "Beta", "Daylight UI is officially in beta on retail! The same download works on retail and Forever", "retail" },

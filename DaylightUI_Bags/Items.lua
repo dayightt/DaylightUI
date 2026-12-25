@@ -1603,7 +1603,9 @@ function Items.Fill(btn, tooltipOwner)
     -- ...but the game's split box (Shift-click) reads .count, so it only splits this one stack.
     if btn.dluiCount then btn.count = count or 0 end
     run(SetItemButtonDesaturated, btn, locked)
-    call(btn, "UpdateExtended")
+    -- Never the button's UpdateExtended either: it writes isExtended, which retail's
+    -- click reads first, and the game then refuses to use the item. It only puts a
+    -- padlock on slots past the bag's size, and those never show here (Bags.NumSlots).
     call(btn, "UpdateQuestItem", q.isQuestItem, q.questID, q.isActive)
     -- A quest item no quest needs any more loses the game's quest border or "!"
     -- (a done quest's starter still got the "!"), and Paint fades it.
