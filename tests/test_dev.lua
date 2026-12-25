@@ -1298,7 +1298,7 @@ do
             LFDQueueFrame = { type = 900 }, LFDQueueFrameFindGroupButton = frame(UIParent),
             LFGListFrame = { SearchPanel = { SearchBox = frame(UIParent) }, EntryCreation = { Name = frame(UIParent) } },
             IsInGroup = function() return W.group or W.listed end, GetNumGroupMembers = function() return W.group and 5 or W.listed and 1 or 0 end,
-            HonorFrame = { QueueButton = CreateFrame("Button", nil, UIParent) },
+            HonorFrame = { QueueButton = CreateFrame("Button", nil, UIParent), BonusFrame = { RandomBGButton = CreateFrame("Button", nil, UIParent) } },
             C_LFGList = {
                 GetAvailableActivities = function() return { 5 } end, GetActivityInfoTable = function() return { groupFinderActivityGroupID = 9 } end,
                 HasActiveEntryInfo = function() return W.listed end, GetApplicants = function() return {} end,
@@ -1386,19 +1386,34 @@ do
         pass(3)
         T.truthy(W.Row("CreateListing").live)
         pass(56)
-        T.truthy(W.listed, "the first listing's minute doesn't end the second")
+        T.truthy(W.listed, "a listing waits for the click")
         W.P.frame:Hide()
         C_Timer.After = after
     end)
 
-    run("hears a queue from the game's own battleground button", function(W)
+    run("one press clicks the game's row, then its Join", function(W)
         W.P.Open()
-        T.eq(HonorFrame.QueueButton:GetParent(), W.Row("HonorButton").holder)
+        local row = W.Row("ChainRandomBG")
+        T.eq(HonorFrame.QueueButton:GetParent(), UIParent, "the game's button stays put")
+        T.eq(DaylightUI_LfgProbeChainRandomBG1:GetAttribute("clickbutton"), HonorFrame.BonusFrame.RandomBGButton)
+        T.eq(DaylightUI_LfgProbeChainRandomBG2:GetAttribute("clickbutton"), HonorFrame.QueueButton)
+        T.eq(row.press:GetAttribute("macrotext"), "/click DaylightUI_LfgProbeChainRandomBG1\n/click DaylightUI_LfgProbeChainRandomBG2")
+        T.truthy(W.Row("ChainShuffle").note:find("open the game's page"), "the rated page isn't loaded")
+        T.truthy(DaylightUIDevDB.lfgClicks["ChainShuffle (not ready)"])
+        for _, r in ipairs(W.P.ROWS) do if r.holder then r.holder.IsMouseOver = function() return r == row end end end
+        W.P.OnEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+        T.eq(W.P.now, row, "the press is heard")
         W.bg = true
-        W.P.OnEvent("UPDATE_BATTLEFIELD_STATUS")
-        T.truthy(W.Row("HonorButton").answer:find("^ok"))
-        W.P.frame:Hide()
+        stub.RunTimers()
+        T.truthy(row.answer:find("^ok"), row.answer)
+        T.truthy(row.live and W.bg, "a PvP queue waits for the click")
+        T.eq(row.press:IsShown(), false, "so Take it back can be pressed")
+        W.P.Press(W.Row("JoinSkirmish"))
+        T.truthy(W.Row("JoinSkirmish").note:find("last PvP queue"), "one PvP queue at a time")
+        W.P.Press(row)
         T.eq(W.bg, false)
+        W.P.OnEvent("PLAYER_REGEN_DISABLED")
+        T.eq(W.P.frame:IsShown(), false, "closes before a fight locks it")
     end)
 
     run("hides the game's hint once you type", function(W)
@@ -1418,6 +1433,7 @@ do
         T.eq(box:GetParent(), W.Row("SearchBox").holder)
         T.eq(button:GetAlpha(), 0)
         W.queued[1] = true
+        W.Row("GameButton").holder.IsMouseOver = function() return true end
         W.P.OnEvent("LFG_UPDATE")
         T.truthy(W.Row("GameButton").answer:find("^ok"), "a queue nobody of ours made is the game's button")
         W.P.frame:Hide()
