@@ -770,7 +770,8 @@ function Plate.LayoutRing(ring, frame, depth, topCut, bottomCut, radius, leftTop
     -- the default rounding), so the overlap doesn't show.
     local rl, rr = curve("TOPLEFT") * 0.75, curve("TOPRIGHT") * 0.75
     ring.edges = { frame = frame, topStart = leftTop + rl, bottomStart = leftBottom + rl,
-                   topEnd = topCut + rr, bottomEnd = bottomCut + rr }
+                   topEnd = topCut + rr, bottomEnd = bottomCut + rr,
+                   topCut = topCut, bottomCut = bottomCut, depth = depth, r = curve("TOPRIGHT") }
     e.TOP:ClearAllPoints()
     e.TOP:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", leftTop + rl, 0)
     e.TOP:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -topCut - rr, 0)
@@ -3528,30 +3529,70 @@ end
 -- the frame you target so the information is never late. On untarget it runs back
 -- right to left, then hides; either way it reverses from where it is (ring.wipeP,
 -- 0 to 1). Drawn with the ring's own pieces: left side and corners at once, top and
--- bottom edges growing (one anchor plus a width), right side and corners fading in
--- as the edges reach them. No clip frame: clipping is expensive to draw and cost
--- frames on every target switch. Motion off: all at once.
+-- bottom edges growing (one anchor plus a width), then the right side and corners
+-- growing on from where the edges end (capStep). No clip frame: clipping is
+-- expensive to draw and cost frames on every target switch. Motion off: all at once.
 Plate.WIPE_TIME = 0.5 -- a bit slower than SLOW (0.4 felt fast)
-Plate.WIPE_RIGHT = 0.85 -- how far across the edges get before the right end starts to show
+Plate.WIPE_RIGHT = 0.85 -- how far across the sweep is when the gleams start to fade
+
+local WHOLE = { 0, 1, 0, 1 }
+
+-- One piece of the right end, k of its width drawn, cropped so its art stays put.
+-- Shown and hidden by alpha, whole at 1.
+local function crop(tex, tc, width, k)
+    tex:SetWidth(math.max(0.001, width * k))
+    tex:SetTexCoord(tc[1], tc[1] + (tc[2] - tc[1]) * k, tc[3], tc[4])
+    tex:SetAlpha(k > 0 and 1 or 0)
+end
+
+-- A right corner, hung by its left edge so it grows outward.
+local function capCorner(ring, key, point, cut, y, run)
+    local tex, g = ring.pieces[key], ring.edges
+    local size = g.depth + g.r
+    local tc = (ring.soft and RING_COORDS[key]) or (g.r > 0 and Style.SHELL_ART.CORNER_COORDS[key]) or WHOLE
+    tex:ClearAllPoints()
+    tex:SetPoint(point, g.frame, key, -cut - g.r, y)
+    crop(tex, tc, size, size > 0 and math.max(0, math.min(1, run / size)) or 1)
+end
+
+-- The right end with the front `run` past where its corners begin.
+local function capStep(ring, run)
+    local g = ring.edges
+    local depth, r = g.depth, g.r
+    capCorner(ring, "TOPRIGHT", "TOPLEFT", g.topCut, depth, run)
+    capCorner(ring, "BOTTOMRIGHT", "BOTTOMLEFT", g.bottomCut, -depth, run)
+    crop(ring.pieces.RIGHT, ring.soft and RING_COORDS.RIGHT or WHOLE, depth,
+        depth > 0 and math.max(0, math.min(1, (run - r) / depth)) or 1)
+end
+
+-- One long edge: `at` of the way to the right corner, then `run` on under its curve.
+local function edgeStep(ring, tex, room, full, at, run)
+    local width = math.min(full, room * at + run)
+    tex:SetWidth(math.max(0.001, width))
+    -- A gradient edge keeps its colors in place: cropped, not squeezed.
+    if not ring.soft then tex:SetTexCoord(0, full > 0 and math.max(0, width / full) or 1, 0, 1) end
+end
 
 local function wipeStep(ring, p)
     ring.wipeP = p
     local e, g = ring.pieces, ring.edges
     if not g then return end
     local w = g.frame:GetWidth()
+    -- The edges run to the corners, then the right end takes over at the same speed.
+    local top = w - g.topStart - g.topCut - g.r
+    local bottom = w - g.bottomStart - g.bottomCut - g.r
+    local along, cap = math.max(0, (top + bottom) / 2), g.depth + g.r
+    local front = (along + cap) * p
+    local at = along > 0 and math.min(1, front / along) or 1
+    local run = p >= 1 and cap or math.max(0, front - along)
     e.TOP:ClearAllPoints()
     e.TOP:SetPoint("BOTTOMLEFT", g.frame, "TOPLEFT", g.topStart, 0)
-    e.TOP:SetWidth(math.max(0.001, (w - g.topStart - g.topEnd) * p))
+    edgeStep(ring, e.TOP, top, w - g.topStart - g.topEnd, at, run)
     e.BOTTOM:ClearAllPoints()
     e.BOTTOM:SetPoint("TOPLEFT", g.frame, "BOTTOMLEFT", g.bottomStart, 0)
-    e.BOTTOM:SetWidth(math.max(0.001, (w - g.bottomStart - g.bottomEnd) * p))
-    if not ring.soft then
-        -- A gradient edge keeps its colors in place: cropped, not squeezed.
-        e.TOP:SetTexCoord(0, p, 0, 1); e.BOTTOM:SetTexCoord(0, p, 0, 1)
-    end
-    local right = math.max(0, math.min(1, (p - Plate.WIPE_RIGHT) / (1 - Plate.WIPE_RIGHT)))
-    e.RIGHT:SetAlpha(right); e.TOPRIGHT:SetAlpha(right); e.BOTTOMRIGHT:SetAlpha(right)
-    placeGleams(ring, p, right)
+    edgeStep(ring, e.BOTTOM, bottom, w - g.bottomStart - g.bottomEnd, at, run)
+    capStep(ring, run)
+    placeGleams(ring, p, math.max(0, math.min(1, (p - Plate.WIPE_RIGHT) / (1 - Plate.WIPE_RIGHT))))
 end
 
 Plate.WipeStep = wipeStep
@@ -3560,8 +3601,8 @@ Plate.WipeStep = wipeStep
 local function wipeDone(ring)
     local e, g = ring.pieces, ring.edges
     hideGleams(ring)
-    e.RIGHT:SetAlpha(1); e.TOPRIGHT:SetAlpha(1); e.BOTTOMRIGHT:SetAlpha(1)
     if not g then return end
+    capStep(ring, g.depth + g.r)
     if not ring.soft then e.TOP:SetTexCoord(0, 1, 0, 1); e.BOTTOM:SetTexCoord(0, 1, 0, 1) end
     e.TOP:ClearAllPoints()
     e.TOP:SetPoint("BOTTOMLEFT", g.frame, "TOPLEFT", g.topStart, 0)

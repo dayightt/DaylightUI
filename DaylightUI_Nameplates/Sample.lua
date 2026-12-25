@@ -385,9 +385,10 @@ end
 
 local NONE = {}
 
--- The first n items of a list.
+-- The first n items of a list, none without one (the friendly NPC carries no buffs).
 local function first(list, n)
     local out = {}
+    list = list or NONE
     for i = 1, math.min(#list, tonumber(n) or #list) do out[i] = list[i] end
     return out
 end
