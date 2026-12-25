@@ -510,10 +510,10 @@ local function changed(key) DUI.Fire("DotsChanged", key) end
 local function plateToken(unit)
     if string.find(unit, "^nameplate%d+$") then return unit end
     -- The client refuses chained tokens ("targettarget", "focustarget") and
-    -- arena tokens ("arena2") here. Any other refusal is reported and the
+    -- arena tokens ("arena2", "arenapet2") here. Any other refusal is reported and the
     -- token has no plate.
     if #unit > 6 and string.sub(unit, -6) == "target" then return nil end
-    if string.find(unit, "^arena%d+$") then return nil end
+    if string.find(unit, "^arena") then return nil end
     local get = C_NamePlate and C_NamePlate.GetNamePlateForUnit
     if type(get) ~= "function" then return nil end
     local ok, plate = DUI.SafeReturn(get, unit, false)
