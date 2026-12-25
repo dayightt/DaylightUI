@@ -25,6 +25,7 @@ Packs\System.lua
 Packs\Breath.lua
 Packs\LossOfControl.lua
 Packs\Retail.lua
+Packs\TalkingHead.lua
 Rolls\Chat.lua
 Rolls\Data.lua
 Rolls\Card.lua

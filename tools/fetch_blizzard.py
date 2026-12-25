@@ -70,6 +70,8 @@ FILES += [VIEWER + name for name in (
     "CooldownViewerSettingsConstants.lua", "CooldownViewerUtil.lua", "CooldownViewerSecure.lua",
     "CooldownViewerVisualAlertTarget.lua", "CooldownViewerAlert.lua", "CooldownViewerItemData.lua",
     "CooldownViewer.lua", "CooldownViewer.xml")]
+# Game windows only retail has, run by its tests (tests/headworld.lua).
+RETAIL_FILES = ["Interface/AddOns/Blizzard_FrameXML/" + name for name in ("TalkingHeadUI.lua", "TalkingHeadUI.xml")]
 # wago.tools tables (product wowf) behind tests/cooldown_sets.lua.
 WAGO_URL = "https://wago.tools/db2/%s/csv?product=%s&fresh=%d"
 PRODUCT = "wowf"
@@ -211,6 +213,8 @@ def main():
               "fresh from wago.tools. Run the Cooldown Manager tests, then commit it.")
         return
     paths, api = list(FILES), []
+    if os.path.basename(OUT) == GAMES["retail"]["out"]:
+        paths += RETAIL_FILES
     for p in tree_paths():
         name = os.path.basename(p)
         if p.startswith(DOC_DIR) and name.endswith(".lua"):

@@ -703,6 +703,7 @@ local SWITCHES = {
     { key = "chromie", card = "windows", label = "Chromie Time" },
     { key = "alliedraces", card = "windows", label = "Allied races" },
     { key = "battlemap", card = "windows", label = "Battlefield map border" },
+    { key = "talkinghead", card = "popups", label = "Talking head", skins = { "talkinghead" } }, -- Packs/TalkingHead.lua
     { key = "queue", card = "popups", label = "Queue and invite pop-ups" },
     { key = "deathrecap", card = "popups", label = "Death recap" },
     { key = "currency", card = "popups", label = "Currency options" },
@@ -719,7 +720,8 @@ local SWITCHES = {
 local switchOf = {}
 for _, s in ipairs(ns.SWITCHES) do switchOf[s.key] = s end
 for _, s in ipairs(SWITCHES) do
-    s.skins = {}
+    s.skins = s.skins or {}
+    for _, key in ipairs(s.skins) do ns.SWITCH_OF[key] = s.key end
     switchOf[s.key] = s
     ns.SWITCHES[#ns.SWITCHES + 1] = s
     ns.DEFAULTS.windows[s.key] = true
