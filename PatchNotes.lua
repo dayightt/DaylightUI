@@ -14,6 +14,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Social", "Daylight UI's own social window: friends, recent allies, Quick Join, friend requests, Recruit A Friend and your raid in one place. New profiles open it with O. On an existing one, press Daylight UI window on the game's to switch", "retail" },
+        { "Housing", "The notices for new decor and finished endeavor tasks now look like the rest of Daylight UI, without the wood and leaves. To switch it off: Game window skins, Housing notices", "retail" },
         { "Data texts", "Click the Hearthstone text for a list of every way your character can travel: hearthstones, your house, teleports, portals, dungeons and items, with their cooldowns", "retail" },
     }, fixed = {
         { "Data texts", "Clicking the Hearthstone text could do nothing right after logging in. It now always uses your hearthstone", "both" },

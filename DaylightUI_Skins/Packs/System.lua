@@ -801,29 +801,43 @@ local function moneyToast(Kit, f)
     Kit.Font(f.Amount, DUI.Style.SIZE.body)
 end
 
--- The new recipe toast: its gold art is one unnamed atlas wider than what it
--- holds, so the box is drawn round the icon and words instead of the frame. The
--- icon stays round: the game puts its portrait mask back on every toast.
-local RecipeToast = { boxes = setmetatable({}, { __mode = "k" }) }
+-- A toast whose art is wider than what it holds: every texture goes but the ones
+-- to keep, and the box is drawn round the icon and words instead of the frame.
+-- inset: the box's distance from each of the toast's edges.
+local ToastBox = { boxes = setmetatable({}, { __mode = "k" }) }
+ns.ToastBox = ToastBox
+
+function ToastBox.Dress(Kit, f, inset, keep)
+    local box = ToastBox.boxes[f]
+    if box then
+        -- The game gives a toast another parent while the Trading Post is open, and
+        -- the client then lifts what is inside the toast over its words.
+        box:SetFrameLevel(math.max(0, f:GetFrameLevel() - 1))
+        DUI.Style.LevelShell(box)
+        return
+    end
+    for _, r in ipairs({ f:GetRegions() }) do
+        if not keep[r] and r.GetObjectType and r:GetObjectType() == "Texture" then Kit.Erase(r) end
+    end
+    box = CreateFrame("Frame", nil, f)
+    box:SetPoint("TOPLEFT", f, "TOPLEFT", inset.left, -inset.top)
+    box:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -inset.right, inset.bottom)
+    box:SetFrameLevel(math.max(0, f:GetFrameLevel() - 1))
+    box:EnableMouse(false)
+    Kit.Shell(box, "window")
+    ToastBox.boxes[f] = box
+end
+
+-- The new recipe toast. Its icon stays round: the game puts its portrait mask back
+-- on every toast.
+local RecipeToast = { boxes = ToastBox.boxes, BOX = { left = 10, right = 24, top = 8, bottom = 8 } }
 ns.RecipeToast = RecipeToast
-RecipeToast.BOX = { left = 10, right = -24, top = -8, bottom = 8 } -- from the frame's edges
 
 local function recipeToast(Kit, f)
     local SIZE, INK = DUI.Style.SIZE, DUI.Style.INK
-    if not RecipeToast.boxes[f] then
-        for _, r in ipairs({ f:GetRegions() }) do
-            if r ~= f.Icon and r.GetObjectType and r:GetObjectType() == "Texture" then Kit.Erase(r) end
-        end
-        Kit.Erase(f.glow)
-        Kit.Erase(f.shine)
-        local box, b = CreateFrame("Frame", nil, f), RecipeToast.BOX
-        box:SetPoint("TOPLEFT", f, "TOPLEFT", b.left, b.top)
-        box:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", b.right, b.bottom)
-        box:SetFrameLevel(math.max(0, f:GetFrameLevel() - 1))
-        box:EnableMouse(false)
-        Kit.Shell(box, "window")
-        RecipeToast.boxes[f] = box
-    end
+    ToastBox.Dress(Kit, f, RecipeToast.BOX, { [f.Icon or f] = true })
+    Kit.Erase(f.glow)
+    Kit.Erase(f.shine)
     Kit.Font(f.Title, SIZE.small, INK.LABEL)
     Kit.Font(f.Name, SIZE.body, INK.VALUE)
 end

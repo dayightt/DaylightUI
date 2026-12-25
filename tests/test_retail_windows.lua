@@ -212,3 +212,90 @@ T.test("forever: none of retail's skins, switches or rules", function()
     T.isnil(SK.Engine.WalkOpts)
     T.isnil(SK.Engine.DRAG)
 end)
+
+-- ---------------------------------------------------------------------
+-- The housing toasts (AlertFrameSystems.xml): wood, leaves, light rays and a wooden
+-- icon frame. Two textures share the key Border, so the icon's is the one the key finds.
+-- ---------------------------------------------------------------------
+
+local WOOD = { "Glow", "Background", "LightRays", "LightRays2", "Sparkles", "Border", "LeafTL", "LeafL", "LeafBL", "LeafTR", "LeafBR", "Divider" }
+
+local function toast(system, label, name, pictures)
+    local t = CreateFrame("Button", nil, UIParent)
+    t:SetSize(304, 105); t:Hide()
+    t.queue = system
+    t.wood = {}
+    for _, key in ipairs(WOOD) do t.wood[#t.wood + 1] = tex(t, key, "housing-item-toast-" .. key:lower()) end
+    t[label], t[name] = t:CreateFontString(), t:CreateFontString()
+    for _, key in ipairs(pictures) do tex(t, key, "Interface\\Icons\\INV_Misc_QuestionMark", true) end
+    if label == "CollectedLabel" then t.wood[#t.wood + 1] = tex(t, "Border", "housing-item-wood-frame_64") end
+    return t
+end
+
+local function toastWorld()
+    _G.HousingItemEarnedAlertFrameSystem, _G.InitiativeTaskCompleteAlertFrameSystem = {}, {}
+    _G.AlertFrame_ShowNewAlert = function(f)
+        f:Show()
+        -- The game's animations end with these at an alpha of their own.
+        f.LightRays:SetAlpha(0.4); f.LightRays2:SetAlpha(0.6); f.Sparkles:SetAlpha(1)
+    end
+end
+local function noToasts()
+    _G.HousingItemEarnedAlertFrameSystem, _G.InitiativeTaskCompleteAlertFrameSystem, _G.AlertFrame_ShowNewAlert = nil, nil, nil
+end
+
+T.test("retail skins: the housing toasts wear the window look, wood and leaves gone, icon and words kept", function()
+    local SK = skins("retail", toastWorld)
+    local Kit, INK = SK.Kit, DaylightUI.Style.INK
+    local item = toast(HousingItemEarnedAlertFrameSystem, "CollectedLabel", "DecorName", { "Icon" })
+    local task = toast(InitiativeTaskCompleteAlertFrameSystem, "CompletedLabel", "TaskName", { "Banner", "Checkmark" })
+    for _, c in ipairs({ { item, "CollectedLabel", "DecorName", { "Icon" } }, { task, "CompletedLabel", "TaskName", { "Banner", "Checkmark" } } }) do
+        local t = c[1]
+        AlertFrame_ShowNewAlert(t)
+        for i, r in ipairs(t.wood) do T.truthy(Kit.Erased(r), "wood piece " .. i .. " erased, whatever alpha the game animates it to") end
+        for _, key in ipairs(c[4]) do T.eq(t[key]:GetAlpha(), 1, key .. " stays"); T.falsy(Kit.Erased(t[key]), key) end
+        local box = SK.ToastBox.boxes[t]
+        T.truthy(box and Kit.ShellOf(box), "a window-look box behind it")
+        T.falsy(box:IsMouseEnabled(), "clicks and hover stay the toast's")
+        T.near(select(1, t[c[2]]:GetTextColor()), INK.LABEL[1], 0.01, "the heading tan")
+        T.near(select(3, t[c[3]]:GetTextColor()), INK.VALUE[3], 0.01, "the name white")
+        -- The game uses the same toast again for the next one.
+        local n = #{ t:GetChildren() }
+        t:Hide(); AlertFrame_ShowNewAlert(t)
+        T.eq(SK.ToastBox.boxes[t], box); T.eq(#{ t:GetChildren() }, n, "dressed once")
+        -- The Trading Post takes the toasts as its own, and the client then lifts what is inside one.
+        box:SetFrameLevel(t:GetFrameLevel() + 1)
+        Kit.ShellOf(box):SetFrameLevel(t:GetFrameLevel() + 1)
+        t:Hide(); AlertFrame_ShowNewAlert(t)
+        T.truthy(box:GetFrameLevel() < t:GetFrameLevel(), "the box back under the words")
+        T.truthy(Kit.ShellOf(box):GetFrameLevel() < t:GetFrameLevel(), "its background too")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    noToasts()
+end)
+
+T.test("retail skins: the housing toasts have a switch of their own, on for a 3.1 profile, and off keeps the wood", function()
+    skins("retail", function()
+        toastWorld()
+        _G.DaylightUIDB = { modules = { Skins = { windows = { help = false } } } }
+    end)
+    T.eq(DaylightUI:Get("Skins", "windows.housingtoast"), true)
+    local SK = skins("retail", function()
+        toastWorld()
+        _G.DaylightUIDB = { modules = { Skins = { windows = { housingtoast = false } } } }
+    end)
+    local t = toast(HousingItemEarnedAlertFrameSystem, "CollectedLabel", "DecorName", { "Icon" })
+    AlertFrame_ShowNewAlert(t)
+    T.eq(t.Background:GetAlpha(), 1)
+    T.isnil(SK.ToastBox.boxes[t])
+    noToasts()
+end)
+
+T.test("forever: no housing toast skin", function()
+    local SK = skins("forever", toastWorld)
+    T.isnil(SK.SWITCH_OF.housingtoast)
+    local t = toast(HousingItemEarnedAlertFrameSystem, "CollectedLabel", "DecorName", { "Icon" })
+    AlertFrame_ShowNewAlert(t)
+    T.eq(t.Background:GetAlpha(), 1)
+    noToasts()
+end)

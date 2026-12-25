@@ -704,6 +704,7 @@ local SWITCHES = {
     { key = "alliedraces", card = "windows", label = "Allied races" },
     { key = "battlemap", card = "windows", label = "Battlefield map border" },
     { key = "talkinghead", card = "popups", label = "Talking head", skins = { "talkinghead" } }, -- Packs/TalkingHead.lua
+    { key = "housingtoast", card = "popups", label = "Housing notices", skins = { "housingtoast" } },
     { key = "queue", card = "popups", label = "Queue and invite pop-ups" },
     { key = "deathrecap", card = "popups", label = "Death recap" },
     { key = "currency", card = "popups", label = "Currency options" },
@@ -746,3 +747,38 @@ for _, w in ipairs(WINDOWS) do
             if after then after(Kit, f, again) end
         end })
 end
+
+-- ---------------------------------------------------------------------
+-- The housing toasts: "You Collected" (decor, rooms, fixtures) and a finished
+-- endeavor task. The game animates its light rays and sparkles on every toast, so
+-- they are erased for good, not faded.
+-- ---------------------------------------------------------------------
+
+local HOUSING_BOX = { left = 26, right = 26, top = 16, bottom = 14 } -- in from the toast's edges
+
+local function housingToast(Kit, f, label, name)
+    local SIZE, INK = Style.SIZE, Style.INK
+    local keep, new = {}, not ns.ToastBox.boxes[f]
+    for _, key in ipairs({ "Icon", "Banner", "Checkmark" }) do
+        if f[key] then keep[f[key]] = true end
+    end
+    ns.ToastBox.Dress(Kit, f, HOUSING_BOX, keep)
+    if new and f.Icon then
+        Style.CropIcon(f.Icon)
+        Kit.Outline(f.Icon, DUI.Pixel.Px(f, Kit.LOOK.outline.borderPx), "outline")
+    end
+    Kit.Font(label, SIZE.small, INK.LABEL)
+    Kit.Font(name, SIZE.body, INK.VALUE)
+end
+
+Engine.Register({ key = "housingtoast", pack = "retail", apply = function(Kit)
+    if type(_G.AlertFrame_ShowNewAlert) ~= "function" then return end
+    hooksecurefunc("AlertFrame_ShowNewAlert", function(f)
+        if type(f) ~= "table" or f.queue == nil then return end
+        if f.queue == _G.HousingItemEarnedAlertFrameSystem then
+            DUI.SafeCall(housingToast, Kit, f, f.CollectedLabel, f.DecorName)
+        elseif f.queue == _G.InitiativeTaskCompleteAlertFrameSystem then
+            DUI.SafeCall(housingToast, Kit, f, f.CompletedLabel, f.TaskName)
+        end
+    end)
+end })
