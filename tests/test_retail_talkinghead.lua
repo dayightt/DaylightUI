@@ -65,6 +65,46 @@ T.test("talking head: the picked mock-up's numbers", function()
     T.truthy(g.MainFrame:DoesClipChildren(), "the head is cut at the voice line")
 end)
 
+-- What is drawn over what, from the back.
+local function stacked(Head, g, when)
+    local Style, f, main = DaylightUI.Style, Head.frame, g.MainFrame
+    local order = { { "the panel's background", Style.GetShell(f.panel) }, { "the panel", f.panel }, { "the head", main.Model },
+                    { "the shade", f.shade }, { "the voice line", f.bar }, { "the words", f.words }, { "the X", main.CloseButton } }
+    for i = 2, #order do
+        local under, over = order[i - 1], order[i]
+        T.truthy(over[2]:GetFrameLevel() > under[2]:GetFrameLevel(), when .. ": " .. over[1] .. " over " .. under[1])
+        T.eq(over[2]:GetFrameStrata(), g:GetFrameStrata(), when .. ": " .. over[1] .. " in the frame's strata")
+    end
+    T.truthy(f.tab:GetFrameLevel() > Style.GetShell(f.tab):GetFrameLevel(), when .. ": the name over its tab")
+end
+
+T.test("talking head: the head stands in front of the panel, wherever the game moves its frame", function()
+    local Head, g = login()
+    say({ new = true })
+    settle()
+    stacked(Head, g, "a first talk")
+    HW.Close(true); settle(); HW.Faded()
+    say({ new = true, text = "Again." })
+    settle()
+    stacked(Head, g, "a second talk")
+    -- The whole UI hidden and back (a film, Alt-Z) in the middle of a line.
+    UIParent:Hide(); UIParent:Show()
+    HW.Reparent()
+    stub.RunTimers()
+    stacked(Head, g, "the UI back mid-line")
+    -- Raised, and Daylight UI's own pieces shuffled with it.
+    g:SetFrameLevel(7)
+    for _, h in ipairs({ Head.frame, Head.frame.panel, Head.frame.tab }) do
+        h:SetFrameLevel(8)
+        DaylightUI.Style.LevelShell(h)
+    end
+    DaylightUI.Style.GetShell(Head.frame.panel):SetFrameLevel(30)
+    g.MainFrame.Model:SetFrameStrata("LOW")
+    say({ line = 1, text = "Moved." })
+    stacked(Head, g, "moved to another level")
+    clean()
+end)
+
 T.test("talking head: the voice line runs for the line's length, on the client's own clock", function()
     local Head = login()
     say({ new = true, duration = 7 })

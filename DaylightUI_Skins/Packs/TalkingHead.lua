@@ -29,6 +29,8 @@ local Head = {
     TEXT_X = 158, TEXT_RIGHT = 44, LEADING = 2, TEXT_AIR = 4,
     LINE = 6,                   -- the voice line's height
     CLOSE_X = 22, CLOSE_Y = 18,
+    -- What is drawn over what, in levels above the game's frame.
+    TAB = 2, PANEL = 3, MODEL = 4, SHADE = 5, VOICE = 6, WORDS = 7, X = 8,
     FROM = 0.55,                -- the bar opens from this share of its width
     LATE = 0.12,                -- the head, tab and words follow the bar by this
     -- The game fades its head in over 0.75 s and everything out over 1 s.
@@ -66,28 +68,28 @@ local function build(parent)
     f:EnableMouse(false)
     f.keys = { intro = {}, alpha = {}, tab = {} }
     f.pips = {}
-    -- From back to front: glow, tab, bar, the head (base + 3), shade, words.
+    -- From back to front: glow, tab, panel, the head, shade, voice line, words.
     f.glow = f:CreateTexture(nil, "BACKGROUND")
     f.glow:SetTexture(DUI.MEDIA .. "char-glow.png")
     f.glow:SetBlendMode("ADD")
-    f.tab = layer(f, f, 2)
+    f.tab = layer(f, f, Head.TAB)
     Kit.Shell(f.tab, "window")
     f.name = Style.Text(f.tab, Style.SIZE.head, "LEFT")
     f.name:SetWordWrap(false)
     f.count = Style.Text(f.tab, Style.SIZE.small, "LEFT")
-    f.panel = layer(f, f, 3)
+    f.panel = layer(f, f, Head.PANEL)
     Kit.Shell(f.panel, "window")
-    f.shade = layer(f, f.panel, 5)
+    f.shade = layer(f, f.panel, Head.SHADE)
     f.shade:SetAllPoints(f.panel)
     f.side = f.shade:CreateTexture(nil, "ARTWORK")
     f.tail = f.shade:CreateTexture(nil, "ARTWORK")
     f.foot = f.shade:CreateTexture(nil, "ARTWORK")
     for _, t in ipairs({ f.side, f.tail, f.foot }) do t:SetTexture("Interface\\Buttons\\WHITE8X8") end
     f.bar = Style.Bar(f.panel)
-    f.bar:SetFrameLevel(f.base + 6)
+    f.bar:SetFrameLevel(f.base + Head.VOICE)
     Style.Clip(f.panel, f.bar:GetStatusBarTexture(), "inner")
     Style.Clip(f.panel, Style.BarBack(f.bar), "inner")
-    f.words = layer(f, f.panel, 7)
+    f.words = layer(f, f.panel, Head.WORDS)
     f.words:SetAllPoints(f.panel)
     f.text = Style.Text(f.words, Style.SIZE.head, "LEFT")
     f.text:SetSpacing(Head.LEADING)
@@ -261,6 +263,30 @@ end
 
 local function modelOf(g) return g.MainFrame.Model end
 
+-- Puts every piece back on its layer. The game gives its frame a new parent each time
+-- it shows, and the client then deals new levels to what is inside: the head and the X
+-- ended up behind the panel.
+local function restack()
+    local f, g = Head.frame, Head.game
+    local main, base, strata = g.MainFrame, g:GetFrameLevel(), g:GetFrameStrata()
+    f.base = base
+    local function put(h, up)
+        if h:GetFrameStrata() ~= strata then h:SetFrameStrata(strata) end
+        h:SetFrameLevel(base + up)
+    end
+    -- A parent first: moving it moves what is inside.
+    put(f, 0)
+    put(f.tab, Head.TAB)
+    put(f.panel, Head.PANEL)
+    put(f.shade, Head.SHADE)
+    put(f.bar, Head.VOICE)
+    put(f.words, Head.WORDS)
+    Style.LevelShell(f.tab)
+    Style.LevelShell(f.panel)
+    put(main.Model, Head.MODEL)
+    put(main.CloseButton, Head.X)
+end
+
 -- off: how far below its place the head is. It is cut at the voice line.
 local function placeHead(off)
     local f, g = Head.frame, Head.game
@@ -335,6 +361,7 @@ function Head.Line()
     if type(spoken) == "nil" then spoken = duration end
     local fresh = not Head.up
     Head.up = true
+    restack()
     setLines(f, lineOf(line, lines, new))
     Head.SetWords(f, text, not fresh)
     Head.size = f.size
@@ -452,7 +479,7 @@ local function sample()
     f.bar:SetMinMaxValues(0, 1)
     f.bar:SetValue(0.6)
     local m = CreateFrame("PlayerModel", nil, s)
-    m:SetFrameLevel(f.base + 4)
+    m:SetFrameLevel(f.base + Head.MODEL)
     m:EnableMouse(false)
     m:SetSize(f.headW, f.headH)
     m:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", f.headX, f.headY)
@@ -502,9 +529,8 @@ Engine.Register({ key = "talkinghead", pack = "retail", apply = function()
     Head.frame = f
     f:SetAlpha(0)
     main:SetClipsChildren(true)
-    main.Model:SetFrameLevel(f.base + 4)
-    main.CloseButton:SetFrameLevel(f.base + 8)
     Kit.Close(main.CloseButton)
+    restack()
     place()
     -- The game's own animations say when a head comes in and when the talk leaves.
     main.TalkingHeadsInAnim:HookScript("OnPlay", function() rise(Head.up and 0 or Head.LATE) end)
@@ -513,6 +539,8 @@ Engine.Register({ key = "talkinghead", pack = "retail", apply = function()
     -- A frame later, so the game has always handled the line first.
     f:RegisterEvent("TALKINGHEAD_REQUESTED")
     f:SetScript("OnEvent", function() C_Timer.After(0, Head.Line) end)
+    -- The whole UI hidden and back in the middle of a talk moves the game's frame too.
+    f:SetScript("OnShow", function() C_Timer.After(0, restack) end)
     DUI.On("StyleChanged", restyle)
     if g:IsShown() then Head.Line() end
 end })

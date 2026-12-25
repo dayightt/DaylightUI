@@ -60,7 +60,17 @@ function HW.Install()
     for _, key in ipairs({ "NameFrame", "TextFrame", "BackgroundFrame", "MainFrame" }) do g[key]:SetFrameLevel(1) end
     g.MainFrame.CloseButton:SetScript("OnClick", function() game.Run(function() g:CloseImmediately() end) end)
     g.GetRect = function() return 675, 96, 570, 155 end
+    g:HookScript("OnShow", HW.Reparent)
     return g
+end
+
+-- The game puts the frame under its bottom container each time it shows, and again when
+-- the whole UI comes back (ManagedFrameSystem.lua, UpdateFrame). The frame keeps its own
+-- level, but what is inside its main frame lands right above that one.
+function HW.Reparent()
+    local main = HW.frame.MainFrame
+    main:SetFrameLevel(HW.frame:GetFrameLevel())
+    for _, piece in ipairs({ main.Model, main.Overlay, main.CloseButton }) do piece:SetFrameLevel(main:GetFrameLevel() + 1) end
 end
 
 -- The next line of a talk. new: a talk of its own, not the last one going on.
