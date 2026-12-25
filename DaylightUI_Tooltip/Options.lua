@@ -210,7 +210,7 @@ ns.OPTIONS = { pages = {
         { label = "Borders and background", items = lookRows },
         { label = "Look", items = {
             { type = "toggle", key = "classColors", label = "Class-colored names",
-              desc = "A player's name in their class color; other units in their reaction's color." },
+              desc = "A player's name, class and spec in their class color; other units' names in their reaction's color." },
             { type = "toggle", key = "classBorder", label = "Class-colored border",
               desc = "The border in a player's class color, other units in their reaction color. Very simple colors the line along the top instead." },
             { type = "toggle", key = "borderGradient", label = "Gradient border",

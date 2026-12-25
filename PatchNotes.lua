@@ -12,7 +12,10 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", changed = {
+        { "Tooltips", "A player's class and spec are in their class color on Simple and Very simple tooltips too", "both" },
+    }, fixed = {
+        { "Tooltips", "A guild named after a class, like Warrior, keeps its name on tooltips that show talent specs", "forever" },
         { "Unit frames", "Friendly players' and NPCs' levels are white. Only enemies' levels are colored by how hard they are", "both" },
         { "Performance", "Daylight UI does about half as much work in the background, in and out of fights", "both" },
     } },

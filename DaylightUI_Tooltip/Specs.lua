@@ -109,10 +109,13 @@ local function classLine(tip, unit, name)
     local class, level = plain((UnitClass(unit))), plain(UnitLevel(unit))
     if type(class) ~= "string" or class == "" then return false end
     level = type(level) == "number" and level > 0 and tostring(level) or "??"
+    local guild = ns.Tooltip.GuildOf(unit)
     for i = 2, plain(tip:NumLines()) or 0 do
         local line = ns.Tooltip.Line(tip, i)
         local text = line and plain(line:GetText())
-        if type(text) == "string" then
+        if type(text) == "string" and guild and text:sub(1, #guild) == guild then
+            guild = nil
+        elseif type(text) == "string" then
             if text:find(name, 1, true) then return true end
             local from, to = text:find(class, 1, true)
             if from and (text == class or text:find(level, 1, true)) then
@@ -122,6 +125,56 @@ local function classLine(tip, unit, name)
         end
     end
     return false
+end
+
+-- Whether a line says only a class and one of its specs ("Fury Warrior"), as
+-- retail writes it on a line of its own.
+local function specLine(unit, text, from, to)
+    local count = C_SpecializationInfo and C_SpecializationInfo.GetNumSpecializationsForClassID
+    local info = _G.GetSpecializationInfoForClassID
+    local _, _, rawID = UnitClass(unit)
+    local id = plain(rawID)
+    if not DUI.IS_RETAIL or type(count) ~= "function" or type(info) ~= "function" or type(id) ~= "number" then return false end
+    local rest = strtrim(text:sub(1, from - 1) .. text:sub(to + 1))
+    local sex = plain(UnitSex(unit))
+    for i = 1, count(id) or 0 do
+        local _, name = info(id, i, sex)
+        if type(name) == "string" and rest == name then return true end
+    end
+    return false
+end
+
+-- A player's class and spec in their class color: the whole line when it says
+-- nothing else, else only those words in the level line. A guild can be named
+-- like a class, so its line is passed over.
+function Specs.Paint(tip, unit)
+    if plain(UnitIsPlayer(unit)) ~= true then return end
+    local rawClass, rawToken = UnitClass(unit)
+    local class, token = plain(rawClass), plain(rawToken)
+    if type(class) ~= "string" or class == "" or type(token) ~= "string" then return end
+    local level = plain(UnitLevel(unit))
+    level = type(level) == "number" and level > 0 and tostring(level) or "??"
+    local full, guild = Specs.NameOf(unit), ns.Tooltip.GuildOf(unit)
+    local r, g, b = Style.ClassTextColor(token)
+    for i = 2, plain(tip:NumLines()) or 0 do
+        local line = ns.Tooltip.Line(tip, i)
+        local text = line and plain(line:GetText())
+        if type(text) == "string" then
+            local words = full and text:find(full, 1, true) and full or class
+            local from, to = text:find(words, 1, true)
+            if guild and text:sub(1, #guild) == guild then
+                guild = nil
+            elseif from and (text == words or specLine(unit, text, from, to)) then
+                return line:SetTextColor(r, g, b)
+            elseif from and text:find(level, 1, true) then
+                -- Another addon may have colored it already.
+                if not text:find("|c", 1, true) then
+                    line:SetText(text:sub(1, from - 1) .. DUI.Win.Parts.Hex({ r, g, b }) .. words .. "|r" .. text:sub(to + 1))
+                end
+                return
+            end
+        end
+    end
 end
 
 function Specs.Lines(tip, unit)

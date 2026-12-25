@@ -740,6 +740,7 @@ function Tip.OnUnit(tip)
     if not cfg.classColors then return end
     local first = Tip.Line(tip, 1)
     if type(first) == "table" and first.SetTextColor then first:SetTextColor(r, g, b) end
+    if not ns.Rich.On(tip) then ns.TipSpecs.Paint(tip, unit) end
 end
 
 -- Under a quest on a mob, the game names whose progress each block is: those

@@ -205,6 +205,67 @@ for _, style in ipairs({ "simple", "verysimple" }) do
     end)
 end
 
+-- Where a line's words are in the class color: the whole line, or the words
+-- between the color code and its end.
+local function painted(i)
+    T.truthy(DaylightUI.Style.RawClassColor("WARRIOR"), "the class has a color")
+    local fs = _G["GameTooltipTextLeft" .. i]
+    local r, g, b = DaylightUI.Style.ClassTextColor("WARRIOR")
+    local lr, lg, lb = fs:GetTextColor()
+    if lr == r and lg == g and lb == b then return fs:GetText() end
+    local code = DaylightUI.Win.Parts.Hex({ r, g, b })
+    local from = fs:GetText():find(code, 1, true)
+    return from and fs:GetText():sub(from + #code):match("^(.-)|r") or nil
+end
+
+for _, style in ipairs({ "simple", "verysimple" }) do
+    T.test("tooltip spec: " .. style .. " has the class and spec in the class color", function()
+        login({ style = style })
+        RAID_CLASS_COLORS.WARRIOR = { r = 0.78, g = 0.61, b = 0.43 }
+        hover()
+        T.eq(painted(3), "Warrior", "only the class in the level line")
+        T.isnil(painted(2), "not the guild")
+        wait(1); answer()
+        T.eq(painted(3), "Fury Warrior", "the spec too when it lands")
+        hover()
+        T.eq(painted(3), "Fury Warrior", "and when it's remembered")
+        stub.units.mouseover.guild = "Warrior"
+        hover(nil, { "Korgan", "Warrior", "Level 60 Orc (Player)", "Warrior" })
+        T.isnil(painted(2), "a guild named like the class")
+        T.eq(painted(4), "Fury Warrior", "a line of its own")
+        DaylightUI:Set("Tooltip", "classColors", false)
+        stub.RunTimers()
+        hover()
+        T.isnil(painted(3), "off with class-colored names")
+        clean()
+    end)
+
+    T.test("retail tooltip: " .. style .. " has the spec and class line in the class color", function()
+        stub.Load({ game = "retail", tooltip = true, before = function()
+            tooltips()
+            require("retailworld").Player({ class = "PALADIN", spec = 3 })
+            local class = _G.UnitClass
+            _G.UnitClass = function(u)
+                local _, token, id = class(u)
+                if token then return CLASS[token] or token, token, id end
+            end
+        end })
+        DaylightUI:Set("Tooltip", "style", style)
+        stub.RunTimers()
+        RAID_CLASS_COLORS.WARRIOR = { r = 0.78, g = 0.61, b = 0.43 }
+        stub.units.mouseover = { name = "Garrosh", class = "WARRIOR", isPlayer = true, level = 80, guid = "Player-7", guild = "Fury Warrior" }
+        hover(nil, { "Garrosh", "Fury Warrior", "Level 80 Orc (Player)", "Fury Warrior", "Horde", "Main: Fury Warrior" })
+        T.eq(painted(4), "Fury Warrior")
+        for _, i in ipairs({ 2, 3, 5, 6 }) do T.isnil(painted(i), "line " .. i) end
+        stub.units.mouseover.guild = nil
+        hover(nil, { "Garrosh", "Level 5 Orc (Player)", "Warrior", "Horde" })
+        T.eq(painted(3), "Warrior", "no spec yet")
+        -- In a fight the game hides the words: nothing is read, no error.
+        hover(nil, { "Garrosh", "Level 80 Orc (Player)", stub.Secret and stub.Secret("Fury Warrior") or "x", "Horde" })
+        clean()
+    end)
+end
+
 T.test("tooltip spec: sweeping over a crowd asks about the one the mouse rests on", function()
     login()
     for i = 1, 20 do
