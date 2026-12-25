@@ -1428,13 +1428,18 @@ A.AuraChangedSoon = DUI.Soon(function() DUI.SafeCall(A.AuraChanged) end)
 -- How long after a cast its aura may still land: a spell's flight time.
 A.CAST_LANDS = 3
 
--- Glow to recast is the one thing still worked out from your own cast: in a fight
--- the game never says when an aura ends. The length is the one last read, else the
--- game's data; a read where auras are plain replaces the end (learn).
-local function castClock(h, sid)
+-- When the aura of a cast landing now runs out: its length is the one last read,
+-- else the one in the game's data. nil when neither knows.
+local function castEnds(h, sid)
     local fact = ns.CdmCustom and ns.CdmCustom.Fact(sid)
     local lasts = h.auraLasts or (fact and fact.lasts)
-    h.endsAt = lasts and lasts > 0 and GetTime() + lasts or nil
+    return lasts and lasts > 0 and GetTime() + lasts or nil
+end
+
+-- Glow to recast is worked out from your own cast: in a fight the game never says
+-- when an aura ends. A read where auras are plain replaces the end (learn).
+local function castClock(h, sid)
+    h.endsAt = castEnds(h, sid)
     watchEnd(h)
 end
 
@@ -1501,9 +1506,11 @@ local function summonCast(h)
 end
 
 -- You cast a buff that only lands on you, in a fight, and no game item answers for
--- it: it's up for as long as it lasts, though its button may say nothing.
-local function castUp(h)
-    h.up, h.endsAt = true, h.auraLasts and h.auraLasts > 0 and GetTime() + h.auraLasts or nil
+-- it: it's up for as long as it lasts, though its button may say nothing. One only
+-- ever cast in fights (Blood Fury) was never read, so without the length from the
+-- game's data it stayed up, and kept its spot, until the fight ended.
+local function castUp(h, sid)
+    h.up, h.endsAt = true, castEnds(h, sid)
     carry(h)
     if h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
 end
@@ -1515,7 +1522,7 @@ casts:SetScript("OnEvent", function(_, _, _, _, sid)
     if noteUp(sid) and ns.CdmRows then ns.CdmRows.Refresh() end
     local fight = not readable()
     each(function(h)
-        if fight and h.selfWord and onYouOnly(sid) and h.ids and h.ids[sid] then castUp(h) end
+        if fight and h.selfWord and onYouOnly(sid) and h.ids and h.ids[sid] then castUp(h, sid) end
         -- Laying a trap down puts nothing up: its debuff comes when a mob walks in.
         if h.selfFrom and h.selfFrom[sid] and h.face and A.ShieldUnit() == "player" then
             -- Another spell puts this debuff on you (Weakened Soul from your own
