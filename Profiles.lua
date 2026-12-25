@@ -879,6 +879,7 @@ function Profiles.Build(shared, from, keep)
     p.inspectStats1 = true -- and with the inspect window's stats panel on
     p.socialRetail1 = true -- and with Daylight UI's social window on retail
     p.ahDisenchant1 = true -- and with the tooltip's disenchant value on
+    p.classReminders1 = true -- and with retail's class reminders on
     -- A shared or blank profile picks up this client's font now, like a brand
     -- new profile does (DB.lua). A copy keeps the pick of the one it copies.
     if shared and DB.NonLatinClient() and p.general.localFont == nil then p.general.localFont = true end

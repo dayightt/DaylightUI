@@ -35,6 +35,7 @@ ReminderDataRetail.lua
 ReminderRow.lua
 Reminder.lua
 ReminderSelf.lua
+ReminderRetail.lua
 ReminderItems.lua
 ReminderPicker.lua
 EdgeEditor.lua
