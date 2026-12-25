@@ -6812,6 +6812,46 @@ function W.Role(parent, size)
     return b
 end
 
+-- A small tick box in front of a row where any number can be picked. It only shows the
+-- pick: the row (or whatever holds it) takes the click. SetOn(true | false | "some").
+W.TICK = 14
+function W.Tick(parent, size)
+    size = size or W.TICK
+    local t = CreateFrame("Frame", nil, parent)
+    t:SetSize(size, size)
+    local function layer(sub, inset, color)
+        local x = t:CreateTexture(nil, "BACKGROUND", nil, sub)
+        x:SetTexture(WHITE)
+        x:SetPoint("TOPLEFT", t, "TOPLEFT", inset, -inset)
+        x:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -inset, inset)
+        if color then W.Tint(x, color) end
+        return x
+    end
+    local one = DUI.Pixel.Px(t, 1)
+    layer(1, 0, Style.BAND_LIT)
+    layer(2, one, BTN.outline)
+    t.fill = layer(3, one)
+    t.fill:Hide()
+    t.check = W.Icon(t, "ui-check.png", size - 4, C.value, "OVERLAY")
+    t.check:SetPoint("CENTER", t, "CENTER", 0, 0)
+    t.check:Hide()
+    t.dash = t:CreateTexture(nil, "OVERLAY")
+    t.dash:SetTexture(WHITE)
+    t.dash:SetSize(size - 6, 2)
+    t.dash:SetPoint("CENTER", t, "CENTER", 0, 0)
+    W.Tint(t.dash, C.value)
+    t.dash:Hide()
+    function t.SetOn(on, instant)
+        t.on = on or false
+        Style.PaintAccent(t.fill, 1)
+        W.EaseShown(t.fill, t.on ~= false, instant)
+        W.EaseShown(t.check, t.on == true, instant)
+        W.EaseShown(t.dash, t.on == "some", instant)
+    end
+    t.on = false
+    return t
+end
+
 function W.RoleText(role, size)
     local c = W.ROLE_COORDS[role]
     if not c then return "" end

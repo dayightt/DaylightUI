@@ -1655,10 +1655,15 @@ local RECIPES = {
         settle()
         return _G.DaylightUISocial
     end },
-    lfgretail = { about = "retail: the group finder window [page id: dungeons, find:2, group, keys... | locked | badges | plunder | remix]",
+    lfgretail = { about = "retail: the group finder window [page id: dungeons, find:2, group, keys... | pick | deserter | locked | badges | plunder | remix]",
       game = "retail", world = "lfgretail", without = { "module", "actionbars", "infopanel", "chat", "quests", "bags", "buffs" }, before = function(LR, arg)
         LR.world({ plunder = arg == "plunder", remix = arg == "remix", level = arg == "locked" and 20 or 90,
-            locked = arg == "locked" and { lfr = "Requires level 80.", rated = "Requires level 90.", training = "Requires level 30." } or nil })()
+            locked = arg == "locked" and { lfr = "Requires level 80.", rated = "Requires level 90.", training = "Requires level 30." } or nil,
+            queue = ({
+                dungeons = { short = { [2747] = { { tank = true, items = { { "Bonus bag for tanks", 1, 1, "item", 9, 4 } } } } }, pays = { [2747] = { 2, true } }, best = 2747 },
+                pick = { ticked = { [3192] = true, [3105] = true, [3109] = true, [3052] = true }, roleLocks = { [3109] = { [1] = { {} } } } },
+                deserter = { deserter = GetTime() + 1500 },
+            })[arg] })()
       end, open = function(DUI, arg, LR)
         local R = DUI.Lfg.Retail
         if arg == "badges" then
@@ -1671,9 +1676,21 @@ local RECIPES = {
             P.keys = { badge = function() return { text = "2541", color = { 0.64, 0.21, 0.93 } } end }
             P.whispers = { badge = function() return { text = "2", ink = "pop" } end }
         end
-        R.page = arg == "locked" and "raidfinder" or arg and (arg == "group" or arg == "who" or arg:find(":")) and arg or "find:2"
+        local queue = arg == "dungeons" or arg == "pick" or arg == "deserter"
+        R.page = arg == "locked" and "raidfinder" or queue and "dungeons" or arg and (arg == "group" or arg == "who" or arg:find(":")) and arg or "find:2"
         LR.Key("finder")
         LR.Settle(30)
+        if arg == "pick" then
+            local b = R.frame.pages.dungeons.views.specific
+            b:GetScript("OnClick")(b)
+            LR.Settle(30)
+        end
+        if queue then
+            -- The fake game never runs OnSizeChanged, which sizes the list.
+            local page = R.frame.pages.dungeons
+            page:SetSize(R.frame:GetWidth() - DUI.Win.RAIL_INSET - DUI.Win.RAIL_W, R.frame:GetHeight() - DUI.Win.HEADER - 1)
+            page.table.view:GetScript("OnSizeChanged")(page.table.view)
+        end
         return R.frame
     end },
     socialretail = { about = "retail: the social window [game tab number: 1 friends, 6 allies, 3 quick join, 2 requests, 5 recruit, 4 raid | rewards | older | card | join | link | filter]",

@@ -228,6 +228,10 @@ Lfg\Options.lua
 Lfg\Retail\Data.lua
 Lfg\Retail\Rail.lua
 Lfg\Retail\Window.lua
+Lfg\Retail\Queue.lua
+Lfg\Retail\Roles.lua
+Lfg\Retail\Card.lua
+Lfg\Retail\Dungeons.lua
 Lfg\Module.lua
 Mail\Defaults.lua
 Mail\Ledger.lua

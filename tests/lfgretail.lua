@@ -5,7 +5,8 @@
 --   level (90), max (90), season (false: Mythic+ is between seasons), remix, scenarios,
 --   starter (a new player in the game's tutorial), fresh (never saw premade groups),
 --   plunder (the event is on), locked = { lfd | lfr | premade | rated | training |
---   scenario | finder = reason }, listed, members, enabled (true: Daylight UI's window).
+--   scenario | finder = reason }, listed, members, enabled (true: Daylight UI's window),
+--   queue = { ... } (the dungeon queue, tests/lfgqueue.lua: LR.queue is its state).
 -- A test then plays LR.Key("finder" | "dungeons" | "pvp"), LR.Event(name, ...), and the
 -- functions the game's own buttons call (LR.Call(name, ...)).
 --
@@ -17,6 +18,7 @@
 --   * A listing alone puts you in a group of one: IsInGroup() is true, one member.
 local stub = require("stub")
 local Blizz = require("blizzard")
+local QW = require("lfgqueue")
 
 local LR = {}
 
@@ -38,7 +40,7 @@ local BASE = { "PVEFrame", "PVEFrameLeftInset", "GroupFinderFrame", "PVPUIFrame"
     "GetNumGroupMembers", "IsInGroup", "UnitLevel", "Kiosk", "JoinArena", "JoinRatedSoloShuffle", "JoinSkirmish",
     "PVPUI_LoadUI", "ChallengeMode_LoadUI", "UnitFactionGroup", "HideUIPanel", "ShowUIPanel", "SCENARIOS_PVEFRAME",
     "RAID_FINDER_PVEFRAME", "MYTHIC_PLUS_TAB_DISABLE_TEXT", "GROUP_FINDER", "WOWLABS_SUB_REQUIRED", "FEATURE_NOT_YET_AVAILABLE",
-    "IsTrialAccount", "IsVeteranTrialAccount", "SetPVPRoles", "C_CVar", "C_PlayerInfo", "LFG_LIST_TUTORIAL_ALERT" }
+    "IsTrialAccount", "IsVeteranTrialAccount", "SetPVPRoles", "C_CVar", "C_PlayerInfo", "LFG_LIST_TUTORIAL_ALERT", "EXPANSION_LEVEL" }
 
 local function S() return LR.state end
 local function record(kind, ...) table.insert(S().calls, { kind = kind, args = { ... } }) end
@@ -102,7 +104,10 @@ local function api()
     _G.UnitLevel = function(u) if u == "player" then return S().level end return level(u) end
     _G.UnitFactionGroup = function() return "Alliance" end
     _G.IsTrialAccount, _G.IsVeteranTrialAccount = function() return S().trial end, function() return false end
-    _G.GetNumGroupMembers = function() return S().members > 0 and S().members or S().listed and 1 or 0 end
+    _G.GetNumGroupMembers = function()
+        if #LR.queue.members > 0 then return #LR.queue.members + 1 end
+        return S().members > 0 and S().members or S().listed and 1 or 0
+    end
     _G.IsInGroup = function() return GetNumGroupMembers() > 0 end
     Enum.FrameTutorialAccount = { LFGList = 3 }
     local cvar = setmetatable({}, { __index = _G.C_CVar })
@@ -152,6 +157,7 @@ end
 local function game()
     local g = Blizz.Game()
     LR.game = g
+    QW.Game(g)
     local pve = frame("PVEFrame", UIParent)
     pve:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
     pve.shadows = CreateFrame("Frame", nil, pve)
@@ -240,6 +246,8 @@ function LR.Escape()
     LR.Settle()
 end
 
+LR.Tip = QW.Tip
+
 function LR.Settle(n)
     for _ = 1, n or 20 do
         stub.RunTimers()
@@ -259,6 +267,7 @@ function LR.world(spec)
         for _, list in ipairs({ BASE, SHARED, LR.PAGES.GroupFinderFrame, LR.PAGES.PVPUIFrame }) do
             for _, name in ipairs(list) do names[#names + 1] = name end
         end
+        QW.Names(names)
         for _, name in ipairs(names) do had[name] = rawget(_G, name) end
         stub.onReset = stub.onReset or {}
         stub.onReset[#stub.onReset + 1] = function() for _, name in ipairs(names) do rawset(_G, name, had[name]) end end
@@ -268,6 +277,7 @@ function LR.world(spec)
             starter = spec.starter == true, seen = { [3] = spec.fresh ~= true },
             locked = spec.locked or {}, listed = spec.listed == true, members = spec.members or 0 }
         api()
+        QW.Fill(LR, spec.queue)
         game()
         if spec.saved ~= false then
             DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { GroupFinder = { enabled = spec.enabled ~= false } } } } }

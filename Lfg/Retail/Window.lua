@@ -269,6 +269,12 @@ function Retail.Build()
             if Retail.sizer.Saved() then Retail.Refill() else Retail.ShowPage(Retail.page) end
         end })
     DUI.Movers.onResetAll[#DUI.Movers.onResetAll + 1] = Retail.ResetSpot
+    -- The icon can be the spec's. guid nil: everyone's.
+    DUI.On("PlayerSpec", function(guid)
+        if guid ~= nil and (DUI.IsSecret(guid) or guid ~= UnitGUID("player")) then return end
+        Data.ClassIcon(f.portrait)
+        if f:IsVisible() then Retail.Rail.Refresh() end
+    end)
     hook("PVEFrame_ShowFrame", asked)
     hook("PVEFrame_ToggleFrame", toggled)
     hook("LFGListFrame_BeginFindQuestGroup", searched)

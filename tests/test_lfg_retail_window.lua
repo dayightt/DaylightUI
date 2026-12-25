@@ -337,3 +337,16 @@ T.test("lfg retail: premade groups are marked New until the player has seen them
     T.truthy(LR.state.seen[3], "and the game knows it too")
     clean()
 end)
+
+T.test("lfg retail window: your spec's icon follows a spec change", function()
+    local R, DUI = load()
+    LR.Key("dungeons")
+    local was = DUI.Style.ClassIcon
+    DUI.Style.ClassIcon = function() return 4242, 0, 1, 0, 1, true end
+    DUI.Fire("PlayerSpec", "Player-somebody-else")
+    T.truthy(R.frame.portrait:GetTexture() ~= 4242, "somebody else's spec")
+    DUI.Fire("PlayerSpec", UnitGUID("player"))
+    DUI.Style.ClassIcon = was
+    T.eq(R.frame.portrait:GetTexture(), 4242, "the window's portrait")
+    T.eq(R.rail.rows.group.icon:GetTexture(), 4242, "and My group's row")
+end)
