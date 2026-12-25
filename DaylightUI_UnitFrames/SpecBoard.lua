@@ -760,7 +760,7 @@ DUI.On("ClassIconsChanged", refresh)
 -- After the update that brought spec icons, one question on Forever
 -- ---------------------------------------------------------------------
 
-B.ASK_DELAY = 6   -- after login, and between looks at whether something else is still open
+B.ASK_DELAY = 6   -- after a loading screen, and between looks at whether something else is still open
 local ASK_ICON, ASK_W = 56, 86
 
 -- What Yes gives: without the background for someone whose icons have none.
@@ -842,6 +842,9 @@ function B.Ask()
         C_Timer.After(B.ASK_DELAY, B.Ask)
         return
     end
+    -- Not in a dungeon or a battleground, which can have a question of its own:
+    -- leaving is a loading screen too, and that asks again.
+    if IsInInstance() then return end
     if InCombatLockdown() then return DUI.AfterCombat(B.Ask, "spec icons ask") end
     W.Ask({
         key = "specIcons", title = L["Spec icons"],
@@ -854,4 +857,4 @@ function B.Ask()
     })
 end
 
-DUI.RegisterEvent("PLAYER_LOGIN", function() C_Timer.After(B.ASK_DELAY, B.Ask) end)
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(B.ASK_DELAY, B.Ask) end)

@@ -30,6 +30,7 @@ local function login(game, change, sv, noPack)
         if game == "retail" then RW.Player({ class = "WARRIOR", spec = 1 }) else stub.units.player = { name = "Me", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10 } end
         if sv ~= "new" then _G.DaylightUIDB = Check.Copy(sv) end
     end })
+    stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)   -- every login has one
     stub.RunTimers()
     return DUI, ns
 end
@@ -156,6 +157,27 @@ T.test("spec icons upgrade, forever: the question waits for the setup guide and 
     -- Your own class's trees in the box.
     T.eq(table.concat(shownSpecs(), " "), "Arms Fury Protection")
 end)
+
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("spec icons upgrade, " .. game .. ": not asked inside a dungeon or battleground, but once out", function()
+        local DUI = login(game, function(uf) uf.portraits = { icons = "game" } end)
+        waitForAsk(DUI)
+        DUI.Widgets.CloseAsk()
+        DUI.DB.Root().specIconsAsked = nil
+        local was, inside = _G.IsInInstance, true
+        _G.IsInInstance = function() return inside, inside and "pvp" or "none" end
+        stub.FireEvent("PLAYER_ENTERING_WORLD")
+        DUI:GetModule("UnitFrames").ns.SpecBoard.Ask()
+        waitForAsk(DUI)
+        T.falsy(asked(DUI), "inside")
+        inside = false
+        stub.FireEvent("PLAYER_ENTERING_WORLD")
+        waitForAsk(DUI)
+        T.truthy(asked(DUI), "out again")
+        _G.IsInInstance = was
+        T.eq(#stub.errors, 0, errors())
+    end)
+end
 
 T.test("spec icons upgrade, forever: not in a fight, and not once icons were picked on the page", function()
     local DUI = login("forever")
