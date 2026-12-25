@@ -678,6 +678,60 @@ Fade.driver = driver
 
 local leaveNow -- (Fade.Leave)
 
+-- An area that never fades, resting at full, with nothing that could move it:
+-- most areas, most of the time. Fade.Step goes past these. Only right while
+-- nothing is hushed.
+local function resting(e, now)
+    local c = e.readKept
+    return e.now == 1 and e.to == 1 and c ~= nil and c[1] == "never" and c[5] == 1
+        and c.gen == readGen and now - c.at < Fade.REREAD
+        and not (e.cap or e.gone or e.leaveAt or e.peeking or e.wholeSyncedOn)
+        and (e.wholeFrames == nil or next(e.wholeFrames) == nil)
+        and (e.dim == nil or next(e.dim) == nil)
+end
+
+-- One area's check: its goal, and a paint where one is due. True while it has to move.
+local function stepArea(e, now, snap)
+    local jumped = false
+    local painted = e.paintedAt
+    -- A leaving area whose delay has run out goes now, on the same check
+    -- as the areas sharing its settings.
+    if e.leaveAt and now >= e.leaveAt then leaveNow(e) end
+    if not (Fade.intro and loginPhase and e.introStart) then
+        local goal, pace = Fade.Goal(e, now)
+        if snap then
+            jumped = e.now ~= goal or e.to ~= goal
+            e.now, e.from, e.to = goal, goal, goal
+        elseif pace and e.to ~= goal then
+            aim(e, goal, pace * math.max(Fade.MIN_SHARE, math.abs(goal - e.now)), easeOut)
+        else
+            aim(e, goal)
+        end
+    end
+    if e.now ~= e.to then
+        listOf(e)
+    elseif jumped then
+        listOf(e)
+        paint(e)
+    elseif e.now ~= 1 then
+        -- Resting below full: repainted for a frame that joined, and every so often in
+        -- case of someone else's SetAlpha (per-tick repaints cost about 40 range
+        -- checks per tick on a faded raid).
+        listOf(e)
+        if newcomers(e) or now - (e.paintedAt or 0) >= Fade.REPAINT then paint(e) end
+    elseif e.dim and next(e.dim) ~= nil then
+        -- Full, but a frame painted faded is away (a window hidden after the
+        -- fight): when it's shown again it would keep that alpha.
+        listOf(e)
+        if newcomers(e) then paint(e) end
+    end
+    -- A frame can leave, or its fade become Never, without any alpha change.
+    -- Only areas currently needing whole-fading read their lists here. A
+    -- paint just now has done it already.
+    if e.paintedAt == painted then syncWhole(e) end
+    return e.now ~= e.to
+end
+
 -- Updates every area's goal and starts the driver if any has to move.
 function Fade.Step()
     local now = GetTime()
@@ -710,46 +764,10 @@ function Fade.Step()
         end
     end
     local moving, snap = false, not motionOn()
+    local calm = next(hushes) == nil
     for _, key in ipairs(order) do
         local e = entries[key]
-        local jumped = false
-        local painted = e.paintedAt
-        -- A leaving area whose delay has run out goes now, on the same check
-        -- as the areas sharing its settings.
-        if e.leaveAt and now >= e.leaveAt then leaveNow(e) end
-        if not (Fade.intro and loginPhase and e.introStart) then
-            local goal, pace = Fade.Goal(e, now)
-            if snap then
-                jumped = e.now ~= goal or e.to ~= goal
-                e.now, e.from, e.to = goal, goal, goal
-            elseif pace and e.to ~= goal then
-                aim(e, goal, pace * math.max(Fade.MIN_SHARE, math.abs(goal - e.now)), easeOut)
-            else
-                aim(e, goal)
-            end
-        end
-        if e.now ~= e.to then
-            moving = true
-            listOf(e)
-        elseif jumped then
-            listOf(e)
-            paint(e)
-        elseif e.now ~= 1 then
-            -- Resting below full: repainted for a frame that joined, and every so often in
-            -- case of someone else's SetAlpha (per-tick repaints cost about 40 range
-            -- checks per tick on a faded raid).
-            listOf(e)
-            if newcomers(e) or now - (e.paintedAt or 0) >= Fade.REPAINT then paint(e) end
-        elseif e.dim and next(e.dim) ~= nil then
-            -- Full, but a frame painted faded is away (a window hidden after the
-            -- fight): when it's shown again it would keep that alpha.
-            listOf(e)
-            if newcomers(e) then paint(e) end
-        end
-        -- A frame can leave, or its fade become Never, without any alpha change.
-        -- Only areas currently needing whole-fading read their lists here. A
-        -- paint just now has done it already.
-        if e.paintedAt == painted then syncWhole(e) end
+        if not (calm and resting(e, now)) and stepArea(e, now, snap) then moving = true end
     end
     if modsDue then followMods() end
     if moving then driver:Show() end

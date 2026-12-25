@@ -27,7 +27,8 @@ end
 -- A target change sends a range event for every range-checked slot, and asking
 -- every button for its slot each time was thousands of calls in one frame.
 local bySlot
-function Buttons.SlotsChanged() bySlot = nil end
+local watched   -- the range watch's list, dropped with it
+function Buttons.SlotsChanged() bySlot, watched = nil, nil end
 function Buttons.On(slot)
     if not bySlot then
         bySlot = {}
@@ -531,16 +532,32 @@ end
 Buttons.RANGE_EVERY = 0.2
 local RANGE = { range = true }
 local rangeIn = 0
+-- Each button with its slot and its skin's parts, side by side, so a tick doesn't
+-- ask for them again.
+local function watchList()
+    local btns, slots, parts, n = {}, {}, {}, 0
+    for _, btn in ipairs(painted) do
+        local slot = Buttons.SlotOf(btn)
+        if slot then n = n + 1; btns[n], slots[n], parts[n] = btn, slot, ns.Skin.GetParts(btn) or false end
+    end
+    watched = { btns = btns, slots = slots, parts = parts }
+    return watched
+end
 local function rangeTick(_, dt)
     rangeIn = rangeIn - (dt or 0)
     if rangeIn > 0 then return end
     rangeIn = Buttons.RANGE_EVERY
-    for _, btn in ipairs(painted) do
+    local w = watched or watchList()
+    local btns, slots, parts = w.btns, w.slots, w.parts
+    for i = 1, #btns do
+        local btn = btns[i]
         if btn:IsVisible() then
-            local slot = Buttons.SlotOf(btn)
             -- Ask first and paint only a change: most ticks change nothing, and a
             -- spell with no range answers nil, which reads as in range.
-            if slot and HasAction(slot) and Buttons.RangeChanged(btn, IsActionInRange(slot) == false) then
+            local slot, st, p = slots[i], state[btn], parts[i]
+            local out = IsActionInRange(slot) == false
+            if not (st and p and st.outOfRange == out and p.outOfRange == out)
+                and HasAction(slot) and Buttons.RangeChanged(btn, out) then
                 Buttons.Paint(btn, RANGE)
             end
         end

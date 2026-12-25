@@ -353,6 +353,7 @@ end
 -- ---------------------------------------------------------------------
 
 local glows = setmetatable({}, { __mode = "k" }) -- list -> its glows, plus how many are showing (n)
+local glowing = false -- does any list have one
 
 -- A line's current visibility (0 once the game has hidden it).
 local function lineAlpha(line)
@@ -406,12 +407,16 @@ function Box.Glows(f)
     end
     for i = used + 1, #set do set[i]:Hide(); set[i].line = nil; set[i].a = nil end
     set.n = used
+    if used > 0 then glowing = true end
 end
 
 -- The game fades lines itself with no redraw to say so (UpdateFading), so each
 -- glow copies its line's alpha every frame, but only while a glow is showing.
 function Box.GlowStep()
+    if not glowing then return end
+    glowing = false
     for _, set in pairs(glows) do
+        if set.n > 0 then glowing = true end
         for i = 1, set.n do
             paintGlow(set[i], lineAlpha(set[i].line))
         end
@@ -702,6 +707,7 @@ function Box.Alert(b, on)
     b.alertColor = c
     c[1], c[2], c[3] = Style.Accent()
     b.alert = c
+    ns.Feel.pulsing = true
 end
 
 -- Tabs moved or removed (Tabs.lua): each count follows its tab, not its slot

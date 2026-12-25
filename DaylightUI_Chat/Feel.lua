@@ -137,6 +137,7 @@ function Feel.Alert(tab, cf, b)
         and U.IsTabAlerting(tab) == true
     local color
     if on then
+        Feel.pulsing = true
         -- Every watcher tick reuses one color table per tab.
         color = b.alertColor or {}
         b.alertColor = color
@@ -166,8 +167,17 @@ local function breatheIn(labels, k, lo)
     end
 end
 
+-- Is any tab pulsing? Set where one starts, and looked at again every Chat.WATCH.
+Feel.pulsing = true
+local function pulsing(labels)
+    for _, b in pairs(labels) do if b.alert then return true end end
+    return false
+end
+
 local function breathe(dt)
     breath = (breath + (dt or 0)) % Feel.BREATH
+    if not Feel.pulsing and not ns.Tiles.Pulsing() then return end
+    Feel.pulsing = pulsing(ns.Chat.Labels()) or pulsing(ns.Box.Labels())
     local k = M().On() and (0.5 - 0.5 * math.cos(breath / Feel.BREATH * 2 * math.pi)) or 1
     local lo = Style.INK.LABEL
     breatheIn(ns.Chat.Labels(), k, lo)

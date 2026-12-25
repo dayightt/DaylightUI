@@ -293,6 +293,8 @@ local function paintAlert(b, c, unread)
     end
 end
 
+function Tiles.Pulsing() return alerting > 0 end
+
 -- Each pulse step from Feel (k 0-1, 1 with motion off).
 function Tiles.Breathe(k)
     if alerting <= 0 then return end
