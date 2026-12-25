@@ -264,8 +264,7 @@ end
 local function modelOf(g) return g.MainFrame.Model end
 
 -- Puts every piece back on its layer. The game gives its frame a new parent each time
--- it shows, and the client then deals new levels to what is inside: the head and the X
--- ended up behind the panel.
+-- it shows, and the client then deals new levels to what is inside.
 local function restack()
     local f, g = Head.frame, Head.game
     local main, base, strata = g.MainFrame, g:GetFrameLevel(), g:GetFrameStrata()
@@ -283,6 +282,10 @@ local function restack()
     put(f.words, Head.WORDS)
     Style.LevelShell(f.tab)
     Style.LevelShell(f.panel)
+    -- The main frame clips, and the client draws all that is inside a clipping frame at
+    -- that frame's own level: left on its parent's, the head and X are behind the panel.
+    main:SetUsingParentLevel(false)
+    put(main, Head.MODEL)
     put(main.Model, Head.MODEL)
     put(main.CloseButton, Head.X)
 end

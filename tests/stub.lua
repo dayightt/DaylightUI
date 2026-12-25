@@ -1734,6 +1734,17 @@ function Widget:SetReverse(v) self.__cdReverse = v == true end
 function Widget:GetReverse() return self.__cdReverse == true end
 function Widget:SetClipsChildren(v) self.__clips = v == true end
 function Widget:DoesClipChildren() return self.__clips == true end
+-- The level a frame is drawn at. The client draws everything inside a clipping frame at
+-- that frame's own level, whatever levels the pieces inside have (seen in game on the
+-- options window's scroll frame and on retail's talking head).
+function stub.DrawnLevel(f)
+    local level, p = f:GetFrameLevel(), f:GetParent()
+    while p do
+        if p.DoesClipChildren and p:DoesClipChildren() then level = p:GetFrameLevel() end
+        p = p:GetParent()
+    end
+    return level
+end
 function Widget:SetOrientation(v) self.__orientation = v end
 function Widget:GetOrientation() return self.__orientation or "HORIZONTAL" end
 -- Masks

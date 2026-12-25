@@ -57,7 +57,14 @@ function HW.Install()
     g:SetFrameStrata("HIGH")
     g:SetFrameLevel(1)
     -- The XML's useParentLevel.
-    for _, key in ipairs({ "NameFrame", "TextFrame", "BackgroundFrame", "MainFrame" }) do g[key]:SetFrameLevel(1) end
+    for _, key in ipairs({ "NameFrame", "TextFrame", "BackgroundFrame", "MainFrame" }) do
+        local h = g[key]
+        h:SetFrameLevel(1)
+        -- A guess, the strict way: a frame on its parent's level takes no level of its own.
+        local own, set = false, h.SetFrameLevel
+        function h:SetUsingParentLevel(v) own = not v end
+        function h:SetFrameLevel(l) set(self, own and l or g:GetFrameLevel()) end
+    end
     g.MainFrame.CloseButton:SetScript("OnClick", function() game.Run(function() g:CloseImmediately() end) end)
     g.GetRect = function() return 675, 96, 570, 155 end
     g:HookScript("OnShow", HW.Reparent)

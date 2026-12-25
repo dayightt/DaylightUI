@@ -69,12 +69,14 @@ end)
 local function stacked(Head, g, when)
     local Style, f, main = DaylightUI.Style, Head.frame, g.MainFrame
     local order = { { "the panel's background", Style.GetShell(f.panel) }, { "the panel", f.panel }, { "the head", main.Model },
-                    { "the shade", f.shade }, { "the voice line", f.bar }, { "the words", f.words }, { "the X", main.CloseButton } }
+                    { "the shade", f.shade }, { "the voice line", f.bar }, { "the words", f.words } }
     for i = 2, #order do
         local under, over = order[i - 1], order[i]
-        T.truthy(over[2]:GetFrameLevel() > under[2]:GetFrameLevel(), when .. ": " .. over[1] .. " over " .. under[1])
+        T.truthy(stub.DrawnLevel(over[2]) > stub.DrawnLevel(under[2]), when .. ": " .. over[1] .. " over " .. under[1])
         T.eq(over[2]:GetFrameStrata(), g:GetFrameStrata(), when .. ": " .. over[1] .. " in the frame's strata")
     end
+    T.truthy(stub.DrawnLevel(main.CloseButton) > stub.DrawnLevel(f.panel), when .. ": the X over the panel")
+    T.truthy(main.CloseButton:GetFrameLevel() > f.words:GetFrameLevel(), when .. ": the X takes the click")
     T.truthy(f.tab:GetFrameLevel() > Style.GetShell(f.tab):GetFrameLevel(), when .. ": the name over its tab")
 end
 
