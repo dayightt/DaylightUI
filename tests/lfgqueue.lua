@@ -11,6 +11,9 @@
 --   can = { tank, healer, dps }, class, roleLocks[id] = { [1 tank | 2 healer | 3 damage] = { reasons } },
 --   members = { { name, class, deserter, cooldown } }, leader, raid, finder, cross, deserter, cooldown,
 --   backfill = { name, id }, plunder.
+-- Raid Finder: raids (the wings, by id), rf[id] = when it was queued, rfCheck and rfFound =
+-- the wing in a role check or with a group found, bestRaid, affix[map] = { kit, text }.
+-- Scenarios: scenarios (the randoms, by id), scenarioOrder, scen = { id = true } queued for, scenSince, bestScenario.
 local stub = require("stub")
 
 local M = {}
@@ -44,6 +47,16 @@ local function fresh(spec)
         [2746] = dungeon("Random Dungeon (Midnight)", NORMAL, { type = 6, difficulty = 1, texture = false }),
         [744] = dungeon("Random Timewalking Dungeon", 0, { type = 6, texture = false, timewalk = true, holiday = true }),
         [285] = dungeon("The Headless Horseman", 0, { texture = 337490, holiday = true, description = "He rides again." }),
+        [3301] = dungeon("The Soulcoilers", 0, { sub = 3, difficulty = 17, map = 2900, raid = "The Venomous Abyss", description = "The outer halls." }),
+        [3302] = dungeon("The Essence of Venom", 0, { sub = 3, difficulty = 17, map = 2900, raid = "The Venomous Abyss", description = "The poison wells." }),
+        [3303] = dungeon("The Serpent Warren", 0, { sub = 3, difficulty = 17, map = 2900, raid = "The Venomous Abyss" }),
+        [3304] = dungeon("The Tomb of Ula'tek", 0, { sub = 3, difficulty = 17, map = 2900, raid = "The Venomous Abyss" }),
+        [3310] = dungeon("The Tidebound Grotto", 0, { sub = 3, difficulty = 17, map = 2910, raid = "The Tidebound Grotto" }),
+        [900] = dungeon("Random Scenario", 0, { type = 6, sub = 4, difficulty = 12, texture = false }),
+        [901] = dungeon("Random Heroic Scenario", 0, { type = 6, sub = 4, difficulty = 11, texture = false }),
+        [-300] = { name = "Pandaria", type = 1, sub = 4, group = 0 },
+        [910] = dungeon("Brewmoon Festival", -300, { sub = 4, difficulty = 12 }),
+        [911] = dungeon("Crypt of Forgotten Kings", -300, { sub = 4, difficulty = 12 }),
         [2516] = dungeon("Random Heroic (The War Within)", 0, { type = 6, texture = false, expansion = 10 }),
     }
     local q = {
@@ -55,6 +68,8 @@ local function fresh(spec)
             [2747] = { money = 410000, xp = 0, { "Satchel of Goods", 134143, 1, "item", 5001, 4 }, { "Season Currency", 463446, 15, "currency", 3008, 3 } },
             [2746] = { money = 200000, xp = 1200 }, [744] = { money = 100000, xp = 0 },
         },
+        raids = { 3301, 3302, 3310, 3303 }, rf = {}, bestRaid = 3301, affix = {},
+        scenarios = { 900, 901 }, scenarioOrder = { -300, 910, 911 }, scen = {}, bestScenario = 900,
         short = {}, bosses = {}, ticked = {}, collapsed = {}, queued = {}, since = nil,
         roles = { false, true, false, true }, can = { true, false, true }, classCan = { true, false, true }, roleLocks = {},
         members = {}, leader = true, seenFollower = false, requests = 0,
@@ -90,12 +105,19 @@ M.STRINGS = {
     INCLUDED_DUNGEONS_TIMEWALKER_EMPTY = "None this week.", ERR_LOOT_GONE = "%d of %d bosses looted", LFD_LEVEL_FORMAT_SINGLE = "Level %d",
     LFD_LEVEL_FORMAT_RANGE = "Level %d - %d", YOU_MAY_NOT_QUEUE_FOR_THIS = "You can't queue for this.", YOU_MAY_NOT_QUEUE_FOR_DUNGEON = "You can't queue for this dungeon.",
     QUEUED_STATUS_ROLE_CHECK_IN_PROGRESS = "Role check", QUEUED_STATUS_PROPOSAL = "Group found", QUEUED_STATUS_SUSPENDED = "Queue paused",
+    NO_SCENARIO_AVAILABLE_WITH_NEXT_LEVEL = "Scenarios open at level %d.", YOU_MAY_NOT_QUEUE_FOR_SCENARIO = "You can't queue for this scenario.",
+    SCENARIO_RANDOM_EXPLANATION = "Any scenario.", SCENARIO_RANDOM_HEROIC_EXPLANATION = "Any heroic scenario.", JOIN_AS_GROUP = "Join as Group",
+    INCLUDED_SCENARIOS_SUBTEXT = "One of these.", SPECIFIC_SCENARIOS = "Specific Scenarios",
+    NO_RF_AVAILABLE = "No raid for you.", NO_RF_AVAILABLE_WITH_NEXT_LEVEL = "The next raid opens at level %d.", RAID_BOSSES = "Raid bosses",
+    CROSS_FACTION_RAID_DUNGEON_FINDER_ERROR = "Not in a group of both factions.", RF_DESERTER_YOU = "You left a raid early.",
+    RF_DESERTER_OTHER = "Someone here left a raid early.", RF_COOLDOWN_ADDITIONAL_PEOPLE = "And %d more",
+    RF_REWARD_EXPLANATION1 = "The first clear pays more.", RF_REWARD_EXPLANATION2 = "You had this week's.",
     EXPANSION_NAME10 = "The War Within", EXPANSION_NAME11 = "Midnight", TANK = "Tank", HEALER = "Healer", DAMAGER = "Damage",
 }
 M.CONST = {
     LE_LFG_CATEGORY_LFD = 1, LE_LFG_CATEGORY_LFR = 2, LE_LFG_CATEGORY_RF = 3, LE_LFG_CATEGORY_SCENARIO = 4, NUM_LE_LFG_CATEGORYS = 7,
     LE_LFG_CATEGORY_FLEXRAID = 5, LE_LFG_CATEGORY_WORLDPVP = 6, LE_LFG_CATEGORY_BATTLEFIELD = 7,
-    LFG_SUBTYPEID_DUNGEON = 1, LFG_SUBTYPEID_HEROIC = 2, LFG_SUBTYPEID_RAID = 3, LFG_SUBTYPEID_SCENARIO = 4, TYPEID_RANDOM_DUNGEON = 6,
+    LFG_SUBTYPEID_DUNGEON = 1, LFG_SUBTYPEID_HEROIC = 2, LFG_SUBTYPEID_RAID = 3, LFG_SUBTYPEID_SCENARIO = 4, LFG_SUBTYPEID_FLEXRAID = 5, TYPEID_RANDOM_DUNGEON = 6,
     LFG_ROLE_NUM_SHORTAGE_TYPES = 3, LE_PARTY_CATEGORY_HOME = 1, LE_PARTY_CATEGORY_INSTANCE = 2, LE_FRAME_TUTORIAL_FOLLOWER_DUNGEON_SEEN = 77,
     LFG_INSTANCE_INVALID_CODES = { "EXPANSION_TOO_LOW", "LEVEL_TOO_LOW", "LEVEL_TOO_HIGH", "GEAR_TOO_LOW", "GEAR_TOO_HIGH", "RAID_LOCKED", nil, nil,
         "AREA_NOT_EXPLORED", nil, "NO_VALID_ROLES", "ENGAGED_IN_PVP", "NO_SPEC", "CANNOT_RUN_ANY_CHILD_DUNGEON", [10000] = "TEMPORARILY_DISABLED" },
@@ -115,8 +137,20 @@ local function api(LR)
         local d = Q().D[id]
         if not d then return nil end
         return d.name, d.type, d.sub, d.min or 0, d.max or 0, d.rec or 0, d.lo or 0, d.hi or 0, d.expansion or 0, d.group, d.texture or nil,
-            d.difficulty or 0, 5, d.description or "", d.holiday == true, 0, d.need, d.timewalk == true, d.name, 0, false
+            d.difficulty or 0, 5, d.description or "", d.holiday == true, 0, d.need, d.timewalk == true, d.raid or d.name, 0, false, d.map
     end
+    A.GetNumRandomScenarios = function() return #Q().scenarios end
+    A.GetRandomScenarioInfo = function(i) return Q().scenarios[i], GetLFGDungeonInfo(Q().scenarios[i]) end
+    A.GetRandomScenarioBestChoice = function() return Q().bestScenario end
+    A.GetScenariosChoiceOrder = function() local t = {}; for i, id in ipairs(Q().scenarioOrder) do t[i] = id end return t end
+    A.GetNumRFDungeons = function() return #Q().raids end
+    A.GetRFDungeonInfo = function(i) return Q().raids[i], GetLFGDungeonInfo(Q().raids[i]) end
+    A.GetBestRFChoice = function() return Q().bestRaid end
+    A.C_ModifiedInstance = { GetModifiedInstanceInfoFromMapID = function(map)
+        local a = Q().affix[map]
+        if a then return { uiTextureKit = a[1], description = a[2] } end
+    end }
+    A.GetFinalNameFromTextureKit = function(form, kit) return string.format(form, kit) end
     A.GetNumRandomDungeons = function() return #Q().randoms end
     A.GetLFGRandomDungeonInfo = function(i) local id = Q().randoms[i]; return id, id and Q().D[id].name end
     -- all of the group, you, and whether to leave it out when you can't
@@ -140,6 +174,8 @@ local function api(LR)
         t = t or {}
         for k in pairs(t) do t[k] = nil end
         if cat == 1 then for id in pairs(Q().queued) do t[id] = true end end
+        if cat == 4 then for id in pairs(Q().scen) do t[id] = true end end
+        if cat == 3 then for id in pairs(Q().rf) do t[id] = true end end
         return t
     end
     A.GetLFDLockPlayerCount = function() return 1 + #Q().members end
@@ -195,23 +231,36 @@ local function api(LR)
     end
     A.GetLFGDungeonEncounterInfo = function(id, i) local e = Q().bosses[id][i]; return e[1], nil, e[2] == true end
     A.GetQuestDifficultyColor = function() return { r = 1, g = 0.8, b = 0 } end
-    A.GetDifficultyInfo = function(d) return ({ [1] = "Normal", [2] = "Heroic", [205] = "Follower" })[d] or "Other", "party", d == 2 end
+    A.GetDifficultyInfo = function(d) return ({ [1] = "Normal", [2] = "Heroic", [205] = "Follower" })[d] or "Other", "party", d == 2 or d == 11 end
 
     -- The queue as the server tells it; the game's GetLFGMode reads these.
     local function phase(p) return Q().phase == p end
-    A.GetLFGProposal = function() return phase("proposal"), 2747, 6, 1, "", nil, "TANK", false, 0, 0, 5, false, false, 1 end
-    A.GetLFGInfoServer = function(cat)
-        local on = cat == 1 and next(Q().queued) ~= nil
-        local r = Q().queuedRoles or Q().roles
-        return false, on, on and not Q().phase, false, nil, "", 0, cat, r[1], r[2], r[3], r[4]
+    A.GetLFGProposal = function()
+        if Q().rfFound then return true, Q().rfFound, 1, 3, "", nil, "TANK", false, 0, 0, 25, false, false, 3 end
+        return phase("proposal"), 2747, 6, 1, "", nil, "TANK", false, 0, 0, 5, false, false, 1
     end
-    A.GetLFGRoleUpdate = function() return phase("rolecheck"), 1, 1, 1, nil, false end
+    A.GetLFGInfoServer = function(cat, id)
+        local on = cat == 1 and next(Q().queued) ~= nil
+        if cat == 3 then on = Q().rf[id] ~= nil elseif cat == 4 then on = next(Q().scen) ~= nil end
+        local r = Q().queuedRoles or Q().roles
+        return false, on, on and (cat ~= 1 or not Q().phase), false, nil, "", 0, cat, r[1], r[2], r[3], r[4]
+    end
+    A.GetLFGRoleUpdate = function()
+        if Q().rfCheck then return true, 1, 1, 3, Q().rfCheck, false end
+        return phase("rolecheck"), 1, 1, 1, nil, false
+    end
     A.GetPartyLFGID = function() return Q().finder end
     A.GetLFGCategoryForID = function() return 1 end
     A.IsPartyLFG = function() return Q().finder ~= nil end
     A.HasLFGRestrictions = A.IsPartyLFG
     A.IsAllowedToUserTeleport, A.IsLFGComplete, A.IsInLFGDungeon = function() return false end, function() return false end, function() return false end
     A.GetLFGQueueStats = function(cat, id)
+        if cat == 3 then
+            local w = Q().D[id]
+            if not (w and Q().rf[id]) then return false end
+            return true, 0, 1, 1, 3, 2, 5, 18, w.type, w.sub, w.name, 300, 60, 200, 600, 480, Q().rf[id], id
+        end
+        if cat == 4 and Q().scen[id] then return true, 0, 0, 0, 3, 0, 0, 3, 6, 4, Q().D[id].name, 300, 60, 200, 600, 480, Q().scenSince, id end
         local one = next(Q().queued)
         if cat ~= 1 or not one or Q().phase then return false end
         id = id or one
@@ -228,13 +277,26 @@ local function api(LR)
     A.JoinLFG = function(cat)
         if not stub.HardwareOnly("JoinLFG()") then return end
         call("JoinLFG", cat)
-        if next(Q().asked or {}) then Q().queued, Q().since = Q().asked, GetTime() end
+        if cat == 4 then Q().scen, Q().scenSince = Q().asked, GetTime()
+        elseif next(Q().asked or {}) then Q().queued, Q().since = Q().asked, GetTime() end
         stub.FireEvent("LFG_UPDATE")
     end
     A.LeaveLFG = function(cat)
         if not stub.HardwareOnly("LeaveLFG()") then return end
         call("LeaveLFG", cat)
-        Q().queued, Q().phase = {}, nil
+        if cat == 4 then Q().scen = {} else Q().queued, Q().phase = {}, nil end
+        stub.FireEvent("LFG_UPDATE")
+    end
+    A.JoinSingleLFG = function(cat, id)
+        if not stub.HardwareOnly("JoinSingleLFG()") then return end
+        call("JoinSingleLFG", cat, id)
+        if Q().asked[id] then Q().rf[id] = GetTime() end
+        stub.FireEvent("LFG_UPDATE")
+    end
+    A.LeaveSingleLFG = function(cat, id)
+        if not stub.HardwareOnly("LeaveSingleLFG()") then return end
+        call("LeaveSingleLFG", cat, id)
+        Q().rf[id] = nil
         stub.FireEvent("LFG_UPDATE")
     end
     A.RequestLFDPlayerLockInfo = function() Q().requests = Q().requests + 1 end

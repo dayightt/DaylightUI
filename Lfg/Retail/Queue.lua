@@ -1,4 +1,4 @@
--- The game's queue for dungeons as the group finder on retail reads it: what there is to
+-- The game's queue for dungeons, raids and scenarios as the group finder on retail reads it: what there is to
 -- queue for, what is locked and why, the rewards, the roles, and joining and leaving.
 -- The game's own lists (LFGLockList, LFGEnabledList and the rest) belong to its hidden
 -- pages, so everything here asks the client for a copy of its own.
@@ -28,14 +28,17 @@ end
 
 local function words(text) return type(text) == "string" and text ~= "" and text or nil end
 
+-- The three queues. Raid Finder is one per wing: there every question also names the wing.
 function Queue.Category() return _G.LE_LFG_CATEGORY_LFD or 1 end
+function Queue.Raid() return _G.LE_LFG_CATEGORY_RF or 3 end
+function Queue.Scenario() return _G.LE_LFG_CATEGORY_SCENARIO or 4 end
 
 -- What the queue is doing: "queued", "rolecheck", "proposal", "suspended", "listed", or
 -- nil. In a dungeon with a group from the finder it is something else again.
 local IN = { queued = true, rolecheck = true, proposal = true, suspended = true, listed = true }
 local LEAVE = { queued = true, rolecheck = true, proposal = true, suspended = true }
-function Queue.Mode(category)
-    local mode = global("GetLFGMode", category or Queue.Category())
+function Queue.Mode(category, id)
+    local mode = global("GetLFGMode", category or Queue.Category(), id)
     return IN[mode] and mode or nil
 end
 
@@ -45,12 +48,13 @@ local kept = {}
 function Queue.Info(id)
     local d = kept[id]
     if d then return d end
-    local name, kind, sub, minLevel, maxLevel, _, minRec, maxRec, expansion, group, texture, difficulty, _, text, holiday, _, need, timewalk =
+    local name, kind, sub, minLevel, maxLevel, _, minRec, maxRec, expansion, group, texture, difficulty, _, text, holiday, _, need, timewalk, raid, _, _, map =
         global("GetLFGDungeonInfo", id)
     if not name then return nil end
     d = { id = id, name = name, random = kind == (_G.TYPEID_RANDOM_DUNGEON or 6), sub = sub, min = minLevel or 0, max = maxLevel or 0,
         minRec = minRec or 0, maxRec = maxRec or 0, expansion = expansion or 0, group = group or 0, texture = texture, difficulty = difficulty,
-        text = words(text), holiday = holiday == true, need = need, timewalk = timewalk == true }
+        text = words(text), holiday = holiday == true, need = need, timewalk = timewalk == true,
+        raid = words(raid), map = map }
     kept[id] = d
     return d
 end
@@ -123,9 +127,10 @@ local function sentence(who, name, reason, sub1, sub2, text)
     return ok and said or form
 end
 
--- Everyone who can't go: the sentences, and a few words for the row.
+-- Everyone who can't go: the sentences, a few words for the row, and the item level you
+-- need when that is what's missing.
 function Queue.Why(id)
-    local lines, short, soon = {}, nil, false
+    local lines, short, soon, gear = {}, nil, false, nil
     for i = 1, global("GetLFDLockPlayerCount") or 0 do
         local name, reason, sub1, sub2, _, text = GetLFDLockInfo(id, i)
         if reason and reason ~= 0 then
@@ -134,13 +139,14 @@ function Queue.Why(id)
             if not (all and soon) then lines[#lines + 1] = said end
             soon = soon or all == true
             if not short then
+                if i == 1 and reason == 4 and type(sub1) == "number" and sub1 > 0 then gear = sub1 end
                 if all then short = L["Not open yet"]
                 elseif i > 1 then short = L["Someone in your party can't go"]
                 else short = condition(reason) and NEEDS[sub1] or SHORT[reason] or L["Locked"] end
             end
         end
     end
-    return lines, short or L["Locked"]
+    return lines, short or L["Locked"], gear
 end
 
 -- Every lock at once, once per redraw: { [id] = { reason, hide } }.
@@ -152,11 +158,16 @@ end
 
 -- The lists --------------------------------------------------------------------
 
--- The random dungeons: { id, info, locked }.
-function Queue.Randoms()
+local function scenarios(category) return category == Queue.Scenario() end
+local function order(category) return global(scenarios(category) and "GetScenariosChoiceOrder" or "GetLFDChoiceOrder") or {} end
+
+-- The random dungeons, or scenarios: { id, info, locked }.
+function Queue.Randoms(category)
     local out = {}
-    for i = 1, global("GetNumRandomDungeons") or 0 do
-        local id = GetLFGRandomDungeonInfo(i)
+    local count, get = "GetNumRandomDungeons", "GetLFGRandomDungeonInfo"
+    if scenarios(category) then count, get = "GetNumRandomScenarios", "GetRandomScenarioInfo" end
+    for i = 1, global(count) or 0 do
+        local id = global(get, i)
         local d = id and Queue.Info(id)
         if d then
             local all, mine, hide = IsLFGDungeonJoinable(id)
@@ -182,18 +193,18 @@ local function listed(d, lock)
 end
 
 -- The dungeons to tick, in the game's groups. While queued the ticks are the queue's.
-function Queue.Groups(follower)
+function Queue.Groups(follower, category)
     local locks = Queue.Locks()
-    local ticked = Queue.Mode() and global("GetLFGQueuedList", Queue.Category(), {}) or global("GetLFDChoiceEnabledState", {}) or {}
+    local ticked = Queue.Mode(category) and Queue.List(category) or global("GetLFDChoiceEnabledState", {}) or {}
     local closed = global("GetLFDChoiceCollapseState", {}) or {}
     local out, group = {}, nil
-    for _, id in ipairs(global("GetLFDChoiceOrder") or {}) do
+    for _, id in ipairs(order(category)) do
         local d = Queue.Info(id)
         if id < 0 then
             group = { id = id, name = d and d.name or "", closed = closed[id] == true, on = 0, open = 0 }
             out[#out + 1] = group
         elseif d and Queue.Follower(id) == follower and listed(d, locks[id]) then
-            if not group then group = { id = 0, name = L["Dungeons"], on = 0, open = 0 }; out[#out + 1] = group end
+            if not group then group = { id = 0, name = scenarios(category) and L["Scenarios"] or L["Dungeons"], on = 0, open = 0 }; out[#out + 1] = group end
             local e = { id = id, info = d, locked = locks[id] ~= nil, on = ticked[id] == true and locks[id] == nil }
             group[#group + 1] = e
             if not e.locked then group.open = group.open + 1 end
@@ -202,6 +213,91 @@ function Queue.Groups(follower)
     end
     for i = #out, 1, -1 do if #out[i] == 0 then table.remove(out, i) end end
     return out
+end
+
+-- What is queued for, by id.
+function Queue.List(category) return global("GetLFGQueuedList", category or Queue.Category(), {}) or {} end
+
+-- Every wing, and one queued for that isn't among them (an old raid's, from its NPC).
+local function wingIDs()
+    local out, has = {}, {}
+    for i = 1, global("GetNumRFDungeons") or 0 do
+        local id = GetRFDungeonInfo(i)
+        if id then out[#out + 1] = id; has[id] = true end
+    end
+    for id in pairs(Queue.List(Queue.Raid())) do if not has[id] then out[#out + 1] = id end end
+    return out
+end
+
+-- Raid Finder's wings, each raid's together, in the client's order:
+-- { id, info, locked, mode }. The game hides one when the server says so, or when it is
+-- neither for you nor of your level.
+function Queue.Wings()
+    local out, last = {}, {}
+    local level, owned = UnitLevel("player"), _G.EXPANSION_LEVEL or global("GetExpansionLevel") or 0
+    for _, id in ipairs(wingIDs()) do
+        local d = Queue.Info(id)
+        if d then
+            local all, mine, hide = IsLFGDungeonJoinable(id)
+            local mode = Queue.Mode(Queue.Raid(), id)
+            local fits = level >= d.min and level <= d.max and owned >= d.expansion
+            if mode or (all or not hide) and (all or mine or fits) then
+                local raid = d.raid or d.name
+                local at = last[raid] and last[raid] + 1 or #out + 1
+                table.insert(out, at, { id = id, info = d, raid = raid, locked = not all, mode = mode })
+                for name, n in pairs(last) do if n >= at then last[name] = n + 1 end end
+                last[raid] = at
+            end
+        end
+    end
+    return out
+end
+
+-- Is there a raid for your level, and if not, the level of the next one?
+function Queue.RaidLevel()
+    local level, nearest = UnitLevel("player"), nil
+    for i = 1, global("GetNumRFDungeons") or 0 do
+        local d = Queue.Info((GetRFDungeonInfo(i)))
+        if d and level >= d.min and level <= d.max then return true end
+        if d and level < d.min then nearest = math.min(nearest or d.min, d.min) end
+    end
+    return false, nearest
+end
+
+-- The same for scenarios, by the lowest level in the party.
+function Queue.ScenarioLevel()
+    local level, nearest = ask("C_PartyInfo", "GetMinLevel") or UnitLevel("player"), nil
+    local ids = {}
+    for i = 1, global("GetNumRandomScenarios") or 0 do ids[#ids + 1] = (GetRandomScenarioInfo(i)) end
+    for _, id in ipairs(order(Queue.Scenario())) do if id > 0 then ids[#ids + 1] = id end end
+    for _, id in ipairs(ids) do
+        local d = Queue.Info(id)
+        if d and level >= d.min and level <= d.max then return true end
+        if d and level < d.min then nearest = math.min(nearest or d.min, d.min) end
+    end
+    return false, nearest
+end
+
+-- A season's affix on a raid: its icon and its words, or nil.
+function Queue.Affix(map)
+    if not map then return nil end
+    local a = ask("C_ModifiedInstance", "GetModifiedInstanceInfoFromMapID", map)
+    if type(a) ~= "table" then return nil end
+    return global("GetFinalNameFromTextureKit", "%s-small", a.uiTextureKit), words(a.description)
+end
+
+-- The wings something is going on with: { id, mode, waited }, and the longest wait.
+function Queue.Raids()
+    local out, longest = {}, nil
+    for _, id in ipairs(wingIDs()) do
+        local mode = Queue.Mode(Queue.Raid(), id)
+        if mode then
+            local waited = Queue.Waited(Queue.Raid(), id)
+            out[#out + 1] = { id = id, mode = mode, waited = waited }
+            if waited and waited > (longest or -1) then longest = waited end
+        end
+    end
+    return out, longest
 end
 
 -- Why no follower dungeon can be entered: the first one's reason, or nil.
@@ -296,16 +392,18 @@ local function roleReasons(id, index, into, seen)
     end
 end
 
--- The three roles and the lead tick for the dungeons picked (ids).
+-- The three roles and the lead tick for the dungeons picked (ids). category, wing: the
+-- queue they are for, the dungeons' without one.
 --   on: ticked and usable · saved: ticked in the client · can, class: the spec's and the
 --   class's · locked: none of the dungeons takes it · works: how many of them do
 --   why: the reasons · coin: the shortage bonus it earns (1 to 3).
-function Queue.Roles(ids, noLocks, shortFor)
-    local mode = Queue.Mode()
+function Queue.Roles(ids, noLocks, shortFor, category, wing)
+    category = category or Queue.Category()
+    local mode = Queue.Mode(category, wing)
     local saved = { global("GetLFGRoles") }
     local live = saved
     if mode == "queued" or mode == "listed" or mode == "suspended" then
-        live = { select(9, global("GetLFGInfoServer", Queue.Category(), next(global("GetLFGQueuedList", Queue.Category(), {}) or {}))) }
+        live = { select(9, global("GetLFGInfoServer", category, wing or next(Queue.List(category)))) }
     end
     local can = { true, true, true }
     if type(C_LFGList) == "table" and type(C_LFGList.GetAvailableRoles) == "function" then can = { C_LFGList.GetAvailableRoles() } end
@@ -381,19 +479,24 @@ local function rolesFit(ids, noLocks)
 end
 
 -- Why the main button is off, or nil: the game's reasons in the game's order, then the
--- ones it only tells after the click. held: what covers the list.
-function Queue.Off(ids, noLocks, held)
+-- ones it only tells after the click. spec: category, wing (a raid's), noLocks (every role
+-- goes), noRoles (no role is asked for), held (what covers the list), none (the words for
+-- nothing picked).
+function Queue.Off(ids, spec)
     if ask("C_LobbyMatchmakerInfo", "IsInQueue") == true then return WOW_LABS_CANNOT_ENTER_NON_PLUNDER_QUEUE end
-    local mode, may = Queue.Mode(), global("LFD_IsEmpowered") ~= false
+    local mode, may = Queue.Mode(spec.category, spec.wing), global("LFD_IsEmpowered") ~= false
     if mode == "proposal" then return L["Your group is ready. Answer the game's question first."] end
     if LEAVE[mode] then return not may and ERR_NOT_LEADER or nil end
-    if not rolesFit(ids, noLocks) then return INSTANCE_ROLE_WARNING_TITLE end
+    local raid = spec.category == Queue.Raid()
+    if not raid and not spec.noRoles and not rolesFit(ids, spec.noLocks) then return INSTANCE_ROLE_WARNING_TITLE end
     if Data.Listed() then return CANNOT_DO_THIS_WHILE_LFGLIST_LISTED end
+    if raid and ask("C_PartyInfo", "IsCrossFactionParty") == true then return CROSS_FACTION_RAID_DUNGEON_FINDER_ERROR end
     local cross = crossFaction(ids)
     if cross then return cross end
     if not may then return ERR_NOT_LEADER end
-    if held then return held end
-    if #ids == 0 then return L["Tick at least one dungeon."] end
+    if spec.held then return spec.held end
+    if #ids == 0 then return spec.none end
+    if raid then return nil end
     for _, id in ipairs(ids) do
         local d = Queue.Info(id)
         if d and d.need and d.need > 0 and d.need ~= size() then
@@ -402,32 +505,39 @@ function Queue.Off(ids, noLocks, held)
     end
 end
 
-function Queue.Leaving() return LEAVE[Queue.Mode()] == true end
+function Queue.Leaving(category, wing) return LEAVE[Queue.Mode(category, wing)] == true end
 
 -- From a click only: the client refuses both elsewhere.
-function Queue.Join(ids)
-    local category = Queue.Category()
+function Queue.Join(ids, category)
+    category = category or Queue.Category()
     ClearAllLFGDungeons(category)
     for _, id in ipairs(ids) do SetLFGDungeon(category, id) end
     JoinLFG(category)
 end
-function Queue.Leave() LeaveLFG(Queue.Category()) end
+function Queue.Leave(category) LeaveLFG(category or Queue.Category()) end
+-- One wing joins or leaves by itself; the others stay queued.
+function Queue.JoinWing(id)
+    ClearAllLFGDungeons(Queue.Raid())
+    SetLFGDungeon(Queue.Raid(), id)
+    JoinSingleLFG(Queue.Raid(), id)
+end
+function Queue.LeaveWing(id) LeaveSingleLFG(Queue.Raid(), id) end
 
 -- The clock ------------------------------------------------------------------------
 
 -- Seconds in the queue, or nil while it isn't running.
-function Queue.Waited(category)
+function Queue.Waited(category, id)
     category = category or Queue.Category()
-    if Queue.Mode(category) ~= "queued" then return nil end
-    local id = next(global("GetLFGQueuedList", category, {}) or {})
+    if Queue.Mode(category, id) ~= "queued" then return nil end
+    id = id or next(Queue.List(category))
     if not id then return nil end
     local has, since = global("GetLFGQueueStats", category, id), select(17, GetLFGQueueStats(category, id))
     if not has or type(since) ~= "number" then return nil end
     return math.max(0, GetTime() - since)
 end
 
-function Queue.Clock()
-    local s = Queue.Waited()
+function Queue.Clock(category, id)
+    local s = Queue.Waited(category, id)
     return s and DUI.FormatClock(s) or nil
 end
 
@@ -439,9 +549,12 @@ end
 -- Once a second while the window is open and something counts: the queue, or the wait
 -- before the next one.
 local expired
+local function waiting()
+    return Queue.Waited() ~= nil or Queue.Waited(Queue.Scenario()) ~= nil or select(2, Queue.Raids()) ~= nil
+end
 function Queue.Tick()
     local deserter, wait = Queue.Expires("GetLFGDeserterExpiration"), Queue.Expires("GetLFGRandomCooldownExpiration")
-    local counting = Queue.Waited() ~= nil or deserter ~= nil or wait ~= nil
+    local counting = waiting() or deserter ~= nil or wait ~= nil
     local open = Retail.frame ~= nil and Retail.frame:IsVisible()
     local over = expired and not (deserter or wait)
     expired = (deserter or wait) ~= nil
@@ -452,14 +565,14 @@ function Queue.Tick()
     end
     if over then return Retail.Refill() end
     Retail.Header()
-    Retail.Badge("dungeons")
+    Queue.Badges()
     local def = Retail.Pages[Data.Kind(Retail.page)]
     if def and def.tick then def.tick(Retail.frame.pages[Retail.frame.current]) end
 end
 
 function Queue.Watch()
     expired = (Queue.Expires("GetLFGDeserterExpiration") or Queue.Expires("GetLFGRandomCooldownExpiration")) ~= nil
-    if not Queue.ticker and (expired or Queue.Waited() ~= nil) then Queue.ticker = C_Timer.NewTicker(1, Queue.Tick) end
+    if not Queue.ticker and (expired or waiting()) then Queue.ticker = C_Timer.NewTicker(1, Queue.Tick) end
 end
 
 local PHASE = {
@@ -469,19 +582,48 @@ local PHASE = {
 }
 Queue.PHASE = PHASE
 
--- The header's line: "Queued for Random Heroic · 4:12".
-Retail.Status[#Retail.Status + 1] = function()
-    Queue.Watch()
-    local mode = Queue.Mode()
+-- The rail's end for a queue: what it asks, or its clock.
+function Queue.Badge(category)
+    local mode = Queue.Mode(category)
+    if PHASE[mode] then return { text = PHASE[mode](), ink = "WARN" } end
+    local clock = Queue.Clock(category)
+    return clock and { text = clock, ink = "GOOD" } or nil
+end
+function Queue.Badges() for _, id in ipairs({ "dungeons", "scenarios", "raidfinder" }) do Retail.Badge(id) end end
+
+local function said(name, waited)
+    local text = string.format(L["Queued for %s"], name)
+    return waited and text .. "  ·  " .. DUI.FormatClock(waited) or text
+end
+
+local function status(category, many)
+    local mode = Queue.Mode(category)
     if PHASE[mode] then return PHASE[mode]() end
     if mode ~= "queued" then return nil end
-    local list, n, name = global("GetLFGQueuedList", Queue.Category(), {}) or {}, 0, nil
-    for id in pairs(list) do
+    local n, name = 0, nil
+    for id in pairs(Queue.List(category)) do
         local d = Queue.Info(id)
         n, name = n + 1, d and d.name
     end
     if n == 0 then return nil end
-    local text = string.format(L["Queued for %s"], n == 1 and name or string.format(L["%d dungeons"], n))
-    local clock = Queue.Clock()
-    return clock and text .. "  ·  " .. clock or text
+    return said(n == 1 and name or string.format(many, n), Queue.Waited(category))
+end
+
+-- The header's line: "Queued for Random Heroic · 4:12".
+Retail.Status[#Retail.Status + 1] = function()
+    Queue.Watch()
+    return status(Queue.Category(), L["%d dungeons"])
+end
+Retail.Status[#Retail.Status + 1] = function() return status(Queue.Scenario(), L["%d scenarios"]) end
+-- Several wings can wait at once, one of them already asking something.
+Retail.Status[#Retail.Status + 1] = function()
+    local wings, longest = Queue.Raids()
+    local out, n, name = {}, 0, nil
+    for _, w in ipairs(wings) do
+        local d = Queue.Info(w.id)
+        if PHASE[w.mode] then out[#out + 1] = PHASE[w.mode]()
+        elseif w.mode == "queued" then n, name = n + 1, d and d.name end
+    end
+    if n > 0 then out[#out + 1] = said(n == 1 and name or string.format(L["%d raid wings"], n), longest) end
+    return #out > 0 and table.concat(out, "  ·  ") or nil
 end

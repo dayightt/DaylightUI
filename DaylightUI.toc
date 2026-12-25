@@ -231,7 +231,9 @@ Lfg\Retail\Window.lua
 Lfg\Retail\Queue.lua
 Lfg\Retail\Roles.lua
 Lfg\Retail\Card.lua
+Lfg\Retail\Moment.lua
 Lfg\Retail\Dungeons.lua
+Lfg\Retail\Raid.lua
 Lfg\Module.lua
 Mail\Defaults.lua
 Mail\Ledger.lua
