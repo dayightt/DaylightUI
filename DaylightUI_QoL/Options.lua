@@ -297,6 +297,11 @@ ns.OPTIONS = { pages = {
               disabled = function(get) return bgOff(get) or get("bgChips") == false end },
         }) },
         { label = "Battleground borders and background", items = bgLook },
+        { switch = "battleRes", label = "Battle res tracker", items = {
+            { type = "toggle", key = "battleRes", hidden = onForever, since = "3.2", label = "Battle res tracker",
+              search = "combat resurrection brez rebirth charges raid mythic key",
+              desc = "An icon with how many battle resurrections your group has left and the time until the next one. Gray when there are none. Shows in Mythic+ keys and raid boss fights. Unlock frames to move or resize it." },
+        } },
         { switch = "combatLog", label = "Combat log", items = {
             { type = "toggle", key = "combatLog", since = "3.2", label = "Automatic combat logging",
               search = "warcraft logs combatlog log file parse",

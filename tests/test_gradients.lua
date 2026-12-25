@@ -319,7 +319,7 @@ T.test("swing and cast pairs: a queued attack and an interrupt have their own", 
     local DUI = stub.Load()
     local G = DUI.Gradients
     T.deq(G.Keys("swing"), { "SWING_MAIN", "SWING_OFF", "SWING_RANGED", "SWING_QUEUED", "SWING_CLEAVE" })
-    T.deq(G.Keys("cast"), { "CAST", "CHANNEL", "CAST_INTERRUPTED", "CAST_LOCKED" })
+    T.deq(G.Keys("cast"), { "CAST", "CHANNEL", "CAST_INTERRUPTED", "CAST_WAIT", "CAST_LOCKED", "CAST_SHIELDED" })
 end)
 
 T.test("every palette has its own swing and cast pairs", function()

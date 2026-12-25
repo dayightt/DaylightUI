@@ -43,5 +43,6 @@ Battleground.lua
 CombatLog.lua
 TalkingHead.lua
 Keystone.lua
+BattleRes.lua
 Options.lua
 Module.lua

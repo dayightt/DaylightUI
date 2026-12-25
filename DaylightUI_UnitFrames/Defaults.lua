@@ -109,7 +109,7 @@ ns.DEFAULTS = {
               -- "Kicked by <name>" to the right of the bar or "below" it.
               -- kickMark: a thin line on an enemy's cast where your
               -- interrupt comes off cooldown (DUI.Interrupt).
-              kickStyle = "blade", kickedBy = true, kickedByPos = "right", kickMark = false,
+              kickStyle = "blade", kickedBy = true, kickedByPos = "right", kickMark = false, kickColor = false,
               -- channelTicks: lines on your own bar where each tick of a channel lands.
               channelTicks = false,
               -- instant: your bar also shows spells with no cast time, over

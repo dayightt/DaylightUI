@@ -219,12 +219,12 @@ local function placeTime(h, split)
             h.timeFrac:SetPoint("RIGHT", h.bar, "RIGHT", at.x, at.y)
             h.time:SetPoint("RIGHT", h.timeFrac, "LEFT", pad, 0)
         else
-            h.time:SetPoint("RIGHT", h.bar, at.point, at.x, at.y)
+            h.time:SetPoint("RIGHT", at.from or h.bar, at.fromPoint or at.point, at.x, at.y)
             h.timeFrac:SetPoint("LEFT", h.time, "RIGHT", -pad, 0)
         end
     else
         h.time:SetJustifyH(at.justify)
-        h.time:SetPoint(at.point, h.bar, at.point, at.x, at.y)
+        h.time:SetPoint(at.point, at.from or h.bar, at.fromPoint or at.point, at.x, at.y)
         h.timeFrac:SetText("")
     end
 end
@@ -399,6 +399,9 @@ function CB.Create(unit, attachTo, into, opts)
     -- Where your interrupt comes off cooldown (casts.kickMark), under the texts.
     if CB.KICKABLE[h.kind] and DUI.Interrupt then
         h.kickMark = DUI.Interrupt.NewMark(h.bar)
+        -- The bar's color by your interrupt (casts.kickColor). A cast that can't be
+        -- interrupted already has a color here, so that adds only the lock.
+        h.look = DUI.Interrupt.NewLook(h.bar, { ownGray = true })
         marked[h] = true
     end
     -- A preview (the options' sample) only draws the test cast: it listens to nothing, and
@@ -1012,8 +1015,15 @@ function CB.Layout(h, cfg, parentCfg)
     -- Centered text sits at the middle of the whole bar, icon included, with
     -- the same room on both sides: centered past the icon it read as off.
     local room = math.max(iconLead + leftPad, rightPad)
+    -- What a text at the left end hangs off: the bar, or the room kept there for
+    -- the lock of a cast that can't be interrupted.
+    local left, leftEnd = h.bar, "LEFT"
+    if h.look and DUI.IS_RETAIL and CB.cfg.kickColor == true then
+        left = DUI.Interrupt.LayLock(h.look, h.text:GetParent(), sizeOf(spell, "spell") / CB.LOCK_TEXT, leftPad - CB.PAD, lift)
+        leftEnd = "RIGHT"
+    end
     if tPos == "left" then
-        h.timeAt = { point = "LEFT", justify = "LEFT", x = leftPad + tx, y = ty }
+        h.timeAt = { point = "LEFT", justify = "LEFT", x = leftPad + tx, y = ty, from = left, fromPoint = leftEnd }
     elseif tPos == "center" then
         h.timeAt = { point = "CENTER", justify = "CENTER", x = -iconLead / 2 + tx, y = ty }
     else
@@ -1026,7 +1036,7 @@ function CB.Layout(h, cfg, parentCfg)
     h.text:SetJustifyH(sPos == "right" and "RIGHT" or sPos == "center" and "CENTER" or "LEFT")
     local timeUp = textOpt(time, "show", "time") ~= false
     if timeUp and sPos == "left" and tPos == "right" then
-        h.text:SetPoint("LEFT", h.bar, "LEFT", leftPad + sx, sy)
+        h.text:SetPoint("LEFT", left, leftEnd, leftPad + sx, sy)
         h.text:SetPoint("RIGHT", h.time, "LEFT", -4, sy - ty)
     elseif timeUp and sPos == "right" and tPos == "left" then
         h.text:SetPoint("LEFT", h.time, "RIGHT", 4, sy - ty)
@@ -1035,7 +1045,7 @@ function CB.Layout(h, cfg, parentCfg)
         h.text:SetPoint("LEFT", h.bar, "LEFT", room - iconLead + sx, sy)
         h.text:SetPoint("RIGHT", h.bar, "RIGHT", -room + sx, sy)
     else
-        h.text:SetPoint("LEFT", h.bar, "LEFT", leftPad + sx, sy)
+        h.text:SetPoint("LEFT", left, leftEnd, leftPad + sx, sy)
         h.text:SetPoint("RIGHT", h.bar, "RIGHT", -rightPad + sx, sy)
     end
     h.text:SetWordWrap(false)
@@ -1119,9 +1129,25 @@ end
 
 local paintColor
 
-function CB.ApplyColor(h)
+CB.LOCK_TEXT = 0.7 -- the lock is sized for a bar whose text is this much of its height
+
+-- The fill, then the interrupt colors over it, then the "can't interrupt" gray
+-- over both. glide: your cooldown changed mid-cast.
+local function paintAll(h, glide)
     paintColor(h)
+    local k = h.look
+    if k then
+        k.flat = CB.cfg.fill == "plain" or not CB.cfg.fill
+        if not h.test then k.sample = nil end
+        k.back = not owned("back") and backOf(h) or nil
+        local on = CB.cfg.kickColor == true and (h.test or CB.Hostile(h.unit))
+        DUI.Interrupt.PaintLook(k, on, h.notInterruptible, glide)
+    end
     paintLocked(h, colorsOf(h))
+end
+
+function CB.ApplyColor(h, glide)
+    paintAll(h, glide)
     CB.Painted(h)
 end
 
@@ -1276,6 +1302,7 @@ function paintColor(h)
     local off, back = h.backOff, backOf(h)
     if off and back then back:SetVertexColor(off.r, off.g, off.b, off.a) end
     h.backOff = nil
+    if h.look then DUI.Interrupt.ResetBack(h.look) end
     local tex = h.bar:GetStatusBarTexture()
     -- A plugin's fill: white under its texture, no gradient, no class layers.
     if owned("fill") then
@@ -1609,6 +1636,7 @@ local function hostile(u)
     local v = UnitCanAttack("player", u)
     return not isSecret(v) and v == true
 end
+CB.Hostile = hostile
 
 -- Your interrupt's ready mark on a running cast (casts.kickMark). fade: the
 -- cooldown changed mid-cast.
@@ -1624,8 +1652,12 @@ end
 
 -- Your interrupt went on or came off cooldown (or changed): the bars casting now.
 DUI.On("InterruptChanged", function()
+    local waiting = DUI.Interrupt.Ready() == false
     for h in pairs(marked) do
-        if h.duration then DUI.SafeCall(CB.UpdateKickMark, h, true) end
+        if h.duration then
+            DUI.SafeCall(CB.UpdateKickMark, h, true)
+            if DUI.Interrupt.LookMoved(h.look, waiting) then DUI.SafeCall(CB.ApplyColor, h, true) end
+        end
     end
 end)
 
@@ -1680,6 +1712,10 @@ function CB.Interrupted(h)
     if h.column and h.slide.goal == 0 then h.slide:To(1) end
     h.bar:SetMinMaxValues(0, 1)
     h.bar:SetValue(1)
+    if h.look then
+        DUI.Interrupt.ResetBack(h.look)
+        DUI.Interrupt.PaintLook(h.look, false)
+    end
     if not owned("fill") then
         Style.SetBarGradient(h.bar, false)      -- no Daylight gradient on an interrupt
         if CB.cfg.fill == "pair" and DUI.Gradients then
@@ -1735,6 +1771,7 @@ function CB.ShowSample(h, cast)
             DUI.Interrupt.HideMark(h.kickMark)
         end
     end
+    if h.look then h.look.sample = cast.kick and "wait" or "ready" end
     CB.ApplyColor(h)
     -- Sliding back under after a cast: bring it out again, or it would hide.
     if h.column and h:IsShown() and h.slide.goal == 0 then h.slide:To(1) end
@@ -2284,7 +2321,6 @@ if DUI.APIReport then
     end)
     DUI.APIReport.Repainter("castbar", function(h)
         if not owned("fill") then Style.ResetBarFill(h.bar) end   -- drop the plugin's texture
-        paintColor(h)
-        paintLocked(h, colorsOf(h))
+        paintAll(h)
     end)
 end
