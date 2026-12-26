@@ -345,7 +345,8 @@ Profiles.PRESET_WHOLE["Daylight Special"] = {
     positions = {
         ["actionbars.bagBar"] = { 491.1, -451.7 }, ["actionbars.bar2"] = { 226.2, -559.9 },
         ["actionbars.left"] = { 691.5, -425 }, ["actionbars.main"] = { -226.2, -559.9 },
-        ["actionbars.microMenu"] = { 491.1, -403.3 }, ["actionbars.right"] = { 691.5, -556 },
+        ["actionbars.microMenu"] = { 491.1, -403.3 }, ["actionbars.pet"] = { -226.1, -521.7 },
+        ["actionbars.right"] = { 691.5, -556 },
         ["actionbars.stance"] = { -398.1, -507.9 }, ["actionbars.totemtimers"] = { -143.9, -272.1 },
         chat = { -829.8, -436.2 },
         ["chat.side"] = { 931.2, -472.6 }, ["game.AlertFrame"] = { 270, -170 },
@@ -359,6 +360,7 @@ Profiles.PRESET_WHOLE["Daylight Special"] = {
         ["unitframes.arena"] = { 707.8, 101.3 }, ["unitframes.focustarget"] = { 697.7, -137.2 },
         ["unitframes.leader"] = { -1061.6, -182.5 },
         ["unitframes.party"] = { [1] = -981, [2] = 193.7, at = "BOTTOM", ax = -981, ay = 90.7 },
+        ["unitframes.pet"] = { -295.6, -448.3 },
         ["unitframes.player"] = { -187.6, -406.6 }, ["unitframes.playerCastbar"] = { 0, -226.2 },
         ["unitframes.playerPortrait"] = { 0, -558.8 }, ["unitframes.playerPower"] = { 0.6, -247.5 },
         ["unitframes.pull"] = { 0, 142.8 },

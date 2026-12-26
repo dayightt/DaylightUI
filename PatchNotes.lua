@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", changed = {
+        { "Profiles", "The Daylight Special setup has new spots for the pet bar, right above bar 1, and the pet frame, under yours. A profile you already made from it stays as it is", "both" },
+    }, fixed = {
         { "Tooltips", "Simple and Very simple tooltips say when a creature is rare, elite or a boss, in silver, gold or red", "both" },
     } },
     { version = "3.3", date = "2026-12-26", summary = "Retail gets its own group finder: dungeons, raids, Mythic+, PvP and finding a group in one window, plus a smaller talking head and item levels in your bags. Both games can hide buffs that have no timer, do about 40% less work in the background and get a round of fixes.", new = {

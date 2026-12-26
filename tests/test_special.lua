@@ -234,3 +234,38 @@ T.test("Daylight Special: a new player is never asked about the new portrait loo
     T.eq(DUI:Get("UnitFrames", "party.portraitLook"), "classic", "its party portraits are the classic ones")
     T.falsy(ns.Socket.ShouldAsk(), "they picked this look: nothing to ask")
 end)
+
+T.test("Daylight Special: the pet bar sits over bar 1 and the pet frame under yours, clear of what's around them", function()
+    for _, game in ipairs({ "forever", "retail" }) do
+        local extra = { game = game == "retail" and "retail" or nil, class = "HUNTER" }
+        local DUI = login(nil, extra)
+        local whole = DUI.Profiles.PRESET_WHOLE[NAME]
+        UIParent:SetSize(whole.screen[1], whole.screen[2])
+        DUI.Installer.Install(NAME)
+        local db = DaylightUIDB
+        DUI = login(function() _G.DaylightUIDB = db end, extra)
+        T.eq(DUI.DB.ActiveName(), NAME)
+        local M = DUI.Movers
+        local function box(key)
+            local f = M.Get(key).frame
+            local at = DUI.DB.Positions()[key]
+            T.truthy(at, game .. ": " .. key .. " has a spot")
+            local k = M.Scale(key)
+            local w, h = f:GetWidth() * k / 2, f:GetHeight() * k / 2
+            return { l = at[1] - w, r = at[1] + w, b = at[2] - h, t = at[2] + h }
+        end
+        local petBar, pet = box("actionbars.pet"), box("unitframes.pet")
+        local main, you = box("actionbars.main"), box("unitframes.player")
+        local function clear(a, b, what)
+            T.truthy(a.r <= b.l or b.r <= a.l or a.t <= b.b or b.t <= a.b, string.format(
+                "%s: %s (%.0f..%.0f, %.0f..%.0f / %.0f..%.0f, %.0f..%.0f)", game, what, a.l, a.r, a.b, a.t, b.l, b.r, b.b, b.t))
+        end
+        T.truthy(petBar.b >= main.t, game .. ": over bar 1 " .. petBar.b .. " " .. main.t)
+        T.truthy(pet.t <= you.b, game .. ": under your frame " .. pet.t .. " " .. you.b)
+        clear(petBar, pet, "pet bar and pet frame")
+        for _, key in ipairs({ "unitframes.targettarget", "unitframes.playerPortrait", "unitframes.targetPortrait" }) do
+            clear(petBar, box(key), "pet bar and " .. key)
+            clear(pet, box(key), "pet frame and " .. key)
+        end
+    end
+end)
