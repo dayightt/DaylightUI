@@ -720,6 +720,39 @@ T.test("craft: with more spells than fit, the open profession's come first and a
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("craft: on a controller X binds an Abilities icon (Fishing, Find Minerals) to a button, as in the spellbook", function()
+    local ns = load()
+    local f = open(ns)
+    local row = ns.Spells.row
+    local icon = row.icons[1]
+    T.truthy(icon and icon:IsShown() and icon.spell, "an ability to bind")
+    local function entry(key, at)
+        for _, e in ipairs(DaylightUI.Pad.Entries(f)) do
+            if e.key == key and (not e.when or e.when(at)) then return e end
+        end
+    end
+    local x = entry("X", icon)
+    T.eq(x.label, CONTEXT_ACTION_LABEL_BIND_TO_GAMEPAD_ACTION_BAR or DaylightUI.L["Bind"], "X says Bind on an ability")
+    local got
+    local wasBind = DaylightUI.Pad.BindAction
+    DaylightUI.Pad.BindAction = function(spec) got = spec end
+    x.run(icon)
+    DaylightUI.Pad.BindAction = wasBind
+    T.truthy(got, "the bind prompt comes up")
+    T.eq(got.name, icon.spell.name)
+    T.eq(got.icon, icon.spell.icon)
+    got.pickup()
+    local up = PW.Calls("PickupSpellBookItem")
+    T.deq(up[#up], { icon.spell.slot, icon.spell.bank }, "picked up from its book slot, as a drag would")
+    -- Anywhere else X is still the window's own (Create).
+    T.eq(entry("X", ns.List.lines[102]).label(), CREATE_PROFESSION or "Create")
+    -- In a fight nothing can be picked up: no Bind.
+    stub.EnterCombat()
+    T.falsy(entry("X", icon) and entry("X", icon).label == (CONTEXT_ACTION_LABEL_BIND_TO_GAMEPAD_ACTION_BAR or DaylightUI.L["Bind"]))
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("craft: only gathering professions: the list doesn't say you have none", function()
     local profs = PW.Sample()
     profs[1].craftingUI = false

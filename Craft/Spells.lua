@@ -2,8 +2,9 @@
 -- profession's own (Tailoring, Smelting, Find Minerals, Fishing...), the same ones the
 -- game's profession book shows (GetProfessionInfo numSpells from spellOffset, minus
 -- passives and future spells). This window replaces that book, so this is where they
--- get dragged to an action bar. Drag picks one up, Shift-click links it. No click to
--- cast: a secure button here would lock the whole window in combat.
+-- get dragged to an action bar. Drag picks one up, Shift-click links it; on a
+-- controller X binds it (Spells.Bind), as in the spellbook. No click to cast: a
+-- secure button here would lock the whole window in combat.
 
 local _, DUI = ...
 DUI.Craft = DUI.Craft or {}
@@ -118,6 +119,24 @@ function Spells.Drag(b)
     local s = b.spell
     if not s or InCombatLockdown() then return end
     C_SpellBook.PickupSpellBookItem(s.slot, s.bank)
+end
+
+-- The spell under the D-pad when it's one of the row's icons, else nil.
+function Spells.PadSpell(b)
+    if type(b) ~= "table" or not Spells.row or not b:IsShown() then return nil end
+    for _, icon in ipairs(Spells.row.icons) do
+        if icon == b then return b.spell end
+    end
+    return nil
+end
+
+-- The controller's bind prompt, as the spellbook's X: the spell goes on the
+-- button pressed next, picked up from its book slot as a drag would.
+function Spells.Bind(b)
+    local s = Spells.PadSpell(b)
+    if not s or InCombatLockdown() or not (DUI.Pad and DUI.Pad.BindAction) then return end
+    DUI.Pad.BindAction({ icon = s.icon, name = s.name,
+        pickup = function() C_SpellBook.PickupSpellBookItem(s.slot, s.bank) end })
 end
 
 -- Shift-click links it, trade skill link first, like the game's book
