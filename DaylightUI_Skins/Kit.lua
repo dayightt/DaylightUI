@@ -637,16 +637,24 @@ end
 Kit.Title = leftTitle
 
 -- A window's round "i" (MainHelpPlateButton) hangs over its portrait, where the
--- title now is. It moves to right after the words.
+-- title now is. It moves to right after the words, and follows them when a tab
+-- changes the title.
+local quietHost -- defined with the quiet controls below
 Kit.HELP_GAP = 20 -- from the title's last letter to the middle of the "i"
 Kit.HELP_DOWN = 15 -- its middle, below the window's top
 function Kit.HelpButton(btn, frame)
     local title = titleOf(frame)
     if not isTable(btn) or not btn.SetPoint or kind(title) ~= "FontString" then return end
-    local w = title:GetStringWidth()
-    if type(w) ~= "number" or isSecret(w) then return end
-    btn:ClearAllPoints()
-    btn:SetPoint("CENTER", frame, "TOPLEFT", Kit.TITLE_X + w + Kit.HELP_GAP, -Kit.HELP_DOWN)
+    local at
+    local function place()
+        local w = title:GetStringWidth()
+        if type(w) ~= "number" or isSecret(w) or w == at then return end
+        at = w
+        btn:ClearAllPoints()
+        btn:SetPoint("CENTER", frame, "TOPLEFT", Kit.TITLE_X + w + Kit.HELP_GAP, -Kit.HELP_DOWN)
+    end
+    place()
+    quietHost(frame)[btn] = place
 end
 
 -- Plugins paint the dressed windows ("gamewindow" kind, API.md). Their parts
@@ -1018,7 +1026,6 @@ local function watchMouse(btn, turn)
     end
 end
 
-local quietHost
 -- The window whose pass is running, when that window is dressed quietly (every
 -- window on retail). Each control dressed meanwhile takes it as its host.
 local quietNow

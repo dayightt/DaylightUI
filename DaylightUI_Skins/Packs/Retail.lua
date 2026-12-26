@@ -27,6 +27,11 @@ local Style = DUI.Style
 -- ---------------------------------------------------------------------
 
 local ART = {
+    -- Marks and buttons whose names begin like the art below: left alone.
+    keep = {
+        "garrlanding-circleglow", "ui-frame-oribos-extrabutton", "runecarving-menu-power-border",
+        "runecarving-menu-power-selected", "runecarving-menu-reagent-selected",
+    },
     -- Frames, wood, parchment, filigree, shadows: hidden.
     chrome = {
         "framegeneral/", "ui-frame-", "uiframediamond", "uiframe-", "dialogframe/ui-dialogbox", "dialogframe/dialogframe-",
@@ -48,7 +53,7 @@ local ART = {
         "itemupgrade_bottompanel", "itemupgrade_toppanel", "itemupgrade_totalcostbar",
         "transmog-outfit-", "craftingorders-header-frame", "craftingorders-categories-background", "craftingorders-noteframe",
         "professions-recrafting-panel", "professions-qualitywindow-background", "professions-background-summarylist",
-        "pet-list-bg", "footer-bg", "wood-topper", "gold-divide",
+        "footer-bg", "wood-topper", "gold-divide",
         "runecarving-menu-", "runecarving-background",
         "perks-list-", "perks-item-background",
         -- Housing
@@ -94,12 +99,12 @@ local ART = {
         "garrmission-followeritembg", "garrmission_parchmentheaderselect", "scrappingmachine-background-slots", "talents-pvpflyout-background",
         "tokens-counterbg", "perks-frost-bg-2", "itemsocketingframe/ui-itemsockets",
         "friendship-parts-background", "paperdollinfoframe/ui-character-skills-barborder", "ui-achievement-progressbar-border",
-        "challengemode-affixring", "soulbinds_collection_entry_glow", "lair-button-reward",
+        "challengemode-affixring", "soulbinds_collection_entry_glow",
     },
     -- Buttons drawn as one picture: a row instead, with its icon and words kept.
     tile = {
         "common/bluemenu-main", "pvpqueue-button", "groupfinder-button-cover", "garr_listbutton", "garr_listtab",
-        "common-button-tertiary", "auctionhouse-nav-button",
+        "common-button-tertiary", "auctionhouse-nav-button", "pet-list-bg",
     },
     -- Rings around a round icon: the icon squared, in our outline.
     ring = {
@@ -116,7 +121,7 @@ local ART = {
         "ui-friendsframe-onlinedivider", "transmog-tabs-header-line", "specdial_divider", "ui-hud-rotationhelper-spellbookdivider",
     },
 }
-local ORDER = { "tile", "ring", "line", "chrome" } -- the first list that knows the name wins
+local ORDER = { "keep", "tile", "ring", "line", "chrome" } -- the first list that knows the name wins
 
 local kindOf = {} -- art name -> its list's name, or false
 local function artKind(name)
@@ -130,6 +135,7 @@ local function artKind(name)
         end
         if k then break end
     end
+    if k == "keep" then k = false end
     kindOf[name] = k
     return k
 end
@@ -194,7 +200,7 @@ local function tile(Kit, f)
             if k == nil or k == false or k == "line" then keep[r] = true end
         end
     end
-    local selected = first(f, "SelectedTexture", "selectedTexture", "Selected", "StateTexture")
+    local selected = first(f, "SelectedTexture", "selectedTexture", "Selected", "SelectedBG", "StateTexture")
     if selected then keep[selected] = nil end
     for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }) do
         local t = f[get] and f[get](f)
@@ -249,6 +255,41 @@ local function wornMark(Kit, f)
     local parent = f.GetParent and f:GetParent()
     local fx = type(parent) == "table" and parent.Button == f and parent.OverlayFX
     if type(fx) == "table" and Kit.Kind(fx.OverlayActive) == "Texture" then return fx.OverlayActive end
+end
+
+-- The Trading Post's items: their marks and words sit on two frames inside the button.
+local function product(Kit, f)
+    local words = f.ContentsContainer
+    Kit.Row(f, nil, f.ArtContainer.SelectedTexture)
+    Kit.RowOf(f).words = words
+    Kit.InkGameText(words)
+    -- The game gives the name its yellow back when the mouse leaves.
+    f:HookScript("OnLeave", function() Kit.InkGameText(words) end)
+end
+
+-- The Plunderstorm store has one highlight that it moves onto the open category.
+local function pickedCategory(f)
+    local target = f:GetParent()
+    local list = target and target:GetParent()
+    local mark = type(list) == "table" and list.SelectionHighlight
+    if type(mark) ~= "table" or not mark:IsShown() then return false end
+    local _, on = mark:GetPoint(1)
+    return on == f
+end
+
+-- Tabs that show the open one only by the picture they draw.
+local function pickedByArt(f)
+    local art = artOf(f:GetNormalTexture())
+    art = art and string.lower(art) or ""
+    return string.find(art, "toptabselected", 1, true) ~= nil or string.find(art, "listtab-select", 1, true) ~= nil
+end
+
+local LIST_TAB_WORDS = 28 -- the architect's tabs run under the list: keeps the line above it
+local function artTab(Kit, f, art)
+    -- The game sets the highlight's alpha on every click.
+    Kit.Erase(f:GetHighlightTexture())
+    if f.Text and string.find(art, "garr_listtab", 1, true) then f.Text:SetHeight(LIST_TAB_WORDS) end
+    Kit.Tab(f, pickedByArt)
 end
 
 -- A box of text you type in (notes, a listing's description): nine loose pieces.
@@ -325,12 +366,26 @@ local function before(f)
         return true
     end
     if Kit.Kind(f.SelectedPurple) == "Texture" then outfitCard(Kit, f); return "open" end
+    if type(f.ArtContainer) == "table" and type(f.ContentsContainer) == "table"
+        and Kit.Kind(f.ArtContainer.SelectedTexture) == "Texture" then
+        product(Kit, f)
+        return "open"
+    end
+    if Kit.Kind(f.Category) == "Texture" and Kit.Kind(f.IconFrame) == "Texture" then
+        Kit.Row(f, { [f.IconFrame] = true, [f.Icon or f.IconFrame] = true }, pickedCategory)
+        Kit.InkGameText(f)
+        return true
+    end
     local worn = wornMark(Kit, f)
     if worn then outfitIcon(Kit, f, worn); return "open" end
     local normal = f.GetNormalTexture and f:GetNormalTexture()
     local art = Kit.Kind(normal) == "Texture" and artOf(normal)
     if art then
         art = string.lower(art)
+        if string.find(art, "garrlanding-toptab", 1, true) or string.find(art, "garr_listtab", 1, true) then
+            artTab(Kit, f, art)
+            return true
+        end
         if string.find(art, "redbutton-exit", 1, true) then Kit.Close(f); return true end
         if string.find(art, "ui-spellbookicon-prevpage", 1, true) then Kit.PageButton(f, "left"); return true end
         if string.find(art, "ui-spellbookicon-nextpage", 1, true) then Kit.PageButton(f, "right"); return true end
@@ -401,7 +456,8 @@ do
             if Kit.Kind(r) == "Texture" then
                 local k = kindOfTexture(r)
                 if k == "chrome" then
-                    Kit.Hide(r)
+                    -- The store's "you own this" tick is cut from its frame art.
+                    if r ~= f.OwnedCheckmark then Kit.Hide(r) end
                 elseif k == "line" then
                     tint(r)
                 elseif k == "ring" then
@@ -425,10 +481,19 @@ local function isWidgets(f) return type(f.RegisterForWidgetSet) == "function" en
 
 local DEPTH = 12 -- retail's pages sit deeper than the kit's usual walk
 
+-- A help button hung over the window's top left corner, where the title now is.
+-- A page can hold it, so it's placed on the window the title belongs to.
+local function helpButton(def, f)
+    if type(f.mainHelpPlateButtonTooltipText) ~= "string" or f:GetPoint(1) ~= "TOPLEFT" then return false end
+    if type(def.window) == "table" and def.window.noBackground then return false end
+    ns.Kit.HelpButton(f, Engine.Find(def.inside or def.frame))
+    return true
+end
+
 -- The engine asks these for every window on retail, the ones Forever has too.
 function Engine.WalkOpts(def, opts)
     opts.leave = isWidgets
-    opts.before = before
+    opts.before = function(f) return helpButton(def, f) or before(f) end
     opts.depth = opts.depth or DEPTH
     local was = opts.each
     opts.each = was and function(f) was(f); each(f) end or each
@@ -518,8 +583,6 @@ local function stable(Kit, f)
     end
 end
 
-local function transmog(Kit, f) Kit.HelpButton(f.HelpPlateButton, f) end
-
 -- A quest session's questions: one box each.
 local function questSession(Kit, f)
     for _, box in ipairs(type(f.SessionManagementDialogs) == "table" and f.SessionManagementDialogs or {}) do
@@ -596,7 +659,7 @@ local WINDOWS = {
     { "PVPMatchResults", "scoreboard" },
     -- Items and crafting
     { "ItemInteractionFrame", "catalyst", drag = true, addon = "Blizzard_ItemInteractionUI" },
-    { "TransmogFrame", "transmog", drag = true, addon = "Blizzard_Transmog", after = transmog },
+    { "TransmogFrame", "transmog", drag = true, addon = "Blizzard_Transmog" },
     { "BankFrame", "bank", drag = true },
     { "BankCleanUpConfirmationPopup", "bank", dialog = true },
     { "BlackMarketFrame", "blackmarket", drag = true, addon = "Blizzard_BlackMarketUI" },

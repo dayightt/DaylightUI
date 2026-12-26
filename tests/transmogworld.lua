@@ -121,6 +121,7 @@ function TW.Install()
     text(f.TitleContainer, "TitleText", "Transmogrify")
     local help = button(f, "HelpPlateButton", 64, 64)
     help:SetPoint("TOPLEFT", f, "TOPLEFT", 38, 19)
+    help.mainHelpPlateButtonTooltipText = "Help" -- MainHelpPlateButton's KeyValue
     tex(help, "I", nil, "BACKGROUND", { 46, 46 }):SetTexture("Interface\\common\\help-i")
 
     local list = CreateFrame("Frame", nil, f)
