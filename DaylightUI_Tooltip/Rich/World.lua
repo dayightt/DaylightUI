@@ -60,6 +60,7 @@ function World.Words()
     if not next(skin) then skin["Skinnable"] = World.SKIN.UNIT_SKINNABLE_LEATHER end
     words = {
         level = word(TOOLTIP_UNIT_LEVEL, "Level %s"),
+        levelKind = word(TOOLTIP_UNIT_LEVEL_TYPE, "Level %s (%s)"),
         skin = skin,
         -- A lock you can open says only its skill's name; one you can't asks for it.
         needs = "^" .. DUI.GamePattern(word(LOCKED_WITH_SPELL, "Requires %s")) .. "$",
@@ -69,8 +70,12 @@ function World.Words()
         friendly = word(FACTION_STANDING_LABEL5, L["Friendly"]),
         elite = word(ELITE, L["Elite"]),
         rare = word(ITEM_QUALITY3_DESC, L["Rare"]),
+        rareelite = word(MAP_LEGEND_RAREELITE, L["Rare elite"]),
         boss = word(BOSS, L["Boss"]),
     }
+    words.ranks = { [words.elite] = "elite", [words.rare] = "rare", [words.rareelite] = "rareelite", [words.boss] = "boss" }
+    words.levelLine = "^" .. DUI.GamePattern(words.level) .. "$"
+    words.kindLine = "^" .. DUI.GamePattern(words.levelKind) .. "$"
     return words
 end
 
@@ -235,6 +240,47 @@ function World.Rank(unit)
     if class == "elite" then return "elite", Style.INK.MONEY end
     if class == "rare" or class == "rareelite" then return class, World.RARE_COLOR end
     return nil
+end
+
+-- Simple and Very simple show the game's own lines, and those can leave out
+-- that a creature is rare. Its level line then says so ("Level 81 (Rare)"), in
+-- the color the card's tag has. A word the game wrote itself gets the color.
+-- True when a line changed.
+function World.MarkRank(tip, unit)
+    local rank, color = World.Rank(unit)
+    if not rank then return end
+    local W, Bare = World.Words(), ns.Rich.Bare
+    local ranks = W.ranks
+    local levelLine, number
+    for i = 2, plain(tip:NumLines()) or 0 do
+        local line = ns.Tooltip.Line(tip, i)
+        local text = line and plain(line:GetText())
+        if type(text) == "string" then
+            local bare = Bare(text)
+            local a, b = bare:match(W.kindLine)
+            local said = ranks[bare] and bare or ranks[a] and a or ranks[b] and b
+            if said then
+                -- Colored already, by another addon or an earlier fill.
+                if text:find("|c", 1, true) then return end
+                -- The game can name a rare elite only an elite, and a faction
+                -- leader a boss where the unit reads as an elite.
+                local shown = said
+                if rank == "rareelite" and ranks[said] == "elite" then
+                    shown = W.rareelite
+                elseif ranks[said] == "boss" then
+                    color = Style.INK.BAD
+                end
+                local from, to = text:find(said, 1, true)
+                line:SetText(text:sub(1, from - 1) .. hex(color) .. shown .. "|r" .. text:sub(to + 1))
+                return true
+            end
+            local n = not levelLine and text:match(W.levelLine)
+            if n and (n:find("%d") or n:find("??", 1, true)) then levelLine, number = line, n end
+        end
+    end
+    if not levelLine then return end
+    levelLine:SetText(W.levelKind:format(number, hex(color) .. W[rank] .. "|r"))
+    return true
 end
 
 World.LEVEL_MARKS = { elite = "+", rare = "R", rareelite = "R+" }

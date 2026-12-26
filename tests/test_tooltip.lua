@@ -1354,6 +1354,62 @@ T.test("tooltip: the aura tooltip wears the frame of the style in use: round cor
     _G.AuraContainerInbound = nil
 end)
 
+-- Seen in game on retail: a rare's own lines were "Level 81" and "Aberration",
+-- with nothing about it being rare.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("tooltip: a rare, elite or boss says so on its level line, in its color (" .. game .. ")", function()
+        stub.Load({ game = game == "retail" and "retail" or nil, tooltip = true, before = function()
+            world()
+            _G.MAP_LEGEND_RAREELITE = "Rare Elite"
+            _G.DaylightUIDB = { modules = { Tooltip = { style = "simple" } } }
+        end })
+        local Style, World = DaylightUI.Style, stub.tooltip.RichWorld
+        local Hex = DaylightUI.Win.Parts.Hex
+        local gold, silver, red = Hex(Style.INK.MONEY), Hex(World.RARE_COLOR), Hex(Style.INK.BAD)
+        local function read(class, ...)
+            local said = { ... }
+            stub.units.mouseover = { name = "Lost Guardian", isPlayer = false, reaction = 2, level = 81, classification = class }
+            stub.units.mouseovertarget = nil
+            function GameTooltip:NumLines() return #said + 1 end
+            show(GameTooltip, Enum.TooltipDataType.Unit, function(t)
+                t.__unitName, t.__unit = "Lost Guardian", "mouseover"
+                for i, text in ipairs(said) do
+                    local name = "GameTooltipTextLeft" .. (i + 1)
+                    _G[name] = _G[name] or t:CreateFontString(name)
+                    _G[name]:SetText(text)
+                end
+            end)
+            return GameTooltipTextLeft2:GetText(), GameTooltipTextLeft3 and GameTooltipTextLeft3:GetText()
+        end
+        T.eq(read("rare", "Level 81", "Aberration"), "Level 81 (" .. silver .. "Rare|r)")
+        T.eq(read("rareelite", "Level 81", "Aberration"), "Level 81 (" .. silver .. "Rare Elite|r)")
+        T.eq(read("elite", "Level 81", "Aberration"), "Level 81 (" .. gold .. "Elite|r)")
+        T.eq(read("worldboss", "Level ??", "Aberration"), "Level ?? (" .. red .. "Boss|r)")
+        -- What the game says itself is colored, never said twice.
+        T.eq(read("elite", "Level 81 (Elite)"), "Level 81 (" .. gold .. "Elite|r)")
+        T.eq(read("elite", "Level ?? (Boss)"), "Level ?? (" .. red .. "Boss|r)", "a faction leader reads as elite")
+        T.eq(read("rareelite", "Level 81 (Elite)"), "Level 81 (" .. silver .. "Rare Elite|r)")
+        local level, own = read("elite", "Level 81", "Elite")
+        T.eq(level, "Level 81")
+        T.eq(own, gold .. "Elite|r", "on a line of its own")
+        -- A title above the level stays a title.
+        local title, below = read("rare", "Level Keeper", "Level 81")
+        T.eq(title, "Level Keeper")
+        T.eq(below, "Level 81 (" .. silver .. "Rare|r)")
+        -- An ordinary creature, and a line another addon colored.
+        T.eq(read("normal", "Level 81"), "Level 81")
+        T.eq(read("elite", "Level 81 (|cffffffffElite|r)"), "Level 81 (|cffffffffElite|r)")
+        -- Filled again without new lines: said once.
+        read("rare", "Level 81")
+        stub.tooltip.Tooltip.OnUnit(GameTooltip)
+        T.eq(GameTooltipTextLeft2:GetText(), "Level 81 (" .. silver .. "Rare|r)")
+        -- Last: the line stays hidden once it held hidden text.
+        local hidden = stub.Secret("Level 81")
+        T.truthy(rawequal(read("rare", hidden), hidden), "a hidden level line is left alone")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
 T.test("tooltip: their target and guild rank as extra lines", function()
     login()
     local lines = {}
