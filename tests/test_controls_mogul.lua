@@ -625,6 +625,66 @@ T.test("controls_mogul: complete_full_name_closes_and_submits", function()
     T.eq(#sent, 3, "the next Enter sends it")
 end)
 
+-- The mail window lists the people you wrote to last first, so a longer name can
+-- come before the one typed: Enter must not fill in the longer one.
+T.test("controls_mogul: complete_full_name_wins_over_a_longer_one_above", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local names = { "Bobby", "Bob" }
+    local box = W.Input(CreateFrame("Frame", nil, UIParent), {})
+    local sent = {}
+    box:SetScript("OnEnterPressed", function(self) sent[#sent + 1] = self:GetText() end)
+    local c = W.Complete(box, function(text)
+        local out = {}
+        for _, n in ipairs(names) do
+            if n:sub(1, #text):lower() == text:lower() then out[#out + 1] = { insert = n, from = 1, to = #text, label = n } end
+        end
+        return out
+    end)
+    local function type_(text)
+        box:SetText(text)
+        box:GetScript("OnTextChanged")(box, true)
+        T.truthy(c:IsOpen(), "listed: " .. text)
+    end
+    local function press(script, ...) box:GetScript(script)(box, ...) end
+    type_("Bo")
+    T.eq(c.pick, 1, "part of a name starts on the first")
+    type_("Bob")
+    T.eq(c.pick, 2, "the name typed in full is picked")
+    T.truthy(c.rows[2].hl:IsShown(), "and lit")
+    T.falsy(c.rows[1].hl:IsShown())
+    press("OnEnterPressed")
+    T.eq(box:GetText(), "Bob")
+    T.eq(table.concat(sent, ","), "Bob", "Enter sends it")
+    type_("Bob")
+    press("OnTabPressed")
+    T.eq(box:GetText(), "Bob", "Tab keeps it too")
+    -- the arrows still move it
+    type_("Bob")
+    press("OnArrowPressed", "UP")
+    press("OnEnterPressed")
+    T.eq(box:GetText(), "Bobby")
+    T.eq(#sent, 1, "filled, not sent")
+    -- capitals don't matter, but the same ones win
+    type_("bob")
+    press("OnEnterPressed")
+    T.eq(box:GetText(), "Bob")
+    names = { "BOB", "Bob" }
+    type_("Bob")
+    T.eq(c.pick, 2)
+    -- too far down to be listed
+    names = {}
+    for i = 1, W.COMPLETE_MAX + 2 do names[i] = "Bob" .. string.char(96 + i) end
+    names[#names + 1] = "Bob"
+    type_("Bob")
+    T.eq(#c.list, W.COMPLETE_MAX, "no longer than before")
+    T.eq(c.rows[1].text:GetText():match("a$"), "a", "the others keep their order")
+    press("OnEnterPressed")
+    T.eq(box:GetText(), "Bob")
+    T.eq(sent[#sent], "Bob")
+    T.eq(#sent, 2)
+end)
+
 T.test("controls_mogul: complete_reopen_mid_fade_out_stays", function()
     local DUI, W, box, c, type_ = completeBox(stub)
     type_("perc")

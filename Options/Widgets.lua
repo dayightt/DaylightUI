@@ -4548,7 +4548,8 @@ end
 -- the box's own handler, so set any OnEnterPressed/OnEscapePressed script
 -- BEFORE calling this. After a fill it asks again, so a search string can
 -- continue to its next part. A pick already typed in full has nothing to fill:
--- it closes the list, and Enter runs the box's own handler too.
+-- it closes the list, and Enter runs the box's own handler too. The pick starts
+-- on the name typed in full if it's in the list, otherwise on the first.
 -- c:Close(), c:IsOpen().
 W.COMPLETE_MAX = 8
 function W.Complete(input, suggest)
@@ -4612,9 +4613,26 @@ function W.Complete(input, suggest)
         return r
     end
 
-    local function show(list, text)
-        c.list, c.pick = list, 1
-        for i = 1, math.min(#list, W.COMPLETE_MAX) do
+    -- Where the list has what's typed already in full, or nil. The same capitals win.
+    local function typedAt(list, text)
+        local any
+        for i, s in ipairs(list) do
+            local typed = text:sub(s.from, s.to or s.from)
+            if typed == s.insert then return i end
+            if not any and typed:lower() == s.insert:lower() then any = i end
+        end
+        return any
+    end
+
+    local function show(all, text)
+        local list, at = { unpack(all, 1, W.COMPLETE_MAX) }, typedAt(all, text)
+        -- Too far down to be listed: it takes the last row, so Enter can't fill in someone else.
+        if at and at > #list then
+            list[#list] = all[at]
+            at = #list
+        end
+        c.list, c.pick = list, at or 1
+        for i = 1, #list do
             local s, r = list[i], c.rows[i] or row(i)
             local label = s.label or s.insert or ""
             local typed = text:sub(s.from, s.to or s.from)
@@ -4628,9 +4646,8 @@ function W.Complete(input, suggest)
             r.note:SetText(s.note or "")
             r:Show()
         end
-        for i = math.min(#list, W.COMPLETE_MAX) + 1, #c.rows do c.rows[i]:Hide() end
-        c.list = { unpack(list, 1, W.COMPLETE_MAX) }
-        c:SetHeight(#c.list * MENU_ROW + 8)
+        for i = #list + 1, #c.rows do c.rows[i]:Hide() end
+        c:SetHeight(#list * MENU_ROW + 8)
         -- The list lives on UIParent, but the box may be in a scaled window.
         local w = tonumber(input:GetWidth()) or 0
         local is, cs = tonumber(input:GetEffectiveScale()), tonumber(c:GetEffectiveScale())
