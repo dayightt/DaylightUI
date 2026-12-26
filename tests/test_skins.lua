@@ -2938,6 +2938,53 @@ T.test("skins: the map's top is one slim row, the zone buttons in the title row,
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The map's help button (BorderFrame.Tutorial) hangs over the corner where the
+-- skin puts the zone buttons. Both games have it, on the small map only.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("skins: the map's help button sits beside maximize, off the zone buttons (" .. game .. ")", function()
+        local f, help, mm
+        stub.Load({ game = game == "retail" and game or nil, skins = true, before = function()
+            f = mapWithTop()
+            mm = f.BorderFrame.MaximizeMinimizeFrame
+            help = CreateFrame("Button", nil, f.BorderFrame)
+            help:SetSize(64, 64)
+            help:SetPoint("TOPLEFT", f.BorderFrame, "TOPLEFT", 43, 19)
+            f.BorderFrame.Tutorial = help
+        end })
+        stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        stub.RunTimers()
+        local MapMove = stub.skins.MapMove
+        f:Show()
+        stub.RunTimers()
+        local function beside()
+            T.eq(help:GetNumPoints(), 1)
+            local point, to, rel, x, y = help:GetPoint(1)
+            T.eq(point, "CENTER"); T.eq(to, mm); T.eq(rel, "LEFT"); T.eq(x, -MapMove.HELP / 2); T.eq(y, 0)
+        end
+        beside()
+        -- With no quest log the zone buttons end short of it too.
+        f.QuestLog:Hide()
+        MapMove.Apply()
+        T.eq(anchor(f.NavBar, "BOTTOMRIGHT")[4], -50 - MapMove.BUTTONS - MapMove.HELP)
+        -- Maximized, the game hides it and its room goes back.
+        f.isMaximized = true
+        help:Hide()
+        MapMove.Apply()
+        T.eq(anchor(f.NavBar, "BOTTOMRIGHT")[4], -50 - MapMove.BUTTONS)
+        f.isMaximized = false
+        help:Show()
+        MapMove.Apply()
+        beside()
+        -- The skin off again: the game's own spot.
+        MapMove.slim = false
+        MapMove.Apply()
+        local point, to, rel, x, y = help:GetPoint(1)
+        T.eq(help:GetNumPoints(), 1)
+        T.eq(point, "TOPLEFT"); T.eq(to, f.BorderFrame); T.eq(rel, "TOPLEFT"); T.eq(x, 43); T.eq(y, 19)
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
 -- The top row's buttons (zone arrows, filter, maximize) have no boxes, just the
 -- chevron. The filter's red "changed" badge is added by the skin.
 T.test("skins: the map's top row buttons are bare chevrons, the filters badge a small X in the accent", function()

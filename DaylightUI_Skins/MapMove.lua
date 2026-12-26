@@ -24,6 +24,7 @@ ns.MapMove = MapMove
 
 MapMove.BAR_HEIGHT = 22
 MapMove.BUTTONS = 70 -- room at the bar's right end for maximize and close
+MapMove.HELP = 28 -- and for the help button, left of maximize
 MapMove.MIN, MapMove.MAX = 0.6, 1.4 -- grip scale range
 MapMove.GRIP = 16
 MapMove.GRIP_LEVEL = 700 -- above the quest log's corner and the quest journal (MapMove.SeatGrip)
@@ -95,6 +96,24 @@ function MapMove.LogBeside(f)
     return type(f.questLogWidth) == "number" and f.questLogWidth or 0
 end
 
+-- The help button hangs over the window's top left corner, where the slim row has
+-- the zone buttons. It goes beside maximize. Returns the room it takes there: the
+-- game hides it on the maximized map.
+local function placeHelp(border, on)
+    local help = type(border) == "table" and border.Tutorial
+    local beside = type(border) == "table" and border.MaximizeMinimizeFrame
+    if not (isFrame(help) and isFrame(beside)) then return 0 end
+    local moved = help:GetPoint(1) == "CENTER"
+    if on and not moved then
+        help:ClearAllPoints()
+        help:SetPoint("CENTER", beside, "LEFT", -MapMove.HELP / 2, 0)
+    elseif not on and moved then
+        help:ClearAllPoints()
+        help:SetPoint("TOPLEFT", border, "TOPLEFT", 43, 19)
+    end
+    return on and help:IsShown() and MapMove.HELP or 0
+end
+
 function MapMove.Slim(f, on)
     local spacer, sc, nav = f.TitleCanvasSpacerFrame, f.ScrollContainer, f.NavBar
     if not (isFrame(spacer) and isFrame(sc) and isFrame(nav) and type(f.minimizedHeight) == "number") then return end
@@ -105,6 +124,7 @@ function MapMove.Slim(f, on)
     local border = f.BorderFrame
     local title = type(border) == "table" and border.TitleContainer
     local bar = MapMove.bar
+    local helpRoom = placeHelp(border, on)
     -- OpenMap sizes the window and restores its own size after anyone else's,
     -- so the map just takes the freed row.
     local sized = not DUI.OpenMap.Loaded()
@@ -134,10 +154,10 @@ function MapMove.Slim(f, on)
         sc:SetPoint("TOPLEFT", spacer, "BOTTOMLEFT", 0, cut)
         nav:SetPoint("TOPLEFT", spacer, "TOPLEFT", 8, -MapMove.NAV_Y)
         -- The spacer ends at the quest log, or without one at the window's
-        -- edge under maximize and close.
+        -- edge under help, maximize and close.
         local log = f.QuestLog
         local logShown = type(log) == "table" and log.IsShown and log:IsShown()
-        nav:SetPoint("BOTTOMRIGHT", spacer, "TOPRIGHT", navX - (logShown and 0 or MapMove.BUTTONS),
+        nav:SetPoint("BOTTOMRIGHT", spacer, "TOPRIGHT", navX - (logShown and 0 or MapMove.BUTTONS + helpRoom),
             -(MapMove.NAV_Y + MapMove.NAV_H))
         if isFrame(title) then title:SetAlpha(0) end
         -- The drag strip sits under the zone buttons, which take their own
