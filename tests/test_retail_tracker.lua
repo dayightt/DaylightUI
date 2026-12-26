@@ -460,3 +460,96 @@ T.test("key timer: on for everyone, a profile from before too", function()
     DaylightUI.DB.RunUpgrades(old)
     T.isnil(old.modules.Quests.keyDetails, "nothing pins it off")
 end)
+
+-- Hands a quest in the way the client and its own code do: the quest leaves the
+-- log, and the game drops the priority if it was on that quest
+-- (SuperTrackEventMixin:OnQuestTurnedIn). It picks nothing in its place.
+local function handIn(id)
+    for i, q in ipairs(QW.state.quests) do if q.id == id then table.remove(QW.state.quests, i); break end end
+    if QW.state.focus == id then QW.state.focus = 0 end
+    stub.FireEvent("QUEST_REMOVED", id, false)
+    stub.FireEvent("QUEST_TURNED_IN", id, 0, 0)
+end
+local function campaignWorld(more, game)
+    local spec = { quests = { QW.quest(1, "Stew"), QW.quest(2, "Trimming the Lightbloom"), QW.quest(3, "Port Detective"),
+        QW.quest(4, "Curious Cultivation") }, campaign = { [2] = true, [3] = true, [4] = true } }
+    for k, v in pairs(more or {}) do spec[k] = v end
+    local _, ns = load(spec, game)
+    local other = false
+    C_SuperTrack.IsSuperTrackingAnything = function() return other or (QW.state.focus or 0) > 0 end
+    _G.C_CampaignInfo = { GetCampaignID = function(id) return id == 3 and 20 or 10 end }
+    stub.onReset[#stub.onReset + 1] = function() _G.C_CampaignInfo = nil end
+    QW.state.focus = 2
+    return ns, function(on) other = on end
+end
+
+T.test("next campaign quest: the same campaign's quest in the log becomes the priority", function()
+    campaignWorld()
+    handIn(2); settle()
+    T.eq(QW.state.focus, 4, "its own campaign before another one listed sooner")
+    handIn(4); settle()
+    T.eq(QW.state.focus, 3, "then any campaign quest")
+    handIn(3); settle()
+    T.eq(QW.state.focus, 0, "never an ordinary quest")
+    clean()
+end)
+
+T.test("next campaign quest: what the player follows stays", function()
+    local _, follow = campaignWorld()
+    QW.state.focus = 1
+    handIn(2); settle()
+    T.eq(QW.state.focus, 1, "another quest")
+    QW.state.focus = 0; follow(true)
+    handIn(4); settle()
+    T.eq(QW.state.focus, 0, "a map pin")
+    clean()
+end)
+
+T.test("next campaign quest: an ordinary hand-in and an untracked quest pick nothing", function()
+    campaignWorld()
+    QW.state.focus = 1
+    handIn(1); settle()
+    T.eq(QW.state.focus, 0)
+    QW.state.quests[2].watched, QW.state.quests[3].watched = false, false
+    handIn(2); settle()
+    T.eq(QW.state.focus, 0, "the player took those off the list")
+    clean()
+end)
+
+T.test("next campaign quest: waits for the talk, the map and the fight to end", function()
+    campaignWorld()
+    local exists, map = UnitExists, WorldMapFrame
+    local talking, mapUp = true, false
+    _G.UnitExists = function(u) if u == "questnpc" then return talking end return exists(u) end
+    _G.WorldMapFrame = { IsShown = function() return mapUp end }
+    handIn(2); settle()
+    T.eq(QW.state.focus, 0, "the giver may be offering the next one")
+    talking, mapUp = false, true; settle()
+    T.eq(QW.state.focus, 0, "map open")
+    mapUp = false; stub.combat = true; settle()
+    T.eq(QW.state.focus, 0, "in a fight")
+    stub.combat = false; settle()
+    T.eq(QW.state.focus, 4)
+    _G.UnitExists, _G.WorldMapFrame = exists, map
+    clean()
+end)
+
+T.test("next campaign quest: the quest just accepted in the talk is left as the game picked it", function()
+    campaignWorld()
+    local exists, talking = UnitExists, true
+    _G.UnitExists = function(u) if u == "questnpc" then return talking end return exists(u) end
+    handIn(2); settle()
+    table.insert(QW.state.quests, QW.quest(5, "Seeking Truth")); SW.state.campaign[5] = true
+    QW.state.focus = 5
+    stub.FireEvent("QUEST_ACCEPTED", 5); talking = false; settle()
+    T.eq(QW.state.focus, 5)
+    _G.UnitExists = exists
+    clean()
+end)
+
+T.test("next campaign quest: Forever keeps the game's own way", function()
+    campaignWorld(nil, "forever")
+    handIn(2); settle()
+    T.eq(QW.state.focus, 0)
+    clean()
+end)

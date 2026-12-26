@@ -412,6 +412,58 @@ function X.FindGroup(id)
 end
 
 -- ---------------------------------------------------------------------
+-- The next campaign quest
+-- ---------------------------------------------------------------------
+
+-- Handing in the priority quest leaves the game with none, and it only picks a new
+-- one when a quest is accepted. After a campaign quest, the next one already in the
+-- tracker becomes the priority, unless something else is being followed by then.
+X.NEXT_WAIT = 1       -- seconds after the hand-in, and between looks while busy
+
+-- The quest giver may be about to offer the next one, which the game picks by itself.
+-- An open map would redraw its pins from this code, and a fight has no need for it.
+local function busy()
+    if InCombatLockdown() or UnitExists("questnpc") or UnitExists("npc") then return true end
+    return type(WorldMapFrame) == "table" and WorldMapFrame:IsShown() == true
+end
+
+-- The same campaign first, then the log's order. A quest taken off the tracker stays off.
+function X.NextCampaign(campaign)
+    local best, bestSame, bestIndex
+    local _, _, indexOf = ns.Data.Headers()
+    for id, index in pairs(indexOf) do
+        if X.IsCampaign(id) and not X.Skips(id) and ql("IsFailed", id) ~= true and ns.Tracker.Shown(id) then
+            local same = campaign ~= nil and num(call(api(C_CampaignInfo, "GetCampaignID"), id)) == campaign
+            if not best or (same and not bestSame) or (same == bestSame and index < bestIndex) then
+                best, bestSame, bestIndex = id, same, index
+            end
+        end
+    end
+    return best
+end
+
+local handedIn, looking = nil, false
+local function pickNext()
+    looking = false
+    if busy() then
+        looking = true
+        C_Timer.After(X.NEXT_WAIT, pickNext)
+        return
+    end
+    if call(api(C_SuperTrack, "IsSuperTrackingAnything")) ~= false then return end
+    local id = X.NextCampaign(handedIn)
+    if id then DUI.SafeCall(C_SuperTrack.SetSuperTrackedQuestID, id) end
+end
+
+function X.HandedIn(id)
+    if not num(id) or not X.IsCampaign(id) then return end
+    handedIn = num(call(api(C_CampaignInfo, "GetCampaignID"), id))
+    if looking then return end
+    looking = true
+    C_Timer.After(X.NEXT_WAIT, pickNext)
+end
+
+-- ---------------------------------------------------------------------
 -- Events
 -- ---------------------------------------------------------------------
 
@@ -421,7 +473,7 @@ X.EVENTS = { TRACKED_RECIPE_UPDATE = true, CONTENT_TRACKING_UPDATE = true, PERKS
     NEIGHBORHOOD_INITIATIVE_UPDATED = true, TRACKING_TARGET_INFO_UPDATE = false, TRACKABLE_INFO_UPDATE = false,
     BAG_UPDATE_DELAYED = false, CURRENCY_DISPLAY_UPDATE = false, GET_ITEM_INFO_RECEIVED = false,
     PERKS_ACTIVITY_COMPLETED = true, TRANSMOG_COLLECTION_SOURCE_ADDED = true, HOUSE_DECOR_ADDED_TO_CHEST = true,
-    QUEST_ACCEPTED = false, PLAYER_ENTERING_WORLD = false, ZONE_CHANGED_NEW_AREA = false }
+    QUEST_ACCEPTED = false, QUEST_TURNED_IN = false, PLAYER_ENTERING_WORLD = false, ZONE_CHANGED_NEW_AREA = false }
 
 local function sound(name)
     local id = api(SOUNDKIT, name)
@@ -454,6 +506,8 @@ function X.OnEvent(event, a, b)
         if has(api(call(api(C_PerksActivities, "GetTrackedPerksActivities")), "trackedIDs"), a) then
             sound("TRADING_POST_UI_COMPLETING_ACTIVITIES")
         end
+    elseif event == "QUEST_TURNED_IN" then
+        return X.HandedIn(a)
     elseif event == "QUEST_ACCEPTED" then
         -- Walking into a world quest or bonus objective has its own sound.
         if num(a) and ql("IsQuestTask", a) == true and ql("IsQuestBounty", a) ~= true then

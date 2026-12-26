@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", changed = {
+    { version = "Unreleased", new = {
+        { "Quest tracker", "Hand in a campaign quest and the next one in your tracker becomes your priority quest, so the marker leads you there. If you're already following something else, that stays", "retail" },
+    }, changed = {
         { "Tooltips", "A player's class and spec are in their class color on Simple and Very simple tooltips too", "both" },
     }, fixed = {
         { "Tooltips", "A guild named after a class, like Warrior, keeps its name on tooltips that show talent specs", "forever" },
