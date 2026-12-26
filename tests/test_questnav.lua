@@ -62,7 +62,7 @@ end
 local function load(spec)
     local nav, map = { on = true }, {}
     local world = QW.world(spec.world or { quests = {} })
-    stub.Load({ quests = true, before = function()
+    stub.Load({ quests = true, game = spec.game, before = function()
         world()
         navWorld(nav)
         mapWorld(map)
@@ -145,6 +145,42 @@ T.test("quest marker: every look builds and off-screen shows the arrow", functio
     T.truthy(f.body:IsShown() and f.arrow:IsShown(), "back on screen: both, crossing")
     for _ = 1, 10 do stub.RunOnUpdate(f, 0.1) end
     T.falsy(f.arrow:IsShown()); T.eq(f.body:GetAlpha(), 1)
+end)
+
+-- Seen in game: in a dungeon, its map open, a target outside had a "valid" screen spot
+-- and no distance, and the marker jumped around the screen.
+T.test("quest marker: in a dungeon, a spot with no distance shows nothing", function()
+    local ns, nav = load({})
+    local f = ns.Nav.Frame()
+    local function alpha()
+        for _ = 1, 30 do stub.RunOnUpdate(f, 0.1) end
+        return f:GetAlpha()
+    end
+    local distance = 120
+    C_Navigation.GetDistance = function() return distance end
+    stub.instance = "party"
+    T.truthy(alpha() > 0.9, "a spot in the dungeon shows")
+    distance = stub.Secret(50)
+    T.truthy(alpha() > 0.9, "a secret distance is still a distance")
+    distance = nil
+    T.truthy(alpha() < 0.05, "no distance, no marker: " .. alpha())
+    T.truthy(ns.Nav.Trail():GetAlpha() < 0.05, "and no breadcrumbs")
+    stub.instance = nil
+    T.truthy(alpha() > 0.9, "out in the world it is left as it was")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Retail's GetDistance returns nothing wherever the client restricts your position, as it can in
+-- dungeons, and the game's own marker still shows there.
+T.test("quest marker: on retail, a marker with no distance still shows in a dungeon", function()
+    local ns, nav = load({ game = "retail" })
+    C_Navigation.GetDistance = function() return nil end
+    stub.instance = "party"
+    local f = ns.Nav.Frame()
+    for _ = 1, 30 do stub.RunOnUpdate(f, 0.1) end
+    T.truthy(f:GetAlpha() > 0.9, "the marker shows, alpha " .. f:GetAlpha())
+    stub.instance = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("quest marker: a secret distance shows nothing, no error", function()
