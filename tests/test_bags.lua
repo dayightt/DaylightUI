@@ -5795,8 +5795,8 @@ T.test("bags: retail's gear that is Warbound until equipped says WuE", function(
     T.eq(ns.Items.Parts(btn).bind:GetText(), "", "an empty slot")
 end)
 
--- Item levels on gear: on for a new retail profile, off for everyone who already had one.
-T.test("bags: item levels are on for new retail profiles and off on Forever", function()
+-- Item levels on gear: on for everyone on retail, off on Forever until turned on.
+T.test("bags: item levels are on for a new retail profile and off on Forever", function()
     for _, game in ipairs({ "forever", "retail" }) do
         local on = game == "retail"
         local DUI = stub.Load({ bags = true, game = on and "retail" or nil, before = setup })
@@ -5812,41 +5812,22 @@ T.test("bags: item levels are on for new retail profiles and off on Forever", fu
     end
 end)
 
-T.test("bags: a retail profile from before keeps item levels as they were", function()
+T.test("bags: item levels come on for retail players from before too, and a saved off stays off", function()
     local Check = require("release_check")
+    local KEYS = { "showLevel", "bank.showLevel", "viewer.showLevel" }
     local function load(saved, game)
         local DUI = stub.Load({ bags = true, game = game, before = function() setup(); _G.DaylightUIDB = saved end })
         stub.RunTimers()
         return DUI
     end
-    local KEYS = { "showLevel", "bank.showLevel", "viewer.showLevel" }
-    local function player(from, change)
-        local saved = Check.Copy(require(from).saved)
-        for _, p in pairs(saved.profileData) do
-            p.bagLevels1 = nil
-            p.modules.Bags = p.modules.Bags or {}
-            if change then change(p.modules.Bags) end
-        end
-        return saved
-    end
-    -- A WoW: Forever profile taken to retail had them off too, also after a session
-    -- on Forever with this version.
-    local there = load(player("release_data"), nil)
-    T.eq(there:Get("Bags", "showLevel"), false)
-    stub.FireEvent("PLAYER_LOGOUT")
-    local moved = Check.Copy(_G.DaylightUIDB)
-    for what, saved in pairs({ retail = player("release_data_retail"), forever = player("release_data"), moved = moved }) do
-        local DUI = load(saved, "retail")
-        for _, key in ipairs(KEYS) do T.eq(DUI:Get("Bags", key), false, what .. " " .. key) end
-        T.falsy(DUI:Get("Bags", "bank.ownLook"), what .. ": the bank still follows the bags")
+    for game, from in pairs({ retail = "release_data_retail", forever = "release_data" }) do
+        local on = game == "retail"
+        local DUI = load(Check.Copy(require(from).saved), on and "retail" or nil)
+        for _, key in ipairs(KEYS) do T.eq(DUI:Get("Bags", key), on, game .. " " .. key) end
+        T.falsy(DUI:Get("Bags", "bank.ownLook"), game .. ": the bank still follows the bags")
+        DUI:Set("Bags", "showLevel", not on)
         stub.FireEvent("PLAYER_LOGOUT")
-        DUI = load(Check.Copy(_G.DaylightUIDB), "retail")
-        T.eq(DUI:Get("Bags", "showLevel"), false, what .. ": and the login after")
-        DUI:Set("Bags", "showLevel", true)
-        stub.FireEvent("PLAYER_LOGOUT")
-        DUI = load(Check.Copy(_G.DaylightUIDB), "retail")
-        T.eq(DUI:Get("Bags", "showLevel"), true, what .. ": turned on, it stays on")
+        DUI = load(Check.Copy(_G.DaylightUIDB), on and "retail" or nil)
+        T.eq(DUI:Get("Bags", "showLevel"), not on, game .. ": the player's own pick stays")
     end
-    local DUI = load(player("release_data_retail", function(b) b.showLevel = true end), "retail")
-    T.eq(DUI:Get("Bags", "showLevel"), true, "already on stays on")
 end)

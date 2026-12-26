@@ -927,19 +927,6 @@ function DB.SocialOff(p)
     if p.modules.Social.enabled == nil then p.modules.Social.enabled = false end
 end
 
--- Retail's bags show item levels on new profiles. One made before then keeps them off
--- until the player turns them on under Bags, and so does one brought over from Forever.
-function DB.BagLevelsOff(p)
-    if type(p.modules) ~= "table" then p.modules = {} end
-    if type(p.modules.Bags) ~= "table" then p.modules.Bags = {} end
-    local bags = p.modules.Bags
-    if bags.showLevel == nil then bags.showLevel = false end
-    for _, k in ipairs({ "bank", "viewer" }) do
-        if type(bags[k]) ~= "table" then bags[k] = {} end
-        if bags[k].showLevel == nil then bags[k].showLevel = false end
-    end
-end
-
 -- Bar ends became one setting per end. Where one switch covered both ends,
 -- the saved choice is split so each end looks as it did: the data bar's
 -- angled (now its left end) gives its right end the same, and the loot
@@ -1020,12 +1007,6 @@ function DB.UpgradeProfile(p)
     if type(p) == "table" and not p.classReminders1 then
         p.classReminders1 = true
         DB.ClassRemindersOff(p)
-    end
-    -- Marked done on retail only: off is Forever's default, so nothing saved there would
-    -- keep it off once the profile is used on retail.
-    if DUI.IS_RETAIL and type(p) == "table" and not p.bagLevels1 then
-        p.bagLevels1 = true
-        DB.BagLevelsOff(p)
     end
     if type(p) == "table" and not p.barEnds1 then
         p.barEnds1 = true
@@ -1164,7 +1145,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, socialRetail1 = true, ahDisenchant1 = true, classReminders1 = true, bagLevels1 = DUI.IS_RETAIL or nil, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, socialRetail1 = true, ahDisenchant1 = true, classReminders1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil
