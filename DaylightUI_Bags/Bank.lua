@@ -496,6 +496,9 @@ function Bank.Build()
               onClick = function()
                   if Bank.bankType then call(bankFn("AutoDepositItemsIntoBank"), Bank.bankType) end
               end },
+            { key = "stackButton", icon = ns.BankStacks.ICON, title = L["Add to existing stacks"],
+              desc = L["Puts every item from your bags that this bank already holds into it, filling its stacks first. Everything else stays in your bags."],
+              onClick = function() ns.BankStacks.Run() end },
             { key = "slotsButton", icon = W.SLOTS_ICON, title = L["Bank bag slots"],
               desc = L["Show the bank's bag slots: drag a bag out, or drop one in."],
               onClick = function(w)

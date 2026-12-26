@@ -35,6 +35,7 @@ Disenchant.lua
 Guard.lua
 Prep.lua
 Slots.lua
+BankStacks.lua
 Bank.lua
 Viewer.lua
 Currency.lua
