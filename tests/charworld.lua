@@ -32,6 +32,8 @@ end
 function CW.TipLines(x)
     local lines = { { type = 0, leftText = x.name } }
     if x.loading then return lines end
+    -- Retail's own level line; a link can give another number for old gear.
+    if x.tipLevel then lines[#lines + 1] = { type = 31, leftText = "Item Level " .. x.tipLevel } end
     if x.enchant then lines[#lines + 1] = { type = 15, leftText = string.format(ENCHANTED_TOOLTIP_LINE, x.enchant) } end
     for _, text in ipairs(x.equip or {}) do lines[#lines + 1] = { type = 0, leftText = "Equip: " .. text } end
     return lines

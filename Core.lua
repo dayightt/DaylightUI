@@ -357,11 +357,14 @@ local function plainValue(v)
     if issecretvalue and issecretvalue(v) then return nil end
     return v
 end
-function DUI.ItemLevel(link)
-    if (type(link) ~= "string" and type(link) ~= "number") or not (C_Item and C_Item.GetItemInfoInstant) then return nil end
+local function hasLevel(link)
+    if (type(link) ~= "string" and type(link) ~= "number") or not (C_Item and C_Item.GetItemInfoInstant) then return false end
     local ok, _, _, _, equip, _, class = pcall(C_Item.GetItemInfoInstant, link)
     equip, class = ok and plainValue(equip) or nil, ok and plainValue(class) or nil
-    if not DUI.LEVEL_CLASSES[class] or type(equip) ~= "string" or DUI.NO_LEVEL[equip] then return nil end
+    return DUI.LEVEL_CLASSES[class] == true and type(equip) == "string" and not DUI.NO_LEVEL[equip]
+end
+function DUI.ItemLevel(link)
+    if not hasLevel(link) then return nil end
     local level
     if C_Item.GetDetailedItemLevelInfo then
         local okL, v = pcall(C_Item.GetDetailedItemLevelInfo, link)
@@ -374,6 +377,53 @@ function DUI.ItemLevel(link)
     if type(level) == "number" and level > 0 then return level end
     return nil
 end
+
+-- The level an item's own tooltip data gives, or nil. "Item Level 79 (541)" is 79.
+DUI.LEVEL_LINE = 31
+function DUI.TooltipLevel(data)
+    local lines = type(data) == "table" and plainValue(data.lines) or nil
+    if type(lines) ~= "table" then return nil end
+    local kind = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemLevel or DUI.LEVEL_LINE
+    for _, line in ipairs(lines) do
+        if plainValue(line.type) == kind then
+            local text = plainValue(line.leftText)
+            text = type(text) == "string" and text:gsub("|c%x%x%x%x%x%x%x%x", "") or ""
+            return tonumber(text:match("%d+"))
+        end
+    end
+    return nil
+end
+
+-- A bag item's level. Retail scaled old gear down, and a link alone can still give the
+-- level from before (541 for a cloak that is 79), so there the item in the slot is
+-- asked: its tooltip's own number, kept per link until something can change it.
+local slotLevels, slotLevelCount = {}, 0
+DUI.SLOT_LEVELS_MAX = 2000
+function DUI.SlotLevel(bag, slot, link)
+    if not DUI.IS_RETAIL then return DUI.ItemLevel(link) end
+    if not hasLevel(link) then return nil end
+    if slotLevels[link] then return slotLevels[link] end
+    local tip = C_TooltipInfo and C_TooltipInfo.GetBagItem
+    if tip then
+        local ok, data = DUI.SafeReturn(tip, bag, slot)
+        local level = ok and DUI.TooltipLevel(plainValue(data)) or nil
+        if level then
+            if slotLevelCount >= DUI.SLOT_LEVELS_MAX then wipe(slotLevels); slotLevelCount = 0 end
+            slotLevels[link], slotLevelCount = level, slotLevelCount + 1
+            return level
+        end
+    end
+    if C_Item.GetCurrentItemLevel and ItemLocation then
+        local ok, level = DUI.SafeReturn(function()
+            local at = ItemLocation:CreateFromBagAndSlot(bag, slot)
+            return C_Item.DoesItemExist(at) and C_Item.GetCurrentItemLevel(at) or nil
+        end)
+        level = ok and plainValue(level) or nil
+        if type(level) == "number" and level > 0 then return level end
+    end
+    return DUI.ItemLevel(link)
+end
+local function forgetSlotLevels() wipe(slotLevels); slotLevelCount = 0 end
 
 -- A game format string ("You receive loot: %sx%d.") as a Lua pattern with
 -- its holes as captures; positional holes ("%1$s") too. Nil for anything but
@@ -886,6 +936,9 @@ local function readRestrictions()
         if name ~= "Chat" then active[t] = RA.IsAddOnRestrictionActive(t) == true or nil end
     end
 end
+
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", forgetSlotLevels)
+DUI.RegisterEvent("PLAYER_LEVEL_UP", forgetSlotLevels)
 
 if R and RS and RA and RA.IsAddOnRestrictionActive then
     DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", function(_, t, state)

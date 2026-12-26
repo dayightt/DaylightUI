@@ -573,7 +573,6 @@ local function itemFactsOf(info)
             loaded = name ~= nil and c.maxStack ~= nil
         end
     end
-    if c.classID == C.weapon or c.classID == C.armor then c.itemLevel = DaylightUI.ItemLevel(info.hyperlink or info.itemID) end
     if loaded and key ~= nil then
         if itemFactsN >= Search.ITEM_FACTS_MAX then wipe(itemFacts); itemFactsN = 0 end
         local keep = {}
@@ -605,7 +604,7 @@ function Search.Facts(bag, slot, info, quest, into)
         f.craftingReagent = c.reagent
         f.maxStack, f.bindType = c.maxStack, c.bindType
     end
-    f.itemLevel = c.itemLevel
+    if c.classID == C.weapon or c.classID == C.armor then f.itemLevel = ns.Items.Level(bag, slot, info) end
     if C_Container.GetContainerItemEquipmentSetInfo then
         local ok, yes, names = pcall(C_Container.GetContainerItemEquipmentSetInfo, bag, slot)
         f.inSet = ok and yes == true

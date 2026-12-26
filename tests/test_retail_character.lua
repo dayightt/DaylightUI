@@ -940,3 +940,11 @@ T.test("retail reputation: watch, at war and inactive are the game's calls", fun
     for _, t in ipairs(page.pane.toggles) do t:Click(); stub.RunTimers() end
     T.deq(CW.Calls("Watch"), { 1 }); T.deq(CW.Calls("AtWar"), { 1 }); T.deq(CW.Calls("SetFactionActive"), { { 1, false } })
 end)
+
+-- Old gear the game scaled down: the link says 541, the item's tooltip 79.
+T.test("retail character: a worn item shows its tooltip's level, not its link's", function()
+    local _, ns = open({ class = "WARRIOR", specIndex = 1, items = {
+        Back = CW.item("Swarmcaller's Shroud", { level = 541, tipLevel = 79 }), Head = CW.item("Helm", { level = 250 }) } })
+    T.eq(ns.Gear.Read("Back").level, 79)
+    T.eq(ns.Gear.Read("Head").level, 250, "no level line: the link's, as before")
+end)

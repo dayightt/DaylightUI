@@ -65,7 +65,15 @@ function Gear.SlotId(key)
     if e then return e[1], e[2] end
 end
 
-local function levelOf(link)
+-- Retail scaled old gear down and a link alone can give the level from before, so
+-- there the worn item's own tooltip is asked first.
+local function levelOf(link, id, unit)
+    local tip = DUI.IS_RETAIL and link and C_TooltipInfo and C_TooltipInfo.GetInventoryItem
+    if tip then
+        local okT, data = DUI.SafeReturn(tip, unit, id)
+        local worn = okT and DUI.TooltipLevel(data) or nil
+        if worn then return worn end
+    end
     local get = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
     if not (link and get) then return nil end
     local ok, level = pcall(get, link)
@@ -176,7 +184,7 @@ function Gear.Read(key, repairAt, unit)
     e.name = link and string.match(link, "%[(.-)%]")
     e.quality = GetInventoryItemQuality(unit, id) or e.quality
     e.icon = icon
-    e.level = levelOf(link)
+    e.level = levelOf(link, id, unit)
     e.link = link
     e.enchant = Gear.Enchant(link, id, unit)
     local cur, max

@@ -191,6 +191,14 @@ function Items.HoldInfo(on)
     if holding <= 0 then holding = 0; wipe(heldInfo) end
 end
 
+-- The level of the gear in a slot. A saved copy has the level it was saved with.
+function Items.Level(bag, slot, info)
+    if info.itemLevel then return info.itemLevel end
+    local link = info.hyperlink or info.itemID
+    if ns.Saved.Is(bag) then return DUI.ItemLevel(link) end
+    return DUI.SlotLevel(bag, slot, link)
+end
+
 function Items.InfoAt(bag, slot)
     if holding > 0 and type(bag) == "number" and type(slot) == "number" and heldAt == GetTime() then
         local key = bag * 1024 + slot
@@ -1367,8 +1375,9 @@ function Items.Details(btn, info, bag, slot)
     local level
     if info and setting(btn, "showLevel") then
         local item = info.hyperlink or info.itemID
-        level = DUI.ItemLevel(item)
-        if not level and item and C_Item.GetItemInfo then
+        level = Items.Level(bag, slot, info)
+        -- On retail a level read before the item has loaded can be the wrong one.
+        if (not level or DUI.IS_RETAIL) and item and C_Item.GetItemInfo then
             local ok, name = pcall(C_Item.GetItemInfo, item)
             if ok and name == nil then pending = true end
         end

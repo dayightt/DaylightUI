@@ -6,7 +6,7 @@
 -- Per character in DB.Character().inventory = { class, spec, money, time, bags, bank,
 -- bankTime }; the account bank once in DB.Root().accountBank = { tabs, money,
 -- time }. A container is { section, size, family, items }, an item is
--- { link, count, icon, quality, bound }. Kept short because every character's
+-- { link, count, icon, quality, bound, level (gear, retail only) }. Kept short because every character's
 -- bank ends up in the saved file.
 --
 -- Shown through fake container ids starting at Saved.BASE. Items.InfoAt,
@@ -34,10 +34,17 @@ local function bankType(name) return Enum and Enum.BankType and Enum.BankType[na
 
 -- Reading the game's containers
 
+-- On retail a link alone can give an old piece's level from before the game scaled it
+-- down, so the real one is saved while the item is at hand.
+local function levelOf(id, slot, info)
+    return DUI.IS_RETAIL and ns.Items.Level(id, slot, info) or nil
+end
+
 -- Whether a saved record still says what a slot holds now.
-local function same(rec, info)
+local function same(rec, info, level)
     return type(rec) == "table" and rec[1] == info.hyperlink and rec[2] == (info.stackCount or 1)
         and rec[3] == info.iconFileID and rec[4] == info.quality and rec[5] == (info.isBound and true or nil)
+        and (level == nil or rec[6] == level)
 end
 
 -- One container as it is now (nil if it has no slots). prev is its last saved
@@ -56,17 +63,18 @@ local function read(id, section, prev)
         local info = ns.Items.InfoAt(id, slot)
         local has = type(info) == "table" and info.iconFileID
         local rec = old and old[slot]
+        local level = has and levelOf(id, slot, info) or nil
         if items then
             if has then
-                items[slot] = (rec and same(rec, info)) and rec
-                    or { info.hyperlink, info.stackCount or 1, info.iconFileID, info.quality, info.isBound and true or nil }
+                items[slot] = (rec and same(rec, info, level)) and rec
+                    or { info.hyperlink, info.stackCount or 1, info.iconFileID, info.quality, info.isBound and true or nil, level }
             end
-        elseif (has and not same(rec, info)) or (not has and rec ~= nil) then
+        elseif (has and not same(rec, info, level)) or (not has and rec ~= nil) then
             -- The first change: what came before it is kept as it was.
             items = {}
             for s = 1, slot - 1 do items[s] = old[s] end
             if has then
-                items[slot] = { info.hyperlink, info.stackCount or 1, info.iconFileID, info.quality, info.isBound and true or nil }
+                items[slot] = { info.hyperlink, info.stackCount or 1, info.iconFileID, info.quality, info.isBound and true or nil, level }
             end
         end
     end
@@ -457,6 +465,7 @@ function Saved.Info(id, slot)
     if not info then
         local link = rec[1]
         info = { hyperlink = link, stackCount = rec[2] or 1, iconFileID = rec[3], quality = rec[4], isBound = rec[5] == true,
+                 itemLevel = rec[6],
                  itemID = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil }
         infos[rec] = info
     end
