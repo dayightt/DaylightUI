@@ -1097,8 +1097,16 @@ function Fx.OnCooldown(item, ending)
         local ok, ch = pcall(C_Spell.GetSpellCharges, sid)
         if ok and type(ch) == "table" then
             local cur, mx = ch.currentCharges, ch.maxCharges
-            if secret(cur) or secret(mx) then return nil end
-            if type(cur) == "number" and type(mx) == "number" and mx > 1 then return cur == 0 end
+            if secret(mx) then return nil end
+            if type(mx) == "number" and mx > 1 then
+                if not secret(cur) then
+                    if type(cur) == "number" then return cur == 0 end
+                -- In a fight the count is secret. Not recharging means it's full, and
+                -- the spell's own cooldown, read below, only runs with no charge left.
+                elseif clean(ch.isActive) == false then
+                    return false
+                end
+            end
         end
     end
     if type(C_Spell.GetSpellCooldown) ~= "function" then return nil end

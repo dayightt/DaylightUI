@@ -2417,6 +2417,43 @@ T.test("cdm effects: glow when usable (Revenge after a block), off cooldown only
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- In a fight the game hides how many charges are left, but never the most a spell can
+-- hold, whether it's recharging, or whether its cooldown runs (which it does only with
+-- no charge left). The glow stayed on through the whole recharge.
+T.test("cdm effects: in a fight, a spell out of charges stops its usable glow until one is back", function()
+    local DUI, AB, set, ess = fxWorld()
+    local cds, charges = withCooldowns(ess)
+    C_Spell.IsSpellUsable = function() return true, false end
+    local Fx = AB.CdmEffects
+    set.pieces[11].usableGlow = true
+    set.pieces[11].onCd = "fade"
+    local function now(cur, active, gcd)
+        charges[111] = { currentCharges = stub.combat and stub.Secret(cur) or cur, maxCharges = 2, isActive = cur < 2 }
+        cds[111] = { startTime = stub.combat and stub.Secret(1) or 1, duration = stub.combat and stub.Secret(8) or 8,
+                     isActive = active, isOnGCD = gcd }
+        stub.FireEvent("SPELL_UPDATE_CHARGES"); cdEvent()
+    end
+    now(2, false)
+    pass(AB)
+    T.truthy(Fx.GlowShown(ess[1]), "both charges: glows")
+    stub.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+    now(1, true, true)
+    T.truthy(Fx.GlowShown(ess[1]), "one left, on the global cooldown: still glows")
+    now(1, false)
+    T.truthy(Fx.GlowShown(ess[1]), "one left, recharging: still glows")
+    now(0, true)
+    T.falsy(Fx.GlowShown(ess[1]), "none left: no glow")
+    T.eq(ess[1]:GetAlpha(), 0.4, "and On cooldown Fade applies")
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "power ticking in doesn't light it")
+    now(1, false)
+    T.truthy(Fx.GlowShown(ess[1]), "a charge is back: glows")
+    T.eq(ess[1]:GetAlpha(), 1)
+    stub.combat = false
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Reactive spells like Riposte or Overpower should pop up when usable.
 T.test("cdm effects: When not usable Hide hides it until castable (short of power counts), shown when the game won't say", function()
     local DUI, AB, set, ess = fxWorld()

@@ -46,6 +46,47 @@ T.test("retail cdm: a paladin's pieces are claimed from the game's rows, one lay
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("retail cdm: in a fight, Holy Shock out of charges stops its usable glow until one is back", function()
+    local _, AB, D = world({ spec = HOLY })
+    local id = CW.ID(SHOCK, ESSENTIAL)
+    local set = D.Ensure(HOLY)
+    D.AddPiece(set, id, "icon", 0, 0)
+    set.pieces[id].usableGlow = true
+    local oldCharges, oldCooldown, oldUsable = C_Spell.GetSpellCharges, C_Spell.GetSpellCooldown, C_Spell.IsSpellUsable
+    local cur, active = 2, false
+    local function hide(v) return stub.combat and stub.inGame == 0 and stub.Secret(v) or v end
+    C_Spell.IsSpellUsable = function() return true, false end
+    C_Spell.GetSpellCharges = function(sid)
+        if sid ~= SHOCK then return nil end
+        return { currentCharges = hide(cur), maxCharges = 2, cooldownStartTime = hide(cur < 2 and 1 or 0),
+                 cooldownDuration = hide(8), chargeModRate = 1, isActive = cur < 2 }
+    end
+    C_Spell.GetSpellCooldown = function(sid)
+        local on = sid == SHOCK and active
+        return { startTime = hide(on and GetTime() or 0), duration = hide(on and 8 or 0), modRate = 1,
+                 isEnabled = true, isActive = on, isOnGCD = false }
+    end
+    local function now(c, a)
+        cur, active = c, a
+        stub.FireEvent("SPELL_UPDATE_CHARGES")
+        stub.FireEvent("SPELL_UPDATE_COOLDOWN", SHOCK, SHOCK); stub.RunTimers()
+    end
+    pass(AB)
+    local item, Fx = CW.Item(id), AB.CdmEffects
+    T.truthy(Fx.GlowShown(item), "both charges: glows")
+    stub.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+    now(1, false)
+    T.truthy(Fx.GlowShown(item), "one left: still glows")
+    now(0, true)
+    T.falsy(Fx.GlowShown(item), "none left: no glow")
+    now(1, false)
+    T.truthy(Fx.GlowShown(item), "a charge is back: glows")
+    stub.combat = false
+    C_Spell.GetSpellCharges, C_Spell.GetSpellCooldown, C_Spell.IsSpellUsable = oldCharges, oldCooldown, oldUsable
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("retail cdm: spec swap", function()
     local _, AB, D, R = world()
     local id = CW.ID(BLADE, ESSENTIAL)
