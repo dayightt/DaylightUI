@@ -419,6 +419,17 @@ end
 -- out, when its spot has settled. Many calls collapse into one pass.
 Bars.PaintBacksSoon = DUI.Soon(function() DUI.SafeCall(Bars.PaintBacks) end)
 
+-- Retail's extra action button wears the look all bars share. The art around it is a
+-- texture on the button that the game only ever sets and shows, so its alpha sticks.
+-- Forever has the button's frame but never uses it.
+function Bars.SkinExtra()
+    local b = _G.ExtraActionButton1
+    if not DUI.IS_RETAIL or type(b) ~= "table" then return end
+    if type(b.style) == "table" and b.style.SetAlpha then b.style:SetAlpha(0) end
+    ns.Skin.SetBar(b, "extra")
+    ns.Skin.Apply(b)
+end
+
 function Bars.SkinAll()
     DUI.SafeCall(Bars.PaintBacks)
     for _, def in ipairs(Bars.DEFS) do
@@ -430,6 +441,7 @@ function Bars.SkinAll()
         end
     end
     ns.Park.SkinLeave()
+    DUI.SafeCall(Bars.SkinExtra)
     ns.PadSkin.Apply()
 end
 

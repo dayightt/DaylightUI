@@ -684,9 +684,10 @@ function Skin.UpdateEmpty(btn, snap)
     -- A controller's crosses keep their shape, since those buttons are always there.
     -- The game hides an empty pet slot itself and shows it only while a pet action is
     -- dragged, so one that shows is a drop target and keeps its see-through backing.
-    -- An empty totem slot is where a totem is picked, so it shows the same way.
+    -- An empty totem slot is where a totem is picked, so it shows the same way. The
+    -- extra action button is only up empty while its key is being set.
     local hidden = empty and Skin.hideEmpty and not padButtons[btn] and not petButtons[btn]
-        and barOf[btn] ~= "totem"
+        and barOf[btn] ~= "totem" and barOf[btn] ~= "extra"
     local back = hidden and 0 or empty and Skin.EMPTY_ALPHA or 1
     local key = (hidden or parts.L.keybind == false) and 0 or 1
     local hl = hidden and 0 or 1
