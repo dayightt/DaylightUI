@@ -3,7 +3,7 @@
 -- (Viewer.lua) shows them anywhere: your bank away from a banker, your other
 -- characters' bags and banks.
 --
--- Per character in DB.Character().inventory = { class, money, time, bags, bank,
+-- Per character in DB.Character().inventory = { class, spec, money, time, bags, bank,
 -- bankTime }; the account bank once in DB.Root().accountBank = { tabs, money,
 -- time }. A container is { section, size, family, items }, an item is
 -- { link, count, icon, quality, bound }. Kept short because every character's
@@ -122,6 +122,7 @@ local function mine()
     local inv = c.inventory
     local _, class = UnitClass("player")
     if type(class) == "string" then inv.class = class end
+    if DUI.MySpec then inv.spec = DUI.MySpec() end
     return inv
 end
 

@@ -58,6 +58,14 @@ Sample.ENEMY_KINDS = {
     { key = "quest", label = "Quest", on = "questBar" },
     { key = "caster", label = "Caster", on = "casterBar" },
 }
+
+Sample.kickView = "wait" -- Cast Bar page chips while Interrupt colors is on: which of its colors to show
+Sample.KICK_VIEWS = {
+    { key = "kicklocked", label = "Locked", look = "locked", retail = true },
+    { key = "kickwait", label = "On cooldown", look = "wait" },
+    { key = "kickready", label = "Ready", look = "ready" },
+}
+
 -- What each choice makes the enemy: its kind (as Plate.MobKind returns) and how
 -- the game would show it.
 Sample.KIND_AS = {
@@ -211,7 +219,7 @@ Sample.PARTS = {
     { label = "DoT skull", at = at("dotSkull"), keys = { "dotSkull", "dotSkullPos", "dotSkullX", "dotSkullY" },
       move = { spot = SKULL("Pos"), x = SKULL("X"), y = SKULL("Y") } },
     { label = "Cast bar", at = at("cast"),
-      keys = { "castHeight", "castFill", "castColor", "media.cast", "media.castFont",
+      keys = { "castHeight", "castFill", "castColor", "castKickColor", "media.cast", "media.castFont",
                "castX", "castY", "friendly.cast", "friendly.castWhen" },
       move = { home = castHome, x = { "castX" }, y = { "castY" } },
       size = { h = { "castHeight" } } },
@@ -385,9 +393,10 @@ end
 
 local NONE = {}
 
--- The first n items of a list.
+-- The first n items of a list, none without one (the friendly NPC carries no buffs).
 local function first(list, n)
     local out = {}
+    list = list or NONE
     for i = 1, math.min(#list, tonumber(n) or #list) do out[i] = list[i] end
     return out
 end
@@ -459,7 +468,7 @@ local function paintNames(p, c, u)
     if not Plate.Owned("name") then name = nameColor(p, c, u) end
     p.name:SetText(name)
     Plate.ShowGroupMark(p, u.party == true and (c.partyMark or "none") ~= "none")
-    Plate.ShowClassIcon(p, u.class)
+    Plate.ShowClassIcon(p, u.class, "sample")
     -- An enemy player represents the other faction (factionIcon), any enemy a flagged one (pvpIcon).
     local other
     if (u.otherFaction and c.factionIcon == true) or (c.pvpIcon == true and not p.friendly) then
@@ -646,6 +655,7 @@ local function refresh(s, width, maxH)
     Plate.UpdateTarget(p)
     Plate.ShowFocus(p, s.id == "target" and not friendly and c.groupFocus == true)
 
+    if u.cast then u.cast.look = s.id == "cast" and Sample.kickView or "ready" end
     Cast.ShowSample(p, Cast.Wanted(p) and u.cast or nil)
     Auras.ShowSample(p, "debuffs", (not friendly and c.debuffs) and first(u.debuffs, c.maxDebuffs) or NONE)
     Auras.ShowSample(p, "cc", (not friendly and c.cc) and u.cc or NONE)
@@ -735,6 +745,13 @@ function Sample.New(id, parent)
                 end
             end
         end
+        if s.id == "cast" and ns.cfg.castKickColor == true then
+            for _, v in ipairs(Sample.KICK_VIEWS) do
+                if DUI.IS_RETAIL or not v.retail then
+                    list[#list + 1] = { key = v.key, label = L[v.label], on = Sample.kickView == v.look }
+                end
+            end
+        end
         if s.id ~= "friendly" and s.p.execOn then
             list[#list + 1] = { key = "execute", label = L["Execute range"], on = Sample.inExecute }
         end
@@ -752,6 +769,12 @@ function Sample.New(id, parent)
         if key == "guild" or key == "job" then
             Sample.enemyLine = on and key or nil
             return
+        end
+        for _, v in ipairs(Sample.KICK_VIEWS) do
+            if v.key == key then
+                Sample.kickView = v.look
+                return
+            end
         end
         if Sample.KIND_AS[key] then
             Sample.enemyKind = on and key or nil

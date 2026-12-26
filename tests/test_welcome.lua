@@ -30,7 +30,7 @@ local function saw28(opts)
     local DUI = stub.Load({ welcome = true, module = true, before = function()
         if opts.before then opts.before() end
         DaylightUIDB = { version = "2.8.6", notesSeen = "2.8.6", installerSeen = true, barFxAsked = true,
-                         portraitLookAsked = true, welcome = opts.welcome ~= "none" and (opts.welcome or 8) or nil,
+                         portraitLookAsked = true, specIconsAsked = true, welcome = opts.welcome ~= "none" and (opts.welcome or 8) or nil,
                          profileData = { ["DPS/Tank"] = { general = { accent = "class" }, positions = {},
                                                           modules = { UnitFrames = { groupFrames = 20 }, ActionBars = opts.ab } } } }
     end })

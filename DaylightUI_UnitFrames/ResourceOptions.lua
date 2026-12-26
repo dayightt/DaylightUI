@@ -132,7 +132,15 @@ local function card(kind)
         desc = "How solid the empty part is. Lower lets the world show through it.", hidden = is("back", "dim", "custom") })
 
     -- Border, shadow and glow, then the two ends and their angle.
+    local one = string.gsub(what, "s$", "")
     for _, item in ipairs(R.shellCard(Res.Path(id), k("enabled"), true).items) do
+        -- The glow rows are also found by "rune glow" or "class resource glow":
+        -- their names say border glow.
+        if item.key and string.find(item.key, ".shell.glow", 1, true) then
+            local row = item.key == k("shell.glowPart") and "glow" or string.lower(item.label)
+            item.search = table.concat({ item.search or "", what .. " " .. row, one .. " " .. row,
+                "class resource " .. row, "class resources " .. row }, "\n")
+        end
         item.label = type(item.label) == "string" and (name .. " " .. string.lower(string.sub(item.label, 1, 1)) .. string.sub(item.label, 2))
             or item.label
         items[#items + 1] = item

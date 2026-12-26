@@ -65,6 +65,7 @@ Design.SAMPLES.player = function(p)
         zone = function() Panel.Row(p, L["Zone"], L["Elwynn Forest"], INK.TEXT) end,
         ilvl = function() Panel.Row(p, L["Item level"], "64", pop()) end,
         target = function() Panel.Row(p, L["Targeting"], L["You"], INK.WARN) end,
+        talents = function() Panel.Row(p, TALENTS or L["Talents"], ns.TipSpecs.Points({ points = { 8, 43, 0 }, top = 2 }), INK.TEXT) end,
         health = function() Panel.Bar(p, { value = 82, max = 100, pair = { lo, hi }, h = 7 }) end,
         power = function() Panel.Bar(p, { value = 60, max = 100, pair = { mlo, mhi }, h = 4 }) end,
         buffs = function() Panel.Icons(p, { 135932, 135987, 136078, 135964 }, 4) end,

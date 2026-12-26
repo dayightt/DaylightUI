@@ -12,7 +12,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 3.1
+## Version: 3.2
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -50,6 +50,7 @@ Media.lua
 Health.lua
 Weapons.lua
 Threat.lua
+Specs.lua
 Interrupt.lua
 Dodges.lua
 Spots.lua
@@ -224,6 +225,15 @@ Lfg\Who.lua
 Lfg\Whispers.lua
 Lfg\Window.lua
 Lfg\Options.lua
+Lfg\Retail\Data.lua
+Lfg\Retail\Rail.lua
+Lfg\Retail\Window.lua
+Lfg\Retail\Queue.lua
+Lfg\Retail\Roles.lua
+Lfg\Retail\Card.lua
+Lfg\Retail\Moment.lua
+Lfg\Retail\Dungeons.lua
+Lfg\Retail\Raid.lua
 Lfg\Module.lua
 Mail\Defaults.lua
 Mail\Ledger.lua
@@ -236,10 +246,13 @@ Mail\Module.lua
 Social\Defaults.lua
 Social\Data.lua
 Social\Detail.lua
+Social\Filter.lua
 Social\Friends.lua
 Social\Allies.lua
 Social\Requests.lua
 Social\Raid.lua
+Social\QuickJoin.lua
+Social\Recruit.lua
 Social\Window.lua
 Social\Options.lua
 Social\Module.lua

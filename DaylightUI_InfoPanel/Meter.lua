@@ -107,7 +107,7 @@ function Meter.SampleFor(key)
         elseif key == "deaths" then amount = (i % 7 == 1) and 1 or 0
         end
         if amount > 0 then
-            out[#out + 1] = { name = s.name, classFilename = c, totalAmount = math.floor(amount),
+            out[#out + 1] = { name = s.name, classFilename = c, sample = true, totalAmount = math.floor(amount),
                               amountPerSecond = math.floor(amount / Meter.SAMPLE_SECONDS),
                               deathTimeSeconds = key == "deaths" and (30 + i * 17) or nil }
         end
@@ -591,7 +591,8 @@ function Meter.New(m, opts)
             local src = threatPool[i] or {}
             threatPool[i] = src
             src.name, src.classFilename, src.isLocalPlayer = e.name, e.class, e.me == true
-            src.scaled, src.tank = e.scaled, e.tank
+            src.scaled, src.tank, src.sample = e.scaled, e.tank, sample and true or nil
+            src.unit = e.unit == "pet" and "player" or e.unit   -- a pet is its owner's class
             src.totalAmount = secret and e.scaled or e.value
             threatList[i] = src
         end
@@ -1129,6 +1130,7 @@ function Meter.New(m, opts)
             for _, bar in ipairs(rows) do bar.painted, bar.mine = nil, nil end
             dirty = true
         end)
+        DUI.On("PlayerSpec", function() dirty = true end)   -- their icon (Rows.ClassIcon)
         -- A threat list follows the target, and empties as the fight ends.
         local function threatChanged()
             if cfg and mode().threat then

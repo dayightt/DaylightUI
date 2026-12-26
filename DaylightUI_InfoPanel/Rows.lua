@@ -25,27 +25,34 @@ for _, c in ipairs({ "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN"
     CLASS_ICON[c] = DUI.MEDIA .. "class\\" .. string.lower(c) .. ".tga"
 end
 
+-- Who a meter's entry is, as DUI.ClassIcon takes it.
+function Rows.Who(src)
+    return src.sample and "sample" or src.unit or (ns.Meter.GuidOf(src))
+end
+
 -- A class's icon in the set picked in the unit frame settings (a Jiberish
 -- style or a per-class pick too), else Daylight UI's own. File and texture
--- coordinates, or nil for anything that isn't a plain class token.
-function Rows.ClassIcon(token)
+-- coordinates, or nil for anything that isn't a plain class token. src = the
+-- meter's own entry for the player: shows their spec when that's picked there.
+function Rows.ClassIcon(token, src)
     if type(token) ~= "string" or isSecret(token) then return nil end
     if DUI.ClassIcon then
-        local file, l, r, t, b = DUI.ClassIcon(token)
-        if file then return file, l, r, t, b end
+        local file, l, r, t, b = DUI.ClassIcon(token, src and Rows.Who(src), src and src.specIconID)
+        if type(file) ~= "nil" then return file, l, r, t, b end
     end
     if CLASS_ICON[token] then return CLASS_ICON[token], 0, 1, 0, 1 end
 end
 
 -- Puts a class's icon on a texture; false when there is none.
-function Rows.PaintClassIcon(tex, token)
-    local file, l, r, t, b = Rows.ClassIcon(token)
-    if file then
+function Rows.PaintClassIcon(tex, token, src)
+    local file, l, r, t, b = Rows.ClassIcon(token, src)
+    local any = type(file) ~= "nil"
+    if any then
         tex:SetTexture(file)
         tex:SetTexCoord(l, r, t, b)
     end
-    tex:SetShown(file ~= nil)
-    return file ~= nil
+    tex:SetShown(any)
+    return any
 end
 
 function Rows.New(parent, textSize, font)
@@ -130,9 +137,15 @@ end
 -- keeps the empty square, so names still line up).
 function Rows.SetIcon(row, src, cfg)
     if not row.iconOn then return end
-    -- The class's icon (the game keeps the spec hidden, so specs can't be
-    -- told apart).
-    local file, l, r, t, b = Rows.ClassIcon(src.classFilename)
+    local file, l, r, t, b = Rows.ClassIcon(src.classFilename, src)
+    -- Retail's spec icon can be drawn, not compared.
+    if isSecret(file) then
+        row.iconKey = nil
+        row.icon:SetTexture(file)
+        row.icon:SetTexCoord(l, r, t, b)
+        row.icon:Show()
+        return
+    end
     -- A Jiberish style keeps every class on one sheet, so the cell is part of the key.
     local key = file and (file .. l .. t)
     if key ~= row.iconKey then

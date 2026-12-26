@@ -2405,3 +2405,145 @@ T.test("cursor ring: the accent's gradient, a comet running round, casts, the fl
     T.falsy(f.trail.live, "and they fade away")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- ---------------------------------------------------------------------
+-- Battle res tracker (retail)
+-- ---------------------------------------------------------------------
+
+-- pool: { count, max, active, secret } = what the game answers about Rebirth.
+local function resWorld(opts)
+    opts = opts or {}
+    local pool = { count = 2, max = 5, active = true, left = { "the time left" } }
+    local key = { on = false }
+    local put = {}
+    local function set(t, k, v)
+        put[#put + 1] = { t, k, rawget(t, k) }
+        rawset(t, k, v)
+    end
+    stub.onReset = stub.onReset or {}
+    stub.Load({ qol = true, game = opts.game or "retail", before = function()
+        set(_G, "C_InstanceEncounter", { IsEncounterInProgress = function() return pool.fight == true end })
+        set(C_Spell, "GetSpellTexture", function() return 136080 end)
+        set(_G, "C_ChallengeMode", setmetatable({ IsChallengeModeActive = function() return key.on end },
+            { __index = _G.C_ChallengeMode }))
+        set(C_Spell, "GetSpellCharges", function(id)
+            pool.asked = (pool.asked or 0) + 1
+            if id ~= 20484 or not pool.count then return nil end
+            local function s(v) return pool.secret and stub.Secret(v) or v end
+            return { currentCharges = s(pool.count), maxCharges = pool.max, isActive = pool.active,
+                     cooldownStartTime = s(1), cooldownDuration = s(600), chargeModRate = s(1) }
+        end)
+        set(C_Spell, "GetSpellChargeDuration", function() return pool.left end)
+    end })
+    table.insert(stub.onReset, 1, function() for _, p in ipairs(put) do rawset(p[1], p[2], p[3]) end end)
+    if not opts.off then DaylightUI:Set("QoL", "battleRes", true) end
+    stub.RunTimers()
+    local function settle()
+        local d = DaylightUI.Motion.Driver()
+        for _ = 1, 20 do if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 0.05) end end
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+    local function shown() settle() local f = _G.DaylightUIBattleRes return f ~= nil and f:IsShown() == true end
+    return pool, key, shown, stub.qol.BattleRes
+end
+
+local function inPlace(kind) stub.instance = kind stub.FireEvent("PLAYER_ENTERING_WORLD") stub.RunTimers() end
+
+T.test("battle res tracker: off as shipped, nothing built or asked", function()
+    local pool = resWorld({ off = true })
+    inPlace("raid")
+    stub.FireEvent("ENCOUNTER_START", 1, "Boss", 16, 20)
+    T.isnil(_G.DaylightUIBattleRes)
+    T.isnil(pool.asked)
+end)
+
+T.test("battle res tracker: a raid boss fight shows the count and the time, and the end hides it", function()
+    local pool, _, shown = resWorld()
+    inPlace("raid")
+    T.falsy(shown(), "between fights: nothing")
+    stub.FireEvent("ENCOUNTER_START", 1, "Boss", 16, 20)
+    T.truthy(shown())
+    local f = _G.DaylightUIBattleRes
+    T.eq(tostring(f.count:GetText()), "2")
+    T.eq(f.clock.__duration, pool.left, "the time until the next one")
+    pool.count, pool.active = 5, false
+    stub.RunTickers()
+    T.eq(tostring(f.count:GetText()), "5", "followed without any event")
+    T.isnil(f.clock.__duration, "all of them there: no clock")
+    stub.FireEvent("ENCOUNTER_END", 1, "Boss", 16, 20, 1)
+    T.falsy(shown())
+    local asked = pool.asked
+    stub.RunTickers()
+    stub.FireEvent("SPELL_UPDATE_CHARGES")
+    T.eq(pool.asked, asked, "and it stops looking")
+end)
+
+T.test("battle res tracker: every number secret in a fight, drawn with no error, gray at none", function()
+    local pool, _, shown = resWorld()
+    inPlace("raid")
+    pool.secret = true
+    stub.EnterCombat()
+    stub.SetRestriction("Encounter", true)
+    stub.FireEvent("ENCOUNTER_START", 1, "Boss", 16, 20)
+    T.truthy(shown())
+    local f = _G.DaylightUIBattleRes
+    T.eq(stub.Plain(f.gauge:GetValue()), 2, "the lit icon's bar holds the count")
+    local lo, hi = f.gauge:GetMinMaxValues()
+    T.eq(lo, 0) T.eq(hi, 1, "so one is already full and none is empty")
+    pool.count = 0
+    stub.FireEvent("SPELL_UPDATE_CHARGES")
+    T.eq(stub.Plain(f.gauge:GetValue()), 0)
+    T.eq(tostring(stub.Plain(f.count:GetText())), "0")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.SetRestriction("Encounter", false)
+    stub.LeaveCombat()
+end)
+
+T.test("battle res tracker: a running key shows it all run long, a dungeon without one never", function()
+    local _, key, shown = resWorld()
+    inPlace("party")
+    stub.FireEvent("ENCOUNTER_START", 1, "Boss", 23, 5)
+    T.falsy(shown(), "a boss in a dungeon with no key: a druid's own Rebirth isn't the group's")
+    stub.FireEvent("ENCOUNTER_END", 1, "Boss", 23, 5, 1)
+    key.on = true
+    stub.FireEvent("CHALLENGE_MODE_START", 1)
+    T.truthy(shown(), "between pulls too")
+    key.on = false
+    stub.FireEvent("CHALLENGE_MODE_COMPLETED")
+    T.falsy(shown())
+end)
+
+T.test("battle res tracker: a reload in the middle of a boss fight picks it up, and no answer hides it", function()
+    local pool, _, shown = resWorld()
+    pool.fight = true
+    inPlace("raid")
+    T.truthy(shown())
+    pool.count = nil
+    stub.RunTickers()
+    T.falsy(shown(), "the game says nothing: no empty icon")
+    pool.count = 1
+    stub.RunTickers()
+    T.truthy(shown())
+end)
+
+T.test("battle res tracker: unlocking and test mode show a sample, switching off takes it away", function()
+    local _, _, shown = resWorld()
+    DaylightUI.SetTestMode(true)
+    T.truthy(shown())
+    DaylightUI.SetTestMode(false)
+    T.falsy(shown())
+    DaylightUI.Movers.Unlock()
+    T.truthy(shown(), "something to drag")
+    DaylightUI:Set("QoL", "battleRes", false)
+    stub.RunTimers()
+    T.falsy(shown())
+    DaylightUI.Movers.Lock()
+end)
+
+T.test("battle res tracker: never on Forever, not even from a retail profile that has it on", function()
+    local _, _, shown = resWorld({ game = "forever" })
+    inPlace("raid")
+    stub.FireEvent("ENCOUNTER_START", 1, "Boss", 16, 20)
+    T.falsy(shown())
+    T.isnil(_G.DaylightUIBattleRes)
+end)

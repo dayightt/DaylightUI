@@ -814,6 +814,41 @@ ns.UPGRADE_STEPS[33] = function(uf, _, _, run)
     keepPieceSpots(uf, 1)
 end
 
+-- 34: new profiles start with an icon per spec. A profile from before keeps
+-- the class icons it had, the new default having been filled in at login. On
+-- retail Daylight UI's own class icons become its spec icons; someone with
+-- other icons, 2D or 3D on a player's portrait, or none, is left alone (the
+-- login question in SpecBoard.lua is for them, and for everyone on Forever).
+local SPEC_ICONS = { daylight = "daylightspec", daylightbare = "daylightspecbare" }
+
+-- A pick of an icon pack that isn't installed is drawn as Daylight UI's own.
+local function goneIcon(key)
+    return not ns.UF.HasIconPack() and (key:find("^spec:%d+$") ~= nil or key:find("^fabled") ~= nil)
+end
+
+local function showsOwnIcons(uf)
+    for _, key in pairs(type(uf.portraits.classIcons) == "table" and uf.portraits.classIcons or {}) do
+        if type(key) == "string" and not SPEC_ICONS[key] and not goneIcon(key) then return false end
+    end
+    local icon = false
+    for _, id in ipairs({ "player", "target", "focus", "party", "arena" }) do
+        local mode = type(uf[id]) == "table" and uf[id].portrait or (ns.DEFAULTS[id] or {}).portrait
+        if mode == "2d" or mode == "3d" then return false end
+        icon = icon or mode == "class"
+    end
+    return icon
+end
+ns.UPGRADE_STEPS[34] = function(uf, _, _, run)
+    if run.from <= 0 then return end
+    if type(uf.portraits) ~= "table" then uf.portraits = {} end
+    local p = uf.portraits
+    if p.icons == nil or p.icons == "daylightspec" then p.icons = "daylight" end
+    if not DUI.IS_RETAIL or not SPEC_ICONS[p.icons] or not showsOwnIcons(uf) then return end
+    p.icons = SPEC_ICONS[p.icons]
+    -- Every pick left is Daylight UI's or one whose pack is gone.
+    for token, key in pairs(type(p.classIcons) == "table" and p.classIcons or {}) do p.classIcons[token] = SPEC_ICONS[key] end
+end
+
 -- A spot was picked for a piece (the menu, or a drop in Design mode): from here
 -- on it sits where the spot says.
 function ns.PieceSpotPicked(path)

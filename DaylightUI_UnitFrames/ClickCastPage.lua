@@ -38,6 +38,15 @@ local function status()
         text = text .. " " .. string.format(L["These are for talent set %s; each talent set keeps its own."],
             tostring(DUI.DB.SpecGroup()))
     end
+    -- Retail: the spec in use, in its own color.
+    local id = DUI.IS_RETAIL and DUI.DB.SpecSlot()
+    for _, spec in ipairs(id and DUI.DB.Specs() or {}) do
+        if spec.id == id and spec.name then
+            local ink = DUI.Style.SpecColor(id)
+            local name = ink and (DUI.Win.Parts.Hex(ink) .. spec.name .. "|r") or spec.name
+            text = text .. " " .. string.format(L["These are for %s; each spec keeps its own."], name)
+        end
+    end
     return text
 end
 
@@ -189,11 +198,14 @@ local page = { id = "clickcast", label = "Click-casting",
               end,
               func = function() B.SetMode(not B.on) end },
             { type = "button", label = "Remove every binding", text = "Remove all", confirm = true,
-              desc = "Removes all of this character's bindings for the talent set in use.",
+              desc = DUI.IS_RETAIL and "Removes all of this character's bindings for the spec in use."
+                  or "Removes all of this character's bindings for the talent set in use.",
               disabled = function() return #CC.List() == 0 end,
               func = function() CC.Clear() end },
         } },
-        { label = "Your bindings", desc = "This character's, for the talent set in use. Covers your player, target, target of target, pet, focus, party and raid frames.",
+        { label = "Your bindings", desc = DUI.IS_RETAIL
+              and "This character's, for the spec in use. Covers your player, target, target of target, pet, focus, party and raid frames."
+              or "This character's, for the talent set in use. Covers your player, target, target of target, pet, focus, party and raid frames.",
           items = { bindingList } },
     } }
 

@@ -103,7 +103,7 @@ Profiles.PRESETS["Daylight Special"] = {
     Tooltip = {
         frameStyle = { glowPart = "off" }, healthBar = false,
         layout = { mob = "quests|facts,target|health|addons" }, questBars = false, style = "verysimple",
-        tipUpgrade = 2,
+        tipUpgrade = 3,
     },
     UnitFrames = {
         arena = {
@@ -125,7 +125,7 @@ Profiles.PRESETS["Daylight Special"] = {
             portraitRingLine = false, portraitRingWidth = "thin",
         },
         focusCastbar = { barFx = { style = "flow" } },
-        focustarget = { barFx = { health = { style = "flow" }, power = { style = "flow" } } }, groupFrames = 33,
+        focustarget = { barFx = { health = { style = "flow" }, power = { style = "flow" } } }, groupFrames = 34,
         leader = { slim = true }, look = { slant = 1 },
         party = {
             auras = {
@@ -204,12 +204,7 @@ Profiles.PRESETS["Daylight Special"] = {
         },
         playerText = { name = 16, percent = 8, power = 13 },
         portraits = {
-            classIcons = {
-                DRUID = "spec:104", HUNTER = "spec:253", MAGE = "spec:63", PALADIN = "spec:66",
-                PRIEST = "spec:257", ROGUE = "spec:259", SHAMAN = "spec:264", WARLOCK = "spec:265",
-                WARRIOR = "spec:72",
-            },
-            icons = "daylightbare", npcLook = "daylightbare",
+            icons = "daylightspecbare", npcLook = "daylightbare",
         },
         raid = {
             auras = {

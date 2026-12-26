@@ -1496,8 +1496,8 @@ T.test("the player's cast bar and swing timer take their own border, and can sli
 end)
 
 -- Your interrupt (Pummel) on cooldown until cd.d ends, or ready.
-local function markWorld(cd)
-    local DUI, ns = stub.Load({ module = true })
+local function markWorld(cd, game)
+    local DUI, ns = stub.Load({ module = true, game = game })
     stub.RunTimers()
     stub.units.player = stub.units.player or { name = "Tester" }
     stub.units.player.class = "WARRIOR"
@@ -2742,4 +2742,122 @@ T.test("a bar hung under a resized frame keeps that frame's size, after a refres
     T.eq(ns.playerCastbar.under, pb)
     T.near(ns.playerCastbar:GetScale(), 1.2, 0.001, "under the power bar it's the power bar's size")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Interrupt colors on the target's and focus's bars (casts.kickColor).
+local function lookWorld(cd, game)
+    local DUI, ns, restore = markWorld(cd, game)
+    _G.C_CurveUtil = _G.C_CurveUtil or {}
+    _G.C_CurveUtil.EvaluateColorValueFromBoolean = function(v, t, f)
+        local out = stub.Plain(v) and t or f
+        return issecretvalue(v) and stub.Secret(out) or out
+    end
+    local function showing(tex) return tex ~= nil and tex:IsShown() == true and (stub.Plain(tex:GetAlpha()) or 0) > 0.99 end
+    local function cast(u, ni, reaction)
+        local unit = { name = "Mob", reaction = reaction or 2,
+            cast = { name = "Fireball", texture = 1, notInterruptible = ni, duration = stub.Duration(2) } }
+        stub.units[u] = unit
+        stub.FireEvent("UNIT_SPELLCAST_START", u)
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+    local function used(on)
+        cd.on = on
+        stub.FireEvent("SPELL_UPDATE_COOLDOWN")
+        settleMotion()
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+    return DUI, ns, restore, showing, cast, used
+end
+
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("cast bars, " .. game .. ": interrupt colors turn an enemy's cast blue while yours cools down", function()
+        local cd = { on = false }
+        local DUI, ns, restore, showing, cast, used = lookWorld(cd, game)
+        local h, f = ns.targetCastbar, ns.focusCastbar
+        T.isnil(ns.playerCastbar and ns.playerCastbar.look, "never on your own bar")
+        cd.on = true
+        cast("target", false)
+        T.falsy(showing(h.look.wait), "off until switched on")
+        cd.on = false
+        DUI:Set("UnitFrames", "casts.kickColor", true)
+        stub.RunTimers()
+        used(false)
+        cast("target", false); cast("focus", false)
+        T.falsy(showing(h.look.wait), "ready: the usual color")
+        used(true)
+        T.truthy(showing(h.look.wait)); T.truthy(showing(f.look.wait), "both bars at once")
+        used(false)
+        T.falsy(showing(h.look.wait)); T.falsy(showing(f.look.wait), "back: the usual color")
+        used(true)
+        cast("target", false, 5)
+        T.falsy(showing(h.look.wait), "a friend's cast: never")
+        -- One that can't be interrupted keeps its own gray.
+        cast("target", true)
+        T.falsy(showing(h.look.wait), "plain: gray, not blue")
+        T.eq(showing(h.look.icon), game == "retail", "the lock on retail only")
+        cast("target", false)
+        T.truthy(showing(h.look.wait))
+        T.falsy(showing(h.look.icon))
+        stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "target", 1, 1, "Player-1")
+        T.falsy(showing(h.look.wait), "interrupted: plain red")
+        DUI:Set("UnitFrames", "casts.kickColor", nil)
+        restore()
+    end)
+end
+
+T.test("cast bars, retail: interrupt colors in a boss fight, everything secret", function()
+    local cd = { on = true }
+    local DUI, ns, restore, showing, cast, used = lookWorld(cd, "retail")
+    DUI:Set("UnitFrames", "casts.kickColor", true)
+    stub.RunTimers()
+    local h = ns.targetCastbar
+    stub.EnterCombat()
+    stub.SetRestriction("Encounter", true)
+    cast("target", stub.Secret(true))
+    T.truthy(showing(h.look.icon), "the lock")
+    T.eq(stub.Plain(h.look.room:GetValue()), 1, "with room for it")
+    T.truthy(showing(h.lockTex), "gray over the blue")
+    T.truthy(select(2, h.lockTex:GetDrawLayer()) > select(2, h.look.wait:GetDrawLayer()))
+    cast("target", stub.Secret(false))
+    T.falsy(showing(h.look.icon)); T.falsy(showing(h.lockTex)); T.truthy(showing(h.look.wait), "blue")
+    T.eq(stub.Plain(h.look.room:GetValue()), 0)
+    local _, rel = h.text:GetPoint(1)
+    T.eq(rel, h.look.room:GetStatusBarTexture(), "the name hangs off the lock's room")
+    used(false)
+    T.falsy(showing(h.look.wait))
+    stub.SetRestriction("Encounter", false)
+    stub.LeaveCombat()
+    restore()
+end)
+
+T.test("cast bars: interrupt colors leave the empty part of the bar as they found it", function()
+    local cd = { on = false }
+    local DUI, ns, restore, showing, cast, used = lookWorld(cd, "retail")
+    DUI:Set("UnitFrames", "casts.kickColor", true)
+    stub.RunTimers()
+    local h = ns.targetCastbar
+    local back = DUI.Style.BarBack(h.bar)
+    cast("target", false)
+    local r, g, b = back:GetVertexColor()
+    used(true)
+    local r2, _, b2 = back:GetVertexColor()
+    T.truthy(b2 > r2, "blue, dimmed")
+    used(false)
+    T.deq({ back:GetVertexColor() }, { r, g, b, select(4, back:GetVertexColor()) }, "back as it was")
+    T.falsy(showing(h.look.wait))
+    restore()
+end)
+
+T.test("cast bars: test mode's sample cast shows the cooldown blue, and a real cast after it doesn't", function()
+    local cd = { on = false }
+    local DUI, ns, restore, showing, cast = lookWorld(cd)
+    DUI:Set("UnitFrames", "casts.kickColor", true)
+    stub.RunTimers()
+    local h = ns.targetCastbar
+    ns.CastBar.ShowSample(h, { text = "Fireball", value = 0.4, icon = 1, kick = 0.8 })
+    T.truthy(showing(h.look.wait))
+    ns.CastBar.HideSample(h)
+    cast("target", false)
+    T.falsy(showing(h.look.wait), "yours is ready")
+    restore()
 end)

@@ -1137,6 +1137,75 @@ T.test("journal: a mark on the row says how many of your party are on it, and fo
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game sends QUEST_WATCH_LIST_CHANGED inside AddQuestWatch and
+-- RemoveQuestWatch (a SynchronousEvent in its docs). The open map answers it by
+-- rebuilding its quest pins and refreshing its controller buttons
+-- (QuestDataProvider.lua and QuestMapFrame.lua OnEvent), all of it as part of
+-- whoever made the call: the pins' SetPassThroughButtons is then blocked in a
+-- fight, and the controller's bindings stay tainted until a reload.
+T.test("tracking a quest from the journal or the tracker never rebuilds the game's open map inside the click", function()
+    local J, quests = load()
+    local f = open(J)
+    local event, clicking, inside, heard = "QUEST_WATCH_LIST_CHANGED", false, {}, {}
+    local ours = 0
+    for _, name in ipairs({ "WorldMapFrame", "QuestMapFrame" }) do
+        local frame = _G[name]
+        local was = frame:GetScript("OnEvent")
+        frame:RegisterEvent(event)
+        frame:SetScript("OnEvent", function(self, e, ...)
+            if e == event then
+                heard[name] = (heard[name] or 0) + 1
+                if clicking then inside[#inside + 1] = name end
+            end
+            if was then return was(self, e, ...) end
+        end)
+    end
+    DaylightUI.RegisterEvent(event, function() ours = ours + 1 end)
+    local add, remove = C_QuestLog.AddQuestWatch, C_QuestLog.RemoveQuestWatch
+    local fail
+    C_QuestLog.AddQuestWatch = function(id) add(id); stub.FireEvent(event, id, true) end
+    C_QuestLog.RemoveQuestWatch = function(id)
+        remove(id)
+        stub.FireEvent(event, id, false)
+        if fail then error("refused") end
+    end
+    local function click(what, fn, ...)
+        local before = ours
+        clicking = true
+        fn(...)
+        clicking = false
+        T.eq(table.concat(inside, ", "), "", what .. ": the game's map ran inside the click")
+        T.truthy(ours > before, what .. ": Daylight UI's own lists still hear it")
+        for _, name in ipairs({ "WorldMapFrame", "QuestMapFrame" }) do
+            T.eq(_G[name]:IsEventRegistered(event), true, what .. ": " .. name .. " listens again")
+        end
+        stub.RunTimers()
+    end
+    local q = row(f, 3).quest
+    q.watched = true
+    click("journal, stop tracking", J.Track, q)
+    click("journal, track", J.Track, q)
+    local zone = shown(f.list.stack.pieces, "zone")[1].zone
+    zone = type(zone) == "table" and zone.name or zone
+    click("journal, untrack a zone", J.TrackZone, zone, false)
+    click("journal, track a zone", J.TrackZone, zone, true)
+    click("tracker, stop tracking", quests.Clicks.Do, "untrack", { id = 3 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    -- A watch change of the game's own still reaches its map.
+    stub.FireEvent(event, 3, true)
+    T.eq(heard.WorldMapFrame, 1)
+    T.eq(heard.QuestMapFrame, 1)
+    -- The game refusing the call must not leave its map deaf.
+    fail = true
+    clicking = true
+    quests.Clicks.Do("untrack", { id = 3 })
+    clicking = false
+    T.eq(WorldMapFrame:IsEventRegistered(event), true, "listens again after an error")
+    T.eq(#stub.errors, 1, "the error is reported, not swallowed")
+    stub.errors = {}
+    C_QuestLog.AddQuestWatch, C_QuestLog.RemoveQuestWatch = add, remove
+end)
+
 T.test("journal on a controller: X tracks or untracks the quest on the row or page, B on a page goes back", function()
     local function padOn()
         _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }

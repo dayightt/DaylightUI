@@ -94,6 +94,12 @@ Layout.DEFAULT = {
     spell = { { "tiles", "cooldown", "desc", "reagents", "facts" }, { "addons" } },
 }
 
+-- Forever: a player's talent points (Specs.lua), under who they're targeting.
+if not DUI.IS_RETAIL then
+    table.insert(Layout.PIECES.player, 5, { key = "talents", label = "Talent spec", show = "showSpec" })
+    table.insert(Layout.DEFAULT.player[1], "talents")
+end
+
 local byKey = {}
 for kind, list in pairs(Layout.PIECES) do
     byKey[kind] = {}

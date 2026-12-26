@@ -6,9 +6,11 @@
 -- frames: a movable frame's key ("unitframes.player") -> why.
 -- plates: a case ("defaults", or "<piece>@<spot>"), "<case>|<piece>", or
 -- "*|<piece>" for one piece in every case -> why.
+-- retail = the same three lists for a retail player; the ones above are WoW: Forever's.
 -- Emptied at each release, when tests/release_snapshot.lua writes the new snapshot.
 return {
     values = {},
     frames = {},
     plates = {},
+    retail = { values = {}, frames = {}, plates = {} },
 }

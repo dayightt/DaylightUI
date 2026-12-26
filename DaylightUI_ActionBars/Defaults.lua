@@ -87,6 +87,8 @@ ns.DEFAULTS = {
     -- the loot roll list).
     padHud = { enabled = true, wheelNames = false, panels = true },
     -- The totem timers above the player frame (Totems.lua): shown, and how they fade.
+    -- On retail they cover any class's summons, and only once the game's player frame,
+    -- which carries them there, is hidden.
     totemTimers = true,
     totemTimersFade = DaylightUI.Fade.Defaults(),
     totemTimersSize = 100,          -- % of the game's size

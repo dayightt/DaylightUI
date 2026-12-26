@@ -2,6 +2,8 @@
 -- piece sits. tests/release_snapshot.lua writes these for a release into
 -- tests/release_data.lua, and tests/test_release_moves.lua checks today's code
 -- gives a player from that release the same, so nobody's setup moves on update.
+-- Retail has its own players and its own defaults, so the same is kept for a retail
+-- player in tests/release_data_retail.lua.
 local stub = require("stub")
 
 local Check = {}
@@ -16,6 +18,20 @@ local function copy(v)
     return t
 end
 Check.Copy = copy
+
+-- A 3.1 player's saved data, whichever release the snapshot is from: 3.2's
+-- one-time steps are marked as not done yet, so they run at login.
+function Check.From31(game)
+    local saved = copy(require(game == "retail" and "release_data_retail" or "release_data").saved)
+    saved.specIconsAsked = nil
+    for _, p in pairs(saved.profileData) do
+        p.socialRetail1, p.classReminders1, p.travelMenu1 = nil, nil, nil
+        local uf, tip = p.modules.UnitFrames, p.modules.Tooltip
+        assert(uf.groupFrames >= 33 and tip.tipUpgrade >= 2, "the snapshot is older than 3.1")
+        uf.groupFrames, tip.tipUpgrade = 33, 2
+    end
+    return saved
+end
 
 -- The game's nameplates, enough to put one enemy plate on screen.
 local function newPlate(i)
@@ -50,9 +66,11 @@ local function world()
     }
 end
 
--- Logs in with every module, on saved data sv (nil: a brand new player).
-function Check.Load(sv)
+-- Logs in with every module, on saved data sv (nil: a brand new player), in one of the
+-- two games: "retail", or nil for WoW: Forever.
+function Check.Load(sv, game)
     local opts = copy(Check.MODULES)
+    opts.game = game
     opts.before = function()
         world()
         if sv then _G.DaylightUIDB = copy(sv) end
@@ -65,8 +83,8 @@ end
 -- The saved data a player has after one session with nothing changed. They
 -- finished the setup guide, so the profile is kept: until then it's a stand-in
 -- that's dropped at logout.
-function Check.Saved()
-    local DUI = Check.Load(nil)
+function Check.Saved(game)
+    local DUI = Check.Load(nil, game)
     DUI.DB.Active().unsaved = nil
     stub.FireEvent("PLAYER_LOGOUT")
     return copy(_G.DaylightUIDB)

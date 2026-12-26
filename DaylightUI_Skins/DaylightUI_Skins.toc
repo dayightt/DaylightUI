@@ -10,7 +10,7 @@
 ## Notes-deDE: Die eigenen Fenster des Spiels im DaylightUI-Stil.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 3.1
+## Version: 3.2
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 
@@ -25,6 +25,7 @@ Packs\System.lua
 Packs\Breath.lua
 Packs\LossOfControl.lua
 Packs\Retail.lua
+Packs\TalkingHead.lua
 Rolls\Chat.lua
 Rolls\Data.lua
 Rolls\Card.lua

@@ -807,6 +807,8 @@ local function fromBefore()
     end
     local DUI = Check.Load(saved) -- loads a copy
     for name, v in pairs(was) do saved.profileData[name].bgTimersOff1 = v end
+    -- The release loader says "never in an instance"; a battleground is one.
+    _G.IsInInstance = function() local k = stub.instance or "none"; return k ~= "none", k end
     return DUI
 end
 
@@ -824,7 +826,7 @@ T.test("existing profile: off, asked once on first AV/AB entry; no keeps it off;
     leave()
     enterAV()
     stub.RunTimers()
-    T.eq(stub.AskText(), "", "never asked twice")
+    T.eq(stub.AskText(), "", "never asked twice, and nothing else is asked in there")
     local h = holder()
     T.truthy(h == nil or not h:IsShown())
 end)

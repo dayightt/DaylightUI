@@ -2468,6 +2468,20 @@ T.test("nameplates: a friendly player's class icon sits by the name, in the pick
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplates: the class icon follows the icons picked on Portrait Icons right away", function()
+    login()
+    local DUI = DaylightUI
+    DUI:Set("Nameplates", "friendly.classIcon", "before")
+    stub.RunTimers()
+    local friend = added("nameplate2")
+    T.eq(friend.classIcon.icon:GetTexture(), DUI.MEDIA .. "class\\mage.tga")
+    local was = DUI.ClassIcon
+    DUI.ClassIcon = function(token) return "picked\\" .. token, 0, 1, 0, 1 end
+    DUI.Fire("SettingChanged", "UnitFrames", "portraits.icons")
+    DUI.ClassIcon = was
+    T.eq(friend.classIcon.icon:GetTexture(), "picked\\MAGE")
+end)
+
 T.test("nameplates: the class icon keeps clear of the group mark and the faction crest", function()
     login()
     local DUI = DaylightUI

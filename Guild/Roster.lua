@@ -288,10 +288,10 @@ end
 -- Drawing
 -- ---------------------------------------------------------------------
 
-local function classIcon(tex, token)
+local function classIcon(tex, token, guid)
     tex:SetDesaturated(false)
     tex:SetVertexColor(1, 1, 1, 1)
-    local file, l, r, t, b = Style.ClassIcon(token)
+    local file, l, r, t, b = Style.ClassIcon(token, guid)
     if file then
         tex:SetTexture(file)
         tex:SetTexCoord(l, r, t, b)
@@ -342,7 +342,7 @@ local function fillMember(b, d, cols)
     local r = d.r
     local ink = Style.INK
     local off = not r.online
-    classIcon(b.class, r.class)
+    classIcon(b.class, r.class, r.guid)
     b.class:SetDesaturated(off)
     b.class:ClearAllPoints()
     b.class:SetPoint("LEFT", b, "LEFT", cols.classID.x + Roster.SIDE / 2, 0)

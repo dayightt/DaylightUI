@@ -10,7 +10,9 @@ From the repo root:
 It runs what a tester would for that fix: the area's own tests and the quick
 checks, never the whole suite, never the slow sweeps, and not the tests that
 load every module (they cost the most and rarely see a small fix; the whole
-suite has them). A shared core file (Style, Core, DB, the window
+suite has them). Daylight UI runs on WoW: Forever and on retail, so every shipped Lua
+change also loads the whole UI as retail, and a file that asks which game it is gets the
+tests that compare the two. A shared core file (Style, Core, DB, the window
 kit...) or one no test covers says so: the whole --par once, before that push.
 Docs only: test_hygiene (it checks docs too).
 """
@@ -48,8 +50,13 @@ RIG_TESTS = ["test_core", "test_stub_reuse"]
 # Run for any shipped Lua change: they check every file (look rules, banned
 # patterns), in under 10 s together.
 ALWAYS_LUA = ["test_hygiene", "test_guards"]
-# test_locale draws every page in every language (~10 s), so it
-# only runs for a change to the text itself.
+# The same code runs on retail: these load the UI there (~5 s), and compare what is on
+# or off in each game (only for a file that asks which game it is).
+RETAIL_LOAD = "test_retail_load"
+RETAIL_BOTH = ["test_retail_off_mods", "test_retail_windows"]
+ASKS_GAME = re.compile(r"\bIS_RETAIL\b|\bIS_FOREVER\b|\bForGame\(")
+# test_locale and its draw files draw every page in every language (~60 CPU s), so they
+# only run for a change to the text itself.
 LOCALE_WORDS = re.compile(r"\bL\[")
 SLOW = {"test_group", "test_group_sweep", "test_hostile_bg", "test_hostile_fight", "test_hostile_party",
         "test_hostile_testmode", "test_ribbon_sweep"}
@@ -134,6 +141,15 @@ def pick(files, tests, text_changed):
             return
         if test in tests and test not in picked:
             picked[test] = reason
+        if test == "test_locale":   # its slow half: every language drawn, in two files
+            add("test_locale_draw1", reason, always)
+            add("test_locale_draw2", reason, always)
+
+    def add_retail(f):
+        add(RETAIL_LOAD, "every shipped Lua change runs on retail too", True)
+        if ASKS_GAME.search(read(os.path.join(ROOT, f))):
+            for t in RETAIL_BOTH:
+                add(t, f + " (asks which game it is)", True)
 
     for f in files:
         name = os.path.basename(f)
@@ -154,6 +170,7 @@ def pick(files, tests, text_changed):
             wide.append(f)
             for t in ALWAYS_LUA:
                 add(t, "every shipped Lua change", True)
+            add_retail(f)
             for t, d in tests.items():
                 if f in d["text"] or t == "test_" + stem.lower():
                     add(t, f)
@@ -189,6 +206,7 @@ def pick(files, tests, text_changed):
         if name == "PatchNotes.lua":
             add("test_patchnotes", f)
             continue
+        add_retail(f)
         hits = []
         if top in MODULE_FLAGS:
             flag = MODULE_FLAGS[top]
@@ -218,8 +236,29 @@ def pick(files, tests, text_changed):
     return picked, wide
 
 
+def unknown(args):
+    """The first argument it doesn't know, or None. File names only count after --files."""
+    skip = False
+    for i, a in enumerate(args):
+        if skip:
+            skip = False
+        elif a == "--since":
+            skip = True
+        elif a not in ("--list", "--files") and (a.startswith("-") or "--files" not in args[:i]):
+            return a
+    return None
+
+
 def main():
     args = sys.argv[1:]
+    # A run over every changed file is long, so nothing starts on a question or a typo.
+    if "--help" in args or "-h" in args:
+        print(__doc__.strip())
+        return 0
+    bad = unknown(args)
+    if bad:
+        print(f"Unknown argument: {bad}. Nothing was run.\n\n" + __doc__.strip())
+        return 2
     only_list = "--list" in args
     since = None
     if "--since" in args:

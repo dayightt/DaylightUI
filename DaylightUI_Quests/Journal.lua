@@ -851,7 +851,7 @@ end
 function Journal.Track(q)
     local QL = C_QuestLog
     if q.watched then
-        if QL and QL.RemoveQuestWatch then QL.RemoveQuestWatch(q.id) end
+        if QL then ns.Clicks.Watch(QL.RemoveQuestWatch, q.id) end
         q.watched = false
         data.watched = math.max(0, (data.watched or 1) - 1)
     else
@@ -861,7 +861,7 @@ function Journal.Track(q)
                 or L["You can track up to %d quests."]:format(most))
             return
         end
-        if QL and QL.AddQuestWatch then QL.AddQuestWatch(q.id) end
+        if QL then ns.Clicks.Watch(QL.AddQuestWatch, q.id) end
         q.watched = true
         data.watched = (data.watched or 0) + 1
     end
@@ -1059,9 +1059,9 @@ function Journal.TrackZone(name, on)
         if g.name == name then
             for _, q in ipairs(g.quests) do
                 if on and not q.watched and count < most and QL.AddQuestWatch then
-                    QL.AddQuestWatch(q.id); q.watched = true; count = count + 1
+                    ns.Clicks.Watch(QL.AddQuestWatch, q.id); q.watched = true; count = count + 1
                 elseif not on and q.watched and QL.RemoveQuestWatch then
-                    QL.RemoveQuestWatch(q.id); q.watched = false; count = count - 1
+                    ns.Clicks.Watch(QL.RemoveQuestWatch, q.id); q.watched = false; count = count - 1
                 end
             end
         end

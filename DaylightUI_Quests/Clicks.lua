@@ -69,6 +69,26 @@ function Clicks.OpenMap(questID, mapID)
     DUI.SafeCall(C_Map.OpenWorldMap, (type(mapID) == "number" and mapID > 0) and mapID or nil)
 end
 
+-- Every start and stop of tracking a quest goes through here (fn is the game's
+-- call). The game sends QUEST_WATCH_LIST_CHANGED inside that call, so an open
+-- world map would rebuild its quest pins and controller buttons as part of the
+-- addon's click: pins blocked in a fight, and Back and interact refused until a
+-- reload. The map sits out this one event and catches up at its next refresh.
+local WATCH_EVENT = "QUEST_WATCH_LIST_CHANGED"
+function Clicks.Watch(fn, questID)
+    if type(fn) ~= "function" then return end
+    local waiting = {}
+    for _, name in ipairs({ "WorldMapFrame", "QuestMapFrame" }) do
+        local frame = _G[name]
+        if type(frame) == "table" and frame:IsEventRegistered(WATCH_EVENT) then
+            frame:UnregisterEvent(WATCH_EVENT)
+            waiting[#waiting + 1] = frame
+        end
+    end
+    DUI.SafeCall(fn, questID)
+    for _, frame in ipairs(waiting) do frame:RegisterEvent(WATCH_EVENT) end
+end
+
 -- Whether the mouse is in the icon area of the row (the row is a single button).
 function Clicks.OnIcon(f)
     if type(f.IsMouseOver) ~= "function" then return false end
@@ -250,7 +270,7 @@ function Clicks.Do(k, q)
             Clicks.OpenMap(q.id, zone)
         end
     elseif q.task and k == "untrack" then
-        if q.watched then DUI.SafeCall(C_QuestLog.RemoveWorldQuestWatch, q.id) end
+        if q.watched then Clicks.Watch(C_QuestLog.RemoveWorldQuestWatch, q.id) end
     elseif k == "group" then ns.Sections.FindGroup(q.id)
     elseif k == "map" then ns.Journal.OpenTo(q.id)
     elseif k == "details" then ns.Details.Toggle(q)
@@ -267,7 +287,7 @@ function Clicks.Do(k, q)
     elseif k == "share" then
         ns.Journal.Share(q)
     elseif k == "untrack" then
-        if C_QuestLog and C_QuestLog.RemoveQuestWatch then C_QuestLog.RemoveQuestWatch(q.id) end
+        if C_QuestLog then Clicks.Watch(C_QuestLog.RemoveQuestWatch, q.id) end
     elseif k == "abandon" then
         -- A custom yes/no box. The game's QuestMapQuestOptions_AbandonQuest is quest
         -- map Lua, and called tainted its popup broke, the controller UI too.

@@ -24,6 +24,14 @@ RW.CLASSES = {
     EVOKER = { id = 13, specs = { { 1467, "Devastation" }, { 1468, "Preservation" }, { 1473, "Augmentation" } } },
 }
 
+-- Each spec's icon (file id), from the same data.
+RW.SPEC_ICONS = { [62] = 135932, [63] = 135810, [64] = 135846, [65] = 135920, [66] = 236264, [70] = 135873, [71] = 132355,
+    [72] = 132347, [73] = 132341, [102] = 136096, [103] = 132115, [104] = 132276, [105] = 136041, [250] = 135770,
+    [251] = 135773, [252] = 135775, [253] = 461112, [254] = 236179, [255] = 461113, [256] = 135940, [257] = 237542,
+    [258] = 136207, [259] = 236270, [260] = 236286, [261] = 132320, [262] = 136048, [263] = 237581, [264] = 136052,
+    [265] = 136145, [266] = 136172, [267] = 136186, [268] = 608951, [269] = 608953, [270] = 608952, [577] = 1247264,
+    [581] = 1247265, [1467] = 4511811, [1468] = 4511812, [1473] = 5198700, [1480] = 7455385 }
+
 -- Retail's class colors the classic list lacks.
 RW.CLASS_COLORS = { DEATHKNIGHT = { 0.77, 0.12, 0.23 }, MONK = { 0, 1, 0.6 }, DEMONHUNTER = { 0.64, 0.19, 0.79 }, EVOKER = { 0.2, 0.58, 0.5 } }
 
@@ -59,7 +67,8 @@ function RW.Player(opts)
     }
     _G.GetSpecializationInfoForClassID = function(classID, index)
         for _, c in pairs(RW.CLASSES) do
-            if c.id == classID and c.specs[index] then return c.specs[index][1], c.specs[index][2] end
+            local s = c.id == classID and c.specs[index]
+            if s then return s[1], s[2], "", RW.SPEC_ICONS[s[1]] end
         end
     end
 end

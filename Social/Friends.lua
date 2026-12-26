@@ -224,8 +224,12 @@ function Friends.Tip(owner, f)
     end
     if f.ruleset then T.Line(L["Server"], f.ruleset) end
     if f.note then T.Line(L["Note"], f.note) end
+    local tags = Data().TagWords(f)
+    if tags then T.Line(SOCIAL_UI_BATTLE_NET_FRIEND_TAGS_LABEL or L["Tags"], tags) end
     if f.broadcast then T.Text("\"" .. f.broadcast .. "\"") end
     if f.broadcastAgo then T.Text(Data().Ago(f.broadcastAgo), Style.INK.LABEL) end
+    local group = Data().QueueGroup(f)
+    if group then ns.QuickJoin.AddTo(T, group, f.guid) end
     -- Online but can't be invited: why, in the game's words, as its invite button says.
     local block = Data().InviteBlock(f)
     if block then T.Text(block, Style.INK.BAD) end
@@ -242,9 +246,14 @@ function Friends.Menu(owner, f)
     -- A Battle.net whisper reaches an offline friend too: the game's offline menu has it.
     add("whisper", WHISPER or L["Whisper"])
     if Friends.CanInvite(f) then add("invite", Friends.InviteWord(f)) end
+    if Data().CanSummon(f) then add("summon", Data().SummonWord()) end
     -- Their friends, on the card's back (the game's View friends).
     if Data().CanViewFriends(f) then add("view", VIEW_FRIENDS_OF_FRIENDS or L["View friends"]) end
+    if Data().CanViewHouses(f) then add("houses", UNIT_VIEW_HOUSES or L["View houses"]) end
     add("note", L["Set note..."])
+    if Data().CanNameFriend(f) then add("name", SOCIAL_UI_BATTLE_NET_TITLE_FRIEND_EDIT_NAME_BUTTON_LABEL or L["Set name..."]) end
+    if Data().TagsOn() then add("tags", SOCIAL_UI_BATTLE_NET_FRIEND_TAGS_LABEL or L["Tags"]) end
+    if Data().IsTitleFriend(f) then add("upgrade", L["Ask to be BattleTag friends"]) end
     add("favorite", f.favorite and L["Remove from favorites"] or L["Add to favorites"])
     add("remove", L["Remove friend..."])
     -- Report needs their character (the game's report reads a player location).
@@ -252,6 +261,14 @@ function Friends.Menu(owner, f)
     W().OpenMenu(owner, keys, values, nil, function(k)
         if k == "whisper" then Data().WhisperFriend(f)
         elseif k == "invite" then Friends.Invite(owner, f)
+        elseif k == "summon" then Data().Summon(f)
+        elseif k == "houses" then Friends.Houses(owner, f)
+        elseif k == "name" then
+            W().Prompt(string.format(L["Your name for %s:"], f.account), Data().FriendName(f), function(text) Data().NameFriend(f, text) end, { empty = true })
+        elseif k == "tags" then Friends.TagMenu(owner, f)
+        elseif k == "upgrade" then
+            W().Ask({ key = "upgradeFriend", text = string.format(L["Ask %s to be your BattleTag friend? They will see your BattleTag."], f.account),
+                yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"], onYes = function() Data().RequestFriend(f.id) end })
         elseif k == "view" then Friends.ShowFriendsOf(f)
         elseif k == "note" then
             W().Prompt(string.format(L["A note for %s:"], f.account), f.note or "", function(text) Data().SetNote(f, text) end)
@@ -264,6 +281,99 @@ function Friends.Menu(owner, f)
                 no = CANCEL or L["Cancel"], onYes = function() BNRemoveFriend(f.id) end })
         end
     end, nil, { atCursor = true, whisper = { whisper = Data().FriendWho(f) } })
+end
+
+-- A friend's tags as switches. They're sent together a moment after the last click.
+Friends.TAG_WAIT = 0.6
+function Friends.TagMenu(owner, f)
+    local on, keys, values, titles, of = {}, {}, {}, {}, {}
+    for _, t in ipairs(f.tags or {}) do on[t] = true end
+    local interests, roles = Data().TagLists()
+    local function list(id, title, tags)
+        if #tags == 0 then return end
+        keys[#keys + 1] = id
+        values[id], titles[id] = title, true
+        for _, t in ipairs(tags) do
+            local k = "tag" .. t
+            keys[#keys + 1] = k
+            values[k], of[k] = Data().TagWord(t), t
+        end
+    end
+    list("interests", SOCIAL_UI_BATTLE_NET_FRIEND_TAG_LABEL_INTERESTS or L["Interests"], interests)
+    list("roles", SOCIAL_UI_BATTLE_NET_FRIEND_TAG_ROLES_LABEL or L["Roles"], roles)
+    local serial = 0
+    W().OpenMenu(owner, keys, values, nil, function(k)
+        local t = of[k]
+        if not t then return end
+        on[t] = not on[t] or nil
+        serial = serial + 1
+        local mine = serial
+        C_Timer.After(Friends.TAG_WAIT, function()
+            if mine ~= serial then return end
+            local tags = {}
+            for x in pairs(on) do tags[#tags + 1] = x end
+            table.sort(tags)
+            Data().SetTags(f, tags)
+        end)
+    end, 180, { atCursor = true, titles = titles, keepOpen = true, rows = 16, checked = function(k) return of[k] ~= nil and on[of[k]] == true end })
+end
+
+-- A friend's houses, as a menu once the game has sent them. A click visits.
+function Friends.Houses(owner, f)
+    Friends.houseOf = { owner = owner, name = f.account }
+    Data().AskHouses(f)
+end
+
+local function showHouses(houses)
+    local ask = Friends.houseOf
+    Friends.houseOf = nil
+    if not (ask and ask.owner:IsVisible() and type(houses) == "table") then return end
+    local keys, values, hints = { "head" }, { head = string.format(VIEW_HOUSES_TITLE or L["%s's houses"], ask.name) }, {}
+    for i, h in ipairs(houses) do
+        keys[#keys + 1] = i
+        values[i] = h.houseName .. "  " .. Win.Parts.Hex(Style.INK.LABEL) .. h.neighborhoodName .. " · "
+            .. string.format(HOUSING_PLOT_NUMBER or L["Plot %d"], h.plotID) .. "|r"
+    end
+    if #houses == 0 then
+        keys[2], values.none, hints.none = "none", L["No houses yet."], true
+    end
+    W().OpenMenu(ask.owner, keys, values, nil, function(i) if houses[i] then Data().Visit(houses[i]) end end, 220,
+        { atCursor = true, titles = { head = true }, hints = hints })
+end
+
+-- Ignore someone: your target when it's a player on your side, else asks who.
+function Friends.Block()
+    if UnitCanCooperate("player", "target") == true and UnitIsHumanPlayer("target") == true then
+        return Data().Ignore(NameUtil.GetUnmodifiedUnitFullName("target"))
+    end
+    W().Prompt(L["Ignore which player?"], "", function(text) Data().Ignore(text) end, { now = true })
+end
+
+-- The filter's groups: status, queue, and the tags when friends have them.
+local function filterGroups()
+    local out = { ns.Filter.Status(), { id = "queue", title = L["Queue"],
+        { value = "in", text = SOCIAL_UI_FRIENDS_LIST_IN_QUEUE_FILTER_LABEL or L["In queue"] },
+        { value = "free", text = SOCIAL_UI_FRIENDS_LIST_AVAILABLE_FOR_QUEUE_FILTER_LABEL or L["Free to queue"] },
+        test = function(f, v)
+            local queued = Data().QueueGroup(f) ~= nil
+            if v == "in" then return queued end
+            return not queued and f.inGame == true and f.status == "on"
+        end } }
+    local interests, roles = Data().TagLists()
+    if #interests + #roles > 0 then
+        local g = { id = "tags", title = SOCIAL_FILTER_DROPDOWN_TAGS or L["Tags"], test = Data().HasTag }
+        for _, list in ipairs({ interests, roles }) do
+            for _, t in ipairs(list) do g[#g + 1] = { value = t, text = Data().TagWord(t) } end
+        end
+        out[#out + 1] = g
+    end
+    return out
+end
+
+-- Add friend's box, on this page and Requests. Retail completes names while typing.
+function Friends.AskAdd()
+    W().Prompt(L["Add a friend: a BattleTag (Name#1234) or a character's name."], "", function(text) Data().AddFriend(text) end,
+        { now = true, complete = DUI.IS_RETAIL and Data().CompleteName or nil })
 end
 
 -- The page
@@ -309,6 +419,9 @@ function Friends.Spec(f)
         buttons[#buttons + 1] = { text = Friends.InviteWord(f), primary = true, more = (Data().Invitable(f)) > 1,
             onClick = function(b) Friends.Invite(b, picked() or f) end }
     end
+    if Data().CanSummon(f) then
+        buttons[#buttons + 1] = { text = Data().SummonWord(), off = not Data().SummonReady(f), onClick = function() Data().Summon(f) end }
+    end
     buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], whisper = Data().FriendWho(f), onClick = function() Data().WhisperFriend(picked()) end }
     local rows = {}
     local function add(label, value, color)
@@ -330,12 +443,13 @@ function Friends.Spec(f)
     local others, n = Friends.Others(f)
     if others then rows[#rows + 1] = { label = L["Also playing"], value = others, lines = n } end
     add(L["Note"], f.note)
+    add(SOCIAL_UI_BATTLE_NET_FRIEND_TAGS_LABEL or L["Tags"], Data().TagWords(f))
     if f.broadcast then
         add(nil, "\"" .. f.broadcast .. "\"" .. (f.broadcastAgo and (" · " .. Data().Ago(f.broadcastAgo)) or ""), ink.LABEL)
     end
     add(nil, Data().InviteBlock(f), ink.BAD)
     local icon
-    if f.class and DUI.ClassIcon then icon = { DUI.ClassIcon(f.class) } end
+    if f.class and DUI.ClassIcon then icon = { DUI.ClassIcon(f.class, f.guid) } end
     local r, g, b = 1, 1, 1
     if f.char and not dim and f.class then r, g, b = Style.ClassTextColor(f.class) end
     -- A Battle.net name can be a protected string, so the badge's letter comes from the
@@ -382,6 +496,7 @@ end
 
 local function matches(f, q)
     if Friends.filter == "online" and f.status == "off" then return false end
+    if Friends.more and not Friends.more.Keep(f) then return false end
     if Friends.filter == "game" and not (f.inGame and Data().SameRuleset(f.realm)) then return false end
     if q == "" then return true end
     local hay = string.lower(table.concat({ f.account or "", f.tag or "", f.char or "", f.zone or "", f.ruleset or "", f.note or "" }, " "))
@@ -484,10 +599,16 @@ function Friends.Render(keep, ease)
             for _, f in ipairs(off) do friendRow(s, f) end
         end
     end
-    local ignored = q == "" and Data().Ignores() or {}
-    local blocked = q == "" and Data().Blocked() or {}
-    if #ignored + #blocked > 0 then
+    local everyone = q == "" and not (Friends.more and Friends.more.Any())
+    local ignored = everyone and Data().Ignores() or {}
+    local blocked = everyone and Data().Blocked() or {}
+    -- Retail's section is always there: it's where you ignore someone from.
+    if #ignored + #blocked > 0 or (everyone and DUI.IS_RETAIL) then
         if not Friends.Head(s, "ignored", L["Ignored"], tostring(#ignored + #blocked), Friends.folds, render) then
+            if DUI.IS_RETAIL then
+                Rows().Row(s, { kind = "ignored", height = Friends.IGNORED, id = "ignore:add", text = BLOCK_PLAYER or L["Ignore a player..."],
+                    color = Style.INK.LABEL, onClick = function() Friends.Block() end })
+            end
             for _, name in ipairs(ignored) do ignoredRow(s, name) end
             for _, b in ipairs(blocked) do ignoredRow(s, b.name, b.id) end
         end
@@ -506,7 +627,7 @@ function Friends.Render(keep, ease)
     page.note:SetShown(none or off or gone)
     page.note:SetText(off and string.format(SOCIAL_TAB_UNAVAILABLE or L["%s is unavailable."], FRIENDS or L["Friends"])
         or gone and (BATTLENET_UNAVAILABLE or L["Battle.net is unavailable."])
-        or q ~= "" and L["No friends match."] or L["No friends yet."])
+        or (q ~= "" or (Friends.more and Friends.more.Any())) and L["No friends match."] or L["No friends yet."])
     page.add.SetOff(off)
     Friends.PaintDetail()
 end
@@ -522,11 +643,22 @@ function Friends.Build(page)
     page.add = W().IconButton(page, "ui-plus.png", function()
         return L["Add friend"], Data().FriendsOff() and (ADDING_FRIENDS_DISABLED or L["Adding friends is turned off."]) or nil
     end, function()
-        W().Prompt(L["Add a friend: a BattleTag (Name#1234) or a character's name."], "", function(text) Data().AddFriend(text) end, { now = true })
+        Friends.AskAdd()
     end, W().INPUT_H)
     page.add:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Friends.EDGE, -10)
     page.search:SetPoint("TOPLEFT", page, "TOPLEFT", Friends.EDGE, -10)
-    page.search:SetPoint("TOPRIGHT", page.add, "TOPLEFT", -6, 0)
+    local last = page.add
+    if DUI.IS_RETAIL then
+        Friends.more = ns.Filter.New(page, filterGroups, function() Friends.Render(nil, true) end)
+        page.filter = Friends.more.button
+        page.filter:SetPoint("TOPRIGHT", page.add, "TOPLEFT", -6, 0)
+        last = page.filter
+        DUI.RegisterEvent("VIEW_HOUSES_LIST_RECIEVED", function(_, houses) showHouses(houses) end)
+        for _, e in ipairs({ "SOCIAL_QUEUE_UPDATE", "BATTLE_NET_FRIEND_TAG_ENABLED_STATUS_UPDATED" }) do
+            DUI.RegisterEvent(e, function() ns.Window.Refresh("friends") end)
+        end
+    end
+    page.search:SetPoint("TOPRIGHT", last, "TOPLEFT", -6, 0)
     page.chips = {}
     local x = Friends.EDGE
     for _, id in ipairs(Friends.FILTERS) do

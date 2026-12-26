@@ -148,10 +148,63 @@ end
 function XP.ReadRep()
     local rep = C_Reputation and call(C_Reputation.GetWatchedFactionData)
     if type(rep) ~= "table" or not rep.name then return nil end
+    if DUI.IS_RETAIL then return XP.ReadRetailRep(rep) end
     local lo, hi = rep.currentReactionThreshold or 0, rep.nextReactionThreshold or 1
     local c = FACTION_BAR_COLORS and FACTION_BAR_COLORS[rep.reaction]
     return { value = (rep.currentStanding or lo) - lo, max = math.max(1, hi - lo), rested = 0,
              color = c and { c.r, c.g, c.b } or XP.COLOR, label = rep.name, rep = rep.reaction or 0 }
+end
+
+-- Retail: renown, friendships and paragon caches each count their own way. The
+-- character window's reputation page knows them all, so the bar asks it and the
+-- two always say the same. On top of a plain reading it has:
+--   rank      goes up with every new rank, which starts the numbers over
+--   key       the gradient's name, false for a faction with a color of its own
+--   standing  "Renown 12", "Good Friend", "Exalted"; nil for a rank under way
+--   word      what a full bar says in place of numbers
+function XP.ReadRetailRep(rep)
+    local Page, id = DUI.Char.Reputation, rep.factionID
+    if id == 0 or rep.name == "" then return nil end   -- nothing is watched
+    local f = { reaction = rep.reaction or 4, min = rep.currentReactionThreshold or 0,
+                max = rep.nextReactionThreshold or 0, value = rep.currentStanding or 0 }
+    local rank = f.reaction
+    if type(id) == "number" then
+        DUI.SafeCall(Page.ReadRetail, f, rep)
+        if call(C_Reputation.IsMajorFaction, id) == true then
+            local major = call(C_MajorFactions and C_MajorFactions.GetMajorFactionData, id)
+            -- A renown the client says nothing about: no bar beats a wrong one.
+            if type(major) ~= "table" and not f.full and f.max <= 0 then return nil end
+            rank = type(major) == "table" and major.renownLevel or 0
+        else
+            local ranks = call(C_GossipInfo and C_GossipInfo.GetFriendshipReputationRanks, id)
+            if type(ranks) == "table" and (ranks.currentLevel or 0) > 0 then rank = ranks.currentLevel end
+        end
+    end
+    local bar = Page.Bar(f)
+    -- A cache waiting fills the bar in its own numbers, so opening it (they start
+    -- over) doesn't count as a gain.
+    if f.ready and f.max > f.min then bar.value, bar.max = f.max - f.min, f.max - f.min end
+    local standing = f.standing or (f.full and Page.StandingName(f.reaction)) or nil
+    return { value = bar.value, max = bar.max, rested = 0, color = bar.rgb, label = rep.name, rep = f.reaction,
+             rank = rank, key = bar.key or false, standing = standing, ready = f.ready,
+             word = f.ready and DUI.L["Reward ready"] or (f.full and standing) or nil }
+end
+
+-- The gradient a reputation is painted in, false when it has a color of its own.
+local function repKey(d)
+    if d.key ~= nil then return d.key end
+    return "REP_" .. tostring(d.rep)
+end
+
+-- How far a reputation is, as a tooltip line. A full bar has no numbers: a cache
+-- waiting says so, and the last rank's name is already under the title.
+local function repLine(label, d)
+    if d.ready then
+        DUI.Tips.Line(label, d.word, Style.INK.GOOD)
+    elseif not d.word then
+        DUI.Tips.Line(label, string.format("%s / %s  (%d%%)", BreakUpLargeNumbers(d.value),
+            BreakUpLargeNumbers(d.max), math.floor(d.value / d.max * 100)))
+    end
 end
 
 function XP.Build(frame)
@@ -211,8 +264,8 @@ function XP.Build(frame)
         local Tips = DUI.Tips
         Tips.Clear()
         Tips.Title(d.label)
-        Tips.Line(DUI.L["This level"], string.format("%s / %s  (%d%%)", BreakUpLargeNumbers(d.value),
-            BreakUpLargeNumbers(d.max), math.floor(d.value / d.max * 100)))
+        if d.standing then Tips.Sub(d.standing) end
+        repLine(d.standing and DUI.L["Standing"] or DUI.L["This level"], d)
         if d.banked and d.banked > 0 then
             Tips.Line(string.format(DUI.L["%d quests to turn in"], XP.bankedQuests or 0),
                 BreakUpLargeNumbers(d.banked), XP.BANKED)
@@ -221,8 +274,8 @@ function XP.Build(frame)
         if rep then
             Tips.Gap()
             Tips.Title(rep.label, rep.color[1], rep.color[2], rep.color[3])
-            Tips.Line(DUI.L["Standing"], string.format("%s / %s  (%d%%)", BreakUpLargeNumbers(rep.value),
-                BreakUpLargeNumbers(rep.max), math.floor(rep.value / rep.max * 100)))
+            if rep.standing then Tips.Sub(rep.standing) end
+            repLine(DUI.L["Standing"], rep)
         end
         Tips.Flush(GameTooltip)
         GameTooltip:Show()
@@ -241,6 +294,9 @@ function XP.Build(frame)
             XP.Update()
             if e == "UPDATE_FACTION" or e == "PLAYER_ENTERING_WORLD" then XP.RepGain(e == "UPDATE_FACTION") end
         end)
+    end
+    if DUI.IS_RETAIL then
+        DUI.RegisterEvent("MAJOR_FACTION_RENOWN_LEVEL_CHANGED", function() XP.Update(); XP.RepGain(true) end)
     end
     -- The log update comes many times a second while questing and fighting:
     -- counted once a frame.
@@ -370,9 +426,10 @@ function XP.RepGain(heard)
     local d = XP.ReadRep()
     local was = XP.lastRep
     if not d or secretRep(d) then XP.lastRep = nil return end
-    XP.lastRep = { label = d.label, value = d.value, rep = d.rep }
+    local rank = d.rank or d.rep
+    XP.lastRep = { label = d.label, value = d.value, rank = rank }
     if not heard or not was then return end
-    local up = was.label == d.label and (d.rep > was.rep or (d.rep == was.rep and d.value > was.value))
+    local up = was.label == d.label and (rank > was.rank or (rank == was.rank and d.value > was.value))
     if up and ns.RepBar.on then
         ns.RepBar.Gain()
         DUI.Fade.Wake("InfoPanel.panel")
@@ -403,8 +460,8 @@ function XP.ShowRep(sweep)
     bar:SetMinMaxValues(0, d.max)
     bar:SetValue(d.value)
     local G = DUI.Gradients
-    local key = "REP_" .. d.rep
-    if XP.gradient and G and G.Has(key) then XP.PaintKey(bar, key, XP.vertical)
+    local key = repKey(d)
+    if XP.gradient and G and key and G.Has(key) then XP.PaintKey(bar, key, XP.vertical)
     elseif XP.gradient and G then XP.PaintFrom(bar, d.color, XP.vertical)
     else Style.SetBarColor(bar, d.color[1], d.color[2], d.color[3]) end
     fadeRep(1, DUI.Motion.NORMAL)
@@ -478,7 +535,8 @@ paintXP = function(d, bar, rested)
         XP.PaintPair(bar, custom.lo, custom.hi, vertical)
         r, g, b = G.MidOf(custom.lo, custom.hi)
     elseif XP.gradient and G then
-        local key = d.rep and "REP_" .. d.rep or (XP.colorMode == "class" and G.KeyFor("player"))
+        local key
+        if d.rep then key = repKey(d) else key = XP.colorMode == "class" and G.KeyFor("player") end
         if key and G.Has(key) then
             XP.PaintKey(bar, key, vertical)
             r, g, b = G.Mid(key)
@@ -526,8 +584,10 @@ function XP.LandAt(value)
 end
 
 -- The text: the numbers, the percent, or both, then the rested part (nil:
--- nothing to show). value is the one on screen while it counts.
+-- nothing to show). value is the one on screen while it counts. A full
+-- reputation bar has a word for its numbers.
 function XP.Format(d, value)
+    if d.word and XP.showText then return d.word end
     local parts = {}
     if XP.showText then
         parts[#parts + 1] = string.format("%s / %s", BreakUpLargeNumbers(value), BreakUpLargeNumbers(d.max))
@@ -773,10 +833,9 @@ function Rep.Build(mod)
         local Tips = DUI.Tips
         Tips.Clear()
         Tips.Title(d.label, d.color[1], d.color[2], d.color[3])
-        local standing = Rep.StandingName(d.rep)
+        local standing = d.standing or Rep.StandingName(d.rep)
         if standing ~= "" then Tips.Sub(standing) end
-        Tips.Line(DUI.L["Standing"], string.format("%s / %s  (%d%%)", BreakUpLargeNumbers(d.value),
-            BreakUpLargeNumbers(d.max), math.floor(d.value / d.max * 100)))
+        repLine(DUI.L["Standing"], d)
         Tips.Flush(GameTooltip)
         GameTooltip:Show()
         XP.AnchorTip(self, Rep.tipSide)
@@ -793,6 +852,7 @@ function Rep.Build(mod)
     DUI.On("TestModeChanged", refresh)
     DUI.On("TestPartChanged", function(key) if key == "rep" then refresh() end end)
     DUI.RegisterEvent("UPDATE_FACTION", refresh)
+    if DUI.IS_RETAIL then DUI.RegisterEvent("MAJOR_FACTION_RENOWN_LEVEL_CHANGED", refresh) end
     if R then R.Made("xpbar", f) end
 end
 
@@ -821,7 +881,9 @@ end
 function Rep.Format(d)
     local parts = {}
     if Rep.cfg.showName then parts[#parts + 1] = d.label end
-    if not Rep.Secret(d) then
+    if d.word and Rep.cfg.showText then
+        parts[#parts + 1] = d.word
+    elseif not Rep.Secret(d) then
         if Rep.cfg.showText then
             parts[#parts + 1] = string.format("%s / %s", BreakUpLargeNumbers(d.value), BreakUpLargeNumbers(d.max))
         end
@@ -832,10 +894,10 @@ end
 
 function Rep.Paint(d)
     local bar, G = Rep.bar, DUI.Gradients
-    local key = "REP_" .. tostring(d.rep)
+    local key = repKey(d)
     if apiOwned(Rep.frame, "fill") then
         -- A plugin paints it.
-    elseif Rep.cfg.gradient and G and G.Has(key) then XP.PaintKey(bar, key, Rep.vertical)
+    elseif Rep.cfg.gradient and G and key and G.Has(key) then XP.PaintKey(bar, key, Rep.vertical)
     elseif Rep.cfg.gradient and G then XP.PaintFrom(bar, d.color, Rep.vertical)
     else Style.SetBarColor(bar, d.color[1], d.color[2], d.color[3]) end
     apiPainted(Rep.frame, { which = "repbar", rep = d.rep, color = { d.color[1], d.color[2], d.color[3] } })
@@ -851,8 +913,9 @@ function Rep.Update()
     Rep.grip:SetShown(d ~= nil and DUI.Movers.unlocked or false)
     if not d then Rep.last = nil return end
     -- Another faction (or the first look): the fill is set, not glided.
-    local same = Rep.last and Rep.last.label == d.label and Rep.last.rep == d.rep
-    Rep.last = { label = d.label, rep = d.rep }
+    local rank = d.rank or d.rep
+    local same = Rep.last and Rep.last.label == d.label and Rep.last.rank == rank
+    Rep.last = { label = d.label, rank = rank }
     Rep.bar:SetMinMaxValues(0, d.max)
     Style.SetBarValue(Rep.bar, d.value, not same)
     Rep.Paint(d)

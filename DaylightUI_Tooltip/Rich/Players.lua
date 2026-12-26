@@ -28,9 +28,9 @@ function Players.Is(unit) return plain(UnitIsPlayer(unit)) == true end
 
 -- The class's icon: the unit frames' pick when that module is on, else
 -- Daylight UI's own.
-function Players.Icon(token)
+function Players.Icon(token, unit)
     if type(DUI.ClassIcon) == "function" then
-        local file, l, r, t, b = DUI.ClassIcon(token)
+        local file, l, r, t, b = DUI.ClassIcon(token, unit)
         if file then return file, { l or 0, r or 1, t or 0, b or 1 } end
     end
     return DUI.MEDIA .. "class\\" .. string.lower(token) .. ".tga", { 0, 1, 0, 1 }
@@ -82,8 +82,11 @@ function Players.KnownSpec(unit)
     return nil
 end
 
--- Their spec's name with the spec's color, else their class's name.
+-- Their spec's name with the spec's color, else their class's name. On Forever
+-- the spec and class together ("Fury Warrior"), in the class color.
 function Players.SpecOrClass(unit, data, n, lines)
+    local both = ns.TipSpecs.NameOf(unit)
+    if both then return both end
     local id, name = Players.SpecFromLines(unit, data, n, lines)
     if not name then id, name = Players.KnownSpec(unit) end
     if name then return name, Style.SpecColor(id) end
@@ -94,6 +97,8 @@ end
 -- after an inspect).
 function Players.ItemLevel(unit)
     local v
+    local seen = ns.TipSpecs.Of(unit)
+    if seen and seen.level then return seen.level end
     if plain(UnitIsUnit(unit, "player")) == true then
         if type(_G.GetAverageItemLevel) == "function" then
             local overall, equipped = _G.GetAverageItemLevel()
@@ -165,6 +170,10 @@ local function pieces(p, unit)
     end }
     local target = Layout.Shown("player", "target") and Players.Target(unit) or nil
     out.target = { has = target ~= nil, draw = function() Panel.Row(p, L["Targeting"], target[1], target[2]) end }
+    local talents = ns.TipSpecs.Of(unit)
+    out.talents = { has = talents ~= nil and talents.points ~= nil, draw = function()
+        Panel.Row(p, TALENTS or L["Talents"], ns.TipSpecs.Points(talents), Style.INK.TEXT)
+    end }
     out.health = { has = true, draw = function() Panel.Bar(p, { unit = unit, health = true, h = 7 }) end }
     local _, power = UnitPowerType(unit)
     power = plain(power)
@@ -211,7 +220,7 @@ function Players.Card(p, tip, unit, data, n, lines)
         tags[#tags + 1] = Tag(race, Players.FACTION_COLORS[faction] or Style.INK.TEXT)
     end
     local icon, coords
-    if token and not (cfg and cfg.portraits == false) then icon, coords = Players.Icon(token) end
+    if token and not (cfg and cfg.portraits == false) then icon, coords = Players.Icon(token, unit) end
     Panel.Header(p, { icon = icon, iconCoords = coords, iconSize = Players.ICON, iconInset = Players.ICON_INSET,
         iconTile = icon and pair or nil, title = title, tags = tags, wash = cr and rgb(cr, cg, cb) or nil,
         right = lv, rightColor = lvInk, rightSize = Style.SIZE.title })

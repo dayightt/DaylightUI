@@ -3,10 +3,10 @@
 ![Daylight UI](https://raw.githubusercontent.com/dayightt/DaylightUI/main/screenshots/logo-banner.png)
 
 [![Latest release](https://img.shields.io/github/v/release/dayightt/DaylightUI?include_prereleases&style=flat-square&label=release&color=766ee0)](https://github.com/dayightt/DaylightUI/releases/latest)
-![Built for WoW: Forever](https://img.shields.io/badge/built%20for-WoW%3A%20Forever-f67a44?style=flat-square)
+![For WoW: Forever and retail](https://img.shields.io/badge/for-WoW%3A%20Forever%20%2B%20retail%20beta-f67a44?style=flat-square)
 [![Discord](https://img.shields.io/badge/discord-join-5865f2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eeSYZDd6ar)
 
-**A complete UI suite for WoW: Forever.** Soft, modern, and one look across everything.
+**A complete UI suite for WoW: Forever, now in beta on retail.** Soft, modern, and one look across everything.
 
 [Download on CurseForge](https://www.curseforge.com/wow/addons/daylightui) | [GitHub releases](https://github.com/dayightt/DaylightUI/releases/latest) | [Discord](https://discord.gg/eeSYZDd6ar)
 
@@ -75,7 +75,7 @@ Plugins need no permission, aren't held up by review, and keep working across up
 3. **No cost when idle.** Nothing new runs every frame while nothing is happening. Use events, throttles, or hide the frame. `tests/test_lag.lua` checks this.
 4. **Safe in combat.** No taint, no hooks on the game's own frames, protected frames only touched out of combat, and secret values never compared, added up or tested in an `if`. `tests/test_guards.lua` and `tests/test_secrets.lua` catch most mistakes.
 5. **Good defaults.** A new option's default has to suit every class, role, group size and screen size. Plenty of players never open the options.
-6. **WoW: Forever only.** Interface 16001, which runs on the modern client with the modern addon rules. Code written for older Classic clients usually doesn't apply.
+6. **Right in both games.** The same code runs on WoW: Forever (Interface 16001) and on retail (Interface 120107), both on the modern client with the modern addon rules. A change to shared code has to work in both. Something only one game has goes behind `DUI.IS_RETAIL` or `DUI.IS_FOREVER`, and stays off in the other. Code written for older Classic clients usually doesn't apply.
 
 ## Look and code style
 
@@ -96,7 +96,7 @@ Plugins need no permission, aren't held up by review, and keep working across up
 
 - One fix or feature per PR, with the smallest diff that does it.
 - Before and after screenshots for anything visible.
-- Run the tests (`luajit tests/run.lua --par`) and say what you checked in game.
+- Run the tests (`luajit tests/run.lua --par`) and say what you checked in game, and in which game. Having only one of the two is fine.
 - Fill in the PR checklist honestly. "Not applicable" is a fine answer.
 - Leave `CHANGELOG.md` and `PatchNotes.lua` alone. Release notes are written at release time.
 
@@ -104,7 +104,7 @@ Plugins need no permission, aren't held up by review, and keep working across up
 
 AI tools are fine to use, but the PR is yours and so is every line in it.
 
-- Check how the game actually behaves instead of trusting the tool's memory. `luajit tools/api.lua <name>` shows a function's arguments, whether it returns secret values, and where Daylight UI already uses it. The game's own UI code is in [Gethe/wow-ui-source](https://github.com/Gethe/wow-ui-source) on the `forever` branch.
+- Check how the game actually behaves instead of trusting the tool's memory. `luajit tools/api.lua <name>` shows a function's arguments, whether it returns secret values, and where Daylight UI already uses it. The game's own UI code is in [Gethe/wow-ui-source](https://github.com/Gethe/wow-ui-source) on the `forever` branch, and retail's on the `live` branch (`luajit tools/api.lua --game retail <name>`).
 - Only original code. Don't paste in code from other addons, and check what the tool wrote for anything copied.
 - Reuse the helpers that already exist instead of writing new copies.
 - Keep the comments short. Long, chatty comments and notes about how the code was written get removed in review.

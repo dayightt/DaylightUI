@@ -590,7 +590,7 @@ function Browse.Spec(r)
         buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], primary = not can, whisper = { name = r.leader.name }, onClick = function() acts.whisper(r) end }
     end
     local icon
-    if r.leader.class and DUI.ClassIcon then icon = { DUI.ClassIcon(r.leader.class) } end
+    if r.leader.class and DUI.ClassIcon then icon = { DUI.ClassIcon(r.leader.class, r.leader.spec) } end
     local red, green, blue = 1, 1, 1
     if r.leader.class then red, green, blue = Style.ClassTextColor(r.leader.class) end
     local sub = {}

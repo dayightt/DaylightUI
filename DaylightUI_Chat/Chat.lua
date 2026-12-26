@@ -1493,6 +1493,7 @@ function Chat.Build(mod)
         wait = wait + dt
         if wait < Chat.WATCH then return end
         wait = 0
+        ns.Feel.pulsing = true -- a tab that came back with its alert on is seen again
         Chat.Pass()
         Chat.UpdateFade()
     end)

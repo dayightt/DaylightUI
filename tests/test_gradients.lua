@@ -112,7 +112,7 @@ T.test("the Gradients page: a row per pair, swatches, resets", function()
     T.eq(#page.groups[2].items, #G.Keys("class") - 4, "not the four classes this client has not got")
 
     local picked
-    _G.ColorPickerFrame = { SetupColorPickerAndShow = function(_, info) picked = info end,
+    _G.ColorPickerFrame = { IsShown = function() return picked ~= nil end, SetupColorPickerAndShow = function(_, info) picked = info end,
                             GetColorRGB = function() return 0.1, 0.2, 0.3 end }
     DUI.OptionsPanel.Show("gradients")
     local row = gradientRow(DUI.OptionsPanel.PageFrame(), "Rogue")
@@ -319,7 +319,7 @@ T.test("swing and cast pairs: a queued attack and an interrupt have their own", 
     local DUI = stub.Load()
     local G = DUI.Gradients
     T.deq(G.Keys("swing"), { "SWING_MAIN", "SWING_OFF", "SWING_RANGED", "SWING_QUEUED", "SWING_CLEAVE" })
-    T.deq(G.Keys("cast"), { "CAST", "CHANNEL", "CAST_INTERRUPTED", "CAST_LOCKED" })
+    T.deq(G.Keys("cast"), { "CAST", "CHANNEL", "CAST_INTERRUPTED", "CAST_WAIT", "CAST_LOCKED", "CAST_SHIELDED" })
 end)
 
 T.test("every palette has its own swing and cast pairs", function()

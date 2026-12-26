@@ -2263,7 +2263,7 @@ T.test("installer: Quick setup, Daylight Special: a new character gets the whole
     DUI = reload(mods)
     T.eq(DUI.DB.ActiveName(), "Daylight Special")
     T.eq(DUI:Get("UnitFrames", "player.portraitAt"), "free")
-    T.eq(DUI:Get("UnitFrames", "portraits.icons"), "daylightbare")
+    T.eq(DUI:Get("UnitFrames", "portraits.icons"), "daylightspecbare")
     T.eq(DUI:Get("ActionBars", "bars.main.fade.mode"), "ooc")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

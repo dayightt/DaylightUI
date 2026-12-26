@@ -2,7 +2,8 @@
 -- The game's window is reparented ("parked") under a hidden frame, so every
 -- way of opening and closing it still runs the game's own code, just out of
 -- sight. A frame under a hidden parent gets no OnShow/OnHide, so this polls
--- IsShown every frame and report changes.
+-- IsShown every frame and reports changes. While every parked window is hidden
+-- that one look is all a frame costs; the rest is gone through every Follow.REST s.
 --
 --   Win.Follow({ key = "npc", frames = { gossip = function() return GossipFrame end, ... },
 --                width = function() return 400 end,          -- panel width the window takes
@@ -51,8 +52,12 @@ DUI.Pixel.Holder(Follow.aside)
 Follow.GAP = 20   -- space between the window and the next game window
 Follow.AWAY = 10000    -- offsets this large mean the window was moved off screen on purpose
 Follow.SHRUNK = 0.01   -- scales below this mean the window was shrunk away
+Follow.REST = 0.1      -- how often everything is checked while no parked window is open
 
 local list = {}
+local waiting, waitingN = {}, 0   -- the parked windows, looked at every frame
+local stale, restIn = true, 0     -- true: something was parked or given back since
+local open = false                -- one was open at the last look: its closing counts too
 
 local function plain(v) return type(v) == "number" and not DUI.IsSecret(v) end
 
@@ -154,6 +159,7 @@ local function realSize(def, kind, f)
 end
 
 local function giveBack(def, kind, f)
+    stale = true
     f:SetParent(UIParent)
     realSize(def, kind, f)
     def.held[kind] = nil
@@ -169,6 +175,7 @@ local function park(def)
         local f = frameOf(def, kind)
         if f and not def.parked[kind] and not f:IsShown() and not (def.lent and def.lent[kind])
             and not (def.leave and def.leave(kind)) then
+            stale = true
             f:SetParent(homeOf(def, kind))
             def.parked[kind] = true
             writeWidth(def, f, kind)
@@ -289,6 +296,7 @@ function Follow.Reclaim(def, kind)
     if not (f and not def.parked[kind] and homeOf(def, kind) ~= Follow.hidden) then return false end
     if InCombatLockdown() or not f:IsShown() then return false end
     def.lent[kind] = nil
+    stale = true
     f:SetParent(homeOf(def, kind))
     def.parked[kind] = true
     writeWidth(def, f, kind)
@@ -306,6 +314,7 @@ function Follow.Hold(def, kind)
     if InCombatLockdown() or not f:IsShown() then return false end
     def.held[kind] = true
     def.lent[kind] = nil
+    stale = true
     f:SetParent(Follow.aside)
     def.parked[kind] = true
     writeWidth(def, f, kind)
@@ -399,7 +408,7 @@ local function taken(def, kind, f)
     if def.onPark then DUI.SafeCall(def.onPark, kind, f, false) end
 end
 
--- Runs every frame while anything is followed.
+-- Goes through every followed window. Follow.Watch says when.
 function Follow.Tick()
     for _, def in ipairs(list) do
         local need = false
@@ -435,9 +444,41 @@ function Follow.Tick()
     end
 end
 
+local function gather()
+    stale = false
+    local n = 0
+    for _, def in ipairs(list) do
+        for kind in pairs(def.frames) do
+            local f = def.parked[kind] == true and frameOf(def, kind)
+            if f then n = n + 1; waiting[n] = f end
+        end
+    end
+    for i = n + 1, waitingN do waiting[i] = nil end
+    waitingN = n
+end
+
+local function anyOpen()
+    for i = 1, waitingN do
+        if waiting[i]:IsShown() then return true end
+    end
+    return false
+end
+
+-- Runs every frame while anything is followed. A parked window that is open or
+-- just closed, or one just parked or given back, gets the full check on that
+-- same frame.
+function Follow.Watch(dt)
+    restIn = restIn - (dt or 0)
+    if not (stale or open or restIn <= 0 or anyOpen()) then return end
+    restIn = Follow.REST
+    Follow.Tick()
+    gather()
+    open = anyOpen()
+end
+
 local watcher = CreateFrame("Frame")
 watcher:Hide()
-watcher:SetScript("OnUpdate", function() Follow.Tick() end)
+watcher:SetScript("OnUpdate", function(_, dt) Follow.Watch(dt) end)
 Follow.watcher = watcher
 
 -- A load-on-demand addon's windows exist now and aren't shown yet.
@@ -453,6 +494,7 @@ function Win.Follow(def)
     def.parkFn = function() park(def) end
     def.parkKey = "follow:" .. def.key
     list[#list + 1] = def
+    stale = true
     DUI.AfterCombat(def.parkFn, def.parkKey)
     watcher:Show()
     return def

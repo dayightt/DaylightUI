@@ -23,7 +23,9 @@ S.ON = DUI.IS_RETAIL == true
 
 S.CLOCK = 25                    -- the time left in a key, the biggest text of the list
 S.BAR_Y = 37                    -- the time bar, below the clock
-S.MARKS = { { 0.2, "+2" }, { 0.4, "+3" } }   -- share of the time that must be left for each upgrade
+S.MARKS = { { 0.2, "+2" }, { 0.4, "+3" } }   -- share of the dungeon's own time that must be left for each upgrade
+-- Challenger's Peril adds 90 seconds to the clock but not to the dungeon's own time.
+S.PERIL, S.PERIL_TIME = 152, 90
 S.RUN_H, S.WAVE_H = 63, 52      -- a key with its marks, a Proving Grounds wave without
 S.AFFIX, S.AFFIX_STEP = 16, 19
 S.STRIP_H = 22                  -- a delve's lives and powers
@@ -33,6 +35,9 @@ S.GOAL_STEP = 2                 -- between two bosses, over the text's own heigh
 S.NUB = 5
 S.CORE = 3                      -- the hole in a bonus boss's diamond
 S.NEXT = 0.2                    -- where along the accent the next boss's diamond takes its color
+S.FINE_W = 48                   -- room on the right for "100.00%"
+S.SAME_RUN = 30                 -- seconds two looks may disagree on when a key began
+S.PULL_ALPHA, S.PULL_LIGHT = 0.42, 0.65   -- the pull's part of the forces bar: the accent, this far toward white
 S.WIDGET_SETS = { 514, 252 }    -- the game's own numbers for the pieces above and below a scenario's goals
 
 local BLACK_SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
@@ -76,6 +81,20 @@ local function kindOf(kind)
     return "scenario"
 end
 
+-- The fuller key timer: how long each upgrade lasts, boss times, decimals, the pull.
+function S.More() return S.ON and DUI:Get("Quests", "keyDetails") == true end
+
+-- Enemy forces to two decimals. The game's percent is whole; the raw count behind it
+-- comes only as text ("232%"), and is believed only while both say the same.
+local function fine(c, have, need)
+    local raw = str(c.quantityString)
+    raw = raw and tonumber((raw:gsub("%%", ""):gsub(",", ".")))
+    if not (raw and need > 0) then return nil end
+    local pct = math.min(100, raw / need * 100)
+    if math.abs(pct - math.min(100, have)) > 1 then return nil end
+    return math.floor(pct * 100 + 0.5) / 100
+end
+
 -- One goal as the list's objectives are: { index, text, kind, have, need, pct, done }.
 local function goal(i, c)
     local text = type(c) == "table" and str(c.description)
@@ -85,6 +104,8 @@ local function goal(i, c)
     if yes(c.isWeightedProgress) then
         o.kind = "bar"
         o.pct = o.done and 100 or math.max(0, math.min(100, math.floor(have + 0.5)))
+        o.exact = o.done and 100 or fine(c, have, need)
+        o.total = need > 0 and need or nil
     elseif not yes(c.isFormatted) and need > 0 then
         o.kind, o.have, o.need = "count", have, need
     end
@@ -107,7 +128,7 @@ local function timer()
     local types = api(Enum, "WorldElapsedTimerTypes") or {}
     for _, id in ipairs({ call(GetWorldElapsedTimers) }) do
         local _, gone, kind = call(GetWorldElapsedTime, id)
-        if num(gone) and num(kind) then
+        if type(gone) ~= "nil" and num(kind) then
             if kind == types.ChallengeMode then return id, "key" end
             if kind == types.ProvingGround then return id, "wave" end
         end
@@ -122,12 +143,18 @@ local function readKey(id)
     if not (map and limit and limit > 0) then return nil end
     local level, affixes, charged = call(api(C, "GetActiveKeystoneInfo"))
     local deaths, lost = call(api(C, "GetDeathCount"))
-    local run = { timer = id, limit = limit, level = num(level) or 0, affixes = {},
+    local run = { timer = id, map = map, limit = limit, level = num(level) or 0, affixes = {},
                   depleted = charged == false or nil, deaths = num(deaths) or 0, lost = num(lost) or 0 }
     for _, a in ipairs(list(affixes)) do
         if num(a) then run.affixes[#run.affixes + 1] = a end
+        if num(a) == S.PERIL and limit > S.PERIL_TIME then run.extra = S.PERIL_TIME end
     end
     return run
+end
+
+-- The seconds that must be left on a run for an upgrade.
+function S.MarkAt(run, share)
+    return math.floor(share * (run.limit - (run.extra or 0)) + 0.5)
 end
 
 local function readWave(id)
@@ -138,11 +165,68 @@ local function readWave(id)
              endless = (num(medal) or 0) >= 4 or nil, score = S.score }
 end
 
--- Seconds left on a run, or nil when its timer is gone.
-function S.TimeLeft(run)
+-- Seconds since a run began, deaths' lost time counted in, or nil when its timer is
+-- gone. A time the game hides is counted on from the last one it told.
+function S.Gone(run)
     local _, gone = call(GetWorldElapsedTime, run.timer)
-    gone = num(gone)
-    return gone and math.max(0, run.limit - math.floor(gone)) or nil
+    if type(gone) == "nil" then return nil end
+    local lost = run.lost or 0
+    if num(gone) then
+        S.began = GetTime() - gone + lost
+        return gone
+    end
+    return S.began and GetTime() - S.began + lost or nil
+end
+
+-- Seconds left on a run: 0 once it's over, or below 0 with past.
+function S.TimeLeft(run, past)
+    local gone = S.Gone(run)
+    local left = gone and run.limit - math.floor(gone)
+    return left and (past and left or math.max(0, left)) or nil
+end
+
+-- When each boss of this key died: splits = { map, level, start, times = { [goal] = seconds } },
+-- kept with the character so a reload has them. Only a boss seen alive gets a time.
+S.seen = {}
+local function split(run, list)
+    local gone = S.Gone(run)
+    if not gone then return end
+    local start = GetServerTime() - gone + (run.lost or 0)
+    local char = DUI.DB.Character()
+    local function fits(k)
+        return type(k) == "table" and type(k.times) == "table" and k.map == run.map and k.level == run.level
+            and type(k.start) == "number" and math.abs(k.start - start) <= S.SAME_RUN
+    end
+    if not fits(S.splits) then
+        wipe(S.seen)
+        S.splits = fits(char.questKey) and char.questKey or { map = run.map, level = run.level, start = start, times = {} }
+        char.questKey = S.splits
+    end
+    for _, g in ipairs(list) do
+        if g.kind ~= "bar" then
+            if not g.done then
+                S.seen[g.index] = true
+            elseif S.seen[g.index] and not S.splits.times[g.index] then
+                S.splits.times[g.index] = math.floor(gone)
+            end
+        end
+    end
+end
+
+-- The words at a goal's right end in the fuller key timer.
+local function detail(sc)
+    if sc.run then split(sc.run, sc.goals) end
+    for _, g in ipairs(sc.goals) do
+        if g.kind == "bar" then
+            if g.exact then
+                g.pct = g.exact
+                g.right = string.format("%.2f%%", g.exact)
+            end
+        else
+            local at = g.done and S.splits and S.splits.times[g.index]
+            g.right = at and DUI.FormatClock(at) or ""
+        end
+    end
 end
 
 -- The game's own widgets for this scenario, read as data. Its frames stay out of
@@ -297,6 +381,10 @@ function S.Read()
                 sc.goals = goals(st.numCriteria, function(i) return call(api(C_ScenarioInfo, "GetCriteriaInfo"), i) end)
             end
         end
+        if sc.kind == "key" and S.More() then
+            sc.more = true
+            detail(sc)
+        end
         for _, sp in ipairs(list(st.spells)) do
             if num(sp.spellID) then
                 sc.casts[#sc.casts + 1] = { id = "spell" .. sp.spellID, spell = sp.spellID, name = str(sp.name) or "", icon = num(sp.icon) }
@@ -370,15 +458,15 @@ local function goalLines(lines, objs, o, measure, y, plain, pre)   -- pre: keeps
     for _, g in ipairs(objs) do
         if not (o.hideDone and g.done) then
             local x = plain and S.GOAL_X or Layout.OBJ_X
-            local room = o.width - x - (g.kind ~= "text" and Layout.COUNT_W or 0)
+            local room = o.width - x - (g.kind ~= "text" and (g.kind == "bar" and g.right and S.FINE_W or Layout.COUNT_W) or 0)
             local key = pre .. g.index
             y = y + (plain and #lines > 0 and S.GOAL_STEP or 0) + (plain and 0 or Layout.LINE_GAP)
             local h = height(g.text, size, room, measure)
             lines[#lines + 1] = { key = (plain and "goal:" or "obj:") .. key, kind = plain and "goal" or "obj", y = y, h = h, obj = g }
             y = y + h
-            if g.kind == "bar" and not g.done then
+            if g.kind == "bar" and (not g.done or g.right) then
                 y = y + Layout.BAR_TOP
-                lines[#lines + 1] = { key = "bar:" .. key, kind = "bar", y = y, h = Layout.BAR_H, pct = g.pct, x = x }
+                lines[#lines + 1] = { key = "bar:" .. key, kind = "bar", y = y, h = Layout.BAR_H, pct = g.pct, x = x, full = g.done or nil }
                 y = y + Layout.BAR_H + Layout.BAR_BOTTOM
             end
             if g.left then
@@ -408,6 +496,8 @@ end
 -- header, push: Layout.Build's own.
 function S.Layout(sc, o, measure, header, push, gap)
     wipe(S.ends)
+    S.forces = nil
+    S.PullSoon()
     if not sc then S.run = nil; return end
     S.run = sc.run
     local right, ink = S.Right(sc)
@@ -419,13 +509,16 @@ function S.Layout(sc, o, measure, header, push, gap)
         b.scen, b.soft = sc, true
         push(b)
     end
-    if sc.run then block({ key = "scen:run", kind = "run", run = sc.run, h = sc.run.wave and S.WAVE_H or S.RUN_H }) end
+    if sc.run then block({ key = "scen:run", kind = "run", run = sc.run, more = sc.more, h = sc.run.wave and S.WAVE_H or S.RUN_H }) end
     local lives = sc.currencies and sc.currencies[1]
     if lives or #(sc.spells or {}) > 0 or #sc.powers > 0 then block({ key = "scen:strip", kind = "strip", h = S.STRIP_H }) end
     local lines, y = {}, 0
     if plain then
         for _, g in ipairs(sc.goals) do
             if not g.done and g.kind ~= "bar" then g.next = true; break end
+        end
+        for _, g in ipairs(sc.goals) do
+            if sc.more and g.kind == "bar" and not g.done and g.total then S.forces = { line = "bar:" .. g.index, total = g.total } end
         end
     end
     if sc.complete then
@@ -574,26 +667,30 @@ local function newRun(f)
         local label = Style.Text(f, Style.SIZE.tiny, "CENTER", ns.MEDIA.font)
         label:SetText(m[2])
         label.english = true
-        f.marks[i] = { line = t, label = label, at = m[1] }
+        f.marks[i] = { line = t, label = label, share = m[1], name = m[2] }
     end
 end
 
 -- The clock, its bar and which upgrades are still in reach. Once a second.
 local function paintClock(f)
     local run = f.block and f.block.run
-    local left = run and S.TimeLeft(run)
+    local more = run and f.block.more
+    local left = run and S.TimeLeft(run, more)
     if not left then return end
-    f.time:SetText(DUI.FormatClock(left))
+    local over = left < 0
+    f.time:SetText(over and "+" .. DUI.FormatClock(-left) or DUI.FormatClock(left))
     ink(f.time, left <= 0 and Style.INK.BAD or Style.INK.VALUE)
-    f.bar:SetValue(left)   -- a second is a tenth of a pixel: nothing to ease
+    f.limit:SetText(over and L["over time"] or "/ " .. DUI.FormatClock(run.limit))
+    f.bar:SetValue(math.max(0, left))   -- a second is a tenth of a pixel: nothing to ease
     for _, m in ipairs(f.marks) do
-        ink(m.label, left / run.limit >= m.at and Style.INK.GOOD or Style.INK.OFF)
+        local spare = left - S.MarkAt(run, m.share)
+        m.label:SetText(more and spare >= 0 and m.name .. "  " .. DUI.FormatClock(spare) or m.name)
+        ink(m.label, spare >= 0 and Style.INK.GOOD or Style.INK.OFF)
     end
 end
 
 local function paintRun(f, b, look)
     local run, w = b.run, look.width
-    f.limit:SetText("/ " .. DUI.FormatClock(run.limit))
     ink(f.limit, run.depleted and Style.INK.WARN or Style.INK.LABEL)
     local affixes = run.affixes or {}
     for i, id in ipairs(affixes) do
@@ -624,8 +721,16 @@ local function paintRun(f, b, look)
     f.bar:SetWidth(w - 2)
     f.bar:SetMinMaxValues(0, run.limit)
     Look.PaintBar(f.bar, look)
-    for _, m in ipairs(f.marks) do
-        local x = (w - 2) * m.at
+    -- With their times the two labels are wide: on a narrow list they move apart.
+    local apart = 0
+    if b.more then
+        f.marks[1].label:SetText(f.marks[1].name .. "  00:00")
+        local wide = (Look.Number(f.marks[1].label:GetStringWidth()) or 42) + 6
+        local gap = (w - 2) * (S.MarkAt(run, f.marks[2].share) - S.MarkAt(run, f.marks[1].share)) / run.limit
+        apart = math.max(0, wide - gap) / 2
+    end
+    for i, m in ipairs(f.marks) do
+        local x = (w - 2) * S.MarkAt(run, m.share) / run.limit
         m.line:SetShown(not run.wave)
         m.label:SetShown(not run.wave)
         m.line:ClearAllPoints()
@@ -633,7 +738,7 @@ local function paintRun(f, b, look)
         m.line:SetPoint("CENTER", f.bar, "LEFT", x, 0)
         DUI.Palette.Paint(m.line, "SetVertexColor", Style.INK.VALUE, 0.9)
         m.label:ClearAllPoints()
-        m.label:SetPoint("TOP", f.bar, "BOTTOMLEFT", x, -3)
+        m.label:SetPoint("TOP", f.bar, "BOTTOMLEFT", x + (i == 1 and -apart or apart), -3)
     end
     paintClock(f)
 end
@@ -740,14 +845,14 @@ Rows.LINES.goal = {
         l.label:SetText(o.text)
         l.label:ClearAllPoints()
         l.label:SetPoint("TOPLEFT", f, "TOPLEFT", S.GOAL_X, -ln.y)
-        l.label:SetWidth(look.width - S.GOAL_X - (counted and Layout.COUNT_W or 0))
+        l.label:SetWidth(look.width - S.GOAL_X - (counted and (o.kind == "bar" and o.right and S.FINE_W or Layout.COUNT_W) or 0))
         ink(l.label, o.done and Style.INK.GOOD or o.failed and Style.INK.BAD or Style.INK.TEXT)
         l.count:ClearAllPoints()
         l.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -ln.y)
-        DUI.Motion.Roll(l.count, o.kind == "count" and (o.have .. "/" .. o.need) or (o.kind == "bar" and (o.pct .. "%")) or "",
+        DUI.Motion.Roll(l.count, o.right or o.kind == "count" and (o.have .. "/" .. o.need) or (o.kind == "bar" and (o.pct .. "%")) or "",
             nil, tostring(f.key) .. tostring(l.key))
         if o.kind == "bar" and not o.done then Style.InkText(l.count, "pop")
-        else ink(l.count, o.done and Style.INK.GOOD or Style.INK.VALUE) end
+        else ink(l.count, o.done and not (o.right and o.kind ~= "bar") and Style.INK.GOOD or Style.INK.VALUE) end
         l.count:SetShown(counted)
         l.tick:ClearAllPoints()
         l.tick:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -(ln.y + 2))
@@ -798,11 +903,94 @@ Rows.LINES.clock = {
     end,
 }
 
+-- What the enemies you're fighting are worth, as a pale part after the forces bar's
+-- fill. Those numbers are secret in a key, so they are never added up: each enemy has
+-- a bar of its own on the dungeon's whole scale, standing on the end of the one before.
+local pullEvents
+local function seg(p, i)
+    local s = p.segs[i]
+    if not s then
+        s = CreateFrame("StatusBar", nil, p)
+        s:SetStatusBarTexture(Look.WHITE)
+        p.segs[i] = s
+    end
+    return s
+end
+
+local function pullOff()
+    if pullEvents then pullEvents:UnregisterAllEvents() end
+    local p = S.pull
+    if not p then return end
+    p:Hide()
+    for _, s in ipairs(p.segs) do s:Hide() end
+end
+
+function S.PaintPull()
+    local f = S.forces and ns.Tracker.frames["scen:goals"]
+    local l = f and f.lines[S.forces.line]
+    if not l then return pullOff() end
+    local p = S.pull
+    if not p then
+        p = CreateFrame("Frame", nil, UIParent)
+        p:SetClipsChildren(true)
+        p.segs = {}
+        S.pull = p
+        pullEvents = CreateFrame("Frame")
+        pullEvents:SetScript("OnEvent", S.PullSoon)
+    end
+    for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+        pullEvents:RegisterEvent(e)
+    end
+    if p.bar ~= l.bar then
+        p.bar = l.bar
+        p:SetParent(l.bar)
+        p:ClearAllPoints()
+        p:SetAllPoints(l.bar)
+    end
+    p:SetFrameLevel(l.bar:GetFrameLevel() + 1)
+    p:Show()
+    local r, g, b = Style.Accent()
+    local k = S.PULL_LIGHT
+    r, g, b = r + (1 - r) * k, g + (1 - g) * k, b + (1 - b) * k
+    local n, after = 0, l.bar:GetStatusBarTexture()
+    for i = 1, 40 do
+        local unit = "nameplate" .. i
+        if yes(UnitExists(unit)) and yes(UnitCanAttack("player", unit)) and yes(UnitAffectingCombat(unit)) and not yes(UnitIsDead(unit)) then
+            local worth = call(api(C_ScenarioInfo, "GetUnitCriteriaProgressValues"), unit)
+            if type(worth) ~= "nil" then
+                n = n + 1
+                local s = seg(p, n)
+                s:SetStatusBarColor(r, g, b, S.PULL_ALPHA)
+                s:SetSize(l.bar:GetWidth(), Layout.BAR_H)
+                s:SetMinMaxValues(0, S.forces.total)
+                s:ClearAllPoints()
+                s:SetPoint("TOPLEFT", after, "TOPRIGHT", 0, 0)
+                s:SetValue(worth)
+                DUI.Motion.AlphaTo(s, 1, DUI.Motion.FAST)
+                after = s:GetStatusBarTexture()
+            end
+        end
+    end
+    for i = n + 1, #p.segs do DUI.Motion.AlphaTo(p.segs[i], 0, 0, true) end
+end
+
+-- After the list has settled, once for a burst: a pack coming into view is many events.
+local soon
+function S.PullSoon()
+    if soon or not (S.forces or S.pull) and not S.More() then return end
+    soon = true
+    C_Timer.After(0.05, function()
+        soon = nil
+        DUI.SafeCall(S.PaintPull)
+    end)
+end
+
 -- Once a second, from the tracker's own timer tick. Nothing on the clock: nothing to do.
 function S.Tick()
     if not S.ON or not (S.run or next(S.ends)) then return end
     local frames = ns.Tracker.frames
     if S.run and frames["scen:run"] then paintClock(frames["scen:run"]) end
+    if S.forces then S.PaintPull() end
     if not next(S.ends) then return end
     local look = ns.Tracker.Look()
     for _, f in pairs(frames) do
@@ -959,6 +1147,7 @@ function S.OnEvent(event, a, b, c)
         S.reward = { xp = num(b) or 0, money = num(c) or 0 }
     elseif event == "CHALLENGE_MODE_START" then
         -- A key opens a folded section, as the game's tracker does.
+        S.began = nil
         ns.Tracker.Folds().scenario = nil
     end
     ns.Tracker.Queue(true, true, event ~= "CHALLENGE_MODE_START" and event ~= "WORLD_STATE_TIMER_START")

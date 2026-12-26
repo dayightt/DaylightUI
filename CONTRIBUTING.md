@@ -6,9 +6,12 @@ pull request etiquette, and whether your idea fits better as a plugin are in the
 
 ## Setup
 
-DaylightUI is built for WoW: Forever only (Interface 16001). It's classic content on the modern
-client, so the modern addon rules apply: secret values, Edit Mode, `C_*` APIs. Code written for
-old Classic clients usually won't work.
+DaylightUI runs on two games from the same code: WoW: Forever (Interface 16001) and, in beta, retail
+(Interface 120107). Forever is classic content on the modern client, so the modern addon rules apply
+in both: secret values, Edit Mode, `C_*` APIs. Code written for old Classic clients usually won't work.
+
+You don't need both games to help. Just know which one your change reaches: shared code reaches both.
+What differs asks `DUI.IS_RETAIL` or `DUI.IS_FOREVER`, or takes `DUI.ForGame(forever, retail)`.
 
 1. Fork and clone the repo somewhere **outside** the game folder (Battle.net can't update the game
    while an editor has files open inside it).
@@ -19,7 +22,8 @@ old Classic clients usually won't work.
    ```
 
    This makes junctions in `Interface\AddOns` for the core and every module. Pass
-   `-Game "D:\path\to\_forever_"` if the game isn't in the default place.
+   `-Game "D:\path\to\_forever_"` if the game isn't in the default place, or the path to `_retail_`
+   for retail.
 3. `/reload` in game picks up every change, new files included.
 
 ## Tests
@@ -29,13 +33,14 @@ The tests run the addon against a fake copy of the game, no WoW needed. You need
 
 ```
 py tools/fetch_blizzard.py          # once: downloads the game's UI code the tests use
+py tools/fetch_blizzard.py --game retail   # once: the same for retail
 py tools/affected.py --files <the files you changed>   # the tests for what you touched
 luajit tests/run.lua --par          # everything, before you open the PR (~2 min)
 ```
 
 If you fix an error from the game, add a test that fails with that error first, then fix it.
 `tests/stub.lua` is the fake game; if it doesn't behave like the real client in some case, teach it
-the real rule.
+the real rule. It plays WoW: Forever, or retail with `stub.Load({ game = "retail" })`.
 
 ## The rules that matter most
 
@@ -52,6 +57,7 @@ luajit tools/api.lua UnitHealth
 ```
 
 It tells you the arguments, whether the return can be secret, and where DaylightUI already calls it.
+Add `--game retail` for retail's answer.
 
 **Combat lockdown.** Protected frames can't be moved, shown or resized in combat. Use
 `DUI.AfterCombat(fn, key)`. Aura buttons made by the client get locked under restrictions too:

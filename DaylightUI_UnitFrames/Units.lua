@@ -159,6 +159,24 @@ function ns.TakePluginStyles()
     end
     if ns.StyleRowsChanged then ns.StyleRowsChanged() end
 end
+-- Draws the portrait of every shown frame and tile again, or only those with a
+-- unit that wants(f) says yes to.
+function ns.RedrawPortraits(wants)
+    local function one(f)
+        if not f:IsShown() then return end
+        local real = not f.test and type(f.unitToken) == "string" and UnitExists(f.unitToken)
+        if wants then
+            if real and wants(f) then UF.UpdatePortrait(f) end
+        elseif f.test or real then
+            UF.UpdatePortrait(f)
+        end
+    end
+    for _, f in pairs(ns.frames or {}) do one(f) end
+    for _, b in ns.Group.Buttons() do one(b) end
+    ns.Stacks.Each(one)
+    for _, b in ipairs(ns.PartyTargets.buttons) do one(b) end
+end
+
 -- A plugin's NPC portraits or class icons arriving or changing redraw every portrait.
 for _, event in ipairs({ "NpcPortraitsChanged", "ClassIconsChanged" }) do
     DUI.On(event, function()
@@ -424,6 +442,7 @@ function ns.Refresh(mod, path, hold)
         ns.SwapSizes(db)
         ns.ApplyStrata(db)
         UF.ConfigureColors(db.colors)
+        ns.UnitSpec.Watch(db.portraits)
         UF.SLANT = tonumber(db.look and db.look.slant) or 0.21
         CB.Configure(db.casts, db.targetCasts)
         for _, spec in ipairs(ns.SPECS) do
@@ -616,16 +635,7 @@ local function registerEvents()
     -- show someone else (your own, the focus's), or be the blank one handed
     -- out before a new unit's art was ready. The game's own frames draw every
     -- portrait again on this event, so every shown frame and tile does too.
-    DUI.RegisterEvent("PORTRAITS_UPDATED", function()
-        local function one(f)
-            if not f:IsShown() then return end
-            if f.test or (type(f.unitToken) == "string" and UnitExists(f.unitToken)) then UF.UpdatePortrait(f) end
-        end
-        for _, f in pairs(ns.frames) do one(f) end
-        for _, b in ns.Group.Buttons() do one(b) end
-        ns.Stacks.Each(one)
-        for _, b in ipairs(ns.PartyTargets.buttons) do one(b) end
-    end)
+    DUI.RegisterEvent("PORTRAITS_UPDATED", function() ns.RedrawPortraits() end)
     DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
         UF.UpdateAll(ns.frames.target, true)
         UF.UpdateAll(ns.frames.targettarget, true)

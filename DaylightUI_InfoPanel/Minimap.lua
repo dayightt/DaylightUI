@@ -1109,6 +1109,43 @@ function Map.QuietCluster(cluster)
     end
 end
 
+-- Where the difficulty badge goes: the map's top-right corner, as on the game's
+-- own, under the calendar and tracking buttons. A round map has no corner, so
+-- there it moves in until it is inside the ring. Returns the offsets from the
+-- map's top right.
+function Map.BadgeSpot(size, round, buttons)
+    local down, left = Map.BUTTON_INSET, Map.BUTTON_INSET
+    if buttons or round then down = down + 2 * (ns.Drawer.SIZE + Map.BUTTON_GAP) end
+    if round then
+        local r = size / 2
+        local up = math.max(0, r - down)
+        left = left + math.ceil(r - math.sqrt(r * r - up * up))
+    end
+    return -left, -down
+end
+
+-- The badge is the game's own and stays as it draws it: the game shows and hides
+-- the pieces inside, never the badge itself. Its empty frame is always there, so
+-- it takes the mouse only while it has something to tell, and never the clicks.
+function Map.PlaceBadge(f, mm, size)
+    pin(f, function(badge)
+        Map.ParentTo(badge, mm)
+        Map.LevelTo(badge, mm:GetFrameLevel() + 5)
+        local x, y = Map.BadgeSpot(size, Map.Round(), Map.cfg.buttons)
+        Map.PlaceAt(badge, "TOPRIGHT", mm, "TOPRIGHT", x, y)
+        local normal = badge.Default
+        if type(normal) ~= "table" then return end
+        local function hear() badge:SetMouseMotionEnabled(normal:IsShown() == true) end
+        if Map.badge ~= badge then
+            Map.badge = badge
+            normal:HookScript("OnShow", hear)
+            normal:HookScript("OnHide", hear)
+        end
+        badge:SetMouseClickEnabled(false)
+        hear()
+    end)
+end
+
 -- The wheel zooms the map: one function, so it's set once and found again.
 function Map.Wheel(self, delta)
     if delta > 0 then
@@ -1222,6 +1259,8 @@ function Map.Apply(cfg)
     end)
     for _, key in ipairs({ "ZoomIn", "ZoomOut", "ZoomHitArea" }) do ns.Panel.Park(mm[key]) end
     for _, name in ipairs(Map.DECOR) do ns.Panel.Park(_G[name]) end
+    -- Forever's cluster is made without one.
+    Map.PlaceBadge(cluster and cluster.InstanceDifficulty, mm, size)
     Map.QuietCluster(cluster)
     Map.PlaceDurability()
     Map.PlaceCapture()

@@ -38,8 +38,11 @@
 --   since = "<version>"   the NEW tag while that version is new to the player
 --   onSet(v)   runs after the row saves a value, also the same one again
 --   alsoKeys = { keys }   other settings a get/set row also writes, for jumps
+--   undo = true/false     true: a get/set menu with no default that is a setting all the same, so
+--                         Undo lists it; false: its set does more than its get tells, so it's left out
 -- Value items can use get()/set(v) instead of a key, plus default() to
--- support reset. A page's resetAll() runs first on Reset page.
+-- support reset. A page's resetAll() runs first on Reset page. Its
+-- reveal(path) picks what the page edits (one meter window) before a jump there.
 
 local _, DUI = ...
 local L = DUI.L
@@ -210,8 +213,24 @@ local function copyList(t)
     return out
 end
 
+-- A button's settings make one step for Undo. Its func is wrapped where it's
+-- registered, since pages run it from more than one place.
+local wrapped = setmetatable({}, { __mode = "k" })
+local function wrapButtons(page)
+    for _, g in ipairs(page.groups) do
+        for _, item in ipairs(g.items or {}) do
+            local func = item.func
+            if item.type == "button" and type(func) == "function" and not wrapped[func] then
+                item.func = function(...) return Options.Undo.Run(page, item, "button", func, ...) end
+                wrapped[item.func] = true
+            end
+        end
+    end
+end
+
 function Options.Seal(page)
     if page.owner then return end
+    wrapButtons(page)
     local seal = { groups = page.groups, cards = copyList(page.groups), rows = {}, lists = {} }
     for _, g in ipairs(seal.cards) do
         seal.lists[g], seal.rows[g] = g.items, copyList(g.items)
@@ -419,7 +438,7 @@ function Options.RegisterModule(mod)
             id = mod.name .. "." .. tostring(p.id), section = p.section or section, label = p.label, desc = p.desc,
             order = p.order or (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
             preview = p.preview, sample = sample, hidden = p.hidden, fadeSection = p.fadeSection, mapKey = p.mapKey, locked = p.locked, within = p.within,
-            onShow = p.onShow, hideLocked = p.hideLocked, resetAll = p.resetAll,
+            reveal = p.reveal, onShow = p.onShow, hideLocked = p.hideLocked, resetAll = p.resetAll,
         }, owner)
     end
 end
@@ -564,12 +583,21 @@ local function tellRestart(item)
     DUI.Widgets.Ask({ key = "restart", text = L[item.restart], yes = OKAY or L["Okay"], no = false })
 end
 
+-- After an undo of such a row.
+function Options.AskAgain(item)
+    if item.reload then askReload(item) end
+    if item.restart then tellRestart(item) end
+end
+
 local setRow
 -- A row's change is the player's (SettingChanged's source), unless a plugin
 -- writing through it already said it's its own.
-function Options.Set(page, item, value)
+local function saveRow(page, item, value)
     if DUI.WithSource then return DUI.WithSource("player", setRow, page, item, value) end
     return setRow(page, item, value)
+end
+function Options.Set(page, item, value)
+    return Options.Undo.Run(page, item, nil, saveRow, page, item, value)
 end
 
 setRow = function(page, item, value)
@@ -590,7 +618,7 @@ setRow = function(page, item, value)
         ok = DUI:Set(page.scope, Options.Key(page, item.key), value)
     end
     if ok and item.onSet then item.onSet(value) end
-    if ok and before ~= value then
+    if ok and before ~= value and not Options.Undo.busy then   -- an undo asks once, at its end
         if item.reload then askReload(item) end
         if item.restart then tellRestart(item) end
     end
@@ -648,8 +676,7 @@ function Options.IsDefault(page, item)
     return v == d
 end
 
-function Options.ResetItem(page, item)
-    if Options.Locked(page, item) or Options.IsDefault(page, item) then return end
+local function resetItem(page, item)
     if item.get and item.reset and not item.default then
         Options.Set(page, item, nil)
         return
@@ -664,11 +691,541 @@ function Options.ResetItem(page, item)
     Options.Set(page, item, d)
 end
 
-function Options.ResetPage(page)
+function Options.ResetItem(page, item)
+    if Options.Locked(page, item) or Options.IsDefault(page, item) then return end
+    Options.Undo.Run(page, item, "reset", resetItem, page, item)
+end
+
+local function resetPage(page)
     if page.resetAll then page.resetAll() end
     for _, group in ipairs(page.groups) do
         for _, item in ipairs(group.items) do Options.ResetItem(page, item) end
     end
+end
+function Options.ResetPage(page) Options.Undo.Run(page, nil, "reset", resetPage, page) end
+
+-- ---------------------------------------------------------------------
+-- Undo: the last changes made in the options window, newest first
+-- ---------------------------------------------------------------------
+
+-- While the window is open a copy of the profile's settings is kept beside it.
+-- Every announced change (SettingChanged) is held against that copy, so what a
+-- setting held before is known exactly: never set at all included, and with a
+-- slider's quiet preview steps left out. A step is one action of the player's:
+--   changes  settings saved through DUI:Set, put back the same way
+--   raw      what the same action wrote straight into the same settings
+--            (a frame style swaps in its own sizes), put back first
+--   rows     settings kept elsewhere (one of the game's, the UI scale), put
+--            back through the row's own set
+-- An action that also wrote something else isn't listed: half an undo is worse
+-- than none.
+do
+local Undo = { MAX = 20, REST = 0.5 }   -- steps kept; seconds between nudges of one row that still make one step
+Options.Undo = Undo
+
+local steps = {}          -- oldest first
+local shadow              -- the copy: { general, modules, positions }, nil while the window is closed
+local home                -- the live tables the list is about
+local op                  -- the player's action running now
+local quiet = {}          -- "scope\1path" -> a setting previewed without being saved yet, with its old value
+local atLoad = {}         -- item -> the value this session started with, for rows that need a reload
+local spoiled             -- when an action that can't be undone ran: the rest of it isn't listed either
+
+local function deep(v) return DUI.DB.Copy(v) end
+
+local function same(a, b)
+    if type(a) ~= type(b) then return false end
+    if type(a) == "number" then return a == b or math.abs(a - b) < 1e-6 end
+    if type(a) ~= "table" then return a == b end
+    for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+local function liveOf(scope)
+    if scope == "general" then return DUI.DB.General() end
+    local mod = DUI:GetModule(scope)
+    return mod and mod.enabled and mod.db or nil
+end
+
+local function copyOf(scope)
+    if not shadow then return nil end
+    if scope == "general" then return shadow.general end
+    return shadow.modules[scope]
+end
+
+-- Makes copy hold what live does. out, when given, gets every place that
+-- differed: { at = its keys, old, new }.
+local trail = {}
+local function differs(out, depth, k, old, new)
+    if not out then return end
+    local at = {}
+    for i = 1, depth - 1 do at[i] = trail[i] end
+    at[depth] = k
+    out[#out + 1] = { at = at, old = old, new = deep(new) }
+end
+local function mirror(copy, live, out, depth)
+    for k, v in pairs(live) do
+        local c = copy[k]
+        if type(v) == "table" and type(c) == "table" then
+            trail[depth] = k
+            mirror(c, v, out, depth + 1)
+        elseif c ~= v then
+            copy[k] = deep(v)
+            differs(out, depth, k, c, v)
+        end
+    end
+    for k, c in pairs(copy) do
+        if live[k] == nil then
+            copy[k] = nil
+            differs(out, depth, k, c, nil)
+        end
+    end
+end
+
+-- How many of path's keys were there already.
+local function known(t, path)
+    local n = 0
+    for key in string.gmatch(path, "[^%.]+") do
+        if type(t) ~= "table" or t[key] == nil then break end
+        t, n = t[key], n + 1
+    end
+    return n
+end
+
+-- Takes away the empty tables a setting's path made on its way down, past the
+-- first keep keys.
+local function tidy(t, path, keep)
+    local at, keys = { t }, {}
+    for key in string.gmatch(path, "[^%.]+") do
+        local up = at[#at]
+        keys[#keys + 1] = key
+        at[#at + 1] = type(up) == "table" and up[key] or false
+    end
+    for i = #keys - 1, keep + 1, -1 do
+        if type(at[i + 1]) ~= "table" or next(at[i + 1]) ~= nil then return end
+        at[i][keys[i]] = nil
+    end
+end
+
+local function follow(t, at, n)
+    for i = 1, n do t = type(t) == "table" and t[at[i]] or nil end
+    return t
+end
+
+local function overlaps(a, b)
+    return a == b or a:sub(1, #b + 1) == b .. "." or b:sub(1, #a + 1) == a .. "."
+end
+
+local function previewed(scope, path)
+    for _, q in pairs(quiet) do
+        if q.scope == scope and overlaps(path, q.path) then return true end
+    end
+    return false
+end
+
+-- Undo.onChange is the window's: the button comes, goes or gets another name.
+local function changed() if Undo.onChange then DUI.SafeCall(Undo.onChange) end end
+
+local function takeCopy()
+    local p = DUI.DB.Active()
+    shadow = { general = deep(p.general or {}), modules = deep(p.modules or {}), positions = deep(p.positions or {}) }
+    quiet = {}
+end
+
+-- Another profile, or one brought into this: nothing on the list is about it.
+local function sameHome()
+    local p = DUI.DB.Active()
+    if home and home[1] == p.general and home[2] == p.modules then return true end
+    local had = #steps > 0
+    home = { p.general, p.modules }
+    steps, atLoad = {}, {}
+    if op then op.gone = true end
+    if shadow then takeCopy() end
+    if had then changed() end
+    return false
+end
+
+-- Brings the copy up to date with what was written without a word. out gets
+-- the differences, each with its scope ("positions" for the frames' spots).
+local function sync(out)
+    if not sameHome() then return end
+    local p = DUI.DB.Active()
+    local function part(scope, copy, live)
+        local from = out and #out or 0
+        mirror(copy, live, out, 1)
+        for i = from + 1, out and #out or 0 do out[i].scope = scope end
+    end
+    part("general", shadow.general, p.general or {})
+    for name, live in pairs(p.modules or {}) do
+        if type(live) == "table" then
+            shadow.modules[name] = shadow.modules[name] or {}
+            part(name, shadow.modules[name], live)
+        end
+    end
+    part("positions", shadow.positions, p.positions or {})
+    -- A previewed setting isn't saved yet: the copy keeps what it was.
+    for _, q in pairs(quiet) do
+        local copy = copyOf(q.scope)
+        if copy then DUI.DB.SetPath(copy, q.path, deep(q.old)) end
+    end
+    for i = out and #out or 0, 1, -1 do
+        if previewed(out[i].scope, table.concat(out[i].at, ".")) then table.remove(out, i) end
+    end
+end
+
+-- The setup guide's own preview, and a plugin saving settings, aren't the
+-- player changing something here.
+local function foreign()
+    local D = DUI.InstallerDraft
+    if D and D.Active and D.Active() then return true end
+    local R = DUI.APIReport
+    local source = R and R.Source and R.Source()
+    return source ~= nil and source ~= "player"
+end
+
+local function newStep(page, item, kind)
+    return { page = page, item = item, kind = kind, changes = {}, raw = {}, rows = {}, asks = {}, scopes = {}, wrote = {} }
+end
+
+local function pickerOpen() return ColorPickerFrame ~= nil and ColorPickerFrame:IsShown() end
+
+local function changeOf(list, c)
+    for _, was in ipairs(list) do
+        if was.scope == c.scope and was.path == c.path then return was end
+    end
+end
+local function rowOf(list, item)
+    for _, r in ipairs(list) do if r.item == item then return r end end
+end
+
+-- Whether what was just done belongs to the last step.
+local function joins(top, new)
+    if not top or top.closed then return false end
+    if top.at == GetTime() then return true end
+    if new.kind == "reset" or top.kind == "reset" or new.kind == "button" or top.kind == "button" then return false end
+    if top.live == "slider" and (new.item == top.item or (new.item == nil and Options.sliderHeld)) then return true end
+    if top.item ~= new.item then return false end
+    for _, c in ipairs(new.changes) do if not changeOf(top.changes, c) then return false end end
+    for _, r in ipairs(new.rows) do if not rowOf(top.rows, r.item) then return false end end
+    if top.live == "picker" then return true end
+    -- Held arrow keys, or the D-pad on a slider: many small steps, one change.
+    local fine = new.kind == "move" or (new.item ~= nil and new.item.type == "slider")
+    return fine and not top.live and GetTime() - top.at <= Undo.REST
+end
+
+local function merge(top, new)
+    for _, c in ipairs(new.changes) do
+        local was = changeOf(top.changes, c)
+        if was then was.new = c.new else top.changes[#top.changes + 1] = c end
+    end
+    for _, r in ipairs(new.raw) do
+        local was
+        for _, x in ipairs(top.raw) do
+            if x.scope == r.scope and table.concat(x.at, "\1") == table.concat(r.at, "\1") then was = x end
+        end
+        if was then was.new = r.new else top.raw[#top.raw + 1] = r end
+    end
+    for _, r in ipairs(new.rows) do
+        local was = rowOf(top.rows, r.item)
+        if was then was.new, was.held = r.new, r.held else top.rows[#top.rows + 1] = r end
+    end
+    for item, page in pairs(new.asks) do top.asks[item] = page end
+end
+
+-- Dragged back, or the color picker canceled: nothing is left to undo.
+local function nothing(s)
+    for _, c in ipairs(s.changes) do if not same(c.new, c.old) then return false end end
+    for _, r in ipairs(s.raw) do if not same(r.new, r.old) then return false end end
+    for _, r in ipairs(s.rows) do if not same(r.new, r.old) then return false end end
+    return true
+end
+
+-- The row a step is named after and the page showing it: the one the player
+-- used, else the one saving what changed.
+local function describe(s)
+    s.row, s.shows, s.count = s.item, s.page, 0
+    if s.item or s.kind == "reset" then return end
+    local seen = {}
+    for _, c in ipairs(s.changes) do
+        local hit = Options.FindRow(c.scope, c.path)
+        if hit and not seen[hit.item] then
+            seen[hit.item] = true
+            s.count = s.count + 1
+            if not s.row then s.row, s.shows = hit.item, hit.page end
+        end
+    end
+end
+
+-- Runs only while a slider is held or the color picker is open. Once it's let
+-- go that step is done, and the next drag is a new one.
+local watch = CreateFrame("Frame")
+Undo.watch = watch
+local function watching()
+    local top = steps[#steps]
+    if top and top.live == "slider" and Options.sliderHeld then return end
+    if top and top.live == "picker" and pickerOpen() then return end
+    watch:SetScript("OnUpdate", nil)
+    for i = #steps, 1, -1 do
+        local s = steps[i]
+        if s.live then
+            s.live, s.closed = nil, true
+            if nothing(s) then table.remove(steps, i) end
+        end
+    end
+    changed()
+end
+
+local function commit(s)
+    if s.gone then return end
+    if s.dead then
+        -- The rest of the same action, listed already, goes too.
+        spoiled = GetTime()
+        local top = steps[#steps]
+        if top and top.at == spoiled then steps[#steps] = nil end
+        return changed()
+    end
+    if (#s.changes == 0 and #s.rows == 0) or spoiled == GetTime() then return end
+    local top = steps[#steps]
+    if joins(top, s) then
+        merge(top, s)
+        if not top.item and s.item then top.item, top.page, top.kind = s.item, s.page, s.kind end
+        s = top
+    else
+        steps[#steps + 1] = s
+        if #steps > Undo.MAX then table.remove(steps, 1) end
+    end
+    s.at = GetTime()
+    describe(s)
+    local color = s.item == nil or s.item.type == "color" or s.item.type == "gradient"
+    if Options.sliderHeld then s.live = "slider"
+    elseif s.kind == nil and color and pickerOpen() then s.live = "picker" end
+    if s.live then
+        watch:SetScript("OnUpdate", watching)
+    elseif nothing(s) then
+        steps[#steps] = nil
+    end
+    changed()
+end
+
+-- Every announced change while the window is open.
+local function heard(scope, path)
+    if not shadow or type(scope) ~= "string" or type(path) ~= "string" or not sameHome() then return end
+    local live = liveOf(scope)
+    if not live then return end
+    local copy = copyOf(scope)
+    if not copy then
+        shadow.modules[scope] = deep(live)
+        return
+    end
+    local key = scope .. "\1" .. path
+    local q = quiet[key]
+    quiet[key] = nil
+    local old, new = DUI.DB.GetPath(copy, path), DUI.DB.GetPath(live, path)
+    -- The same value again, or one of the game's settings announced under a
+    -- name that isn't in the profile.
+    if same(old, new) then return end
+    local c = { scope = scope, path = path, old = old, new = deep(new), keep = q and q.keep or known(copy, path) }
+    DUI.DB.SetPath(copy, path, deep(new))
+    if Undo.busy then return end
+    if op then
+        op.changes[#op.changes + 1] = c
+        op.scopes[scope] = true
+        return
+    end
+    -- From a list, an editor or a pop-up of a page's own.
+    local P = DUI.OptionsPanel
+    local page = P and P.Current and Options.GetPage(P.Current())
+    if not page or foreign() then return end
+    local hit = Options.FindRow(scope, path)
+    if page.scope ~= scope and not (hit and P.Frame() and P.Frame():IsMouseOver()) then return end
+    local s = newStep(page)
+    s.changes[1] = c
+    -- What it wrote beside the setting without a word (a meter window made
+    -- along with its place in the list) can't be told from the rest.
+    local above = string.match(path, "^(.*)%.[^%.]+$")
+    local a, b = above and DUI.DB.GetPath(copy, above), above and DUI.DB.GetPath(live, above)
+    if type(a) == "table" and type(b) == "table" then
+        local out = {}
+        mirror(a, b, out, 1)
+        for _, r in ipairs(out) do
+            if not previewed(scope, above .. "." .. table.concat(r.at, ".")) then s.dead = true end
+        end
+    end
+    if hit and (hit.item.reload or hit.item.restart) then s.asks[hit.item] = hit.page end
+    commit(s)
+end
+DUI.On("SettingChanged", heard)
+
+-- Whether a row whose value isn't in the profile can be put back by its own
+-- set. A menu with nothing to reset to only picks what the page shows (its
+-- "Settings for"), unless undo = true says it is a setting.
+local function returns(item)
+    if item.undo ~= nil then return item.undo == true end
+    return item.type ~= "dropdown" or item.default ~= nil
+end
+
+-- The end of Undo.Run: works out what fn (ok, ... are its results) changed.
+local function finish(outer, page, item, kind, look, mark, before, want, ok, ...)
+    local s = op
+    local grew, listed = #s.changes > mark, false
+    if item and kind == nil then
+        if item.reload or item.restart then
+            s.asks[item] = page
+            if atLoad[item] == nil then atLoad[item] = { v = before } end
+        end
+        if ok and not grew and (...) == true and before ~= nil and returns(item) then
+            local after = deep(Options.Get(page, item))
+            -- Held until the fight ends: it will be what was asked for.
+            local held = InCombatLockdown() and same(after, before)
+            if held then after = deep(want) end
+            if not same(before, after) then
+                listed = true
+                s.rows[#s.rows + 1] = { page = page, item = item, old = before, new = after, held = held }
+            end
+        end
+    end
+    if look and not s.gone then sync(not listed and s.wrote or nil) end
+    if outer then
+        if ok then return ... end
+        return nil
+    end
+    op = nil
+    for _, r in ipairs(s.wrote) do
+        if s.scopes[r.scope] then s.raw[#s.raw + 1] = r else s.dead = true end
+    end
+    -- Only things written without a word, or a row that only picks what the
+    -- page shows: nothing of the settings announced, so nothing to list.
+    if #s.changes == 0 and #s.rows == 0 then s.dead = nil end
+    if item and item.undo == false and grew then s.dead = true end
+    DUI.SafeCall(commit, s)
+    if ok then return ... end
+end
+
+-- Runs fn(...) as one action of the player's and lists what it changed. kind:
+-- nil a row's own set (fn's arguments are page, item, value), "button",
+-- "reset" or "move" (a piece dragged on the preview).
+function Undo.Run(page, item, kind, fn, ...)
+    if not shadow or Undo.busy then return fn(...) end
+    if not op and (not page or Options.GetPage(page.id) ~= page or foreign()) then return fn(...) end
+    local outer = op
+    if not outer then op = newStep(page, item, kind) end
+    -- A row with its own set, or a button, may write past DUI:Set.
+    local look = kind == "button" or (kind == "reset" and page.resetAll ~= nil)
+        or (kind == nil and item ~= nil and item.set ~= nil
+            and (op.kind == "reset" or item.type == "toggle" or item.type == "dropdown"))
+    local top = steps[#steps]
+    if outer then
+        if look and not op.gone then sync(op.wrote) end
+    elseif not (Options.sliderHeld and top and top.live) then
+        sync()
+    end
+    local before, want
+    if item and kind == nil then before, want = deep(Options.Get(page, item)), (select(3, ...)) end
+    return finish(outer, page, item, kind, look, #op.changes, before, want, DUI.SafeReturn(fn, ...))
+end
+
+-- A preview is about to write scope's path without saving it: what it holds
+-- now is what an undo goes back to.
+function Undo.Quiet(scope, path)
+    if not shadow or Undo.busy then return end
+    local key = scope .. "\1" .. path
+    if quiet[key] then return end
+    sync()
+    local copy = copyOf(scope)
+    if not copy then return end
+    quiet[key] = { scope = scope, path = path, old = deep(DUI.DB.GetPath(copy, path)), keep = known(copy, path) }
+end
+
+-- The window opened, or closed: the list stays for the next time, the copy goes.
+function Undo.Open()
+    if shadow then return end
+    sameHome()
+    takeCopy()
+end
+function Undo.Close() shadow, quiet = nil, {} end
+
+-- Everything a step wrote still holds what it wrote. Changed somewhere else
+-- since (another command, the game's own options), the value before it is no
+-- longer the one to go back to.
+local function fresh(s)
+    for _, c in ipairs(s.changes) do
+        local copy = copyOf(c.scope)
+        if not copy or not same(DUI.DB.GetPath(copy, c.path), c.new) then return false end
+    end
+    for _, r in ipairs(s.raw) do
+        if not same(follow(copyOf(r.scope), r.at, #r.at), r.new) then return false end
+    end
+    for _, r in ipairs(s.rows) do
+        local now = Options.Get(r.page, r.item)
+        if same(now, r.new) then r.held = nil
+        elseif not r.held and not InCombatLockdown() then return false end
+    end
+    return true
+end
+
+-- The step an undo would take back now, or nil.
+function Undo.Peek()
+    sameHome()
+    if not shadow or Options.sliderHeld then return steps[#steps] end
+    if #steps > 0 then sync() end
+    while #steps > 0 and not fresh(steps[#steps]) do steps[#steps] = nil end
+    return steps[#steps]
+end
+
+function Undo.Count() return #steps end
+
+-- "Frame width", "Font and 12 more", "Reset page".
+function Undo.Label(s)
+    if s.kind == "reset" and not s.item then return L["Reset page"] end
+    local name = s.row and Options.Label(s.row)
+    if type(name) ~= "string" or name == "" then
+        return s.page and Options.Text(Options.PageLabel(s.page.id) or s.page.label) or ""
+    end
+    if s.count > 1 then return string.format(L["%s and %d more"], name, s.count - 1) end
+    return name
+end
+
+-- Takes back the last step and returns it. The modules hear about it as about
+-- any other change, each once, when everything is back.
+function Undo.Back()
+    local s = Undo.Peek()
+    if not s or not shadow or Options.sliderHeld then return nil end
+    steps[#steps] = nil
+    if steps[#steps] then steps[#steps].closed = true end
+    Undo.busy = true
+    local function putBack()
+        for _, r in ipairs(s.rows) do Options.Set(r.page, r.item, deep(r.old)) end
+        for i = #s.raw, 1, -1 do
+            local r = s.raw[i]
+            local t = follow(liveOf(r.scope), r.at, #r.at - 1)
+            if type(t) == "table" then t[r.at[#r.at]] = deep(r.old) end
+        end
+        -- Twice at most: a setting that sets others as it changes could write
+        -- over one already back.
+        for pass = 1, 2 do
+            for i = #s.changes, 1, -1 do
+                local c = s.changes[i]
+                local live = liveOf(c.scope)
+                if live and (pass == 1 or not same(DUI.DB.GetPath(live, c.path), c.old)) then
+                    DUI:Set(c.scope, c.path, deep(c.old))
+                    if c.old == nil then tidy(live, c.path, c.keep) end
+                end
+            end
+        end
+    end
+    local function batch() DUI.Batch(putBack) end
+    if DUI.WithSource then DUI.WithSource("player", batch) else batch() end
+    Undo.busy = false
+    sync()
+    -- Back to what the session started with needs no reload.
+    for item, page in pairs(s.asks) do
+        local was = atLoad[item]
+        if not was or not same(Options.Get(page, item), was.v) then Options.AskAgain(item) end
+    end
+    changed()
+    return s
+end
 end
 
 -- ---------------------------------------------------------------------
@@ -2055,7 +2612,7 @@ Options.RegisterPage({
     groups = {
         { label = "Themes", wide = true, items = { THEMES } },
         { label = "Language", items = {
-            { type = "dropdown", label = "Daylight UI's language", since = "2.2.5", reload = true,
+            { type = "dropdown", label = "Daylight UI's language", since = "2.2.5", reload = true, undo = true,
               search = "Language Translation",
               desc = "The language of Daylight UI's own text: these options, the setup guide and its frames. "
                   .. "The game's own text, such as spell and item names, stays in your game's language. Shows after a /reload.",
@@ -2134,7 +2691,7 @@ Options.RegisterPage({
               desc = "The size of the whole interface, the game's windows too. Daylight UI keeps it the same when the game "
                   .. "changes its own (a new resolution, another monitor), so your frames stay where you put them. "
                   .. "It takes the place of the game's UI scale setting, for every character on this account." },
-            { type = "dropdown", label = "Play area", since = "2.4.5",
+            { type = "dropdown", label = "Play area", since = "2.4.5", undo = false,   -- it may bring frames in too
               choices = function() return DUI.Movers.PlayAreaChoices() end,
               get = function() return DUI.Movers.PlayAreaShape() end,
               set = function(v) DUI.Movers.SetPlayArea(v) end,

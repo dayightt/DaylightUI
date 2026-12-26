@@ -143,7 +143,7 @@ BL.DEFAULTS = {
             self = {
                 where = {}, sound = "none", mageArmor = false, picks = {}, hunterTracking = false,
                 imbue = false, lowRank = false, hideNoItem = true, weaponBelow = 1,
-                sacrifice = false, demon = "auto", gather = false, gatherClassTrack = true, treasure = false,
+                sacrifice = false, demon = "auto", wantDemon = "auto", gather = false, gatherClassTrack = true, treasure = false,
                 -- Spells the player typed in, and groups of them: custom.ids,
                 -- custom.classes[id][CLASS] = false; groups = { { name, ids, castSpellID, castRanks } }.
                 custom = { ids = {}, classes = {} }, groups = {},

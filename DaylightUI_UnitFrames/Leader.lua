@@ -929,13 +929,23 @@ DUI.RegisterCommand("leader", function(rest)
     Leader.Command()
 end, L["/dui leader - open or close the leader tools; /dui leader test (or test party) tries them with sample members"])
 
--- What can be pressed now. The game's calls wait out combat and the client's
--- restrictions. Role check isn't for a finder group or a battleground (the
--- game's manager has the same rule).
+-- The game refuses a ready check or a countdown from an addon during chat
+-- lockdown (a boss fight, a keystone, a PvP match). Being in a dungeon or raid
+-- isn't enough, so DUI.Restricted is the wrong question here: it is true there
+-- between fights too, for what the game hides on those maps.
+local fighting = false       -- InCombatLockdown still says no while a fight's first event runs
+function Leader.CallsBlocked()
+    return fighting or InCombatLockdown()
+        or (C_ChatInfo ~= nil and plainFlag(C_ChatInfo.InChatMessagingLockdown))
+end
+
+-- What can be pressed now. The game's calls wait out combat and chat lockdown.
+-- Role check isn't for a finder group or a battleground (the game's manager has
+-- the same rule).
 function Leader.Refresh()
     if not card then return end
     -- A party member who opened it manually only gets the markers.
-    local blocked = DUI.Restricted() or not Leader.Leading()
+    local blocked = Leader.CallsBlocked() or not Leader.Leading()
     for _, it in ipairs(Leader.readyButtons) do it.button.SetOff(blocked) end
     for _, it in ipairs(Leader.pullButtons) do it.button.SetOff(blocked) end
     -- UnitInBattleground returns the player's slot number, or nil.
@@ -1124,14 +1134,18 @@ DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
     if driver and driver:GetScript("OnUpdate") then finish() end
     if card then finishMorph() end
     if tab then tab:SetAttribute("fight", true) end
+    fighting = true
     Leader.Refresh()
 end)
 DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function()
     if tab then tab:SetAttribute("fight", nil) end
+    fighting = false
     Leader.Unask()
     Leader.Refresh()
 end)
-DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", function() Leader.Refresh() end)
+-- The event comes just before a restriction starts, so the answer is read on the
+-- next frame.
+DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", function() C_Timer.After(0, Leader.Refresh) end)
 DUI.RegisterEvent("PARTY_LEADER_CHANGED", replaceSoon)
 DUI.RegisterEvent("GROUP_ROSTER_UPDATE", replaceSoon)
 DUI.RegisterEvent("PLAYER_ROLES_ASSIGNED", replaceSoon)

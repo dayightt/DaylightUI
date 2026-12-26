@@ -961,7 +961,7 @@ function Skin.PaintBorder(btn, parts)
         color, lit, why = parts.pressLit, true, "pressed"
     elseif parts.hover and L.hoverBorder then
         color, lit, why = parts.hoverLit, true, "hover"
-    elseif parts.bookMark then
+    elseif parts.bookMark or parts.suggested then
         color, lit, why = Skin.STATE.lit, true, "mark"
     elseif parts.formOn then
         color, lit, why = L.checked == "custom" and L.checkedColor or Skin.STATE.lit, true, "form"
@@ -999,8 +999,9 @@ function Skin.PaintActive(btn, parts)
     Skin.PaintBorder(btn, parts)
     local Fx, L = ns.CdmEffects, parts.L
     if not Fx then return end
-    Fx.SetGlow(btn, L.checkedGlow == true and activeOf[btn] == true,
-        L.checkedBorderMode ~= "accent" and parts.activeLit or nil)
+    local turning = parts.suggested == "turning"      -- retail's suggested spell, in the accent
+    Fx.SetGlow(btn, turning or (L.checkedGlow == true and activeOf[btn] == true),
+        not turning and L.checkedBorderMode ~= "accent" and parts.activeLit or nil)
 end
 
 function Skin.SetActive(btn, on)
@@ -1009,6 +1010,18 @@ function Skin.SetActive(btn, on)
     activeOf[btn] = on
     local parts = skinned[btn]
     if parts then Skin.PaintActive(btn, parts) end
+end
+
+-- The spell the game's Assisted Highlight suggests (Buttons.Assist, retail only).
+-- how = "still" out of a fight (the lit border alone), "turning" in one (the ring
+-- too), or nil. The game's own ring stands still out of a fight the same way.
+local suggestedOf = setmetatable({}, { __mode = "k" })
+function Skin.SetSuggested(btn, how)
+    suggestedOf[btn] = how
+    local parts = skinned[btn]
+    if not parts or parts.suggested == how then return end
+    parts.suggested = how
+    Skin.PaintActive(btn, parts)
 end
 
 -- A color by its mode: the accent, your class color, or the setting's own.
@@ -1427,6 +1440,7 @@ applyLook = function(btn)
     end
     if icon then Skin.Shape(parts, btn, parts.back, icon, overlays, cds, L) end
     Skin.PaintGray(btn, parts)
+    parts.suggested = suggestedOf[btn]
     parts.snapTint = true        -- a fresh skin (first paint, a re-layout), no glide
     Skin.UpdateEmpty(btn, true)
     Skin.UpdateState(btn)

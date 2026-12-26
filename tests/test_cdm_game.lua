@@ -1672,6 +1672,70 @@ T.test("cdm game: a buff of your own cast in a fight is up with no game item to 
 end)
 end
 
+-- A player's orc: Blood Fury first in a group with Slide over, shown only while its
+-- buff is up, left its spot empty for the rest of the fight. The game files it as a
+-- cooldown alone, so no buff item answers for it, its button can stay silent in a
+-- fight, and a buff cast only in fights has never been read for its length.
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: Blood Fury cast in a fight gives its spot up when it runs out (" .. shape .. ")", function()
+    local FURY, COIL = 20572, 6789
+    stub.knownSpells = {}
+    local DUI, AB, D = classWorld("WARLOCK", FURY, { FURY, COIL }, true)
+    local set = D.Current()
+    local a, b = CW.ID(FURY, UTILITY), AB.CdmCustom.KeyOfSpell(COIL)
+    T.isnil(CW.ID(FURY, BUFFS), "the game has no buff row for it")
+    D.AddPiece(set, a, shape, 0, 0); D.AddPiece(set, b, shape, 0, -96)
+    T.truthy(D.Hook(set, b, a, "down"))
+    set.pieces[a].track, set.pieces[a].hideMissing = "buff", true
+    D.SetTrack(set, b, "cooldown")
+    T.truthy(D.SetChainValue(set, a, "collapse", true))
+    pass(AB)
+    local top, under = D.Layout(set)[a].y, D.Layout(set)[b].y
+    T.truthy(under < top - 10, "two spots")
+    T.eq(pieceFrame(b).goalY, top, "not up: the next one has the first spot")
+    stub.EnterCombat(); stub.RunTimers(); pass(AB)
+    for i = 1, 2 do
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-" .. i, FURY)
+        CW.Aura("player", FURY, { duration = 15 }); stub.RunTimers()
+        T.eq(pieceFrame(b).goalY, under, "cast " .. i .. ": the next one makes room")
+        stub.Advance(10); stub.RunTimers(); pass(AB)
+        T.eq(pieceFrame(b).goalY, under, "cast " .. i .. ": still up, still room")
+        stub.Advance(6)
+        CW.Unaura("player", FURY); stub.RunTimers(); stub.RunTimers()
+        T.eq(pieceFrame(b).goalY, top, "cast " .. i .. " ran out: no gap left")
+        stub.Advance(104)
+    end
+    stub.LeaveCombat(); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- "Hide while buff is up" did nothing on an icon the game's Tracked Buffs row draws:
+-- the game marks an aura's time only on its cooldown icons, and paints a buff icon's
+-- sweep in the plain cooldown shade.
+T.test("cdm game: Hide while buff is up takes the sweep off the game's buff icon", function()
+    local DUI, AB, D, R = world()
+    local id = CW.ID(WALL, BUFFS)
+    local set = D.Current()
+    D.AddPiece(set, id, "icon", 0, 0)
+    set.pieces[id].track = "buff"
+    pass(AB)
+    CW.Aura("player", WALL, { duration = 10 }); stub.RunTimers()
+    T.eq(R.DrawnBy(id), "game", "the game's own icon draws it")
+    local cd = CW.Item(id).Cooldown
+    T.truthy(cd.__swipeColor[4] > 0, "the game's shade while the option is off")
+    T.truthy(D.SetSpellValue(set, id, "noDurationSwipe", true)); pass(AB)
+    T.eq(cd.__swipeColor[4], 0, "switched on: no sweep")
+    CW.Unaura("player", WALL); stub.RunTimers()
+    stub.EnterCombat(); stub.RunTimers()
+    CW.Aura("player", WALL, { duration = 10 }); stub.RunTimers()
+    T.eq(cd.__swipeColor[4], 0, "up again in a fight, painted by the game: still none")
+    stub.LeaveCombat(); stub.RunTimers()
+    D.SetSpellValue(set, id, "noDurationSwipe", false); pass(AB)
+    T.truthy(cd.__swipeColor[4] > 0, "switched off: the sweep is back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The piece for any seal still takes that one item as its word.
 for _, shape in ipairs({ "icon", "bar" }) do
 T.test("cdm game: the Seal piece is up while any seal is (" .. shape .. ")", function()
