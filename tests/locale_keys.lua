@@ -250,7 +250,7 @@ function K.Walk(DUI, keys)
     -- Looks.Picker the same way, so its names and lines count too (tooltip
     -- previews are already walked via richSample above).
     local uf = DUI:GetModule("UnitFrames")
-    for _, look in ipairs(uf and uf.ns and uf.ns.Sample and uf.ns.Sample.LOOKS or {}) do
+    for _, look in ipairs(uf and uf.ns and uf.ns.Sample and uf.ns.Sample.GUIDE_LOOKS or {}) do
         add(look.name, "guide looks portrait"); add(look.line, "guide looks portrait")
     end
     return keys

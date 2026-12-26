@@ -1,6 +1,6 @@
--- A choice between two looks of one thing, both drawn live side by side, each
--- inside a card you click to pick it: the portrait look (set into the frame
--- or classic) and the tooltip look (rich or simple). The setup guide's tour
+-- A choice between the looks of one thing, all drawn live side by side, each
+-- inside a card you click to pick it: the portrait look (set into the frame,
+-- classic or no background) and the tooltip look (rich or simple). The setup guide's tour
 -- shows them as a group ({ look = kind }), the 2.0 welcome as its slides.
 --
 -- The picked card lights up (outline, tick, circling lights and a soft
@@ -30,6 +30,13 @@ Looks.BLOOM = 0.22    -- the picked card's bloom at its brightest
 Looks.PORTRAIT_FRAMES = { "player", "target", "targettarget", "pet", "focus", "party", "arena" }
 if DUI.IS_RETAIL then table.insert(Looks.PORTRAIT_FRAMES, "boss") end
 
+-- No background goes with Daylight UI's icons cut out of their circles. Icons
+-- from another addon stay as they are.
+Looks.BARE_ICONS = {
+    ["portraits.icons"] = { daylight = "daylightbare", daylightspec = "daylightspecbare" },
+    ["portraits.npcLook"] = { daylight = "daylightbare" },
+}
+
 local function moduleNs(name)
     local mod = DUI:GetModule(name)
     return mod and mod.ns
@@ -39,23 +46,39 @@ end
 -- the setting that says which is in use (ref), whether it can show, its
 -- preview box (HEIGHT, Refresh(width), names/lines and frames or cards per
 -- key) and how a pick is written (apply(key, set(scope, path, value))).
+-- also() lists the other settings a pick writes, as { scope, path } pairs, so
+-- the guide can show the setup's own and go back to them.
 Looks.KINDS = {
     portraitLook = {
         title = "Portraits",
         desc = "Portraits can now sit in their frame, with the border running around both as one piece. Pick the look you like.",
-        keys = { "socket", "classic" }, new = "socket",
+        keys = { "socket", "classic", "bare" }, new = "socket",
         ref = { "UnitFrames", "player.portraitLook" },
+        also = function()
+            local out = {}
+            for _, id in ipairs(Looks.PORTRAIT_FRAMES) do out[#out + 1] = { "UnitFrames", id .. ".portraitLook" } end
+            for path in pairs(Looks.BARE_ICONS) do out[#out + 1] = { "UnitFrames", path } end
+            return out
+        end,
         available = function()
             local ns = moduleNs("UnitFrames")
             return type(ns) == "table" and type(ns.Sample) == "table" and type(ns.Sample.Looks) == "function"
         end,
-        box = function(parent) return moduleNs("UnitFrames").Sample.Looks(parent) end,
+        box = function(parent)
+            local Sample = moduleNs("UnitFrames").Sample
+            return Sample.Looks(parent, Sample.GUIDE_LOOKS)
+        end,
         apply = function(k, set)
             for _, id in ipairs(Looks.PORTRAIT_FRAMES) do
                 local shows = DUI:Get("UnitFrames", id .. ".portrait")
                 if DUI:Get("UnitFrames", id .. ".portraitLook") ~= nil and shows ~= nil and shows ~= "none" then
                     set("UnitFrames", id .. ".portraitLook", k)
                 end
+            end
+            if k ~= "bare" then return end
+            for path, twin in pairs(Looks.BARE_ICONS) do
+                local bare = twin[DUI:Get("UnitFrames", path) or ""]
+                if bare then set("UnitFrames", path, bare) end
             end
         end,
     },
@@ -484,7 +507,7 @@ function Looks.Picker(parent, kind, opts)
     local Cards, M = DUI.InstallerCards, DUI.Motion
     local f = CreateFrame("Frame", nil, parent)
     local width = opts.width
-    local half = width / 2
+    local col = (width - (#spec.keys - 1) * Cards.GAP) / #spec.keys
     local box = spec.box(f)
     f.height = box.HEIGHT + 2 * Looks.PAD
     f:SetSize(width, f.height)
@@ -492,8 +515,8 @@ function Looks.Picker(parent, kind, opts)
     for i, k in ipairs(spec.keys) do
         local c = Cards.Card(f)
         c.key = k
-        c:SetSize(half - Cards.GAP / 2, f.height)
-        c:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) * (half + Cards.GAP / 2), 0)
+        c:SetSize(col, f.height)
+        c:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) * (col + Cards.GAP), 0)
         -- A soft wash of the accent that blooms as the card is picked.
         c.bloom = W.Round(c.inner, "ARTWORK")
         c.bloom:SetAllPoints(c.inner)

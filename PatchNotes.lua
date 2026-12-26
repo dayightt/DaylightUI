@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", changed = {
+    { version = "Unreleased", new = {
+        { "Setup guide", "Pick No background when it asks how portraits should look. Daylight Special starts on it", "both" },
+    }, changed = {
         { "Profiles", "The Daylight Special setup puts the pet bar right above bar 1, and a smaller, plainer pet frame under yours. A profile you already made from it stays as it is", "both" },
     }, fixed = {
         { "Tooltips", "Simple and Very simple tooltips say when a creature is rare, elite or a boss, in silver, gold or red", "both" },

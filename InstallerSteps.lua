@@ -1177,11 +1177,11 @@ local function choicesFor(q)
 end
 Steps.Choices = choicesFor
 
--- A look drawn once across both columns (the looks' own preview box), its
+-- The looks drawn once across all the columns (the looks' own preview box), its
 -- own names and lines hidden (the question page draws those). Each look is
 -- handed back to be placed on its column: the unit frames at the mock-up's
 -- size, the crowd of names on the sky the plate pictures use.
-Steps.SPAN = { portraitLook = { width = 278 }, tooltipStyle = { width = 210 }, plateClassIcon = { sky = 300 },
+Steps.SPAN = { portraitLook = { width = 190 }, tooltipStyle = { width = 210 }, plateClassIcon = { sky = 300 },
     spellCosts = { width = 240 }, xpOrbs = { width = 260 }, borderGlow = { width = 240 }, instantCasts = { width = 240 } }
 local function spanFor(q)
     local Looks = DUI.InstallerLooks

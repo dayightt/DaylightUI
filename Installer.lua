@@ -544,7 +544,16 @@ function Installer.PickNow(q, key)
             end
         end
     elseif q.look then
-        DUI.InstallerLooks.Apply(q.look, key, D.Set)
+        local Looks = DUI.InstallerLooks
+        local spec = Looks.KINDS[q.look]
+        -- Back to the setup's own settings first, so a look only leaves what it
+        -- sets itself, and the setup's own look is exactly the setup's.
+        if spec.also then
+            for _, r in ipairs(spec.also()) do D.Unpick(r[1], r[2]) end
+            D.Seed(Installer.Target())
+            if Looks.Current(q.look) == key then return end
+        end
+        Looks.Apply(q.look, key, D.Set)
     end
 end
 

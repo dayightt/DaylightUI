@@ -468,7 +468,9 @@ function Duel.New(parent)
                 local picH = (pic:GetHeight() or 0) * k
                 local top = math.max(0, (A.h - (picH + Duel.NAME_GAP + c.content:GetHeight())) / 2)
                 pic:ClearAllPoints()
-                pic:SetPoint("TOP", c, "TOP", 0, -top / k)
+                -- A portrait past the frame's left end counts too, so the two are centered as one.
+                local out = page.span.reach and page.span.reach[spec.key] or 0
+                pic:SetPoint("TOP", c, "TOP", out / 2, -top / k)
                 c.content:ClearAllPoints()
                 c.content:SetPoint("TOP", c, "TOP", 0, -(top + picH + Duel.NAME_GAP))
             else

@@ -103,19 +103,26 @@ Sample.LOOKS = {
     { key = "socket", name = "2.0", line = "The border runs around both." },
     { key = "classic", name = "Classic", line = "The ring lies over the frame." },
 }
+-- The setup guide asks about every look there is.
+Sample.GUIDE_LOOKS = { Sample.LOOKS[1], Sample.LOOKS[2],
+    { key = "bare", name = "No background", line = "Just the picture, with nothing behind it." },
+}
 Sample.LOOK_FRAME = 64    -- the room each sample frame gets, ring and name tab included
 Sample.LOOK_GAP = 6
 
-function Sample.Looks(parent)
+-- looks: which ones (Sample.LOOKS without it).
+function Sample.Looks(parent, looks)
     local Style = DUI.Style
     local L = DUI.L
     local box = CreateFrame("Frame", nil, parent)
+    box.looks = looks or Sample.LOOKS
+    box.reach = {}   -- how far each look's portrait sticks out past its frame
     box.frames, box.names, box.lines = {}, {}, {}
     local spec
     for _, s in ipairs(ns.SPECS) do
         if s.unit == "player" then spec = s end
     end
-    for _, look in ipairs(Sample.LOOKS) do
+    for _, look in ipairs(box.looks) do
         local f = CreateFrame("Button", nil, box)
         UF.Build(f, spec)
         f:EnableMouse(false)
@@ -138,8 +145,8 @@ function Sample.LayoutLooks(box, width)
     local Style = DUI.Style
     width = (type(width) == "number" and width > 0) and width or 340
     box:SetSize(width, box.HEIGHT)
-    local half = width / 2
-    for i, look in ipairs(Sample.LOOKS) do
+    local col = width / #box.looks
+    for i, look in ipairs(box.looks) do
         local f = box.frames[look.key]
         local base, text = ns.ConfigFor(D, f.spec)
         local cfg = {}
@@ -147,11 +154,18 @@ function Sample.LayoutLooks(box, width)
         cfg.portraitLook = look.key
         cfg.portraitAt = "frame"
         cfg.style = "daylight"
-        UF.WearIcons(f, D.portraits)
+        local icons = D.portraits
+        if look.key == "bare" then
+            -- The icons that come with it, cut out of their circles.
+            icons = {}
+            for k, v in pairs(D.portraits) do icons[k] = v end
+            icons.icons, icons.npcLook = "daylightspecbare", "daylightbare"
+        end
+        UF.WearIcons(f, icons)
         f:SetScale(1)
         f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
         UF.Layout(f, cfg, text, true)
-        -- The two looks are about the portrait: no PvP badge on them.
+        -- The looks are about the portrait: no PvP badge on them.
         local you = Sample.You()
         you.pvp = false
         f.test = you
@@ -167,12 +181,13 @@ function Sample.LayoutLooks(box, width)
         -- Shrink to the room: the bar and the ring past its end across, the
         -- ring (or the name tab over the bar) up and down.
         local reach = Sample.Reach(f)
+        box.reach[look.key] = reach
         local p = f.portrait
         local tall = math.max(f:GetHeight() + 2 * ((f.tab and f.tab:IsShown()) and (f.tabHeight or UF.TAB_HEIGHT) or 0),
             (p and p:IsShown()) and p:GetHeight() or 0)
-        local scale = math.min(1, (half - 16) / (f:GetWidth() + reach), Sample.LOOK_FRAME / tall)
+        local scale = math.min(1, (col - 16) / (f:GetWidth() + reach), Sample.LOOK_FRAME / tall)
         f:SetScale(scale)
-        local mid = (i - 0.5) * half
+        local mid = (i - 0.5) * col
         f:ClearAllPoints()
         f:SetPoint("CENTER", box, "TOPLEFT", (mid + reach / 2 * scale) / scale, -(Sample.LOOK_FRAME / 2) / scale)
         local name, line = box.names[look.key], box.lines[look.key]
@@ -180,10 +195,10 @@ function Sample.LayoutLooks(box, width)
         Style.InkText(line, "LABEL")
         name:ClearAllPoints()
         name:SetPoint("TOP", box, "TOPLEFT", mid, -(Sample.LOOK_FRAME + Sample.LOOK_GAP))
-        name:SetWidth(half - 8)
+        name:SetWidth(col - 8)
         line:ClearAllPoints()
         line:SetPoint("TOP", name, "BOTTOM", 0, -4)
-        line:SetWidth(half - 8)
+        line:SetWidth(col - 8)
     end
 end
 

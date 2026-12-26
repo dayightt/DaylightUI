@@ -32,6 +32,96 @@ T.test("guide: the portrait and tooltip questions pick through the draft, with b
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The Portraits question on each game: No background is one of its choices.
+local function portraitsOn(game)
+    local DUI = stub.Load({ game = game == "retail" and "retail" or nil, module = true })
+    stub.RunTimers()
+    local I = DUI.Installer
+    if not I.flow then I.Show() end
+    I.Start("tour")
+    local function look(id) return DUI:Get("UnitFrames", id .. ".portraitLook") end
+    -- What Finish would save for the setup picked.
+    local function saved(role)
+        local p = DUI.Profiles.ReadyData(role)
+        DUI.InstallerDraft.CopyInto(p)
+        return p.modules.UnitFrames
+    end
+    return DUI, I, look, saved
+end
+
+T.test("guide: Daylight Special starts the Portraits question on No background, your target's portrait too", function()
+    for _, game in ipairs({ "forever", "retail" }) do
+        local DUI, I, look, saved = portraitsOn(game)
+        I.Pick(I.QuestionById("role"), "Daylight Special")
+        I.Go("q:portrait")
+        local page = I.pages.duel
+        T.eq(#page.choices, 3, game .. ": three choices")
+        T.eq(page.choices[3].key, "bare", game)
+        T.eq(page.picked, "bare", game .. ": lit")
+        -- Each frame and its portrait stay inside their column.
+        for _, c in ipairs(page.choices) do
+            local f = page.span.frames[c.key]
+            local k, _, _, _, x = f:GetScale(), f:GetPoint(1)
+            local reach = page.span.reach[c.key]
+            T.truthy(reach > 0, game .. ": " .. c.key .. " has a portrait past its end")
+            T.near((x - reach) + x, 0, 0.01, game .. ": " .. c.key .. " centered with its portrait")
+            T.truthy((f:GetWidth() + reach) * k <= DUI.InstallerDuel.AREA.w / 3 - 40, game .. ": " .. c.key .. " fits its column")
+        end
+        T.eq(look("target"), "bare", game .. ": the target shown as the setup has it")
+        T.eq(look("party"), "classic", game .. ": and its party frames")
+        -- Clicking the lit one, or trying another and coming back, is the setup as made.
+        for _, keys in ipairs({ { "bare" }, { "socket", "bare" }, { "classic", "socket", "bare" } }) do
+            for _, k in ipairs(keys) do I.Pick(I.QuestionById("portrait"), k) end
+            local uf = saved("Daylight Special")
+            T.eq(uf.player.portraitLook, "bare", game)
+            T.eq(uf.target.portraitLook, "bare", game)
+            T.eq(uf.party.portraitLook, "classic", game .. ": party portraits as the setup has them")
+            T.eq(uf.portraits.icons, "daylightspecbare", game)
+        end
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
+T.test("guide: No background on another setup takes Daylight UI's icons without circles, and leaves them with it", function()
+    for _, game in ipairs({ "forever", "retail" }) do
+        local DUI, I, look, saved = portraitsOn(game)
+        I.Pick(I.QuestionById("role"), "Healer")
+        local q = I.QuestionById("portrait")
+        local before = saved("Healer")
+        I.Pick(q, "bare")
+        for _, id in ipairs({ "player", "target", "party" }) do T.eq(look(id), "bare", game .. ": " .. id) end
+        local uf = saved("Healer")
+        T.eq(uf.portraits.icons, "daylightspecbare", game)
+        T.eq(uf.portraits.npcLook, "daylightbare", game)
+        I.Pick(q, "classic")
+        uf = saved("Healer")
+        T.eq(uf.player.portraitLook, "classic", game)
+        T.eq(uf.portraits.icons, before.portraits.icons, game .. ": the setup's own icons again")
+        T.eq(uf.portraits.npcLook, before.portraits.npcLook, game)
+        I.Pick(q, "bare")
+        DUI.InstallerDraft.Revert()
+        T.eq(look("player"), "socket", game .. ": closing the guide puts it back")
+        T.eq(DUI:Get("UnitFrames", "portraits.icons"), "daylightspec", game)
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
+T.test("looks: No background leaves another addon's icons alone", function()
+    local DUI = stub.Load({ module = true })
+    DUI:Set("UnitFrames", "portraits.icons", "fabled")
+    DUI.InstallerLooks.Apply("portraitLook", "bare")
+    T.eq(DUI:Get("UnitFrames", "player.portraitLook"), "bare")
+    T.eq(DUI:Get("UnitFrames", "portraits.icons"), "fabled")
+end)
+
+T.test("guide: the question for returning players keeps its two looks", function()
+    local DUI = stub.Load({ module = true })
+    local box = DUI:GetModule("UnitFrames").ns.Sample.Looks(UIParent)
+    box.Refresh(340)
+    T.truthy(box.frames.socket and box.frames.classic)
+    T.isnil(box.frames.bare)
+end)
+
 T.test("guide: the class icons question picks through the draft", function()
     local DUI = stub.Load({ module = true, nameplates = true })
     stub.RunTimers()

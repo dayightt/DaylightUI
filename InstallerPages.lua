@@ -170,7 +170,7 @@ Pages.STYLE_FOLLOWERS = { "player.style", "target.style", "focus.style", "party.
 --     colorKey: picking "custom" opens the color picker for this key
 --   presets = { { id, label, sub, set = { { scope, key, value } } } }: several
 --     settings at once
---   look = kind      two looks of one thing (InstallerLooks.KINDS)
+--   look = kind      the looks of one thing (InstallerLooks.KINDS)
 --   bundle = { yes, no, set, ... }: a yes or no that picks a set of settings
 -- and carries its words (ask, what), a short name for the Finish page's tags
 -- (short), its picture (draw), and optional labels and subs per choice and new
@@ -203,9 +203,10 @@ Pages.PARTS = {
     } },
     { id = "frames", title = "Frames", needs = "UnitFrames", questions = {
         { id = "portrait", short = "Portraits", look = "portraitLook",
-          labels = { socket = "2.0", classic = "Classic" },
+          labels = { socket = "2.0", classic = "Classic", bare = "No background" },
           subs = { socket = "The border runs around the portrait and the bar as one piece.",
-                   classic = "The ring lies over the frame." },
+                   classic = "The ring lies over the frame.",
+                   bare = "Just the picture, with nothing behind it." },
           new = { socket = true },
           ask = "How should portraits look?",
           what = "The portrait is the picture of your character beside your health bar." },
@@ -597,6 +598,10 @@ function Pages.Keys(defs)
         if not def.groups then
             for _, r in ipairs(Pages.Refs(def)) do
                 if Pages.Find(r[1], r[2]) then out[#out + 1] = { r[1], r[2] } end
+            end
+            local look = def.look and Pages.Loaded(def.needs or "general") and DUI.InstallerLooks.KINDS[def.look]
+            for _, r in ipairs(look and look.also and look.also() or {}) do
+                if DUI:Get(r[1], r[2]) ~= nil then out[#out + 1] = { r[1], r[2] } end
             end
         end
         for _, g in ipairs(def.groups or {}) do

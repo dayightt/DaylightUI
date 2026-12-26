@@ -1852,6 +1852,7 @@ L["Join the DaylightUI Discord: press Ctrl+C to copy the link, then paste it in 
 L["Junk"] = "垃圾"
 L["Just left of the panel, level with its top, following it as the minimap or damage meter changes size. Turn it off to move the bar yourself in unlock mode."] = "位于面板左侧，与其顶部平齐，随小地图或伤害统计的尺寸变化而跟随。关闭此项可在解锁模式中自行移动该条。"
 L["Just left of the panel, the first row resting on its bottom edge, following it as the minimap or damage meter changes size. Turn it off to move the bar yourself in unlock mode."] = "位于面板左侧，第一行紧贴其底边，随小地图或伤害统计的尺寸变化而跟随。关闭此项可在解锁模式中自行移动该条。"
+L["Just the picture, with nothing behind it."] = "只有图像，后面没有任何东西。"
 L["Just this spell, for now"] = "仅此法术，暂时"
 L["Kanit Black Italic"] = "Kanit Black Italic"
 L["Keep %s"] = "保留%s"
