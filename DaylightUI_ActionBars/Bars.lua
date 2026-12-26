@@ -430,6 +430,24 @@ function Bars.SkinExtra()
     ns.Skin.Apply(b)
 end
 
+-- Retail's zone ability buttons, in the same look. The game makes one the first time a
+-- zone needs it, in fights too, so fresh = dress only those not dressed yet. That runs
+-- on Skin's slow pass. They're plain buttons, so dressing them in a fight is allowed.
+function Bars.SkinZone(fresh)
+    local f = DUI.IS_RETAIL and _G.ZoneAbilityFrame
+    local box = type(f) == "table" and f.SpellButtonContainer
+    if type(box) ~= "table" or (fresh and not f:IsShown()) then return end
+    if type(f.Style) == "table" then f.Style:SetAlpha(0) end
+    for i = 1, box:GetNumChildren() do
+        local b = select(i, box:GetChildren())
+        if type(b.Icon) == "table" and not (fresh and ns.Skin.IsSkinned(b))
+            and not (InCombatLockdown() and b:IsProtected()) then
+            ns.Skin.SetBar(b, "extra")
+            ns.Skin.Apply(b)
+        end
+    end
+end
+
 function Bars.SkinAll()
     DUI.SafeCall(Bars.PaintBacks)
     for _, def in ipairs(Bars.DEFS) do
@@ -442,6 +460,7 @@ function Bars.SkinAll()
     end
     ns.Park.SkinLeave()
     DUI.SafeCall(Bars.SkinExtra)
+    DUI.SafeCall(Bars.SkinZone)
     ns.PadSkin.Apply()
 end
 

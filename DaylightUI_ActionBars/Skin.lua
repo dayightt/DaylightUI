@@ -1436,7 +1436,7 @@ applyLook = function(btn)
     if icon then parts.press:SetAllPoints(icon) end
     local overlays = { parts.shade, parts.press, hl, pushed, checked, type(flash) == "table" and flash or nil }
     local cds = {}
-    for _, k in ipairs({ "cooldown", "chargeCooldown", "lossOfControlCooldown" }) do
+    for _, k in ipairs({ "cooldown", "chargeCooldown", "lossOfControlCooldown", "Cooldown", "ChargeCooldown" }) do
         if type(btn[k]) == "table" and btn[k].SetSwipeTexture then cds[#cds + 1] = btn[k] end
     end
     if icon then Skin.Shape(parts, btn, parts.back, icon, overlays, cds, L) end
@@ -1671,6 +1671,7 @@ function Skin.Tick(elapsed)
     -- buttons the Buttons painter too). Here it only looks for one ending, since the
     -- alert fades out after its event.
     for btn in pairs(procOn) do Skin.UpdateProc(btn) end
+    DUI.SafeCall(ns.Bars.SkinZone, true)
 end
 
 function Skin.Wire()
@@ -1700,6 +1701,10 @@ function Skin.Wire()
     local function procs() Skin.QueueRefresh("procs") end
     DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", procs)
     DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", procs)
+    -- A new zone ability is mostly a new spell too. The slow pass finds the rest.
+    if DUI.IS_RETAIL then
+        DUI.RegisterEvent("SPELLS_CHANGED", DUI.Soon(function() DUI.SafeCall(ns.Bars.SkinZone, true) end))
+    end
     -- Range: the client reports it per slot (a target change sends one for every
     -- range-checked slot). Buttons handles Daylight UI's own through its slot index; the
     -- game's buttons it dresses are found here. The game reddens the keybind while
