@@ -1001,6 +1001,21 @@ local RECIPES = {
             HW.frame.MainFrame.CloseButton:SetAlpha(1)
             return Head.frame
         end },
+    transmog = { about = "retail: the transmog window's outfits and choices, the first looked at, the second worn [hover: the third under the mouse] [gear: your own gear worn]",
+        game = "retail", world = "transmogworld", without = { "unitframes", "infopanel", "nameplates", "chat", "actionbars", "bags", "quests", "auctionhouse" }, before = function(TW) TW.Install() end, open = function(_, kind, TW)
+            stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            stub.RunTimers()
+            TW.frame:Show()
+            stub.RunTimers()
+            local SK = stub.skins
+            for _ = 1, 10 do stub.RunOnUpdate(SK.Kit.walker, 0.02) end
+            if kind == "gear" then TW.Wear(nil) end
+            stub.RunOnUpdate(SK.Kit.quietPoller, 0.02)
+            if kind == "hover" then
+                for _, b in ipairs({ TW.rows[3].OutfitButton, TW.rows[3].OutfitIcon }) do b:GetScript("OnEnter")(b) end
+            end
+            return TW.frame
+        end },
     loot = { about = "the loot window on a corpse [long: enough to scroll]", world = "lootworld",
         before = function(LW) LW.Install() end, open = function(_, kind, LW)
             stub.RunTimers()

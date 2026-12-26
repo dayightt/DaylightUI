@@ -194,7 +194,7 @@ local function tile(Kit, f)
             if k == nil or k == false or k == "line" then keep[r] = true end
         end
     end
-    local selected = first(f, "SelectedTexture", "selectedTexture", "Selected")
+    local selected = first(f, "SelectedTexture", "selectedTexture", "Selected", "StateTexture")
     if selected then keep[selected] = nil end
     for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetHighlightTexture", "GetDisabledTexture" }) do
         local t = f[get] and f[get](f)
@@ -202,6 +202,53 @@ local function tile(Kit, f)
     end
     Kit.Row(f, keep, selected or pickedByPicture)
     Kit.InkGameText(f)
+end
+
+-- The transmog window's outfits. The card lights for the outfit you look at, the
+-- icon for the one you wear. The game's own cards end a save at full view, so they
+-- are erased. Its two glows stay: they flash when an outfit is saved or new.
+local outfits = setmetatable({}, { __mode = "k" }) -- an outfit's card -> true
+
+local function outfitCard(Kit, f)
+    outfits[f] = true
+    local keep = {}
+    for _, key in ipairs({ "Glow", "GlowPurple" }) do if f[key] then keep[f[key]] = true end end
+    Kit.Row(f, keep, f.Selected)
+    Kit.RowOf(f).words = f.TextContent
+    Kit.Erase(f.Selected)
+    Kit.Erase(f.SelectedPurple)
+end
+
+-- The event's own outfit has a card of its own (Trial of Style). Rows are reused, so
+-- this is read again on every pass.
+local function outfitEdge(Kit, f)
+    local normal = f:GetNormalTexture()
+    local art = Kit.Kind(normal) == "Texture" and artOf(normal)
+    local event = art and string.find(string.lower(art), "outfit-card-tofs", 1, true)
+    Kit.RowOf(f).normal = event and Style.INK.MONEY or Kit.ROW_BORDER
+    Kit.RepaintRow(f)
+end
+
+local function outfitIcon(Kit, f, worn)
+    local keep = { [f.Icon] = true }
+    for _, key in ipairs({ "BlackCover", "LockIcon" }) do if f[key] then keep[f[key]] = true end end
+    Style.CropIcon(f.Icon)
+    Kit.Row(f, keep, worn, Kit.Outline(f.Icon, 0, "outline", true))
+    -- The button is bigger than its icon: keep the light inside the outline.
+    local r = Kit.RowOf(f)
+    for _, light in ipairs({ r.fill, r.wash }) do
+        light:ClearAllPoints()
+        light:SetAllPoints(f.Icon)
+    end
+end
+
+-- Its active mark sits on a frame beside the button for your own gear.
+local function wornMark(Kit, f)
+    if Kit.Kind(f.Icon) ~= "Texture" then return end
+    if Kit.Kind(f.OverlayActive) == "Texture" then return f.OverlayActive end
+    local parent = f.GetParent and f:GetParent()
+    local fx = type(parent) == "table" and parent.Button == f and parent.OverlayFX
+    if type(fx) == "table" and Kit.Kind(fx.OverlayActive) == "Texture" then return fx.OverlayActive end
 end
 
 -- A box of text you type in (notes, a listing's description): nine loose pieces.
@@ -277,6 +324,9 @@ local function before(f)
         Kit.Button(f)
         return true
     end
+    if Kit.Kind(f.SelectedPurple) == "Texture" then outfitCard(Kit, f); return "open" end
+    local worn = wornMark(Kit, f)
+    if worn then outfitIcon(Kit, f, worn); return "open" end
     local normal = f.GetNormalTexture and f:GetNormalTexture()
     local art = Kit.Kind(normal) == "Texture" and artOf(normal)
     if art then
@@ -365,6 +415,7 @@ do
         -- A sign hung over the window's edge, with a title on it: a plate of its own.
         if Kit.Kind(f.WoodSign) == "Texture" and not Kit.ShellOf(f) then Kit.Shell(f, "control") end
         if isRing then squareIcon(Kit, f, isRing) end
+        if outfits[f] then outfitEdge(Kit, f) end
         backBox(Kit, f)
     end
 end
@@ -467,6 +518,8 @@ local function stable(Kit, f)
     end
 end
 
+local function transmog(Kit, f) Kit.HelpButton(f.HelpPlateButton, f) end
+
 -- A quest session's questions: one box each.
 local function questSession(Kit, f)
     for _, box in ipairs(type(f.SessionManagementDialogs) == "table" and f.SessionManagementDialogs or {}) do
@@ -543,7 +596,7 @@ local WINDOWS = {
     { "PVPMatchResults", "scoreboard" },
     -- Items and crafting
     { "ItemInteractionFrame", "catalyst", drag = true, addon = "Blizzard_ItemInteractionUI" },
-    { "TransmogFrame", "transmog", drag = true, addon = "Blizzard_Transmog" },
+    { "TransmogFrame", "transmog", drag = true, addon = "Blizzard_Transmog", after = transmog },
     { "BankFrame", "bank", drag = true },
     { "BankCleanUpConfirmationPopup", "bank", dialog = true },
     { "BlackMarketFrame", "blackmarket", drag = true, addon = "Blizzard_BlackMarketUI" },

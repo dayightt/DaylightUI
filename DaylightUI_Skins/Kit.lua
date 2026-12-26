@@ -636,6 +636,19 @@ end
 -- group finder window by its page.
 Kit.Title = leftTitle
 
+-- A window's round "i" (MainHelpPlateButton) hangs over its portrait, where the
+-- title now is. It moves to right after the words.
+Kit.HELP_GAP = 20 -- from the title's last letter to the middle of the "i"
+Kit.HELP_DOWN = 15 -- its middle, below the window's top
+function Kit.HelpButton(btn, frame)
+    local title = titleOf(frame)
+    if not isTable(btn) or not btn.SetPoint or kind(title) ~= "FontString" then return end
+    local w = title:GetStringWidth()
+    if type(w) ~= "number" or isSecret(w) then return end
+    btn:ClearAllPoints()
+    btn:SetPoint("CENTER", frame, "TOPLEFT", Kit.TITLE_X + w + Kit.HELP_GAP, -Kit.HELP_DOWN)
+end
+
 -- Plugins paint the dressed windows ("gamewindow" kind, API.md). Their parts
 -- are only Daylight UI's own pieces (the shell, the accent line) plus the title
 -- and X it restyled; what's known about each lives here, never on the game's frame.
@@ -1614,6 +1627,7 @@ local function paintRow(row)
     Kit.Paint(r.shell, border)
 end
 
+-- A row with its words on a frame inside it: put that frame in Kit.RowOf(row).words.
 -- over: the button that takes the mouse when the row doesn't (a loot row's item
 -- button spans the row). Defaults to the row.
 -- shell false: draw the row as a plain line like Parts.Stack rows (no box, a hover
@@ -1660,7 +1674,11 @@ function Kit.Row(row, keep, selected, shell, over)
         -- The game changes the pick with no script of Daylight UI's to say so.
         if quietNow then
             quietHost(quietNow)[row] = function(gone)
-                if not gone and isPicked(row) ~= r.picked then paintRow(row) end
+                if gone or isPicked(row) == r.picked then return end
+                paintRow(row)
+                -- The game gives the words of the row it leaves its own yellow back.
+                Kit.InkGameText(row)
+                Kit.InkGameText(r.words)
             end
         end
     end
