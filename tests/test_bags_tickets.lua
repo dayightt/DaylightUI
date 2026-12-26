@@ -282,3 +282,160 @@ T.test("bags speed: a new flag left on an empty slot is noted once, not on every
         T.eq(#lays, 0, view .. ": layouts")
     end
 end)
+
+-- The game's bag tutorials (BagTutorialUtil.lua), cut to their three steps. A box
+-- with no button says to open your bag, and only the game's own "a bag opened"
+-- signal moves it on. That signal comes from its bag window's OnShow, which never
+-- runs while the window is parked, so the box stayed up for good.
+local function bagTutorial(game, o)
+    local sizes
+    stub.Load({ bags = true, game = game, before = function()
+        _G.C_Container = _G.C_Container or {}
+        sizes = C_Container.GetContainerNumSlots
+        C_Container.GetContainerNumSlots = function(b) return b == 0 and 8 or 0 end
+    end })
+    stub.RunTimers()
+    local ns, box = stub.bags, { flags = {}, active = {}, size = 0 }
+    local names = { "EventRegistry", "HelpTip", "C_Container", "C_Item", "GetCVarBitfield", "SetCVarBitfield", "MainMenuBarBackpackButton",
+        "TUTORIAL_REAGENT_BAG_STEP_1", "TUTORIAL_REAGENT_BAG_STEP_2", "HOUSING_OPEN_BAGS_TUTORIAL_TEXT", "HOUSING_USE_ITEM_TUTORIAL_TEXT",
+        "LE_FRAME_TUTORIAL_EQUIP_REAGENT_BAG", "HOUSING_TUTORIAL_CVAR_BITFIELD", "Enum", "IsAnyBagOpen", "ItemLocation" }
+    local was = {}
+    for _, n in ipairs(names) do was[n] = _G[n] end
+    function box.Restore()
+        for _, n in ipairs(names) do _G[n] = was[n] end
+        C_Container.GetContainerNumSlots = sizes
+    end
+
+    _G.TUTORIAL_REAGENT_BAG_STEP_1, _G.TUTORIAL_REAGENT_BAG_STEP_2 = "Open your bag.", "Equip your new reagent bag!"
+    _G.HOUSING_OPEN_BAGS_TUTORIAL_TEXT, _G.HOUSING_USE_ITEM_TUTORIAL_TEXT = "Open for decor.", "Use your decor."
+    _G.LE_FRAME_TUTORIAL_EQUIP_REAGENT_BAG, _G.HOUSING_TUTORIAL_CVAR_BITFIELD = 9, "closedInfoFramesAccountWide"
+    _G.Enum = setmetatable({ BagIndex = { ReagentBag = 5 }, FrameTutorialAccount = { HousingItemAcquisition = 40 },
+        ItemClass = setmetatable({ Housing = 20 }, { __index = was.Enum and was.Enum.ItemClass }), ItemHousingSubclass = { Decor = 0 } }, { __index = was.Enum })
+    _G.ItemLocation = was.ItemLocation or { CreateFromBagAndSlot = function(_, bag, slot) return { bagID = bag, slotIndex = slot } end }
+    _G.GetCVarBitfield = function(name, bit) return box.flags[name .. bit] == true end
+    _G.SetCVarBitfield = function(name, bit, on) box.flags[name .. bit] = on return true end
+    _G.MainMenuBarBackpackButton = was.MainMenuBarBackpackButton or CreateFrame("Button")
+
+    box.item = { bag = 0, slot = 3, class = o.class, subclass = o.subclass }
+    local function info(bag, slot)
+        local i = box.item
+        if i and i.bag == bag and i.slot == slot then
+            return { itemID = 77, hyperlink = "|Hitem:77|h", itemName = "Bag", stackCount = 1, quality = 1, iconFileID = 1, isLocked = i.locked or false }
+        end
+    end
+    _G.C_Container = setmetatable({
+        GetContainerNumSlots = function(b) return b == 0 and 8 or b == 5 and box.size or 0 end,
+        GetContainerItemInfo = info,
+    }, { __index = was.C_Container })
+    _G.C_Item = setmetatable({
+        GetItemInfoInstant = function() return 77, "", "", "", 1, o.class, o.subclass end,
+        DoesItemExist = function() return false end,
+    }, { __index = was.C_Item })
+    box.gameOpen = false
+    _G.IsAnyBagOpen = function() return box.gameOpen end
+
+    -- HelpTip.lua: Close clears the info, then an acknowledged tip calls back.
+    local function close(tip, ack)
+        local i = tip.info
+        box.active[tip], tip.info = nil, nil
+        if ack and i.onAcknowledgeCallback then i.onAcknowledgeCallback(i.callbackArg) end
+    end
+    local function find(parent, text)
+        for tip in pairs(box.active) do if tip.parent == parent and tip.info.text == text then return tip end end
+    end
+    _G.HelpTip = {
+        ButtonStyle = { None = 1, Close = 2 }, Point = { LeftEdgeCenter = 11 }, Alignment = { Center = 2 },
+        framePool = { EnumerateActive = function() return next, box.active end },
+        Show = function(_, parent, i, region)
+            if find(parent, i.text) then return true end
+            box.active[{ parent = parent, info = i, relativeRegion = region or parent, GetParent = function() return parent end }] = true
+            return true
+        end,
+        Hide = function(_, parent, text) local tip = find(parent, text) if tip then close(tip) end end,
+    }
+    function box.Tips() local out = {} for tip in pairs(box.active) do out[#out + 1] = tip end return out end
+    function box.X() local tip = box.Tips()[1] T.eq(tip.info.buttonStyle, 2, "it has the X") close(tip, true) end
+    function box.Text() local t = box.Tips() T.truthy(#t < 2, "one box at a time") return t[1] and t[1].info.text end
+    function box.Bag(open)
+        box.gameOpen = open
+        ns.OpenClose.Follow()
+        stub.RunTimers()
+        if not open then stub.FinishFade(ns.window) stub.RunTimers() end
+    end
+    box.first = { text = _G[o.first], buttonStyle = 1, system = o.system }
+    HelpTip:Show(UIParent, box.first, MainMenuBarBackpackButton)
+    ns.window:Hide()
+    stub.RunTimers()
+    return ns, box
+end
+
+local REAGENT = { system = "TutorialReagentBag", first = "TUTORIAL_REAGENT_BAG_STEP_1", class = 1, subclass = 11 }
+
+for _, game in ipairs({ "forever", "retail" }) do
+    local g = game == "retail" and "retail" or nil
+
+    T.test("bag tutorial (" .. game .. "): opening the bag moves the box to the item, its X ends it for good", function()
+        local ns, box = bagTutorial(g, REAGENT)
+        box.Bag(true)
+        T.eq(box.Text(), "Equip your new reagent bag!", "the second step, not the stuck first one")
+        T.eq(box.Tips()[1].relativeRegion, ns.Bags.buttons[0][3], "beside the item")
+        box.X()
+        T.truthy(box.flags.closedInfoFrames9, "marked done the way the game does")
+        box.Bag(false)
+        box.Bag(true)
+        T.isnil(box.Text(), "gone for good")
+        box.Restore()
+    end)
+
+    T.test("bag tutorial (" .. game .. "): follows the item, the bag closing, and the bag being put on", function()
+        local ns, box = bagTutorial(g, REAGENT)
+        box.Bag(true)
+        box.Bag(false)
+        T.eq(box.Text(), "Open your bag.", "closed again without the X: back to the first step, as in the game")
+        box.Bag(true)
+        box.item.slot = 5
+        stub.FireEvent("BAG_UPDATE_DELAYED") stub.RunTimers()
+        T.eq(box.Tips()[1].relativeRegion, ns.Bags.buttons[0][5], "moved to another slot")
+        box.item.locked = true
+        stub.FireEvent("ITEM_LOCKED", 0, 5) stub.RunTimers()
+        T.isnil(box.Text(), "out of the way while the item is on the cursor")
+        box.item.locked = false
+        stub.FireEvent("ITEM_UNLOCKED", 0, 5) stub.RunTimers()
+        T.eq(box.Text(), "Equip your new reagent bag!", "put back down")
+        box.item, box.size = nil, 30
+        stub.FireEvent("BAG_CONTAINER_UPDATE") stub.RunTimers()
+        T.isnil(box.Text(), "put on: done")
+        T.truthy(box.flags.closedInfoFrames9)
+        box.Bag(false)
+        T.isnil(box.Text())
+        box.Restore()
+    end)
+end
+
+T.test("bag tutorial: looted with the bag open, the game's own second step leaves and returns with the bag", function()
+    local ns, box = bagTutorial("retail", REAGENT)
+    for tip in pairs(box.active) do box.active[tip] = nil end
+    box.Bag(true)
+    local acked = 0
+    HelpTip:Show(UIParent, { text = "Equip your new reagent bag!", buttonStyle = 2, system = "TutorialReagentBag",
+        onAcknowledgeCallback = function() acked = acked + 1 box.flags.closedInfoFrames9 = true end }, ns.window)
+    stub.FireEvent("BAG_UPDATE_DELAYED") stub.RunTimers()
+    T.eq(box.Tips()[1].relativeRegion, ns.Bags.buttons[0][3])
+    box.Bag(false)
+    T.isnil(box.Text(), "not left hanging over the world")
+    box.Bag(true)
+    T.eq(box.Text(), "Equip your new reagent bag!")
+    box.X()
+    T.eq(acked, 1, "its X is the game's own")
+    box.Restore()
+end)
+
+T.test("bag tutorial: housing decor on retail is built on the same steps", function()
+    local ns, box = bagTutorial("retail", { system = "TutorialItemAcquisition", first = "HOUSING_OPEN_BAGS_TUTORIAL_TEXT", class = 20, subclass = 0 })
+    box.Bag(true)
+    T.eq(box.Text(), "Use your decor.")
+    T.eq(box.Tips()[1].relativeRegion, ns.Bags.buttons[0][3])
+    box.X()
+    T.truthy(box.flags.closedInfoFramesAccountWide40)
+    box.Restore()
+end)
