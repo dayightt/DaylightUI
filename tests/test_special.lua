@@ -262,6 +262,10 @@ T.test("Daylight Special: the pet bar sits over bar 1 and the pet frame under yo
         end
         T.truthy(petBar.b >= main.t, game .. ": over bar 1 " .. petBar.b .. " " .. main.t)
         T.truthy(pet.t <= you.b, game .. ": under your frame " .. pet.t .. " " .. you.b)
+        T.near(pet.l, you.l, 1, game .. ": its left end level with yours")
+        for _, k in ipairs({ "showName", "showPower", "slant" }) do
+            T.eq(DUI:Get("UnitFrames", "pet." .. k), false, game .. ": pet " .. k)
+        end
         clear(petBar, pet, "pet bar and pet frame")
         for _, key in ipairs({ "unitframes.targettarget", "unitframes.playerPortrait", "unitframes.targetPortrait" }) do
             clear(petBar, box(key), "pet bar and " .. key)

@@ -171,8 +171,8 @@ Profiles.PRESETS["Daylight Special"] = {
             slant = false, width = 190, y = -151,
         },
         pet = {
-            barFx = { health = { style = "flow" }, power = { style = "flow" } },
-            fade = { delay = 2, mode = "float" },
+            barFx = { power = { style = "flow" } }, fade = { delay = 2, mode = "float" }, showName = false,
+            showPower = false, slant = false, width = 60,
         },
         player = {
             barFx = {
