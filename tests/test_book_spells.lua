@@ -255,6 +255,102 @@ T.test("book spells: Portal's spells are rows of their own, dragged from their o
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Read on a paladin with the controller UI: the book holds Blessings (flyout 264),
+-- Auras (270) and Utility Blessings (273), each spell of them also listed loose.
+-- The game's controller book shows the flyouts and not the loose spells.
+local function paladinBook()
+    local book = BW.MageBook()
+    local items = book.lines[2].items
+    table.insert(items, { name = "Blessing of Might", sub = "Rank 4", spellID = 19836, icon = 41, loose = true })
+    table.insert(items, { name = "Blessings", icon = 40, flyout = { 19836, 20217 }, flyoutID = 264 })
+    table.insert(items, { name = "Blessing of Kings", spellID = 20217, icon = 42, loose = true })
+    table.insert(items, { name = "Seal of Justice", spellID = 20164, icon = 43 })
+    return book
+end
+
+T.test("book spells: with the controller UI a flyout is one entry, its spells not listed, as the game's book", function()
+    local savedIU = _G.InputUtil
+    local ns = load({ book = paladinBook() })
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local page = openBook(ns)
+    ns.Spells.Fill(page)
+    frame(5)
+    T.deq(names(page), { "Attack", "Fireball Rank 3", "Fire Blast Rank 1", "Blessings", "Seal of Justice" })
+    local b = cellOf(page, "Blessings")
+    T.isnil(b.cell.spellID, "no spell of its own")
+    T.eq(b.cell.flyout, 264)
+    -- Never a new spell's glow, never "not on your bars": its spells live on the
+    -- flyout, not on a bar of their own.
+    local seen = ns.Spells.Seen()
+    ns.Spells.seeding = nil
+    seen.Blessings = nil
+    T.falsy(ns.Spells.IsNew(b.cell), "a flyout doesn't glow as new")
+    T.truthy(ns.Spells.IsNew({ name = "Blessings", spellID = 99999 }), "an unseen spell would")
+    T.falsy(ns.Spells.Missing(b.cell), "a flyout is never missing from the bars")
+    T.falsy(b.offBars, "no sheen")
+    b:GetScript("OnDragStart")(b)
+    local up = BW.Calls("PickupSpellBookItem")
+    T.eq(up[#up][1], b.cell.slot, "picked up from its book slot: the whole flyout")
+    T.deq(ns.SpellData.FlyoutSpells(264), { "Blessing of Might", "Blessing of Kings" }, "its tooltip lists what it pops out")
+    -- Its tooltip: the flyout's name as the title (the game writes nothing for its
+    -- book slot), its spells all plain lines under it.
+    local lines, savedTip = {}, _G.GameTooltip
+    local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    _G.GameTooltip = tip
+    function tip:NumLines() return #lines end
+    function tip:AddLine(text, r, g, bb) lines[#lines + 1] = { text, r, g, bb } end
+    b:GetScript("OnEnter")(b)
+    _G.GameTooltip = savedTip
+    T.eq(lines[1] and lines[1][1], "Blessings", "titled with its name")
+    T.eq(lines[2][1], "Blessing of Might"); T.eq(lines[3][1], "Blessing of Kings")
+    T.deq({ lines[2][2], lines[2][3], lines[2][4] }, { lines[3][2], lines[3][3], lines[3][4] }, "both spells look the same")
+    local v = DaylightUI.Style.INK.VALUE
+    T.deq({ lines[2][2], lines[2][3], lines[2][4] }, { v[1], v[2], v[3] }, "the value white, so the rich tooltip doesn't take the first for a heading")
+    -- Search finds it by a spell inside it.
+    ns.Spells.Search("might")
+    frame(5)
+    T.deq(names(page), { "Blessings" }, "found by the spell it pops out")
+    ns.Spells.Search("")
+    frame(5)
+    _G.InputUtil = savedIU
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("book spells: the cast bar's colors and the range check's spell list still see a flyout's spells one by one", function()
+    local savedIU = _G.InputUtil
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local ns = load({ book = paladinBook() })
+    local seen = {}
+    for _, section in ipairs(ns.SpellData.Read(false).sections) do
+        for _, e in ipairs(section.spells) do seen[e.name] = true end
+    end
+    T.truthy(seen["Blessing of Might"] and seen["Blessing of Kings"], "the spells, read without opts")
+    T.falsy(seen["Blessings"], "not the flyout")
+    seen = {}
+    for _, section in ipairs(ns.SpellData.Read(false, { flyouts = true }).sections) do
+        for _, e in ipairs(section.spells) do seen[e.name] = true end
+    end
+    T.truthy(seen["Blessings"] and not seen["Blessing of Might"], "the book window's read groups them")
+    _G.InputUtil = savedIU
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("book spells: with the mouse, the game's Use flyouts choice decides the same way", function()
+    local savedCV = _G.GetCVarBool
+    local hide = "1"
+    _G.GetCVarBool = function(name) if name == "spellBookHideFlyouts" then return hide == "1" end return false end
+    local ns = load({ book = paladinBook() })
+    local page = openBook(ns)
+    T.deq(names(page), { "Attack", "Fireball Rank 3", "Fire Blast Rank 1", "Blessing of Might Rank 4",
+        "Blessing of Kings", "Seal of Justice" }, "flyouts hidden: the spells one by one")
+    hide = "0"
+    ns.Spells.Fill(page)
+    frame(5)
+    T.deq(names(page), { "Attack", "Fireball Rank 3", "Fire Blast Rank 1", "Blessings", "Seal of Justice" }, "Use flyouts on")
+    _G.GetCVarBool = savedCV
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("book spells: a click on a section's header folds it, remembered per character; a search shows it anyway", function()
     local ns = load({ book = BW.MageBook() })
     local page = openBook(ns)
