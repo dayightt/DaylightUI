@@ -2,6 +2,8 @@
 
 local _, ns = ...
 
+local LEVELS = DaylightUI.ForGame(false, true) -- item level on gear
+
 ns.DEFAULTS = {
     enabled = true,         -- replace the default bags (needs a reload)
     columns = 10,           -- slots per row
@@ -22,7 +24,7 @@ ns.DEFAULTS = {
     showBind = true,        -- "BoE" / "BoU" until bound
     showSet = true,         -- mark items that are in an equipment set
     lockSets = false,       -- equipment set items can't be sold or disenchanted (Guard.lua)
-    showLevel = false,      -- item level on gear, bottom left
+    showLevel = LEVELS,     -- item level on gear, bottom left
     showJunk = false,       -- the game's gold coin on gray items
     markCheapJunk = false,  -- a dot on the gray stack worth least (Junk.MarkCheapest)
     questDone = true,       -- fade and check quest items no quest still needs (QuestNeed.lua)
@@ -53,13 +55,13 @@ ns.DEFAULTS = {
     -- Bank (Bank.lua): its own columns and bag slot row. Everything else follows
     -- the bags (ns.BANK_SHARED) unless ownLook gives it its own copy.
     bank = { columns = 14, ownLook = false, iconSize = 35, spacing = 2, scale = 1, view = "categories", emptySlots = "all",
-             greyPoor = true, redUnusable = true, showBind = true, showSet = true, showLevel = false, showJunk = false, showSlots = false },
+             greyPoor = true, redUnusable = true, showBind = true, showSet = true, showLevel = LEVELS, showJunk = false, showSlots = false },
     -- Viewer (Viewer.lua: the bank from anywhere, other characters' bags). When off,
     -- nothing new is saved. Own columns and position; the rest follows the bags
     -- unless ownLook. redUnusable, showSet and showJunk are left out on purpose: with
     -- ownLook they read nil (off), and a saved copy is never judged usable.
     viewer = { enabled = true, columns = 14, ownLook = false, iconSize = 35, spacing = 2, scale = 1, view = "categories",
-               emptySlots = "all", greyPoor = true, showBind = true, showLevel = false, tipCounts = true,
+               emptySlots = "all", greyPoor = true, showBind = true, showLevel = LEVELS, tipCounts = true,
                tipBags = "always", tipBank = true, tipAccount = true, tipAlts = "both", tipTotal = true },
     -- position = { left, top } in UI units; nil means the default spot
 }
