@@ -407,7 +407,10 @@ function W.Trace(frame, inset, thick, layer, quiet)
     local function drawOut(p) tr.Draw(p, false) end
     function tr.To(on)
         local goal = on and 1 or 0
-        if goal == tr.p then return end
+        -- Where it is going counts, not where it stands: a change of mind before the first
+        -- step has nothing to draw yet, but the way there has to stop.
+        if goal == (tr.goal or tr.p) and goal == tr.p then return end
+        tr.goal = goal
         local M = DUI.Motion
         if M then
             M.Tween(tr, tr.p, goal, goal == 1 and M.NORMAL or M.FAST, goal == 1 and drawIn or drawOut)
@@ -416,6 +419,7 @@ function W.Trace(frame, inset, thick, layer, quiet)
         end
     end
     function tr.Snap(p)
+        tr.goal = p
         if DUI.Motion then DUI.Motion.Tween(tr, tr.p, tr.p, 0) end
         tr.Draw(p)
     end
@@ -6812,6 +6816,49 @@ function W.Role(parent, size)
         b.art:SetAlpha(open and W.ROLE_OPEN or 1)
     end
     return b
+end
+
+-- A ring that fills from the top, in the accent (points or honor on the way to the next
+-- reward): r.Set(0 to 1). Write its number on r.top, which lies over the ring. art: how big
+-- the band's picture is drawn, whose edges are empty; left out, the ring reaches the size.
+-- The fill is
+-- a cooldown too long to ever move, stopped at that part of the way round.
+W.RING = MEDIA .. "portrait-band.png"
+local RING_TIME, RING_ART = 1e7, 256 / 166
+function W.Ring(parent, size, art)
+    art = art or size * RING_ART
+    local r = CreateFrame("Frame", nil, parent)
+    r:SetSize(size, size)
+    r.back = r:CreateTexture(nil, "BACKGROUND")
+    r.back:SetTexture(MEDIA .. "shape-circle.png")
+    r.back:SetAllPoints(r)
+    r.back:SetVertexColor(0.04, 0.04, 0.045, 1)
+    r.track = r:CreateTexture(nil, "BORDER")
+    r.track:SetTexture(W.RING)
+    r.track:SetPoint("CENTER", r, "CENTER", 0, 0)
+    r.track:SetSize(art, art)
+    DUI.Palette.Paint(r.track, "SetVertexColor", Style.INK.OFF, 0.35)
+    r.fill = CreateFrame("Cooldown", nil, r)
+    r.fill:SetPoint("CENTER", r, "CENTER", 0, 0)
+    r.fill:SetSize(art, art)
+    r.fill:SetSwipeTexture(W.RING)
+    r.fill:SetDrawEdge(false)
+    r.fill:SetDrawBling(false)
+    r.fill:SetHideCountdownNumbers(true)
+    r.fill:SetReverse(true)
+    r.top = CreateFrame("Frame", nil, r)
+    r.top:SetAllPoints(r)
+    r.top:SetFrameLevel(r.fill:GetFrameLevel() + 1)
+    r.at = 0
+    function r.Set(v)
+        r.at = v
+        if v <= 0 then r.fill:Hide() return end
+        local red, green, blue = Style.Accent()
+        r.fill:SetSwipeColor(red, green, blue, 1)
+        r.fill:SetCooldown(GetTime() - math.min(v, 0.999) * RING_TIME, RING_TIME)
+        r.fill:Show()
+    end
+    return r
 end
 
 -- A small tick box in front of a row where any number can be picked. It only shows the

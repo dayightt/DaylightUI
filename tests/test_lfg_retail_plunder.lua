@@ -1,0 +1,316 @@
+local stub = require("stub")
+local LR = require("lfgretail")
+local EW = require("lfgplunder")
+
+-- Retail's group finder: Plunderstorm, and what a battlemaster opens.
+
+local function clean() T.eq(#stub.errors, 0, tostring(stub.errors[1])) end
+local function click(b) stub.Key(function() b:Click() end); LR.Settle(12) end
+local function over() local b = _G.DaylightUILfgPress; return b and b:IsShown() and b or nil end
+local function hover(b)
+    b.GetLeft, b.GetBottom = function() return 600 end, function() return 300 end
+    b:GetScript("OnEnter")(b)
+    return LR.Tip()
+end
+local function press(b)
+    hover(b)
+    local c = over()
+    if c and c.row == b then stub.SecureClick(c, "LeftButton", false); LR.Settle(12) else click(b) end
+end
+local function load(event, spec)
+    spec = spec or {}
+    spec.event = event
+    if spec.plunder == nil then spec.plunder = true end
+    LR.loadedByUs = nil
+    local DUI = stub.Load({ game = "retail", before = LR.world(spec) })
+    LR.Settle(3)
+    return DUI.Lfg.Retail, DUI
+end
+local function open(event, spec)
+    local R = load(event, spec)
+    LR.Key("dungeons")
+    press(R.rail.rows.plunder)
+    return R, R.frame.pages.plunder, LR.plunder
+end
+local function find(page, id) for i, d in ipairs(page.table.rows) do if d.id == id then return d, i end end end
+local function row(page, id) local _, i = find(page, id); return page.table:Row(i) end
+local function has(text, want) T.truthy(string.find(text or "", want, 1, true), "'" .. want .. "' in '" .. tostring(text) .. "'") end
+local function hasnt(text, want) T.falsy(string.find(text or "", want, 1, true), "no '" .. want .. "' in '" .. tostring(text) .. "'") end
+local function ids(page) local out = {}; for _, d in ipairs(page.table.rows) do if d.id then out[#out + 1] = d.id .. (d.open and "" or "-") end end return table.concat(out, " ") end
+local function last(kind) for i = #LR.state.calls, 1, -1 do if LR.state.calls[i].kind == kind then return LR.state.calls[i].args end end end
+local function again() LR.Event("GROUP_ROSTER_UPDATE") end
+local function why(page) again(); return page.off == nil and "on" or page.card.reason:GetText() end
+local function line(page) for _, b in ipairs(page.card.body.pieces) do if b.label and b.label:GetText() == "Plunder" and b.value then return b end end end
+local function onPage(R, id) return R.frame and R.frame:IsShown() and LR.Open(R) and R.page == id end
+function LR.Open(R) return DaylightUI.Win.IsOpen(R.frame) end
+
+T.test("lfg retail plunder: four modes, and the rules of the game under them", function()
+    local R, page = open()
+    T.eq(R.frame.current, "plunder")
+    T.eq(ids(page), "training solo duo trio")
+    T.eq(page.pick.id, "solo", "the one your party had")
+    T.eq(page.card.title:GetText(), "Solos")
+    has(page.basics.pieces[1].text:GetText(), "PLUNDERSTORM BASICS")
+    has(page.basics.pieces[2].text:GetText(), "last one standing")
+    T.eq(page.card.go.text:GetText(), "Join Queue")
+    click(row(page, "trio"))
+    T.eq(page.pick.id, "trio"); T.eq(page.card.title:GetText(), "Trios")
+    click(row(page, "trio"))
+    T.eq(page.pick.id, "trio", "picked again it stays")
+    clean()
+end)
+
+T.test("lfg retail plunder: a mode your group is too big for is off, and the pick moves", function()
+    local _, page, E = open()
+    E.size = 2; again()
+    T.eq(ids(page), "training solo- duo trio")
+    T.eq(page.pick.id, "training", "the first that can be played")
+    has(hover(row(page, "solo")), "too big")
+    click(row(page, "solo"))
+    T.eq(page.pick.id, "training")
+    click(row(page, "duo"))
+    E.size = 3; again()
+    T.eq(ids(page), "training solo- duo- trio"); T.eq(page.pick.id, "training")
+    E.size = 5; again()
+    T.eq(ids(page), "training solo- duo- trio-")
+    E.size = 1; again()
+    T.eq(page.pick.id, "training", "it doesn't jump back by itself")
+    clean()
+end)
+
+T.test("lfg retail plunder: a mode that is off is gray, Trios is gone", function()
+    local _, page, E = open({ bits = 1 })
+    T.eq(ids(page), "training- solo duo-")
+    E.bits = 6; LR.Event("CLIENT_FEATURE_STATUS_CHANGED"); again()
+    T.eq(ids(page), "training- solo- duo trio"); T.eq(page.pick.id, "duo")
+    has(hover(row(page, "solo")), "Not open right now.")
+    clean()
+end)
+
+T.test("lfg retail plunder: a member can't pick, join or leave", function()
+    local _, page, E = open({ leader = false, size = 2 }, { queue = { members = { { name = "Ann", class = "MAGE" } }, leader = false } })
+    T.eq(ids(page), "training- solo- duo- trio-")
+    T.eq(why(page), ERR_NOT_LEADER)
+    E.alone = false
+    T.eq(why(page), ERR_NOT_LEADER, "before the other queue, as in the game")
+    E.alone, E.entry = true, 1
+    T.eq(why(page), ERR_NOT_LEADER)
+    T.eq(page.card.go.text:GetText(), "Leave Queue")
+    click(page.card.go)
+    T.eq(LR.Calls("AbandonQueue"), 0)
+    clean()
+end)
+
+T.test("lfg retail plunder: not with another queue running; the eye not drawn yet is no reason", function()
+    local _, page, E = open()
+    T.eq(why(page), "on")
+    E.alone = false
+    T.eq(why(page), PLUNDERSTORM_QUEUE_TOOLTIP_ERROR)
+    click(page.card.go)
+    T.eq(LR.Calls("EnterQueue"), 0)
+    E.alone = true
+    T.eq(why(page), "on")
+    clean()
+end)
+
+T.test("lfg retail plunder: join, the clock everywhere, leave", function()
+    local R, page, E = open()
+    click(row(page, "duo"))
+    click(page.card.go)
+    T.eq(last("EnterQueue")[1], 1)
+    T.eq(page.card.go.text:GetText(), "Leave Queue"); T.eq(page.off, nil)
+    T.eq(find(page, "duo").ink, "GOOD")
+    E.since = GetTime() - 83
+    LR.Event("LOBBY_MATCHMAKER_QUEUE_STATUS_UPDATE")
+    has(R.frame.subtitle and R.frame.subtitle:GetText() or R.frame.sub:GetText(), "Queued for Plunderstorm, Duos")
+    has(R.frame.subtitle and R.frame.subtitle:GetText() or R.frame.sub:GetText(), "1:23")
+    T.eq(DaylightUI.Lfg.Retail.Data.Badge("plunder").text, "1:23")
+    T.truthy(R.Queue.ticker, "the clock runs")
+    E.since = GetTime() - 84
+    R.Queue.Tick()
+    T.eq(R.rail.rows.plunder.spec.value.text, "1:24", "the rail's clock goes on")
+    click(row(page, "solo"))
+    T.eq(page.card.go.text:GetText(), "Leave Queue", "another mode looked at while queued")
+    E.state = 2; LR.Event("LOBBY_MATCHMAKER_QUEUE_POPPED")
+    T.eq(DaylightUI.Lfg.Retail.Data.Badge("plunder").ink, "WARN")
+    E.state = 1
+    click(page.card.go)
+    T.eq(LR.Calls("AbandonQueue"), 1)
+    T.eq(page.card.go.text:GetText(), "Join Queue")
+    T.eq(LR.Calls("EnterQueue"), 1)
+    clean()
+end)
+
+T.test("lfg retail plunder: opened while queued, it stands on that mode", function()
+    local _, page = open({ entry = 1, since = 1, size = 2 })
+    T.eq(page.pick.id, "duo")
+    clean()
+end)
+
+T.test("lfg retail plunder: queued there, the other pages say why they are off", function()
+    local R, page = open()
+    click(page.card.go)
+    for _, id in ipairs({ "dungeons", "quick", "training" }) do
+        press(R.rail.rows[id])
+        T.eq(R.frame.pages[id].card.reason:GetText(), WOW_LABS_CANNOT_ENTER_NON_PLUNDER_QUEUE, id)
+    end
+    -- Left at the minimap eye while the page is up.
+    C_LobbyMatchmakerInfo.AbandonQueue(); LR.Settle()
+    hasnt(R.frame.pages.training.card.reason:GetText(), WOW_LABS_CANNOT_ENTER_NON_PLUNDER_QUEUE)
+    clean()
+end)
+
+T.test("lfg retail plunder: plunder, close to its cap, full, unknown", function()
+    local _, page, E = open()
+    T.eq(line(page).value:GetText(), "1,200 |T5211:14:14|t")
+    local function tip() line(page):GetScript("OnEnter")(line(page)); return LR.Tip() end
+    hasnt(tip(), "max"); has(tip(), "1,200 / 5,000")
+    E.coins = { 3300, 5000 }; LR.Event("ACCOUNT_STORE_CURRENCY_AVAILABLE_UPDATED", 41)
+    has(line(page).value:GetText(), "AlertNew"); has(tip(), "Approaching max Plunder")
+    E.coins = { 5000, 5000 }; LR.Event("ACCOUNT_STORE_CURRENCY_AVAILABLE_UPDATED", 41)
+    has(tip(), "Max Plunder reached")
+    E.coins = false; LR.Event("ACCOUNT_STORE_CURRENCY_AVAILABLE_UPDATED", 41)
+    T.eq(line(page).value:GetText(), "-")
+    clean()
+end)
+
+T.test("lfg retail plunder: the store opens by the game's own button, never by ours", function()
+    local _, page, E = open()
+    T.eq(page.store.go.text:GetText(), "Plunderstore")
+    press(page.store.go)
+    T.eq(LR.Calls("Store"), 1)
+    E.store = false; LR.Event("STORE_FRONT_STATE_UPDATED", 7)
+    has(hover(page.store.go), "")
+    T.truthy(page.store.why); T.falsy(over() and over().row == page.store.go)
+    press(page.store.go)
+    T.eq(LR.Calls("Store"), 1)
+    E.store = true; stub.combat = true; stub.FireEvent("PLAYER_REGEN_DISABLED"); LR.Settle()
+    has(page.store.why, "fight")
+    T.eq(page.off, nil, "joining goes on in a fight")
+    stub.combat = false; stub.FireEvent("PLAYER_REGEN_ENABLED"); LR.Settle()
+    T.eq(page.store.why, nil)
+    clean()
+end)
+
+T.test("lfg retail plunder: opened in a fight, the store waits for one more press", function()
+    local R = load()
+    LR.Key("dungeons")
+    stub.combat = true; stub.FireEvent("PLAYER_REGEN_DISABLED")
+    click(R.rail.rows.plunder)
+    stub.combat = false; stub.FireEvent("PLAYER_REGEN_ENABLED"); LR.Settle()
+    local page = R.frame.pages.plunder
+    T.falsy(PVPUIFrame)
+    T.eq(page.store.go.text:GetText(), "Get the store ready")
+    press(page.store.go)
+    T.truthy(PVPUIFrame); T.falsy(LR.loadedByUs); T.eq(R.page, "plunder", "still on this page")
+    T.eq(page.store.go.text:GetText(), "Plunderstore")
+    press(page.store.go)
+    T.eq(LR.Calls("Store"), 1)
+    clean()
+end)
+
+T.test("lfg retail plunder: New until its page was opened, on the game's micro button too", function()
+    local R = load()
+    LR.Key("dungeons")
+    T.eq(R.Data.Badge("plunder").text, "New")
+    press(R.rail.rows.quick)
+    T.eq(R.Data.Badge("plunder").text, "New")
+    press(R.rail.rows.plunder)
+    T.eq(R.Data.Badge("plunder"), nil)
+    T.eq(R.page, "plunder")
+    EW.Micro()
+    T.eq(PLUNDERSTORM_QUEUE_FROM_MAINLINE_TUTORIAL_STATE, 3, "the game took its own mark off")
+    local R2 = load({ mark = 3 })
+    LR.Key("dungeons")
+    T.eq(R2.Data.Badge("plunder"), nil, "seen on an earlier day")
+    clean()
+end)
+
+T.test("lfg retail plunder: the event ends while its page is up", function()
+    local R = open()
+    LR.state.plunder = false
+    LR.Event("CLIENT_FEATURE_STATUS_CHANGED")
+    T.falsy(R.rail.rows.plunder); T.eq(R.page, "dungeons")
+    clean()
+end)
+
+T.test("lfg retail battlemaster: the first talk after a login shows the page too", function()
+    local R = load()
+    EW.Talk(LR, false, 3)
+    T.eq(LR.Calls("GameJoined"), 1, "the game joins by itself then")
+    T.truthy(onPage(R, "quick"), "and the window shows")
+    T.eq(R.frame.pages.quick.view, "pick"); T.eq(R.frame.pages.quick.pick.id, 3)
+    T.falsy(PVPUIFrame, "never loaded by Daylight UI")
+    EW.WalkAway(LR)
+    T.falsy(LR.Open(R), "walking away closes it")
+    T.eq(LR.Calls("ClearBattlemaster"), 0)
+    clean()
+end)
+
+T.test("lfg retail battlemaster: later talks land on the same page, an arena's on Rated", function()
+    local R = load()
+    LR.Key("dungeons"); press(R.rail.rows.quick); LR.Key("pvp")
+    T.falsy(LR.Open(R))
+    EW.Talk(LR, false, 3)
+    T.truthy(onPage(R, "quick")); T.eq(R.frame.pages.quick.pick.id, 3)
+    press(R.frame.pages.quick.card.go)
+    T.eq(last("JoinBattlefield")[1], 3, "the game's list is on it: Join works at once")
+    R.Close(); LR.Settle()
+    T.eq(LR.Calls("ClearBattlemaster"), 1, "closing ends the talk")
+    EW.Answer(LR)
+    T.falsy(LR.Open(R))
+    EW.Talk(LR, true, nil)
+    T.truthy(onPage(R, "rated"))
+    clean()
+end)
+
+T.test("lfg retail battlemaster: the window already open turns to the page", function()
+    local R = load()
+    LR.Key("dungeons")
+    EW.Talk(LR, false, 3)
+    T.truthy(onPage(R, "quick"))
+    EW.WalkAway(LR)
+    T.falsy(LR.Open(R))
+    EW.Talk(LR, true)
+    T.truthy(onPage(R, "rated"))
+    clean()
+end)
+
+T.test("lfg retail battlemaster: turned to a page that isn't PvP, the talk's end leaves it open", function()
+    local R = load()
+    LR.Key("dungeons"); press(R.rail.rows.quick); LR.Key("pvp")
+    EW.Talk(LR, false, 3)
+    press(R.rail.rows.rated)
+    T.eq(LR.Calls("ClearBattlemaster"), 0, "still PvP")
+    press(R.rail.rows.dungeons)
+    T.eq(LR.Calls("ClearBattlemaster"), 1)
+    EW.Answer(LR)
+    T.truthy(onPage(R, "dungeons"), "still there")
+    T.truthy(PVEFrame:IsShown())
+    LR.Escape()
+    T.falsy(LR.Open(R)); T.falsy(PVEFrame:IsShown())
+    T.eq(LR.Calls("ClearBattlemaster"), 1, "ended once")
+    clean()
+end)
+
+T.test("lfg retail battlemaster: with the game's own window picked, nothing of it runs", function()
+    local R = load(nil, { enabled = false })
+    EW.Talk(LR, false, 3)
+    T.falsy(R.frame); T.falsy(PVEFrame:IsShown())
+    EW.WalkAway(LR)
+    T.eq(LR.Calls("ClearBattlemaster"), 0)
+    clean()
+end)
+
+T.test("lfg retail battlemaster: a new character in the game's tutorial keeps the game's window", function()
+    local R = load(nil, { starter = true })
+    EW.Talk(LR, false, 3)
+    T.falsy(R.frame and LR.Open(R))
+    clean()
+end)
+
+T.test("lfg retail plunder: Forever has none of it", function()
+    local DUI = stub.Load({})
+    T.falsy(DUI.Lfg and DUI.Lfg.Retail and DUI.Lfg.Retail.Plunder)
+    T.falsy(DUI.Lfg and DUI.Lfg.Retail and DUI.Lfg.Retail.Master)
+end)

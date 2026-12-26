@@ -10,7 +10,7 @@ local Win = DUI.Win
 
 -- What can add, remove or unlock a page.
 local EVENTS = { "PLAYER_LEVEL_CHANGED", "LFG_UPDATE_RANDOM_INFO", "LFG_LIST_AVAILABILITY_UPDATE", "LFG_LOCK_INFO_RECEIVED",
-    "TRIAL_STATUS_UPDATE", "UPDATE_EXPANSION_LEVEL" }
+    "TRIAL_STATUS_UPDATE", "UPDATE_EXPANSION_LEVEL", "CLIENT_FEATURE_STATUS_CHANGED" }
 
 local Rail = {}
 Retail.Rail = Rail
@@ -21,11 +21,16 @@ function Rail.Build(f)
     for _, event in ipairs(EVENTS) do DUI.RegisterEvent(event, again) end
 end
 
+function Rail.Set()
+    Retail.rail.Set(Data.Rail())
+    for _, row in pairs(Retail.rail.rows) do Retail.Press.Rail(row) end
+end
+
 -- The rail again. When the page in view is gone or just unlocked, the window follows.
 function Rail.Refresh()
     local rail = Retail.rail
     if not rail then return end
-    rail.Set(Data.Rail())
+    Rail.Set()
     if Retail.page and not rail.rows[Retail.page] then return Retail.ShowPage(Data.Default()) end
     if Retail.shownLock ~= Data.Locked(Retail.page) then Retail.ShowPage(Retail.page) end
 end

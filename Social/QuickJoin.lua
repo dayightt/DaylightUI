@@ -336,9 +336,12 @@ end
 
 function QuickJoin.Join(g)
     if not QuickJoin.CanJoin(g) then return end
+    -- The group finder's card has the note to the leader and all there is to know.
+    local premade, Finder = QuickJoin.Premade(g), DUI.Lfg and DUI.Lfg.Retail
+    if premade and Finder and Finder.ShowGroup(premade.queueData.lfgListID) then return end
     local pick = roleChoice(g)
     local text = string.format(L["Join %s as:"], QuickJoin.Names(g))
-    if not QuickJoin.Premade(g) and WillAcceptInviteRemoveQueues() then
+    if not premade and WillAcceptInviteRemoveQueues() then
         text = text .. "\n" .. ink("WARN", ACCEPTING_INVITE_WILL_REMOVE_QUEUE or L["Joining takes you out of the queues you are in."])
     end
     W().Ask({ key = "quickjoin", title = QUICK_JOIN or L["Quick Join"], text = text, yes = QuickJoin.JoinWord(g), no = CANCEL or L["Cancel"],

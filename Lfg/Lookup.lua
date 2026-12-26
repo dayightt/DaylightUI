@@ -16,6 +16,9 @@
 -- (or no one) is dropped. Any other answer the list couldn't hear is a /who someone
 -- typed, and Daylight UI's window shows it on Who as the game's list would.
 --
+-- On retail the game's Who list is a tab of its Friends window, and that window does the
+-- listening, so there it is the one kept deaf while its Who tab isn't in view.
+--
 -- Only ever asked from a click: SendWho is restricted, and whether it works from a
 -- timer or an event is unknown, so nothing here asks again on its own.
 
@@ -43,6 +46,8 @@ local question
 local late
 -- The game's Who list while its event is taken away.
 local hushed
+-- Retail's Who page wants the answers (Lookup.Hold).
+local held = false
 -- Whether the WHO_LIST_UPDATE being handled now is the lookup's own answer.
 local mine = false
 
@@ -59,13 +64,19 @@ local function plainString(v)
 end
 
 -- A player's key: ends trimmed, every run of spaces made one, and the link form
--- "Firstname-Surname" read as "Firstname Surname". Nil for a hidden, empty or
--- missing name, so a secret is never a table key.
+-- "Firstname-Surname" read as "Firstname Surname". On retail what follows the dash is a
+-- realm: kept, unless it is yours, which the game leaves off in its Who list. Nil for a
+-- hidden, empty or missing name, so a secret is never a table key.
 function Lookup.Key(name)
     name = plainString(name)
     if not name then return nil end
     name = name:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
     if name == "" then return nil end
+    if DUI.IS_RETAIL then
+        local who, realm = name:match("^([^%-]+)%-(.+)$")
+        local own = type(GetNormalizedRealmName) == "function" and plainString((GetNormalizedRealmName()))
+        return who and own and realm:lower() == own:lower() and who or name
+    end
     if not name:find(" ", 1, true) then
         local first, last = name:match("^([^%-]+)%-([^%-]+)$")
         if first then return first .. " " .. last end
@@ -80,10 +91,11 @@ end
 
 local function fire(key) DUI.Fire("LfgLookup", key) end
 
--- The game's Who list, or nil before its addon has loaded.
+-- The game's Who list, and the frame that hears the answers for it, or nil before its
+-- addon has loaded.
 local function whoList()
-    local list = _G.LFGWhoListFrame
-    return type(list) == "table" and list or nil
+    local list, ear = _G[DUI.ForGame("LFGWhoListFrame", "WhoFrame")], _G[DUI.ForGame("LFGWhoListFrame", "FriendsFrame")]
+    if type(list) == "table" and type(ear) == "table" then return list, ear end
 end
 
 -- A Who page the player has open wants /who answers in the list, not in chat: the
@@ -95,15 +107,15 @@ local function whoShows()
         local parent = list:GetParent()
         if parent and parent:IsShown() then return true end
     end
-    local page = ns.Who and ns.Who.page
+    local page = ns.Who and (ns.Who.page or ns.Who.seek)
     return page ~= nil and page:IsVisible()
 end
 
 local function hush()
-    local list = whoList()
-    if list and not list:IsVisible() and list:IsEventRegistered(WHO_EVENT) then
-        list:UnregisterEvent(WHO_EVENT)
-        hushed = list
+    local list, ear = whoList()
+    if list and not list:IsVisible() and ear:IsEventRegistered(WHO_EVENT) then
+        ear:UnregisterEvent(WHO_EVENT)
+        hushed = ear
     end
 end
 
@@ -121,8 +133,14 @@ end
 
 -- The game's list hears again once nothing of the lookup's can still come.
 local function release()
-    if question or late then return end
+    if question or late or held then return end
     giveBack()
+end
+
+-- Retail's Who page keeps the game's list deaf while it waits for answers of its own.
+function Lookup.Hold(on)
+    held = on == true
+    if held then hush() else release() end
 end
 
 -- Measured by the clock, as the wait for the answer is.
@@ -167,6 +185,7 @@ local function names(fullName, slot)
     if not fullName then return false end
     local key = Lookup.Key(fullName)
     if key and key:lower() == slot then return true end
+    if DUI.IS_RETAIL then return false end   -- the same name on another realm is someone else
     local before = fullName:match("^(.+)%-[^%-]*$")
     key = before and Lookup.Key(before)
     return key ~= nil and key:lower() == slot
@@ -212,14 +231,13 @@ end
 -- list would have shown it, a frame later (the Who page reads it in this dispatch).
 local function showTyped()
     C_Timer.After(0, function()
-        local W = ns.Window
+        local W = DUI.IS_RETAIL and ns.Retail or ns.Window
         if W and type(W.ShowWho) == "function" then DUI.SafeCall(W.ShowWho) end
     end)
 end
 
 -- Registered before the window's and the Who page's handlers (this file loads first),
--- so they can ask Lookup.Mine() about the same answer. Nothing asks on retail, where
--- the window is never made.
+-- so they can ask Lookup.Mine() about the same answer.
 local function onWho()
     mine = false
     local q = question
@@ -240,9 +258,9 @@ local function onWho()
         C_Timer.After(0, release)
         return
     end
-    if hushed then showTyped() end
+    if hushed and not held then showTyped() end
 end
-if not DUI.IS_RETAIL then DUI.RegisterEvent(WHO_EVENT, onWho) end
+DUI.RegisterEvent(WHO_EVENT, onWho)
 
 -- During a WHO_LIST_UPDATE: true when it is the lookup's own answer, which no page
 -- shows and which never turns or opens the window.
@@ -284,7 +302,9 @@ function Lookup.Ask(name)
     setToUi(true)
     local origin = Enum and Enum.SocialWhoOrigin and Enum.SocialWhoOrigin.Social
     -- The quoted full name finds the player; the n- and x- name tags don't (found in the client).
-    if not DUI.SafeCall(F.SendWho, '"' .. key .. '"', origin) then
+    -- A realm isn't something to search by: the answer's rows tell who is from where.
+    local asked = DUI.IS_RETAIL and key:match("^[^%-]+") or key
+    if not DUI.SafeCall(F.SendWho, '"' .. asked .. '"', origin) then
         finish(q)
         return false
     end

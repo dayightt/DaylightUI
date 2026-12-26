@@ -472,17 +472,27 @@ end
 
 -- Saved sets (account)
 
-local function sets()
-    local root = DUI.DB.Root()
+-- book: where they are kept and what a set is. Retail's keep the client's own filter, so
+-- they have a book of their own: { key, take() (the filters now), put(filters), applied }.
+Filters.BOOK = { key = "sets" }
+function Filters.BOOK.take() return Filters.Copy(Filters.state) end
+function Filters.BOOK.put(filters) Filters.Apply(filters) end
+
+local function sets(book)
+    local root, key = DUI.DB.Root(), (book or Filters.BOOK).key
     if type(root.lfg) ~= "table" then root.lfg = {} end
-    if type(root.lfg.sets) ~= "table" then root.lfg.sets = {} end
-    return root.lfg.sets
+    if type(root.lfg[key]) ~= "table" then root.lfg[key] = {} end
+    return root.lfg[key]
+end
+
+local function applied(book, name)
+    if book then book.applied = name else Filters.applied = name end
 end
 
 -- The sets as saved, read with care: names unique (the first wins), non-empty.
-function Filters.Sets()
+function Filters.Sets(book)
     local out, seen = {}, {}
-    for _, e in ipairs(sets()) do
+    for _, e in ipairs(sets(book)) do
         local name = type(e) == "table" and type(e.name) == "string" and e.name or nil
         if name and name ~= "" and not seen[name] and type(e.filters) == "table" then
             seen[name] = true
@@ -500,56 +510,57 @@ end
 
 -- Why a name can't be saved: "empty", "long", "full", or nil when it can. A name in
 -- use overwrites that set.
-function Filters.NameProblem(name)
+function Filters.NameProblem(name, book)
     name = type(name) == "string" and string.match(name, "^%s*(.-)%s*$") or ""
     if name == "" then return "empty" end
     if letters(name) > Filters.NAME then return "long" end
-    local list = Filters.Sets()
+    local list = Filters.Sets(book)
     for _, e in ipairs(list) do if e.name == name then return nil end end
     if #list >= Filters.SETS then return "full" end
     return nil
 end
 
-function Filters.Exists(name)
-    for _, e in ipairs(Filters.Sets()) do if e.name == name then return true end end
+function Filters.Exists(name, book)
+    for _, e in ipairs(Filters.Sets(book)) do if e.name == name then return true end end
     return false
 end
 
 -- Saves the filters as they are now under name (overwriting one of that name, which
 -- moves to the end). Returns "saved", "overwritten", or nil and the problem.
-function Filters.SaveSet(name)
+function Filters.SaveSet(name, book)
     name = type(name) == "string" and string.match(name, "^%s*(.-)%s*$") or ""
-    local problem = Filters.NameProblem(name)
+    local problem = Filters.NameProblem(name, book)
     if problem then return nil, problem end
-    local list = sets()
+    local list = sets(book)
     local was = false
     for i = #list, 1, -1 do
         local e = list[i]
         if type(e) == "table" and e.name == name then table.remove(list, i); was = true end
     end
-    list[#list + 1] = { name = name, filters = Filters.Copy(Filters.state) }
-    Filters.applied = name
+    list[#list + 1] = { name = name, filters = (book or Filters.BOOK).take() }
+    applied(book, name)
     return was and "overwritten" or "saved"
 end
 
-function Filters.ApplySet(name)
-    for _, e in ipairs(Filters.Sets()) do
+function Filters.ApplySet(name, book)
+    for _, e in ipairs(Filters.Sets(book)) do
         if e.name == name then
-            Filters.Apply(e.filters)
-            Filters.applied = name
+            local put = (book or Filters.BOOK).put
+            put(e.filters)
+            applied(book, name)
             return true
         end
     end
     return false
 end
 
-function Filters.DeleteSet(name)
-    local list = sets()
+function Filters.DeleteSet(name, book)
+    local list = sets(book)
     local gone = false
     for i = #list, 1, -1 do
         if type(list[i]) == "table" and list[i].name == name then table.remove(list, i); gone = true end
     end
-    if Filters.applied == name then Filters.applied = nil end
+    if (book or Filters).applied == name then applied(book, nil) end
     return gone
 end
 

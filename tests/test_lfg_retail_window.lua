@@ -248,9 +248,42 @@ T.test("lfg retail: off, nothing is made and the game's window is untouched", fu
     clean()
 end)
 
-T.test("lfg retail: a new profile keeps the game's window while this one is being built", function()
-    local _, DUI = load({ saved = false })
-    T.eq(DUI:Get("GroupFinder", "enabled"), false)
+T.test("lfg retail: every profile opens it, new or years old, until you switch back", function()
+    local R = load({ saved = false })
+    LR.Key("finder")
+    T.truthy(isOpen(R), "a new profile")
+    clean()
+    -- A profile from 3.1, which had other settings of this window but never this one.
+    local world = LR.world({ saved = false })
+    local function old(finder)
+        return function()
+            world()
+            DaylightUIDB = { profileKeys = {}, profileData = { ["DPS/Tank"] = { steps = { a = true }, modules = { GroupFinder = finder } } } }
+        end
+    end
+    local DUI = stub.Load({ game = "retail", before = old({ scale = 0.85 }) })
+    LR.Settle(); LR.Key("finder")
+    T.truthy(isOpen(DUI.Lfg.Retail), "an existing one"); T.eq(DUI:Get("GroupFinder", "scale"), 0.85)
+    clean()
+    DUI = stub.Load({ game = "retail", before = old({ enabled = false }) })
+    LR.Settle(); LR.Key("finder")
+    T.isnil(DUI.Lfg.Retail.frame, "your own switch back to the game's stays")
+    clean()
+end)
+
+T.test("lfg retail: what works here is in the options, Forever's own rows aren't", function()
+    local R, DUI = load()
+    local seen = {}
+    for _, group in ipairs(DUI.Lfg.OPTIONS.pages[1].groups) do
+        for _, item in ipairs(group.items) do if item.key and not (item.hidden and item.hidden(function(key) return DUI:Get("GroupFinder", key) end)) then seen[#seen + 1] = item.key end end
+    end
+    T.eq(table.concat(seen, " "):match("^enabled scale showNotes marks whisperLog"), "enabled scale showNotes marks whisperLog")
+    T.truthy(table.concat(seen, " "):find("frameStyle", 1, true), "its look too")
+    for _, key in ipairs({ "activitySort", "soloSort", "allLevels" }) do T.falsy(table.concat(seen, " "):find(key, 1, true), key) end
+    -- The icon beside the X opens them, and the search finds them.
+    LR.Key("finder"); LR.Settle(12)
+    stub.Key(function() R.frame.gear:Click() end); LR.Settle(12)
+    T.truthy(DaylightUIOptions:IsShown()); T.eq(DUI.OptionsPanel.Current and DUI.OptionsPanel.Current() or "windows", "windows")
     clean()
 end)
 

@@ -56,6 +56,12 @@ function Moment.New(page, refill)
     m.no:SetSize(130, 30)
     m.no:SetPoint("TOPLEFT", m.title, "BOTTOM", 4, -16)
     m.no:SetScript("OnClick", function() page.offer = nil; refill() end)
+    m.close = W.Button(m, CLOSE or L["Close"], 30)
+    m.close:SetSize(130, 30)
+    Parts.Tone(m.close, "main")
+    m.close:SetScript("OnClick", function() if m.run then m.run() end; refill() end)
+    m.art = m:CreateTexture(nil, "BACKGROUND")
+    m.art:SetAllPoints(m)
     m:Hide()
     page.moment = m
     return m
@@ -96,6 +102,8 @@ function Moment.Held(spec)
     if mine or group.deserter then
         h = { at = mine, cover = true }
         if spec.raid then h.title = mine and RF_DESERTER_YOU or not mine and RF_DESERTER_OTHER
+        -- Someone else left early, and you wait for a random of your own: your time counts.
+        elseif not mine and wait and not spec.free then h.at, h.title = wait, LFG_RANDOM_COOLDOWN_YOU
         else h.title = mine and LFG_DESERTER_YOU or not mine and LFG_DESERTER_OTHER end
     elseif random and (wait or group.wait) then
         if spec.free then return nil end
@@ -104,8 +112,9 @@ function Moment.Held(spec)
     if not h then return nil end
     h.title = h.title or L["You can't queue yet."]
     if group.deserter or random and group.wait then
-        h.lines = {}
+        h.lines, h.who = {}, {}
         for _, p in ipairs(group) do
+            if p.deserter or random and p.wait then h.who[#h.who + 1] = named(p) end
             if not spec.raid then
                 local text, ink = state(p, random)
                 h.lines[#h.lines + 1] = named(p) .. "   " .. Parts.Hex(ink) .. text .. "|r"
@@ -119,8 +128,19 @@ end
 
 local function timeLeft(at) return SecondsToTime(math.ceil(at - GetTime())) end
 
+-- The same for under the button, where the list isn't covered: the sentence with its
+-- time, and who else has to wait.
+function Moment.Words(h)
+    if not h then return nil end
+    local text = h.title
+    if h.at then text = text .. " " .. timeLeft(h.at) end
+    if not h.cover and h.who and #h.who > 0 then text = text .. "\n" .. table.concat(h.who, ", ") end
+    return text
+end
+
 -- h: Moment.Held's, or { title, cover, bare } for a page with nothing to queue for (bare:
--- over the card's room too). Returns whether something stands over the list.
+-- over the card's room too), text (under the title), art (a picture behind it), close (a
+-- Close button that runs this). Returns whether something stands over the list.
 function Moment.Fill(page, h, category)
     local m = page.moment
     local offer = page.offer
@@ -136,17 +156,33 @@ function Moment.Fill(page, h, category)
         m.no:SetShown(offer ~= nil)
         if offer then m.yes.SetOff(LFD_IsEmpowered() == false or Queue.Mode(category) ~= nil) end
         local at = page.at
-        m.sub:SetShown(at ~= nil)
+        local text = not offer and h.text or nil
+        m.sub:SetWidth(460)
+        m.sub:SetText(text or L["You can queue again in"])
+        -- The game's own sentence can already end in "in:".
+        m.sub:SetShown(text ~= nil or at ~= nil and not string.find(h.title, ":%s*$"))
+        m.time:ClearAllPoints()
+        m.time:SetPoint("TOP", m.sub:IsShown() and m.sub or m.title, "BOTTOM", 0, -8)
+        m.run = not offer and h.close or nil
+        m.close:SetShown(m.run ~= nil)
+        m.art:SetShown(not offer and h.art ~= nil)
+        if h and h.art then
+            m.art:SetTexture(h.art)
+            m.art:SetTexCoord(0.08, 0.92, 0.2, 0.8)
+            m.art:SetAlpha(0.35)
+        end
         m.time:SetShown(at ~= nil)
         if at then m.time:SetText(timeLeft(at)); Style.InkText(m.time, "pop") end
         local lines = not offer and h.lines or {}
         local more = #lines - Moment.NAMES
-        local text = table.concat(lines, "\n", 1, math.min(#lines, Moment.NAMES))
-        if more > 0 then text = text .. "\n" .. string.format(RF_COOLDOWN_ADDITIONAL_PEOPLE or L["And %d more"], more) end
+        local names = table.concat(lines, "\n", 1, math.min(#lines, Moment.NAMES))
+        if more > 0 then names = names .. "\n" .. string.format(RF_COOLDOWN_ADDITIONAL_PEOPLE or L["And %d more"], more) end
         m.who:SetShown(#lines > 0)
-        m.who:SetText(text)
+        m.who:SetText(names)
         m.who:ClearAllPoints()
-        m.who:SetPoint("TOP", at and m.time or m.title, "BOTTOM", 0, -16)
+        m.who:SetPoint("TOP", at and m.time or text and m.sub or m.title, "BOTTOM", 0, -16)
+        m.close:ClearAllPoints()
+        m.close:SetPoint("TOP", #lines > 0 and m.who or m.sub, "BOTTOM", 0, -16)
         m.names.lines = more > 0 and lines or nil
         m.names:EnableMouse(more > 0)
     end
@@ -155,15 +191,28 @@ function Moment.Fill(page, h, category)
     return on
 end
 
-function Moment.Tick(page) if page.at then page.moment.time:SetText(timeLeft(page.at)) end end
+function Moment.Tick(page)
+    if page.at then page.moment.time:SetText(timeLeft(page.at)) end
+    if page.says and page.says.at then page.card.reason:SetText(Moment.Words(page.says)) end
+end
+-- The page's words for why the button is off; its clock ticks when they are these.
+function Moment.Says(page, h, why)
+    page.says = h and why == Moment.Words(h) and h or nil
+    return why
+end
 
 -- Your group lost someone: asked once when the page opens, never over a list in use.
 -- kinds: the subtypes of a group this page can fill up.
+local function fits(kinds)
+    if CanPartyLFGBackfill() ~= true then return false end
+    local d = Queue.Info(GetPartyLFGID())
+    return d ~= nil and d.sub ~= nil and kinds[d.sub] == true
+end
 function Moment.Offer(page, category, kinds)
     page.offer = nil
-    if CanPartyLFGBackfill() ~= true then return end
     local mode = Queue.Mode(category)
-    if mode == "queued" or mode == "suspended" then return end
-    local d = Queue.Info(GetPartyLFGID())
-    if d and d.sub and kinds[d.sub] then page.offer = (GetPartyLFGBackfillInfo()) end
+    if mode == "queued" or mode == "suspended" or not fits(kinds) then return end
+    page.offer = (GetPartyLFGBackfillInfo())
 end
+-- The group filled up, or is another one now: nothing left to ask.
+function Moment.Check(page, kinds) if page.offer and not fits(kinds) then page.offer = nil end end

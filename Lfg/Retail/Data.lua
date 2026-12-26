@@ -16,6 +16,7 @@ Retail.Data = Data
 
 Data.CUSTOM = 6        -- the "Custom" category, last in the game's list and shared with PvP
 Data.DUNGEONS = 2      -- the category a first visit to Premade Groups opens on
+Data.RAIDS = 3
 
 -- fn's answers, or nothing when the client hasn't got it.
 local function ask(space, name, ...)
@@ -113,6 +114,8 @@ local ICONS = {
     whispers = DUI.MEDIA .. "ui-chat.png", who = DUI.MEDIA .. "ui-search.png",
 }
 local FIND_ICONS = { [1] = 7852000, [2] = 7956176, [3] = 8280895, [121] = 8164250, [6] = 2178734, pvp = 460871 }
+
+function Data.FindIcon(category) return FIND_ICONS[category] or FIND_ICONS[Data.CUSTOM] end
 
 function Data.ClassIcon(tex)
     local file, l, r, t, b = DUI.Style.ClassIcon(select(2, UnitClass("player")), "player")
@@ -223,6 +226,8 @@ function Data.Target(panel, sel, last)
     if page == "premade" then
         if Data.Listed() then return "group" end
         if panel == "PVPUIFrame" then return "find:pvp" end
+        -- The minimap eye goes back to the side you signed up on.
+        if last.any == "find:pvp" and Retail.Groups.OutIn("pvp") > 0 then return last.any end
         return last.find or "find:" .. Data.DUNGEONS
     end
     return page or last[panel] or (panel == "PVPUIFrame" and "quick") or Data.Default()

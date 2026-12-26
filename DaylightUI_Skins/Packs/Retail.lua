@@ -527,6 +527,7 @@ local WINDOWS = {
     { "PVPReadyPopup", "queue", dialog = true },
     { "PVPFramePopup", "queue", dialog = true },
     { "PVPRoleCheckPopup", "queue", dialog = true },
+    { "PlunderstormFramePopup", "queue", dialog = true },
     { "QueueStatusFrame", "queue", bare = true, after = function(Kit, f) Kit.Panel(f) end }, -- the list on the minimap eye
     { "QuickJoinRoleSelectionFrame", "queue", dialog = true },
     -- Things to do at the top level

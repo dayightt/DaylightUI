@@ -70,6 +70,8 @@ local function choose(page)
     for _, r in ipairs(page.randoms) do
         if not r.locked then open[r.id] = true; first = first or r.id end
     end
+    -- One you were sent to stays picked though it is locked, so you can read why.
+    for _, r in ipairs(page.randoms) do if r.id == page.sent then return r.id end end
     if page.mine and open[page.mine] then return page.mine end
     page.mine = nil
     local get = _G[page.kind.best]
@@ -83,14 +85,13 @@ local function asked(page)
     local want = Page.want
     if not want or page.kind ~= KINDS.dungeons then return end
     Page.want = nil
-    if DungeonAppearsInRandomLFD(want.id) then
-        page.view, page.mine = "random", want.id
-    else
-        page.view = Queue.Follower(want.id) and "follower" or "specific"
-        if want.guide then
-            for id in pairs(GetLFDChoiceEnabledState({}) or {}) do SetLFGDungeonEnabled(id, false) end
-            SetLFGDungeonEnabled(want.id, true)
-        end
+    local queue = DungeonAppearsInRandomLFD(want.id)
+    page.sent = nil
+    if queue then page.view, page.mine, page.sent = "random", want.id, want.id
+    else page.view = Queue.Follower(want.id) and "follower" or "specific" end
+    if want.guide and queue ~= Queue.Category() then
+        for id in pairs(GetLFDChoiceEnabledState({}) or {}) do SetLFGDungeonEnabled(id, false) end
+        SetLFGDungeonEnabled(want.id, true)
     end
 end
 
@@ -172,7 +173,12 @@ Page.FILL = { head = fillHead, random = fillRandom }
 
 local function makeGroup(b)
     b.text = Style.Text(b, Parts.HEAD, "LEFT")
-    b.text:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 7)
+    -- The game's skull for a group of heroic ones.
+    b.skull = b:CreateTexture(nil, "ARTWORK")
+    b.skull:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-HEROIC")
+    b.skull:SetTexCoord(0, 0.5, 0, 0.625)
+    b.skull:SetSize(13, 16)
+    b.skull:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 5)
     b.chevron = W.Icon(b, "ui-chevron.png", 9, Style.INK.LABEL)
     b.chevron:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -8, 9)
     b.all = W.Link(b)
@@ -186,6 +192,9 @@ local function fillGroup(b, d)
     local g = d.group
     b.text:SetText(Style.Upper(g.name) .. "  " .. Parts.Hex(Style.INK.LABEL) .. d.count .. "|r")
     Style.InkText(b.text, "pop")
+    b.skull:SetShown(g.heroic == true)
+    b.text:ClearAllPoints()
+    b.text:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", g.heroic and 18 or 0, 7)
     b.chevron:SetRotation(g.closed and math.pi / 2 or 0)
     b.lock:SetShown(g.open == 0)
     b.all:SetShown(g.open > 0 and not d.frozen)
@@ -235,7 +244,7 @@ local function bossText(id)
 end
 
 local function randomRows(page)
-    local queued = Queue.Mode(page.cat) and Queue.List(page.cat) or {}
+    local queued = Queue.Ticks(page.cat) or {}
     local rows = { { kind = "head", text = page.kind.head } }
     for _, r in ipairs(page.randoms) do
         local d = r.info
@@ -248,8 +257,12 @@ local function randomRows(page)
             if queued[r.id] then
                 row.queued = true
                 row.state, row.ink = Page.QueuedText(page.cat), "GOOD"
-            elseif GetLFGDungeonRewards(r.id) then row.state, row.ink = L["Done today"], "LABEL"
-            else row.state, row.ink = L["Reward waiting"], "GOOD" end
+            else
+                local pay = Queue.Rewards(r.id)
+                if pay.done or pay.again == 0 and not pay.weekly then row.state, row.ink = L["Done today"], "LABEL"
+                elseif pay.again ~= 0 and (#pay > 0 or pay.money > 0 or pay.xp > 0) then row.state, row.ink = L["Reward waiting"], "GOOD"
+                else row.state, row.ink = "", "LABEL" end
+            end
         end
         rows[#rows + 1] = row
     end
@@ -269,7 +282,7 @@ local function pickRows(page)
         if not g.closed then
             for _, e in ipairs(g) do
                 rows[#rows + 1] = { kind = "dungeon", id = e.id, text = e.info.name, on = e.on, lock = e.locked, dim = e.locked, frozen = frozen,
-                    state = e.locked and select(2, Queue.Why(e.id)) or Queue.Level(e.info), ink = e.locked and "DAMAGE" or "LABEL" }
+                    state = e.locked and select(2, Queue.Why(e.id)) or Queue.Hard(e.info), ink = e.locked and "DAMAGE" or "LABEL" }
             end
         end
     end
@@ -311,7 +324,7 @@ local function rowClick(b, d, index)
     local page = d.page
     if d.kind == "random" then
         if d.frozen then return end
-        page.mine = d.id
+        if not d.dim then page.mine, page.sent = d.id, nil end
         page.Refill()
     elseif d.kind == "group" then fold(page, d, index)
     elseif d.kind == "dungeon" and not d.frozen then
@@ -350,14 +363,14 @@ local function insideTip(kind, id)
     Tips.Title(d.name)
     local list = Queue.Inside(id)
     if #list == 0 then
-        Tips.Text(select(2, kind.held(d.timewalk)) or "")
+        Tips.Text(select(2, kind.held(d.timewalk)) or "", Style.INK.BAD)
         return
     end
     Tips.Text(kind.held() or "")
     local locks = Queue.Locks()
     for _, held in ipairs(list) do
         local h = Queue.Info(held)
-        if h then Tips.Line((locks[held] and LOCK or "") .. h.name, Queue.Level(h), locks[held] and Style.INK.OFF or nil) end
+        if h then Tips.Line((locks[held] and LOCK or "") .. h.name, Queue.Hard(h, true), locks[held] and Style.INK.OFF or nil) end
     end
 end
 
@@ -368,13 +381,15 @@ local function bossTip(bosses)
     end
 end
 
-local function explain(kind, d, done)
+local function explain(kind, d)
     if d.timewalk then return LFD_TIMEWALKER_RANDOM_EXPLANATION end
-    if d.holiday then
-        local more = done and LFD_HOLIDAY_REWARD_EXPLANATION2 or LFD_HOLIDAY_REWARD_EXPLANATION1
-        return d.text and more and d.text .. "\n\n" .. more or d.text or more
-    end
+    if d.holiday then return d.text end
     return kind.explain(d)
+end
+-- When it pays that. How many more runs do is a line of its own.
+local function pays(d, r)
+    if d.holiday and not d.timewalk then return r.done and LFD_HOLIDAY_REWARD_EXPLANATION2 or not r.done and LFD_HOLIDAY_REWARD_EXPLANATION1 or nil end
+    if d.timewalk or (r.again or 0) == 0 then return LFD_RANDOM_REWARD_EXPLANATION2 end
 end
 
 local function randomCard(page, roles)
@@ -383,7 +398,7 @@ local function randomCard(page, roles)
     card.Cover(id and Queue.Picture(id), d and d.name or page.kind.noRandom)
     if not d then return end
     local r = Queue.Rewards(id)
-    card.Pay(r)
+    card.Pay(r, pays(d, r))
     if r.again then
         local text = r.weekly and L["%d more this week"] or L["%d more today"]
         card.Line(L["Pays again"], string.format(text, r.again), r.again > 0 and "pop" or "OFF")
@@ -393,7 +408,7 @@ local function randomCard(page, roles)
     if d.random or #bosses > 0 then body:Section(L["About"]) end
     if d.random then card.Line(page.kind.inside, tostring(#inside), "pop", function() insideTip(page.kind, id) end) end
     if #bosses > 0 then card.Line(L["Bosses looted"], bosses.dead .. " / " .. #bosses, "pop", function() bossTip(bosses) end) end
-    local text = explain(page.kind, d, r.done)
+    local text = explain(page.kind, d)
     if text then body:Text(text, { size = Style.SIZE.small, color = Style.INK.LABEL, gap = 8 }) end
 end
 
@@ -482,7 +497,7 @@ local function build(page, id)
     Style.InkText(page.hint, "LABEL")
     Moment.New(page, page.Refill)
     page:HookScript("OnShow", Page.Ask)
-    page:HookScript("OnHide", function() page.fresh = true end)
+    page:HookScript("OnHide", function() page.fresh, page.sent = true, nil end)
 end
 
 -- The locks change with gear, level and group; the game's own page asks for them, and it
@@ -499,9 +514,11 @@ function fill(page)
         page.fresh = nil
         Moment.Offer(page, page.cat, page.kind.offers)
     end
+    Moment.Check(page, page.kind.offers)
     page.randoms = Queue.Randoms(page.cat)
     page.pick = choose(page)
-    local queued = Queue.Mode(page.cat) and next(Queue.List(page.cat)) or nil
+    local ticks = Queue.Ticks(page.cat)
+    local queued = ticks and next(ticks)
     if queued then for _, r in ipairs(page.randoms) do if r.id == queued then page.pick = queued end end end
     if page.view == "random" and not page.pick and not page.touched then page.view = "specific" end
     local followers = page.kind == KINDS.dungeons and Queue.HasFollowers()
@@ -530,6 +547,8 @@ function fill(page)
     page.table:Pick(at)
 
     local ids = Page.Picked(page)
+    local shut
+    for _, r in ipairs(page.randoms) do if page.view == "random" and r.id == page.pick and r.locked then shut = select(2, Queue.Why(r.id)) end end
     local noLocks = page.view == "follower" or not page.kind.roles
     local roles = Queue.Roles(ids, noLocks, page.view == "random" and page.pick or nil, page.cat)
     local h = held(page)
@@ -542,8 +561,8 @@ function fill(page)
     if page.view == "random" then randomCard(page, roles) else pickCard(page, ids) end
     card.body:End()
     card:SetShown(not (h and h.bare))
-    card.Foot(roles, page.kind.roles and warning(roles) or nil, goText(page), Queue.Off(ids, { category = page.cat, noLocks = noLocks, noRoles = not page.kind.roles,
-        none = page.kind.none, held = page.offer and L["Answer the question first."] or h and h.title }))
+    card.Foot(roles, page.kind.roles and warning(roles) or nil, goText(page), Moment.Says(page, h, Queue.Off(ids, { category = page.cat, noLocks = noLocks, noRoles = not page.kind.roles,
+        none = page.kind.none, held = page.offer and L["Answer the question first."] or shut or Moment.Words(h) })))
     if scroll > 0 then card.body:ScrollTo(scroll) end
     Queue.Watch()
 end

@@ -27,8 +27,6 @@ Progress.CARD_GAP = 14
 Progress.CARD_H = 218
 Progress.ICON = 56
 Progress.MEDAL = 84
-Progress.RING = DUI.MEDIA .. "portrait-band.png"   -- the unit frames' ring art
-Progress.RING_D = 1e7       -- the ring's cooldown duration, long enough that it never moves on its own
 Progress.HERO_Y = -20
 Progress.TRACK_Y = -136
 Progress.BAR_H = 6
@@ -47,46 +45,13 @@ local function tex(parent, layer, c, sub)
     return t
 end
 
--- Ring: a long cooldown that looks paused, over the band art (like the unit frames'
--- aggro fill), showing fraction v of the way round from the top
-
 local function makeMedal(page)
-    local m = CreateFrame("Frame", nil, page)
-    m:SetSize(Progress.MEDAL, Progress.MEDAL)
-    m.back = m:CreateTexture(nil, "BACKGROUND")
-    m.back:SetTexture(DUI.MEDIA .. "shape-circle.png")
-    m.back:SetAllPoints(m)
-    m.back:SetVertexColor(0.04, 0.04, 0.045, 1)
-    m.track = m:CreateTexture(nil, "BORDER")
-    m.track:SetTexture(Progress.RING)
-    m.track:SetAllPoints(m)
-    local I = Style.INK.OFF
-    DUI.Palette.Paint(m.track, "SetVertexColor", I, 0.35)
-    local cd = CreateFrame("Cooldown", nil, m)
-    cd:SetAllPoints(m)
-    cd:SetSwipeTexture(Progress.RING)
-    cd:SetDrawEdge(false)
-    cd:SetDrawBling(false)
-    cd:SetHideCountdownNumbers(true)
-    cd:SetReverse(true)
-    m.fill = cd
-    local top = CreateFrame("Frame", nil, m)
-    top:SetAllPoints(m)
-    top:SetFrameLevel(cd:GetFrameLevel() + 1)
-    m.num = Style.Text(top, Progress.NUMBER, "CENTER")
+    local m = W().Ring(page, Progress.MEDAL, Progress.MEDAL)
+    m.num = Style.Text(m.top, Progress.NUMBER, "CENTER")
     m.num:SetPoint("CENTER", m, "CENTER", 0, 0)
-    m.at = 0
     return m
 end
-
-local function drawRing(m, v)
-    m.at = v
-    if v <= 0 then m.fill:Hide() return end
-    local r, g, b = Style.Accent()
-    m.fill:SetSwipeColor(r, g, b, 1)
-    m.fill:SetCooldown(GetTime() - math.min(v, 0.999) * Progress.RING_D, Progress.RING_D)
-    m.fill:Show()
-end
+local function drawRing(m, v) m.Set(v) end
 
 -- Reward card
 

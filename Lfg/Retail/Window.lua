@@ -34,6 +34,13 @@ end
 
 local function isOpen() return Retail.frame ~= nil and Win.IsOpen(Retail.frame) end
 
+-- Is one of the pages in view that the game counts as its premade groups?
+function Retail.Looking()
+    if not isOpen() then return false end
+    local kind = Data.Kind(Retail.page or "")
+    return kind == "find" or kind == "group"
+end
+
 -- As wide as the design, less on a screen that has no room for it.
 local function baseWidth()
     local room = UIParent:GetWidth() / Win.Scale(setting("scale")) - 32
@@ -52,7 +59,8 @@ function Retail.Header()
         if ok and text then parts[#parts + 1] = text end
     end
     local row = Retail.rail.rows[Retail.page]
-    Win.SetTitle(f, DUNGEONS_BUTTON or L["Group Finder"], nil, #parts > 0 and table.concat(parts, "  ·  ") or row and row.spec.text or "")
+    local season = #parts == 0 and Data.On(Retail.page or "", "PVPUIFrame") and Retail.Pvp.SeasonTitle()
+    Win.SetTitle(f, DUNGEONS_BUTTON or L["Group Finder"], nil, #parts > 0 and table.concat(parts, "  ·  ") or season or row and row.spec.text or "")
 end
 
 -- A page that is locked, with the game's reason; until every page is made, also one
@@ -76,7 +84,8 @@ local function fillNote(page, id, why)
     page.link:SetShown(why == nil)
 end
 
-function Retail.ShowPage(id)
+-- clicked: the player pressed something for it, so the page may search.
+function Retail.ShowPage(id, clicked)
     local f = Retail.frame
     if not f then return end
     if not Retail.rail.rows[id] then id = Data.Default() end
@@ -84,13 +93,17 @@ function Retail.ShowPage(id)
     local kind, category = Data.Kind(id)
     if kind == "find" and Data.Locked(id) == nil and Data.FindIsNew() then
         Data.FindSeen()
-        Retail.rail.Set(Data.Rail())
+        Retail.Rail.Set()
     end
-    if kind == "find" and category ~= "pvp" then Retail.last.find = id end
+    if kind == "find" then
+        Retail.last.any = id
+        if category ~= "pvp" then Retail.last.find = id end
+    end
     for _, panel in ipairs({ "GroupFinderFrame", "PVPUIFrame" }) do
         if Data.On(id, panel) then Retail.last[panel] = id end
     end
     Retail.rail.Pick(id)
+    Retail.Master.Page(id)
     local why, def = Data.Locked(id), Retail.Pages[kind]
     Retail.shownLock = why
     f.spec.w = baseWidth()   -- a page without a width of its own takes this one
@@ -98,8 +111,11 @@ function Retail.ShowPage(id)
         Win.ShowPage(f, "note", id, why)
     else
         if not f.defs[kind] then Win.AddPage(f, kind, { Build = def.build, Fill = def.fill, pieces = def.pieces }) end
+        Retail.clicked = clicked == true
         Win.ShowPage(f, kind, category)
+        Retail.clicked = nil
     end
+    if (kind == "find" or kind == "group") and Retail.Applicants then Retail.Applicants.Calm() end
     Retail.Header()
 end
 
@@ -120,15 +136,32 @@ local function place(f)
     f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", DUI.Movers.AreaX("TOPLEFT", 16), -60)
 end
 
+-- The finder's button in the micro menu stays down while its window is open. The game
+-- does that as its own window shows, which it never does out of sight. Only the look is
+-- set here: the button's own functions would run as an addon's.
+local function micro(down)
+    local b = _G.LFDMicroButton
+    if type(b) ~= "table" or type(b.SetButtonState) ~= "function" or not b:IsEnabled() then return end
+    if InCombatLockdown() and b:IsProtected() then return end
+    if down then b:SetButtonState("PUSHED", true) else b:SetButtonState("NORMAL") end
+    if b.Background and b.PushedBackground then
+        b.Background:SetShown(not down)
+        b.PushedBackground:SetShown(down)
+    end
+end
+
 function Retail.Show(id)
     local f = Retail.frame
     if not f then return end
-    Retail.rail.Set(Data.Rail())
+    Retail.Rail.Set()
     id = id or Retail.page or Data.Default()
     if Win.IsOpen(f) then return Retail.ShowPage(id) end
     place(f)
+    -- The game's page asks for what can be listed as it shows, and it never shows here.
+    ns.Data.Ask("RequestAvailableActivities")
     Retail.ShowPage(id)
     Win.Open(f)
+    micro(true)
     if Retail.follow then Win.Followers.WriteWidth(Retail.follow) end
 end
 
@@ -142,8 +175,12 @@ local function showGame(g)
 end
 
 local function shut()
+    micro(false)
+    Retail.Press.Off()
+    Retail.Master.Shut()
     if Retail.escape then DUI.Motion.EscapeShown(Retail.escape, false) end
     if DUI.Widgets.CloseMenu then DUI.Widgets.CloseMenu() end
+    if Retail.Post then Retail.Post.auto = nil end
     Win.Shut(Retail.frame)
 end
 
@@ -155,6 +192,16 @@ function Retail.Close()
     if g and g:IsShown() and not Win.HideGame(g) then
         DUI.AfterCombat(function() if not isOpen() then Win.HideGame(g) end end, "lfg:close")
     end
+end
+
+-- This window closes and the game's is let go, for a secure press that opens it as itself.
+-- It is parked again once it hides.
+function Retail.StepAside()
+    if InCombatLockdown() or not Retail.follow then return end
+    shut()
+    local g = Retail.Game()
+    if g and g:IsShown() then Win.HideGame(g) end
+    Win.Followers.Hand(Retail.follow, "lfg")
 end
 
 -- The game's window shown or hidden behind this one.
@@ -181,6 +228,62 @@ local function asked(panel, sel)
     elseif id then Retail.Show(id) end
 end
 
+-- A page shown without the game being asked for it: its window opens out of sight behind.
+function Retail.OpenAt(id)
+    local g = Retail.Game()
+    if not (g and Retail.Ours() and parked()) then return end
+    if isOpen() then return Retail.Show(id) end
+    Retail.asked = id
+    showGame(g)
+end
+
+-- Find a group for a quest or a scenario, from the quest tracker. While your own group is
+-- listed the game asks first, and once more when the group is off the list, as a search
+-- takes a click of its own. It asks through its shared pop-up, which addon code must never
+-- open, so both questions are asked here.
+local waits
+local delisted = DUI.Soon(function()
+    if not waits or Data.Listed() then return end
+    local kind, id = waits.kind, waits.id
+    waits = nil
+    local quest = kind == "quest"
+    local name
+    if quest then name = type(QuestUtils_GetQuestName) == "function" and QuestUtils_GetQuestName(id)
+    else name = C_Scenario and C_Scenario.GetInfo and C_Scenario.GetInfo() end
+    DUI.Widgets.Ask({ key = "lfgSearch", title = LFG_LIST_FIND_A_GROUP or L["Find a group"],
+        text = string.format(PREMADE_GROUP_INSECURE_SEARCH or L["Your group has been delisted, search for|n%s?"], ns.Data.Plain(name) or ""),
+        onYes = function() Retail.FindFor(kind, id) end })
+end)
+DUI.RegisterEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE", function() if waits then delisted() end end)
+function Retail.FindFor(kind, id)
+    local quest = kind == "quest"
+    local ask = Data.Listed() and type(LFGListUtil_CanListGroup) == "function" and LFGListUtil_CanListGroup()
+    if not ask then
+        return DUI.SafeCall(quest and LFGListUtil_FindQuestGroup or LFGListUtil_FindScenarioGroup, id, true)
+    end
+    DUI.Widgets.Ask({ key = "lfgDelist", title = LFG_LIST_FIND_A_GROUP or L["Find a group"],
+        text = PREMADE_GROUP_SEARCH_DELIST_WARNING_TEXT or L["Your group is listed. Take it off the list to search?"],
+        onYes = function()
+            waits = { kind = kind, id = id }
+            C_LFGList.RemoveListing()
+        end })
+end
+
+-- One group's card, for a group met outside the finder (Quick Join). False when the
+-- finder isn't Daylight UI's or the group is gone.
+function Retail.ShowGroup(id)
+    local g = Retail.Ours() and parked() and Retail.Groups.Read(id)
+    if not (g and g.info) then return false end
+    return Retail.Find.Guest(g)
+end
+
+-- The game shut its window behind this one, for something that has nothing to do with the
+-- page in view: it opens again before this window follows.
+function Retail.Keep()
+    local g = Retail.Game()
+    if g and isOpen() and parked() and not g:IsShown() then showGame(g) end
+end
+
 -- One of the game's keys. It closed its window though this one shows another page: open
 -- again and turn to it. It turned to the page this one already showed: close.
 local function toggled(panel, sel)
@@ -197,11 +300,13 @@ local function toggled(panel, sel)
 end
 
 -- A quest's or scenario's eye picks the category after the window is asked for.
-local function searched(list)
+local function searched(kind, list, wanted)
     if Data.Listed() or not (Retail.Ours() and parked()) then return end
     local category = type(list) == "table" and type(list.SearchPanel) == "table" and list.SearchPanel.categoryID
     if type(category) ~= "number" then return end
     local id = "find:" .. category
+    Retail.Find.Asked(category, list.SearchPanel.filters)
+    Retail.Post.SetAuto(kind, wanted)
     if isOpen() then Retail.Show(id) else Retail.asked = id end
 end
 
@@ -256,6 +361,10 @@ function Retail.Build()
     f.onClose = Retail.Close
     Data.ClassIcon(f.portrait)
     Retail.spot = Win.Spot(f, db, place)
+    f.gear = Win.HeaderIcon(f, "ui-options.png", OPTIONS or L["Options"], function()
+        DUI.OptionsPanel.Show("windows")
+        DUI.OptionsPanel.JumpTo({ "whisperLog" }, true)   -- a row only this window's card has
+    end, "options")
     Retail.swap.Icon(f)
     Retail.Rail.Build(f)
     Win.AddPage(f, "note", { Build = buildNote, Fill = fillNote })
@@ -277,8 +386,10 @@ function Retail.Build()
     end)
     hook("PVEFrame_ShowFrame", asked)
     hook("PVEFrame_ToggleFrame", toggled)
-    hook("LFGListFrame_BeginFindQuestGroup", searched)
-    hook("LFGListFrame_BeginFindScenarioGroup", searched)
+    hook("LFGListFrame_BeginFindQuestGroup", function(...) searched("quest", ...) end)
+    hook("LFGListFrame_BeginFindScenarioGroup", function(...) searched("scenario", ...) end)
+    -- The game's question about hidden words opens its form to change them.
+    hook("LFGListApplicationViewer_OpenEditMode", function() if Retail.Ours() and parked() then Retail.Form.Edit() end end)
     Retail.follow = Win.Follow({ key = "lfg", frames = { lfg = Retail.Game }, changed = changed,
         leave = function() return not Retail.Ours() or Data.Tutorial() end,
         width = function() return f:GetWidth() * Win.Scale(setting("scale")) end })

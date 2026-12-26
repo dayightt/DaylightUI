@@ -81,7 +81,7 @@ end)
 -- Group finder
 -- ---------------------------------------------------------------------
 
-T.test("retail off: the group finder window is never made, and keeps no whispers", function()
+T.test("retail off: Forever's group finder window is never made, retail has its own", function()
     local LW = require("lfgworld")
     for _, game in ipairs(GAMES) do
         local retail = game == "retail"
@@ -91,13 +91,13 @@ T.test("retail off: the group finder window is never made, and keeps no whispers
         T.eq(ns.Window.swap ~= nil, not retail, game .. ": the switch between the two windows")
         T.truthy(ns.Data and ns.Rows, game .. ": the pieces other windows use are there")
         stub.FireEvent("CHAT_MSG_WHISPER", "need a tank?", "Mira Dawnsong", "", "", "Mira Dawnsong", "", 0, 0, "", 0, 7, "")
-        T.eq(#ns.Whispers.Log(), retail and 0 or 1, game .. ": whispers kept")
+        T.eq(#ns.Whispers.Log(), 1, game .. ": whispers kept")
         stub.FireEvent("WHO_LIST_UPDATE")
         T.eq(ns.Window.whoAt ~= nil, not retail, game .. ": a /who answer heard")
         stub.RunTimers()
-        expectRows("windows", { "Daylight UI style group finder window", "Sort activities by", "Whispers kept",
-            "Ask to Join and Invite messages" }, retail, game)
-        if retail then expectCardGone("windows", "Group Finder", game) end
+        expectRows("windows", { "Sort activities by", "Sort solo players by" }, retail, game)
+        expectRows("windows", { "Daylight UI style group finder window", "Whispers kept" }, false, game)
+        expectRows("windows", { retail and "Ask to Join message" or "Ask to Join and Invite messages" }, false, game)
         set("GroupFinder", "scale", 1.1)
         set("GroupFinder", "whisperLog", 50)
         set("GroupFinder", "enabled", false)

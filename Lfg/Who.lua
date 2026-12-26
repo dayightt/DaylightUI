@@ -22,7 +22,8 @@ ns.Who = Who
 
 Who.EDGE = 16
 Who.TOP = 64
-Who.SORTS = { "level", "name", "class" }   -- the game's WHO_SORT_* keys
+-- What the game's own list can sort by, in each game.
+Who.SORTS = DUI.ForGame({ "level", "name", "class" }, { "level", "name", "class", "zone", "guild", "race" })
 
 local function W() return DUI.Widgets end
 local function Card() return DUI.Social.Detail end
@@ -42,9 +43,11 @@ end
 
 -- Ascending, as the game's sort starts; ties by name. Values the client couldn't give
 -- plainly sort last.
-local SORT_FIELD = { name = "name", class = "class", level = "level" }
+local SORT_FIELD = { name = "name", class = "class", level = "level", zone = "zone", guild = "guild", race = "race" }
 
+-- No guild sorts last, like what can't be read.
 local function low(v)
+    if v == "" then return nil end
     if type(v) == "string" then return v:lower() end
     return v
 end
@@ -71,15 +74,22 @@ local function onWho()
     local list, total = Data().Who()
     kept = { list = sorted(list, Who.sort), total = total }
 end
-if not DUI.IS_RETAIL then DUI.RegisterEvent("WHO_LIST_UPDATE", onWho) end
+DUI.RegisterEvent("WHO_LIST_UPDATE", onWho)
 
 -- A /who from the search box (Enter) or a tab click. Empty search = everyone at the
--- player's level.
+-- player's level, on retail what the game asks then: around your level, where you are.
+local function anyone()
+    if DUI.IS_RETAIL and type(WhoFrame_GetDefaultWhoCommand) == "function" then
+        local ok, text = DUI.SafeReturn(WhoFrame_GetDefaultWhoCommand)
+        if ok and type(text) == "string" and not DUI.IsSecret(text) then return text end
+    end
+    return tostring(Data().Level())
+end
 function Who.Send(text)
     local F = friends()
     if not (F and F.SendWho) then return end
     text = type(text) == "string" and text:gsub("^%s+", ""):gsub("%s+$", "") or ""
-    if text == "" then text = tostring(Data().Level()) end
+    if text == "" then text = anyone() end
     Who.asked = text
     Who.searching = true
     if ns.Lookup and ns.Lookup.WhoSent then ns.Lookup.WhoSent() end
@@ -94,9 +104,13 @@ function Who.Sort(mode)
     Who.Render()
 end
 
+local function sortWords()
+    return { level = LEVEL or L["Level"], name = NAME or L["Name"], class = CLASS or L["Class"], zone = ZONE or L["Zone"],
+        guild = GUILD or L["Guild"], race = RACE or L["Race"] }
+end
+function Who.SortWord() return sortWords()[Who.sort or "level"] end
 function Who.SortMenu(owner)
-    local values = { level = LEVEL or L["Level"], name = NAME or L["Name"], class = CLASS or L["Class"] }
-    W().OpenMenu(owner, Who.SORTS, values, Who.sort or "level", Who.Sort, 120)
+    W().OpenMenu(owner, Who.SORTS, sortWords(), Who.sort or "level", Who.Sort, 120)
 end
 
 -- What the card shows for the picked person: who, what they play and where, and the two
@@ -151,6 +165,7 @@ local function pick(name)
 end
 
 function Who.Render(page)
+    if Who.draw then return Who.draw() end   -- retail's page draws itself
     page = page or Who.page
     if not (page and page:IsShown()) then return end
     local list, total = Who.Results()
@@ -185,8 +200,7 @@ function Who.Render(page)
     end
     page.note:SetShown(count == 0 and not Who.searching)
     page.note:SetText(Who.asked and L["No one matches."] or L["Search for a name, zone, class, guild or level."])
-    local sortWord = { level = LEVEL or L["Level"], name = NAME or L["Name"], class = CLASS or L["Class"] }
-    page.sort.text:SetText(string.format(L["Sort: %s"], sortWord[Who.sort or "level"]))
+    page.sort.text:SetText(string.format(L["Sort: %s"], Who.SortWord()))
     page.sort.FitWidth(0)
     Who.PaintDetail()
 end

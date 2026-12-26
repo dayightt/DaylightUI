@@ -1,0 +1,295 @@
+local stub = require("stub")
+local LR = require("lfgretail")
+local TW = require("lfgtalk")
+
+-- Retail's group finder: what it has from Forever's: Whispers and Who.
+
+local function clean() T.eq(#stub.errors, 0, tostring(stub.errors[1])) end
+-- As a mouse does it: an off button takes no click.
+local function click(b, button) if b.IsEnabled and b:IsEnabled() == false then return end stub.Key(function() b:Click(button or "LeftButton") end); LR.Settle(12) end
+local function load(talk, spec)
+    spec = spec or {}
+    spec.talk = talk
+    local DUI = stub.Load({ game = "retail", before = LR.world(spec) })
+    LR.Settle(3)
+    return DUI.Lfg.Retail, DUI
+end
+local function goto_(R, id)
+    if not (R.frame and R.frame:IsVisible()) then LR.Key("finder") end
+    click(R.rail.rows[id])
+    local page = R.frame.pages[id]
+    page:SetSize(960, 590)
+    page.table.view:GetScript("OnSizeChanged")(page.table.view)
+    return page
+end
+local function bare(s) return ((stub.Plain(s) or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function people(page) local out = {}; for i, d in ipairs(page.table.rows) do if d.kind == "person" then out[#out + 1] = page.table.shown[i] end end return out end
+local function names(page) local out = {}; for _, b in ipairs(people(page)) do out[#out + 1] = bare(b.name:GetText()) end return table.concat(out, ", ") end
+local function talk(page) local out = {}; for _, b in ipairs(page.card.body.pieces) do if b.text and not b.label then out[#out + 1] = bare(b.text:GetText()) end end return table.concat(out, " | ") end
+local function line(page, label) for _, b in ipairs(page.card.body.pieces) do if b.label and b.value and b.label:GetText() == label then return b.value:GetText() end end end
+local function badge(R, id) return R.rail.rows[id].value:GetText() or "" end
+local function last(kind) local out = {}; for _, c in ipairs(LR.state.calls) do if c.kind == kind then out = c.args end end return out end
+local function pickMenu(key, open)
+    local W, got = DaylightUI.Widgets
+    local was = W.OpenMenu
+    W.OpenMenu = function(_, keys, values, _, onPick) got = { keys = keys, values = values, pick = onPick } end
+    open()
+    W.OpenMenu = was
+    T.truthy(got, "a menu opened")
+    if key then T.truthy(got.values[key], key .. " is offered"); stub.Key(function() got.pick(key) end); LR.Settle(6) end
+    return got
+end
+
+-- Whispers -------------------------------------------------------------------------------
+
+T.test("lfg retail whispers: one row a person, newest first, with their last words", function()
+    local R = load()
+    TW.Say("Thessaly", "inv?", "Player-1-3")
+    TW.Say("Kordrak-Ravencrest", "Inviting now", "Player-1-2")
+    TW.Say("Vaelira", "Can you tank", "Player-1-1")
+    TW.Say("Vaelira", "instead?", "Player-1-1")
+    LR.Key("finder"); LR.Settle()
+    T.eq(badge(R, "whispers"), "4", "counted before the page was ever open")
+    local page = goto_(R, "whispers")
+    T.eq(names(page), "Vaelira, Kordrak, Thessaly")
+    T.eq(page.table.rows[1].count, 3)
+    local b = people(page)
+    T.eq(b[1].sub:GetText(), '"instead?"')
+    T.eq(b[2].new:GetText(), "1 new")
+    T.eq(b[1].new:GetText(), "", "the open talk is read")
+    T.eq(talk(page), "Vaelira: Can you tank | Vaelira: instead?")
+    T.eq(page.card.sub:GetText(), "Level 90 Druid")
+    T.eq(badge(R, "whispers"), "2")
+    clean()
+end)
+
+T.test("lfg retail whispers: answered from the card, and your words join the talk", function()
+    local R = load()
+    TW.Say("Vaelira", "tank?", "Player-1-1")
+    local page = goto_(R, "whispers")
+    T.eq(page.entry.hint:GetText(), "Answer Vaelira...")
+    T.falsy(page.card.go:IsEnabled(), "nothing typed, nothing to send")
+    page.entry:SetText("  on my way ")
+    click(page.card.go)
+    T.eq(last("SendChatMessage")[1], "on my way"); T.eq(last("SendChatMessage")[2], "WHISPER"); T.eq(last("SendChatMessage")[3], "Vaelira")
+    T.eq(page.entry:GetText(), "")
+    T.eq(talk(page), "Vaelira: tank? | You: on my way")
+    T.eq(names(page), "Vaelira", "the game says the name without the realm here, still one talk")
+    T.eq(people(page)[1].sub:GetText(), 'You: "on my way"')
+    T.eq(badge(R, "whispers"), "", "your own words are never unread")
+    clean()
+end)
+
+T.test("lfg retail whispers: a realm on the name goes with the whisper, the invite and the lookup", function()
+    local R = load()
+    TW.Say("Thessaly-Ravencrest", "hi", "Player-1-3")
+    local page = goto_(R, "whispers")
+    T.eq(names(page), "Thessaly")
+    page.entry:SetText("hey")
+    page.entry:GetScript("OnEnterPressed")(page.entry); LR.Settle(6)
+    T.eq(last("SendChatMessage")[3], "Thessaly-Ravencrest")
+    click(page.card.side)
+    T.eq(last("InviteUnit")[1], "Thessaly-Ravencrest")
+    pickMenu("where", function() click(people(page)[1], "RightButton") end)
+    T.eq(last("SendWho")[1], '"Thessaly"', "asked by name, found by realm")
+    LR.Settle()
+    T.eq(line(page, "Place"), "Silvermoon City")
+    T.falsy(FriendsFrame:IsShown(), "the game's Friends window stays shut")
+    T.truthy(FriendsFrame:IsEventRegistered("WHO_LIST_UPDATE"), "and hears again after")
+    clean()
+end)
+
+T.test("lfg retail whispers: the same name on two realms is two people", function()
+    local R = load()
+    TW.Say("Vaelira", "a", "Player-1-1"); TW.Say("Vaelira-Ravencrest", "b", "Player-1-3"); TW.Say("Vaelira-Draenor", "c", "Player-1-1")
+    local page = goto_(R, "whispers")
+    T.eq(#people(page), 2)
+    T.eq(talk(page), "Vaelira: a | Vaelira: c")
+end)
+
+T.test("lfg retail whispers: hidden in a fight they are shown as they came, and can't be answered", function()
+    local R = load()
+    TW.Say("Vaelira", "tank?", "Player-1-1")
+    local page = goto_(R, "whispers")
+    LR.talk.locked = true
+    TW.Hidden("Kordrak", "summon pls", "Player-1-2"); TW.Hidden("Kordrak", "hello?", "Player-1-2")
+    LR.Settle()
+    T.eq(#people(page), 3, "can't be told apart, so a row each")
+    T.eq(bare(people(page)[1].name:GetText()), "Kordrak")
+    click(people(page)[1])
+    T.eq(talk(page), "hello?")
+    T.falsy(page.card.go:IsShown()); T.falsy(page.card.side:IsShown())
+    local got = pickMenu(nil, function() click(people(page)[1], "RightButton") end)
+    T.eq(table.concat(got.keys, " "), "remove")
+    -- Someone readable: the words stay in the box, and nothing is sent.
+    click(people(page)[3])
+    page.entry:SetText("later"); click(page.card.go)
+    T.eq(LR.Calls("SendChatMessage"), 0); T.eq(page.entry:GetText(), "later")
+    -- The row's texts are read again once the names come back.
+    LR.talk.locked = false
+    TW.Say("Thessaly", "back", "Player-1-3"); LR.Settle()
+    T.eq(#people(page), 4)
+    clean()
+end)
+
+T.test("lfg retail whispers: a new one never moves you off the talk you are reading", function()
+    local R = load()
+    TW.Say("Vaelira", "tank?", "Player-1-1")
+    local page = goto_(R, "whispers")
+    page.entry:SetText("half a sen")
+    TW.Say("Kordrak", "inv", "Player-1-2"); LR.Settle()
+    T.eq(names(page), "Kordrak, Vaelira")
+    T.eq(page.card.title:GetText(), "Vaelira"); T.eq(page.entry:GetText(), "half a sen")
+    T.eq(page.table.picked, 3, "the picked row followed")
+    T.eq(badge(R, "whispers"), "1")
+    clean()
+end)
+
+T.test("lfg retail whispers: remove one, clear all, and none says so", function()
+    local R = load()
+    TW.Say("Vaelira", "a", "Player-1-1"); TW.Say("Vaelira", "b", "Player-1-1"); TW.Say("Kordrak", "c", "Player-1-2")
+    local page = goto_(R, "whispers")
+    pickMenu("remove", function() click(people(page)[2], "RightButton") end)
+    T.eq(names(page), "Kordrak")
+    click(page.clear)
+    T.eq(#people(page), 0)
+    T.truthy(page.note:IsShown()); T.eq(page.note:GetText(), "No whispers yet.")
+    T.falsy(page.clear:IsShown()); T.falsy(page.card.go:IsShown())
+    clean()
+end)
+
+T.test("lfg retail whispers: a long answer in letters of more than one byte goes out in two", function()
+    local R = load()
+    TW.Say("Vaelira", "a", "Player-1-1")
+    local page = goto_(R, "whispers")
+    page.entry:SetText(string.rep("привет ", 30))
+    click(page.card.go)
+    T.eq(LR.Calls("SendChatMessage"), 2)
+    clean()
+end)
+
+T.test("lfg retail whispers: the group they lead is named on the card", function()
+    local R = load()
+    R.Groups.known[7] = { id = 7, leaderName = "Vaelira-Draenor", title = "Altar of Fangs +12 chill" }
+    TW.Say("Vaelira", "a", "Player-1-1")
+    T.eq(goto_(R, "whispers").card.sub:GetText(), "Altar of Fangs +12 chill")
+end)
+
+-- Who ------------------------------------------------------------------------------------
+
+T.test("lfg retail who: opened from the rail it asks who is around, and lists them", function()
+    local R = load()
+    local page = goto_(R, "who")
+    LR.Settle()
+    T.eq(last("SendWho")[1], 'z-"Silvermoon City" 87-90')
+    T.eq(names(page), "Thessaly, Bellamir, Orwynne")
+    local b = people(page)
+    T.eq(b[1].sub:GetText(), "Late Night Raiders"); T.eq(b[3].sub:GetText(), "No guild")
+    T.eq(b[1].place:GetText(), "Silvermoon City"); T.eq(tostring(b[1].level:GetText()), "90")
+    T.eq(page.card.title:GetText(), "Thessaly"); T.eq(page.card.sub:GetText(), "Level 90 Paladin")
+    T.eq(line(page, "Guild"), "Late Night Raiders"); T.eq(line(page, "Realm"), "Ravencrest")
+    T.falsy(FriendsFrame:IsShown(), "the game's Friends window stays shut")
+    goto_(R, "whispers"); goto_(R, "who")
+    T.eq(LR.Calls("SendWho"), 1, "coming back asks nothing again")
+    clean()
+end)
+
+T.test("lfg retail who: search, sort, pick, invite", function()
+    local R = load()
+    local page = goto_(R, "who"); LR.Settle()
+    page.box:SetText("holy paladin 90")
+    stub.Key(function() page.box:GetScript("OnEnterPressed")(page.box) end); LR.Settle()
+    T.eq(last("SendWho")[1], "holy paladin 90")
+    local got = pickMenu("level", function() click(page.sort) end)
+    T.eq(table.concat(got.keys, " "), "level name class zone guild race")
+    T.eq(names(page), "Bellamir, Orwynne, Thessaly")
+    pickMenu("guild", function() click(page.sort) end)
+    T.eq(names(page), "Thessaly, Bellamir, Orwynne", "no guild last")
+    click(people(page)[2])
+    T.eq(page.card.title:GetText(), "Bellamir")
+    click(page.card.go)
+    T.eq(last("InviteUnit")[1], "Bellamir")
+    clean()
+end)
+
+T.test("lfg retail who: leaving before the answer keeps the game's window shut, then lets it hear again", function()
+    local R = load({ slow = true })
+    goto_(R, "who")
+    R.Close(); LR.Settle(40)
+    T.falsy(FriendsFrame:IsEventRegistered("WHO_LIST_UPDATE"))
+    TW.Answer(); LR.Settle(6)
+    T.falsy(FriendsFrame:IsShown())
+    T.truthy(FriendsFrame:IsEventRegistered("WHO_LIST_UPDATE"))
+    T.eq(LR.talk.toUi, false)
+    -- A /who typed later opens the game's list as always.
+    stub.Key(function() C_FriendList.SendWho("mage", 2) end); TW.Answer()
+    T.truthy(FriendsFrame:IsShown())
+    clean()
+end)
+
+T.test("lfg retail who: no answer says so, and one that never comes lets go", function()
+    local R = load({ slow = true })
+    local page = goto_(R, "who")
+    T.eq(page.note:GetText(), "Asking who's about...")
+    stub.Advance(6); LR.Settle()
+    T.eq(page.note:GetText(), "No answer. Wait a moment and search again.")
+    R.Close(); LR.Settle(40)
+    stub.Advance(40); LR.Settle(40)
+    T.truthy(FriendsFrame:IsEventRegistered("WHO_LIST_UPDATE"))
+    clean()
+end)
+
+T.test("lfg retail who: the game's rule that switches the list off is said, and nothing is asked", function()
+    local R = load({ off = true })
+    local page = goto_(R, "who")
+    T.eq(LR.Calls("SendWho"), 0)
+    T.eq(page.note:GetText(), "The game has switched its Who list off here.")
+    click(page.go)
+    T.eq(LR.Calls("SendWho"), 0)
+    clean()
+end)
+
+T.test("lfg retail whispers: looking up someone never answers with a namesake from another realm", function()
+    local R = load({ people = { { fullName = "Vaelira-Ravencrest", fullGuildName = "", level = 90, area = "Dorn" }, { fullName = "Vaelira", fullGuildName = "", level = 80, area = "Orgrimmar" } } })
+    TW.Say("Vaelira-Draenor", "a", "Player-1-1")
+    local page = goto_(R, "whispers")
+    pickMenu("where", function() click(people(page)[1], "RightButton") end); LR.Settle()
+    T.eq(line(page, "Place"), "Orgrimmar")
+    clean()
+end)
+
+T.test("lfg retail who: more than the server names is said", function()
+    local R = load({ total = 212 })
+    local page = goto_(R, "who"); LR.Settle()
+    T.eq(page.more:GetText(), "212 found, showing 3: narrow the search")
+end)
+
+T.test("lfg retail who: a lookup from Whispers never replaces what Who found", function()
+    local R = load()
+    local page = goto_(R, "who"); LR.Settle()
+    TW.Say("Bellamir", "hi", "Player-1-3")
+    local other = goto_(R, "whispers")
+    pickMenu("where", function() click(people(other)[1], "RightButton") end); LR.Settle()
+    T.eq(line(other, "Place"), "The Venomous Abyss")
+    page = goto_(R, "who")
+    T.eq(names(page), "Thessaly, Bellamir, Orwynne")
+    clean()
+end)
+
+T.test("lfg retail extras: someone in a group you don't lead can't be invited from either page", function()
+    local R = load()
+    _G.IsInGroup, _G.UnitIsGroupLeader, _G.UnitIsGroupAssistant = function() return true end, function() return false end, function() return false end
+    local page = goto_(R, "who"); LR.Settle()
+    click(page.card.go)
+    TW.Say("Vaelira", "a", "Player-1-1")
+    click(goto_(R, "whispers").card.side)
+    T.eq(LR.Calls("InviteUnit"), 0)
+end)
+
+T.test("lfg retail extras: Forever keeps its own lists, and none of these", function()
+    stub.Load({})
+    T.isnil(DaylightUI.Lfg.Retail.Talks); T.isnil(DaylightUI.Lfg.Retail.Seek)
+    stub.FireEvent("CHAT_MSG_WHISPER_INFORM", "hi", "Bob", "", "", "Bob", "", 0, 0, "", 0, 1, "")
+    T.eq(#DaylightUI.Lfg.Whispers.Log(), 0, "your own words are not logged there")
+    T.eq(table.concat(DaylightUI.Lfg.Who.SORTS, " "), "level name class")
+end)

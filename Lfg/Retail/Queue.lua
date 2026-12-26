@@ -48,11 +48,11 @@ local kept = {}
 function Queue.Info(id)
     local d = kept[id]
     if d then return d end
-    local name, kind, sub, minLevel, maxLevel, _, minRec, maxRec, expansion, group, texture, difficulty, _, text, holiday, _, need, timewalk, raid, _, _, map =
+    local name, kind, sub, minLevel, maxLevel, rec, minRec, maxRec, expansion, group, texture, difficulty, _, text, holiday, _, need, timewalk, raid, _, scaling, map =
         global("GetLFGDungeonInfo", id)
     if not name then return nil end
     d = { id = id, name = name, random = kind == (_G.TYPEID_RANDOM_DUNGEON or 6), sub = sub, min = minLevel or 0, max = maxLevel or 0,
-        minRec = minRec or 0, maxRec = maxRec or 0, expansion = expansion or 0, group = group or 0, texture = texture, difficulty = difficulty,
+        rec = rec or 0, scaling = scaling == true, minRec = minRec or 0, maxRec = maxRec or 0, expansion = expansion or 0, group = group or 0, texture = texture, difficulty = difficulty,
         text = words(text), holiday = holiday == true, need = need, timewalk = timewalk == true,
         raid = words(raid), map = map }
     kept[id] = d
@@ -64,6 +64,17 @@ function Queue.Forget() wipe(kept) end
 function Queue.Level(d)
     if d.min == d.max or d.max == 0 then return string.format(LFD_LEVEL_FORMAT_SINGLE or L["Level %d"], d.min) end
     return string.format(LFD_LEVEL_FORMAT_RANGE or L["Level %d - %d"], d.min, d.max)
+end
+
+-- The same, in the game's color for how hard it is. At your level, or scaled to it, it
+-- needs none. inside: one of a random's, where Timewalking counts as your level.
+function Queue.Hard(d, inside)
+    local text, level = Queue.Level(d), d.rec
+    if inside and d.timewalk then level = UnitLevel("player") end
+    if d.scaling and not inside then return text end
+    local c = global("GetQuestDifficultyColor", level)
+    if type(c) ~= "table" or type(c.r) ~= "number" or c == (QuestDifficultyColors or {}).difficult then return text end
+    return DUI.Win.Parts.Hex({ c.r, c.g, c.b }) .. text .. "|r"
 end
 
 -- "Midnight · Heroic"
@@ -171,7 +182,7 @@ function Queue.Randoms(category)
         local d = id and Queue.Info(id)
         if d then
             local all, mine, hide = IsLFGDungeonJoinable(id)
-            if mine or not hide then out[#out + 1] = { id = id, info = d, locked = not all } end
+            if mine or not hide and not scenarios(category) then out[#out + 1] = { id = id, info = d, locked = not all } end
         end
     end
     return out
@@ -195,13 +206,13 @@ end
 -- The dungeons to tick, in the game's groups. While queued the ticks are the queue's.
 function Queue.Groups(follower, category)
     local locks = Queue.Locks()
-    local ticked = Queue.Mode(category) and Queue.List(category) or global("GetLFDChoiceEnabledState", {}) or {}
+    local ticked = Queue.Ticks(category) or global("GetLFDChoiceEnabledState", {}) or {}
     local closed = global("GetLFDChoiceCollapseState", {}) or {}
     local out, group = {}, nil
     for _, id in ipairs(order(category)) do
         local d = Queue.Info(id)
         if id < 0 then
-            group = { id = id, name = d and d.name or "", closed = closed[id] == true, on = 0, open = 0 }
+            group = { id = id, name = d and d.name or "", heroic = d ~= nil and d.sub == (_G.LFG_SUBTYPEID_HEROIC or 2), closed = closed[id] == true, on = 0, open = 0 }
             out[#out + 1] = group
         elseif d and Queue.Follower(id) == follower and listed(d, locks[id]) then
             if not group then group = { id = 0, name = scenarios(category) and L["Scenarios"] or L["Dungeons"], on = 0, open = 0 }; out[#out + 1] = group end
@@ -217,6 +228,11 @@ end
 
 -- What is queued for, by id.
 function Queue.List(category) return global("GetLFGQueuedList", category or Queue.Category(), {}) or {} end
+
+-- The queue's own ticks, or nil when yours count: a role check and a group found still
+-- show what you picked.
+local ITS = { queued = true, listed = true, suspended = true }
+function Queue.Ticks(category) return ITS[Queue.Mode(category)] and Queue.List(category) or nil end
 
 -- Every wing, and one queued for that isn't among them (an old raid's, from its NPC).
 local function wingIDs()
@@ -549,7 +565,11 @@ end
 -- Once a second while the window is open and something counts: the queue, or the wait
 -- before the next one.
 local expired
+Queue.Waits = {}   -- more to wait for: a function each, true while it counts
 local function waiting()
+    for _, fn in ipairs(Queue.Waits) do if fn() then return true end end
+    -- Your sign-ups run out as well, and only their page shows it.
+    if Data.Kind(Retail.page or "") == "find" and Retail.Groups.Out() > 0 then return true end
     return Queue.Waited() ~= nil or Queue.Waited(Queue.Scenario()) ~= nil or select(2, Queue.Raids()) ~= nil
 end
 function Queue.Tick()
@@ -589,7 +609,7 @@ function Queue.Badge(category)
     local clock = Queue.Clock(category)
     return clock and { text = clock, ink = "GOOD" } or nil
 end
-function Queue.Badges() for _, id in ipairs({ "dungeons", "scenarios", "raidfinder" }) do Retail.Badge(id) end end
+function Queue.Badges() for _, id in ipairs({ "dungeons", "scenarios", "raidfinder", "plunder" }) do Retail.Badge(id) end end
 
 local function said(name, waited)
     local text = string.format(L["Queued for %s"], name)

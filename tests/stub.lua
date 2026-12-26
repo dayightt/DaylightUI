@@ -836,6 +836,24 @@ local function checkAnchor(self, rel)
         and not (self.__template and string.find(self.__template, "DisableUntrustedLayoutScriptsTemplate", 1, true)) then
         error("Frame:SetPoint(): Anchoring disallowed as dependent object would inherit forbidden aspects: UntrustedLayoutScriptExecution")
     end
+    -- Nothing may hang off itself, or off something that already hangs off it, however
+    -- far down the chain (seen in game).
+    if type(rel) == "table" then
+        local seen = {}
+        local function hangs(r)
+            if r == self then return true end
+            if type(r) ~= "table" or seen[r] then return false end
+            seen[r] = true
+            for _, pt in ipairs(rawget(r, "__points") or {}) do
+                if type(pt[2]) == "table" and hangs(pt[2]) then return true end
+            end
+            return false
+        end
+        if hangs(rel) then
+            error("Action[SetPoint] failed because[Cannot anchor to " .. (rel == self and "itself" or "a region dependent on it")
+                .. "]: attempted from: " .. tostring(self.__name or self.__type) .. ":SetPoint.", 3)
+        end
+    end
     -- A protected frame can't hang off a region (a text or texture), even
     -- through frames in between: "Cannot anchor protected frames to regions".
     -- Seen in game with the bank's buy button laid over a button anchored to a text.
@@ -5641,6 +5659,8 @@ function stub.WrapSecrets()
         stub.secretApi = SecretAPI.Load() > 0 and SecretAPI.functions or false
         stub.secretEvents = stub.secretApi and SecretAPI.events or nil
         stub.docEvents = stub.secretApi and SecretAPI.allEvents or nil
+        -- Not in the docs, but the game's own Plunderstorm page registers it (Blizzard_MatchmakingQueueDisplay.lua).
+        if stub.docEvents then stub.docEvents.CLIENT_FEATURE_STATUS_CHANGED = true end
         stub.secretNested, stub.secretStructs = SecretAPI.nested, SecretAPI.structs
     end
     if not stub.secretApi then return end
@@ -5683,7 +5703,7 @@ stub.NPC_FILES = { "Defaults.lua", "Data.lua", "Shop.lua", "Train.lua", "Window.
 stub.BOOK_FILES = { "Defaults.lua", "TalentData.lua", "RetailTrees.lua", "Arrows.lua", "Spend.lua", "Talents.lua", "RetailPage.lua", "Hero.lua", "Specs.lua", "PvpTalents.lua", "LoadoutString.lua", "Builds.lua", "Loadouts.lua", "SpellData.lua", "RetailSpells.lua", "Cast.lua", "Spells.lua", "Training.lua", "Fight.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.INSPECT_FILES = { "Defaults.lua", "Model.lua", "Gear.lua", "RetailTalents.lua", "Talents.lua", "Pvp.lua", "GuildCard.lua", "Stats.lua", "StatsPanel.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "Share.lua", "Spells.lua", "List.lua", "Recipe.lua", "Make.lua", "View.lua", "Key.lua", "Track.lua", "Window.lua", "Swap.lua", "Options.lua", "Module.lua" }
-stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Lookup.lua", "Names.lua", "Say.lua", "Order.lua", "Filters.lua", "Rows.lua", "Panel.lua", "Browse.lua", "Listing.lua", "Who.lua", "Whispers.lua", "Window.lua", "Options.lua", "Retail/Data.lua", "Retail/Rail.lua", "Retail/Window.lua", "Retail/Queue.lua", "Retail/Roles.lua", "Retail/Card.lua", "Retail/Moment.lua", "Retail/Dungeons.lua", "Retail/Raid.lua", "Module.lua" }
+stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Lookup.lua", "Names.lua", "Say.lua", "Order.lua", "Filters.lua", "Rows.lua", "Panel.lua", "Browse.lua", "Listing.lua", "Who.lua", "Whispers.lua", "Window.lua", "Options.lua", "Retail/Data.lua", "Retail/Rail.lua", "Retail/Window.lua", "Retail/Queue.lua", "Retail/Roles.lua", "Retail/Card.lua", "Retail/Moment.lua", "Retail/Dungeons.lua", "Retail/Raid.lua", "Retail/Groups.lua", "Retail/Search.lua", "Retail/Post.lua", "Retail/Filter.lua", "Retail/RaiderIO.lua", "Retail/Apply.lua", "Retail/Find.lua", "Retail/Form.lua", "Retail/Applicants.lua", "Retail/Press.lua", "Retail/PvpInfo.lua", "Retail/Pvp.lua", "Retail/Rated.lua", "Retail/Plunder.lua", "Retail/Master.lua", "Retail/Keys.lua", "Retail/Talks.lua", "Retail/Seek.lua", "Module.lua" }
 stub.MAIL_FILES = { "Defaults.lua", "Ledger.lua", "Inbox.lua", "Send.lua", "LedgerPage.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.SOCIAL_FILES = { "Defaults.lua", "Data.lua", "Detail.lua", "Filter.lua", "Friends.lua", "Allies.lua", "Requests.lua", "Raid.lua", "QuickJoin.lua", "Recruit.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Menus.lua", "Card.lua", "Roster.lua", "Chat.lua", "Info.lua", "News.lua", "Options.lua", "Module.lua" }

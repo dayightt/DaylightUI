@@ -363,7 +363,9 @@ local BRITISH = {
 }
 -- Not "dialogue": US English keeps it for talk (the NPC window's "Dialogue keys"), "dialog" is a pop-up box.
 -- Strings that are saved keys, not words a player sees (renaming one orphans saved settings).
-local SPELLING_KEYS = { grey = true }
+local SPELLING_KEYS = { grey = true,
+    cancelled = true,   -- the game's own word for a sign-up taken back (GetApplicationInfo)
+}
 
 T.test("hygiene: no British spelling in a shipped string (US: color, gray, recognized)", function()
     local bad = {}

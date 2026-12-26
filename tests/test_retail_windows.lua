@@ -9,7 +9,7 @@ local WINDOWS = {
     { "Quests", "journal" }, { "AuctionHouse", "enabled" },
 }
 -- These fit both games and stay Daylight UI's on retail too.
-local KEPT = { { "Book", "enabled" }, { "Character", "enabled" }, { "NPC", "enabled" }, { "Mailbox", "enabled" }, { "Inspect", "enabled" }, { "Social", "enabled" } }
+local KEPT = { { "Book", "enabled" }, { "Character", "enabled" }, { "NPC", "enabled" }, { "Mailbox", "enabled" }, { "Inspect", "enabled" }, { "Social", "enabled" }, { "GroupFinder", "enabled" } }
 
 local function login(game)
     local DUI = stub.Load({ game = game, quests = true, auctionhouse = true })
@@ -172,6 +172,7 @@ T.test("retail skins: the picked button on the left lights up, read from the pic
         end
         a, b = make(), make()
     end)
+    DaylightUI:Set("GroupFinder", "enabled", false); stub.RunTimers()   -- the game's own window is the one in use
     show(SK, f)
     local Kit = SK.Kit
     T.eq(a.bg:GetAlpha(), 0, "the game's button picture is gone")
@@ -181,6 +182,39 @@ T.test("retail skins: the picked button on the left lights up, read from the pic
     stub.RunOnUpdate(Kit.quietPoller, 0.02)
     T.truthy(Kit.RowOf(b).picked, "picked")
     T.falsy(Kit.RowOf(a).picked, "the other isn't")
+end)
+
+-- What the group finder leaves to the game: invites, ready checks, role checks.
+local POPUPS = { "LFGListApplicationDialog", "LFGListInviteDialog", "LFGInvitePopup", "LFGReadyCheckPopup", "PVPReadyDialog", "PVPReadyPopup",
+    "PVPFramePopup", "PVPRoleCheckPopup", "QuickJoinRoleSelectionFrame", "PlunderstormFramePopup", "LFDRoleCheckPopup", "RolePollPopup" }
+
+T.test("retail skins: with Daylight UI's group finder on, the game's pop-ups still come up, answer and wear the look", function()
+    local said = {}
+    local SK = skins("retail", function()
+        for _, name in ipairs(POPUPS) do
+            local f = CreateFrame("Frame", name, UIParent); f:SetSize(306, 193); f:Hide()
+            local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate"); b:SetSize(115, 22)
+            b:SetScript("OnClick", function() said[name] = true end)
+            f.answer = b
+        end
+        local holder = CreateFrame("Frame", "LFGDungeonReadyPopup", UIParent); holder:SetSize(306, 193); holder:Hide()
+        CreateFrame("Frame", "LFGDungeonReadyDialog", holder):SetSize(306, 193)
+        CreateFrame("Frame", "LFGDungeonReadyStatus", holder):SetSize(306, 193)
+    end)
+    T.eq(DaylightUI:Get("GroupFinder", "enabled"), true)
+    for _, name in ipairs(POPUPS) do
+        local f = _G[name]
+        show(SK, f)
+        -- It fades in: let that end.
+        for _ = 1, 30 do local m = DaylightUI.Motion.Driver(); if m then stub.RunOnUpdate(m, 1 / 30) end end
+        T.truthy(f:IsVisible(), name .. " shows"); T.eq(f:GetAlpha(), 1, name)
+        T.truthy(SK.Kit.ShellOf(f), name .. " wears the look")
+        f.answer:Click()
+        T.truthy(said[name], name .. " answers")
+    end
+    show(SK, LFGDungeonReadyPopup)
+    T.truthy(SK.Kit.ShellOf(LFGDungeonReadyDialog)); T.truthy(SK.Kit.ShellOf(LFGDungeonReadyStatus))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("retail skins: every window has a switch, and one switched off stays the game's", function()

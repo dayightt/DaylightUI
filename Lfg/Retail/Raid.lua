@@ -24,6 +24,8 @@ local function choose(page)
     for _, w in ipairs(page.wings) do
         if not w.locked or w.mode then open[w.id] = true; first = first or w.id end
     end
+    -- The one you were sent to stays picked though it is locked, so you can read why.
+    for _, w in ipairs(page.wings) do if w.id == page.sent then return w.id end end
     if page.mine and open[page.mine] then return page.mine end
     page.mine = nil
     local best = type(GetBestRFChoice) == "function" and GetBestRFChoice() or nil
@@ -92,7 +94,7 @@ end
 
 local function rowClick(_, d)
     if not d.id or d.dim then return end
-    d.page.mine = d.id
+    d.page.mine, d.page.sent = d.id, nil
     d.page.Refill()
 end
 
@@ -127,13 +129,13 @@ local function fillCard(page, roles)
         end
     end
     local r = Queue.Rewards(id)
-    card.Pay(r)
-    card.Bonus(id, roles)
     local pays
     if r.done then pays = RF_REWARD_EXPLANATION2 else pays = RF_REWARD_EXPLANATION1 end
+    card.Pay(r, pays)
+    card.Bonus(id, roles)
     local _, season = Queue.Affix(d.map)
     local small = { size = Style.SIZE.small, color = Style.INK.LABEL, gap = 8 }
-    for _, text in ipairs({ pays or "", d.text or "", season or "" }) do if text ~= "" then body:Text(text, small) end end
+    for _, text in ipairs({ d.text or "", season or "" }) do if text ~= "" then body:Text(text, small) end end
 end
 
 local fill
@@ -154,7 +156,7 @@ local function build(page)
     Moment.New(page, page.Refill)
     page.fresh = true
     page:HookScript("OnShow", Page.Ask)
-    page:HookScript("OnHide", function() page.fresh = true end)
+    page:HookScript("OnHide", function() page.fresh, page.sent = true, nil end)
 end
 
 local function held(page)
@@ -172,11 +174,12 @@ end
 
 function fill(page)
     Queue.Forget()
-    if want then page.mine, want = want, nil end
+    if want then page.mine, page.sent, want = want, want, nil end
     if page.fresh then
         page.fresh = nil
         Moment.Offer(page, Queue.Raid(), OFFERS)
     end
+    Moment.Check(page, OFFERS)
     page.wings = Queue.Wings()
     page.busy = 0
     for _, w in ipairs(page.wings) do if w.mode then page.busy = page.busy + 1 end end
@@ -191,6 +194,8 @@ function fill(page)
     local roles = Queue.Roles(ids, false, page.pick, Queue.Raid(), page.pick)
     local h = held(page)
     page.hint:SetShown(not Moment.Fill(page, h, Queue.Raid()) and #page.wings > 1)
+    local shut
+    for _, w in ipairs(page.wings) do if w.id == page.pick and w.locked and not w.mode then shut = select(2, Queue.Why(w.id)) end end
     local card = page.card
     local scroll = card.key == page.pick and card.body:Scrolled() or 0
     card.key = page.pick
@@ -198,8 +203,8 @@ function fill(page)
     fillCard(page, roles)
     card.body:End()
     card:SetShown(not (h and h.bare))
-    card.Foot(roles, nil, goText(page), Queue.Off(ids, { category = Queue.Raid(), wing = page.pick, none = L["No raid is open to you"],
-        held = page.offer and L["Answer the question first."] or h and h.title }))
+    card.Foot(roles, nil, goText(page), Moment.Says(page, h, Queue.Off(ids, { category = Queue.Raid(), wing = page.pick, none = L["No raid is open to you"],
+        held = page.offer and L["Answer the question first."] or shut or Moment.Words(h) })))
     if scroll > 0 then card.body:ScrollTo(scroll) end
     Queue.Watch()
 end

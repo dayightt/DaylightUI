@@ -156,6 +156,19 @@ T.test("social retail: a premade group is signed up for without the game's pop-u
     clean()
 end)
 
+T.test("social retail: a premade group opens on the group finder's card when that window is on", function()
+    local ns = load()
+    local R, seen = DaylightUI.Lfg.Retail, nil
+    R.ShowGroup = function(id) seen = id; return true end
+    open(ns, 3)
+    click(ns.QuickJoin.page.stack.pieces[2].join)
+    T.eq(seen, 77); T.falsy(ask())
+    seen = nil
+    click(ns.QuickJoin.page.stack.pieces[1].join)
+    T.isnil(seen, "a queued group still asks its roles"); T.truthy(ask())
+    clean()
+end)
+
 T.test("social retail: a group that goes away stays in its place, grayed, until the page opens again", function()
     local ns = load()
     local f = open(ns, 3)

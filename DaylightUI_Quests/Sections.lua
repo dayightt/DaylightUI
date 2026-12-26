@@ -408,7 +408,7 @@ function X.CanGroup(id)
 end
 function X.FindGroup(id)
     if InCombatLockdown() then return DUI.ShowError(ns.Clicks.IN_COMBAT) end
-    DUI.SafeCall(LFGListUtil_FindQuestGroup, id, true)
+    DUI.Lfg.Retail.FindFor("quest", id)
 end
 
 -- ---------------------------------------------------------------------

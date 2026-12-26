@@ -12,5 +12,5 @@ return {
     values = {},
     frames = {},
     plates = {},
-    retail = { values = {}, frames = {}, plates = {} },
+    retail = { values = { ["GroupFinder.enabled"] = "the group finder is on for every retail player; a saved off stays off" }, frames = {}, plates = {} },
 }

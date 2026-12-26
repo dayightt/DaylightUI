@@ -101,7 +101,7 @@ M.STRINGS = {
     LFD_RANDOM_EXPLANATION = "A random dungeon with others.", LFD_TIMEWALKER_RANDOM_EXPLANATION = "An older dungeon at its old level.",
     LFD_FOLLOWER_EXPLANATION = "Go in with followers.", LFD_HOLIDAY_REWARD_EXPLANATION1 = "The first win of the day pays more.",
     LFD_HOLIDAY_REWARD_EXPLANATION2 = "You had today's.", LFG_TOOLTIP_MONEY_REWARD = "Money for finishing it.",
-    INCLUDED_DUNGEONS = "Dungeons in it", INCLUDED_DUNGEONS_SUBTEXT = "You get one of these.", INCLUDED_DUNGEONS_EMPTY = "None you can enter.",
+    LFD_RANDOM_REWARD_EXPLANATION2 = "You will receive this:", INCLUDED_DUNGEONS = "Dungeons in it", INCLUDED_DUNGEONS_SUBTEXT = "You get one of these.", INCLUDED_DUNGEONS_EMPTY = "None you can enter.",
     INCLUDED_DUNGEONS_TIMEWALKER_EMPTY = "None this week.", ERR_LOOT_GONE = "%d of %d bosses looted", LFD_LEVEL_FORMAT_SINGLE = "Level %d",
     LFD_LEVEL_FORMAT_RANGE = "Level %d - %d", YOU_MAY_NOT_QUEUE_FOR_THIS = "You can't queue for this.", YOU_MAY_NOT_QUEUE_FOR_DUNGEON = "You can't queue for this dungeon.",
     QUEUED_STATUS_ROLE_CHECK_IN_PROGRESS = "Role check", QUEUED_STATUS_PROPOSAL = "Group found", QUEUED_STATUS_SUSPENDED = "Queue paused",
@@ -137,7 +137,7 @@ local function api(LR)
         local d = Q().D[id]
         if not d then return nil end
         return d.name, d.type, d.sub, d.min or 0, d.max or 0, d.rec or 0, d.lo or 0, d.hi or 0, d.expansion or 0, d.group, d.texture or nil,
-            d.difficulty or 0, 5, d.description or "", d.holiday == true, 0, d.need, d.timewalk == true, d.raid or d.name, 0, false, d.map
+            d.difficulty or 0, 5, d.description or "", d.holiday == true, 0, d.need, d.timewalk == true, d.raid or d.name, 0, d.scaling == true, d.map
     end
     A.GetNumRandomScenarios = function() return #Q().scenarios end
     A.GetRandomScenarioInfo = function(i) return Q().scenarios[i], GetLFGDungeonInfo(Q().scenarios[i]) end
@@ -230,7 +230,8 @@ local function api(LR)
         return #b, dead
     end
     A.GetLFGDungeonEncounterInfo = function(id, i) local e = Q().bosses[id][i]; return e[1], nil, e[2] == true end
-    A.GetQuestDifficultyColor = function() return { r = 1, g = 0.8, b = 0 } end
+    A.QuestDifficultyColors = { difficult = { r = 1, g = 0.8, b = 0 }, trivial = { r = 0.5, g = 0.5, b = 0.5 } }
+    A.GetQuestDifficultyColor = function(level) return QuestDifficultyColors[level < 85 and "trivial" or "difficult"] end
     A.GetDifficultyInfo = function(d) return ({ [1] = "Normal", [2] = "Heroic", [205] = "Follower" })[d] or "Other", "party", d == 2 or d == 11 end
 
     -- The queue as the server tells it; the game's GetLFGMode reads these.

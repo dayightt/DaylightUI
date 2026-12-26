@@ -114,7 +114,8 @@ end
 
 -- Class and tree words stay English, like the default messages they fill.
 local CLASS_WORD = { WARRIOR = "warrior", PALADIN = "paladin", HUNTER = "hunter", ROGUE = "rogue", PRIEST = "priest",
-    SHAMAN = "shaman", MAGE = "mage", WARLOCK = "warlock", DRUID = "druid" }
+    SHAMAN = "shaman", MAGE = "mage", WARLOCK = "warlock", DRUID = "druid",
+    DEATHKNIGHT = "death knight", MONK = "monk", DEMONHUNTER = "demon hunter", EVOKER = "evoker" }
 local TREE_WORD = {
     WARRIOR = { "arms", "fury", "protection" },
     PALADIN = { "holy", "protection", "retribution" },
@@ -152,6 +153,16 @@ local function talentWord()
     local now = GetTime()
     if talentsAt and now - talentsAt < 1 then return talentsWord end   -- a tooltip may redraw often
     talentsAt, talentsWord = now, ""
+    if DUI.IS_RETAIL then
+        -- Your specialization, in the game's own words.
+        local S = C_SpecializationInfo
+        local at = type(S) == "table" and ns.Data.Plain(S.GetSpecialization())
+        local _, name = nil, nil
+        if type(at) == "number" then _, name = S.GetSpecializationInfo(at) end
+        name = ns.Data.Plain(name)
+        talentsWord = type(name) == "string" and string.lower(name) or ""
+        return talentsWord
+    end
     local TD = DUI.Book and DUI.Book.TalentData
     if not (TD and TD.Read) then return "" end
     local ok, data = DUI.SafeReturn(TD.Read)
@@ -176,6 +187,10 @@ end
 local ROLE_WORD = { { "tank", "tank" }, { "healer", "healer" }, { "dps", "dps" } }
 local function roleWord()
     local picked = ns.Data.Roles()
+    if DUI.IS_RETAIL then
+        local _, tank, healer, dps = GetLFGRoles()
+        picked = { tank = tank, healer = healer, dps = dps }
+    end
     local words = {}
     for _, w in ipairs(ROLE_WORD) do
         if picked[w[1]] then words[#words + 1] = w[2] end

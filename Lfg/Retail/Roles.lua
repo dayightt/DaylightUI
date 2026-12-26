@@ -10,6 +10,7 @@ local Retail = DUI.Lfg.Retail
 local Queue = Retail.Queue
 
 local SIZE, GAP, ART, COIN = 58, 12, 26, 19
+local BREATH = 0.8   -- seconds out, the same back in
 local COINS = { "Interface\\Icons\\INV_Misc_Coin_17", "Interface\\Icons\\INV_Misc_Coin_18", "Interface\\Icons\\INV_Misc_Coin_19" }
 
 local NAMES = {
@@ -32,6 +33,7 @@ local function untip(owner) if GameTooltip and GameTooltip:IsOwned(owner) then G
 local function roleTip(r)
     if not r.can then
         Tips.Title(ERR_ROLE_UNAVAILABLE or L["Role unavailable"])
+        Tips.Text(_G["ROLE_DESCRIPTION_" .. r.role] or "")
         Tips.Text(r.class and YOU_ARE_NOT_SPECIALIZED_IN_ROLE or YOUR_CLASS_MAY_NOT_PERFORM_ROLE, Style.INK.BAD)
         return
     end
@@ -50,7 +52,7 @@ local function coinTip(r)
     Tips.Text(LFG_CALL_TO_ARMS_EXPLANATION or "")
 end
 
-local function makeRole(box, role)
+local function makeRole(box, role, set)
     local b = W.Button(box, Retail.RoleName(role), SIZE)
     b:SetWidth(SIZE)
     b:SetMotionScriptsWhileDisabled(true)
@@ -72,10 +74,18 @@ local function makeRole(box, role)
     b.coin.icon:SetPoint("TOPLEFT", b.coin, "TOPLEFT", 1, -1)
     b.coin.icon:SetPoint("BOTTOMRIGHT", b.coin, "BOTTOMRIGHT", -1, 1)
     Style.CropIcon(b.coin.icon)
+    -- A short role you could take breathes until you do: the client plays it, not Lua.
+    b.coin.breath = b.coin:CreateAnimationGroup()
+    b.coin.breath:SetLooping("BOUNCE")
+    local a = b.coin.breath:CreateAnimation("Alpha")
+    a:SetFromAlpha(1)
+    a:SetToAlpha(0.45)
+    a:SetDuration(BREATH)
+    a:SetSmoothing("IN_OUT")
     b.coin:Hide()
     local function click()
         local r = b.state
-        if r and not b.off then Queue.SetRole(role, not r.on) end
+        if r and not b.off then set(role, not r.on) end
     end
     b:SetScript("OnClick", click)
     b.coin:SetScript("OnClick", click)
@@ -95,13 +105,20 @@ local function fillRole(b, r, frozen)
     b.active = r.on
     b.trace.To(r.on)
     W.ButtonInk(b, r.on and Style.INK.VALUE or Style.INK.TEXT)
-    W.EaseShown(b.lock, r.can and r.locked)
+    -- The padlock is orange for a role only some of your picks take.
+    local some = r.can and not r.locked and r.works < r.of
+    if some or r.can and r.locked then DUI.Palette.Paint(b.lock, "SetVertexColor", some and Style.INK.WARN or Style.INK.LABEL, 1) end
+    W.EaseShown(b.lock, r.can and (r.locked or some))
     if r.coin then
         b.coin.icon:SetTexture(COINS[r.coin])
-        b.coin.icon:SetDesaturated(not usable)
-        Style.PaintAccent(b.coin.edge, usable and 1 or 0.4)
+        b.coin.icon:SetDesaturated(frozen or not usable)
+        Style.PaintAccent(b.coin.edge, usable and not frozen and 1 or 0.4)
     end
     b.coin:SetShown(r.coin ~= nil)
+    local calls = r.coin ~= nil and r.pulse == true and not r.on and DUI.Motion.On()
+    if calls ~= b.coin.breath:IsPlaying() then
+        if calls then b.coin.breath:Play() else b.coin.breath:Stop() end
+    end
 end
 
 local function makeLead(box)
@@ -113,8 +130,6 @@ local function makeLead(box)
     b.text = Style.Text(b, Style.SIZE.body, "LEFT")
     b.text:SetPoint("LEFT", b.tick, "RIGHT", 8, 0)
     b.text:SetText(L["I can lead the group"])
-    b:SetPoint("LEFT", box, "LEFT", 0, 0)
-    b:SetPoint("RIGHT", b.text, "RIGHT", 4, 0)
     b:SetScript("OnClick", function()
         if b.frozen then return end
         DUI.Sound.Play("toggle")
@@ -128,26 +143,37 @@ local function makeLead(box)
     return b
 end
 
--- spec.leader: with the lead tick. Returns the box: roles[role], lead, Fill(state).
+-- spec.leader: with the lead tick. spec.only: just the roles your spec has. spec.set(role,
+-- on): saves a tick (the dungeon queue's own by default). Returns the box: roles[role], lead, Fill(state).
 Retail.ROLES_H = SIZE
 function Retail.Roles(parent, spec)
     local box = CreateFrame("Frame", nil, parent)
     box.roles = {}
     for i, role in ipairs(Queue.ROLES) do
-        local b = makeRole(box, role)
+        local b = makeRole(box, role, spec and spec.set or Queue.SetRole)
         b:SetPoint("TOP", box, "TOP", (i - 2) * (SIZE + GAP), 0)
         box.roles[role] = b
     end
     box:SetHeight(SIZE)
     if spec and spec.leader then
         box.lead = makeLead(box)
-        box.lead:ClearAllPoints()
         box.lead:SetPoint("TOPLEFT", box, "TOPLEFT", 0, -SIZE - 8)
         box.lead:SetWidth(200)
         box:SetHeight(SIZE + 30)
     end
     function box.Fill(state)
         for role, b in pairs(box.roles) do fillRole(b, state[role], state.frozen) end
+        if spec and spec.only then
+            local mine = {}
+            for _, role in ipairs(Queue.ROLES) do
+                box.roles[role]:SetShown(state[role].can)
+                if state[role].can then mine[#mine + 1] = box.roles[role] end
+            end
+            for i, b in ipairs(mine) do
+                b:ClearAllPoints()
+                b:SetPoint("TOP", box, "TOP", (i - (#mine + 1) / 2) * (SIZE + GAP), 0)
+            end
+        end
         if box.lead then
             box.lead.on = state.lead.on
             box.lead.tick.SetOn(state.lead.on)

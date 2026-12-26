@@ -6,7 +6,10 @@
 --   starter (a new player in the game's tutorial), fresh (never saw premade groups),
 --   plunder (the event is on), locked = { lfd | lfr | premade | rated | training |
 --   scenario | finder = reason }, listed, members, enabled (true: Daylight UI's window),
---   queue = { ... } (the dungeon queue, tests/lfgqueue.lua: LR.queue is its state).
+--   queue = { ... } (the dungeon queue, tests/lfgqueue.lua: LR.queue is its state),
+--   pvp = { ... } (tests/lfgpvp.lua: LR.pvp is its state), event = { ... }
+--   (Plunderstorm, tests/lfgplunder.lua: LR.plunder is its state), keys = { ... }
+--   (Mythic+, tests/lfgkeys.lua: LR.keys is its state).
 -- A test then plays LR.Key("finder" | "dungeons" | "pvp"), LR.Event(name, ...), and the
 -- functions the game's own buttons call (LR.Call(name, ...)).
 --
@@ -19,6 +22,10 @@
 local stub = require("stub")
 local Blizz = require("blizzard")
 local QW = require("lfgqueue")
+local PW = require("lfgpvp")
+local EW = require("lfgplunder")
+local KW = require("lfgkeys")
+local TW = require("lfgtalk")
 
 local LR = {}
 
@@ -38,7 +45,7 @@ local BASE = { "PVEFrame", "PVEFrameLeftInset", "GroupFinderFrame", "PVPUIFrame"
     "LFGListFrame_BeginFindQuestGroup", "LFGListFrame_BeginFindScenarioGroup", "C_PvP", "C_LFGInfo", "C_LFGList", "C_MythicPlus",
     "C_GameRules", "C_LobbyMatchmakerInfo", "GameRulesUtil", "TimerunningUtil", "PlayerIsTimerunning", "GetMaxLevelForPlayerExpansion",
     "GetNumGroupMembers", "IsInGroup", "UnitLevel", "Kiosk", "JoinArena", "JoinRatedSoloShuffle", "JoinSkirmish",
-    "PVPUI_LoadUI", "ChallengeMode_LoadUI", "UnitFactionGroup", "HideUIPanel", "ShowUIPanel", "SCENARIOS_PVEFRAME",
+    "HonorFrameSpecificList_FindAndSelectBattleground", "LFDMicroButton", "PVPUI_LoadUI", "ChallengeMode_LoadUI", "UnitFactionGroup", "HideUIPanel", "ShowUIPanel", "SCENARIOS_PVEFRAME",
     "RAID_FINDER_PVEFRAME", "MYTHIC_PLUS_TAB_DISABLE_TEXT", "GROUP_FINDER", "WOWLABS_SUB_REQUIRED", "FEATURE_NOT_YET_AVAILABLE",
     "IsTrialAccount", "IsVeteranTrialAccount", "SetPVPRoles", "C_CVar", "C_PlayerInfo", "LFG_LIST_TUTORIAL_ALERT", "EXPANSION_LEVEL" }
 
@@ -75,13 +82,17 @@ local function loadPvp()
     f.getSelection = function() return PVPQueueFrame.selection end
     f.update = function(_, sel) pvpPage(sel) end
     HonorFrame.BonusFrame = {}
+    PW.Page(LR)
+    EW.Page(LR)
     pvpPage(HonorFrame)
+    stub.FireEvent("ADDON_LOADED", "Blizzard_PVPUI")
     return true
 end
 
 local function api()
     _G.Enum = _G.Enum or {}
     Enum.LFGListFilter = { Recommended = 1, NotRecommended = 2, PvE = 4, PvP = 8, Timerunning = 16, CurrentExpansion = 32, CurrentSeason = 64, NotCurrentSeason = 128 }
+    Enum.LFGListDisplayType = { RoleCount = 0, RoleEnumerate = 1, ClassEnumerate = 2, HideAll = 3, PlayerCount = 4, Comment = 5 }
     Enum.PremadeGroupFinderStyle = { Disabled = 0, Mainline = 1, Vanilla = 2 }
     Enum.EventRealmQueues = { None = 0, PlunderstormSolo = 1 }
     _G.C_LFGInfo = { CanPlayerUseGroupFinder = can("finder"), CanPlayerUseLFD = can("lfd"), CanPlayerUseLFR = can("lfr"),
@@ -179,7 +190,7 @@ local function game()
     list.baseFilters = 4
     list.CategorySelection, list.SearchPanel = {}, {}
     _G.PVPUI_LoadUI, _G.ChallengeMode_LoadUI = loadPvp, function()
-        if not _G.ChallengesFrame then frame("ChallengesFrame", pve) end
+        if not _G.ChallengesFrame then KW.Page(LR, frame("ChallengesFrame", pve)) end
         return true
     end
     -- One window in the game's left slot, closed by Escape from there.
@@ -268,16 +279,25 @@ function LR.world(spec)
             for _, name in ipairs(list) do names[#names + 1] = name end
         end
         QW.Names(names)
+        PW.Names(names)
+        EW.Names(names)
+        KW.Names(names)
+        TW.Names(names)
         for _, name in ipairs(names) do had[name] = rawget(_G, name) end
         stub.onReset = stub.onReset or {}
         stub.onReset[#stub.onReset + 1] = function() for _, name in ipairs(names) do rawset(_G, name, had[name]) end end
-        for _, name in ipairs({ "PVPUIFrame", "PVPQueueFrame", "ChallengesFrame", unpack(LR.PAGES.PVPUIFrame) }) do _G[name] = nil end
+        for _, name in ipairs({ "PVPUIFrame", "PVPQueueFrame", "ChallengesFrame", "HonorFrameSpecificList_FindAndSelectBattleground", unpack(LR.PAGES.PVPUIFrame) }) do _G[name] = nil end
         LR.state = { calls = {}, level = spec.level or 90, max = spec.max or 90, season = spec.season ~= false, remix = spec.remix == true,
             scenarios = spec.scenarios == true or spec.remix == true, plunder = spec.plunder == true, trial = spec.trial == true,
             starter = spec.starter == true, seen = { [3] = spec.fresh ~= true },
             locked = spec.locked or {}, listed = spec.listed == true, members = spec.members or 0 }
         api()
         QW.Fill(LR, spec.queue)
+        LR.loadedByUs = nil
+        PW.Fill(LR, spec.pvp)
+        EW.Fill(LR, spec.event)
+        KW.Fill(LR, spec.keys)
+        TW.Fill(LR, spec.talk)
         game()
         if spec.saved ~= false then
             DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { GroupFinder = { enabled = spec.enabled ~= false } } } } }

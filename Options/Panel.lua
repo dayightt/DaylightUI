@@ -1559,7 +1559,8 @@ local function pageHolding(keys)
     end
 end
 
-function Panel.JumpTo(keys)
+-- title: light the title of the card it is on instead of the setting.
+function Panel.JumpTo(keys, title)
     local pf = pageFrames[current]
     if not pf then return {} end
     if searching() then clearSearch() end
@@ -1599,7 +1600,10 @@ function Panel.JumpTo(keys)
         elseif card and card:IsShown() then
             local y = card.offsetY or 0
             local top = y
-            if row:IsShown() then
+            if title and card.head then
+                bottom = math.max(bottom, y + (row.offsetY or 0) + row:GetHeight())
+                lit[1] = card.head
+            elseif row:IsShown() then
                 y = y + (row.offsetY or 0)
                 bottom = math.max(bottom, y + row:GetHeight())
                 rows[#rows + 1] = row

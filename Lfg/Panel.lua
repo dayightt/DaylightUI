@@ -250,19 +250,20 @@ end
 
 -- Save: a name in Daylight UI's own box. A name already used asks before it
 -- overwrites; one that can't be saved says why and asks again.
-function Panel.AskName(initial, why)
+-- book: another window's sets (Filters.BOOK), then painted() draws that window.
+function Panel.AskName(initial, why, book, painted)
     local text = why and (why .. "\n\n" .. L["Name this set of filters:"]) or L["Name this set of filters:"]
     W().Prompt(text, initial or "", function(name)
-        local problem = F().NameProblem(name)
-        if problem then return Panel.AskName(name, F().ProblemText(problem)) end
+        local problem = F().NameProblem(name, book)
+        if problem then return Panel.AskName(name, F().ProblemText(problem), book, painted) end
         local function save()
-            local done = F().SaveSet(name)
+            local done = F().SaveSet(name, book)
             local shownName = (string.match(name, "^%s*(.-)%s*$"):gsub("|", "||"))
             if done == "overwritten" then DUI.Print(string.format(L["Group finder: set \"%s\" overwritten."], shownName))
             elseif done then DUI.Print(string.format(L["Group finder: set \"%s\" saved."], shownName)) end
-            Panel.Paint()
+            if painted then painted() else Panel.Paint() end
         end
-        if F().Exists(string.match(name, "^%s*(.-)%s*$")) then
+        if F().Exists(string.match(name, "^%s*(.-)%s*$"), book) then
             W().Ask({ key = "lfgSetOverwrite",
                 text = string.format(L["You already have a set named \"%s\". It will be overwritten."], (name:gsub("|", "||"))),
                 yes = L["Save"], no = CANCEL or L["Cancel"], onYes = save })

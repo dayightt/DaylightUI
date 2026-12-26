@@ -88,7 +88,8 @@ Names.BY_MAP = {
 
 -- The English name of an activity, or nil when the list doesn't know it.
 function Names.English(activityID)
-    if type(activityID) ~= "number" or DUI.IsSecret(activityID) then return nil end
+    -- The lists are Forever's: retail uses the same numbers for other places.
+    if DUI.IS_RETAIL or type(activityID) ~= "number" or DUI.IsSecret(activityID) then return nil end
     local name = Names.BY_ACTIVITY[activityID]
     if name then return name end
     local a = ns.Data and ns.Data.Activity(activityID)

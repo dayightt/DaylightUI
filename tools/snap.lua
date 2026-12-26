@@ -1664,11 +1664,14 @@ local RECIPES = {
         settle()
         return _G.DaylightUISocial
     end },
-    lfgretail = { about = "retail: the group finder window [page id: dungeons, find:2, group, keys... | pick | raid | scenarios | deserter | locked | badges | plunder | remix]",
+    lfgretail = { about = "retail: the group finder window [page id: dungeons, find:2, group, keys... | pick | find | filters | raidgroups | raid | form | formsmall | formwhy | formlist | mine | minesmall | mineover | minerio | findrio | raidrio | scenarios | deserter | locked | badges | plunder | remix | pvp | pvppick | pvpclosed | rated | ratedteam | ratedoff | ratednew | pvpsmall | ratedsmall | training | trainingpick | whispers | whispersnone | who | whosmall | mplus | mplussmall | mplusseason]",
       game = "retail", world = "lfgretail", without = { "module", "actionbars", "infopanel", "chat", "quests", "bags", "buffs" }, before = function(LR, arg)
-        LR.world({ plunder = arg == "plunder", scenarios = arg == "scenarios", remix = arg == "remix", level = arg == "locked" and 20 or 90,
+        if arg == "find" or arg == "filters" or arg == "raidgroups" or arg == "findrio" or arg == "raidrio" then return require("lfgfind").Sample()() end
+        if arg and arg:find("^form") then return require("lfgfind").FormSample()() end
+        if arg and arg:find("^mine") then return require("lfgfind").MineSample(arg)() end
+        LR.world({ plunder = arg ~= nil and arg:find("^plunder") ~= nil, event = require("lfgplunder").Sample(arg), keys = require("lfgkeys").Sample(arg), scenarios = arg == "scenarios", remix = arg == "remix", level = arg == "locked" and 20 or 90,
             locked = arg == "locked" and { lfr = "Requires level 80.", rated = "Requires level 90.", training = "Requires level 30." } or nil,
-            queue = ({
+            pvp = require("lfgpvp").Sample(arg), queue = ({
                 dungeons = { short = { [2747] = { { tank = true, items = { { "Bonus bag for tanks", 1, 1, "item", 9, 4 } } } } }, pays = { [2747] = { 2, true } }, best = 2747 },
                 pick = { ticked = { [3192] = true, [3105] = true, [3109] = true, [3052] = true }, roleLocks = { [3109] = { [1] = { {} } } } },
                 deserter = { deserter = GetTime() + 1500 },
@@ -1680,6 +1683,9 @@ local RECIPES = {
             })[arg] })()
       end, open = function(DUI, arg, LR)
         local R = DUI.Lfg.Retail
+        if arg == "find" or arg == "filters" or arg == "raidgroups" or arg == "findrio" or arg == "raidrio" then return require("lfgfind").Show(DUI, arg) end
+        if arg and arg:find("^form") then return require("lfgfind").ShowForm(DUI, arg) end
+        if arg and arg:find("^mine") then return require("lfgfind").ShowMine(DUI, arg) end
         if arg == "badges" then
             local P = R.Pages
             P.dungeons = { badge = function() return { text = "4:12", ink = "GOOD", quiet = true } end }
@@ -1691,7 +1697,7 @@ local RECIPES = {
             P.whispers = { badge = function() return { text = "2", ink = "pop" } end }
         end
         local queue = arg == "dungeons" or arg == "pick" or arg == "deserter" or arg == "raid" or arg == "scenarios"
-        R.page = (arg == "locked" or arg == "raid") and "raidfinder" or arg == "scenarios" and arg or queue and "dungeons" or arg and (arg == "group" or arg == "who" or arg:find(":")) and arg or "find:2"
+        R.page = (arg == "locked" or arg == "raid") and "raidfinder" or arg == "scenarios" and arg or queue and "dungeons" or arg and (arg == "group" or arg:find(":")) and arg or "find:2"
         LR.Key("finder")
         LR.Settle(30)
         if arg == "pick" then
@@ -1699,7 +1705,45 @@ local RECIPES = {
             b:GetScript("OnClick")(b)
             LR.Settle(30)
         end
-        if queue then
+        if arg and (arg:find("^whispers") or arg:find("^who")) then
+            local id = arg:find("^whispers") and "whispers" or "who"
+            local TW = require("lfgtalk")
+            local function say(...) TW.Say(...); stub.Advance(240) end
+            if arg ~= "whispersnone" then
+                say("Thessaly", "need a healer?", "Player-1-3"); TW.Say("Thessaly", "On my way", "Player-1-3", true); stub.Advance(480)
+                say("Kordrak", "Inviting now", "Player-1-2")
+                say("Vaelira", "Hey, can you tank instead? Our tank had to go and we have a 12 up right after this one.", "Player-1-1")
+                TW.Say("Vaelira", "Sure, give me two minutes", "Player-1-1", true); TW.Say("Vaelira", "Nice, thank you!", "Player-1-1"); stub.Advance(120)
+            end
+            R.Groups.known[7] = { id = 7, leaderName = "Vaelira", title = "Altar of Fangs +12 chill" }
+            stub.Key(function() R.rail.rows[id]:Click() end)
+            LR.Settle(30)
+            if arg:find("small$") then R.frame:SetSize(R.MIN_W, R.MIN_H); R.frame.goalW = R.MIN_W end
+            local page = R.frame.pages[id]
+            page:SetSize(R.frame:GetWidth() - DUI.Win.RAIL_INSET - DUI.Win.RAIL_W, R.frame:GetHeight() - DUI.Win.HEADER - 1)
+            page.table.view:GetScript("OnSizeChanged")(page.table.view)
+            page.card.body.scroll:SetSize(242, 300)
+            page.card.body:ScrollTo(0)
+            LR.Settle(60)
+            return R.frame
+        end
+        local pvp = arg and (arg:find("^pvp") and "quick" or arg:find("^rated") and "rated" or arg:find("^training") and "training" or arg:find("^plunder") and "plunder" or arg:find("^mplus") and "keys")
+        if pvp then
+            -- The game fades the old title out by itself, which a picture can't show.
+            DUI.Motion.Swap = function(fs, text) fs:SetText(text) end
+            stub.Key(function() LR.Call("PVEFrame_ShowFrame", "PVPUIFrame"); R.rail.rows[pvp]:Click() end)
+            LR.Settle(30)
+            if arg:find("small$") then R.frame:SetSize(R.MIN_W, R.MIN_H); R.frame.goalW = R.MIN_W end
+            local page = R.frame.pages[pvp]
+            if pvp == "plunder" then page.under:SetSize(R.frame:GetWidth() - DUI.Win.RAIL_W - 290, 300) end
+            if arg:find("pick$") then page.view = "pick"; page.mine.pick = arg == "pvppick" and 3 or 5001 end
+            if pvp == "keys" then page.main:SetSize(R.frame:GetWidth() - DUI.Win.RAIL_W - 270 - 34, R.frame:GetHeight() - 89) end
+            if arg == "ratedteam" then page.mine = "2v2" end
+            if arg == "pvpclosed" then page.mine.modes = "epic" end
+            page.Refill()
+            LR.Settle(60)
+        end
+        if queue or pvp and pvp ~= "keys" then
             -- The fake game never runs OnSizeChanged, which sizes the list.
             local page = R.frame.pages[R.frame.current]
             page:SetSize(R.frame:GetWidth() - DUI.Win.RAIL_INSET - DUI.Win.RAIL_W, R.frame:GetHeight() - DUI.Win.HEADER - 1)
