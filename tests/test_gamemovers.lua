@@ -204,8 +204,8 @@ end)
 local function lootWorld(opts)
     opts = opts or {}
     local layouts = {}
-    local DUI = stub.Load({ before = function()
-        Enum.EditModeSystem = { ActionBar = 0, LootFrame = 10, LossOfControl = 28, TimerBars = 17 }
+    local DUI = stub.Load({ game = opts.game, before = function()
+        Enum.EditModeSystem = { ActionBar = 0, LootFrame = 10, LossOfControl = 28, TimerBars = 17, ExtraAbilities = 5 }
         Enum.EditModeLossOfControlSetting = { Size = 0 }
         Enum.EditModeTimerBarsSetting = { Size = 0 }
         Enum.EditModeLayoutType = { Preset = 0, Account = 1 }
@@ -228,10 +228,15 @@ local function lootWorld(opts)
             return { system = 17, isInDefaultPosition = true, settings = {},
                      anchorInfo = { point = "TOP", relativeTo = "UIParent", relativePoint = "TOP", offsetX = 0, offsetY = -100 } }
         end
+        -- The extra action button's holder, stacked with the game's bottom bars.
+        local function extra()
+            return { system = 5, isInDefaultPosition = true, settings = {},
+                     anchorInfo = { point = "BOTTOM", relativeTo = "UIParent", relativePoint = "BOTTOM", offsetX = 0, offsetY = 45 } }
+        end
         _G.EditModePresetLayoutManager = { GetCopyOfPresetLayouts = function()
-            return { { layoutIndex = 1, layoutType = 0, layoutName = "Modern", systems = { loot(), cc(), timers() } } }
+            return { { layoutIndex = 1, layoutType = 0, layoutName = "Modern", systems = { loot(), cc(), timers(), extra() } } }
         end }
-        layouts.list = { { layoutType = 1, layoutName = opts.layoutName or "DaylightUI - DPS/Tank", systems = { loot(opts.movedInEditMode), cc(), timers() } } }
+        layouts.list = { { layoutType = 1, layoutName = opts.layoutName or "DaylightUI - DPS/Tank", systems = { loot(opts.movedInEditMode), cc(), timers(), extra() } } }
         layouts.active = 2
         _G.C_EditMode = {
             GetLayouts = function() return { layouts = CopyTable(layouts.list), activeLayout = layouts.active } end,
@@ -265,6 +270,27 @@ local function lootWorld(opts)
         local t = CreateFrame("Frame", "MirrorTimerContainer", UIParent)
         t:SetPoint("TOP", UIParent, "TOP", 0, -100)
         t:Hide()
+        -- ExtraAbilityContainer.xml and ExtraActionBar.xml: a 52 button in the middle
+        -- of a 256x128 frame that takes the mouse, protected by the button in it.
+        local box = CreateFrame("Frame", "ExtraAbilityContainer", UIParent)
+        box:SetSize(250, 120)
+        box:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        box.systemInfo = { isInDefaultPosition = true }
+        box:Hide()
+        local bar = CreateFrame("Frame", "ExtraActionBarFrame", box)
+        bar:SetSize(256, 128)
+        bar:EnableMouse(true)
+        bar.IsProtected = function() return true end
+        local set = bar.EnableMouse
+        bar.EnableMouse = function(self, on)
+            if InCombatLockdown() then error("blocked: EnableMouse in combat") end
+            return set(self, on)
+        end
+        bar.button = CreateFrame("CheckButton", "ExtraActionButton1", bar)
+        bar.button:SetSize(52, 52)
+        bar.button:EnableMouse(true)
+        if opts.fight then stub.combat = true end
+        if opts.db then opts.db(DaylightUIDB) end
     end })
     stub.RunTimers()
     return DUI, layouts
@@ -731,4 +757,74 @@ T.test("loot rolls: with mouse and keyboard the game's controller roll window ke
     w:Show()
     T.truthy(w:GetFrameStrata() ~= "DIALOG")
     T.falsy(w:IsClampedToScreen())
+end)
+
+-- Retail's extra action button. The game draws a 52 button in a 256x128 frame that
+-- takes the mouse, so spells couldn't be dropped on the bars it covers.
+local EXTRA = "game.ExtraAbilityContainer"
+local function extraEntry(layouts) return layouts.list[1].systems[4] end
+
+T.test("extra action button: only the button takes the mouse, not the empty space around it", function()
+    lootWorld({ game = "retail" })
+    T.falsy(ExtraActionBarFrame:IsMouseEnabled(), "clicks and dragged spells reach what is under it")
+    T.truthy(ExtraActionButton1:IsMouseEnabled(), "the button itself still works")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("extra action button: a reload in a fight waits for its end to free the space", function()
+    lootWorld({ game = "retail", fight = true })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(ExtraActionBarFrame:IsMouseEnabled(), "nothing done in the fight")
+    stub.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    stub.RunTimers()
+    T.falsy(ExtraActionBarFrame:IsMouseEnabled())
+end)
+
+T.test("extra action button: its handle writes the spot into our layout, and a reset takes Daylight UI's own spot", function()
+    local DUI, layouts = lootWorld({ game = "retail" })
+    local e = DUI.Movers.Get(EXTRA)
+    T.truthy(e and e.proxy, "a handle that never moves the frame")
+    DUI.GameMovers.SetEditHome("ExtraAbilityContainer", function() return "BOTTOM", "BOTTOM", 400, 200 end)
+    DUI.Movers.Unlock()
+    local _, _, _, _, hy = DUI.Movers.Handle(EXTRA):GetPoint(1)
+    T.truthy(hy < 0, "low on the screen, not in the middle where the unplaced frame sits")
+    DUI.DB.Positions()[EXTRA] = { -300, 120 }
+    e.onMoved(EXTRA)
+    DUI.Movers.Lock()
+    local a = extraEntry(layouts).anchorInfo
+    T.eq(a.point, "CENTER"); T.eq(a.offsetX, -300); T.eq(a.offsetY, 120)
+    T.eq(extraEntry(layouts).isInDefaultPosition, false, "out of the game's bottom stack")
+    T.eq(stub.Asked(), "reload")
+    T.eq((ExtraAbilityContainer:GetPoint(1)), "CENTER", "never moved by us")
+    T.eq(select(4, ExtraAbilityContainer:GetPoint(1)), 0)
+
+    DUI.Movers.Unlock()
+    DUI.Movers.Reset(EXTRA)
+    DUI.Movers.Lock()
+    a = extraEntry(layouts).anchorInfo
+    T.eq(a.point, "BOTTOM"); T.eq(a.offsetX, 400); T.eq(a.offsetY, 200)
+    local saves = layouts.saves
+    T.truthy(DUI.GameMovers.EditCurrent(layouts.list[1]), "up to date after the reset")
+    DUI.Movers.Unlock(); DUI.Movers.Lock()
+    T.eq(layouts.saves, saves, "nothing more to write")
+end)
+
+T.test("extra action button: nothing changes for a player who never moves it, at any Scale", function()
+    local DUI, layouts = lootWorld({ game = "retail", db = function(db)
+        db.profiles = { ["DPS/Tank"] = { general = { scale = 0.8 } } }
+    end })
+    DUI.DB.General().scale = 0.8
+    DUI.Fire("StyleChanged")
+    stub.RunTimers()
+    T.eq(ExtraAbilityContainer:GetScale(), 1, "the size it had")
+    DUI.Movers.Unlock(); DUI.Movers.Lock()
+    T.isnil(layouts.saves, "nothing written")
+    T.isnil(stub.Asked(), "nothing asked")
+end)
+
+T.test("extra action button: Forever has none, so no handle and nothing touched", function()
+    local DUI = lootWorld({ game = "forever" })
+    T.isnil(DUI.Movers.Get(EXTRA))
+    T.truthy(ExtraActionBarFrame:IsMouseEnabled())
 end)

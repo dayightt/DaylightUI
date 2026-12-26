@@ -550,6 +550,10 @@ function Bars.Enable(mod)
     -- registered, and with the info panel off there would be none.
     DUI.EditMode.Add("actionbars", function() end)
     DUI.EditMode.Add("extra", Bars.FillExtra, Bars.ExtraCurrent)
+    DUI.GameMovers.SetEditHome("ExtraAbilityContainer", function()
+        local d = ns.Shape.Defaults().extra
+        return d.point, d.rel or d.point, d.x, d.y
+    end)
     DUI.EditMode.Add("totem", ns.Totems.FillLayout, ns.Totems.LayoutCurrent)
     DUI.EditMode.Add("leave", ns.Park.FillLayout, ns.Park.LayoutCurrent)
     DUI.SafeCall(ns.Hide.Movers, mod.db)     -- bag bar and micro menu in unlock mode

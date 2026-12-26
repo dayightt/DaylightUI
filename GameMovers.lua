@@ -463,7 +463,29 @@ GM.EDIT_FRAMES = {
       end,
       savedText = function() return L["DaylightUI saved the talking head's position. Reload to put it in place?"] end,
       ownText = function() return L["The talking head's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] end },
+    -- Retail's extra action button and zone abilities, which share one holder. Until
+    -- the game places it (at its default, with no button up) it sits unplaced in the
+    -- middle of the screen, so its handle starts low in the middle, where the button
+    -- shows up. fixed: it keeps the size the game gives it, whatever the Scale.
+    { name = "ExtraAbilityContainer", system = "ExtraAbilities", label = "Extra Action Button", minW = 250, minH = 120,
+      retail = true, fixed = true,
+      home = function(spec)
+          local f = _G[spec.name]
+          local cx, cy = f:GetCenter()
+          local unplaced = not f:IsShown() and not (type(f.systemInfo) == "table" and f.systemInfo.isInDefaultPosition == false)
+          if unplaced or not cx then return 0, 96 + spec.minH / 2 - UIParent:GetHeight() / 2 end
+          local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+          return cx * r - UIParent:GetWidth() / 2, cy * r - UIParent:GetHeight() / 2
+      end,
+      savedText = function() return L["DaylightUI saved the extra action button's position. Reload to put it in place?"] end,
+      ownText = function() return L["The extra action button's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] end },
 }
+
+-- name -> fn() returning the point, relative point, x and y a reset piece takes in
+-- Daylight UI's layout instead of the game's default (the action bars keep the extra
+-- action button off themselves). Without this a reset would never count as done.
+GM.editHomes = {}
+function GM.SetEditHome(name, fn) GM.editHomes[name] = fn end
 
 local editMoved = {} -- name -> spec: handle moved or reset since unlocking
 local editReset = {} -- name -> true: reset this session, so the game's own spot goes back in
@@ -498,6 +520,8 @@ function GM.FillEdit(layout)
         if entry and saved then
             local point, x, y = anchorOf(spec, saved)
             DUI.EditMode.Anchor(entry, point, point, x, y)
+        elseif entry and editReset[spec.name] and GM.editHomes[spec.name] then
+            DUI.EditMode.Anchor(entry, GM.editHomes[spec.name]())
         elseif entry and editReset[spec.name] then
             local preset = DUI.EditMode.PresetSystem(sys, nil)
             if preset and type(preset.anchorInfo) == "table" then
@@ -515,9 +539,16 @@ function GM.EditCurrent(layout)
         local entry = editEntry(layout, spec)
         local saved = DUI.DB.Positions()[GM.Key(spec.name)]
         local a = entry and entry.anchorInfo
-        if entry and saved then
-            local point, x, y = anchorOf(spec, saved)
-            if entry.isInDefaultPosition or type(a) ~= "table" or a.point ~= point or a.relativePoint ~= point
+        local home = editReset[spec.name] and GM.editHomes[spec.name]
+        if entry and (saved or home) then
+            local point, rel, x, y
+            if saved then
+                point, x, y = anchorOf(spec, saved)
+                rel = point
+            else
+                point, rel, x, y = home()
+            end
+            if entry.isInDefaultPosition or type(a) ~= "table" or a.point ~= point or a.relativePoint ~= rel
                 or a.relativeTo ~= "UIParent" or math.abs((a.offsetX or 0) - x) > 1
                 or math.abs((a.offsetY or 0) - y) > 1 then
                 return false
@@ -566,11 +597,14 @@ local function setupEdit()
         local f = _G[spec.name]
         local key = GM.Key(spec.name)
         local sys = Enum.EditModeSystem and Enum.EditModeSystem[spec.system]
-        if type(f) == "table" and f.GetCenter and sys ~= nil and not DUI.Movers.Get(key) then
+        if type(f) == "table" and f.GetCenter and sys ~= nil and not DUI.Movers.Get(key)
+            and (DUI.IS_RETAIL or not spec.retail) then
+            local scale = false
+            if not spec.fixed then scale = function() editSized(spec) end end
             DUI.Movers.Register(f, key, spec.label, nil, { proxy = true,
                 minW = spec.minW, minH = spec.minH, active = spec.active,
                 home = spec.home and function() return spec.home(spec) end or nil,
-                scale = function() editSized(spec) end,
+                scale = scale,
                 onMoved = function()
                     editMoved[spec.name] = spec
                     editReset[spec.name] = DUI.DB.Positions()[key] == nil or nil
@@ -581,8 +615,22 @@ local function setupEdit()
     if any then DUI.EditMode.Add("gamemovers", GM.FillEdit, GM.EditCurrent) end
 end
 
+-- The extra action button is 52 wide, but the game puts it in a 256x128 frame that
+-- takes the mouse, so clicks and dragged spells never reached the bars around it.
+-- Only the button takes the mouse now. The frame is protected by the button in it.
+function GM.FreeExtraSpace()
+    local f = _G.ExtraActionBarFrame
+    if not DUI.IS_RETAIL or type(f) ~= "table" or not f.EnableMouse then return end
+    if InCombatLockdown() then
+        DUI.AfterCombat(GM.FreeExtraSpace, "gamemovers:extra")
+        return
+    end
+    f:EnableMouse(false)
+end
+
 function GM.Setup()
     DUI.SafeCall(setupEdit)
+    DUI.SafeCall(GM.FreeExtraSpace)
     for _, spec in ipairs(GM.FRAMES) do
         local f = _G[spec.name]
         local key = GM.Key(spec.name)
