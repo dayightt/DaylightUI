@@ -1823,6 +1823,7 @@ function Widget:GetTextureFileID()
 end
 -- The client refuses secret times in SetCooldown from tainted code (ActionButton.lua),
 -- and any code on an addon frame is tainted. Frames the game owns (__game) aren't checked.
+function Widget:Pause() self.__paused = true end   -- a cooldown stops where it is
 function Widget:SetCooldown(start, duration, modRate)
     if isSecret(start) or isSecret(duration) or isSecret(modRate) then
         local owner = self.__parent
