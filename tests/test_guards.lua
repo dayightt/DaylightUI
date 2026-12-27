@@ -180,6 +180,73 @@ local function ambiguousLines(text)
     return found
 end
 
+-- A yes/no the game hides goes whole into SetAlphaFromBoolean and its kind. Testing
+-- it for truth on the way there ("on and flag or nil") errors in game, and the fake
+-- game can't trap that because its secrets are tables, so truthy. A function that
+-- asks IsSecret about the value first may test it.
+local HIDDEN_ANSWERS = { "AtYou", "PlayerIsSpellTarget", "IsSpellImportant", "important" }
+
+local function truthTests(text)
+    local lines, out, first = {}, {}, 1
+    for l in (codeOnly(text) .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = l end
+    local function check(last)
+        local names, body = {}, table.concat(lines, "\n", first, last)
+        for n in body:gmatch(":Set%w*FromBoolean%(([%a_][%w_]*),") do names[n] = true end
+        for _, fn in ipairs(HIDDEN_ANSWERS) do
+            for n in body:gmatch("([%a_][%w_]*) = [%w_%.]*%f[%w_]" .. fn .. "%(") do names[n] = true end
+        end
+        for n in pairs(names) do
+            if body:find("[sS]ecret%w*%(" .. n .. "%)") then names[n] = nil end
+        end
+        for i = first, last do
+            local l = " " .. lines[i] .. " "
+            local bad = false
+            for n in pairs(names) do
+                local own = "[^%w_%.:]" .. n
+                bad = bad or l:find("[%(,=]%s*" .. n .. " and ") or l:find("[%(,]%s*" .. n .. " or ")
+                    or l:find("%f[%w]and " .. n .. " and ") or l:find("%f[%w]and " .. n .. " or ")
+                    or l:find("%f[%w]or " .. n .. " and ") or l:find("if " .. n .. " ") and not l:find(own .. " [=~<>]")
+                    or l:find("%f[%w]not " .. n .. "[^%w_%.:%[%(]") or l:find("%f[%w]and " .. n .. " then")
+            end
+            for _, fn in ipairs(HIDDEN_ANSWERS) do
+                bad = bad or l:find("%f[%w_]" .. fn .. "%b() and ") or l:find("%f[%w_]" .. fn .. "%b() or ")
+                    or l:find("%f[%w_]" .. fn .. "%b() then")
+            end
+            if bad then out[#out + 1] = i end
+        end
+        first = last + 1
+    end
+    for i = 2, #lines do
+        if lines[i]:find("^function") or lines[i]:find("^local function") then check(i - 1) end
+    end
+    check(#lines)
+    return out
+end
+
+T.test("guards: the hidden yes/no check finds a truth test, and only that", function()
+    local function n(s) return #truthTests(s) end
+    T.eq(n("local you = CT.AtYou(u)\npaint(on == true and you or nil)"), 1)
+    T.eq(n("paint(on == true and important(id) or nil)"), 1)
+    T.eq(n("if you then return end\nt:SetAlphaFromBoolean(you, 1, 0)"), 1)
+    T.eq(n("local a = not you\nt:SetAlphaFromBoolean(you, 1, 0)"), 1)
+    T.eq(n('if on and type(you) ~= "nil" then t:SetAlphaFromBoolean(you, 1, 0) end'), 0)
+    T.eq(n("if isSecret(you) then t:SetAlphaFromBoolean(you, 1, 0) elseif you then x() end"), 0)
+    T.eq(n("function a() t:SetAlphaFromBoolean(you, 1, 0) end\nfunction b(you) return you and 1 or 0 end"), 0)
+end)
+
+T.test("guards: no shipped file tests a hidden yes/no for truth", function()
+    local bad = {}
+    for _, path in ipairs(shippedFiles()) do
+        local f = assert(io.open(path, "rb"))
+        local text = f:read("*a"):gsub("\r", "")
+        f:close()
+        for _, n in ipairs(truthTests(text)) do
+            bad[#bad + 1] = path .. ":" .. n .. " tests a yes/no the game can hide: ask type(x) ~= \"nil\" and pass it on whole"
+        end
+    end
+    if #bad > 0 then error("\n  " .. table.concat(bad, "\n  "), 0) end
+end)
+
 T.test("guards: the ambiguous-syntax check finds what Lua 5.1 refuses, and only that", function()
     T.deq(ambiguousLines("local a = b\n(c or d)()\n"), { 2 })
     T.deq(ambiguousLines("f(x)\n    (g)()\n"), { 2 })

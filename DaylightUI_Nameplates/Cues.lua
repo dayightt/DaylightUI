@@ -122,9 +122,12 @@ function Cues.ShowCast(p)
     c.target:SetAlpha(1)
     if not cue then return end
     if c.friendly or not Cues.CastOn(cfg) then cue:Hide() return end
-    local you
+    -- Kept to plain ifs on the settings: "on and you or nil" would test the secret.
+    local you, glowYou, imp
     if cfg.youGlow == true or cfg.youText == true then you = DUI.CastTarget.AtYou(p.unit) end
-    paintCast(cue, cfg.youGlow == true and you or nil, cfg.importantGlow == true and important(c.spellID) or nil, cfg)
+    if cfg.youGlow == true then glowYou = you end
+    if cfg.importantGlow == true then imp = important(c.spellID) end
+    paintCast(cue, glowYou, imp, cfg)
     if cfg.youText == true and type(you) ~= "nil" then
         cue.you:SetAlphaFromBoolean(you, 1, 0)
         c.target:SetAlphaFromBoolean(you, 0, 1)

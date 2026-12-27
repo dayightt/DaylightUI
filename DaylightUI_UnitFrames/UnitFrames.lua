@@ -4804,7 +4804,9 @@ function UF.ApplyThreat(f, level, flag)
         end
         -- An elite's dragon keeps its color and its eyes catch fire (UF.PaintElite).
         f.threatNow = (c and ring) and c or nil
-        f.threatFlag = ring and flag or nil
+        -- The flag can be secret, so it's handed over without being tested.
+        f.threatFlag = nil
+        if ring then f.threatFlag = flag end
         UF.PaintElite(f)
         ns.Socket.Threat(f, f.threatNow, f.threatFlag)
     end
