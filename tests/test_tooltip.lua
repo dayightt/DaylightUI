@@ -3067,6 +3067,19 @@ T.test("tooltip: leaving something in the world, its ghost fades as it's muted",
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("tooltip: an owner whose place is hidden can't say if the mouse is on it, and nothing errors", function()
+    login()
+    local G = stub.tooltip.TipGhost
+    local owner = CreateFrame("Frame", nil, UIParent)
+    owner:Show()
+    local tip = { GetOwner = function() return owner end }
+    function owner:IsMouseOver() return stub.Secret(true) end
+    T.eq(G.Refilling(tip), true, "it may be a refill, so no goodbye copy")
+    function owner:IsMouseOver() return false end
+    T.eq(G.Refilling(tip), false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: 1.12's lines fall back to plain lines in the Simple look", function()
     login(itemWorld)
     local at = withLines(GameTooltip)

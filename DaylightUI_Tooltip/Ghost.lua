@@ -291,7 +291,10 @@ function Ghost.Refilling(tip)
     -- A compare tooltip goes and comes back with the tooltip it belongs to.
     if type(owner.shoppingTooltips) == "table" and owner ~= tip then return Ghost.Refilling(owner) end
     if type(owner.IsMouseOver) ~= "function" or type(owner.IsVisible) ~= "function" then return false end
-    return owner:IsVisible() == true and owner:IsMouseOver() == true
+    if owner:IsVisible() ~= true then return false end
+    -- Hidden for a frame placed by something hidden. It may be a refill then.
+    local over = owner:IsMouseOver()
+    return isSecret(over) or over == true
 end
 
 -- The tooltip is going: from its OnHide, or as it's muted when the mouse
