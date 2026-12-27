@@ -704,34 +704,43 @@ function Plate.AddGleam(ring)
     end
 end
 
-local function placeGleams(ring, p, right)
-    local gl = ring.gleams
-    if not gl then return end
+-- Hung on the edges' right ends, so they ride along as the edges grow.
+local function hangGleams(ring)
     local G = Plate.GLEAM
-    local a = (p < 0.08 and p / 0.08) or (p > Plate.WIPE_RIGHT and (1 - right)) or 1
-    a = a * G.alpha
-    for key, g in pairs(gl) do
+    for key, gl in pairs(ring.gleams or {}) do
         local edge = ring.pieces[key]
-        g.blob:ClearAllPoints()
-        g.blob:SetPoint("CENTER", edge, "RIGHT", 0, 0)
-        g.blob:SetSize(G.width, G.height)
-        g.blob:SetAlpha(a)
-        g.blob:SetShown(a > 0)
-        g.tail:ClearAllPoints()
-        g.tail:SetPoint("TOPRIGHT", edge, "TOPRIGHT", 0, 0)
-        g.tail:SetPoint("BOTTOMRIGHT", edge, "BOTTOMRIGHT", 0, 0)
-        -- Never longer than the edge drawn so far, or it would poke out past the plate's
-        -- left end as the sweep starts.
-        g.tail:SetWidth(math.max(0.001, math.min(G.tail, edge:GetWidth())))
-        g.tail:SetAlpha(a)
-        g.tail:SetShown(a > 0)
+        gl.blob:ClearAllPoints()
+        gl.blob:SetPoint("CENTER", edge, "RIGHT", 0, 0)
+        gl.blob:SetSize(G.width, G.height)
+        gl.tail:ClearAllPoints()
+        gl.tail:SetPoint("TOPRIGHT", edge, "TOPRIGHT", 0, 0)
+        gl.tail:SetPoint("BOTTOMRIGHT", edge, "BOTTOMRIGHT", 0, 0)
     end
 end
 
+-- One edge's gleam at strength a, its edge drawn `width` far. The tail is never
+-- longer than that, or it would poke out past the plate's left end as the sweep starts.
+local function stepGleam(gl, a, width)
+    local tail = math.max(0.001, math.min(Plate.GLEAM.tail, width))
+    if gl.tailWidth ~= tail then
+        gl.tailWidth = tail
+        gl.tail:SetWidth(tail)
+    end
+    if gl.alpha == a then return end
+    gl.alpha = a
+    gl.blob:SetAlpha(a)
+    gl.tail:SetAlpha(a)
+    if gl.lit == (a > 0) then return end
+    gl.lit = a > 0
+    gl.blob:SetShown(gl.lit)
+    gl.tail:SetShown(gl.lit)
+end
+
 local function hideGleams(ring)
-    for _, g in pairs(ring.gleams or {}) do
-        g.blob:Hide()
-        g.tail:Hide()
+    for _, gl in pairs(ring.gleams or {}) do
+        gl.alpha, gl.lit = nil, nil
+        gl.blob:Hide()
+        gl.tail:Hide()
     end
 end
 
@@ -3565,54 +3574,85 @@ local function crop(tex, tc, width, k)
     tex:SetAlpha(k > 0 and 1 or 0)
 end
 
--- A right corner, hung by its left edge so it grows outward.
-local function capCorner(ring, key, point, cut, y, run)
-    local tex, g = ring.pieces[key], ring.edges
-    local size = g.depth + g.r
-    local tc = (ring.soft and RING_COORDS[key]) or (g.r > 0 and Style.SHELL_ART.CORNER_COORDS[key]) or WHOLE
-    tex:ClearAllPoints()
-    tex:SetPoint(point, g.frame, key, -cut - g.r, y)
-    crop(tex, tc, size, size > 0 and math.max(0, math.min(1, run / size)) or 1)
+local function capCoords(ring, key)
+    return (ring.soft and RING_COORDS[key]) or (ring.edges.r > 0 and Style.SHELL_ART.CORNER_COORDS[key]) or WHOLE
+end
+
+-- The right corners, hung by their left edges so they grow outward.
+local function capHang(ring)
+    local e, g = ring.pieces, ring.edges
+    e.TOPRIGHT:ClearAllPoints()
+    e.TOPRIGHT:SetPoint("TOPLEFT", g.frame, "TOPRIGHT", -g.topCut - g.r, g.depth)
+    e.BOTTOMRIGHT:ClearAllPoints()
+    e.BOTTOMRIGHT:SetPoint("BOTTOMLEFT", g.frame, "BOTTOMRIGHT", -g.bottomCut - g.r, -g.depth)
 end
 
 -- The right end with the front `run` past where its corners begin.
 local function capStep(ring, run)
-    local g = ring.edges
-    local depth, r = g.depth, g.r
-    capCorner(ring, "TOPRIGHT", "TOPLEFT", g.topCut, depth, run)
-    capCorner(ring, "BOTTOMRIGHT", "BOTTOMLEFT", g.bottomCut, -depth, run)
-    crop(ring.pieces.RIGHT, ring.soft and RING_COORDS.RIGHT or WHOLE, depth,
-        depth > 0 and math.max(0, math.min(1, (run - r) / depth)) or 1)
+    local e, g = ring.pieces, ring.edges
+    local depth, size = g.depth, g.depth + g.r
+    local k = size > 0 and math.max(0, math.min(1, run / size)) or 1
+    crop(e.TOPRIGHT, capCoords(ring, "TOPRIGHT"), size, k)
+    crop(e.BOTTOMRIGHT, capCoords(ring, "BOTTOMRIGHT"), size, k)
+    crop(e.RIGHT, ring.soft and RING_COORDS.RIGHT or WHOLE, depth,
+        depth > 0 and math.max(0, math.min(1, (run - g.r) / depth)) or 1)
 end
 
--- One long edge: `at` of the way to the right corner, then `run` on under its curve.
+-- One long edge: `at` of the way to the right corner, then `run` on under its
+-- curve. Returns how far it's drawn.
 local function edgeStep(ring, tex, room, full, at, run)
     local width = math.min(full, room * at + run)
-    tex:SetWidth(math.max(0.001, width))
+    local drawn = math.max(0.001, width)
+    tex:SetWidth(drawn)
     -- A gradient edge keeps its colors in place: cropped, not squeezed.
     if not ring.soft then tex:SetTexCoord(0, full > 0 and math.max(0, width / full) or 1, 0, 1) end
+    return drawn
 end
 
+-- Everything about a sweep that stays the same from one frame to the next: the
+-- anchors, and how far each edge has to go. Kept on ring.edges, which
+-- Plate.LayoutRing makes anew, so a new layout is hung again.
+local function wipeHang(ring, g, w)
+    local e = ring.pieces
+    g.hung, g.run = w, nil
+    g.top = w - g.topStart - g.topCut - g.r
+    g.bottom = w - g.bottomStart - g.bottomCut - g.r
+    g.along, g.cap = math.max(0, (g.top + g.bottom) / 2), g.depth + g.r
+    e.TOP:ClearAllPoints()
+    e.TOP:SetPoint("BOTTOMLEFT", g.frame, "TOPLEFT", g.topStart, 0)
+    e.BOTTOM:ClearAllPoints()
+    e.BOTTOM:SetPoint("TOPLEFT", g.frame, "BOTTOMLEFT", g.bottomStart, 0)
+    capHang(ring)
+    hangGleams(ring)
+end
+
+-- Runs every frame of a sweep, on your old and new target's plates at once, so
+-- it only touches what moved.
 local function wipeStep(ring, p)
     ring.wipeP = p
     local e, g = ring.pieces, ring.edges
     if not g then return end
     local w = g.frame:GetWidth()
+    if g.hung ~= w then wipeHang(ring, g, w) end
     -- The edges run to the corners, then the right end takes over at the same speed.
-    local top = w - g.topStart - g.topCut - g.r
-    local bottom = w - g.bottomStart - g.bottomCut - g.r
-    local along, cap = math.max(0, (top + bottom) / 2), g.depth + g.r
+    local along, cap = g.along, g.cap
     local front = (along + cap) * p
     local at = along > 0 and math.min(1, front / along) or 1
     local run = p >= 1 and cap or math.max(0, front - along)
-    e.TOP:ClearAllPoints()
-    e.TOP:SetPoint("BOTTOMLEFT", g.frame, "TOPLEFT", g.topStart, 0)
-    edgeStep(ring, e.TOP, top, w - g.topStart - g.topEnd, at, run)
-    e.BOTTOM:ClearAllPoints()
-    e.BOTTOM:SetPoint("TOPLEFT", g.frame, "BOTTOMLEFT", g.bottomStart, 0)
-    edgeStep(ring, e.BOTTOM, bottom, w - g.bottomStart - g.bottomEnd, at, run)
-    capStep(ring, run)
-    placeGleams(ring, p, math.max(0, math.min(1, (p - Plate.WIPE_RIGHT) / (1 - Plate.WIPE_RIGHT))))
+    local top = edgeStep(ring, e.TOP, g.top, w - g.topStart - g.topEnd, at, run)
+    local bottom = edgeStep(ring, e.BOTTOM, g.bottom, w - g.bottomStart - g.bottomEnd, at, run)
+    if g.run ~= run then
+        g.run = run
+        capStep(ring, run)
+    end
+    local gl = ring.gleams
+    if not gl then return end
+    local a = 1
+    if p < 0.08 then a = p / 0.08
+    elseif p > Plate.WIPE_RIGHT then a = math.max(0, 1 - (p - Plate.WIPE_RIGHT) / (1 - Plate.WIPE_RIGHT)) end
+    a = a * Plate.GLEAM.alpha
+    stepGleam(gl.TOP, a, top)
+    stepGleam(gl.BOTTOM, a, bottom)
 end
 
 Plate.WipeStep = wipeStep
@@ -3622,6 +3662,8 @@ local function wipeDone(ring)
     local e, g = ring.pieces, ring.edges
     hideGleams(ring)
     if not g then return end
+    g.hung = nil
+    capHang(ring)
     capStep(ring, g.depth + g.r)
     if not ring.soft then e.TOP:SetTexCoord(0, 1, 0, 1); e.BOTTOM:SetTexCoord(0, 1, 0, 1) end
     e.TOP:ClearAllPoints()

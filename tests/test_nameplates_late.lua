@@ -3525,3 +3525,53 @@ T.test("nameplates: the page has the border and shadow rows, without a second gl
     DaylightUI.Options.ApplyGlobalStyle()
     T.eq(DaylightUI:Get("Nameplates", "frameStyle.global"), true, "Apply global style reaches the plates")
 end)
+
+-- Moving a spot makes the client lay the texture out again, and two marks sweep on
+-- a target switch (the old target's and the new one's). So only sizes may change.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("nameplates (" .. game .. "): the target mark's sweep anchors its pieces once, not every frame", function()
+        stub.Load({ nameplates = true, game = game == "retail" and "retail" or nil, before = world })
+        stub.RunTimers()
+        local a = added("nameplate1")
+        local ring, Plate = a.outline, stub.nameplates.Plate
+        local e, gl, moved = ring.pieces, ring.gleams, 0
+        local all = { gl.TOP.blob, gl.TOP.tail, gl.BOTTOM.blob, gl.BOTTOM.tail }
+        for _, tex in pairs(e) do all[#all + 1] = tex end
+        stub.units.target = stub.units.nameplate1
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        stub.RunTimers()
+        local d = DaylightUI.Motion.Driver()
+        stub.RunOnUpdate(d, 0.02)
+        T.eq(ring.wipeDir, "in", "sweeping")
+        for _, tex in ipairs(all) do
+            for _, name in ipairs({ "SetPoint", "ClearAllPoints" }) do
+                local real = tex[name]
+                tex[name] = function(...) moved = moved + 1; return real(...) end
+            end
+        end
+        local before = e.TOP:GetWidth()
+        for _ = 1, 5 do stub.RunOnUpdate(d, 0.02) end
+        T.eq(ring.wipeDir, "in", "still sweeping")
+        T.truthy(e.TOP:GetWidth() > before, "the edge grew")
+        T.eq(moved, 0, "and nothing was anchored again")
+        -- Laid out anew halfway: the pieces go to the new spots, not the old ones.
+        Plate.LayoutRing(ring, a.hp, 3, 0, 7, 0)
+        local _, _, _, x, y = e.BOTTOMRIGHT:GetPoint(1)
+        T.eq(e.BOTTOMRIGHT:GetNumPoints(), 1)
+        T.near(x, -7, 1e-6, "the corner follows the new end")
+        T.near(y, -3, 1e-6)
+        T.eq(e.TOP:GetNumPoints(), 1, "the edge still grows from its left end")
+        -- Finished, then off again: hung again for the way back.
+        for _ = 1, 60 do if ring.wipeDir then stub.RunOnUpdate(d, 1 / 60) end end
+        T.eq(e.TOP:GetNumPoints(), 2, "whole")
+        stub.units.target = nil
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        stub.RunOnUpdate(d, 0.1)
+        T.eq(e.TOP:GetNumPoints(), 1, "drawing off")
+        T.truthy(gl.TOP.blob:IsShown(), "with its gleam")
+        for _ = 1, 60 do if ring.wipeDir then stub.RunOnUpdate(d, 1 / 60) end end
+        T.falsy(ring:IsShown(), "gone")
+        T.falsy(gl.TOP.blob:IsShown())
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
