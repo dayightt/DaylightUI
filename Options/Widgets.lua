@@ -139,6 +139,7 @@ end
 
 function W.Font(parent, font, size, color, justify, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY")
+    Style.OwnDots(fs)
     setTrackedFont(fs, font, size, parent, 0.7)
     fs:SetShadowOffset(1, -1)
     fs:SetShadowColor(0, 0, 0, 0.7)

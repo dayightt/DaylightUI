@@ -1967,6 +1967,82 @@ T.test("game text: Daylight UI's own font families keep their font", function()
     _G.CreateFontFamily = nil
 end)
 
+-- The client's Russian font has no U+00B7 (an empty box in game). It keeps its
+-- middle dot under U+2219. Orbitron has neither, only the bullet.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("fonts: a middle dot never draws a box, in " .. game, function()
+        local was = _G.STANDARD_TEXT_FONT
+        local ok, err = pcall(function()
+            _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT___CYR.TTF"
+            local DUI = stub.Load({ game = game })
+            local Style = DUI.Style
+            local words = "Druid · Level 14"
+            local early = Style.Text(UIParent, 12)
+            early:SetText(words)
+            T.eq(stub.Text(early), words, "Expressway has the dot")
+            T.isnil(rawget(early, "SetText"), "and its texts keep the client's own methods")
+            DUI:Set("general", "font", "game")
+            stub.RunTimers()
+            T.eq(Style.FONT, "Fonts\\FRIZQT___CYR.TTF", "the client's Russian font")
+            T.eq(stub.Text(early), "Druid ∙ Level 14", "a text already up follows")
+            for _, fs in ipairs({ Style.Text(UIParent, 12), DUI.Widgets.Font(UIParent, DUI.Widgets.TITLE, 12) }) do
+                fs:SetText(words)
+                T.eq(stub.Text(fs), "Druid ∙ Level 14", "the font's own middle dot")
+                T.eq(fs:GetText(), words, "read back as it was given")
+                fs:SetFormattedText("%s · %d", "Druid", 14)
+                T.eq(stub.Text(fs), "Druid ∙ 14")
+                fs:SetText(stub.Secret(words))
+                T.truthy(issecretvalue(fs:GetText()), "a secret goes through whole")
+                Style.ClearSecret(fs)
+                fs:SetText("Druid")
+                T.eq(fs:GetText(), "Druid")
+            end
+            -- New words rise over a fading copy of the old ones, in the same font.
+            local moving = Style.Text(UIParent, 12)
+            moving:SetPoint("CENTER")
+            moving:SetText(words)
+            DUI.Motion.Swap(moving, "Druid · Level 15")
+            T.eq(stub.Text(moving), "Druid ∙ Level 15")
+            T.truthy(moving.__duiGhost, "the old words fade")
+            T.eq(stub.Text(moving.__duiGhost), "Druid ∙ Level 14", "with no box in them")
+            -- A text of the game's in Daylight UI's font keeps its words.
+            local theirs = UIParent:CreateFontString()
+            Style.DressText(theirs, 12)
+            theirs:SetText(words)
+            T.eq(stub.Text(theirs), words)
+            T.isnil(rawget(theirs, "SetText"), "nothing written on it")
+            DUI:Set("general", "font", "expressway")
+            stub.RunTimers()
+            T.eq(stub.Text(early), words, "the dot is back with a font that has it")
+            DUI:Set("general", "font", "orbitron")
+            stub.RunTimers()
+            T.eq(stub.Text(early), "Druid • Level 14", "Orbitron draws the bullet")
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end)
+        _G.STANDARD_TEXT_FONT = was
+        if not ok then error(err, 0) end
+    end)
+end
+
+-- A font of the player's own can sit in the game's Fonts folder under that name.
+T.test("fonts: a replaced Russian font that has the middle dot keeps it", function()
+    local was = _G.STANDARD_TEXT_FONT
+    local ok, err = pcall(function()
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT___CYR.TTF"
+        local DUI = stub.Load()
+        stub.measure = function(fs) return stub.Text(fs) == "·" and 4 or 9 end
+        T.truthy(DUI.Style.HasDot("Fonts\\FRIZQT___CYR.TTF"), "its dot is narrower than a missing letter")
+        stub.measure = nil
+        DUI:Set("general", "font", "game")
+        stub.RunTimers()
+        local fs = DUI.Style.Text(UIParent, 12)
+        fs:SetText("Druid · Level 14")
+        T.eq(stub.Text(fs), "Druid · Level 14")
+    end)
+    _G.STANDARD_TEXT_FONT, stub.measure = was, nil
+    if not ok then error(err, 0) end
+end)
+
 T.test("fonts: on a Russian client a font with no Russian letters hands over to one that has them", function()
     withLocale("ruRU", function()
         local DUI = stub.Load()

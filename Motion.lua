@@ -1190,6 +1190,7 @@ local function dressGhost(fs, words)
     if not ghost then
         ghost = parent:CreateFontString(nil, layer or "ARTWORK")
         fs.__duiGhost = ghost
+        DUI.Style.OwnDots(ghost)
         local out = ghost:CreateAnimationGroup()
         local rise = out:CreateAnimation("Translation")
         rise:SetOffset(0, Motion.SWAP_LIFT)
@@ -1205,6 +1206,7 @@ local function dressGhost(fs, words)
     end
     ghost:SetDrawLayer(layer or "ARTWORK", sub)
     ghost:SetFont(file, size, flags)
+    DUI.Style.FollowDots(ghost, file)
     ghost:SetTextColor(r, g, b, a)
     local sr, sg, sb, sa = fs:GetShadowColor()
     if type(sr) == "number" and readPlain(sr, sg, sb, sa) then ghost:SetShadowColor(sr, sg, sb, sa) end
@@ -1378,8 +1380,10 @@ local function rollPiece(r, n)
         p:SetWordWrap(false)
         p:SetJustifyH("LEFT")
         r.pieces[n] = p
+        DUI.Style.OwnDots(p)
     end
     p:SetFont(r.file, r.size, r.flags)
+    DUI.Style.FollowDots(p, r.file)
     if r.shadow then
         p:SetShadowColor(r.shadow[1], r.shadow[2], r.shadow[3], r.shadow[4])
         p:SetShadowOffset(r.shadow[5], r.shadow[6])
@@ -1430,10 +1434,12 @@ function Motion.Roll(fs, text, up, who)
         r.holder:EnableMouse(false)
         r.ruler = r.holder:CreateFontString(nil, "ARTWORK")
         r.ruler:SetAlpha(0)
+        DUI.Style.OwnDots(r.ruler)
         fs.__duiRoll = r
     end
     r.file, r.size, r.flags = file, size, flags
     r.ruler:SetFont(file, size, flags)
+    DUI.Style.FollowDots(r.ruler, file)
     local sr, sg, sb, sa = fs:GetShadowColor()
     local sx, sy = fs:GetShadowOffset()
     r.shadow = type(sr) == "number" and type(sx) == "number" and readPlain(sr, sg, sb, sa, sx, sy)

@@ -328,13 +328,112 @@ Style.FONT_ORDER[#Style.FONT_ORDER + 1] = "game"
 Style.FONT_ORDER[#Style.FONT_ORDER + 1] = "arialn"
 Style.FONT = Style.FONTS.expressway.file
 
--- Whether a font file draws the middle dot (a font marked noDot draws a box for it).
--- Fonts that aren't Daylight UI's are taken to have it.
-function Style.HasDot(file)
-    for _, f in pairs(Style.FONTS) do
-        if f.file == file then return f.noDot ~= true end
+-- The middle dot between two words (a class and a level). A few fonts have no
+-- drawing for it and show an empty box: the bundled ones marked noDot, and the
+-- client's own Russian font, which has the same dot under another code. Daylight
+-- UI's texts in those draw the stand-in. Any other font is taken to have the dot.
+do
+local DOT = "\194\183"
+local BULLET = "\226\128\162"     -- U+2022, in every bundled font
+local OPERATOR = "\226\136\153"   -- U+2219, the Russian font's middle dot
+local NOWHERE = "\205\184"        -- U+0378, a code no font draws
+local CLIENT_RUSSIAN = "frizqt___cyr.ttf"
+
+local noDot = {}
+for _, f in pairs(Style.FONTS) do
+    if f.noDot then noDot[string.match(string.lower(f.file), "([^\\/]+)$")] = true end
+end
+
+-- A player can put a font of their own in the game's Fonts folder under the
+-- Russian font's name, and that one may well have the dot. A missing letter is
+-- as wide as any other missing one, so measuring tells them apart.
+local ruler
+local function drawsDot(file)
+    if not ruler then
+        ruler = UIParent:CreateFontString(nil, "ARTWORK")
+        ruler:Hide()
     end
-    return true
+    if ruler:SetFont(file, 40, "") == false then return false end
+    ruler:SetText(DOT)
+    local dot = ruler:GetStringWidth()
+    ruler:SetText(NOWHERE)
+    local missing = ruler:GetStringWidth()
+    if DUI.IsSecret(dot) or DUI.IsSecret(missing) or type(dot) ~= "number" or type(missing) ~= "number" then return false end
+    return math.abs(dot - missing) > 0.1
+end
+
+-- What a font file draws for the middle dot, or nil when it has the dot itself.
+local known = {}
+function Style.DotFor(file)
+    if DUI.IsSecret(file) or type(file) ~= "string" then return nil end
+    local dot = known[file]
+    if dot == nil then
+        local name = string.match(string.lower(file), "([^\\/]+)$")
+        dot = noDot[name] and BULLET or (name == CLIENT_RUSSIAN and not drawsDot(file) and OPERATOR) or false
+        known[file] = dot
+    end
+    return dot or nil
+end
+
+function Style.HasDot(file) return Style.DotFor(file) == nil end
+
+local own = setmetatable({}, { __mode = "k" })      -- texts Daylight UI made
+local swapped = setmetatable({}, { __mode = "k" })  -- text -> { dot, words, set, format, get }
+
+local function hasDot(words)
+    return not DUI.IsSecret(words) and type(words) == "string" and words:find(DOT, 1, true) ~= nil
+end
+
+local function setText(fs, words, ...)
+    local s = swapped[fs]
+    s.words = nil
+    if s.dot and hasDot(words) then
+        s.words = words
+        words = words:gsub(DOT, s.dot)
+    end
+    return s.set(fs, words, ...)
+end
+
+-- Its values may be secret, so only the format's own dots change.
+local function setFormattedText(fs, format, ...)
+    local s = swapped[fs]
+    s.words = nil
+    if s.dot and hasDot(format) then format = format:gsub(DOT, s.dot) end
+    return s.format(fs, format, ...)
+end
+
+-- The words as they were given: code compares them and copies them to texts in other fonts.
+local function getText(fs)
+    local s = swapped[fs]
+    if s.words then return s.words end
+    return s.get(fs)
+end
+
+-- A text made here may draw the stand-in. Never one of the game's: its words
+-- and its table stay untouched.
+function Style.OwnDots(fs) own[fs] = true end
+
+-- The text was emptied by SetToDefaults, not by SetText.
+function Style.ForgetDots(fs)
+    if swapped[fs] then swapped[fs].words = nil end
+end
+
+-- The text is about to be drawn in this file. One that never meets a font
+-- without the dot keeps the client's own methods.
+function Style.FollowDots(fs, file)
+    if not own[fs] then return end
+    local dot, s = Style.DotFor(file), swapped[fs]
+    if not s then
+        if not dot then return end
+        s = { set = fs.SetText, format = fs.SetFormattedText, get = fs.GetText }
+        swapped[fs] = s
+        fs.SetText, fs.SetFormattedText, fs.GetText = setText, setFormattedText, getText
+    end
+    if s.dot == dot then return end
+    s.dot = dot
+    local words = getText(fs)
+    if hasDot(words) then fs:SetText(words) end
+end
 end
 
 -- Clients whose own text is in the Russian alphabet.
@@ -4690,6 +4789,7 @@ function Style.OwnFamily(obj) return ourFamily[obj] == true end
 -- so keep the last check for those texts. GetFont can report any family member,
 -- though, and SetFont would drop the family that supplies the fallback.
 function Style.SetFace(fs, file, size, flags, shadow)
+    Style.FollowDots(fs, file)
     local fam = Style.FontFamily(file, size, flags, shadow)
     if not (fam and fs.SetFontObject and fs.GetFontObject) then
         fs:SetFont(file, size, flags or "")
@@ -4807,6 +4907,7 @@ function Style.ClearSecret(fs)
     local justify = fs:GetJustifyH()
     local shown = fs:IsShown()
     fs:SetToDefaults()
+    Style.ForgetDots(fs)
     fs:SetShown(shown == true)
     fs:SetShadowOffset(Style.TEXT_SHADOW[1], Style.TEXT_SHADOW[2])
     fs:SetDrawLayer("OVERLAY")
@@ -4894,6 +4995,7 @@ end
 -- inside one of Daylight UI's windows follows the window text font automatically.
 function Style.Text(parent, size, justify, font)
     local fs = parent:CreateFontString(nil, "OVERLAY")
+    Style.OwnDots(fs)
     textSize[fs] = size
     if font and DUI.Media and DUI.Media.SLOTS[font] then
         fontSlot[fs] = font

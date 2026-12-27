@@ -283,6 +283,21 @@ T.test("book: the header shows the class and level", function()
     T.eq(B.frame.portrait:IsShown(), true, "the class icon")
 end)
 
+T.test("book: the header's dot is one the client's Russian font can draw", function()
+    local was = _G.STANDARD_TEXT_FONT
+    local ok, err = pcall(function()
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT___CYR.TTF"
+        local B = load()
+        DaylightUI:Set("general", "font", "game")
+        stub.SetUnits({ player = { name = "Thrall", class = "WARRIOR", level = 23, isPlayer = true } })
+        BW.Open(BW.SPELLBOOK)
+        settle()
+        T.eq(stub.Text(B.frame.sub), string.format("%s ∙ Level %d", (UnitClass("player")), 23))
+    end)
+    _G.STANDARD_TEXT_FONT = was
+    if not ok then error(err, 0) end
+end)
+
 T.test("book: without the unit frames, the class icon is our own", function()
     local B = load()
     stub.installedAddOns.JiberishIcons = true
