@@ -575,6 +575,28 @@ local function saveEdit()
     end
 end
 
+-- Test mode's sample of an Edit Mode piece. The game's frame only moves after the
+-- reload, so the sample stands where the handle is instead: at x, y while it is being
+-- dragged, else at its saved spot. False when the piece is on the game's own spot, for
+-- the caller to anchor. A saved spot does nothing on an Edit Mode layout of the
+-- player's own, so there it only counts while unlocked, under the handle.
+function GM.PlaceSample(sample, name, x, y)
+    local r = _G[name]:GetScale()
+    sample:SetScale(r)
+    if not x and (DUI.Movers.unlocked or DUI.EditMode.IsActive()) then x, y = GM.Spot(name) end
+    if not x then return false end
+    sample:ClearAllPoints()
+    sample:SetPoint("CENTER", UIParent, "CENTER", x / r, y / r)
+    return true
+end
+
+-- Tells the samples a piece's handle moved, was reset or sized.
+local function pieceMoved(name, x, y) DUI.Fire("EditPieceMoved", name, x, y) end
+
+DUI.On("UnlockChanged", function()
+    for _, spec in ipairs(GM.EDIT_FRAMES) do pieceMoved(spec.name) end
+end)
+
 -- Unlock mode locks itself when a fight starts, so the write waits for the end.
 DUI.On("UnlockChanged", function(unlocked)
     if unlocked or not next(editMoved) then return end
@@ -590,6 +612,7 @@ editSized = function(spec)
     end
     local s = DUI.Movers.Scale(GM.Key(spec.name))
     scaleTo(f, spec.size and spec.size(f) * s or s)
+    pieceMoved(spec.name)
 end
 
 local function setupEdit()
@@ -606,9 +629,11 @@ local function setupEdit()
                 minW = spec.minW, minH = spec.minH, active = spec.active,
                 home = spec.home and function() return spec.home(spec) end or nil,
                 scale = scale,
+                onDrag = function(x, y) pieceMoved(spec.name, x, y) end,
                 onMoved = function()
                     editMoved[spec.name] = spec
                     editReset[spec.name] = DUI.DB.Positions()[key] == nil or nil
+                    pieceMoved(spec.name)
                 end })
             any = true
         end

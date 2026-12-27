@@ -425,6 +425,52 @@ T.test("talking head: the unlock handle shows, is as big as the version in use, 
     clean()
 end)
 
+-- The sample's or handle's spot from the middle of the screen, in screen units.
+local function spotOf(f)
+    local p, rel, rp, x, y = f:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(rel, UIParent); T.eq(rp, "CENTER")
+    return x * f:GetScale(), y * f:GetScale()
+end
+
+T.test("talking head: in unlock mode the small sample goes where its handle goes, at the handle's size", function()
+    local Head, g = login({ before = function() Enum.EditModeSystem = Enum.EditModeSystem or {}; Enum.EditModeSystem.TalkingHeadFrame = 7 end })
+    local Movers, key = DaylightUI.Movers, "game.TalkingHeadFrame"
+    local active = true
+    DaylightUI.EditMode.IsActive = function() return active end
+    small(true)
+    DaylightUI.SetTestMode(true)
+    Movers.Unlock()
+    local s, h = Head.sample.holder, Movers.Handle(key)
+    -- While it is dragged, before anything is saved.
+    h.GetCenter = function() return UIParent:GetWidth() / 2 - 300, UIParent:GetHeight() / 2 + 120 end
+    h:GetScript("OnDragStart")(h)
+    h:GetScript("OnUpdate")(h, 0.01)
+    local x, y = spotOf(s)
+    T.near(x, -300, 1, "follows the drag"); T.near(y, 120, 1)
+    h:GetScript("OnDragStop")(h)
+    settle()
+    local saved = DaylightUI.DB.Positions()[key]
+    x, y = spotOf(s)
+    T.near(x, saved[1], 1, "dropped with it"); T.near(y, saved[2], 1)
+    -- The wheel sizes it with the frame, and it stays put.
+    h:GetScript("OnMouseWheel")(h, -1)
+    T.truthy(g:GetScale() < 1)
+    T.near(s:GetScale(), g:GetScale(), 0.001)
+    x, y = spotOf(s)
+    T.near(x, saved[1], 1); T.near(y, saved[2], 1)
+    -- Locked: it waits for the reload where the layout will have it, a test later too.
+    Movers.Lock()
+    DaylightUI.SetTestMode(false); DaylightUI.SetTestMode(true)
+    x, y = spotOf(s)
+    T.near(x, saved[1], 1, "still there once locked"); T.near(y, saved[2], 1)
+    -- On an Edit Mode layout of the player's own the head stays the game's to place.
+    active = false
+    DaylightUI.SetTestMode(false); DaylightUI.SetTestMode(true)
+    T.eq(s:GetPoint(1), "BOTTOM", "the game's spot, low in the middle before its first talk")
+    DaylightUI.SetTestMode(false)
+    clean()
+end)
+
 T.test("talking head: normal until a player picks small", function()
     local Head = login()
     T.eq(DaylightUI:Get("Skins", "talkingHeadSize"), "normal")

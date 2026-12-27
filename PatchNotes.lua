@@ -19,6 +19,8 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Tooltips", "Simple and Very simple tooltips say when a creature is rare, elite or a boss, in silver, gold or red", "both" },
         { "Quest tracker", "The quest you follow stays your priority once it's finished, so you can still see where to hand it in", "both" },
+        { "Skins", "The talking head in test mode moves with its /dui unlock handle", "retail" },
+        { "Skins", "The crowd control alert in test mode moves with its /dui unlock handle", "both" },
     } },
     { version = "3.3", date = "2026-12-26", summary = "Retail gets its own group finder: dungeons, raids, Mythic+, PvP and finding a group in one window, plus a smaller talking head and item levels in your bags. Both games can hide buffs that have no timer, do about 40% less work in the background and get a round of fixes.", new = {
         { "Group finder", "Queues, finding or starting a group, PvP, Mythic+, whispers and Who in one window. A button by the X brings back the game's", "retail" },

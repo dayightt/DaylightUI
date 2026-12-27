@@ -568,16 +568,20 @@ local function sample()
     return f
 end
 
+local function placeSample(x, y)
+    local s, g = Head.sample.holder, Head.game
+    if DUI.GameMovers.PlaceSample(s, "TalkingHeadFrame", x, y) then return end
+    s:ClearAllPoints()
+    -- Before its first talk the game's frame may have no place yet.
+    if g:GetCenter() then s:SetPoint("CENTER", g, "CENTER", 0, 0) else s:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 96) end
+end
+
 local function syncTest()
     if not Head.game then return end
     if DUI.testMode and DUI.TestPartShown("talkinghead") then
         local f = sample()
-        local s, g = f.holder, Head.game
-        s:SetScale(g:GetScale())
-        s:ClearAllPoints()
-        -- Before its first talk the game's frame may have no place yet.
-        if g:GetCenter() then s:SetPoint("CENTER", g, "CENTER", 0, 0) else s:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 96) end
-        s:Show()
+        placeSample()
+        f.holder:Show()
         f:Show()
         DUI.SafeCall(f.model.SetUnit, f.model, "player")
         DUI.SafeCall(f.model.SetPortraitZoom, f.model, 1)
@@ -589,6 +593,9 @@ end
 
 DUI.On("TestModeChanged", syncTest)
 DUI.On("TestPartChanged", function(key) if key == "talkinghead" then syncTest() end end)
+DUI.On("EditPieceMoved", function(name, x, y)
+    if name == "TalkingHeadFrame" and Head.sample and Head.sample:IsShown() then placeSample(x, y) end
+end)
 DUI.RegisterTestPart("talkinghead", "Talking head", 88, function() return Head.game ~= nil end)
 
 -- ---------------------------------------------------------------------

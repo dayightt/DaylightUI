@@ -5399,6 +5399,30 @@ T.test("skins: the crowd control alert has a test mode sample on the game's spot
     T.falsy(Alert.sample:IsShown())
 end)
 
+T.test("skins: the crowd control alert's sample goes where its unlock handle goes", function()
+    local LW, game = require("locworld"), nil
+    local Alert = login(function()
+        game = LW.Install()
+        Enum.EditModeSystem = Enum.EditModeSystem or {}
+        Enum.EditModeSystem.LossOfControl = 28
+    end).CcAlert
+    local Movers, key = DaylightUI.Movers, "game.LossOfControlFrame"
+    DaylightUI.EditMode.IsActive = function() return true end
+    DaylightUI.SetTestMode(true)
+    local s = Alert.sample
+    T.eq(select(2, s:GetPoint(1)), game, "never moved: the game's spot")
+    Movers.Unlock()
+    Movers.MoveTo(key, 200, -80)
+    local p, rel, _, x, y = s:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(rel, UIParent)
+    T.near(x, 200, 1); T.near(y, -80, 1)
+    Movers.Reset(key)
+    T.eq(select(2, s:GetPoint(1)), game, "reset: back on the game's spot")
+    Movers.Lock()
+    DaylightUI.SetTestMode(false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("skins: the dressing room drags by its title bar, stays there when the game lays out, right-click puts it back", function()
     local f
     login(function()

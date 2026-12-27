@@ -160,7 +160,6 @@ local function sample()
     local s = Alert.sample
     if s then return s end
     s = CreateFrame("Frame", nil, UIParent)
-    s:SetPoint("CENTER", Alert.game, "CENTER", 0, 0)
     s:SetSize(Alert.game:GetSize())
     s:SetFrameStrata(Alert.game:GetFrameStrata())
     parts(s)
@@ -175,12 +174,19 @@ local function sample()
     return s
 end
 
+local function placeSample(x, y)
+    local s = Alert.sample
+    if DUI.GameMovers.PlaceSample(s, "LossOfControlFrame", x, y) then return end
+    s:ClearAllPoints()
+    s:SetPoint("CENTER", Alert.game, "CENTER", 0, 0)
+end
+
 local function syncTest()
     if not Alert.game then return end
     local on = DUI.testMode and DUI.TestPartShown("ccalert")
     if on then
         local s = sample()
-        s:SetScale(Alert.game:GetScale())
+        placeSample()
         s:Show()
     elseif Alert.sample then
         Alert.sample:Hide()
@@ -189,6 +195,9 @@ end
 
 DUI.On("TestModeChanged", syncTest)
 DUI.On("TestPartChanged", function(key) if key == "ccalert" then syncTest() end end)
+DUI.On("EditPieceMoved", function(name, x, y)
+    if name == "LossOfControlFrame" and Alert.sample and Alert.sample:IsShown() then placeSample(x, y) end
+end)
 DUI.RegisterTestPart("ccalert", "CC alert", 87, function() return Alert.game ~= nil end)
 
 -- Its own switch too: with it off, the game's own alert shows as it always did.
