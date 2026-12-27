@@ -345,3 +345,37 @@ T.test("sound: the Auction House's open and close are swapped for the soft ones"
     T.truthy(open and open.ours == "open" and open.files[1] == 567482, "open: auctionwindowopen.ogg")
     T.truthy(close and close.ours == "close" and close.files[1] == 567499, "close: auctionwindowclose.ogg")
 end)
+
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("sound: a sound the game keeps secret passes by without an error (" .. game .. ")", function()
+        local DUI = stub.Load({ game = game == "retail" and "retail" or nil })
+        -- The client refuses a secret as a table's key; plain Lua doesn't, so the list
+        -- of replaced sounds is given that rule here.
+        local list, hook
+        local real = _G.hooksecurefunc
+        _G.hooksecurefunc = function(name, fn, ...)
+            if name == "PlaySound" then hook = fn end
+            return real(name, fn, ...)
+        end
+        DUI.Sound.enabled = nil
+        DUI.Sound.Enable()
+        _G.hooksecurefunc = real
+        T.truthy(hook, "listens to the game's sounds")
+        for i = 1, 20 do
+            local name, v = debug.getupvalue(hook, i)
+            if name == "byKit" then list = v end
+        end
+        T.truthy(list, "the list of replaced sounds")
+        setmetatable(list, { __index = function(_, k)
+            if issecretvalue(k) then error("attempted to index a table that cannot be indexed with secret keys") end
+        end })
+        -- In the game a secret number still says it's a number.
+        local env = getfenv(hook)
+        setfenv(hook, setmetatable({ type = function(v) return issecretvalue(v) and "number" or type(v) end }, { __index = env }))
+        local ok, err = pcall(hook, stub.Secret(850))
+        setfenv(hook, env)
+        T.truthy(ok, tostring(err))
+        T.truthy(pcall(hook, 1234567), "a plain one it doesn't replace")
+        setmetatable(list, nil)
+    end)
+end

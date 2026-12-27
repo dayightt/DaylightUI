@@ -457,7 +457,8 @@ end
 -- it so Daylight UI's right after isn't heard twice. Never PlaySound from here: under
 -- "game" Daylight UI's plays a kit, which would land back in this hook.
 local function onPlaySound(kit)
-    if type(kit) ~= "number" then return end
+    -- The game keeps some sounds' ids secret in a fight, and a secret can't be looked up.
+    if type(kit) ~= "number" or DUI.IsSecret(kit) then return end
     local r = byKit[kit]
     if not r then return end
     if Sound.Mode(r.ours) == "soft" then Sound.Play(r.ours) else fresh(r.ours) end
