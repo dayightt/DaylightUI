@@ -40,6 +40,10 @@ local function checks(page)
     return out
 end
 local function piece(page, field) for _, p in ipairs(page.panel.body.pieces) do if p[field] then return p end end end
+local function pick(page, key)
+    for _, p in ipairs(page.panel.body.pieces) do for _, b in ipairs(p.picks or {}) do if b:IsShown() and b.key == key then return b end end end
+end
+local function menu(page, i) return piece(page, "menus").menus[i] end
 local function section(page, word) for _, p in ipairs(page.panel.body.pieces) do if p.isSection and string.find(string.lower(p.text:GetText()), string.lower(word), 1, true) then return p end end end
 
 T.test("lfg retail find: a category opens empty and searches from the click", function()
@@ -214,54 +218,49 @@ end)
 T.test("lfg retail find: the filter panel holds the game's whole menu", function()
     local _, page = open({ G(1, {}) })
     T.truthy(page.panel:IsShown())
-    local c = checks(page)
-    T.falsy(c["A healer"] == nil, "the group has a healer"); T.truthy(c["Damage"])
-    T.truthy(c["No " .. tostring((UnitClass("player"))) .. " yet"], "nobody of your class")
-    for _, word in ipairs({ PLAYER_DIFFICULTY1 or "Normal", PLAYER_DIFFICULTY2 or "Heroic", PLAYER_DIFFICULTY6 or "Mythic" }) do T.truthy(c[word], word); T.eq(c[word].tick.on, true, "none picked is all of them") end
-    for i = 1, 4 do T.truthy(c[DaylightUI.Lfg.Data.PlaystyleWord(i)], "playstyle " .. i) end
+    for _, key in ipairs({ "hasTank", "hasHealer", "needsTank", "needsDamage", "needsMyClass" }) do T.truthy(pick(page, key), key) end
+    T.falsy(pick(page, "needsHealer"), "only the roles your class can take are asked for")
+    T.eq(#menu(page, 1).keys, 4); T.eq(#menu(page, 2).keys, 4)
+    has(menu(page, 1).text:GetText(), "Any difficulty"); has(menu(page, 2).text:GetText(), "Any playstyle")
+    click(menu(page, 2))
+    T.eq(DaylightUI.Widgets.menuOwner, menu(page, 2), "and it opens")
     T.eq(#piece(page, "pics").pics, 3, "a nameless dungeon isn't listed")
     has(section(page, "dungeons").text:GetText(), "3 / 3")
-    local rating = piece(page, "input").input
-    T.truthy(rating)
-    -- One line under "needs" and one under "has" say "A tank"; no healer to need for this spec.
-    local needs = 0
-    for _, p in ipairs(page.panel.body.pieces) do for i = 1, 2 do if type(p[i]) == "table" and p[i].tick and p[i]:IsShown() and p[i].text:GetText() == "A healer" then needs = needs + 1 end end end
-    T.eq(needs, 1, "only the roles your class can take are asked for")
+    T.truthy(piece(page, "slider"))
     clean()
 end)
 
-T.test("lfg retail find: a tick saves, doesn't search, and reddens what no longer fits", function()
-    local _, page = open({ G(1, { who = { { "TANK", "WARRIOR", "Protection", true }, { "DAMAGER", "MAGE" }, { "DAMAGER", "MAGE" }, { "DAMAGER", "ROGUE" } } }),
+T.test("lfg retail find: a click saves, doesn't search, and hides what doesn't fit", function()
+    local R, page = open({ G(1, { who = { { "TANK", "WARRIOR", "Protection", true }, { "DAMAGER", "MAGE" }, { "DAMAGER", "MAGE" }, { "DAMAGER", "ROGUE" } } }),
         G(2, { act = 2 }) })
     local n = LR.Calls("Search")
-    click(checks(page)["Damage"])
+    click(pick(page, "needsDamage"))
     T.eq(FW.state.filter.needsDamage, true); T.eq(LR.Calls("Search"), n)
-    T.truthy(row(page, 1).wash:IsShown()); has(row(page, 1).sub:GetText(), "No longer fits your filters")
-    T.falsy(row(page, 2).wash:IsShown())
+    T.eq(order(page), "2")
     has(page.filters.text:GetText(), "1", "the button counts it")
-    click(checks(page)["Damage"])
-    T.falsy(row(page, 1).wash:IsShown())
+    click(pick(page, "needsDamage"))
+    T.eq(order(page), "2 1")
     -- One dungeon off the list.
     local pics = piece(page, "pics").pics
     click(pics[1])
     T.eq(#FW.state.filter.activities, 2)
-    T.truthy(row(page, 1).wash:IsShown()); T.falsy(row(page, 2).wash:IsShown())
+    T.eq(order(page), "2")
     click(section(page, "dungeons").action)
     T.eq(#FW.state.filter.activities, 3)
     click(section(page, "dungeons").action)
-    T.eq(#FW.state.filter.activities, 0); T.falsy(row(page, 1).wash:IsShown(), "none picked means all")
-    click(checks(page)[PLAYER_DIFFICULTY_MYTHIC_PLUS or "Mythic+"])
-    T.truthy(row(page, 1).wash:IsShown())
+    T.eq(#FW.state.filter.activities, 0); T.eq(order(page), "2 1", "none picked means all")
+    local kept = FW.state.filter.difficultyMythicPlus
+    R.Filter.Flip("difficultyMythicPlus")
+    T.eq(FW.state.filter.difficultyMythicPlus, not kept); T.eq(order(page), kept and "" or "2 1")
     clean()
 end)
 
 T.test("lfg retail find: a rating to ask for, and Reset searches", function()
     local _, page = open({ G(1, { leaderOverallDungeonScore = 1500 }), G(2, { leaderOverallDungeonScore = 2500 }) })
-    local e = piece(page, "input").input
-    e:SetFocus(); stub.Key(function() e:SetText("2000"); if e:GetScript("OnTextChanged") then e:GetScript("OnTextChanged")(e, true) end end); LR.Settle(3)
+    local e = piece(page, "slider").slider.box
+    e:SetFocus(); stub.Key(function() e:SetText("2000"); e:GetScript("OnEnterPressed")(e) end); LR.Settle(3)
     T.eq(FW.state.filter.minimumRating, 2000)
-    T.truthy(row(page, 1).wash:IsShown()); T.falsy(row(page, 2).wash:IsShown())
-    T.truthy(e:HasFocus(), "typing goes on")
+    T.eq(order(page), "2")
     e:ClearFocus()
     local n = LR.Calls("Search")
     click(page.panel.reset)
@@ -288,7 +287,7 @@ end)
 
 T.test("lfg retail find: your filters saved as a set, back with a click", function()
     local R, page = open({ G(1, {}) })
-    click(checks(page)["Damage"])
+    click(pick(page, "needsDamage"))
     T.truthy(R.Filter.BOOK.put)
     DaylightUI.Lfg.Filters.SaveSet("My keys", R.Filter.BOOK)
     R.Find.Filtered()
@@ -469,7 +468,7 @@ T.test("lfg retail find: opens in a fight, draws, compares nothing", function()
     click(row(page, page.table.rows[1].id)); hover(row(page, page.table.rows[2].id))
     FW.Update(4); FW.Update(3); LR.Settle(5)
     click(page.filters)
-    click(checks(page)["Damage"])
+    click(pick(page, "needsDamage"))
     click(page.refresh); FW.Answer()
     clean()
     FW.BossFight(false); LR.Event("PLAYER_REGEN_ENABLED"); FW.Answer()

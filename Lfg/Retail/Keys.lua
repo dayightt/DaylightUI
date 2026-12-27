@@ -35,6 +35,14 @@ local function wrap(text, c) return c and Parts.Hex(c) .. text .. "|r" or tostri
 
 -- What the game knows ------------------------------------------------------------------
 
+-- Your season's best run of a dungeon and whether it ran out of time, or nil.
+function Keys.Best(id)
+    local intime, over = ask("C_MythicPlus", "GetSeasonBestForMap", id)
+    local best = intime or over
+    if intime and over and intime.dungeonScore <= over.dungeonScore then best = over end
+    return best, best ~= nil and best == over
+end
+
 -- The season's dungeons, best first: { id, name, icon, art, level, score, time, late,
 -- total, color, fast }. total: your rating there. fast: the quickest run, the one the
 -- game's tooltip shows.
@@ -43,10 +51,8 @@ function Keys.Maps()
     for _, id in ipairs(ask("C_ChallengeMode", "GetMapTable") or {}) do
         local name, _, _, icon, art = ask("C_ChallengeMode", "GetMapUIInfo", id)
         local m = { id = id, name = name or "", icon = icon ~= 0 and icon or NO_ART, art = art ~= 0 and art or nil, level = 0, score = 0 }
-        local intime, over = ask("C_MythicPlus", "GetSeasonBestForMap", id)
-        local best = intime or over
-        if intime and over and intime.dungeonScore <= over.dungeonScore then best = over end
-        if best then m.level, m.score, m.time, m.late = best.level, best.dungeonScore or 0, best.durationSec, best == over end
+        local best, late = Keys.Best(id)
+        if best then m.level, m.score, m.time, m.late = best.level, best.dungeonScore or 0, best.durationSec, late end
         local runs, total = ask("C_MythicPlus", "GetSeasonBestAffixScoreInfoForMap", id)
         if best and total then m.total, m.color = total, rgb(ask("C_ChallengeMode", "GetSpecificDungeonOverallScoreRarityColor", total)) end
         for _, run in ipairs(runs or {}) do

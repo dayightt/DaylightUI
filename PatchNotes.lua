@@ -13,6 +13,7 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Group finder", "Mythic+ groups can be filtered by region (North America, Oceania, Brazil or Latin America, by realm language in Europe), room for your party, Bloodlust, battle rez, and leaders who timed the dungeon or match your rating. Groups that don't fit are hidden at once, and each one shows its leader's region", "retail" },
         { "Setup guide", "Pick No background when it asks how portraits should look. Daylight Special starts on it", "both" },
     }, changed = {
         { "Profiles", "The Daylight Special setup puts the pet bar right above bar 1, and a smaller, plainer pet frame under yours. A profile you already made from it stays as it is", "both" },

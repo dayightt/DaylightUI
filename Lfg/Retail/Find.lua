@@ -28,7 +28,7 @@ Find.Hex = hex
 -- A dungeon's or raid's picture by its map: a key's own icon, else the adventure
 -- guide's. The guide's buttons only fill part of their file, twice as wide as high.
 local keys, guide = nil, {}
-local function keyIcon(map)
+local function keyOf(map)
     if not keys then
         local C = C_ChallengeMode
         local list = C and C.GetMapTable and C.GetMapTable() or {}
@@ -36,11 +36,12 @@ local function keyIcon(map)
         keys = {}
         for _, id in ipairs(list) do
             local _, _, _, icon, _, m = C.GetMapUIInfo(id)
-            if m then keys[m] = icon end
+            if m then keys[m] = { id = id, icon = icon } end
         end
     end
     return keys[map]
 end
+local function keyIcon(map) local k = keyOf(map); return k and k.icon end
 local function guideArt(map)
     if guide[map] == nil then
         local E = C_EncounterJournal
@@ -68,6 +69,14 @@ end
 function Retail.Picture(tex, group)
     local id = (ask("GetAvailableActivities", Data.DUNGEONS, group) or {})[1]
     Find.Square(tex, Groups.Activity(id), Data.DUNGEONS)
+end
+
+-- The level of your best key there this season, or nil.
+function Find.BestKey(group)
+    local info = Groups.Activity((ask("GetAvailableActivities", Data.DUNGEONS, group) or {})[1])
+    local key = info and keyOf(info.mapID or 0)
+    local best = key and Retail.Keys.Best(key.id)
+    return best and best.level or nil
 end
 
 -- For the card: the wide picture and its part, or nil.
@@ -261,7 +270,12 @@ local function subLine(g, fits)
     local key = g.info and g.info.isMythicPlusActivity == true and C_LFGList.GetActivityGroupInfo(g.info.groupFinderActivityGroupID)
     local out = { ink("VALUE", key or Groups.Place(g)) }
     local function add(text) out[#out + 1] = text end
-    if g.leaderName then add(hex(Style.ClassTextColor(g.leaderClass)) .. g.leaderName .. "|r") end
+    if g.leaderName then
+        -- In a dungeon list the region says enough of the realm; hovering names it.
+        local region = g.info and g.info.categoryID == Data.DUNGEONS and Filter.Region(g)
+        local name = region and type(Ambiguate) == "function" and Ambiguate(g.leaderName, "short") or g.leaderName
+        add(hex(Style.ClassTextColor(g.leaderClass)) .. name .. "|r" .. (region and " " .. ink("LABEL", region) or ""))
+    end
     if g.isDelisted then add(ink("BAD", L["No longer listed"])) return table.concat(out, "  ·  ") end
     if not fits then add(ink("DAMAGE", L["No longer fits your filters"])) return table.concat(out, "  ·  ") end
     local style = ns.Data.PlaystyleWord(g.generalPlaystyle)
@@ -475,7 +489,7 @@ end
 
 function Find.Filtered()
     local page = shown()
-    if page then Find.Fill(page) end
+    if page then page.keep = {}; Find.Fill(page) end
 end
 
 -- The page ------------------------------------------------------------------------------------
@@ -589,9 +603,13 @@ local function fillNoteOver(page)
     local title, text, go
     n.act = Find.Search
     local left = Groups.asked and not Groups.searching and rows > 0 and (Groups.failed or Groups.total == 0)
+    local none = rows > 0 and #page.table.rows == 0
     if quiet then title, text = L["You can't look for groups"], quiet
     elseif not (page.at and page.at.category ~= 0) then title, text = L["No groups to look for"], Groups.Nothing()
-    elseif rows > 0 and not left then title = nil
+    elseif none and not left and not Groups.searching then
+        title, text, go = L["No groups match"], string.format(L["Your filters hide all %d groups."], rows), RESET or L["Reset"]
+        n.act = Filter.Reset
+    elseif rows > 0 and not left and not none then title = nil
     elseif Groups.searching then title, text = L["Looking for groups"], SEARCHING or L["Searching..."]
     elseif Groups.failed then title, text, go = L["The search didn't work"], LFG_LIST_SEARCH_FAILED or L["Try again in a moment."], L["Try again"]
     elseif not Groups.asked then title, text, go = page.at and page.at.name or "", L["See who is looking for players right now."], L["Find groups"]
@@ -604,7 +622,7 @@ local function fillNoteOver(page)
     if not title then return end
     -- Only your sign-ups are left: the words go under them.
     n.title:ClearAllPoints()
-    if left then n.title:SetPoint("TOP", n, "TOP", 0, -rows * ROW - 36) else n.title:SetPoint("BOTTOM", n, "CENTER", 0, 8) end
+    if left and not none then n.title:SetPoint("TOP", n, "TOP", 0, -rows * ROW - 36) else n.title:SetPoint("BOTTOM", n, "CENTER", 0, 8) end
     n.title:SetText(title)
     n.text:SetText(text)
     n.go:SetShown(go ~= nil)
@@ -619,14 +637,26 @@ local function fillFoot(page)
     if not why then page.start.SetLabel(listed and L["Back to your group"] or L["Start your own group"]) end
 end
 
+-- Whether a group is on the list is settled by an answer or a change of filter
+-- (page.keep), not in between: one that fills up turns red where it stands instead of
+-- pulling the rows away under the mouse. Your sign-ups are always on it.
 local function rowsOf(page)
-    local out, keep = {}, {}
-    for i, g in ipairs(Groups.rows) do
-        local d = Find.rows[g.id] or { kind = "group", id = g.id }
-        d.g, d.page = g, page
-        out[i], keep[g.id] = d, d
+    local out, rows = {}, {}
+    for _, g in ipairs(Groups.rows) do
+        local keep = page.keep[g.id]
+        if keep == nil then keep = page.filter == nil or g.id == Groups.guest or Filter.Fits(page.filter, g) end
+        if not keep then
+            local s = Groups.State(g)
+            keep = s.on and not s.over
+        end
+        page.keep[g.id] = keep
+        if keep then
+            local d = Find.rows[g.id] or { kind = "group", id = g.id }
+            d.g, d.page = g, page
+            out[#out + 1], rows[g.id] = d, d
+        end
     end
-    Find.rows = keep
+    Find.rows = rows
     return out
 end
 
@@ -634,7 +664,7 @@ end
 function Find.Enter(page, clicked)
     Post.auto = nil
     page.card.Pick(nil)
-    page.fresh = true
+    page.fresh, page.keep = true, {}
     if Find.key ~= page.at.key or not Groups.searching then
         -- The one you came for from Quick Join must not go with the old groups.
         if Find.guest then Groups.rows, Groups.asked = {}, false else Groups.Clear() end
@@ -653,6 +683,7 @@ function Find.Fill(page)
         page.side = "card"
         page.card.Pick(g)
     end
+    if Groups.resort then page.keep = {} end
     Groups.Refresh()
     page.filter = Filter.HasMenu(view) and Filter.Get() or nil
     page.blocked = Groups.Blocked() ~= nil
@@ -679,9 +710,11 @@ function Find.Fill(page)
     layout(page)
     page.box.Fill()
 
-    page.head:SetText(Style.Upper(GROUPS or L["Groups"]) .. (#Groups.rows > 0 and "  " .. ink("LABEL", Groups.searching and (SEARCHING or L["Searching..."]) or tostring(#Groups.rows)) or ""))
+    local rows = rowsOf(page)
+    local hidden = #Groups.rows - #rows
+    page.head:SetText(Style.Upper(GROUPS or L["Groups"]) .. (#Groups.rows > 0 and "  " .. ink("LABEL", Groups.searching and (SEARCHING or L["Searching..."]) or #rows .. (hidden > 0 and "  ·  " .. string.format(L["%d hidden by your filters"], hidden) or "")) or ""))
     Style.InkText(page.head, "pop")
-    page.table:SetRows(rowsOf(page), not page.fresh)
+    page.table:SetRows(rows, not page.fresh)
     page.fresh = nil
     page.table.view:SetAlpha(Groups.searching and 0.4 or 1)
     fillNoteOver(page)

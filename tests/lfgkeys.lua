@@ -72,7 +72,7 @@ function M.Fill(LR, spec)
         RequestLeaders = function() end,
     }, { __index = _G.C_ChallengeMode })
     for k, v in pairs({
-        GetSeasonBestForMap = function(id) local m = map(id); return run(m.intime), run(m.over) end,
+        GetSeasonBestForMap = function(id) local m = map(id); if m then return run(m.intime), run(m.over) end end,
         GetSeasonBestAffixScoreInfoForMap = function(id)
             local m = map(id)
             if not m.total then return end

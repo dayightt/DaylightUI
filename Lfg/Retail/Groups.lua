@@ -74,7 +74,7 @@ end
 
 -- Only from a click or a key: the client refuses it anywhere else.
 function Groups.Search(view)
-    local filter = view.category == Data.DUNGEONS and ask("GetAdvancedFilter") or nil
+    local filter = view.category == Data.DUNGEONS and Retail.Filter.ForSearch() or nil
     Groups.guest = nil
     local ok = DUI.SafeCall(C_LFGList.Search, view.category, view.filters, Groups.Base(view), ask("GetLanguageSearchFilter"), nil, filter)
     Groups.searching, Groups.failed, Groups.asked = ok ~= false, ok == false, true
