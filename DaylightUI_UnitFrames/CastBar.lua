@@ -1106,9 +1106,10 @@ local function paintLocked(h, pal)
     end
     local o = h.lockTex
     if not o then
-        o = h.bar:CreateTexture(nil, "ARTWORK", nil, 2)
+        h.lockGate = Style.FadeGate(h.bar)
+        o = h.lockGate:CreateTexture(nil, "ARTWORK", nil, 2)
         Style.FollowFill(h.bar, o)
-        clipIn(h, o)
+        Style.SameMasks(o, h.bar:GetStatusBarTexture())
         h.lockTex = o
     end
     -- The Daylight fill is a colored picture, so tinted it would still read as the
@@ -1123,7 +1124,7 @@ local function paintLocked(h, pal)
         o:SetVertexColor(1, 1, 1, 1)
         o:SetGradient(G.Orientation(), G.Colors("CAST_LOCKED"))
     end
-    if plainOverFill then o:SetAlpha(1) else o:SetAlphaFromBoolean(ni, 1, 0) end
+    if plainOverFill then h.lockGate:SetAlpha(1) else h.lockGate:SetAlphaFromBoolean(ni, 1, 0) end
     o:Show()
 end
 

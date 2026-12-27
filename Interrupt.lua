@@ -345,15 +345,17 @@ end
 
 -- Cut and moving like the fill, in the fill's own texture. The Daylight fill is a
 -- colored picture that would show through a tint, so it gets a plain one.
+-- Returns the frame it sits on: that is what fades it.
 local function layer(k, which, sub, key)
     local Style, G = DUI.Style, DUI.Gradients
     local t, bar = k[which], k.bar
     if not t then
-        t = bar:CreateTexture(nil, "ARTWORK", nil, sub)
+        local gate = Style.FadeGate(bar)
+        gate:SetAlpha(0)
+        t = gate:CreateTexture(nil, "ARTWORK", nil, sub)
         Style.FollowFill(bar, t)
         Style.SameMasks(t, bar:GetStatusBarTexture())
-        t:SetAlpha(0)
-        k[which] = t
+        k[which], k[which .. "Gate"] = t, gate
     end
     local grain, sweep = Style.BarGrainOf(bar)
     if sweep then t:SetTexture(grain and "Interface\\Buttons\\WHITE8X8" or Style.BAR.fill)
@@ -364,19 +366,19 @@ local function layer(k, which, sub, key)
         t:SetVertexColor(1, 1, 1, 1)
         t:SetGradient(G.Orientation(), G.Colors(key))
     end
-    return t
+    return k[which .. "Gate"]
 end
 
 local function showWait(k, on, glide)
     if not (on or k.wait) then return end
     local M = DUI.Motion
-    local t = k.wait
-    local from = t and k.waitAlpha or 0
-    if on then t = layer(k, "wait", 1, "CAST_WAIT") end
+    local gate = k.waitGate
+    local from = gate and k.waitAlpha or 0
+    if on then gate = layer(k, "wait", 1, "CAST_WAIT") end
     local to = on and 1 or 0
-    M.Tween(t, from, to, glide and M.FAST or 0, function(a)
+    M.Tween(gate, from, to, glide and M.FAST or 0, function(a)
         k.waitAlpha = a
-        t:SetAlpha(a)
+        gate:SetAlpha(a)
     end)
 end
 
@@ -431,7 +433,7 @@ function Interrupt.PaintLook(k, on, locked, glide)
     if type(locked) ~= "nil" and not k.ownGray then
         layer(k, "lock", 2, "CAST_SHIELDED"):SetAlphaFromBoolean(locked, 1, 0)
     elseif k.lock then
-        k.lock:SetAlpha(0)
+        k.lockGate:SetAlpha(0)
     end
     if k.icon then
         if type(locked) == "nil" then

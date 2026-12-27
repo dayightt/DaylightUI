@@ -3693,6 +3693,17 @@ end
 
 function Style.GetFillMask(bar) return fillMask[bar] end
 
+-- A frame over a bar for a layer that fades or that a secret answer shows and
+-- hides. A texture painted as a gradient ignores SetAlpha and
+-- SetAlphaFromBoolean, so its alpha has to go on the frame around it.
+-- It shares the bar's level, so draw layers still decide what lies on top.
+function Style.FadeGate(bar)
+    local gate = CreateFrame("Frame", nil, bar)
+    gate:SetAllPoints(bar)
+    gate:SetFrameLevel(bar:GetFrameLevel())
+    return gate
+end
+
 -- Layers that copy a fill's masks (Style.SameMasks), copied again whenever the
 -- fill's masks change (its bar laid out, its angled end moved).
 local sameOf = setmetatable({}, { __mode = "k" }) -- fill -> { [tex] = true }

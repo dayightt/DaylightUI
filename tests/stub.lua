@@ -1250,6 +1250,23 @@ function Widget:SetAlpha(a)
     end
     self.__alpha = a; self.__vertexAlpha = nil; self.__secretAlpha = isSecret(a) or nil
 end
+-- How solid a texture looks inside top (a frame above it): 0 when it or a frame
+-- between them is hidden. Like the client, a gradient's own colors carry its
+-- alpha and SetAlpha on it does nothing, so only a frame around it can fade it
+-- (seen in game: a chat glow, a heal's gold and a cast bar's gray all stayed on).
+function stub.Drawn(tex, top)
+    if type(tex) ~= "table" or not tex:IsShown() then return 0 end
+    local g = tex.__gradient
+    local a
+    if g then a = math.max(g[2].a or 1, g[3].a or 1) else a = stub.Plain(tex:GetAlpha()) or 1 end
+    local f = rawget(tex, "__parent")
+    while f and f ~= top do
+        if not f:IsShown() then return 0 end
+        a = a * (stub.Plain(f:GetAlpha()) or 1)
+        f = rawget(f, "__parent")
+    end
+    return a
+end
 -- Like the client, the alpha it picks really lands (true -> t, false -> f).
 function Widget:SetAlphaFromBoolean(v, t, f)
     self.__alphaFromBoolean = { v, t, f }

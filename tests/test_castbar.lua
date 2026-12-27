@@ -195,7 +195,10 @@ T.test("a secret interruptible flag lays the locked color over the fill, the cli
     local o = h.lockTex
     T.truthy(o and o:IsShown(), "the overlay shows")
     T.eq(o.__vertex[1], lc[1]); T.eq(o.__vertex[2], lc[2]); T.eq(o.__vertex[3], lc[3])
-    T.truthy(o.__alphaFromBoolean, "its alpha from the secret flag")
+    T.truthy(stub.Drawn(o, h.bar) > 0.99, "shown for a cast nobody can stop")
+    stub.units.player = { cast = { name = "X", notInterruptible = stub.Secret(false), duration = stub.Duration(1) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    T.eq(stub.Drawn(o, h.bar), 0, "hidden for one you can")
     stub.units.player = { cast = { name = "X", notInterruptible = false, duration = stub.Duration(1) } }
     stub.FireEvent("UNIT_SPELLCAST_START", "player")
     T.falsy(o:IsShown(), "a plain flag needs no overlay")
@@ -1374,6 +1377,10 @@ T.test("a cast you can't interrupt runs its own gradient", function()
     local o = h.lockTex
     T.truthy(o.__gradient, "the overlay is a gradient")
     T.near(o.__gradient[2].r, lo.r, 1e-6)
+    T.truthy(stub.Drawn(o, h.bar) > 0.99, "and shows")
+    stub.units.player = { cast = { name = "X", notInterruptible = stub.Secret(false), duration = stub.Duration(1) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    T.eq(stub.Drawn(o, h.bar), 0, "a cast you can stop isn't gray")
 end)
 
 T.test("a secret can't-interrupt cast doesn't keep the Daylight gradient's colors", function()
@@ -2752,7 +2759,14 @@ local function lookWorld(cd, game)
         local out = stub.Plain(v) and t or f
         return issecretvalue(v) and stub.Secret(out) or out
     end
-    local function showing(tex) return tex ~= nil and tex:IsShown() == true and (stub.Plain(tex:GetAlpha()) or 0) > 0.99 end
+    local function showing(tex)
+        if tex == nil then return false end
+        -- What fades it on its own bar, not the frame's own fade around both.
+        local parent = tex:GetParent()
+        local onBar = parent:GetParent()
+        local gated = onBar == ns.targetCastbar.bar or onBar == ns.focusCastbar.bar
+        return stub.Drawn(tex, gated and onBar or parent) > 0.99
+    end
     local function cast(u, ni, reaction)
         local unit = { name = "Mob", reaction = reaction or 2,
             cast = { name = "Fireball", texture = 1, notInterruptible = ni, duration = stub.Duration(2) } }

@@ -1072,12 +1072,12 @@ local function interrupt(on)
 end
 
 -- What the player sees: is a layer over the fill showing?
-local function shows(tex)
-    return tex ~= nil and tex:IsShown() == true and (stub.Plain(tex:GetAlpha()) or 0) > 0.99
+local function shows(p, tex)
+    return tex ~= nil and stub.Drawn(tex, p.cast) > 0.99
 end
-local function blue(p) return p.cast.look ~= nil and shows(p.cast.look.wait) end
-local function gray(p) return p.cast.look ~= nil and shows(p.cast.look.lock) end
-local function padlock(p) return p.cast.look ~= nil and shows(p.cast.look.icon) end
+local function blue(p) return p.cast.look ~= nil and shows(p, p.cast.look.wait) end
+local function gray(p) return p.cast.look ~= nil and shows(p, p.cast.look.lock) end
+local function padlock(p) return p.cast.look ~= nil and shows(p, p.cast.look.icon) end
 
 for _, retail in ipairs({ false, true }) do
     local game = retail and "retail" or "Forever"
