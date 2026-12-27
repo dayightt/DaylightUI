@@ -62,6 +62,7 @@ function RW.Names(BL)
         if b.create then name(b.create, "Create " .. b.name) end
     end
     name({ D.WELL_FED }, "Well Fed")
+    name(D.WELL_FED_ALSO or {}, "Well Fed")
     name({ D.CENSER.buff }, "Magical Awareness")
     name({ D.SLEEPING_BAG.sleeping }, "Sleeping")
     name({ D.CAMP }, "Camp Benefits")

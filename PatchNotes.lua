@@ -14,6 +14,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Setup guide", "Pick No background when it asks how portraits should look. Daylight Special starts on it", "both" },
+        { "Translations", "136 more texts in Korean, for quests and the map (thanks jSeunge)", "both" },
     }, changed = {
         { "Profiles", "The Daylight Special setup puts the pet bar right above bar 1, and a smaller, plainer pet frame under yours. A profile you already made from it stays as it is", "both" },
         { "Group finder", "Mythic+ is near the top of the list now, right under Dungeons", "retail" },
@@ -22,6 +23,10 @@ DUI.PatchNotes = {
         { "Action bars", "The extra action button moves along with its handle in /dui unlock, instead of staying put until you reload", "retail" },
         { "Tooltips", "Simple and Very simple tooltips say when a creature is rare, elite or a boss, in silver, gold or red", "both" },
         { "Quest tracker", "The quest you follow stays your priority once it's finished, so you can still see where to hand it in", "both" },
+        { "Buffs", "In Chinese and French, the Well Fed reminder goes away once you eat, whatever the food (thanks johannjahng)", "forever" },
+        { "Controller", "Put Fishing, Find Minerals and other profession abilities on a button: press X on them in the profession window (thanks lethevimlet)", "forever" },
+        { "Mailbox", "A name you type in full stays when you press Enter or Tab, even when a longer one is on the list (thanks johannjahng)", "both" },
+        { "Mailbox", "In Traditional Chinese, To and Subject no longer end in a broken character (thanks johannjahng)", "both" },
         { "Skins", "The talking head in test mode moves with its /dui unlock handle", "retail" },
         { "Skins", "The crowd control alert in test mode moves with its /dui unlock handle", "both" },
     } },

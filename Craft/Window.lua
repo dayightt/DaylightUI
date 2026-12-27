@@ -923,9 +923,14 @@ end
 
 -- Controller, like the game's crafting footer (Blizzard_ProfessionsFrame.lua): X Create,
 -- held X Create all (Make.PadKeys), right menu button the slot filter, left one the
--- search box. Y is every window's: the recipe's right-click menu (List.Menu).
+-- search box. Y is every window's: the recipe's right-click menu (List.Menu). On an
+-- icon of the Abilities row (Fishing, Find Minerals...) X binds it instead, as in the
+-- spellbook.
 function Craft.PadKeys(f)
     ns.Make.PadKeys(f)
+    table.insert(f.padKeys, 1, { key = "X", label = CONTEXT_ACTION_LABEL_BIND_TO_GAMEPAD_ACTION_BAR or L["Bind"],
+        when = function(b) return ns.Spells.PadSpell(b) ~= nil and not InCombatLockdown() end,
+        run = function(b) ns.Spells.Bind(b) end })
     f.padTabCast = Craft.PadTab
     table.insert(f.padKeys, { key = "A", once = true, secure = function(b)
         for _, t in ipairs(f.tabs or {}) do if t == b then return Craft.PadTab(b) end end
