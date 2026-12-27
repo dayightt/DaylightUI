@@ -112,11 +112,13 @@ function CD.Place(item)
     icon:SetPoint("TOPLEFT", host, "TOPLEFT", T, -T)
     icon:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -T, T)
     icon:SetTexCoord(Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4])
+    if p.use then p.use:SetTexCoord(Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4]) end
     Skin.PaintCdmShell(p.shell)
     -- Icons take the look's shape; a bar's icon stays square.
     if kind(item.Bar) ~= "StatusBar" then
         local overlays = { p.shade }
         if kind(item.OutOfRange) == "Texture" then overlays[2] = item.OutOfRange end
+        overlays[#overlays + 1] = p.use
         Skin.ShapeCdm(p, host, p.shell, icon, overlays, kind(item.Cooldown) == "Cooldown" and { item.Cooldown } or {})
     end
     if kind(item.Cooldown) == "Cooldown" then
@@ -464,7 +466,7 @@ end
 -- (fades, hide on cooldown) whatever draws the piece.
 CD.KEY_LEVEL = 12            -- above the item's cooldown and its text
 local keyLabels = setmetatable({}, { __mode = "k" })   -- item -> its label frame
-local keyed = setmetatable({}, { __mode = "k" })       -- item -> { block, name } currently shown
+local keyed = setmetatable({}, { __mode = "k" })       -- item -> { block, name, id } currently shown
 
 function CD.KeyLabel(item) return keyLabels[item] end
 
@@ -485,13 +487,17 @@ function CD.ClearKey(item)
     if keyLabels[item] then keyLabels[item]:Hide() end
 end
 
--- The keybind text for a piece's icon, or nil; also uses its text keys.
-function CD.KeyText(block, name)
+-- The keybind text for a piece's icon, or nil; also uses its text keys. A proc has
+-- the key of the spell that uses it up (CdmOwn.Uses).
+function CD.KeyText(block, name, id)
     local t = block.iconText or {}
     local on = t.keyShown
     if on == nil then on = ns.Settings().cdmKeybinds == true end
     if on ~= true then return nil, t end
-    local text = ns.Keys.CastKey(name)
+    local Own = ns.CdmOwn
+    local use = id ~= nil and (t.keyShown == true or Own.ProcKeys()) and Own.UseKey(id) or nil
+    -- An icon wearing the other spell's picture goes by that spell's key.
+    local text = block.useIcon and use or ns.Keys.CastKey(name) or use
     -- Controller glyphs (Keys.PadGlyph, |A:...|a) are already short, and a swap
     -- inside one would break its name.
     if text and Skin.LookFor("cdm").shortKeys == true and not text:find("|A:", 1, true) then text = Skin.Shorten(text) end
@@ -508,18 +514,18 @@ end
 
 -- Who's on the list, refilled rather than made anew: every pass comes here.
 -- CD.RepaintKeys reads a pair before PaintKey refills it.
-local function keep(item, block, name)
+local function keep(item, block, name, id)
     local k = keyed[item]
-    if k then k[1], k[2] = block, name else keyed[item] = { block, name } end
+    if k then k[1], k[2], k[3] = block, name, id else keyed[item] = { block, name, id } end
 end
 
-function CD.PaintKey(item, block, name)
-    local text, t = CD.KeyText(block, name)
+function CD.PaintKey(item, block, name, id)
+    local text, t = CD.KeyText(block, name, id)
     if not text then
         -- Stay on the list: a spell off the bar for a moment (a form change) gets
         -- its key back on the next repaint.
         CD.ClearKey(item)
-        keep(item, block, name)
+        keep(item, block, name, id)
         return
     end
     local l = keyLabels[item]
@@ -533,7 +539,7 @@ function CD.PaintKey(item, block, name)
     l:SetFrameLevel(item:GetFrameLevel() + CD.KEY_LEVEL)
     CD.StyleKey(l.text, l, t)
     l.text:SetText(text)
-    keep(item, block, name)
+    keep(item, block, name, id)
     CD.FollowHide(item)
     if not l:IsShown() then
         l:Show()
@@ -545,7 +551,77 @@ end
 function CD.RepaintKeys()
     local now = {}
     for item, k in pairs(keyed) do now[item] = k end
-    for item, k in pairs(now) do CD.PaintKey(item, k[1], k[2]) end
+    for item, k in pairs(now) do CD.PaintKey(item, k[1], k[2], k[3]) end
+    CD.RepaintUses()
+end
+
+-- The other spell's icon on a proc's piece (its `useIcon`). The game writes its own
+-- texture on its items whenever it likes, in a fight too, so there ours is a texture
+-- of its own right over the icon.
+local usedBy = setmetatable({}, { __mode = "k" })   -- item -> its piece's id
+
+local function coverIcon(item, tex)
+    local p = skinned[item]
+    if not p or (not p.use and type(tex) == "nil") then return end
+    if not p.use then
+        p.use = (p.icon:GetParent() or p.host):CreateTexture(nil, "ARTWORK", nil, 1)
+        p.use:SetAllPoints(p.icon)
+        mine[p.use] = true
+        CD.Place(item)
+    end
+    p.useTex = tex
+    if type(tex) ~= "nil" then p.use:SetTexture(tex) end
+    p.use:SetShown(type(tex) ~= "nil")
+end
+
+-- The other spell's icon on a game item now, or nil.
+function CD.UseShown(item)
+    local p = skinned[item]
+    return p and p.useTex or nil
+end
+
+-- The same over the icon of a button the client makes (CdmAuras, CdmBars), which can
+-- only be dressed while it isn't locked.
+function CD.CoverButton(btn, parts, tex, alpha)
+    if not parts.use then
+        if type(tex) == "nil" then return end
+        parts.use = btn:CreateTexture(nil, "ARTWORK", nil, 1)
+        parts.use:SetAllPoints(parts.icon)
+    end
+    parts.use:SetTexCoord(Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4])
+    if type(tex) ~= "nil" then parts.use:SetTexture(tex) end
+    parts.use:SetAlpha(type(tex) ~= "nil" and (alpha or 1) or 0)
+end
+
+function CD.PaintUse(item, id, tex)
+    local none = type(tex) == "nil"
+    if none and usedBy[item] == nil then return end
+    usedBy[item] = not none and id or nil
+    local A, Bars = ns.CdmAuras, ns.CdmBars
+    local holder = A.Frame(id)
+    if holder then A.SetUse(holder, id, tex) end
+    if item == holder then return end
+    if item == Bars.AuraFrame(id) then A.SetUse(item, id, tex); return end
+    if item.GetViewerFrame then coverIcon(item, tex); return end
+    if none then tex = select(2, ns.CdmOwn.Look(id)) end
+    local icon = CD.IconOf(item)
+    if icon and type(tex) ~= "nil" then icon:SetTexture(tex) end
+end
+
+function CD.RepaintUses()
+    for item, id in pairs(usedBy) do CD.PaintUse(item, id, ns.CdmOwn.UseIcon(id, { useIcon = true })) end
+end
+
+local leaving = {}
+local function paintUses(items, blocks)
+    wipe(leaving)
+    for item, id in pairs(usedBy) do leaving[item] = id end
+    for id, item in pairs(items) do
+        if leaving[item] == id then leaving[item] = nil end
+    end
+    for item, id in pairs(leaving) do CD.PaintUse(item, id, nil) end
+    wipe(leaving)
+    for id, item in pairs(items) do CD.PaintUse(item, id, ns.CdmOwn.UseIcon(id, blocks[id])) end
 end
 
 -- Each piece drawn this pass (id -> item). Labels on anything else are removed.
@@ -556,13 +632,15 @@ function CD.PaintKeys(items, blocks)
     for id, item in pairs(items) do
         gone[item] = nil
         if blocks[id].kind == "icon" then
-            CD.PaintKey(item, blocks[id], ns.CdmOwn.Look(id))
+            CD.PaintKey(item, blocks[id], (ns.CdmOwn.Look(id)), id)
         else
             CD.ClearKey(item)
         end
     end
     for item in pairs(gone) do CD.ClearKey(item) end
     wipe(gone)
+    paintUses(items, blocks)
+    ns.CdmOwn.OfferKeys(items)
 end
 
 -- The item is released: back to the action bars' look.

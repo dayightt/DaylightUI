@@ -1980,3 +1980,84 @@ T.test("cdm game: the out-of-range tint takes the icon's shape", function()
     T.eq(#tint.__masks, 0, "square again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Procs on icons with keybinds on: Hot Streak shows Pyroblast's key. The row is the
+-- talent (400624), linked to the buff (400625).
+local HOTSTREAK, PYRO = 400624, 11366
+local function mage()
+    local DUI, AB, D = classWorld("MAGE", HOTSTREAK, { HOTSTREAK, PYRO })
+    C_Spell.GetSpellName = function(id) return ({ [HOTSTREAK] = "Hot Streak", [PYRO] = "Pyroblast", [18809] = "Pyroblast" })[id] end
+    C_Spell.GetSpellTexture = function(id) return id end
+    -- The bar holds the highest rank; the name finds it.
+    stub.slots[2] = { texture = "t", spellID = 18809 }
+    stub.bindings["ACTIONBUTTON2"] = { "Q" }
+    AB.Keys.OnEvent("UPDATE_BINDINGS"); stub.RunTimers()
+    local id = CW.ID(HOTSTREAK, BUFFS)
+    D.AddPiece(D.Current(), id, "icon", 0, 0)
+    pass(AB)
+    CW.Aura("player", 400625); stub.RunTimers()
+    local function key()
+        local l = AB.Cooldowns.KeyLabel(CW.Item(id))
+        return l and l:IsShown() and l.text:GetText() or nil
+    end
+    local function asking()
+        local spec = DUI.Widgets.Asking()
+        return spec ~= nil and spec.key == AB.CdmOwn.OFFER_KEY
+    end
+    return DUI, AB, D, id, key, asking
+end
+
+T.test("cdm game: a new profile's Hot Streak shows Pyroblast's key, and nobody is asked", function()
+    local DUI, AB, _, _, key, asking = mage()
+    T.isnil(key(), "keybinds are off")
+    DUI:Set("ActionBars", "cdmKeybinds", true); pass(AB)
+    T.eq(key(), "Q")
+    T.falsy(asking())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm game: a profile from before keeps its procs without a key until its player says yes", function()
+    local DUI, AB, D, id, key, asking = mage()
+    local p = { modules = { ActionBars = { barsUpgrade = 5, cdmKeybinds = true } } }
+    AB.UpgradeBars(p)
+    T.eq(p.modules.ActionBars.cdmProcKeys, false, "pinned"); T.eq(p.modules.ActionBars.cdmProcOffer, true, "marked")
+    p = { modules = {} }
+    AB.UpgradeBars(p)
+    T.isnil(p.modules.ActionBars.cdmProcKeys, "a new profile isn't")
+
+    local function old()
+        DUI:Set("ActionBars", "cdmProcKeys", false); DUI:Set("ActionBars", "cdmProcOffer", true)
+    end
+    old(); pass(AB)
+    T.falsy(asking(), "keybinds off: nothing to ask")
+    -- In a fight it waits.
+    stub.combat = true
+    DUI:Set("ActionBars", "cdmKeybinds", true); pass(AB)
+    T.falsy(asking(), "never in a fight")
+    stub.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers(); pass(AB)
+    T.truthy(asking(), "asked once it's over")
+    T.isnil(key(), "no key while it's asked")
+    T.falsy(AB.CdmCard.Fallback("keyShown", D.Current(), id), "the card says so too")
+    -- No: nothing changes, and it isn't asked again.
+    DUI.Widgets.Answer(false); stub.RunTimers(); pass(AB)
+    T.isnil(key()); T.falsy(asking()); T.eq(DUI:Get("ActionBars", "cdmProcOffer"), false)
+    -- Its own card still can.
+    D.SetLook(D.Current(), id, "keyShown", true); pass(AB)
+    T.eq(key(), "Q", "switched on for this icon")
+    D.SetLook(D.Current(), id, "keyShown", false); pass(AB)
+    T.isnil(key())
+    D.Current().pieces[id].look = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm game: yes to the question puts keys on the procs", function()
+    local DUI, AB, _, _, key, asking = mage()
+    DUI:Set("ActionBars", "cdmProcKeys", false); DUI:Set("ActionBars", "cdmProcOffer", true)
+    DUI:Set("ActionBars", "cdmKeybinds", true); pass(AB); stub.RunTimers()
+    T.truthy(asking())
+    DUI.Widgets.Answer(true); stub.RunTimers(); pass(AB)
+    T.eq(key(), "Q"); T.falsy(asking())
+    T.eq(DUI:Get("ActionBars", "cdmProcOffer"), false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

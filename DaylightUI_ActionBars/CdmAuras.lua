@@ -442,7 +442,8 @@ local function placeButton(h, btn)
     if parts.shell then
         try(Style.Shell, parts.box)
         try(Skin.PaintCdmShell, parts.shell)
-        try(Skin.ShapeCdm, parts, parts.box, parts.shell, parts.icon, { parts.shade }, { parts.cd })
+        try(ns.Cooldowns.CoverButton, btn, parts, h.useTex)
+        try(Skin.ShapeCdm, parts, parts.box, parts.shell, parts.icon, { parts.shade, parts.use }, { parts.cd })
     end
     try(parts.icon.SetTexCoord, parts.icon, Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4])
     try(parts.icon.ClearAllPoints, parts.icon)
@@ -747,6 +748,8 @@ function A.UpdateIcon(id)
     local function update(h)
         if not h then return end
         h.sid = sid
+        local tex = tex
+        if type(h.useTex) ~= "nil" then tex = h.useTex end
         local icon = h.ownBar == "aura" and h.Icon.Icon or h.under
         if icon then icon:SetTexture(tex) end
         local face = h.face
@@ -760,15 +763,28 @@ function A.UpdateIcon(id)
     for h in pairs(others) do if h.id == id then update(h) end end
 end
 
+-- The icon of the spell that uses the proc, over the proc's own (CdmOwn.UseIcon), or
+-- nil for its own. The client's buttons take it once they aren't locked.
+function A.SetUse(h, id, tex)
+    if h.useTex == tex then return end
+    h.useTex = tex
+    A.UpdateIcon(id)
+    DUI.AfterRestrictions(function()
+        for btn, parts in pairs(h.parts or {}) do
+            if h.ownBar == "aura" then DUI.SafeCall(ns.CdmBars.LayoutButton, h, btn, parts) else placeButton(h, btn) end
+        end
+    end, "cdm:auras:use:" .. tostring(h))
+end
+
 -- Holder for an aura piece. always = Show missing buffs: a dim icon shows while
 -- the aura is down. size and text: the look it's about to get (A.Resize). The
 -- client makes and lays out its buttons the moment the containers exist, and in a
 -- fight they can't be laid out again, so they're made at that size, not a guess.
-function A.Acquire(id, parent, always, size, text)
+function A.Acquire(id, parent, always, size, text, useTex)
     local h = holders[id]
     if not h then
         h = CreateFrame("Frame", nil, parent)
-        h.size, h.text = size or 36, text
+        h.size, h.text, h.useTex = size or 36, text, useTex
         -- Grayed icon with the same border and shade as the live button.
         h.underBox = CreateFrame("Frame", nil, h)
         h.underBox:SetAllPoints(h)

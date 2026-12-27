@@ -1145,7 +1145,7 @@ local function drawOurs(id, p, block, f, always, aura, track)
         drawn[id] = "own icon"
         if ns.CdmAuras then
             local text = CD.TextLook(block)
-            local holder = ns.CdmAuras.Acquire(id, item, nil, block.size, text)
+            local holder = ns.CdmAuras.Acquire(id, item, nil, block.size, text, Own.UseIcon(id, p))
             ns.CdmAuras.Over(holder, item, block.size, text)
             ns.CdmAuras.SetAmount(holder, shieldIcon(set, id), text)
             ns.CdmAuras.SetSwipe(holder, Fx.Get(p, "noDurationSwipe"), Fx.Get(p, "reverse"))
@@ -1155,7 +1155,7 @@ local function drawOurs(id, p, block, f, always, aura, track)
     elseif aura then
         if not ns.CdmAuras then return nil end
         local text = CD.TextLook(block)
-        item = ns.CdmAuras.Acquire(id, f, always, block.size, text)
+        item = ns.CdmAuras.Acquire(id, f, always, block.size, text, Own.UseIcon(id, p))
         ns.CdmAuras.Resize(item, block.size, text)
         ns.CdmAuras.SetAmount(item, shieldIcon(set, id), text)
         ns.CdmAuras.SetSwipe(item, Fx.Get(p, "noDurationSwipe"), Fx.Get(p, "reverse"))

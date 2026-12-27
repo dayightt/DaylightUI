@@ -353,6 +353,12 @@ function Keys.CastKey(name)
     return map[name] or map[string.lower(name)]
 end
 
+-- Whether every slot could be read, so a name with no key really is on no bar.
+function Keys.Whole()
+    if not castKeys then Keys.CastKey("") end
+    return type(castKeys) == "table"
+end
+
 -- A map read while some slot was unreadable: the same reading gives the same map
 -- until the restriction or the fight ends, or the bars or bindings change
 -- (Keys.OnEvent). Every icon of every layout pass asks, so it's kept until then.

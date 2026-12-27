@@ -42,7 +42,7 @@ ns.CdmEffects = Fx
 -- silent. Played when the spell comes ready, turns usable, or its buff lands or
 -- ends (see Sounds).
 Fx.DEFAULTS = { readySound = "none", usableSound = "none", buffSound = "none", buffEndSound = "none",
-    glow = true, size = 0, noSwipe = false, noGcd = false, reverse = false, desat = "game",
+    useIcon = false, glow = true, size = 0, noSwipe = false, noGcd = false, reverse = false, desat = "game",
     onCd = "show", onReady = "show", onUnusable = "show", onShort = "show", cdAlpha = 0.4, readyGlow = false, usableGlow = false, activeGlow = true, noDurationSwipe = false,
     barMode = "block", backMode = "block", showName = true, nameAlign = "left", fillBy = "shield",
     shieldAmount = true, glowStyle = "ring", inactiveFlash = false, missing = false, missingGlow = false, upGlow = false, clipGlow = false, hideActive = false, hideMissing = false, chargeLines = true,

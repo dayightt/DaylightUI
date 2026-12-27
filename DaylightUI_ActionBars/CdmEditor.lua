@@ -1061,7 +1061,8 @@ end
 local function paintPiece(f, set, id, b)
     local p = set.pieces[id]
     local bar = p.shape == "bar"
-    f.icon:SetTexture(Ed.SpellTexture(id))
+    local tex = ns.CdmOwn and ns.CdmOwn.UseIcon(id, p) or Ed.SpellTexture(id)
+    f.icon:SetTexture(tex)
     f.icon:ClearAllPoints()
     if f.shell then f.shell:SetShown(not bar) end
     if bar and not f.sample then
@@ -1075,7 +1076,7 @@ local function paintPiece(f, set, id, b)
     if bar then
         f.icon:Hide()
         f.sample.cooldownID = id
-        ns.CdmBars.PaintSample(f.sample, Data.PieceBlock(set, id), p, b.w, b.h, Ed.SpellTexture(id), Ed.SpellName(id))
+        ns.CdmBars.PaintSample(f.sample, Data.PieceBlock(set, id), p, b.w, b.h, tex, Ed.SpellName(id))
         f.cd:Hide()
         f.key:Hide()
         f.count:Hide()
@@ -1086,7 +1087,7 @@ local function paintPiece(f, set, id, b)
         paintIconLook(f, set, id, p)
         -- The key that casts it, as the real icon will show it.
         local CD = ns.Cooldowns
-        local text, t = CD.KeyText({ iconText = Data.TextOf(set, id) }, Ed.SpellName(id))
+        local text, t = CD.KeyText({ iconText = Data.TextOf(set, id), useIcon = p.useIcon == true }, Ed.SpellName(id), id)
         CD.StyleKey(f.key, f, t)
         f.key:SetText(text or "")
         f.key:Show()

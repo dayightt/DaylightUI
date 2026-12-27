@@ -82,6 +82,7 @@ local function fill(f, id)
     f.cooldownInfo.spellID = sid
     local tex = spellAPI("GetSpellTexture")
     tex = tex and tex(sid)
+    if type(f.useTex) ~= "nil" then tex = f.useTex end
     if type(tex) ~= "nil" then f.Icon.Icon:SetTexture(tex) end
     local nameOf = spellAPI("GetSpellName")
     local ok, name = false, nil
@@ -89,7 +90,7 @@ local function fill(f, id)
     if C and C.Is(id) then   -- custom entries may have their own name and icon (the Seal)
         local own, look = C.Look(id)
         name, ok = own, true
-        if type(look) ~= "nil" then f.Icon.Icon:SetTexture(look) end
+        if type(look) ~= "nil" and type(f.useTex) == "nil" then f.Icon.Icon:SetTexture(look) end
     end
     if ok and type(name) == "string" and not secret(name) then f.Bar.Name:SetText(name) end
 end
@@ -671,6 +672,7 @@ function B.LayoutButton(h, btn, parts)
     parts.icon:SetSize(side, side)
     parts.icon:SetTexCoord(Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4])
     parts.icon:SetAlpha(icon and 1 or 0)
+    CD.CoverButton(btn, parts, h.useTex, icon and 1 or 0)
     Skin.PaintCdmShell(parts.iconShell)
     parts.shade:SetAlpha(icon and Skin.SHADE or 0)
     parts.count:SetAlpha(icon and 1 or 0)
@@ -957,6 +959,7 @@ function B.Aura(id, parent, under, always, w, hh, block, button)
         h.over:SetAllPoints(h)
         shape(h, id, h.over, h.under)
         h.ownBar = "aura"
+        h.useTex = ns.CdmOwn.UseIcon(id, button)
         h.Bar:SetValue(0)     -- stays empty; the client's bar fills over it
         h.Icon.Icon:SetDesaturated(true)
         h.Icon.Icon:SetAlpha(B.UNDER_ALPHA)

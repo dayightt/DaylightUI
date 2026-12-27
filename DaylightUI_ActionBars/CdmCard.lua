@@ -110,7 +110,10 @@ function Card.Fallback(key, set, id)
     if key == "lowColor" then local c = DUI.Style.INK.BAD; return { c[1], c[2], c[3] } end
     if key == "cdColor" then local c = Skin.LookFor("cdm").cooldownTextColor; return { c[1], c[2], c[3] } end
     if key == "countColor" then local c = Skin.COUNT_COLOR; return { c[1], c[2], c[3] } end
-    if key == "keyShown" then return ns.Settings().cdmKeybinds == true end
+    if key == "keyShown" then
+        local Own = ns.CdmOwn
+        return ns.Settings().cdmKeybinds == true and (Own.ProcKeys() or id == nil or Own.Uses(id) == nil)
+    end
     if key == "keySize" then return Skin.LookFor("cdm").keybindSize end
     if key == "keySpot" then return "tr" end
     -- Bar text: unset uses the group's text size, in white (CD.BarText).
@@ -274,6 +277,8 @@ end
 
 local function isIcon(_, _, p) return p.shape ~= "bar" end
 local function isBar(_, _, p) return p.shape == "bar" end
+-- A proc with a spell that uses it up (CdmOwn.Uses).
+local function isProc(_, id) return ns.CdmOwn ~= nil and ns.CdmOwn.Uses(id) ~= nil end
 local function hooked(_, _, p) return p.parent ~= nil end
 -- A shield spell shown as a bar (Power Word: Shield...) can fill by the shield left.
 local function isShield(_, id, p) return p.shape == "bar" and ns.CdmBars ~= nil and ns.CdmBars.IsShield(id) end
@@ -658,7 +663,10 @@ end
 -- (a few lines of quiet text).
 Card.ROWS = {
     look = {
-        { head = L["Icon"], show = isIcon },
+        { head = L["Icon"], show = function(...) return isIcon(...) or isProc(...) end },
+        { show = isProc, item = spell("useIcon", { type = "toggle", label = "Show the spell to press",
+            desc = DUI.ForGame("The icon of the spell that uses this proc, like Pyroblast's for Hot Streak, instead of the proc's own.",
+                "The icon of the spell that uses this proc, like Howling Blast's for Rime, instead of the proc's own.") }) },
         { show = isIcon, item = look("size", { type = "slider", label = "Size", min = 16, max = 64, step = 1, unit = "px",
             desc = "This icon's own size. Whole group sizes every icon in the group." }) },
         { show = isShieldIcon, item = spell("shieldAmount", { type = "toggle", label = "Show shield amount",

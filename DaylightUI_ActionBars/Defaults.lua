@@ -126,6 +126,8 @@ ns.DEFAULTS = {
     microRestAlpha = 1,     -- icon opacity away from the mouse
     cooldowns = true,       -- Cooldown Manager icons in the same look
     cdmKeybinds = false,    -- keybind on every icon (a piece's keyShown overrides it)
+    cdmProcKeys = true,     -- ...procs too, with the key of the spell that uses them (CdmOwn.ProcKeys)
+    cdmProcOffer = false,   -- a profile from before that, still to be asked
     readyPing = true,       -- a button coming off a real cooldown (not the GCD) pops and flashes
     rankUp = true,          -- a newly learned rank replaces the previous one on your bars (RankUp.lua)
     bars = {
@@ -262,6 +264,12 @@ ns.BARS_UPGRADE = {
         if from == 0 then return end
         if type(ab.padHud) ~= "table" then ab.padHud = {} end
         if ab.padHud.panels == nil then ab.padHud.panels = false end
+    end,
+    -- 6: keys on procs start on for a new profile only. One from before keeps its
+    -- procs without, and is asked once (CdmOwn.OfferKeys).
+    function(ab, _, from)
+        if from == 0 then return end
+        ab.cdmProcKeys, ab.cdmProcOffer = false, true
     end,
 }
 

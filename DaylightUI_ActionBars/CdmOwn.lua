@@ -882,3 +882,272 @@ function Own.PlaceholderFrame(id, kind) return holds[id .. kind] end
 
 -- Cooldown and charge events: CdmEffects' single pass on the next frame (Fx.Soon)
 -- updates Daylight UI's icons too.
+
+-- What uses up a proc ---------------------------------------------------
+
+-- The spell that uses up a proc (Howling Blast for Rime), by the proc's buff. A proc is on
+-- no action bar, so its icon shows that spell's key, and can wear its icon (a piece's
+-- `useIcon`). With several, the first one on your bars is it.
+Own.USES = DUI.ForGame({
+    [400625] = { 11366 },   -- Hot Streak: Pyroblast
+    [400589] = { 5143 },    -- Missile Barrage: Arcane Missiles
+    [17941] = { 686 },      -- Shadow Trance: Shadow Bolt
+    [440870] = { 6353 },    -- Decimation: Soul Fire
+    [437063] = { 635 },     -- Infusion of Light: Holy Light
+    [408505] = { 403 },     -- Maelstrom Weapon: Lightning Bolt
+    [408255] = { 2912 },    -- Eclipse: Starfire
+    [409813] = { 2912 },    -- Eclipse, the ability itself
+    [1284536] = { 15237 },  -- Holy Purpose: Holy Nova
+}, {
+    -- RETAIL USES BEGIN (tools/make_cdm_uses.py)
+    [5302] = { 6572 }, -- Revenge!: Revenge
+    [16870] = { 8936 }, -- Clearcasting: Regrowth
+    [44544] = { 30455 }, -- Fingers of Frost: Ice Lance
+    [48108] = { 11366, 2120 }, -- Hot Streak!: Pyroblast, Flamestrike
+    [51124] = { 49020, 207230 }, -- Killing Machine: Obliterate, Frostscythe
+    [52437] = { 5308 }, -- Sudden Death: Execute
+    [54149] = { 19750, 20271 }, -- Infusion of Light: Flash of Light, Judgment
+    [59052] = { 49184 }, -- Rime: Howling Blast
+    [69369] = { 8936 }, -- Predatory Swiftness: Regrowth
+    [77762] = { 51505 }, -- Lava Surge: Lava Burst
+    [81141] = { 43265 }, -- Crimson Scourge: Death and Decay
+    [81340] = { 47541, 207317 }, -- Sudden Doom: Death Coil, Epidemic
+    [101568] = { 49998 }, -- Dark Succor: Death Strike
+    [114255] = { 2061 }, -- Surge of Light: Flash Heal
+    [116768] = { 100784 }, -- Blackout Kick!: Blackout Kick
+    [121153] = { 8676 }, -- Blindside: Ambush
+    [135700] = { 5221 }, -- Clearcasting: Shred
+    [157228] = { 194153 }, -- Owlkin Frenzy: Starfire
+    [190446] = { 44614 }, -- Brain Freeze: Flurry
+    [194594] = { 19434 }, -- Lock and Load: Aimed Shot
+    [195627] = { 185763 }, -- Opportunity: Pistol Shot
+    [198069] = { 47540 }, -- Power of the Dark Side: Penance
+    [201671] = { 192081 }, -- Gory Fur: Ironfur
+    [213708] = { 8921 }, -- Galactic Guardian: Moonfire
+    [215785] = { 60103 }, -- Hot Hand: Lava Lash
+    [260242] = { 185358, 257620 }, -- Precise Shots: Arcane Shot, Multi-Shot
+    [263725] = { 5143 }, -- Clearcasting: Arcane Missiles
+    [264173] = { 264178 }, -- Demonic Core: Demonbolt
+    [264571] = { 686 }, -- Nightfall: Shadow Bolt
+    [269651] = { 11366, 2120 }, -- Pyroclasm: Pyroblast, Flamestrike
+    [270232] = { 190356 }, -- Freezing Rain: Blizzard
+    [325202] = { 101546 }, -- Dance of Chi-Ji: Spinning Crane Kick
+    [326733] = { 53385 }, -- Empyrean Power: Divine Storm
+    [327510] = { 85673 }, -- Shining Light: Word of Glory
+    [334783] = { 845, 1680 }, -- Collateral Damage: Cleave, Whirlwind
+    [347462] = { 195072, 232893, 1245412 }, -- Unbound Chaos: Fel Rush, Felblade, Voidblade
+    [359618] = { 356995, 357211 }, -- Essence Burst: Disintegrate, Pyre
+    [369299] = { 364343, 355913, 356995 }, -- Essence Burst: Echo, Emerald Blossom, Disintegrate
+    [372152] = { 8936 }, -- Dream of Cenarius: Regrowth
+    [372617] = { 14914 }, -- Empyreal Blaze: Holy Fire
+    [373183] = { 47540 }, -- Harsh Discipline: Penance
+    [373204] = { 335467 }, -- Mind Devourer: Shadow Word: Madness
+    [375802] = { 361469 }, -- Burnout: Living Flame
+    [375981] = { 8092 }, -- Shadowy Insight: Mind Blast
+    [378770] = { 53351, 466930 }, -- Deathblow: Kill Shot, Black Arrow
+    [383873] = { 85288 }, -- Hack and Slash: Raging Blow
+    [383874] = { 11366, 2120 }, -- Hyperthermia: Pyroblast, Flamestrike
+    [386270] = { 8676 }, -- Audacity: Ambush
+    [387178] = { 383328, 85256 }, -- Empyrean Legacy: Final Verdict, Templar's Verdict
+    [387385] = { 29722 }, -- Backlash: Incinerate
+    [387626] = { 234153, 111771 }, -- Soulburn: Drain Life, Demonic Gateway
+    [390195] = { 162794 }, -- Chaos Theory: Chaos Strike
+    [391401] = { 15407 }, -- Mind Flay: Insanity: Mind Flay
+    [391882] = { 22568 }, -- Apex Predator's Craving: Ferocious Bite
+    [392268] = { 395160 }, -- Essence Burst: Eruption
+    [393942] = { 191034 }, -- Starweaver's Warp: Starfall
+    [393944] = { 78674 }, -- Starweaver's Weft: Starsurge
+    [402916] = { 184575 }, -- Righteous Cause: Blade of Justice
+    [406086] = { 184575 }, -- Art of War: Blade of Justice
+    [408458] = { 383328, 85256, 53385 }, -- Divine Purpose: Final Verdict, Templar's Verdict, Divine Storm
+    [414193] = { 20271 }, -- Awakening: Judgment
+    [414273] = { 82326 }, -- Hand of Divinity: Holy Light
+    [429438] = { 8936 }, -- Blooming Infusion: Regrowth
+    [429474] = { 5176, 194153 }, -- Blooming Infusion: Wrath, Starfire
+    [431177] = { 431044 }, -- Frostfire Empowerment: Frostfire Bolt
+    [433885] = { 105174, 116858 }, -- Ruination: Hand of Gul'dan, Chaos Bolt
+    [433891] = { 29722, 686 }, -- Infernal Bolt: Incinerate, Shadow Bolt
+    [435615] = { 6343 }, -- Thunder Blast: Thunder Clap
+    [437121] = { 23881, 23922 }, -- Burst of Power: Bloodthirst, Shield Slam
+    [438443] = { 101546 }, -- Dance of Chi-Ji: Spinning Crane Kick
+    [440989] = { 436358 }, -- Colossal Might: Demolish
+    [441416] = { 49020, 207230, 195182 }, -- Exterminate: Obliterate, Frostscythe, Marrowrend
+    [442435] = { 188499, 228477 }, -- Glaive Flurry: Blade Dance, Soul Cleave
+    [442442] = { 162794, 263642 }, -- Rending Strike: Chaos Strike, Fracture
+    [443112] = { 124682 }, -- Strength of the Black Ox: Enveloping Mist
+    [443176] = { 361469 }, -- Lifespark: Living Flame
+    [445206] = { 24275 }, -- Blessing of An'she: Hammer of Wrath
+    [445606] = { 50622 }, -- Imminent Demise: Bladestorm
+    [446334] = { 116670, 399491 }, -- Zen Pulse: Vivify, Sheilun's Gift
+    [446918] = { 12294, 184367 }, -- Brutal Finish: Mortal Strike, Rampage
+    [450360] = { 78674, 191034 }, -- Touch the Cosmos: Starsurge, Starfall
+    [451038] = { 44425 }, -- Arcane Soul: Arcane Barrage
+    [457280] = { 32645, 196819 }, -- Darkest Night: Envenom, Eviscerate
+    [458650] = { 73325 }, -- Save the Day: Leap of Faith
+    [458964] = { 2948 }, -- Heat Shimmer: Scorch
+    [459808] = { 19574, 288613 }, -- Wailing Arrow: Bestial Wrath, Trueshot
+    [462488] = { 207778 }, -- Downpour: Downpour
+    [470077] = { 61295 }, -- Coalescing Water: Riptide
+    [470532] = { 188443 }, -- Arc Discharge: Chain Lightning
+    [471878] = { 34026 }, -- Howl of the Pack Leader: Kill Command
+    [472324] = { 34026 }, -- Howl of the Pack Leader: Kill Command
+    [472325] = { 34026 }, -- Howl of the Pack Leader: Kill Command
+    [472640] = { 1261193, 193455 }, -- Hogstrider: Boomstick, Cobra Shot
+    [1215159] = { 195072, 232893, 1245412 }, -- Inertia: Fel Rush, Felblade, Voidblade
+    [1216314] = { 596 }, -- Divinity: Prayer of Healing
+    [1229310] = { 49143 }, -- Frostbane: Frost Strike
+    [1238495] = { 1226019 }, -- Moment of Craving: Reap
+    [1239524] = { 1226019 }, -- Eradicate: Reap
+    [1239525] = { 1245412 }, -- Hungering Slash: Voidblade
+    [1244947] = { 5740 }, -- Alythess's Ire: Rain of Fire
+    [1245664] = { 17877 }, -- Fiendish Cruelty: Shadowburn
+    [1247730] = { 30455 }, -- Thermal Void: Ice Lance
+    [1250554] = { 107428, 467307 }, -- Rushing Wind Kick: Rising Sun Kick, Rushing Wind Kick
+    [1256579] = { 366155 }, -- Merithra's Blessing: Reversion
+    [1260269] = { 1259790, 27243 }, -- Shard Instability: Unstable Affliction, Seed of Corruption
+    [1260279] = { 686, 27243 }, -- Nightfall: Shadow Bolt, Seed of Corruption
+    [1260619] = { 119582 }, -- Elevated Stagger: Purifying Brew
+    [1261724] = { 1249625 }, -- Tigereye Brew: Zenith
+    [1262766] = { 2061 }, -- Benediction: Flash Heal
+    [1263363] = { 5176, 194153 }, -- Ascendant Fires: Wrath, Starfire
+    [1264946] = { 288613, 1250646 }, -- Moonlight Chakram: Trueshot, Takedown
+    [1265871] = { 362969 }, -- Azure Sweep: Azure Strike
+    [1266165] = { 357210 }, -- Strafing Run: Deep Breath
+    [1268810] = { 31935 }, -- Vanguard: Avenger's Shield
+    [1269179] = { 53600 }, -- Valor: Shield of the Righteous
+    [1269391] = { 1464 }, -- Master of Warfare: Slam
+    [1270476] = { 187827 }, -- Untethered Rage: Metamorphosis
+    [1270990] = { 100780, 116670 }, -- Potential Energy: Tiger Palm, Vivify
+    [1277009] = { 5143 }, -- Overpowered Missiles: Arcane Missiles
+    [1297433] = { 473662 }, -- Soulburst: Consume
+    [1299389] = { 193455 }, -- Cobra Fang: Cobra Shot
+    [1300222] = { 117014, 8042, 61882 }, -- Overcharge!: Elemental Blast, Earth Shock, Earthquake
+    [1301286] = { 33917 }, -- Gorestained Claws: Mangle
+    [1301405] = { 2098 }, -- Fang Strike: Dispatch
+    [1301778] = { 212431 }, -- Unstable Trigger: Explosive Shot
+    [1306161] = { 53385 }, -- Divine Arbiter: Divine Storm
+    [1306162] = { 383328, 85256 }, -- Divine Arbiter: Final Verdict, Templar's Verdict
+    [1307881] = { 6807, 400254 }, -- Gory Fur: Maul, Raze
+    [1308176] = { 6807, 400254 }, -- Dream Conduit: Maul, Raze
+    [1310461] = { 383328, 85256, 53385 }, -- Divine Arbiter: Final Verdict, Templar's Verdict, Divine Storm
+    -- RETAIL USES END
+})
+
+local useLists = {}   -- [id] = its list, false = none
+local usePicks = {}   -- [id] = the spell last picked while the bars could be read
+for _, e in ipairs(ns.CdmData.INFO_EVENTS) do DUI.RegisterEvent(e, function() wipe(useLists) end) end
+
+local function share(a, b)
+    for _, x in ipairs(a) do
+        for _, y in ipairs(b) do if x == y then return true end end
+    end
+    return false
+end
+
+-- The spells that use up a piece's proc, or nil. A row can stand for two buffs used by
+-- different spells (Starweaver); which one is up is hidden in a fight, so it has none.
+function Own.Uses(id)
+    local was = useLists[id]
+    if was ~= nil then return was or nil end
+    local list, several
+    local function add(sid)
+        local found = plainNumber(sid) and Own.USES[sid]
+        if not found then return end
+        if list and not share(list, found) then several = true end
+        list = list or found
+    end
+    local C = ns.CdmCustom
+    if C and C.Is(id) then
+        add(C.SpellOf(id))
+    else
+        local info = infoOf(id)
+        if not info or isSecret(info.spellID) or isSecret(info.linkedSpellIDs) then return nil end
+        for _, key in ipairs(SPELL_KEYS) do add(info[key]) end
+        for _, sid in ipairs(type(info.linkedSpellIDs) == "table" and info.linkedSpellIDs or {}) do add(sid) end
+    end
+    if several then list = nil end
+    useLists[id] = list or false
+    return list
+end
+
+-- The key on your bars for a spell. A proc can turn its button into another spell
+-- (Thunder Clap into Thunder Blast), so the spell it is now counts too.
+local function keyOf(sid)
+    local key = ns.Keys.CastKey(C_Spell.GetSpellName(sid))
+    if key or type(C_Spell.GetOverrideSpell) ~= "function" then return key end
+    local now = plainNumber(C_Spell.GetOverrideSpell(sid))
+    return now and now ~= sid and ns.Keys.CastKey(C_Spell.GetSpellName(now)) or nil
+end
+
+function Own.UseSpell(id)
+    local list = Own.Uses(id)
+    if not list then return nil end
+    if #list == 1 then return list[1] end
+    -- Bars that can't be read say nothing new, so the pick stays through a fight.
+    local whole = ns.Keys.Whole()
+    if not whole and usePicks[id] then return usePicks[id] end
+    local pick
+    for _, sid in ipairs(list) do
+        if keyOf(sid) then pick = sid; break end
+    end
+    if not pick then
+        for _, sid in ipairs(list) do
+            if spellKnown(sid) then pick = sid; break end
+        end
+    end
+    pick = pick or list[1]
+    if whole then usePicks[id] = pick end
+    return pick
+end
+
+function Own.UseKey(id)
+    local sid = Own.UseSpell(id)
+    return sid and keyOf(sid) or nil
+end
+
+-- The other spell's icon for a piece set to show it (its saved options or its block).
+function Own.UseIcon(id, p)
+    if type(p) ~= "table" or p.useIcon ~= true then return nil end
+    local sid = Own.UseSpell(id)
+    local tex = sid and C_Spell.GetSpellTexture(sid)
+    if type(tex) == "nil" then return nil end
+    return tex
+end
+
+-- Whether procs show a key along with every other icon. A WoW: Forever profile from
+-- before they did keeps them without, until its player says yes (below).
+function Own.ProcKeys()
+    return DUI.IS_RETAIL or ns.Settings().cdmProcKeys ~= false
+end
+
+Own.OFFER_KEY = "cdmprockeys"
+local asked = false
+
+local function offer()
+    DUI.Widgets.Ask({
+        key = Own.OFFER_KEY,
+        text = L["Your Cooldown Manager icons can now show keys on procs too: the key of the spell that uses the proc, like Pyroblast's on Hot Streak. Show them?"],
+        yes = L["Show them"],
+        no = L["Leave them off"],
+        onYes = function()
+            DUI:Set("ActionBars", "cdmProcOffer", false)
+            DUI:Set("ActionBars", "cdmProcKeys", true)
+        end,
+        onNo = function() DUI:Set("ActionBars", "cdmProcOffer", false) end,
+        onClose = function() end,
+    })
+end
+
+-- Asked once, by a layout pass that has a proc whose key would show, after any fight.
+-- Closed without an answer, it comes back at the next login.
+function Own.OfferKeys(items)
+    local s = ns.Settings()
+    if asked or DUI.IS_RETAIL or s.cdmProcOffer ~= true or s.cdmProcKeys ~= false or s.cdmKeybinds ~= true then return end
+    for id in pairs(items) do
+        if Own.Uses(id) and Own.UseKey(id) then
+            asked = true
+            DUI.AfterCombat(function() DUI.SafeCall(offer) end, "cdm:prockeys")
+            return
+        end
+    end
+end

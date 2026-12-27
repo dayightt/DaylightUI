@@ -902,6 +902,7 @@ function Data.PieceBlock(set, id)
         color = look("color"), barStops = look("barStops"), icon = look("icon"), text = look("text"), time = look("time"),
         back = look("back"), backColor = look("backColor"), backGradient = look("backGradient"),
         iconText = shape == "icon" and Data.TextOf(set, id) or nil,
+        useIcon = p ~= nil and p.useIcon == true,
         barText = shape == "bar" and Data.TextOf(set, id, Data.BAR_TEXT_KEYS) or nil,
         combat = Data.ChainValue(set, id, "combat") == true,
         group = Data.ChainValue(set, id, "group") == true,
@@ -1470,7 +1471,7 @@ Data.CHAIN_FIELDS = {
 }
 -- Spell options (defaults live in CdmEffects). icon / bar = that shape only.
 Data.SPELL_FIELDS = {
-    glow = { bool = true }, readyGlow = { bool = true }, usableGlow = { bool = true },
+    useIcon = { bool = true }, glow = { bool = true }, readyGlow = { bool = true }, usableGlow = { bool = true },
     noSwipe = { bool = true, icon = true }, noGcd = { bool = true, icon = true }, reverse = { bool = true, icon = true },
     activeGlow = { bool = true, icon = true }, noDurationSwipe = { bool = true, icon = true },
     activeColor = { color = true, alpha = true, icon = true },

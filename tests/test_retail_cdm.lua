@@ -390,3 +390,212 @@ T.test("retail cdm: the top bar shrinks to stay on a narrow screen with long nam
     Ed.Draw()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- A tracked proc and the spell that uses it (Rime and Howling Blast). The rows are the
+-- talents (59057, 51128), linked to the buffs (59052, 51124), as in the game's data.
+local RIME, KM, HOWL, OBLIT, SCYTHE = 59057, 51128, 49184, 49020, 207230
+local DK_NAMES = { [RIME] = "Rime", [59052] = "Rime", [KM] = "Killing Machine", [51124] = "Killing Machine",
+                   [HOWL] = "Howling Blast", [OBLIT] = "Obliterate", [SCYTHE] = "Frostscythe", [777001] = "Glacial Blast" }
+local function dk(hidden)
+    stub.neverSecretAuras = {}
+    local DUI = stub.Load({ game = "retail", actionbars = true, before = function()
+        RW.Player({ class = "DEATHKNIGHT", spec = 2 })
+        CW.Install({ with = RIME, known = { RIME, KM, HOWL, OBLIT, SCYTHE }, showAll = not hidden })
+    end })
+    stub.RunTimers()
+    DUI.DB.General().motion = false
+    C_Spell.GetSpellName = function(id) return DK_NAMES[id] end
+    C_Spell.GetSpellTexture = function(id) return id end
+    local AB = stub.actionbars
+    local D = AB.CdmData
+    return DUI, AB, D, D.Ensure(D.CurrentIndex())
+end
+local function onBar(AB, slots)
+    for i = 1, 12 do stub.slots[i], stub.bindings["ACTIONBUTTON" .. i] = nil, nil end
+    for i, s in pairs(slots) do
+        stub.slots[i] = { texture = "t", spellID = s[1] }
+        stub.bindings["ACTIONBUTTON" .. i] = { s[2] }
+    end
+    AB.Keys.OnEvent("UPDATE_BINDINGS"); stub.RunTimers()
+end
+local function keyOn(AB, item)
+    local l = AB.Cooldowns.KeyLabel(item)
+    return l and l:IsShown() and l.text:GetText() or nil
+end
+local function buff(spell)
+    CW.Aura("player", spell, { duration = 15 })
+    stub.RunTimers()
+end
+
+T.test("retail cdm: Rime shows Howling Blast's key, and Killing Machine the key of the spell on your bars", function()
+    local DUI, AB, D, set = dk()
+    local rime, km = CW.ID(RIME, BUFFS), CW.ID(KM, BUFFS)
+    D.AddPiece(set, rime, "icon", 0, 0); D.AddPiece(set, km, "icon", 100, 0)
+    set.pieces[rime].missing, set.pieces[km].missing = true, true
+    onBar(AB, { [1] = { HOWL, "3" }, [2] = { SCYTHE, "5" }, [4] = { OBLIT, "R" } })
+    pass(AB)
+    buff(59052)
+    T.isnil(keyOn(AB, CW.Item(rime)), "keybinds are off")
+    DUI:Set("ActionBars", "cdmKeybinds", true); pass(AB)
+    T.eq(AB.CdmOwn.UseKey(rime), "3"); T.eq(AB.CdmOwn.UseKey(km), "R", "Obliterate before Frostscythe")
+    T.eq(keyOn(AB, CW.Item(rime)), "3", "on Rime's icon")
+    onBar(AB, { [1] = { HOWL, "3" }, [2] = { SCYTHE, "5" } })
+    T.eq(AB.CdmOwn.UseKey(km), "5", "only Frostscythe on the bars")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: a proc's pick holds while the bars can't be read in a fight, and follows a renamed button", function()
+    local DUI, AB, D, set = dk()
+    local km, rime = CW.ID(KM, BUFFS), CW.ID(RIME, BUFFS)
+    D.AddPiece(set, km, "icon", 0, 0)
+    onBar(AB, { [1] = { OBLIT, "R" }, [2] = { SCYTHE, "5" } })
+    pass(AB)
+    T.eq(AB.CdmOwn.UseSpell(km), OBLIT)
+    onBar(AB, { [1] = { SCYTHE, "5" }, [2] = { HOWL, "3" } })
+    T.eq(AB.CdmOwn.UseSpell(km), SCYTHE, "Obliterate left the bars")
+    -- In the fight every slot reads secret: nothing is known to have changed.
+    local real = _G.GetActionInfo
+    _G.GetActionInfo = function(...) local a, b, c = real(...); return stub.Secret(a), stub.Secret(b), c end
+    AB.Keys.OnEvent("ACTIONBAR_SLOT_CHANGED"); stub.RunTimers()
+    T.eq(AB.CdmOwn.UseSpell(km), SCYTHE, "still Frostscythe, not back to the first")
+    _G.GetActionInfo = real
+    -- The proc turns the button into another spell: the key is still the button's.
+    local over = C_Spell.GetOverrideSpell
+    C_Spell.GetOverrideSpell = function(id) return id == HOWL and 777001 or id end
+    onBar(AB, { [2] = { 777001, "3" } })
+    T.eq(AB.CdmOwn.UseKey(rime), "3", "the button's new name")
+    C_Spell.GetOverrideSpell = over
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: a proc's icon can be the spell that uses it, kept while the game redraws its own in a fight", function()
+    local DUI, AB, D, set = dk()
+    local rime = CW.ID(RIME, BUFFS)
+    D.AddPiece(set, rime, "icon", 0, 0)
+    onBar(AB, { [1] = { HOWL, "3" } })
+    pass(AB)
+    buff(59052)
+    local item, CD = CW.Item(rime), AB.Cooldowns
+    T.isnil(CD.UseShown(item), "off by default: Rime's own icon")
+    T.truthy(D.SetSpellValue(set, rime, "useIcon", true)); pass(AB)
+    T.eq(CD.UseShown(item), HOWL, "Howling Blast's icon")
+    stub.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    buff(59052)
+    T.eq(CD.UseShown(item), HOWL, "in a fight")
+    local use = CD.Parts(item).use
+    local _, over = use:GetPoint(1)
+    T.eq(use:GetDrawLayer(), "ARTWORK"); T.eq(over, CD.IconOf(item), "it covers the game's icon")
+    stub.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers()
+    T.truthy(D.SetSpellValue(set, rime, "useIcon", false)); pass(AB)
+    T.isnil(CD.UseShown(item), "off again")
+    -- The piece goes: the game's item, free for another spell, has its own look back.
+    D.SetSpellValue(set, rime, "useIcon", true); pass(AB)
+    T.eq(CD.UseShown(item), HOWL)
+    D.RemovePiece(set, rime); pass(AB)
+    T.isnil(CD.UseShown(item), "given back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: the proc's other icon as a bar, on the button the client makes and locks", function()
+    local DUI, AB, D, set = dk()
+    local rime = CW.ID(RIME, BUFFS)
+    D.AddPiece(set, rime, "bar", 0, 0)
+    set.pieces[rime].useIcon, set.pieces[rime].missing = true, true
+    onBar(AB, { [1] = { HOWL, "3" } })
+    stub.combat = true                     -- made in a fight: no second chance to dress it
+    pass(AB)
+    local h = AB.CdmBars.AuraFrame(rime)
+    T.truthy(h, "drawn by Daylight UI's bar")
+    T.eq(h.Icon.Icon:GetTexture(), HOWL, "the empty bar's icon")
+    local n = 0
+    for _, parts in pairs(h.parts or {}) do
+        n = n + 1
+        T.truthy(parts.use, "the client's button has it from the start")
+        T.eq(parts.use:GetTexture(), HOWL); T.eq(parts.use:GetAlpha(), 1)
+    end
+    T.truthy(n > 0, "the client made buttons")
+    stub.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers()
+    set.pieces[rime].useIcon = nil; pass(AB)
+    T.eq(h.Icon.Icon:GetTexture(), 59057, "off: the proc's own")
+    for _, parts in pairs(h.parts) do T.eq(parts.use:GetAlpha(), 0) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: Rime the game doesn't show has the other icon too, on a button made in a fight", function()
+    local DUI, AB, D, set = dk(true)
+    local rime = CW.ID(RIME, BUFFS)
+    D.AddPiece(set, rime, "icon", 0, 0)
+    set.pieces[rime].useIcon, set.pieces[rime].missing = true, true
+    stub.combat = true
+    pass(AB)
+    local h = AB.CdmAuras.Frame(rime)
+    T.truthy(h, "drawn by Daylight UI's holder, not " .. tostring(AB.CdmRows.DrawnBy(rime)))
+    T.eq(h.under:GetTexture(), HOWL, "the grayed icon while it's down")
+    local n = 0
+    for _, parts in pairs(h.parts or {}) do
+        n = n + 1
+        T.eq(parts.use and parts.use:GetTexture(), HOWL)
+    end
+    T.truthy(n > 0)
+    stub.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers()
+    set.pieces[rime].useIcon = nil; pass(AB)
+    T.eq(h.under:GetTexture(), RIME)
+    for _, parts in pairs(h.parts) do T.eq(parts.use:GetAlpha(), 0) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: the card offers the other spell's icon on a proc only", function()
+    local DUI, AB, D, set = dk()
+    local rime, howl = CW.ID(RIME, BUFFS), CW.ID(HOWL, ESSENTIAL)
+    T.truthy(AB.CdmOwn.Uses(rime))
+    T.isnil(howl and AB.CdmOwn.Uses(howl), "Howling Blast itself has none")
+    local row
+    for _, r in ipairs(AB.CdmCard.ROWS.look) do if r.item and r.item.key == "cdm.card.useIcon" then row = r end end
+    T.truthy(row, "the row")
+    T.truthy(row.show(set, rime, { shape = "icon" })); T.truthy(row.show(set, rime, { shape = "bar" }))
+    if howl then T.falsy(row.show(set, howl, { shape = "icon" })) end
+end)
+
+T.test("retail cdm: every spell in the list of what uses a proc is a real row's buff", function()
+    local _, AB = dk()
+    local buffs = {}
+    for _, r in ipairs(CW.Catalogue()) do
+        if r.category == 2 or r.category == 3 then
+            buffs[r.spell] = true
+            for _, l in ipairs(r.links) do buffs[l] = true end
+        end
+    end
+    local n = 0
+    for id, list in pairs(AB.CdmOwn.USES) do
+        n = n + 1
+        T.truthy(buffs[id], id .. " is a tracked buff"); T.truthy(#list > 0)
+    end
+    T.truthy(n > 100, "retail's list, " .. n)
+end)
+
+T.test("retail cdm: the grayed stand-in while Rime is down wears the other icon, and gives it back", function()
+    local DUI, AB, D, set = dk()
+    local rime = CW.ID(RIME, BUFFS)
+    D.AddPiece(set, rime, "icon", 0, 0)
+    set.pieces[rime].missing, set.pieces[rime].useIcon = true, true
+    pass(AB)
+    local function drawn()
+        local R = AB.CdmRows
+        local by = R.DrawnBy(rime)
+        if by == "game" then return AB.Cooldowns.UseShown(CW.Item(rime)) end
+        if by == "stand-in" then return AB.CdmOwn.PlaceholderFrame(rime, "icon").Icon:GetTexture() end
+        return AB.CdmAuras.Frame(rime).under:GetTexture()
+    end
+    T.eq(drawn(), HOWL, "down, drawn by " .. tostring(AB.CdmRows.DrawnBy(rime)))
+    buff(59052)
+    T.eq(drawn(), HOWL, "up, drawn by " .. tostring(AB.CdmRows.DrawnBy(rime)))
+    CW.Unaura("player", 59052); stub.RunTimers()
+    T.eq(drawn(), HOWL, "down again")
+    set.pieces[rime].useIcon = nil; pass(AB)
+    T.truthy(drawn() ~= HOWL, "off: its own again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
