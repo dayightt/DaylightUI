@@ -359,13 +359,34 @@ function Tabs.CloseMenu(owner, i)
     end, 180, { atCursor = true, confirm = { remove = true } })
 end
 
+-- The game's own settings for the combat log: its filters, message types, colors
+-- and formatting. The game opens that window from its tab's menu, which is out of
+-- sight here. A plain Show, since ShowUIPanel refuses addon code in a fight and
+-- leaves the game's panel manager tainted. That also keeps the window off the
+-- game's Escape list, so it gets a stand-in there.
+local logEscape
+function Tabs.LogSettings()
+    local f, log = _G.ChatConfigFrame, _G.ChatFrame2
+    if type(f) ~= "table" or type(log) ~= "table" then return end
+    if not logEscape then
+        logEscape = DUI.Motion.EscapeFor(function() f:Hide() end)
+        f:HookScript("OnHide", function() DUI.Motion.EscapeShown(logEscape, false) end)
+    end
+    f:Show()
+    DUI.Motion.EscapeShown(logEscape, true)
+    -- The window shows one chat window's settings at a time; the combat ones only
+    -- come up for the combat log.
+    f.ChatTabManager:UpdateSelection(log:GetID())
+end
+
 function Tabs.OpenMenu(owner, i)
     local tabs = ns.Box.Tabs()
     local tab = tabs[i]
     if not tab then return end
     local keys, values = {}, {}
     local function add(k, words) keys[#keys + 1] = k; values[k] = words end
-    if not tab.combat then add("show", L["Channels"]) end
+    if not tab.combat then add("show", L["Channels"])
+    elseif type(_G.ChatConfigFrame) == "table" then add("log", _G.CHAT_CONFIGURATION or L["Settings"]) end
     add("rename", L["Rename"])
     add("size", string.format(L["Text size: %s"],
         string.format(_G.FONT_SIZE_TEMPLATE or L["%d pt"], ns.Chat.TextSize())))
@@ -376,13 +397,14 @@ function Tabs.OpenMenu(owner, i)
     if #tabs > 1 and not lastMain(i) then add("remove", L["Remove tab"]) end
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
         if k == "show" then Tabs.ShowMenu(owner, i)
+        elseif k == "log" then Tabs.LogSettings()
         elseif k == "size" then Tabs.SizeMenu(owner)
         elseif k == "rename" then DUI.Widgets.Prompt(L["Tab name"], tab.name or "", function(name) Tabs.Rename(i, name) end)
         elseif k == "new" then Tabs.New(owner, false, tab.side)
         elseif k == "combat" then Tabs.New(owner, true, tab.side)
         elseif k == "panel" then Tabs.SetSide(i, not tab.side)
         elseif k == "remove" then Tabs.Remove(i) end
-    end, 180, { atCursor = true, confirm = { remove = true }, more = { show = true, size = true } })
+    end, 180, { atCursor = true, confirm = { remove = true }, more = { show = true, log = true, size = true } })
 end
 
 -- ---------------------------------------------------------------------
