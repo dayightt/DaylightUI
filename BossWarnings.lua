@@ -19,7 +19,7 @@ DUI.DB.GENERAL_DEFAULTS.bossWarnings = {
 }
 
 BW.KEY = "boss.warnings"
-BW.HOME = { "TOP", nil, "TOP", 0, -200 }
+BW.HOME = { "TOP", nil, "TOP", 0, -40 }   -- where the game puts its most important ones
 BW.MAX, BW.GAP = 3, 6
 BW.CUT = 16 / 38
 BW.EDGE = { 0.89, 0.325, 0.302 }

@@ -60,7 +60,7 @@ T.test("boss timeline: untouched, it stands where the game's own does and lands 
     DaylightUI:Set("general", "bossTimeline.dir", "horizontal")
     stub.RunTimers()
     a, b, x, y = spot()
-    T.eq(a, "TOP"); T.eq(x, 0); T.eq(y, -110)
+    T.eq(a, "TOP"); T.eq(x, 0); T.eq(y, -200)
     -- A track the player moved stays put whichever way it's turned.
     DaylightUI.Movers.MoveTo(BT.KEY, 50, 60)
     local _, _, mx, my = spot()

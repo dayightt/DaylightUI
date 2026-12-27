@@ -29,8 +29,9 @@ DUI.DB.GENERAL_DEFAULTS.bossTimeline = {
 BT.KEY = "boss.timeline"
 -- Standing, it starts where the game's own timeline does (its Edit Mode preset:
 -- the bottom right corner of a 55 wide frame at -457, 336, the line in its
--- middle). Lying there it would cover the player frame, so flat it's up top.
-BT.HOME = { vertical = { "BOTTOM", nil, "BOTTOM", -484, 336 }, horizontal = { "TOP", nil, "TOP", 0, -110 } }
+-- middle). Lying there it would cover the player frame, so flat it's up top,
+-- under the warnings.
+BT.HOME = { vertical = { "BOTTOM", nil, "BOTTOM", -484, 336 }, horizontal = { "TOP", nil, "TOP", 0, -200 } }
 BT.SPAN = 45                    -- seconds on the track; anything later waits at its far end
 BT.TICKS = { 5, 10, 20, 30 }
 BT.CUT = 12 / 26                -- the angled end's width for the track's thickness

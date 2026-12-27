@@ -34,6 +34,17 @@ T.test("boss warnings: the sentence with who casts and on whom, the icon, the so
     clean()
 end)
 
+T.test("boss warnings: untouched, they start where the game's own do, and three clear a timeline laid flat", function()
+    login()
+    local BW2, BT = DaylightUI.BossWarnings, DaylightUI.BossTimeline
+    -- The game's preset for its most important warnings: TOP, 0, -40.
+    local a, _, b, x, y = DaylightUIBossWarnings:GetPoint(1)
+    T.eq(a, "TOP"); T.eq(b, "TOP"); T.eq(x, 0); T.eq(y, -40)
+    local c = DaylightUI:Get("general", "bossWarnings")
+    local bottom = y - BW2.MAX * c.height - (BW2.MAX - 1) * BW2.GAP
+    T.truthy(BT.HOME.horizontal[5] + 5 + BT.NAME_TALL <= bottom, "a flat track and its names start under them")
+end)
+
 T.test("boss warnings: three stack with the newest on top, a fourth pushes the oldest off", function()
     login()
     BW.Fight(true)
