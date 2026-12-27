@@ -2185,6 +2185,7 @@ Movers.AREAS = {
     { id = "tooltip",    label = "Tooltip",       match = "^tooltip" },
     { id = "combattext", label = "Combat Text",   match = "^combattext%." },
     { id = "procs",      label = "Proc alerts",   match = "^procs%." },
+    { id = "boss",       label = "Boss timeline", match = "^boss%." },
     { id = "game",       label = "Game Frames",   match = "^game%." },
     -- The QoL banners and timers all sit near the top middle, on top of one
     -- another, so each gets its own box under its own name. They used to be

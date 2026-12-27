@@ -25,7 +25,7 @@ end
 -- What the core files define. If one is missing at login (an update caught
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
 DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "PadInvite", "Media", "Health", "Weapons", "Threat", "Specs", "Interrupt", "CastTarget", "Defensives", "ResourceKinds", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
-    "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
+    "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "BossTimeline", "BossWarnings", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
     "OptionsNav", "OptionsResults", "OptionsPanel", "OptionsHome", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
     "InstallerUI", "InstallerChrome", "InstallerSteps", "InstallerPlugins", "InstallerLooks", "InstallerDuel", "Welcome", "Clashes", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
 DUI.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "dev"
@@ -1133,8 +1133,10 @@ end
 
 -- General settings that don't trigger a repaint. Combat text reads its own on
 -- every line, and repainting every frame per slider step lags badly. Anything
--- waiting on the repaint (the options window) handles it itself.
-function DUI.NoRepaint(path) return path:sub(1, 4) == "sct." end
+-- waiting on the repaint (the options window) handles it itself. The boss
+-- timeline and warnings lay only themselves out again.
+local OWN_REPAINT = { sct = true, bossTimeline = true, bossWarnings = true }
+function DUI.NoRepaint(path) return OWN_REPAINT[path:match("^([^.]+)%.")] == true end
 
 -- A slider held down in the options changes its setting at every step, many times a frame on a fast
 -- machine, and most modules answer with a full refresh of everything they draw (the chat's fade

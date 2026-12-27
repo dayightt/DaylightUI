@@ -136,6 +136,31 @@ local RECIPES = {
         end
         return box
       end },
+    bosstimeline = { about = "retail: the boss timeline with a warning under it [vertical] [page|pagevertical: its options page]",
+      game = "retail", world = "retailworld", without = { "unitframes", "actionbars", "bags", "quests", "auctionhouse", "nameplates" },
+      before = function(RW) RW.Player({ class = "PRIEST" }); require("bossworld").Install() end,
+      open = function(DUI, arg)
+        local BT, up = DUI.BossTimeline, arg == "vertical"
+        if arg == "page" or arg == "pagevertical" then
+            if arg == "pagevertical" then DUI:Set("general", "bossTimeline.dir", "vertical") end
+            DUI.OptionsPanel.Show("bosstimeline")
+            return _G.DaylightUIOptions
+        end
+        if up then DUI:Set("general", "bossTimeline.dir", "vertical") end
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetSize(up and 700 or 660, up and 660 or 200); box:SetPoint("CENTER")
+        local bg = box:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.14, 0.15, 0.17, 1)
+        local v = BT.New(box)
+        v.frame:SetPoint(up and "LEFT" or "TOP", box, up and "LEFT" or "TOP", up and 130 or 0, up and 0 or -60)
+        v:Samples(true)
+        for _, e in pairs(v.entries) do DUI.Motion.AlphaTo(e.over, 1, 0); DUI.Motion.AlphaTo(e.name, e.wantName and 1 or 0, 0); DUI.Motion.AlphaTo(e.glow, e.hot and 1 or 0, 0) end
+        local lift = CreateFrame("Frame", nil, box); lift:SetFrameLevel(box:GetFrameLevel() + 6)
+        local p = DUI.BossWarnings.NewPanel(lift)
+        DUI.BossWarnings.Dress(p); DUI.BossWarnings.Fill(p, DUI.BossWarnings.SAMPLE)
+        p.line:SetWidth(p.room * 0.7)
+        p:SetPoint(up and "RIGHT" or "BOTTOM", box, up and "RIGHT" or "BOTTOM", up and -20 or 0, up and 0 or 16)
+        return box
+      end },
     raidpets = { about = "test mode's raid of 20 with the pets on [left|free: that spot] [wide: pets 20 px wider, 6 shorter]", open = function(DUI, arg)
         local ns = DUI:GetModule("UnitFrames").ns
         DUI:Set("UnitFrames", "raid.pets.show", true)

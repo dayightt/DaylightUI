@@ -91,15 +91,16 @@ function M.Load()
             local when
             for flag, w in pairs(M.WHEN) do if e[flag] then when = w end end
             for flag, w in pairs(M.EVENT_WHEN) do if e[flag] then when = w end end
-            local plain, only = {}, nil
+            local plain, only, types = {}, nil, {}
             for i, a in ipairs(e.Payload or {}) do
                 if a.NeverSecret then plain[i] = true end
+                types[i] = a.Type
                 for flag in pairs(M.FIELD_SECRET) do
                     if a[flag] then only = only or {}; only[i] = true end
                 end
             end
             if (when or only) and e.LiteralName then
-                M.events[e.LiteralName] = { when = when or "restricted", plain = plain, only = (not when) and only or nil }
+                M.events[e.LiteralName] = { when = when or "restricted", plain = plain, only = (not when) and only or nil, types = types }
                 M.eventCount = M.eventCount + 1
             end
         end
@@ -133,6 +134,11 @@ function M.Load()
             if not structs[n.struct] then nested[field] = nil end
         end
         if next(nested) == nil then M.nested[name] = nil end
+    end
+    -- A structure an event carries hides only the fields its docs let go secret.
+    for _, e in pairs(M.events) do
+        e.structs = {}
+        for i, t in pairs(e.types) do if structs[t] then e.structs[i] = t end end
     end
     M.structs = structs
     return M.count

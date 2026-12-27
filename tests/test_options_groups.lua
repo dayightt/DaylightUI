@@ -41,7 +41,10 @@ end
 -- of its own (it also brings General > Plugins).
 local function loadAll(opts)
     opts = opts or {}
-    local spec = { login = false, before = function() controller(opts.pad == true) end }
+    local spec = { login = false, before = function()
+        controller(opts.pad == true)
+        require("bossworld").Install()   -- the boss timeline page is only there with a timeline
+    end }
     for _, name in ipairs(ALL) do spec[name] = true end
     local DUI = stub.Load(spec)
     if opts.plugin then
@@ -111,7 +114,7 @@ local RAIL = {
     { label = "Nameplates", pages = { "Nameplates.plates", "Nameplates.target", "Nameplates.bars",
         "Nameplates.threat", "Nameplates.cast", "Nameplates.auras", "Nameplates.friendly" } },
     { label = "Buffs and alerts", pages = { "Buffs.buffs", "Buffs.debuffs", "Buffs.categories",
-        "Procs.alerts", "Procs.general", "combattext", "damage" } },
+        "Procs.alerts", "Procs.general", "combattext", "damage", "bosstimeline" } },
     { label = "Minimap and info", pages = { "InfoPanel.map", "InfoPanel.panel", "InfoPanel.xp", "InfoPanel.meter",
         "InfoPanel.data", "InfoPanel.databar", "QoL.loot", "QoL.zone", "QoL.flight" } },
     { label = "Quests", pages = { "Quests.tracker", "Quests.navigation", "Quests.map", "Quests.colors",

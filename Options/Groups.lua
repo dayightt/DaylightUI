@@ -36,7 +36,7 @@ Options.GROUPS = {
     { id = "nameplates", label = "Nameplates", modules = { "Nameplates" }, pages = { "Nameplates.plates", "Nameplates.target", "Nameplates.bars",
         "Nameplates.threat", "Nameplates.cast", "Nameplates.auras", "Nameplates.friendly" } },
     { id = "alerts", label = "Buffs and alerts", modules = { "Buffs", "Procs" }, pages = { "Buffs.buffs", "Buffs.debuffs", "Buffs.categories",
-        "Procs.alerts", "Procs.general", "combattext", "damage" } },
+        "Procs.alerts", "Procs.general", "combattext", "damage", "bosstimeline" } },
     { id = "info", label = "Minimap and info", modules = { "InfoPanel" }, pages = { "InfoPanel.map", "InfoPanel.panel", "InfoPanel.xp",
         "InfoPanel.meter", "InfoPanel.data", "InfoPanel.databar", "QoL.loot", "QoL.zone", "QoL.flight" } },
     { id = "quests", label = "Quests", modules = { "Quests" }, pages = { "Quests.tracker", "Quests.navigation", "Quests.map", "Quests.colors",

@@ -28,6 +28,7 @@ DUI.PatchNotes = {
         { "Setup guide", "Pick No background when it asks how portraits should look. Daylight Special starts on it", "both" },
         { "Translations", "136 more texts in Korean, for quests and the map (thanks jSeunge)", "both" },
     }, changed = {
+        { "Boss fights", "The boss timeline and warnings are in Daylight UI's look: abilities slide along a track, and light up, grow and say their name as they land. Lay it flat or stand it up, move it with /dui unlock, or bring the game's back under Boss timeline", "retail" },
         { "Profiles", "The Daylight Special setup puts the pet bar right above bar 1, and a smaller, plainer pet frame under yours. A profile you already made from it stays as it is", "both" },
         { "Group finder", "Mythic+ is near the top of the list now, right under Dungeons", "retail" },
         { "Spellbook", "Spells that belong together, like Hero's Path, portals and Call Pet, take one row. Click it and they pop out beside it, ready to cast or drag to your bars, in fights too", "retail" },

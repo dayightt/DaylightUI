@@ -120,6 +120,8 @@ return {
         ["Character/StatText.lua"] = 4,
         ["Character/Stats.lua"] = 4,
         ["Character/Window.lua"] = 3,
+        ["BossTimeline.lua"] = 1,   -- a boss spell's tooltip: the spell is secret in the fight
+        ["BossWarnings.lua"] = 2,   -- the same tooltip, and a warned player's class color
         ["CastTarget.lua"] = 2,   -- a cast target's name and class: secret reads the client may refuse
         ["CombatText/Feed.lua"] = 2,
         ["Core.lua"] = 18,
