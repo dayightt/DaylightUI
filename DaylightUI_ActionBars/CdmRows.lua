@@ -1337,8 +1337,9 @@ function Rows.Update()
                 local clip = Fx.ClipGlows(p)
                 -- A cooldown with its buff over it, faded or hidden on cooldown or
                 -- while ready: while the buff is up it shows (CdmEffects), so it
-                -- needs the ups too.
-                local cdFx = knows and drawn[id] ~= nil and string.find(drawn[id], "aura and cooldown", 1, true) ~= nil
+                -- needs the ups too. So does a bar filled by the shield left.
+                local cdFx = knows and drawn[id] ~= nil
+                    and (string.find(drawn[id], "aura and cooldown", 1, true) ~= nil or byShield(set, id, block.kind))
                     and (Fx.Get(p, "onCd") ~= "show" or Fx.Get(p, "onReady") ~= "show"
                         or Fx.Get(p, "onUnusable") ~= "show" or Fx.Get(p, "onShort") ~= "show")
                 local missing = knows and Fx.Get(p, "missingGlow") == true
@@ -1465,6 +1466,14 @@ function Rows.Update()
     for id in pairs(closedUp) do
         told[closed[id]] = true
         Fx.SetDown(closed[id], set.pieces[id], downs[id] == true, clips[id])
+    end
+    -- One closed by When ready or On cooldown Hide shows while its buff is up, so it
+    -- has to hear that too. Showing again reopens its spot.
+    for id, item in pairs(closed) do
+        if downs[id] == false and not closedUp[id] and Fx.Gone(item) then
+            told[item] = true
+            Fx.SetDown(item, set.pieces[id], false, clips[id])
+        end
     end
     Fx.EndPass(told)
     -- Done here, not above, since a buff that's down may have closed up out of items.

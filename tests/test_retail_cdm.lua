@@ -880,3 +880,32 @@ T.test("retail cdm: only Daylight UI's glow shows on a proc, never the game's ri
     _G.ActionButtonSpellAlertManager = nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+for _, shape in ipairs({ "icon", "bar" }) do
+for _, fight in ipairs({ false, true }) do
+T.test("retail cdm: hidden while ready and on cooldown, it still shows while the buff is up ("
+    .. shape .. ", fight " .. tostring(fight) .. ")", function()
+    local _, AB, D, R = world()
+    local id = CW.ID(SHIELD, UTILITY) or CW.ID(SHIELD, ESSENTIAL)
+    T.truthy(id, "Divine Shield's row")
+    local set = D.Ensure(D.CurrentIndex())
+    D.AddPiece(set, id, shape, 0, 0)
+    local p = set.pieces[id]
+    p.track, p.onReady, p.onCd = "both", "hide", "hide"
+    pass(AB)
+    local function item()
+        if R.DrawnBy(id) == "game" then return CW.Item(id) end
+        return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmOwn.Frame(id)
+    end
+    T.eq(item():GetAlpha(), 0, "ready: hidden")
+    if fight then stub.EnterCombat(); stub.RunTimers() end
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", SHIELD)
+    CW.Cooldown(SHIELD, 300)
+    CW.Aura("player", SHIELD, { duration = 8 }); stub.RunTimers()
+    T.eq(item():GetAlpha(), 1, "the buff is up: shown")
+    CW.Unaura("player", SHIELD); stub.RunTimers()
+    T.eq(item():GetAlpha(), 0, "the buff is gone: hidden")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+end

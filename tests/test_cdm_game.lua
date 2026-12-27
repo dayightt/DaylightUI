@@ -2082,3 +2082,42 @@ T.test("cdm game: a buff with no game icon goes by the game's spell alert where 
     T.falsy(Fx.GlowShown(h), "gone")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- When ready and On cooldown both on Hide leave the buff as the only thing that
+-- shows the piece. Hidden, it has given up its spot, and it stayed gone for good
+-- when the shield came up: only taking the piece off and adding it again helped.
+local PW_SHIELD = 17
+for _, shape in ipairs({ "icon", "bar" }) do
+for _, row in ipairs({ ESSENTIAL, BUFFS }) do
+for _, fight in ipairs({ false, true }) do
+T.test(string.format("cdm game: hidden while ready and on cooldown, it still shows while the buff is up (%s, row %d, fight %s)",
+    shape, row, tostring(fight)), function()
+    local shield = row == BUFFS and 10901 or PW_SHIELD
+    local DUI, AB, D, R = classWorld("PRIEST", PW_SHIELD, { PW_SHIELD })
+    local id = CW.ID(shield, row)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    local p = set.pieces[id]
+    p.track, p.onReady, p.onCd = "both", "hide", "hide"
+    pass(AB)
+    local function item()
+        if R.DrawnBy(id) == "game" then return CW.Item(id) end
+        return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmOwn.Frame(id)
+    end
+    T.eq(item():GetAlpha(), 0, "ready: hidden")
+    if fight then stub.EnterCombat(); stub.RunTimers() end
+    for turn = 1, 2 do
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-" .. turn, PW_SHIELD)
+        CW.Cooldown(PW_SHIELD, 4)
+        CW.Aura("player", PW_SHIELD, { duration = 30 }); stub.RunTimers()
+        T.eq(item():GetAlpha(), 1, "the shield is up: shown")
+        stub.Advance(4); CW.Cooldown(PW_SHIELD, nil); stub.RunTimers()
+        T.eq(item():GetAlpha(), 1, "ready again, the shield still up: shown")
+        CW.Unaura("player", PW_SHIELD); stub.RunTimers()
+        T.eq(item():GetAlpha(), 0, "the shield is gone: hidden")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+end
+end
