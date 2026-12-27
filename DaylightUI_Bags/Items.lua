@@ -127,7 +127,7 @@ Items.SET_SIZE = 5           -- equipment set mark, px
 Items.LOCK_SIZE = 11         -- lock mark, px
 Items.DOT_GLOW = 2.2        -- glow size, times the dot
 Items.DOT_GLOW_ALPHA = 0.3
-Items.DOT_PX = 6            -- new-item dot, centered on the slot's top left corner
+Items.DOT_PX = 6            -- a corner dot (cheapest junk, ItemTree)
 Items.DONE_SIZE = 11         -- check on a quest item no quest needs, px
 Items.KEEP_PX = 2           -- line under a kept slot (Keep.lua)
 Items.LOCK_ART = "ui-lock.png"   -- white art, tinted below
@@ -149,6 +149,8 @@ Items.SHINE_WIDTH = 0.5      -- band width as a fraction of the icon
 Items.SHINE_TILT = -math.pi / 6   -- leans 30 degrees, like /
 Items.SHINE_LIFT = 0.6       -- flash: how far the border color moves toward white
 Items.WHITE = "Interface\\Buttons\\WHITE8x8"
+Items.LIGHT_LEVEL = 11       -- the new-item light: over the ring's corner caps, under the lock
+Items.LIGHT_HEAD = { 1, 1, 1 }
 
 local dressed = setmetatable({}, { __mode = "k" })   -- button -> its pieces
 local EMPTY = {}
@@ -633,20 +635,6 @@ function Items.Dress(btn)
     p.keep = btn:CreateTexture(nil, "OVERLAY", nil, 2)
     p.keep:SetColorTexture(1, 1, 1, 1)
     p.keep:Hide()
-    -- New item not looked at yet: a small accent dot on the top left corner (clear of
-    -- the bind text, which sits just inside it). Hovering the slot clears it.
-    p.newGlow = btn:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.newGlow:SetColorTexture(1, 1, 1, 1)
-    p.newGlow:Hide()
-    p.newDot = btn:CreateTexture(nil, "OVERLAY", nil, 5)
-    p.newDot:SetColorTexture(1, 1, 1, 1)
-    p.newDot:Hide()
-    for _, t in ipairs({ p.newGlow, p.newDot }) do
-        local m = btn:CreateMaskTexture()
-        m:SetTexture(DUI.Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        m:SetAllPoints(t)
-        t:AddMaskTexture(m)
-    end
     -- The game's upgrade arrow is always hidden; its junk coin is a setting.
     if type(btn.UpgradeIcon) == "table" and btn.UpgradeIcon.SetAlpha then btn.UpgradeIcon:SetAlpha(0) end
     -- Free slot count on a grouped section's free tile.
@@ -693,7 +681,7 @@ function Items.Dress(btn)
         if type(bag) == "number" and type(slot) == "number" then DUI.AuctionHouseSell(bag, slot, click) end
     end)
     -- A locked item's slot takes no clicks at a vendor or while Disenchant is targeting.
-    -- Looking at a new item clears its dot.
+    -- Looking at a new item puts its light out.
     -- Reaching for a slot mid-cleanup shows the real items first (Window.SortTouched).
     btn:HookScript("OnEnter", function(self)
         Items.Hover(self, true)
@@ -706,7 +694,7 @@ function Items.Dress(btn)
         -- Disenchant staying on: its cast button goes over this slot.
         if ns.Disenchant and ns.window and windowOf(self) == ns.window then ns.Disenchant.SlotOver(self) end
         if ns.Window then ns.Window.SortTouched(windowOf(self)) end
-        if self.dluiNew then Items.SeeNew(self) end
+        Items.SeeNew(self)
     end)
     btn:HookScript("OnLeave", function(self)
         -- The pointer just went onto the secure use button over this slot: still here.
@@ -835,14 +823,10 @@ function Items.Place(btn)
     p.lockShade:ClearAllPoints()
     p.lockShade:SetPoint("TOPLEFT", p.lock, "TOPLEFT", -edge, edge)
     p.lockShade:SetPoint("BOTTOMRIGHT", p.lock, "BOTTOMRIGHT", edge, -edge)
-    local dot = Pixel.Art(btn, Items.DOT_PX)
-    p.newDot:ClearAllPoints()
-    p.newDot:SetSize(dot, dot)
-    p.newDot:SetPoint("CENTER", btn, "TOPLEFT", -2, 2)
-    local glow = Items.GlowSize(btn, dot)
-    p.newGlow:ClearAllPoints()
-    p.newGlow:SetSize(glow, glow)
-    p.newGlow:SetPoint("CENTER", p.newDot, "CENTER", 0, 0)
+    if p.light then
+        p.light:SetFrameLevel(btn:GetFrameLevel() + Items.LIGHT_LEVEL)
+        Items.PaintNew(btn)
+    end
     local d = Pixel.Art(btn, Items.DONE_SIZE)
     p.done:ClearAllPoints()
     p.done:SetSize(d, d)
@@ -917,7 +901,7 @@ end
 -- shines once per session.
 local shone = {}
 
-local seen = {}   -- bag:slot:item keys whose dot was cleared by a hover
+local seen = {}   -- "bag:slot" -> the item there whose light a hover or a close put out
 
 -- Whether the game flags a slot's item as new. A saved copy never is.
 function Items.IsNew(bag, slot)
@@ -926,60 +910,113 @@ function Items.IsNew(bag, slot)
     return ok and new == true
 end
 
+-- Every new item gets the light, of any quality; only uncommon and up shine.
 function Items.NoteNew(btn, bag, slot, info)
     btn.dluiShine, btn.dluiNew = nil, nil
-    local quality = info and info.quality
+    local id = info and (info.itemID or info.hyperlink)
+    local spot = tostring(bag) .. ":" .. tostring(slot)
+    if id ~= nil and Items.IsNew(bag, slot) then
+        local key = spot .. ":" .. tostring(id)
+        local quality = info.quality
+        if type(quality) == "number" and quality >= Items.SHINE_QUALITY and not shone[key] then btn.dluiShine = key end
+        if seen[spot] ~= id then
+            seen[spot] = nil
+            btn.dluiNew = id
+        end
+    else
+        -- The game let go of the flag: the same item landing here again is new again.
+        seen[spot] = nil
+    end
+    Items.PaintNew(btn)
+    -- Folded into another stack: that one shows the light.
+    local front = btn.dluiFront
+    if front and front ~= btn then Items.PaintNew(front) end
+end
+
+-- Whether a slot's item, or one of the stacks folded into it, is new.
+-- A twin (the copy in an item's own group) goes by the slot it copies.
+local function anyNew(btn)
+    btn = btn.dluiTwinOf or btn
+    if btn.dluiNew ~= nil then return true end
+    for _, b in ipairs(btn.dluiStack or EMPTY) do
+        if b.dluiNew ~= nil then return true end
+    end
+    return false
+end
+
+-- Which stacks a slot stands for (nil: only itself).
+function Items.SetStack(btn, all)
+    for _, b in ipairs(btn.dluiStack or EMPTY) do
+        if b.dluiFront == btn then b.dluiFront = nil end
+    end
+    btn.dluiStack = all
+    for _, b in ipairs(all or EMPTY) do b.dluiFront = btn end
+end
+
+-- The light round a new item's ring, in the ring's own color so the quality still
+-- reads. Out while a search dims the slot. Called for every slot of every layout,
+-- so a light already as it should be is left alone.
+function Items.PaintNew(btn)
+    if btn.dluiTwin then Items.PaintNew(btn.dluiTwin) end
     local p = dressed[btn]
-    if type(quality) == "number" and quality >= Items.SHINE_QUALITY and not ns.Saved.Is(bag) then
-        local id = info.itemID or info.hyperlink
-        if id ~= nil then
-            if Items.IsNew(bag, slot) then
-                local key = bag .. ":" .. slot .. ":" .. tostring(id)
-                if not shone[key] then btn.dluiShine = key end
-                if not seen[key] then btn.dluiNew = key end
-            end
+    if not p then return end
+    if not anyNew(btn) or btn.dluiDim or not p.color then
+        if not p.lightOn then return end
+        p.lightOn, p.lightColor = false, nil
+        local light = p.light
+        local function off()
+            if not p.lightOn then DUI.Widgets.GlowAround(light, false) end
         end
-    end
-    if p then Items.PaintDot(btn, p) end
-end
-
--- The dot follows btn.dluiNew; the accent is read each time it's painted.
-function Items.PaintDot(btn, p)
-    local on = btn.dluiNew ~= nil
-    if on then
-        local r, g, b = Style.Accent()
-        p.newDot:SetVertexColor(r, g, b, 1)
-        p.newGlow:SetVertexColor(r, g, b, Items.DOT_GLOW_ALPHA)
-    end
-    if on == (p.dotOn == true) then return end
-    p.dotOn = on
-    if on then
-        p.newDot:Show(); p.newGlow:Show()
-        p.newDot:SetAlpha(1); p.newGlow:SetAlpha(1)
-        if btn:IsVisible() and p.dotPainted then
-            DUI.Motion.Fade(p.newDot, 0, 1, DUI.Motion.FAST)
-            DUI.Motion.Fade(p.newGlow, 0, 1, DUI.Motion.FAST)
+        if btn:IsVisible() and DUI.Motion.On() then
+            DUI.Motion.AlphaTo(light, 0, DUI.Motion.FAST)
+            C_Timer.After(DUI.Motion.FAST + 0.05, off)
+        else
+            DUI.Motion.AlphaTo(light, 0, 0)
+            off()
         end
-    else
-        Items.HideDot(btn, p)
+        return
     end
-    p.dotPainted = true
+    local thick, inset, moves = Pixel.Px(btn, Items.BORDER_PX), Pixel.Px(btn, Items.EDGE_PX), DUI.Motion.On()
+    if p.lightOn and p.lightColor == p.color and p.lightThick == thick and p.lightMoves == moves
+        and p.lightRadius == p.shell.radius then return end
+    if not p.light then
+        p.light = CreateFrame("Frame", nil, btn)
+        p.light:SetAllPoints(btn)
+        p.light:SetFrameLevel(btn:GetFrameLevel() + Items.LIGHT_LEVEL)
+        p.light:SetAlpha(0)
+    end
+    local fresh = not p.lightOn
+    -- It turns the ring's rounded corners on their curve (square ones: 0).
+    local curve = math.max(0, (p.shell.radius or 0) - thick)
+    local round = p.lightRound or {}
+    p.lightRound, p.lightRadius = round, p.shell.radius
+    round.tl, round.tr, round.br, round.bl = curve, curve, curve, curve
+    p.lightOn, p.lightColor, p.lightThick, p.lightMoves = true, p.color, thick, moves
+    DUI.Widgets.GlowAround(p.light, true, { style = "orbit", frame = btn, inset = inset, thick = thick, round = round,
+        lo = p.color, hi = Items.LIGHT_HEAD, layer = "OVERLAY" })
+    if fresh then DUI.Motion.AlphaTo(p.light, 1, btn:IsVisible() and DUI.Motion.NORMAL or 0) end
 end
 
--- Fades the dot out, then hides it unless it came back meanwhile.
-function Items.HideDot(btn, p)
-    if btn:IsVisible() then
-        DUI.Motion.Fade(p.newDot, 1, 0, DUI.Motion.FAST)
-        DUI.Motion.Fade(p.newGlow, 1, 0, DUI.Motion.FAST)
-        C_Timer.After(DUI.Motion.FAST + 0.05, function()
-            if not p.dotOn then p.newDot:Hide(); p.newGlow:Hide() end
-        end)
-    else
-        p.newDot:Hide(); p.newGlow:Hide()
-    end
+-- The item in a slot has been seen: its light goes out, and the game's new flag
+-- is cleared as the game's own bags clear it.
+local function see(btn)
+    local id = btn.dluiNew
+    if id == nil then return end
+    btn.dluiNew = nil
+    local holder = btn:GetParent()
+    local bag, slot = holder and holder:GetID(), btn:GetID()
+    -- Recent takes note of it first, since it finds new items by the same flag.
+    ns.Categories.IsRecent(bag, slot, btn.dluiKey)
+    if C_NewItems and C_NewItems.RemoveNewItem then DUI.SafeCall(C_NewItems.RemoveNewItem, bag, slot) end
+    -- Only for a flag the game kept: remembered after it let go, the same item
+    -- looted again before the next refill would look already seen.
+    local still = Items.IsNew(bag, slot)
+    if still then seen[tostring(bag) .. ":" .. tostring(slot)] = id end
+    -- Noted as it is now, so a flag set again this same frame still counts as a change.
+    btn.dluiNewFlag = still or nil
 end
 
--- The cheapest junk in the bag (Junk.MarkCheapest): a dot like the new-item one,
+-- The cheapest junk in the bag (Junk.MarkCheapest): a dot
 -- in the warn color on the bottom left corner, so a full bag shows what to throw
 -- away. Made the first time a slot gets it; only one slot has it at a time.
 function Items.PaintCheap(btn, on)
@@ -1033,15 +1070,20 @@ function Items.PaintCheap(btn, on)
     end
 end
 
--- Hover: the item is seen, its dot fades out and stays gone for this bag:slot:item.
+-- Hover: the item is seen, with every stack folded into it.
 function Items.SeeNew(btn)
-    local p = dressed[btn]
-    seen[btn.dluiNew] = true
-    btn.dluiNew = nil
-    if not p then return end
-    p.dotPainted = true
-    p.dotOn = false
-    Items.HideDot(btn, p)
+    btn = btn.dluiTwinOf or btn
+    if not anyNew(btn) then return end
+    see(btn)
+    for _, b in ipairs(btn.dluiStack or EMPTY) do see(b) end
+    Items.PaintNew(btn)
+end
+
+-- The window closed: everything in it has been seen, as in the game's bags, so the
+-- next opening only lights what came in since.
+function Items.SeeAll(f)
+    for _, s in ipairs(f.set.Slots()) do see(s.button) end
+    for _, s in ipairs(f.set.Slots()) do Items.PaintNew(s.button) end
 end
 
 -- Plays a marked slot's shine once. Nothing with motion off.
@@ -1624,8 +1666,8 @@ function Items.Fill(btn, tooltipOwner)
     call(btn, "UpdateNewItem", quality)
     -- No shimmer and no glow frame: stop the sweep and pulse the game just started and
     -- hide its glows (white on common items, a second frame around the ring; the store
-    -- item's blue square too). New loot is marked by the Recent group and the small
-    -- new-item dot instead.
+    -- item's blue square too). New loot is marked by the Recent group and the
+    -- light round its ring instead.
     if type(btn.flashAnim) == "table" and btn.flashAnim.Stop then btn.flashAnim:Stop() end
     if type(btn.newitemglowAnim) == "table" and btn.newitemglowAnim.Stop then btn.newitemglowAnim:Stop() end
     hideGlows(btn)
@@ -1640,7 +1682,9 @@ function Items.Fill(btn, tooltipOwner)
     end
     -- The addon's search decides (the game's own name search is kept empty).
     local w = windowOf(btn)
-    call(btn, "SetMatchesSearch", Items.Fits(bag, slot, info, w, quest))
+    local fits = Items.Fits(bag, slot, info, w, quest)
+    btn.dluiDim = not fits or nil
+    call(btn, "SetMatchesSearch", fits)
 
     -- Keep the game's quality ring hidden (SetItemButtonQuality shows it).
     if type(btn.IconBorder) == "table" and btn.IconBorder.SetAlpha then btn.IconBorder:SetAlpha(0) end
@@ -1703,7 +1747,10 @@ end
 function Items.Match(btn)
     local holder = btn:GetParent()
     local bag, slot = holder and holder:GetID(), btn:GetID()
-    call(btn, "SetMatchesSearch", Items.Fits(bag, slot, Items.InfoAt(bag, slot), windowOf(btn)))
+    local fits = Items.Fits(bag, slot, Items.InfoAt(bag, slot), windowOf(btn))
+    btn.dluiDim = not fits or nil
+    call(btn, "SetMatchesSearch", fits)
+    Items.PaintNew(btn)
     if btn.dluiTwin and btn.dluiTwin:IsShown() then Items.Match(btn.dluiTwin) end
 end
 

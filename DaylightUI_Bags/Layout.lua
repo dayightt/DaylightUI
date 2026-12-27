@@ -907,6 +907,7 @@ function Layout.Categories(window, cfg)
                 b.dluiCount = e.total
                 local all = { b }
                 for _, other in ipairs(e.extra) do all[#all + 1] = other end
+                ns.Items.SetStack(b, all)
                 window.held[#window.held + 1] = { button = b, all = all, x = x + col * (size + gap),
                                                   y = -(y + top + row * (size + gap)), size = size }
             end
@@ -1284,6 +1285,7 @@ function Layout.List(window, cfg)
                     b.dluiCount = e.total
                     local all = { b }
                     for _, other in ipairs(e.extra) do all[#all + 1] = other end
+                    ns.Items.SetStack(b, all)
                     p.held = { button = b, all = all, x = pad, y = -y, size = icon }
                     window.held[#window.held + 1] = p.held
                 end
@@ -1660,6 +1662,7 @@ function Layout.Apply(window, cfg)
     -- Then glides still running settle, so the layout below starts from its own spots.
     settleMoves(window)
     hideTwins(window)
+    for _, s in ipairs(window.set.Slots()) do ns.Items.SetStack(s.button, nil) end
     local w, h
     if cfg.view == "list" then
         w, h = Layout.List(window, cfg)
@@ -1671,6 +1674,8 @@ function Layout.Apply(window, cfg)
             w, h = Layout.Grid(window, cfg)
         end
     end
+    -- Which stacks are folded together is settled now.
+    for _, s in ipairs(window.set.Slots()) do ns.Items.PaintNew(s.button) end
     Layout.Whole(window, GetTime())
     if was then Layout.Ease(window, was) end
     -- An opening shows everything whole, laid out now or not.

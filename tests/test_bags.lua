@@ -202,7 +202,7 @@ end
 local function carryOn() DaylightUI.DB.Fill(DaylightUI.DB.Active()) end
 
 local function login(opts)
-    stub.Load({ bags = true, before = function() setup(opts) end })
+    stub.Load({ bags = true, game = opts and opts.game, before = function() setup(opts) end })
     stub.RunTimers()
     DaylightUI:Set("Bags", "view", opts and opts.view or "grid")
     stub.RunTimers()
@@ -607,7 +607,7 @@ T.test("bags: new items get no glow frame, flash or pulse from the game", functi
     T.falsy(rare.flashAnim:IsPlaying(), "the sweep stopped")
     T.falsy(rare.newitemglowAnim:IsPlaying(), "the pulse stopped")
     T.falsy(rare.flash:IsShown(), "the flash texture hidden")
-    T.falsy(rare.NewItemTexture:IsShown(), "the game's glow frame is hidden: Recent and the new-item dot mark new loot")
+    T.falsy(rare.NewItemTexture:IsShown(), "the game's glow frame is hidden: Recent and the new-item light mark new loot")
     -- A button without the animations (another client build) fills without errors.
     local plain = ns.Bags.buttons[0][2]
     plain.flashAnim, plain.newitemglowAnim, plain.flash, plain.NewItemTexture = nil, nil, nil, nil
@@ -670,31 +670,111 @@ T.test("bags: a new green shines once, seen: looted open, or on the first open a
     _G.C_NewItems = nil
 end)
 
-T.test("bags: a new item keeps a small dot until hovered", function()
-    local ns = login()
-    local newSlots = {}
-    _G.C_NewItems = { IsNewItem = function(bag, slot) return newSlots[bag .. ":" .. slot] == true end }
-    open(ns)
-    local Items, B = ns.Items, ns.Bags
-    local function loot(slot, quality)
-        world.items[0][slot] = { iconFileID = 300 + slot, stackCount = 1, quality = quality,
-            hyperlink = "|Hitem:" .. (300 + slot) .. "|h", itemID = 300 + slot }
-        newSlots["0:" .. slot] = true
-        stub.FireEvent("BAG_UPDATE", 0)
-        stub.FireEvent("BAG_UPDATE_DELAYED")
-        stub.RunTimers()
-        return B.buttons[0][slot]
+-- A bag with a new-item flag per slot the way the game keeps them: a hover or a
+-- close clears a slot's flag and says so.
+local function newItems()
+    local flags = {}
+    _G.C_NewItems = {
+        IsNewItem = function(bag, slot) return flags[bag .. ":" .. slot] == true end,
+        RemoveNewItem = function(bag, slot)
+            if not flags[bag .. ":" .. slot] then return end
+            flags[bag .. ":" .. slot] = nil
+            stub.FireEvent("BAG_NEW_ITEMS_UPDATED")
+        end,
+    }
+    local function loot(ns, slot, quality, id, count)
+        id = id or 300 + slot
+        world.items[0][slot] = { iconFileID = id, stackCount = count or 1, quality = quality,
+            hyperlink = "|Hitem:" .. id .. "|h", itemID = id }
+        flags["0:" .. slot] = true
+        stub.FireEvent("BAG_UPDATE", 0); stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers()
+        return ns.Bags.buttons[0][slot]
     end
-    local green = loot(7, 2)
-    T.truthy(Items.Parts(green).newDot:IsShown(), "a new green has a dot")
-    T.falsy(Items.Parts(loot(8, 0)).newDot:IsShown(), "a gray one doesn't")
-    green:GetScript("OnEnter")(green)
-    stub.RunOnUpdate(DaylightUI.Motion.Driver(), 2)
-    stub.RunTimers()
-    T.falsy(Items.Parts(green).newDot:IsShown(), "hovered: the dot is gone")
-    Items.Fill(green)
-    stub.FireEvent("BAG_UPDATE", 0); stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers()
-    T.falsy(Items.Parts(green).newDot:IsShown(), "and stays gone after a refill")
+    return flags, loot
+end
+local function lit(ns, btn)
+    local p = ns.Items.Parts(btn)
+    return p.lightOn == true and p.light:IsShown() and p.light.glowLive == true
+end
+local function motionRuns() stub.RunOnUpdate(DaylightUI.Motion.Driver(), 2); stub.RunTimers() end
+
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("bags: a light circles every new item until it's hovered or the bag closes, " .. game, function()
+        local ns = login(game == "retail" and { game = "retail" } or nil)
+        if game == "retail" then
+            _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+            C_Item.DoesItemExist = function() return true end
+            C_Item.IsBoundToAccountUntilEquip = function() return false end
+        end
+        T.eq(DaylightUI.IS_RETAIL == true, game == "retail", "the right game")
+        local flags, loot = newItems()
+        local f = open(ns)
+        local Items = ns.Items
+        T.falsy(lit(ns, ns.Bags.buttons[0][4]), "an old item has none")
+        local green, white, gray = loot(ns, 7, 2), loot(ns, 8, 1), loot(ns, 9, 0)
+        T.truthy(lit(ns, green), "a new green")
+        T.truthy(lit(ns, white), "a new white")
+        T.truthy(lit(ns, gray), "a new gray")
+        -- The quality color stays: on the ring, and in the light.
+        local q, p = Items.QualityColor(2), Items.Parts(green)
+        motionRuns()
+        for i = 1, 3 do
+            T.near(p.shell.opts.borderColor[i], q[i], nil, "the ring keeps its quality color")
+            T.near(p.light.glowColors[1][i], q[i], nil, "the light glows in it")
+        end
+        -- Hovered: only that one goes out.
+        green:GetScript("OnEnter")(green)
+        motionRuns()
+        T.falsy(lit(ns, green), "hovered: out")
+        T.truthy(lit(ns, white), "the others stay lit")
+        stub.FireEvent("BAG_UPDATE", 0); stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers()
+        T.falsy(lit(ns, green), "and it stays out after a refill")
+        -- The screen hiding the whole UI isn't the player closing the bags.
+        f:GetScript("OnHide")(f)
+        T.truthy(flags["0:8"], "a cutscene over an open bag clears nothing")
+        -- Closed: everything in it is seen.
+        f:Hide(); stub.RunTimers(); motionRuns()
+        T.isnil(next(flags), "closing clears the game's flags, as its own bags do")
+        open(ns); motionRuns()
+        T.falsy(lit(ns, white), "opened again: no longer new")
+        T.falsy(lit(ns, gray))
+        -- The same item in the same slot again is new again.
+        f:Hide(); stub.RunTimers(); motionRuns()
+        world.items[0][7] = nil
+        stub.FireEvent("BAG_UPDATE", 0); stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers()
+        loot(ns, 7, 2)
+        T.truthy(flags["0:7"], "looted with the bags closed")
+        open(ns); motionRuns()
+        T.truthy(lit(ns, green), "the next open lights it")
+        -- Closed, and more of it looted before the bags catch up.
+        f:Hide()
+        loot(ns, 7, 2, nil, 2)
+        open(ns); motionRuns()
+        T.truthy(lit(ns, green), "loot landing as the bags close is new")
+        T.falsy(lit(ns, white), "and nothing older")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        _G.C_NewItems = nil
+    end)
+end
+
+T.test("bags: with motion off a new item's light stands still, and a search dims it away", function()
+    local ns = login()
+    local _, loot = newItems()
+    DaylightUI:Set("general", "motion", false); stub.RunTimers()
+    open(ns)
+    local green = loot(ns, 7, 2)
+    T.truthy(lit(ns, green), "still marked")
+    T.falsy(ns.Items.Parts(green).light.glowDriver:IsShown(), "but nothing moves")
+    DaylightUI:Set("general", "motion", true); stub.RunTimers()
+    ns.Items.Fill(green)
+    T.truthy(ns.Items.Parts(green).light.glowDriver:IsShown(), "moving again with motion on")
+    local fits = ns.Items.Fits
+    ns.Items.Fits = function() return false end
+    ns.Items.Match(green); motionRuns()
+    T.falsy(lit(ns, green), "dimmed by a search: no light")
+    ns.Items.Fits = fits
+    ns.Items.Match(green); motionRuns()
+    T.truthy(lit(ns, green), "back with it")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     _G.C_NewItems = nil
 end)
@@ -715,7 +795,7 @@ T.test("bags: a new flag cleared by a hover refills that slot alone, never the t
     newSlots["0:7"] = true
     stub.FireEvent("BAG_UPDATE", 0); stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers()
     local green, late = B.buttons[0][7], B.buttons[0][8]
-    T.truthy(Items.Parts(green).newDot:IsShown(), "new loot has its dot")
+    T.truthy(lit(ns, green), "new loot has its light")
     -- The mouse rests on it and its tooltip shows.
     local tip = GameTooltip
     local realOwner, realShown = tip.GetOwner, tip.IsShown
@@ -740,7 +820,7 @@ T.test("bags: a new flag cleared by a hover refills that slot alone, never the t
     newSlots["0:8"] = true
     stub.FireEvent("BAG_NEW_ITEMS_UPDATED"); stub.RunTimers()
     T.eq(#fills, 1, "only the newly flagged slot")
-    T.truthy(Items.Parts(late).newDot:IsShown(), "and it gets its dot")
+    T.truthy(lit(ns, late), "and it gets its light")
     Items.Fill = fill
     tip.GetOwner, tip.IsShown = realOwner, realShown
     green.UpdateTooltip = nil
@@ -2286,6 +2366,52 @@ local function catLogin()
     return ns, f
 end
 
+T.test("bags: a new stack folded into another lights the one that shows", function()
+    local ns, f = catLogin()
+    local flags, loot = newItems()
+    world.maxStack[900] = 20
+    loot(ns, 7, 1, 900, 20); loot(ns, 8, 1, 900, 3)
+    flags["0:7"], flags["0:8"] = nil, nil
+    f:Hide(); stub.RunTimers(); open(ns); motionRuns()
+    local a, b = ns.Bags.buttons[0][7], ns.Bags.buttons[0][8]
+    local front, back = a, b
+    if not a:IsShown() then front, back = b, a end
+    T.falsy(back:IsShown(), "one of the two stands for both")
+    T.falsy(lit(ns, front), "neither is new")
+    flags["0:" .. back:GetID()] = true
+    stub.FireEvent("BAG_NEW_ITEMS_UPDATED"); stub.RunTimers()
+    ns.Relayout(); motionRuns()
+    front, back = a, b
+    if not a:IsShown() then front, back = b, a end
+    T.truthy(lit(ns, front), "the hidden stack's news shows on the one in front")
+    front:GetScript("OnEnter")(front); stub.RunTimers(); motionRuns()
+    T.falsy(lit(ns, front), "hovering it clears the pile")
+    T.isnil(next(flags))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.C_NewItems = nil
+end)
+
+T.test("bags: an item shown in Recent and in its own group lights both, and a hover on either clears both", function()
+    local ns = catLogin()
+    local flags, loot = newItems()
+    DaylightUI:Set("Bags", "recentInGroup", true); stub.RunTimers()
+    for _, over in ipairs({ "slot", "copy" }) do
+        local btn = loot(ns, 7, 2, over == "slot" and 901 or 902)
+        motionRuns()
+        local copy = btn.dluiTwin
+        T.truthy(copy and copy:IsShown(), "shown twice")
+        T.truthy(lit(ns, btn), "lit in Recent")
+        T.truthy(lit(ns, copy), "and in its group")
+        local under = over == "slot" and btn or copy
+        under:GetScript("OnEnter")(under); stub.RunTimers(); motionRuns()
+        T.falsy(lit(ns, btn), "hovering the " .. over .. " puts the slot's out")
+        T.falsy(lit(ns, copy), "and the copy's")
+        T.isnil(next(flags))
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.C_NewItems = nil
+end)
+
 -- A Shelf two slots wide: no two groups fit side by side, so each group sits
 -- over the next and folding or emptying one moves everything under it.
 local function narrowLogin()
@@ -3488,7 +3614,7 @@ T.test("bags: loot arriving while open glides the rest aside", function()
         end
         T.truthy(moved > 0, "the groups after it glide aside")
         T.truthy(ns.Items.Parts(axe).glint:IsShown(), "the loot shine still plays")
-        T.truthy(ns.Items.Parts(axe).newDot:IsShown(), "and the new-item dot shows")
+        T.truthy(lit(ns, axe), "and the new-item light shows")
         settleFeel()
         T.eq(axe:GetAlpha(), 1)
         local landed = 0

@@ -389,6 +389,9 @@ function Window.Create(spec)
         if self.chip then Window.PickChip(self, nil, true) end
         self.search:ClearFocus()
         Window.SyncFilters(self)
+        -- Still shown itself: the whole UI hid over it (a cutscene, Alt-Z), which
+        -- isn't closing it.
+        if not self:IsShown() then ns.Items.SeeAll(self) end
     end)
     -- On open, lay out and fill whatever changed while closed and wasn't already
     -- done in the background (Prep.lua). New loot shines after the window has

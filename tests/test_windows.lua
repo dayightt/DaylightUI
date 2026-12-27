@@ -771,6 +771,68 @@ T.test("glow signals: a still shape stops its driver and keeps its pieces", func
     T.eq(#sigPieces(host), 0, "off hides it")
 end)
 
+-- The bag's new-item light: a bag full of loot has one on every slot.
+T.test("glow signals: orbit runs on the ring itself, and many of one color share the work", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local green, blue, white = { 0, 1, 0 }, { 0, 0.4, 1 }, { 1, 1, 1 }
+    local now, real = 100, GetTime
+    _G.GetTime = function() return now end
+    local function light(color)
+        local frame = CreateFrame("Frame", nil, UIParent)
+        frame:SetSize(35, 35)
+        local host = CreateFrame("Frame", nil, frame)
+        W.GlowAround(host, true, { style = "orbit", frame = frame, inset = 1, thick = 2, lo = color, hi = white,
+            round = { tl = 3, tr = 3, br = 3, bl = 3 }, layer = "OVERLAY" })
+        return host
+    end
+    local hosts = { light(green), light(green), light(blue) }
+    local function tick(dt)
+        now = now + dt
+        for _, h in ipairs(hosts) do h.glowDriver.__scripts.OnUpdate(h.glowDriver, dt) end
+    end
+    for _ = 1, 60 do
+        tick(0.05)
+        for _, t in ipairs(sigPieces(hosts[1])) do
+            local l, top, r, bot = sigBox(t, 35, 35)
+            T.truthy(l >= 0.99 and r <= 34.01 and top <= -0.99 and bot >= -34.01, "the line stays on the ring")
+            T.truthy(r - l <= 2.01 or top - bot <= 2.01, "no wider than it")
+        end
+        for _, pool in ipairs({ "glowDots", "glowStrips" }) do
+            for k, x in ipairs(hosts[1][pool]) do
+                local y = hosts[2][pool][k]
+                T.eq(y ~= nil and y:IsShown(), x:IsShown(), "the second green one shows the same pieces")
+                if x:IsShown() then T.eq(y.gX, x.gX); T.eq(y.gY, x.gY); T.eq(y.gAlpha, x.gAlpha) end
+            end
+        end
+        T.eq(hosts[3].glowDots[1].gB, 1, "the blue one keeps its own color")
+    end
+    -- Nothing is placed again until it moves on.
+    local placed = 0
+    for _, t in ipairs(hosts[1].glowDots) do
+        local set = t.SetPoint
+        t.SetPoint = function(...) placed = placed + 1; return set(...) end
+    end
+    now = math.floor(now * 40) / 40 + 0.001
+    tick(0); placed = 0
+    tick(0.001)
+    T.eq(placed, 0, "the same spot: no work")
+    T.truthy(#sigPieces(hosts[1]) > 0, "and still drawn")
+    -- The first one goes out: the other carries on by itself.
+    W.GlowAround(hosts[1], false)
+    T.eq(#sigPieces(hosts[1]), 0)
+    now = now + 0.3
+    hosts[2].glowDriver.__scripts.OnUpdate(hosts[2].glowDriver, 0.3)
+    T.truthy(#sigPieces(hosts[2]) > 0)
+    -- Motion off: a still glow.
+    DUI:Set("general", "motion", false)
+    hosts[2].glowDriver.__scripts.OnUpdate(hosts[2].glowDriver, 0.1)
+    T.eq(hosts[2].glowDriver:IsShown(), false, "stands still")
+    T.truthy(#sigPieces(hosts[2]) >= 4, "and shows")
+    DUI:Set("general", "motion", true)
+    _G.GetTime = real
+end)
+
 T.test("glow signals: none of them is in the style menus", function()
     local DUI = stub.Load()
     local values = DUI.Motion.GlowChoices("Off")
