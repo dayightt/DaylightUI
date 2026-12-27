@@ -5183,6 +5183,71 @@ T.test("rich tooltip: Shift over a stack puts one item's price in the foot", fun
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The mouse has left a player and the game's fade is still running: its data is
+-- let go (SetWorldCursor's ClearHandlerInfo) and nothing answers for the unit.
+-- Anything that built the card then made a plain one from the leftover lines.
+for _, game in ipairs({ "forever", "retail" }) do
+    local function onPlayer()
+        stub.Load({ game = game, tooltip = true, before = function()
+            world()
+            if game == "retail" then require("retailworld").Player({ class = "PALADIN", spec = 3 }) end
+        end })
+        DaylightUI:Set("Tooltip", "style", "rich")
+        DaylightUI:Set("Tooltip", "pill", "combat")
+        DaylightUI:Set("Tooltip", "fadeOut", true)
+        stub.RunTimers()
+        stub.units.mouseover = { name = "Korgan", isPlayer = true, class = "PRIEST", level = 60, health = 80, maxHealth = 100 }
+        _G.C_TooltipInfo = _G.C_TooltipInfo or {}
+        C_TooltipInfo.GetWorldCursor = function() return nil end
+    end
+    local LINES = { "Korgan", "Level 60 Troll (Player)", "Priest", "Horde" }
+    local function leave()
+        stub.units.mouseover = nil
+        GameTooltip.__unitName, GameTooltip.__unit = nil, nil
+        stub.tooltip.Tooltip.OnWorldCursor()
+        update()
+    end
+
+    T.test("rich tooltip: a fight ending as the mouse leaves a player never brings their tooltip back, in " .. game, function()
+        onPlayer()
+        local Panel = stub.tooltip.RichPanel
+        stub.EnterCombat()
+        hover("mouseover", LINES)
+        local pill = _G.DaylightUITooltipPill
+        T.truthy(pill:IsShown(), "the pill in a fight")
+        leave()
+        stub.LeaveCombat()
+        for _ = 1, 3 do update() end
+        T.falsy(Panel.Get(GameTooltip):IsShown(), "no card from the leftover lines")
+        T.eq(GameTooltip:GetAlpha(), 0, "the tooltip stays out of sight")
+        -- The next player gets the whole card.
+        stub.units.mouseover = { name = "Jaina", isPlayer = true, class = "MAGE", level = 60, health = 80, maxHealth = 100 }
+        hover("mouseover", { "Jaina", "Level 60 Human (Player)" })
+        T.truthy(Panel.Get(GameTooltip):IsShown(), "the next one shows")
+        T.falsy(pill:IsShown())
+        T.isnil(stub.tooltip.Tooltip.Muted(GameTooltip))
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+
+    T.test("rich tooltip: a late line after the mouse left a player keeps their card as it was, in " .. game, function()
+        onPlayer()
+        local p
+        hover("mouseover", LINES)
+        p = stub.tooltip.RichPanel.Get(GameTooltip)
+        local head = p.items[1]
+        T.truthy(head.tags and #head.tags > 0, "the player's card")
+        leave()
+        for i = 1, 2 do
+            GameTooltip:AddLine("Late line " .. i)
+            GameTooltip:Show()
+            update()
+            T.eq(p.items[1], head, "the same card, not one of plain lines")
+            T.eq(_G["GameTooltipTextLeft" .. (#LINES + i)]:GetAlpha(), 0, "the new line isn't drawn over it")
+        end
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
 -- Retail writes a player's spec and class on a line of its own ("Arms
 -- Warrior"), for anyone, with no inspect.
 local function retailPlayer(opts)

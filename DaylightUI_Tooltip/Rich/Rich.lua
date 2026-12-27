@@ -254,7 +254,7 @@ function Rich.Hidden(tip)
         -- same card back rather than building it again.
         s.cardUp = p ~= nil and p:IsShown() and not p.chrome
         s.was = s.cardUp and { swept = s.swept, key = s.key, spell = s.spell, w = p.wantW, h = p.wantH } or nil
-        s.lines, s.unit, s.world, s.swept, s.key, s.spell = nil, nil, nil, nil, nil, nil
+        s.lines, s.unit, s.left, s.world, s.swept, s.key, s.spell = nil, nil, nil, nil, nil, nil, nil
         s.hiddenAt = GetTime()
     end
     Panel.Release(p)
@@ -769,6 +769,27 @@ local function keepExtras(seen, ok)
     seen.extraN = extraN
 end
 
+-- The mouse left the unit this fill was about: nothing answers for it any more,
+-- while the game's fade still shows the tooltip. Something may ask for a build
+-- then (the fight ended, Shift, another addon's late line), and one made from
+-- the leftover lines put the last player back up as a plain card. What shows
+-- stays as it is: the card, or the pill on its way out.
+local function unitLeft(tip, s, p)
+    if s.refill or not (s.unit or s.left) then return false end
+    if not s.pill and (p.chrome or not p:IsShown()) then return false end
+    s.unit, s.left = nil, true
+    s.lines = tip.NumLines and tip:NumLines() or nil
+    if isSecret(s.lines) then s.lines = nil end
+    Panel.Mute(p)
+    if s.pill then
+        ns.RichPill.Leave()
+    else
+        p.fitTried = nil
+        Panel.Fit(p)
+    end
+    return true
+end
+
 -- final: the fill is over (the tooltip's update), so no more lines will come.
 function Rich.Build(tip, final)
     local s = stateOf(tip)
@@ -779,6 +800,8 @@ function Rich.Build(tip, final)
     Panel.Level(p)
     local kind = Rich.Kind(s.data)
     local unit = kind == "unit" and Read.Unit(tip) or nil
+    if kind == "unit" and not unit and unitLeft(tip, s, p) then return end
+    s.left = nil
     local refill, lastKind, lastSpell = s.refill, s.kind, s.spell
     s.refill = false
     s.unit, s.kind, s.spell = unit, kind, nil

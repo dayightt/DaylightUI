@@ -1226,6 +1226,50 @@ T.test("tooltip: in combat a map pin's tooltip stays, though its owner reads sec
     stub.combat = false
 end)
 
+-- From a player in the world straight onto a window's button, in a fight: the
+-- owner reads secret and the mouse is on the UI, so the last player's tooltip
+-- stayed up behind the button's own.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("tooltip: in combat a unit's tooltip goes when the mouse moves onto a button, in " .. game, function()
+        stub.Load({ game = game, tooltip = true, before = function()
+            world()
+            if game == "retail" then require("retailworld").Player({ class = "PALADIN", spec = 3 }) end
+        end })
+        DaylightUI:Set("Tooltip", "style", "simple")
+        DaylightUI:Set("Tooltip", "fadeOut", false)
+        stub.RunTimers()
+        stub.units.mouseover = { name = "Jaina", class = "MAGE", isPlayer = true }
+        local was = { _G.C_TooltipInfo, _G.GetMouseFoci }
+        _G.C_TooltipInfo = { GetWorldCursor = function() return nil end }
+        local foci = { WorldFrame }
+        _G.GetMouseFoci = function() return foci end
+        function GameTooltip:GetOwner() return stub.Secret(self.__owner) end
+        stub.combat = true
+        GameTooltip_SetDefaultAnchor(GameTooltip, UIParent)
+        show(GameTooltip, Enum.TooltipDataType.Unit, function(t) t.__unitName, t.__unit = "Jaina", "mouseover" end)
+        GameTooltip:Show()
+        T.eq(GameTooltip:GetAlpha(), 1, "shown while the mouse is on them")
+        local button = CreateFrame("Button", nil, UIParent)
+        foci = { button }
+        stub.units.mouseover = nil
+        GameTooltip.__unitName, GameTooltip.__unit = nil, nil
+        GameTooltip:FadeOut()
+        stub.FireEvent("WORLD_CURSOR_TOOLTIP_UPDATE", 0)
+        stub.RunTimers()
+        T.eq(GameTooltip:GetAlpha(), 0, "gone at once")
+        -- The button's own tooltip isn't the world's: it stays.
+        GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+        GameTooltip:Show()
+        stub.FireEvent("WORLD_CURSOR_TOOLTIP_UPDATE", 0)
+        stub.RunTimers()
+        T.eq(GameTooltip:GetAlpha(), 1, "the button's tooltip stays up")
+        GameTooltip:GetScript("OnHide")(GameTooltip)
+        stub.combat = false
+        _G.C_TooltipInfo, _G.GetMouseFoci = was[1], was[2]
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
 T.test("tooltip: every tooltip the game already made is skinned at load, the buff bar's too", function()
     login(function()
         -- The buff bar's tooltip: the client fills it itself, so no data hook ever sees it.

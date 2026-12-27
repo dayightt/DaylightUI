@@ -725,8 +725,17 @@ function Tip.OnObject(tip)
     if Tip.Fishing() then Tip.Mute(tip, "bobber") end
 end
 
+-- Whether the unit just filled in is one in the world. Asked while the mouse is
+-- still on it: a secret owner can't say so later, once the mouse is on a button.
+function Tip.FromWorld(tip)
+    local owner = tip.GetOwner and tip:GetOwner()
+    if isSecret(owner) then return not Tip.OverUI() end
+    return owner == UIParent
+end
+
 function Tip.OnUnit(tip)
     if not skinned[tip] then return end
+    if tip == GameTooltip then Tip.worldUnit = Tip.FromWorld(tip) end
     -- Still dressed, so pressing Shift shows it as it is.
     if Tip.HideNow(tip) then Tip.MuteUnit(tip) end
     local unit = ns.RichRead.Unit(tip)
@@ -1905,6 +1914,7 @@ function Tip.OnCleared(tip)
     end
     Tip.questLines = nil
     Tip.questData = nil
+    Tip.worldUnit = nil
     -- Either can read back secret for a world tooltip in combat. Treat unknown
     -- (nil here) as unchanged, never as a different owner.
     local owner = tip.GetOwner and plain(tip:GetOwner())
@@ -2113,8 +2123,9 @@ function Tip.OnWorldCursor()
     -- A secret owner may be anyone's (a map pin, a bag slot): with the mouse on
     -- one of the UI's frames it isn't the world's tooltip, and muting it there
     -- made it blink on every cursor update in a fight.
-    -- The fight pill is only ever a world unit's.
-    if isSecret(owner) and not pill and Tip.OverUI() then return end
+    -- The fight pill is only ever a world unit's, and so is a tooltip filled
+    -- while the mouse was on that unit (Tip.FromWorld).
+    if isSecret(owner) and not pill and not Tip.worldUnit and Tip.OverUI() then return end
     if pill then ns.RichPill.Leave() end
     if pill and cfg.fadeOut then return end
     DUI.SafeCall(ns.TipGhost.Take, tip)
