@@ -36,7 +36,8 @@ MODULE_FLAGS = {
 LANGUAGE_DIRS = ("Locales", "DaylightUI_Languages")
 # Core windows: a folder -> the word its tests and world file are named by.
 CORE_WINDOWS = {"Book": "book", "Character": "char", "Npc": "npc", "Inspect": "inspect", "Craft": "craft",
-                "Lfg": "lfg", "Mail": "mail", "Social": "social", "Guild": "guild", "Legacy": "legacy"}
+                "Lfg": "lfg", "Mail": "mail", "Social": "social", "Guild": "guild", "Legacy": "legacy",
+                "Achievements": "achievements"}
 # Core files every area draws on. A change there can break any of them, so they
 # get the whole --par once before their push, never on every step.
 WIDE = {"Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Motion.lua", "Tips.lua", "GameFonts.lua", "Fade.lua",

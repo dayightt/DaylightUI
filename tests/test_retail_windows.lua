@@ -9,7 +9,7 @@ local WINDOWS = {
     { "Quests", "journal" }, { "AuctionHouse", "enabled" },
 }
 -- These fit both games and stay Daylight UI's on retail too.
-local KEPT = { { "Book", "enabled" }, { "Character", "enabled" }, { "NPC", "enabled" }, { "Mailbox", "enabled" }, { "Inspect", "enabled" }, { "Social", "enabled" }, { "GroupFinder", "enabled" } }
+local KEPT = { { "Book", "enabled" }, { "Character", "enabled" }, { "NPC", "enabled" }, { "Mailbox", "enabled" }, { "Inspect", "enabled" }, { "Social", "enabled" }, { "GroupFinder", "enabled" }, { "Achievements", "enabled" } }
 
 local function login(game)
     local DUI = stub.Load({ game = game, quests = true, auctionhouse = true })

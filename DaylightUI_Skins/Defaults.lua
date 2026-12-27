@@ -60,7 +60,7 @@ ns.SWITCHES = {
     { key = "trade", card = "windows", was = "social", label = "Trade window", skins = { "trade" } },
     { key = "guildbank", card = "windows", was = "social", label = "Guild bank", skins = { "guildbank" } },
     { key = "collections", card = "windows", was = "collections", label = "Collections window", skins = { "collections" } },
-    { key = "achievements", card = "windows", was = "collections", label = "Achievements", skins = { "achievements" } },
+    { key = "achievements", card = DaylightUI.ForGame("windows", "replaced"), was = "collections", label = DaylightUI.ForGame("Achievements", "Game's achievements window"), skins = { "achievements" } },
     { key = "journal", card = "windows", was = "collections", label = "Dungeon journal", skins = { "journal" } },
     { key = "dressup", card = "windows", was = "collections", label = "Dressing room", skins = { "dressup", "sidedressup" } },
     { key = "map", card = "windows", was = "system", label = "World map window", skins = { "worldmap" } },

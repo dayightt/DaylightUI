@@ -3271,6 +3271,7 @@ end
 -- a bad one, an empty day a faint stub. Heights glide as the numbers change.
 -- Hovering a column shows a tooltip filled by opts.tip(day).
 --   local d = W.DayBars(parent, h, { tip = function(day) ... end })
+-- opts.accent paints good days in the accent instead of gold, for days that aren't money.
 --   d.Set({ { day = "YYYY-MM-DD", net = 12345 }, ... })   -- oldest first
 W.DAY_GAP = 3
 W.DAY_UP = Style.INK.MONEY
@@ -3308,6 +3309,7 @@ function W.DayBars(parent, h, opts)
     local function paint(c, v)
         local pair = v >= 0 and W.DAY_UP or W.DAY_DOWN
         if v == 0 then DUI.Palette.Paint(c.fill, "SetVertexColor", W.DAY_EMPTY); return end
+        if v > 0 and opts.accent then Style.PaintAccent(c.fill, 1, "VERTICAL"); return end
         local lo, hi = DUI.Gradients.PairFrom(pair)
         local a, b = DUI.Gradients.PaintRGBOf(lo, hi)
         c.fill:SetVertexColor(1, 1, 1, 1)

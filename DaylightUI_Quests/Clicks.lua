@@ -179,8 +179,7 @@ function Clicks.Achievement(a, button, f)
         end
         return
     end
-    if InCombatLockdown() then refuse(Clicks.IN_COMBAT); return end
-    if type(OpenAchievementFrameToAchievement) == "function" then OpenAchievementFrameToAchievement(a.id) end
+    DUI.ShowAchievement(a.id)
 end
 
 function Clicks.OnClick(f, button)

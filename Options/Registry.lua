@@ -444,7 +444,7 @@ function Options.RegisterModule(mod)
 end
 
 -- Smaller windows (mod.windowCard: spellbook, inspect, professions, group
--- finder, mail, social, Legacy) share one More windows page with a card
+-- finder, mail, social, Legacy, achievements) share one More windows page with a card
 -- each, rather than a near-empty page each. Rows still read and write their
 -- own module's settings through get/set/default.
 Options.WINDOWS_PAGE = "windows"
@@ -485,7 +485,8 @@ function Options.AddWindowCard(mod)
             DUI.Fire("OptionsChanged")
         else
             windowsPage = Options.RegisterPage({ id = Options.WINDOWS_PAGE, section = mod.section, label = "More windows",
-                desc = "Spellbook, inspect, professions, group finder, mailbox, social and Legacy: each window's switch, its size and its own extras.",
+                desc = DUI.ForGame("Spellbook, inspect, professions, group finder, mailbox, social and Legacy: each window's switch, its size and its own extras.",
+                    "Spellbook, inspect, professions, group finder, mailbox, social and achievements: each window's switch, its size and its own extras."),
                 order = (mod.pageOrder or 0) + 10, scope = "general", defaults = {}, groups = { card } })
         end
     end

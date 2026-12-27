@@ -2855,8 +2855,11 @@ end)
 
 T.test("quests clicks: an achievement opens its window; shift-click stops tracking it", function()
     local Tr = tracker({ achievements = { { id = 9, title = "Explore", criteria = { { text = "Mine" } } } } })
+    local show, asked = DaylightUI.ShowAchievement, nil
+    DaylightUI.ShowAchievement = function(id) asked = id end
     click(Tr, "ach:9")
-    T.deq(QW.Calls("achievement"), { 9 })
+    DaylightUI.ShowAchievement = show
+    T.eq(asked, 9)
     QW.state.shift = true
     click(Tr, "ach:9")
     T.deq(QW.Calls("stopAchievement"), { 9 })

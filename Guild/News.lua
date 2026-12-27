@@ -237,8 +237,8 @@ function News.Menu(owner, d)
         add("achievement", GUILD_NEWS_VIEW_ACHIEVEMENT or L["View achievement"])
         -- Opening the achievements window loads the game's own addon; from
         -- Daylight UI's code it would load tainted, so it opens only once the
-        -- player has opened it themselves.
-        if not (_G.AchievementFrame and type(ShowAchievementFrameForAchievement) == "function") then
+        -- player has opened it themselves. Daylight UI's own window needs none of it.
+        if not (DUI.IS_RETAIL and DUI.CanShowAchievement()) and not (_G.AchievementFrame and type(ShowAchievementFrameForAchievement) == "function") then
             hints.achievement = true
             values.achievement = L["Open the achievements window once to view it from here."]
         end
@@ -250,7 +250,8 @@ function News.Menu(owner, d)
         else add("sticky", GUILD_NEWS_MAKE_STICKY or L["Make sticky"]) end
     end
     W().OpenMenu(owner, keys, values, nil, function(k)
-        if k == "achievement" then ShowAchievementFrameForAchievement(n.newsDataID)
+        if k == "achievement" then
+            if DUI.IS_RETAIL then DUI.ShowAchievement(n.newsDataID) else ShowAchievementFrameForAchievement(n.newsDataID) end
         elseif k == "link" then DUI.InsertLink(n.whatText)
         elseif k == "sticky" then call(_G, "GuildNewsSetSticky", d.index, 1)
         elseif k == "unsticky" then call(_G, "GuildNewsSetSticky", d.index, 0) end
