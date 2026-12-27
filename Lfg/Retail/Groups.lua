@@ -18,6 +18,9 @@ Retail.Groups = Groups
 local HOME = LE_PARTY_CATEGORY_HOME or 1
 local MAX_OUT = MAX_LFG_LIST_APPLICATIONS or 5
 Groups.MAX_OUT = MAX_OUT
+Groups.WAIT = 6        -- s to hold back after the server refused a search
+Groups.TIMEOUT = 15    -- s before a search without an answer counts as failed
+Groups.FRESH = 10      -- s a page's groups stay good enough to come back to
 
 local function global(name, ...)
     local fn = _G[name]
@@ -72,12 +75,36 @@ function Groups.Base(view)
     return filter
 end
 
+-- A search went out: Groups.Search's, or one the game sent by itself.
+function Groups.Sent()
+    Groups.searching, Groups.failed, Groups.asked = true, false, true
+    Groups.sentAt, Groups.gotAt = GetTime(), nil
+end
+function Groups.Got()
+    Groups.searching, Groups.failed = false, false
+    Groups.gotAt, Groups.refusedAt = GetTime(), nil
+end
+-- refused: the server said no, instead of not answering.
+function Groups.Fail(refused)
+    Groups.searching, Groups.failed, Groups.asked, Groups.gotAt = false, true, true, nil
+    if refused then Groups.refusedAt = GetTime() end
+end
+
+-- The seconds left before a search may go out again, 0 when it may. The server refuses
+-- searches that come too fast, and asking again at once only gets refused again.
+function Groups.Hold()
+    return Groups.refusedAt and math.max(0, math.ceil(Groups.refusedAt + Groups.WAIT - GetTime())) or 0
+end
+function Groups.Late() return Groups.searching and GetTime() - (Groups.sentAt or 0) >= Groups.TIMEOUT end
+function Groups.Fresh() return Groups.gotAt ~= nil and GetTime() - Groups.gotAt < Groups.FRESH end
+
 -- Only from a click or a key: the client refuses it anywhere else.
 function Groups.Search(view)
+    if Groups.Hold() > 0 then return Groups.Fail() end
     local filter = view.category == Data.DUNGEONS and Retail.Filter.ForSearch() or nil
     Groups.guest = nil
     local ok = DUI.SafeCall(C_LFGList.Search, view.category, view.filters, Groups.Base(view), ask("GetLanguageSearchFilter"), nil, filter)
-    Groups.searching, Groups.failed, Groups.asked = ok ~= false, ok == false, true
+    if ok == false then Groups.Fail() else Groups.Sent() end
 end
 
 -- An empty page: another category's groups and words don't belong on it.
@@ -85,7 +112,7 @@ function Groups.Clear()
     ask("ClearSearchResults")
     ask("ClearSearchTextFields")
     Groups.rows, Groups.known, Groups.total = {}, {}, 0
-    Groups.searching, Groups.failed, Groups.asked = false, false, false
+    Groups.searching, Groups.failed, Groups.asked, Groups.gotAt = false, false, false, nil
 end
 
 -- One group -------------------------------------------------------------------------

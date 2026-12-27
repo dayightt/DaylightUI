@@ -309,7 +309,7 @@ end
 
 -- Parts of an old shared entry that belong to one character (bags, bank,
 -- gold, mail name, mailbox ledger) rather than settings both can start from.
-DB.OWN_KEYS = { inventory = true, money = true, mailName = true, ledger = true, class = true }
+DB.OWN_KEYS = { inventory = true, money = true, mailName = true, ledger = true, class = true, closeAchievements = true }
 
 -- Which profile a character is on.
 DB.PICK_KEYS = { profile = true, specProfiles = true, padProfile = true }

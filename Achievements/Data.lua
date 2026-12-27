@@ -263,23 +263,27 @@ function Data.Steps(id)
 end
 
 -- How far an unfinished one is: { have, need, share (0 to 1), counted }. nil with nothing
--- to count: no steps, or a single one that isn't a number.
-function Data.Progress(id)
-    local n = num(call(GetAchievementNumCriteria, id))
+-- to count: no steps, or a single one that isn't a number. least: stop reading, with nil,
+-- once it can't come this far.
+local function progress(id, least)
+    local n = num(GetAchievementNumCriteria(id))
     if n == 0 then return nil end
+    local spare = least and n - math.ceil(least * n) or n   -- steps that may be missing
     local BAR = flagOf("EVALUATION_TREE_FLAG_PROGRESS_BAR", 1)
     local done = 0
     for i = 1, n do
-        local _, _, ok, have, need, _, flags = call(GetAchievementCriteriaInfo, id, i)
+        local _, _, ok, have, need, _, flags = GetAchievementCriteriaInfo(id, i)
         if n == 1 then
             if not has(flags, BAR) or num(need) <= 1 then return nil end
             have = math.max(0, math.min(num(have), need))
             return { have = have, need = need, share = have / need, counted = true }
         end
         if ok then done = done + 1 end
+        if i - done > spare then return nil end
     end
     return { have = done, need = n, share = done / n }
 end
+function Data.Progress(id, least) return call(progress, id, least) end
 
 -- "25 of 30 steps", or "47 of 50" for a counted one.
 function Data.ProgressWords(p)

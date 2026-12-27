@@ -90,7 +90,7 @@ T.test("parity: with only your sign-up left, an empty or a failed search still s
     local R, page = find({ G(1, { missed = true }) }, { apps = { [1] = { "applied", nil, 200 } } })
     T.eq(order(page), "1"); T.truthy(page.note:IsShown()); T.eq(page.note.title:GetText(), "No groups yet")
     LR.Event("LFG_LIST_SEARCH_FAILED")
-    T.truthy(page.note:IsShown()); T.eq(page.note.go.text:GetText(), "Try again")
+    T.truthy(page.note:IsShown()); T.eq(page.note.go.text:GetText(), "Try again (6)")
     clean()
 end)
 

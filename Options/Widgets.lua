@@ -6956,10 +6956,10 @@ end
 -- A ring that fills from the top, in the accent (points or honor on the way to the next
 -- reward): r.Set(0 to 1). Write its number on r.top, which lies over the ring. art: how big
 -- the band's picture is drawn, whose edges are empty; left out, the ring reaches the size.
--- The fill is
--- a cooldown too long to ever move, stopped at that part of the way round.
+-- The fill is a paused cooldown, as the game shows a percentage. Keep it short: one of
+-- months starts before the client's clock does, and draws nothing.
 W.RING = MEDIA .. "portrait-band.png"
-local RING_TIME, RING_ART = 1e7, 256 / 166
+local RING_TIME, RING_ART = 100, 256 / 166
 function W.Ring(parent, size, art)
     art = art or size * RING_ART
     local r = CreateFrame("Frame", nil, parent)
@@ -6990,6 +6990,7 @@ function W.Ring(parent, size, art)
         if v <= 0 then r.fill:Hide() return end
         local red, green, blue = Style.Accent()
         r.fill:SetSwipeColor(red, green, blue, 1)
+        r.fill:Pause()
         r.fill:SetCooldown(GetTime() - math.min(v, 0.999) * RING_TIME, RING_TIME)
         r.fill:Show()
     end
