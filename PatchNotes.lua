@@ -31,7 +31,7 @@ DUI.PatchNotes = {
         { "Cooldown Manager", "With keybinds on, a proc like Rime or Hot Streak shows the key of the spell that uses it. Its icon can be that spell's too: turn on Show the spell to press on its card", "both" },
         { "Translations", "136 more texts in Korean, for quests and the map (thanks jSeunge)", "both" },
     }, changed = {
-        { "Boss fights", "The boss timeline and warnings are in Daylight UI's look: abilities slide along a track, and light up, grow and say their name as they land. Both start where the game's own did, and pointing at an icon shows the spell at your mouse. Lay it flat, move it with /dui unlock, or bring the game's back under Boss timeline", "retail" },
+        { "Boss fights", "The boss timeline and warnings are in Daylight UI's look: abilities slide along a track, and light up, grow and say their name as they land. Both start where the game's own did, and pointing at an icon or a warning shows the spell at your mouse. Lay it flat, move it with /dui unlock, or bring the game's back under Boss timeline", "retail" },
         { "Profiles", "The Daylight Special setup puts the pet bar right above bar 1, and a smaller, plainer pet frame under yours. A profile you already made from it stays as it is", "both" },
         { "Group finder", "Mythic+ is near the top of the list now, right under Dungeons", "retail" },
         { "Spellbook", "Spells that belong together, like Hero's Path, portals and Call Pet, take one row. Click it and they pop out beside it, ready to cast or drag to your bars, in fights too", "retail" },
@@ -39,7 +39,7 @@ DUI.PatchNotes = {
         { "Cast bars", "With Interrupt colors on, a cast nobody can interrupt is just gray, without the little lock", "retail" },
         { "Bags", "New items have a light circling their border in their quality color, instead of a small dot, until you hover them or close your bags", "both" },
     }, fixed = {
-        { "Cooldown Manager", "Procs like Rime and Killing Machine glow in a fight, sit side by side when both are up, and stay in the middle with Grow from middle", "both" },
+        { "Cooldown Manager", "Procs like Rime and Killing Machine glow in a fight, sit side by side when both are up, and stay in the middle with Grow from middle. Other procs the game keeps hidden do too, after the first /reload once you've placed them", "both" },
         { "Sounds", "Fixed an error when the game plays a sound it keeps hidden from addons", "both" },
         { "Quest tracker", "Clicking a tracked achievement or challenge opens it, instead of doing nothing", "both" },
         { "Group finder", "When the server refuses a search for groups, Try again counts down until it can work, and coming right back to a page keeps the groups you just found", "retail" },

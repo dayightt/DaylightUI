@@ -15,7 +15,7 @@ DUI.DB.GENERAL_DEFAULTS.bossWarnings = {
     width = 420, height = 38, textSize = 15,
     icon = true, drain = true,
     alpha = 1,
-    tip = "default",    -- default | cursor | off
+    tip = "cursor",     -- cursor | default | off
 }
 
 BW.KEY = "boss.warnings"

@@ -68,7 +68,7 @@ T.test("boss warnings: one you point at stays until you leave, and shows its spe
     local p = W.Stack()[1]
     p.__over = true
     p:GetScript("OnEnter")(p)
-    T.truthy(GameTooltip:IsShown()); T.eq(GameTooltip.spell, 1234)
+    T.truthy(GameTooltip:IsShown()); T.eq(GameTooltip.spell, 1234); T.eq(GameTooltip.ownAnchor, "ANCHOR_CURSOR_RIGHT")
     run(p, 1.2)
     T.truthy(p:IsShown())
     BW.Warn{ text = "Another" }
