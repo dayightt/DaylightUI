@@ -815,3 +815,30 @@ T.test("retail cdm: Proc only on an ability added by its ID, in a fight", functi
     T.eq(item:GetAlpha(), 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+for _, shape in ipairs({ "icon", "bar" }) do
+    T.test("retail cdm: Glow on proc lights " .. shape .. "s Daylight UI draws, in a fight", function()
+        local DUI, AB, D, set = dk(false)
+        AB.CdmCustom.Learned = function(key) return tonumber(key:match("%d+")) end
+        AB.CdmOwn.Forget()
+        local key, Fx = "s234153", AB.CdmEffects
+        D.AddPiece(set, key, shape, 0, 0)
+        set.pieces[key].track = "cooldown"
+        pass(AB)
+        local item = shape == "icon" and AB.CdmOwn.Frame(key) or AB.CdmBars.Cooldown(key, pieceFrame(D.CurrentIndex(), key))
+        local function proc(on)
+            stub.overlay[234153] = on or nil
+            stub.FireEvent("SPELL_ACTIVATION_OVERLAY_GLOW_" .. (on and "SHOW" or "HIDE"), 234153); stub.RunTimers()
+        end
+        T.falsy(Fx.GlowShown(item), "no proc")
+        stub.EnterCombat()
+        proc(true)
+        T.truthy(Fx.GlowShown(item), "lit"); T.eq(item:GetAlpha(), 1)
+        proc(false)
+        T.falsy(Fx.GlowShown(item), "used"); T.eq(item:GetAlpha(), 1, "a plain cooldown stays")
+        set.pieces[key].glow = false
+        proc(true)
+        T.falsy(Fx.GlowShown(item), "Glow on proc off")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end

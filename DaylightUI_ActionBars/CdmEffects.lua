@@ -1134,17 +1134,19 @@ function Fx.OnCooldown(item, ending)
     return d > 0
 end
 
+-- Shown just while the game lights its spell up (What it shows: Proc only).
+function Fx.ProcOnly(b) return type(b) == "table" and b.track == "proc" and b.hideMissing ~= true end
+
 -- When the game won't say (secret in combat), fade and gray keep the last state,
 -- and the ready glow turns off rather than stay on a spell that's on cooldown.
 -- readAlert: the game's spell alert (its proc) on this item, asked of its alert
 -- manager. Never hooked: the game calls HideAlert from its action buttons'
 -- protected code, and with a hook on it every call failed ("attempt to call a nil
 -- value").
--- The manager only knows the game's own icons, so for one Daylight UI draws the
--- game is asked about the spell.
-function Fx.ProcOnly(b) return type(b) == "table" and b.track == "proc" and b.hideMissing ~= true end
+-- The manager only knows the game's own icons, so for an icon or bar Daylight UI
+-- draws, the game is asked about the spell.
 local function readAlert(item)
-    if own[item] and Fx.ProcOnly(opts[item]) then
+    if own[item] then
         local sid, S = Fx.SpellOf(item), C_SpellActivationOverlay
         if not sid or type(S) ~= "table" or type(S.IsSpellOverlayed) ~= "function" then return end
         local up = S.IsSpellOverlayed(sid)
