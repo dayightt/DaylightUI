@@ -133,6 +133,7 @@ local function mapShut()
     pending = nil
     if p then DUI.SafeCall(p) end
     if Route.quest then DUI.SafeCall(Route.Tick) end
+    DUI.SafeCall(Route.Keep)
 end
 local function watchMap()
     if hooked then return end
@@ -306,6 +307,60 @@ local function onTracking()
     if q then Route.Follow(q) else lookSoon() end
 end
 
+-- A finished quest stays the priority until it's handed in. The client can drop it
+-- the moment it's finished, which left nothing pointing at the hand-in. Only a drop
+-- close to finishing is undone: at any other time somebody chose it.
+Route.KEEP_WITHIN = 3   -- seconds between the drop and the quest being finished, either way round
+Route.KEEP_TRIES = 3    -- a client that refuses isn't asked forever
+local kept, finished    -- the priority quest, and whether it was finished at the last look
+local doneAt, lostAt, tries
+
+local function keep(questID)
+    kept, finished, doneAt, lostAt, tries = questID, nil, nil, nil, 0
+end
+
+-- The player cleared it, untracked it or handed it in.
+function Route.LetGo(questID)
+    if kept == questID then keep(nil) end
+end
+
+function Route.Keep()
+    local picked, now = pickedQuest(), GetTime()
+    if picked and picked ~= kept then keep(picked) end
+    if not kept then return end
+    if not inLog(kept) then keep(nil); return end
+    local done = ready(kept) or call("C_QuestLog", "IsComplete", kept) == true
+    if done and finished == false then doneAt, tries = now, 0 end
+    finished = done
+    if picked then lostAt = nil; return end
+    if call("C_SuperTrack", "IsSuperTrackingAnything") == true then
+        -- The marker's own pin stands in for the quest. Anything else is a new pick.
+        if Route.quest ~= kept then keep(nil) end
+        return
+    end
+    lostAt = lostAt or now
+    if doneAt and math.abs(doneAt - lostAt) <= Route.KEEP_WITHIN then
+        -- An open map would redraw its pins from this code.
+        if mapOpen() then watchMap(); return end
+        if tries >= Route.KEEP_TRIES then keep(nil); return end
+        tries = tries + 1
+        DUI.SafeCall(C_SuperTrack.SetSuperTrackedQuestID, kept)
+    elseif now - lostAt > Route.KEEP_WITHIN then
+        keep(nil)
+    end
+end
+
+-- The quest log's events come in bursts too: one look for each.
+local keepWaiting = false
+local function keepSoon()
+    if keepWaiting or not (kept or pickedQuest()) then return end
+    keepWaiting = true
+    C_Timer.After(Route.LOG_WAIT, function()
+        keepWaiting = false
+        DUI.SafeCall(Route.Keep)
+    end)
+end
+
 function Route.Refresh()
     if not mod then return end
     if not enabled() then
@@ -336,6 +391,13 @@ function Route.Enable(m)
             if Route.quest then DUI.SafeCall(Route.Tick) end
         end)
         DUI.RegisterEvent("NAVIGATION_DESTINATION_REACHED", onReached)
+        DUI.RegisterEvent("SUPER_TRACKING_CHANGED", function() Route.Keep() end)
+        DUI.RegisterEvent("QUEST_LOG_UPDATE", keepSoon)
+        DUI.RegisterEvent("QUEST_WATCH_LIST_CHANGED", function(_, questID, added)
+            if added == false then Route.LetGo(questID) end
+        end)
+        DUI.RegisterEvent("QUEST_TURNED_IN", function(_, questID) Route.LetGo(questID) end)
     end
+    Route.Keep()
     Route.Refresh()
 end

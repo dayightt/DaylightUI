@@ -973,7 +973,9 @@ function Journal.Do(k, q)
     elseif k == "focus" then
         local ST = C_SuperTrack
         if ST and ST.SetSuperTrackedQuestID then
-            DUI.SafeCall(ST.SetSuperTrackedQuestID, call(ST.GetSuperTrackedQuestID) == q.id and 0 or q.id)
+            local on = call(ST.GetSuperTrackedQuestID) == q.id
+            if on and ns.Route then ns.Route.LetGo(q.id) end
+            DUI.SafeCall(ST.SetSuperTrackedQuestID, on and 0 or q.id)
         end
     elseif k == "share" then Journal.Share(q)
     elseif k == "abandon" then

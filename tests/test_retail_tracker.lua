@@ -553,3 +553,18 @@ T.test("next campaign quest: Forever keeps the game's own way", function()
     T.eq(QW.state.focus, 0)
     clean()
 end)
+
+-- The client can drop the priority as its quest finishes, before the hand-in.
+T.test("finished priority: stays on the quest until it's handed in", function()
+    campaignWorld()
+    stub.FireEvent("SUPER_TRACKING_CHANGED"); settle()
+    for _, q in ipairs(QW.state.quests) do if q.id == 2 then q.complete = true end end
+    stub.FireEvent("QUEST_LOG_UPDATE")
+    QW.state.focus = 0
+    stub.FireEvent("SUPER_TRACKING_CHANGED"); settle()
+    T.eq(QW.state.focus, 2, "back on the finished quest")
+    handIn(2)
+    stub.FireEvent("SUPER_TRACKING_CHANGED"); settle()
+    T.eq(QW.state.focus, 4, "then the next campaign quest")
+    clean()
+end)

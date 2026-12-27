@@ -933,3 +933,119 @@ T.test("quest focus: a refused priority quest call doesn't break the click", fun
     C_SuperTrack.SetSuperTrackedQuestID = set
     stub.errors = {}
 end)
+
+-- The client can drop the priority the moment its quest is finished, with the
+-- hand-in still to come. Nothing in the game's own Lua does it.
+local function drop()
+    QW.state.focus = 0
+    stub.FireEvent("SUPER_TRACKING_CHANGED")
+end
+local function finish(id, on)
+    for _, q in ipairs(QW.state.quests) do if q.id == id then q.complete = on ~= false end end
+    stub.FireEvent("QUEST_LOG_UPDATE")
+end
+local function later() for _ = 1, 3 do stub.RunTimers() end end
+local function following(more)
+    local spec = { world = { quests = { KILL, QW.quest(200, "Stew") }, focus = 100 }, settings = {} }
+    for k, v in pairs(more or {}) do spec[k] = v end
+    local ns, nav, map = load(spec)
+    stub.FireEvent("SUPER_TRACKING_CHANGED"); later()
+    return ns, nav, map
+end
+
+T.test("finished priority: dropped as it finishes, it comes back", function()
+    following()
+    finish(100); drop(); later()
+    T.eq(QW.state.focus, 100, "finished, then dropped")
+    following()
+    drop(); later()
+    T.eq(QW.state.focus, 0, "not finished yet")
+    stub.Advance(1)
+    finish(100); later()
+    T.eq(QW.state.focus, 100, "dropped, then finished")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("finished priority: comes back in a fight and without an event for the drop", function()
+    following()
+    stub.combat = true
+    QW.state.focus = 0
+    finish(100); later()
+    stub.combat = false
+    T.eq(QW.state.focus, 100)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("finished priority: what the player does with it stands", function()
+    local ns = following()
+    finish(100); later()
+    ns.Clicks.Focus({ id = 100 })
+    stub.FireEvent("SUPER_TRACKING_CHANGED"); later()
+    T.eq(QW.state.focus, 0, "cleared on its icon")
+
+    ns = following()
+    finish(100); later()
+    ns.Journal.Do("focus", { id = 100 })
+    stub.FireEvent("SUPER_TRACKING_CHANGED"); later()
+    T.eq(QW.state.focus, 0, "cleared in the quest log")
+
+    following()
+    finish(100); later()
+    C_QuestLog.RemoveQuestWatch(100)
+    stub.FireEvent("QUEST_WATCH_LIST_CHANGED", 100, false)
+    drop(); later()
+    T.eq(QW.state.focus, 0, "untracked")
+
+    following()
+    finish(100); later()
+    stub.FireEvent("QUEST_TURNED_IN", 100, 0, 0)
+    drop(); later()
+    T.eq(QW.state.focus, 0, "handed in at once")
+
+    following()
+    finish(100)
+    QW.state.focus = 200
+    stub.FireEvent("SUPER_TRACKING_CHANGED"); later()
+    T.eq(QW.state.focus, 200, "another quest picked")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("finished priority: a map pin being followed stays followed", function()
+    following()
+    C_SuperTrack.IsSuperTrackingAnything = function() return true end
+    finish(100); drop(); later()
+    T.eq(QW.state.focus, 0)
+end)
+
+T.test("finished priority: a drop long after it finished is left alone", function()
+    following()
+    finish(100); later()
+    stub.Advance(60)
+    drop(); later()
+    finish(100); later()
+    T.eq(QW.state.focus, 0)
+end)
+
+T.test("finished priority: waits for an open map to close", function()
+    following()
+    local shown, shut = true, nil
+    local before = _G.WorldMapFrame
+    _G.WorldMapFrame = { IsShown = function() return shown end, HookScript = function(_, _, fn) shut = fn end }
+    finish(100); drop(); later()
+    T.eq(QW.state.focus, 0, "map open")
+    T.truthy(shut, "listens for the map closing")
+    stub.Advance(30)
+    shown = false; shut(); later()
+    T.eq(QW.state.focus, 100, "map closed")
+    _G.WorldMapFrame = before
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("finished priority: a client that keeps refusing isn't asked forever", function()
+    following()
+    local asked = 0
+    C_SuperTrack.SetSuperTrackedQuestID = function() asked = asked + 1 end
+    finish(100); drop()
+    for _ = 1, 20 do finish(100); drop(); later() end
+    T.truthy(asked >= 1 and asked <= 3, "asked " .. asked)
+end)
