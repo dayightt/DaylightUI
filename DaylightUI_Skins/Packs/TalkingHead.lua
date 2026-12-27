@@ -572,7 +572,7 @@ local function placeSample(x, y)
     local s, g = Head.sample.holder, Head.game
     if DUI.GameMovers.PlaceSample(s, "TalkingHeadFrame", x, y) then return end
     s:ClearAllPoints()
-    -- Before its first talk the game's frame may have no place yet.
+    -- The game's own spot. Before its first talk the frame may have none yet.
     if g:GetCenter() then s:SetPoint("CENTER", g, "CENTER", 0, 0) else s:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 96) end
 end
 
@@ -594,7 +594,10 @@ end
 DUI.On("TestModeChanged", syncTest)
 DUI.On("TestPartChanged", function(key) if key == "talkinghead" then syncTest() end end)
 DUI.On("EditPieceMoved", function(name, x, y)
-    if name == "TalkingHeadFrame" and Head.sample and Head.sample:IsShown() then placeSample(x, y) end
+    if name ~= "TalkingHeadFrame" then return end
+    -- Moving it out of the game's column gives it a new parent, which mixes up its layers.
+    if Head.up and not x then restack() end
+    if Head.sample and Head.sample:IsShown() then placeSample(x, y) end
 end)
 DUI.RegisterTestPart("talkinghead", "Talking head", 88, function() return Head.game ~= nil end)
 

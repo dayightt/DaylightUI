@@ -1450,3 +1450,63 @@ T.test("dragging the player frame moves its handle, the frame follows, and a dro
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     M.Lock()
 end)
+
+-- The editor hangs off the handle, so it stays open and goes along while you drag.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("editor: X and Y follow a drag, a drop and a reset (" .. game .. ")", function()
+        local DUI = stub.Load({ game = game })
+        DUI:Set("general", "gridSnap", false)
+        DUI:Set("general", "magnet", false)
+        local w, hh = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+        for _, proxy in ipairs({ false, true }) do
+            local key = proxy and "stand" or "demo"
+            local f = CreateFrame("Frame", nil, UIParent)
+            f:SetSize(40, 40)
+            local function measured(o)
+                o.GetCenter = function(self)
+                    local p, _, _, x, y = self:GetPoint(1)
+                    if p == "CENTER" then return w + (x or 0), hh + (y or 0) end
+                    return w, hh
+                end
+            end
+            measured(f)
+            DUI.Movers.Register(f, key, "Demo", { "CENTER", nil, "CENTER", 0, 0 },
+                proxy and { proxy = true, home = function() return 0, 0 end } or nil)
+            DUI.Movers.Unlock()
+            DUI.Movers.OpenEditor(key)
+            local ed, h = DUI.Movers.Editor(), DUI.Movers.Handle(key)
+            local function mouse(x, y) h:ClearAllPoints(); h:SetPoint("CENTER", UIParent, "CENTER", x, y) end
+            measured(h)
+            h:GetScript("OnDragStart")(h)
+            mouse(120, -30)
+            h:GetScript("OnUpdate")(h, 0.02)
+            T.eq(ed.x:GetText(), "120", key .. " while dragging"); T.eq(ed.y:GetText(), "-30")
+            mouse(200, 60)
+            h:GetScript("OnDragStop")(h)
+            stub.RunTimers()
+            local saved = DUI.DB.Positions()[key]
+            local x, y = ed.x:GetText(), ed.y:GetText()
+            T.near(tonumber(x), saved[1], 0.1, key .. " dropped"); T.near(tonumber(y), saved[2], 0.1)
+            DUI:Set("general", "motion", false)
+            DUI.Movers.Reset(key)
+            T.eq(ed.x:GetText(), "0", key .. " reset"); T.eq(ed.y:GetText(), "0")
+            DUI:Set("general", "motion", true)
+            DUI.Movers.CloseEditor()
+            DUI.Movers.Lock()
+            stub.RunTimers()
+        end
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+T.test("editor: a number being typed isn't replaced while its group moves", function()
+    local DUI = stub.Load()
+    demo(DUI)
+    DUI.Movers.Unlock()
+    DUI.Movers.OpenEditor("demo")
+    local ed = DUI.Movers.Editor()
+    ed.x.HasFocus = function() return true end
+    ed.x:SetText("12")
+    DUI.Movers.ShowSpot()
+    T.eq(ed.x:GetText(), "12")
+end)

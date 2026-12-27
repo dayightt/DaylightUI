@@ -459,17 +459,148 @@ T.test("talking head: in unlock mode the small sample goes where its handle goes
     T.near(s:GetScale(), g:GetScale(), 0.001)
     x, y = spotOf(s)
     T.near(x, saved[1], 1); T.near(y, saved[2], 1)
-    DaylightUI.EditMode.Anchor(entry, "CENTER", "CENTER", saved[1], saved[2])
-    -- Locked: it waits for the reload where the layout will have it, a test later too.
+    -- Locked, whatever the Edit Mode layout says: the head itself is there too.
     Movers.Lock()
+    entry.isInDefaultPosition = true
     DaylightUI.SetTestMode(false); DaylightUI.SetTestMode(true)
     x, y = spotOf(s)
     T.near(x, saved[1], 1, "still there once locked"); T.near(y, saved[2], 1)
-    -- A layout that has it elsewhere: that is where it shows.
-    entry.isInDefaultPosition = true
-    DaylightUI.SetTestMode(false); DaylightUI.SetTestMode(true)
-    T.eq(s:GetPoint(1), "BOTTOM", "the game's spot, low in the middle before its first talk")
     DaylightUI.SetTestMode(false)
+    clean()
+end)
+
+-- The game's bottom column, as in ManagedFrameSystem.lua: each time the head shows at its
+-- default place, the column takes it back and lays it out. Edit Mode's own SetPoint and
+-- ClearAllPoints stand over the plain ones (EditModeSystemTemplates.lua) and must stay the
+-- game's to call. where.default = false: placed in Edit Mode, out of the column.
+local function column(where)
+    return function()
+        Enum.EditModeSystem = Enum.EditModeSystem or {}
+        Enum.EditModeSystem.TalkingHeadFrame = 7
+        local g = HW.frame
+        local box = CreateFrame("Frame", "BottomManagedFrameContainer", UIParent)
+        where.box, where.wrapped = box, 0
+        g.isManagedFrame = true
+        g.SetPointBase, g.ClearAllPointsBase = g.SetPoint, g.ClearAllPoints
+        g.SetPoint = function(self, ...) where.wrapped = where.wrapped + 1; return self:SetPointBase(...) end
+        g.ClearAllPoints = function(self) where.wrapped = where.wrapped + 1; return self:ClearAllPointsBase() end
+        g:HookScript("OnShow", function()
+            if where.default == false then return end
+            g:SetParent(box)
+            g:ClearAllPointsBase()
+            g:SetPointBase("BOTTOM", box, "BOTTOM", 0, 96)
+        end)
+        g.GetCenter = function(self)
+            local p, _, _, x, y = self:GetPoint(1)
+            local w, h = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+            if p == "CENTER" then return w + x, h + y end
+            return w + (x or 0), (y or 0) + self:GetHeight() / 2
+        end
+    end
+end
+
+local KEY = "game.TalkingHeadFrame"
+
+local function dragHead(x, y, during)
+    local h = DaylightUI.Movers.Handle(KEY)
+    h.GetCenter = function() return UIParent:GetWidth() / 2 + x, UIParent:GetHeight() / 2 + y end
+    h:GetScript("OnMouseDown")(h, "LeftButton")
+    h:GetScript("OnDragStart")(h)
+    h:GetScript("OnUpdate")(h, 0.01)
+    if during then during() end
+    h:GetScript("OnDragStop")(h)
+    settle()
+    stub.RunTimers()
+end
+
+for _, layout in ipairs({ "none", "own", "ours" }) do
+    T.test("talking head: goes where its handle is, with no reload, on any Edit Mode layout: " .. layout, function()
+        local where, saves = {}, 0
+        local _, g = login({ before = column(where) })
+        local EM, Movers = DaylightUI.EditMode, DaylightUI.Movers
+        local entry = { system = 7, isInDefaultPosition = true, settings = {}, anchorInfo = {} }
+        local l = { systems = { entry } }
+        EM.ActiveLayout = function() return layout ~= "none" and l or nil end
+        EM.IsActive = function() return layout == "ours" end
+        EM.Ours = function() return layout == "ours" and l or nil end
+        EM.WriteActive = function(fill) saves = saves + 1; fill(l); return true end
+        EM.Write = function() saves = saves + 1; return true end
+        DaylightUI.DB.General().gridSnap, DaylightUI.DB.General().magnet = false, false
+        say({ new = true })
+        T.eq(g:GetParent(), where.box, "the game's place until it is moved")
+        Movers.Unlock()
+        where.wrapped = 0
+        dragHead(-700, -100, function()
+            local x, y = spotOf(g)
+            T.near(x, -700, 1, "along with the drag"); T.near(y, -100, 1)
+        end)
+        local x, y = spotOf(g)
+        T.near(x, -700, 1, "where it was dropped"); T.near(y, -100, 1)
+        Movers.Lock()
+        stub.RunTimers()
+        T.eq(saves, 0, "nothing to write"); T.isnil(stub.Asked(), "no reload to ask for")
+        -- The next talk: the game puts it back in its column as it shows.
+        HW.Close(); HW.Faded()
+        say({ new = true })
+        stub.RunTimers()
+        x, y = spotOf(g)
+        T.near(x, -700, 1, "the next talk too"); T.near(y, -100, 1)
+        T.eq(g:GetParent(), UIParent, "out of the column")
+        stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+        stub.RunTimers()
+        spotOf(g)
+        T.eq(where.wrapped, 0, "Edit Mode's own functions are never called")
+        -- A reset gives it back to the game.
+        Movers.Unlock()
+        Movers.Reset(KEY)
+        T.eq(g:GetParent(), where.box); T.eq((g:GetPoint(1)), "BOTTOM")
+        local _, _, _, _, hy = Movers.Handle(KEY):GetPoint(1)
+        T.near(hy, 96 + 155 / 2 - UIParent:GetHeight() / 2, 1, "its handle there too")
+        Movers.Lock()
+        stub.RunTimers()
+        T.isnil(stub.Asked())
+        clean()
+    end)
+end
+
+T.test("talking head: a spot saved before the head could follow it is used at the next talk, no drag needed", function()
+    local where = {}
+    local _, g = login({ before = column(where) })
+    DaylightUI.DB.Positions()[KEY] = { -696, -104 }
+    say({ new = true })
+    stub.RunTimers()
+    local x, y = spotOf(g)
+    T.near(x, -696, 1); T.near(y, -104, 1)
+    clean()
+end)
+
+T.test("talking head: one placed in the game's Edit Mode and never by its handle stays there", function()
+    local where = { default = false }
+    local _, g = login({ before = column(where) })
+    g:ClearAllPointsBase()
+    g:SetPointBase("TOPLEFT", UIParent, "TOPLEFT", 30, -40)
+    say({ new = true })
+    stub.RunTimers()
+    T.eq((g:GetPoint(1)), "TOPLEFT")
+    DaylightUI.Movers.Unlock(); DaylightUI.Movers.Lock()
+    T.eq((g:GetPoint(1)), "TOPLEFT")
+    DaylightUI.Movers.ResetAll()
+    T.eq((g:GetPoint(1)), "TOPLEFT", "a reset of everything leaves it too")
+    clean()
+end)
+
+T.test("talking head: moved in the middle of a talk, every piece stays on its layer", function()
+    local where = {}
+    local Head, g = login({ before = column(where) })
+    DaylightUI.DB.General().gridSnap, DaylightUI.DB.General().magnet = false, false
+    say({ new = true })
+    -- A new parent makes the client deal new levels to what is inside.
+    local real = g.SetParent
+    g.SetParent = function(self, p) real(self, p); HW.Reparent() end
+    DaylightUI.Movers.Unlock()
+    dragHead(-300, 50)
+    T.eq(g.MainFrame.Model:GetFrameLevel(), g:GetFrameLevel() + Head.MODEL)
+    T.eq(g.MainFrame.CloseButton:GetFrameLevel(), g:GetFrameLevel() + Head.X)
     clean()
 end)
 

@@ -251,11 +251,16 @@ local function remember(f, fit)
     return o
 end
 
+-- Edit Mode puts its own versions over a piece's SetPoint and ClearAllPoints, and running
+-- those from here would taint it. It keeps the plain ones under the Base names.
+local function clearPoints(f) (f.ClearAllPointsBase or f.ClearAllPoints)(f) end
+local function setPoint(f, ...) (f.SetPointBase or f.SetPoint)(f, ...) end
+
 local function restore(f, o)
     if o.parent and f:GetParent() ~= o.parent then f:SetParent(o.parent) end
     if o.w then f:SetSize(o.w, o.h) end
-    f:ClearAllPoints()
-    for _, pt in ipairs(o.points) do f:SetPoint(unpack(pt, 1, 5)) end
+    clearPoints(f)
+    for _, pt in ipairs(o.points) do setPoint(f, unpack(pt, 1, 5)) end
 end
 
 -- True when the frame already stands where place() would put it. These are
@@ -387,13 +392,14 @@ GM.PLACE_EVENTS = { "PLAYER_ENTERING_WORLD", "EDIT_MODE_LAYOUTS_UPDATED", "PLAYE
 
 local editSized -- defined below with the Edit Mode pieces
 
-local notePlaced -- defined below too
+local notePlaced, placeDirect -- defined below too
 
 local function placeAll()
     DUI.SafeCall(notePlaced)
     for _, spec in ipairs(GM.FRAMES) do DUI.SafeCall(place, spec) end
     for _, spec in ipairs(GM.EDIT_FRAMES) do
         if spec.size then DUI.SafeCall(editSized, spec) end
+        if spec.direct then DUI.SafeCall(placeDirect, spec) end
     end
 end
 
@@ -416,6 +422,8 @@ function GM.PlaceSoon() soon() end
 -- the player's own, only pieces with a handle spot it doesn't have yet are written.
 -- size: for a piece the game scales itself (its Edit Mode Size), the game's
 -- value with Daylight UI's on top, reapplied every time the game sets it.
+-- direct: a piece that isn't protected, so it's put at its handle's spot like the pop-ups
+-- above, again each time the game shows it. The layout isn't needed for it and no reload.
 -- live: a button that stays on screen, so it goes along with its handle (moveLive).
 
 local liveHome -- defined below with moveLive
@@ -460,7 +468,7 @@ GM.EDIT_FRAMES = {
     -- Retail's talking head, an NPC speaking to you. It has no spot to read until its
     -- first line, so its handle starts at the game's default, low in the middle. The
     -- frame keeps its size while hidden, and Daylight UI's small version sizes it down.
-    { name = "TalkingHeadFrame", system = "TalkingHeadFrame", label = "Talking head",
+    { name = "TalkingHeadFrame", system = "TalkingHeadFrame", label = "Talking head", direct = true,
       home = function(spec)
           local f, s = _G[spec.name], DUI.Movers.Scale(GM.Key(spec.name))
           local cx, cy = f:GetCenter()
@@ -566,7 +574,7 @@ function GM.EditCurrent(layout)
         local entry = editEntry(layout, spec)
         local home = editReset[spec.name] and GM.editHomes[spec.name]
         if entry and DUI.DB.Positions()[GM.Key(spec.name)] then
-            if not isPlaced(layout, spec) then return false end
+            if not spec.direct and not isPlaced(layout, spec) then return false end
         elseif entry and home then
             if not anchoredAt(entry, home()) then return false end
         elseif entry and editReset[spec.name] and not entry.isInDefaultPosition then
@@ -626,6 +634,36 @@ end
 -- Tells the samples a piece's handle moved, was reset or sized.
 local function pieceMoved(name, x, y) DUI.Fire("EditPieceMoved", name, x, y) end
 
+-- Puts a direct piece at x, y, or at its handle's saved spot. With neither it goes back to
+-- where the game had it, if a handle ever moved it. The game's Edit Mode keeps it while open.
+placeDirect = function(spec, x, y)
+    local name = spec.name
+    local f, em = _G[name], _G.EditModeManagerFrame
+    if type(f) ~= "table" or type(em) == "table" and em.IsShown and em:IsShown() then return end
+    if not x then x, y = GM.Spot(name) end
+    if not (x or origin[name]) then return end
+    if InCombatLockdown() and (not x or f.IsProtected and f:IsProtected()) then
+        DUI.AfterCombat(function() placeDirect(spec) end, "gamemovers:" .. name)
+        return
+    end
+    if not x then
+        restore(f, origin[name])
+        origin[name] = nil
+        pieceMoved(name)
+        return
+    end
+    -- The game's bottom column takes it back each time it shows there.
+    local held = f.isManagedFrame and f:GetParent() ~= UIParent
+    if held or not origin[name] then origin[name] = remember(f) end
+    if held then f:SetParent(UIParent) end
+    local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    if not standsAt(f, x / r, y / r) then
+        clearPoints(f)
+        setPoint(f, "CENTER", UIParent, "CENTER", x / r, y / r)
+    end
+    if held then pieceMoved(name) end
+end
+
 local function askEdit(texts)
     return #texts == 1 and texts[1] or L["DaylightUI saved these positions. Reload to put them in place?"]
 end
@@ -636,7 +674,7 @@ local function addOwed(moved)
     local layout = DUI.EditMode.ActiveLayout()
     if not layout then return end
     for _, spec in ipairs(GM.EDIT_FRAMES) do
-        local entry = GM.Spot(spec.name) and editEntry(layout, spec)
+        local entry = not spec.direct and GM.Spot(spec.name) and editEntry(layout, spec)
         if entry and entry.isInDefaultPosition and not isPlaced(layout, spec) then moved[spec.name] = spec end
     end
 end
@@ -681,16 +719,17 @@ local function saveEdit()
     for name in pairs(moved) do pieceMoved(name) end
 end
 
--- Test mode's sample of an Edit Mode piece. The game's frame only moves after the
--- reload, so the sample stands where the handle is instead: at x, y while it is being
--- dragged, else at its saved spot. False when the piece is on the game's own spot, for
--- the caller to anchor: once locked, a saved spot counts only if the layout in use has it.
+-- Test mode's sample of an Edit Mode piece. Most only move after the reload, so the
+-- sample stands where the handle is instead: at x, y while it is being dragged, else at
+-- its saved spot. False when the piece is on the game's own spot, for the caller to
+-- anchor: once locked, a saved spot counts only if the piece is direct or the layout in
+-- use has it.
 function GM.PlaceSample(sample, name, x, y)
     local r = _G[name]:GetScale()
     sample:SetScale(r)
     if not x then
         for _, spec in ipairs(GM.EDIT_FRAMES) do
-            if spec.name == name and (DUI.Movers.unlocked or isPlaced(DUI.EditMode.ActiveLayout(), spec)) then
+            if spec.name == name and (spec.direct or DUI.Movers.unlocked or isPlaced(DUI.EditMode.ActiveLayout(), spec)) then
                 x, y = GM.Spot(name)
             end
         end
@@ -731,6 +770,7 @@ editSized = function(spec)
     end
     local s = DUI.Movers.Scale(GM.Key(spec.name))
     scaleTo(f, spec.size and spec.size(f) * s or s)
+    if spec.direct then placeDirect(spec) end
     pieceMoved(spec.name)
 end
 
@@ -750,13 +790,24 @@ local function setupEdit()
                 scale = scale,
                 onDrag = function(x, y)
                     if spec.live then moveLive(spec, x, y) end
+                    if spec.direct then placeDirect(spec, x, y) end
                     pieceMoved(spec.name, x, y)
                 end,
                 onMoved = function()
+                    local reset = DUI.DB.Positions()[key] == nil
+                    editReset[spec.name] = reset or nil
                     editMoved[spec.name] = spec
-                    editReset[spec.name] = DUI.DB.Positions()[key] == nil or nil
+                    if spec.direct then
+                        placeDirect(spec)
+                        -- Only a reset is written, over a spot the layout already has from its handle.
+                        if not (reset and (placed[spec.name] or DUI.EditMode.IsActive())) then editMoved[spec.name] = nil end
+                    end
                     pieceMoved(spec.name)
                 end })
+            if spec.direct then
+                if f.HookScript then f:HookScript("OnShow", soon) end
+                DUI.SafeCall(placeDirect, spec)
+            end
             any = true
         end
     end

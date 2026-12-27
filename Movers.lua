@@ -718,6 +718,7 @@ local function store(e, x, y)
         local dx, dy = x - from[1], y - from[2]
         for _, c in ipairs(crew) do store(c[1], c[2] + dx, c[3] + dy) end
     end
+    Movers.ShowSpot()
 end
 
 -- The nearest grid line to an offset from the screen's center (grid lines run
@@ -1027,6 +1028,7 @@ local function glide(e, h, mover, dx, dy)
         underHandle(e, h, x0 + dx * p, y0 + dy * p)
         follow(e, x0 + dx * p, y0 + dy * p)
         moveCrew(e, x0 + dx * p, y0 + dy * p)
+        Movers.ShowSpot()
     end, function()
         if h.glide ~= token then return end
         h.glide = nil
@@ -1068,12 +1070,15 @@ function Movers.Reset(key)
                 local h = handles[key]
                 if InCombatLockdown() or p >= 1 or (h and h.moving) then return end
                 place(e.frame, x0 + (x1 - x0) * p, y0 + (y1 - y0) * p)
+                Movers.ShowSpot()
             end, function()
                 local h = handles[key]
                 if not (h and h.moving) then Movers.Apply(key) end
+                Movers.ShowSpot()
             end)
         end
     end
+    Movers.ShowSpot()
 end
 
 -- Things placed outside the movers (the world map) get reset too.
@@ -1190,6 +1195,7 @@ local function makeHandle(e)
                 underHandle(e, h, x, y)
                 if e.follow or e.onDrag then follow(e, x, y) end
                 if e.crew then moveCrew(e, x, y) end
+                Movers.ShowSpot()
             end
             if h.others then
                 local _, _, gx, gy = snapFor(e, h.others, mover)
@@ -1769,6 +1775,18 @@ function Movers.ShowOffset(v)
     s = string.gsub(s, "%.0$", "")
     if s == "-0" then s = "0" end
     return s
+end
+
+-- The X/Y boxes follow the piece while it's dragged, dropped or reset, by itself or
+-- with its group. A box being typed in is left alone.
+function Movers.ShowSpot()
+    if not editor or not DUI.Motion.Shown(editor) or not editor.key then return end
+    local x, y = Movers.Position(editor.key)
+    if not x then return end
+    for box, v in pairs({ [editor.x] = x, [editor.y] = y }) do
+        local s = Movers.ShowOffset(v)
+        if not box:HasFocus() and box:GetText() ~= s then box:SetText(s) end
+    end
 end
 
 -- Re-reads the mover's position into the X/Y boxes (after a nudge, or when the
