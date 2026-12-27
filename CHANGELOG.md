@@ -1,3 +1,68 @@
+# DaylightUI 3.4
+
+Retail gets its own achievements window, a boss timeline in Daylight UI's look, a bigger character window, and nameplates and group frames that show what needs you. Forever gets many of the same nameplate and group frame options, off until you turn them on. In both games, procs work better in the Cooldown Manager, and there's a round of fixes.
+
+## Retail only
+
+### New
+- Achievements: A new achievements window with what you're closest to finishing, guild achievements, statistics and comparing with others. A button by the X brings back the game's
+- Boss fights: The boss timeline and warnings are in Daylight UI's look, and abilities light up as they land. Change them, or bring back the game's, under Boss timeline
+- Character: A bigger character window that shows each item's upgrade track, gems and enchant, and glows when one is missing
+- Character: A new Stats tab: your stats in big numbers, when more of one is worth less, and your week, like Great Vault, Mythic+ rating and crests
+- Nameplates: Important casts glow orange, casts aimed at you glow red, and every enemy cast says who it's aimed at
+- Nameplates: In a fight, mobs that aren't in it go dull, your focus stands out, and your debuffs glow when it's time to refresh them
+- Unit frames: Party and raid frames show big defensives, max health a boss took away, and members in another phase
+- Unit frames: Healer mana: a small list with a bar for each healer in your group. Move it with /dui unlock
+- Unit frames: Target, focus, boss and arena cast bars show who the spell is aimed at, with You in red
+- Group finder: Filter Mythic+ groups by region, room for your party, Bloodlust, battle res and leader. Mythic+ is higher up the list too
+
+### Changed
+- Spellbook: Spells that belong together, like portals and Call Pet, share one row. Click it and they pop out beside it
+- Cast bars: With Interrupt colors on, a cast nobody can interrupt is just gray, without the little lock
+
+### Fixed
+- Cooldown Manager: Procs the game hides from addons, like Rime, work in fights once you've placed them and typed /reload
+- Unit frames: In a vehicle, your player frame shows the vehicle's health and power, and the pet frame shows you
+- Unit frames: Delve companions like Valeera and Brann no longer always look at full health on party frames
+- Group finder: When the server refuses a search, Try again counts down until it can work
+- Unlock mode: The talking head and extra action button move right away with their /dui unlock handles
+
+## Forever only
+
+### New
+- Nameplates: New options, off until you turn them on: a glow for casts aimed at you, a mark on your focus, and dull colors for mobs that aren't in the fight
+- Unit frames: New options, off until you turn them on: big defensives, members in another phase, a healer mana list, and who your target's and focus's casts are aimed at
+
+### Fixed
+- Buffs: In Chinese and French, the Well Fed reminder goes away once you eat, whatever the food (thanks johannjahng)
+- Controller: Put Fishing, Find Minerals and other profession abilities on a button: press X on them in the profession window (thanks lethevimlet)
+
+## Both games
+
+### New
+- Cooldown Manager: Show an ability only while its proc is up: pick Proc only under What it shows on its card
+- Cooldown Manager: With keybinds on, a proc like Hot Streak shows the key of the spell that uses it. Existing Forever profiles are asked once
+- Setup guide: Pick No background when it asks how portraits should look
+- Translations: More of quests and the map in Korean (thanks jSeunge)
+
+### Changed
+- Bags: New items have a light circling their border instead of a small dot, until you hover them or close your bags
+- Profiles: The Daylight Special setup has a new spot for the pet bar and a smaller pet frame. Profiles already made from it stay as they are
+
+### Fixed
+- Cooldown Manager: In a fight, procs glow, sit side by side without gaps and stay centered
+- Cooldown Manager: Glow on proc shows the glow you picked instead of the game's gold one, also on spells you added by ID. Off means no glow
+- Cooldown Manager: A spell set to Hide both when ready and on cooldown shows again while its buff is up
+- Cooldown Manager: With Smooth bars on, bars that count down glide instead of moving in small steps
+- Cast bars: On nameplates and enemy cast bars, casts you can interrupt no longer look like ones you can't
+- Quest tracker: A finished quest stays your priority until you hand it in, and clicking a tracked achievement or challenge opens it
+- Tooltips: Simple and Very simple tooltips say when a creature is rare, elite or a boss
+- Chat: The game's own chat no longer flickers behind your messages
+- Chat: The combat log's settings are back: right-click its tab and pick Settings
+- Unlock mode: The loot window, crowd control alert and breath bar go where you put them, and the X and Y numbers follow as you drag
+- Mailbox: A name you type in full stays when you press Enter or Tab, and labels in Traditional Chinese no longer end in a broken character (thanks johannjahng)
+- Little touches: Fixed errors when the game hides a boss's threat or a sound from addons
+
 # DaylightUI 3.3
 
 Retail gets its own group finder: dungeons, raids, Mythic+, PvP and finding a group in one window, plus a smaller talking head and item levels in your bags. Both games can hide buffs that have no timer, do about 40% less work in the background and get a round of fixes.
