@@ -141,6 +141,25 @@ T.test("mail: closing ours tells the client, so the next mailbox clicks", functi
     T.truthy(DaylightUI.Win.IsOpen(ns.Window.frame), "and ours opens again")
 end)
 
+T.test("mail: the game's labels lose their colon, ASCII or full-width, and nothing else", function()
+    local ns = load()
+    local function game(text)
+        _G.DUI_TEST_LABEL = text
+        local got = ns.Game("DUI_TEST_LABEL", "fallback")
+        _G.DUI_TEST_LABEL = nil
+        return got
+    end
+    T.eq(game("Subject:"), "Subject")
+    T.eq(game("Objet : "), "Objet")
+    T.eq(game("Send Mail"), "Send Mail")
+    T.eq(game(nil), "fallback")
+    T.eq(game("收件人："), "收件人")
+    T.eq(game("主題： "), "主題")
+    -- These end in a byte that is also part of the full-width colon.
+    T.eq(game("價格"), "價格")
+    T.eq(game("Письмом"), "Письмом")
+end)
+
 T.test("mail: walking away closes ours", function()
     local ns = load()
     MW.Open()
