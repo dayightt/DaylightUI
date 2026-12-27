@@ -387,7 +387,10 @@ GM.PLACE_EVENTS = { "PLAYER_ENTERING_WORLD", "EDIT_MODE_LAYOUTS_UPDATED", "PLAYE
 
 local editSized -- defined below with the Edit Mode pieces
 
+local notePlaced -- defined below too
+
 local function placeAll()
+    DUI.SafeCall(notePlaced)
     for _, spec in ipairs(GM.FRAMES) do DUI.SafeCall(place, spec) end
     for _, spec in ipairs(GM.EDIT_FRAMES) do
         if spec.size then DUI.SafeCall(editSized, spec) end
@@ -409,8 +412,8 @@ function GM.PlaceSoon() soon() end
 -- The game's Edit Mode pieces (loot window, crowd control alert). Addon code
 -- never moves them because that would taint them. The handle records the
 -- spot, and when unlock mode ends it's written into this profile's Edit Mode
--- layout (like the game's quest tracker) and a reload applies it. Nothing is
--- written into a layout of the player's own; they move it in Edit Mode.
+-- layout (like the game's quest tracker) and a reload applies it. On a layout of
+-- the player's own, only the pieces they just moved are written into it.
 -- size: for a piece the game scales itself (its Edit Mode Size), the game's
 -- value with Daylight UI's on top, reapplied every time the game sets it.
 
@@ -512,48 +515,55 @@ local function anchorOf(spec, saved)
     return "CENTER", saved[1], saved[2]
 end
 
+-- Whether a layout's entry is anchored at this point of the screen.
+local function anchoredAt(entry, point, rel, x, y)
+    local a = entry.anchorInfo
+    return not entry.isInDefaultPosition and type(a) == "table" and a.point == point and a.relativePoint == rel
+        and a.relativeTo == "UIParent" and math.abs((a.offsetX or 0) - x) <= 1 and math.abs((a.offsetY or 0) - y) <= 1
+end
+
+-- Whether a layout has a piece at the spot saved for its handle.
+local function isPlaced(layout, spec)
+    local entry = layout and editEntry(layout, spec)
+    local saved = DUI.DB.Positions()[GM.Key(spec.name)]
+    if not (entry and saved) then return false end
+    local point, x, y = anchorOf(spec, saved)
+    return anchoredAt(entry, point, point, x, y)
+end
+
 -- Offsets are in UIParent units, as Edit Mode stores them (its
 -- ApplySystemAnchor divides by the frame's own scale).
-function GM.FillEdit(layout)
-    for _, spec in ipairs(GM.EDIT_FRAMES) do
-        local entry, sys = editEntry(layout, spec)
-        local saved = DUI.DB.Positions()[GM.Key(spec.name)]
-        if entry and saved then
-            local point, x, y = anchorOf(spec, saved)
-            DUI.EditMode.Anchor(entry, point, point, x, y)
-        elseif entry and editReset[spec.name] and GM.editHomes[spec.name] then
-            DUI.EditMode.Anchor(entry, GM.editHomes[spec.name]())
-        elseif entry and editReset[spec.name] then
-            local preset = DUI.EditMode.PresetSystem(sys, nil)
-            if preset and type(preset.anchorInfo) == "table" then
-                entry.anchorInfo = copy(preset.anchorInfo)
-                entry.anchorInfo2 = type(preset.anchorInfo2) == "table" and copy(preset.anchorInfo2) or nil
-                entry.isInDefaultPosition = true
-            end
+local function fillPiece(layout, spec)
+    local entry, sys = editEntry(layout, spec)
+    local saved = DUI.DB.Positions()[GM.Key(spec.name)]
+    if entry and saved then
+        local point, x, y = anchorOf(spec, saved)
+        DUI.EditMode.Anchor(entry, point, point, x, y)
+    elseif entry and editReset[spec.name] and GM.editHomes[spec.name] then
+        DUI.EditMode.Anchor(entry, GM.editHomes[spec.name]())
+    elseif entry and editReset[spec.name] then
+        local preset = DUI.EditMode.PresetSystem(sys, nil)
+        if preset and type(preset.anchorInfo) == "table" then
+            entry.anchorInfo = copy(preset.anchorInfo)
+            entry.anchorInfo2 = type(preset.anchorInfo2) == "table" and copy(preset.anchorInfo2) or nil
+            entry.isInDefaultPosition = true
         end
     end
+end
+
+function GM.FillEdit(layout)
+    for _, spec in ipairs(GM.EDIT_FRAMES) do fillPiece(layout, spec) end
 end
 
 -- False while the saved layout doesn't have a piece where it was put.
 function GM.EditCurrent(layout)
     for _, spec in ipairs(GM.EDIT_FRAMES) do
         local entry = editEntry(layout, spec)
-        local saved = DUI.DB.Positions()[GM.Key(spec.name)]
-        local a = entry and entry.anchorInfo
         local home = editReset[spec.name] and GM.editHomes[spec.name]
-        if entry and (saved or home) then
-            local point, rel, x, y
-            if saved then
-                point, x, y = anchorOf(spec, saved)
-                rel = point
-            else
-                point, rel, x, y = home()
-            end
-            if entry.isInDefaultPosition or type(a) ~= "table" or a.point ~= point or a.relativePoint ~= rel
-                or a.relativeTo ~= "UIParent" or math.abs((a.offsetX or 0) - x) > 1
-                or math.abs((a.offsetY or 0) - y) > 1 then
-                return false
-            end
+        if entry and DUI.DB.Positions()[GM.Key(spec.name)] then
+            if not isPlaced(layout, spec) then return false end
+        elseif entry and home then
+            if not anchoredAt(entry, home()) then return false end
         elseif entry and editReset[spec.name] and not entry.isInDefaultPosition then
             return false
         end
@@ -561,37 +571,81 @@ function GM.EditCurrent(layout)
     return true
 end
 
-local function saveEdit()
+-- name -> true: the layout in use has the piece where its handle put it. A reset gives
+-- only these back to the game on a layout of the player's own: anything else there was
+-- placed in the game's Edit Mode. A piece without a saved spot keeps its answer, since
+-- the reset that took the spot away still has to be written.
+local placed = {}
+notePlaced = function()
+    local layout = DUI.EditMode.ActiveLayout()
+    for _, spec in ipairs(GM.EDIT_FRAMES) do
+        if GM.Spot(spec.name) then placed[spec.name] = isPlaced(layout, spec) or nil end
+    end
+end
+
+-- Tells the samples a piece's handle moved, was reset or sized.
+local function pieceMoved(name, x, y) DUI.Fire("EditPieceMoved", name, x, y) end
+
+local function askEdit(texts)
+    return #texts == 1 and texts[1] or L["DaylightUI saved these positions. Reload to put them in place?"]
+end
+
+-- On an Edit Mode layout of the player's own only the pieces just moved are written.
+local function saveOwn(moved)
     local EM = DUI.EditMode
-    local moved, text, count = editMoved, nil, 0
-    editMoved = {}
-    if not EM.IsActive() then
-        for _, spec in pairs(moved) do DUI.Print(spec.ownText()) end
+    local list, texts, layout = {}, {}, EM.ActiveLayout()
+    for name, spec in pairs(moved) do
+        if not (layout and editEntry(layout, spec)) or not (GM.Spot(name) or placed[name]) then
+            DUI.Print(spec.ownText())
+        elseif not isPlaced(layout, spec) then
+            list[#list + 1], texts[#texts + 1] = spec, spec.savedText()
+        end
+    end
+    if not list[1] then return end
+    local ok = EM.WriteActive(function(l)
+        for _, spec in ipairs(list) do fillPiece(l, spec) end
+    end)
+    if not ok then
+        for _, spec in ipairs(list) do DUI.Print(spec.ownText()) end
         return
     end
-    if not EM.UpToDate() then
-        for _, spec in pairs(moved) do text, count = spec.savedText(), count + 1 end
-        EM.Save(count == 1 and text or L["DaylightUI saved these positions. Reload to put them in place?"])
+    for _, spec in ipairs(list) do placed[spec.name] = GM.Spot(spec.name) and true or nil end
+    EM.AskReload(askEdit(texts))
+end
+
+local function saveEdit()
+    local EM = DUI.EditMode
+    local moved = editMoved
+    editMoved = {}
+    if not EM.IsActive() then
+        saveOwn(moved)
+    elseif not EM.UpToDate() then
+        local texts = {}
+        for _, spec in pairs(moved) do texts[#texts + 1] = spec.savedText() end
+        EM.Save(askEdit(texts))
     end
+    for name in pairs(moved) do pieceMoved(name) end
 end
 
 -- Test mode's sample of an Edit Mode piece. The game's frame only moves after the
 -- reload, so the sample stands where the handle is instead: at x, y while it is being
 -- dragged, else at its saved spot. False when the piece is on the game's own spot, for
--- the caller to anchor. A saved spot does nothing on an Edit Mode layout of the
--- player's own, so there it only counts while unlocked, under the handle.
+-- the caller to anchor: once locked, a saved spot counts only if the layout in use has it.
 function GM.PlaceSample(sample, name, x, y)
     local r = _G[name]:GetScale()
     sample:SetScale(r)
-    if not x and (DUI.Movers.unlocked or DUI.EditMode.IsActive()) then x, y = GM.Spot(name) end
+    if not x then
+        for _, spec in ipairs(GM.EDIT_FRAMES) do
+            if spec.name == name and (DUI.Movers.unlocked or isPlaced(DUI.EditMode.ActiveLayout(), spec)) then
+                x, y = GM.Spot(name)
+            end
+        end
+    end
     if not x then return false end
     sample:ClearAllPoints()
     sample:SetPoint("CENTER", UIParent, "CENTER", x / r, y / r)
     return true
 end
-
--- Tells the samples a piece's handle moved, was reset or sized.
-local function pieceMoved(name, x, y) DUI.Fire("EditPieceMoved", name, x, y) end
 
 DUI.On("UnlockChanged", function()
     for _, spec in ipairs(GM.EDIT_FRAMES) do pieceMoved(spec.name) end

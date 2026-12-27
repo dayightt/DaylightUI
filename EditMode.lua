@@ -502,6 +502,27 @@ function EditMode.Write()
     return true
 end
 
+-- This character's active layout, a player's own too, or nil on the game's presets.
+function EditMode.ActiveLayout() return activeSaved() end
+
+-- Changes the layout in use, whoever's it is: fill(layout) writes into it. Only for
+-- something the player just moved by hand. The layout stays the active one. Returns
+-- true, or false and a reason.
+function EditMode.WriteActive(fill)
+    local why = notReady()
+    if why then return false, why end
+    local info = C_EditMode.GetLayouts()
+    if not (info and type(info.layouts) == "table") then return false, L["the game hasn't given its layouts yet"] end
+    local all = merged(info)
+    local index = info.activeLayout or 0
+    if index <= #presetsRead() or not all[index] then return false end
+    fill(all[index])
+    info.layouts = all
+    written = true
+    if not DUI.SafeCall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
+    return true
+end
+
 -- Writes waiting to be saved (EditMode.WriteSetting, below).
 local pending = {}
 local function pendingKey(system, index, key)

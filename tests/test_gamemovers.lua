@@ -335,14 +335,51 @@ T.test("loot window: a reset puts the game's own spot back in the layout", funct
     T.eq(entry.anchorInfo.point, "LEFT"); T.eq(entry.anchorInfo.offsetX, 16, "the preset's spot")
 end)
 
-T.test("loot window: on another Edit Mode layout, nothing is written; chat says where to move it", function()
+T.test("loot window: on an Edit Mode layout of the player's own, a move goes into that layout", function()
     local DUI, layouts = lootWorld({ layoutName = "My Layout" })
+    -- A set-up character: no setup guide open to hold the reload question back.
+    DUI.InstallerUI.IsShown = function() return false end
+    -- A spot from another layout, not moved now: it stays out of this one.
+    DUI.DB.Positions()["game.LossOfControlFrame"] = { 5, 5 }
+    DUI.Movers.Unlock()
+    DUI.Movers.Lock()
+    T.isnil(layouts.saves, "nothing moved: nothing written")
     DUI.Movers.Unlock()
     DUI.DB.Positions()["game.LootFrame"] = { -300, 120 }
     DUI.Movers.Get("game.LootFrame").onMoved("game.LootFrame")
     DUI.Movers.Lock()
-    T.isnil(layouts.saves, "the player's own layout is left alone")
+    T.eq(layouts.saves, 1, "written once")
+    T.eq(#layouts.list, 1, "no layout added"); T.eq(layouts.active, 2, "still on it")
     T.eq(layouts.list[1].layoutName, "My Layout")
+    local a = lootEntry(layouts).anchorInfo
+    T.eq(a.point, "CENTER"); T.eq(a.offsetX, -300); T.eq(a.offsetY, 120)
+    T.eq(lootEntry(layouts).isInDefaultPosition, false)
+    T.eq(ccEntry(layouts).isInDefaultPosition, true, "only the piece that was moved")
+    T.eq(stub.Asked(), "reload")
+    -- Reset: the piece Daylight UI placed goes back to the game's spot.
+    DUI.Movers.Unlock()
+    DUI.Movers.Reset("game.LootFrame")
+    DUI.Movers.Lock()
+    T.eq(lootEntry(layouts).isInDefaultPosition, true)
+end)
+
+T.test("loot window: a reset leaves a spot the player set in the game's Edit Mode on a layout of their own", function()
+    local DUI, layouts = lootWorld({ layoutName = "My Layout", movedInEditMode = 400 })
+    DUI.Movers.Unlock()
+    DUI.Movers.ResetAll()
+    DUI.Movers.Lock()
+    T.isnil(layouts.saves)
+    T.eq(lootEntry(layouts).anchorInfo.offsetX, 400)
+end)
+
+T.test("loot window: on one of the game's preset layouts there is nothing to write to, so chat says where to move it", function()
+    local DUI, layouts = lootWorld({ layoutName = "My Layout" })
+    layouts.active = 1
+    DUI.Movers.Unlock()
+    DUI.DB.Positions()["game.LootFrame"] = { -300, 120 }
+    DUI.Movers.Get("game.LootFrame").onMoved("game.LootFrame")
+    DUI.Movers.Lock()
+    T.isnil(layouts.saves)
     T.truthy(stub.ChatContains("Edit Mode"), "told to move it in the game's Edit Mode")
 end)
 
@@ -383,15 +420,20 @@ T.test("cc alert: a reset puts the game's own spot back", function()
     T.eq(ccEntry(layouts).anchorInfo.offsetX, 0, "the preset's spot")
 end)
 
-T.test("cc alert: on a layout of the player's own, chat names the alert, not the loot window", function()
+T.test("cc alert: moved in a layout of the player's own as a fight starts, it is written once the fight ends", function()
     local DUI, layouts = lootWorld({ layoutName = "My Layout" })
     DUI.Movers.Unlock()
     DUI.DB.Positions()["game.LossOfControlFrame"] = { 40, -200 }
     DUI.Movers.Get("game.LossOfControlFrame").onMoved("game.LossOfControlFrame")
+    stub.combat = true
     DUI.Movers.Lock()
-    T.isnil(layouts.saves)
-    T.truthy(stub.ChatContains("crowd control alert"))
-    T.falsy(stub.ChatContains("loot window"))
+    T.isnil(layouts.saves, "not in the fight")
+    stub.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    stub.RunTimers()
+    T.eq(layouts.saves, 1)
+    T.eq(ccEntry(layouts).anchorInfo.offsetY, -200)
+    T.eq(lootEntry(layouts).isInDefaultPosition, true)
 end)
 
 T.test("cc alert: moved with the loot window, one write and one reload question", function()
@@ -569,7 +611,7 @@ T.test("breath bar: locking writes its top edge into our layout and asks for a r
     T.eq(layouts.saves, saves)
 end)
 
-T.test("breath bar: a reset puts the game's own spot back; on a layout of the player's own it says where to move it", function()
+T.test("breath bar: a reset puts the game's own spot back; on a layout of the player's own a move is written too", function()
     local DUI, layouts = lootWorld()
     DUI.DB.Positions()["game.MirrorTimerContainer"] = { 60, 200 }
     DUI.Movers.Unlock()
@@ -586,8 +628,8 @@ T.test("breath bar: a reset puts the game's own spot back; on a layout of the pl
     DUI2.DB.Positions()["game.MirrorTimerContainer"] = { 60, 200 }
     DUI2.Movers.Get("game.MirrorTimerContainer").onMoved("game.MirrorTimerContainer")
     DUI2.Movers.Lock()
-    T.isnil(layouts2.saves, "the player's own layout is left alone")
-    T.truthy(stub.ChatContains("breath bar"))
+    T.eq(layouts2.saves, 1)
+    T.eq(timersEntry(layouts2).anchorInfo.point, "TOP"); T.eq(timersEntry(layouts2).anchorInfo.offsetX, 60)
 end)
 
 -- Controller mode: the game rolls in its own window, put on the left by the

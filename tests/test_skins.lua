@@ -5407,7 +5407,6 @@ T.test("skins: the crowd control alert's sample goes where its unlock handle goe
         Enum.EditModeSystem.LossOfControl = 28
     end).CcAlert
     local Movers, key = DaylightUI.Movers, "game.LossOfControlFrame"
-    DaylightUI.EditMode.IsActive = function() return true end
     DaylightUI.SetTestMode(true)
     local s = Alert.sample
     T.eq(select(2, s:GetPoint(1)), game, "never moved: the game's spot")
