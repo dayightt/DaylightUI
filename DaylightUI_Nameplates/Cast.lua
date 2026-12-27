@@ -291,18 +291,12 @@ function Cast.Layout(p)
     local edge = g and (g.cutTop + g.lean * (0.5 + Cast.TEXT * 0.5)) or 0
     local rightPad, leftPad = T + 2 + edge, 3
     local sPos, tPos = spell.pos or "left", time.pos or "right"
-    -- What the text at the bar's left end hangs off: the bar, or the room kept
-    -- there for the lock of a cast that can't be interrupted.
-    local left, leftEnd = c.bar, "LEFT"
-    if DUI.IS_RETAIL and cfg.castKickColor == true then
-        left, leftEnd = DUI.Interrupt.LayLock(c.look, c.over, h), "RIGHT"
-    end
     local sx, sy = tonumber(spell.x) or 0, tonumber(spell.y) or 0
     local tx, ty = tonumber(time.x) or 0, tonumber(time.y) or 0
     c.time:ClearAllPoints()
     if tPos == "left" then
         c.time:SetJustifyH("LEFT")
-        c.time:SetPoint("LEFT", left, leftEnd, leftPad + tx, ty)
+        c.time:SetPoint("LEFT", c.bar, "LEFT", leftPad + tx, ty)
     elseif tPos == "center" then
         c.time:SetJustifyH("CENTER")
         c.time:SetPoint("CENTER", c.bar, "CENTER", tx, ty)
@@ -327,7 +321,7 @@ function Cast.Layout(p)
     c.text:ClearAllPoints()
     c.text:SetJustifyH(sPos == "right" and "RIGHT" or sPos == "center" and "CENTER" or "LEFT")
     if sPos == "left" then
-        c.text:SetPoint("LEFT", left, leftEnd, leftPad + sx, sy)
+        c.text:SetPoint("LEFT", c.bar, "LEFT", leftPad + sx, sy)
         if rightOf then
             c.text:SetPoint("RIGHT", rightOf, "LEFT", -3, sy - (rightOf == c.time and ty or 0))
         else
@@ -342,7 +336,7 @@ function Cast.Layout(p)
         c.text:SetPoint("LEFT", c, "LEFT", room + sx, sy)
         c.text:SetPoint("RIGHT", c, "RIGHT", -room + sx, sy)
     else
-        c.text:SetPoint("LEFT", left, leftEnd, leftPad + sx, sy)
+        c.text:SetPoint("LEFT", c.bar, "LEFT", leftPad + sx, sy)
         c.text:SetPoint("RIGHT", c, "RIGHT", -rightPad + sx, sy)
     end
     c.text:SetWordWrap(false)

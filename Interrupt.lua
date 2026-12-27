@@ -300,47 +300,15 @@ end
 -- ---------------------------------------------------------------------
 --
 -- A blue layer over the fill while your interrupt cools down, and on retail a
--- gray one with a small lock when the cast can't be interrupted. Layers, so the
--- fill's own look stays underneath and comes back by itself. "Can't be
+-- gray one when the cast can't be interrupted. Layers, so the fill's own look
+-- stays underneath and comes back by itself. "Can't be
 -- interrupted" is secret in a fight, so it only goes to setters that take it.
 -- Forever's answer to it is wrong for many casts, so it's never shown there.
 
-Interrupt.LOCK_SIZE = 0.72 -- the lock, as a part of the bar's height
-Interrupt.LOCK_X = 3       -- in from the bar's left end
-Interrupt.LOCK_ROOM = 0.78 -- how far the text at that end moves over, as a part of the height
-
 -- bar: the cast bar's StatusBar. opts.ownGray: the bar draws its own gray for a
--- cast that can't be interrupted, so only the lock is added.
+-- cast that can't be interrupted, so only the blue is added.
 function Interrupt.NewLook(bar, opts)
     return { bar = bar, ownGray = opts and opts.ownGray or nil, on = false, waiting = false }
-end
-
--- The lock and the room for it. over: the frame the bar's texts are on; x, y: how
--- far the text at that end is moved in and up. Returns
--- the texture whose right edge the text at the bar's left end hangs off: at the
--- bar's end with no lock, past the lock with one (a secret answer can't move a
--- text, but it can fill a bar the text is anchored to).
-function Interrupt.LayLock(k, over, height, x, y)
-    local bar = k.bar
-    if not k.icon then
-        k.icon = over:CreateTexture(nil, "OVERLAY")
-        k.icon:SetTexture(DUI.MEDIA .. "ui-lock.png")
-        k.icon:SetAlpha(0)
-        k.room = CreateFrame("StatusBar", nil, bar)
-        k.room:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
-        k.room:GetStatusBarTexture():SetAlpha(0)
-        k.room:SetMinMaxValues(0, 1)
-        k.room:SetValue(0)
-    end
-    local size = DUI.Pixel.Snap(bar, height * Interrupt.LOCK_SIZE)
-    k.icon:SetSize(size, size)
-    k.icon:ClearAllPoints()
-    k.icon:SetPoint("LEFT", bar, "LEFT", Interrupt.LOCK_X + (x or 0), y or 0)
-    k.room:ClearAllPoints()
-    k.room:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
-    k.room:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
-    k.room:SetWidth(DUI.Pixel.Snap(bar, height * Interrupt.LOCK_ROOM))
-    return k.room:GetStatusBarTexture()
 end
 
 -- Cut and moving like the fill, in the fill's own texture. The Daylight fill is a
@@ -434,17 +402,6 @@ function Interrupt.PaintLook(k, on, locked, glide)
         layer(k, "lock", 2, "CAST_SHIELDED"):SetAlphaFromBoolean(locked, 1, 0)
     elseif k.lock then
         k.lockGate:SetAlpha(0)
-    end
-    if k.icon then
-        if type(locked) == "nil" then
-            k.icon:SetAlpha(0)
-            k.room:SetValue(0)
-        else
-            DUI.Palette.Paint(k.icon, "SetVertexColor", DUI.Style.INK.TEXT, 1)
-            k.icon:SetAlphaFromBoolean(locked, 1, 0)
-            local pick = type(C_CurveUtil) == "table" and C_CurveUtil.EvaluateColorValueFromBoolean
-            k.room:SetValue(pick and pick(locked, 1, 0) or 0)
-        end
     end
     if k.ownGray then locked = nil end
     paintBack(k, waiting, locked)
