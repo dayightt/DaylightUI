@@ -980,7 +980,8 @@ T.test("pad options: another tab moves the D-pad off a row that just hid, onto t
     for _, id in ipairs(ids) do
         P.Show(id)
         pf = P.PageFrame()
-        if pf.tabs and #pf.tabs >= 2 then tabbed = id; break end
+        -- A tab with nothing to show in this game has no button, so nobody can go there.
+        if pf.tabs and #pf.tabs >= 2 and pf.TabHas(pf.tabs[1]) and pf.TabHas(pf.tabs[2]) then tabbed = id; break end
     end
     T.truthy(tabbed, "a page with tabs")
     stub.RunTimers()
