@@ -145,7 +145,8 @@ local function badge(id)
 end
 Data.Badge = badge
 
--- The rail, top to bottom: the game's pages in the game's order.
+-- The rail, top to bottom: the game's pages in the game's order. Mythic+ stands higher than
+-- the game's last tab does, because many players open the window for it.
 function Data.Rail()
     local out = {}
     local function head(text) out[#out + 1] = { head = text } end
@@ -159,6 +160,7 @@ function Data.Rail()
 
     head(L["Queue up"])
     page("dungeons")
+    if Data.KeysOpen() then page("keys") end
     if ask("GameRulesUtil", "ScenariosEnabled") then page("scenarios") end
     page("raidfinder")
     if not remix then
@@ -188,7 +190,6 @@ function Data.Rail()
 
     head(L["You"])
     page("group").paint = Data.ClassIcon
-    if Data.KeysOpen() then page("keys") end
     for _, id in ipairs({ "whispers", "who" }) do page(id).bare = true end
     return out
 end

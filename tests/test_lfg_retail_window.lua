@@ -24,10 +24,10 @@ local function ids(R)
     return table.concat(out, " ")
 end
 
-T.test("lfg retail: the rail lists the game's pages in its order", function()
+T.test("lfg retail: the rail lists the game's pages in its order, Mythic+ right under Dungeons", function()
     local R = load()
     LR.Key("finder")
-    T.eq(ids(R), "dungeons raidfinder quick rated training find:1 find:2 find:3 find:121 find:pvp find:6 group keys whispers who")
+    T.eq(ids(R), "dungeons keys raidfinder quick rated training find:1 find:2 find:3 find:121 find:pvp find:6 group whispers who")
     clean()
 end)
 

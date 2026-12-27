@@ -16,6 +16,7 @@ DUI.PatchNotes = {
         { "Setup guide", "Pick No background when it asks how portraits should look. Daylight Special starts on it", "both" },
     }, changed = {
         { "Profiles", "The Daylight Special setup puts the pet bar right above bar 1, and a smaller, plainer pet frame under yours. A profile you already made from it stays as it is", "both" },
+        { "Group finder", "Mythic+ is near the top of the list now, right under Dungeons", "retail" },
     }, fixed = {
         { "Tooltips", "Simple and Very simple tooltips say when a creature is rare, elite or a boss, in silver, gold or red", "both" },
         { "Quest tracker", "The quest you follow stays your priority once it's finished, so you can still see where to hand it in", "both" },
