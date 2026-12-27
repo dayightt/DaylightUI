@@ -198,6 +198,7 @@ return {
         ["DaylightUI_InfoPanel/XPBar.lua"] = 2,
         ["DaylightUI_Nameplates/Auras.lua"] = 11,
         ["DaylightUI_Nameplates/Cast.lua"] = 1,
+        ["DaylightUI_Nameplates/Cues.lua"] = 2,   -- whether a spell is important and which plate is your focus: reads the client may refuse
         ["DaylightUI_Nameplates/Manager.lua"] = 16,
         ["DaylightUI_Nameplates/Plate.lua"] = 21,
         ["DaylightUI_Nameplates/Range.lua"] = 3,

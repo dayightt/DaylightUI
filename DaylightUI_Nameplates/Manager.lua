@@ -1072,6 +1072,9 @@ function Manager.Start()
     for _, e in ipairs({ "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
         DUI.RegisterEvent(e, function() Manager.ApplySize() end)
     end
+    DUI.RegisterEvent("PLAYER_FOCUS_CHANGED", function()
+        if ns.cfg.focusLook == true then ns.Cues.FocusChanged() end
+    end)
     DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
         Manager.UpdateTargets()
         Manager.RecheckUnit("target")

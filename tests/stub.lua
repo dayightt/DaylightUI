@@ -1822,7 +1822,6 @@ function Widget:GetTextureFileID()
 end
 -- The client refuses secret times in SetCooldown from tainted code (ActionButton.lua),
 -- and any code on an addon frame is tainted. Frames the game owns (__game) aren't checked.
-function Widget:Pause() self.__paused = true end   -- a cooldown stops where it is
 function Widget:SetCooldown(start, duration, modRate)
     if isSecret(start) or isSecret(duration) or isSecret(modRate) then
         local owner = self.__parent
@@ -2166,6 +2165,19 @@ function newAuraButton(c, initializeFrame)
         self.__assignedAnims = self.__assignedAnims or {}
         table.insert(self.__assignedAnims, g)
     end
+    -- Shown by the client only while the aura is close enough to its end to be
+    -- refreshed without losing time. Any region inside the button, once each
+    -- (Blizzard_CustomAuraButton.lua). Kept in __pandemic.
+    function btn:AddPandemicRegion(r)
+        if type(r) ~= "table" or not r.SetAlpha then error("bad object in function call (expected a Region)", 2) end
+        inbound(self, r, r.__type)
+        self.__pandemic = self.__pandemic or {}
+        for _, x in ipairs(self.__pandemic) do
+            if x == r then error("Display element has already been added.", 2) end
+        end
+        table.insert(self.__pandemic, r)
+    end
+    function btn:ClearPandemicRegions() self.__pandemic = {} end
     -- From AuraButtonSharedMixin (Blizzard_AuraButton.lua), part of the game's template.
     function btn:SetCancelAuraButtons(b) self.__cancelButtons = b end
     btn.__inAura = btn
@@ -5910,7 +5922,7 @@ function stub.Load(opts)
     end
     if opts.nameplates then
         local NP = {}
-        loadFiles("DaylightUI_Nameplates/", { "Defaults.lua", "Body.lua", "Plate.lua", "Minion.lua", "Cast.lua", "Combo.lua", "Power.lua", "Range.lua", "Auras.lua", "Manager.lua", "Options.lua", "Sample.lua", "Module.lua" },
+        loadFiles("DaylightUI_Nameplates/", { "Defaults.lua", "Body.lua", "Plate.lua", "Minion.lua", "Cast.lua", "Cues.lua", "Combo.lua", "Power.lua", "Range.lua", "Auras.lua", "Manager.lua", "Options.lua", "Sample.lua", "Module.lua" },
             "DaylightUI_Nameplates", NP)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_Nameplates")
         stub.nameplates = NP

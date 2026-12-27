@@ -66,6 +66,17 @@ Sample.KICK_VIEWS = {
     { key = "kickready", label = "Ready", look = "ready" },
 }
 
+Sample.cueView = "you" -- Cast Bar page chips: the cast is important, aimed at you, or (nil) neither
+Sample.CUE_VIEWS = {
+    { key = "cueimportant", label = "Important", view = "important", on = "importantGlow" },
+    { key = "cueyou", label = "At you", view = "you", on = "youGlow", or_ = "youText" },
+}
+Sample.markView = nil -- Target page chips: the enemy as your focus, or as a mob nobody pulled
+Sample.MARK_VIEWS = {
+    { key = "markidle", label = "Not pulled", view = "idle", on = "dullIdle" },
+    { key = "markfocus", label = "Focus", view = "focus", on = "focusLook" },
+}
+
 -- What each choice makes the enemy: its kind (as Plate.MobKind returns) and how
 -- the game would show it.
 Sample.KIND_AS = {
@@ -88,7 +99,7 @@ Sample.ENEMY = {
     debuffs = {
         { icon = I .. "Spell_Shadow_ShadowWordPain", time = "14s", left = 0.6, dispel = "Magic" },
         { icon = I .. "Spell_Shadow_CurseOfSargeras", time = "22s", left = 0.8, dispel = "Curse" },
-        { icon = I .. "Ability_Gouge", time = "9s", left = 0.35, count = 3, dispel = "Bleed" },
+        { icon = I .. "Ability_Gouge", time = "3s", left = 0.12, count = 3, dispel = "Bleed", refresh = true },
     },
     cc = { { icon = I .. "Spell_Nature_Polymorph", time = "6s", dispel = "Magic" } },
     defensives = { { icon = I .. "Spell_Holy_DivineIntervention", time = "11s", dispel = "Magic" } },
@@ -174,6 +185,7 @@ Sample.PARTS = {
                "threat", "threatBar", "threatBorder", "threatGlow", "threatPulse", "threatFill",
                "threatAggro", "threatWarn", "threatLost", "threatOffTank",
                "targetStyle", "targetAccent", "targetLight", "targetOutline", "targetGlow", "dimOthers",
+               "focusLook", "focusColor", "focusStripes", "focusGlow", "dullIdle", "dullAlpha",
                "targetScale", "target.width", "target.height", "target.scale",
                "friendly.enabled", "friendly.width", "friendly.height", "friendly.healthColor", "friendly.healthCustom" },
       size = { w = { "width", "friendly.width" }, h = { "height", "friendly.height" } } },
@@ -220,9 +232,14 @@ Sample.PARTS = {
       move = { spot = SKULL("Pos"), x = SKULL("X"), y = SKULL("Y") } },
     { label = "Cast bar", at = at("cast"),
       keys = { "castHeight", "castFill", "castColor", "castKickColor", "media.cast", "media.castFont",
+               "importantGlow", "importantColor", "youGlow", "youColor",
                "castX", "castY", "friendly.cast", "friendly.castWhen" },
       move = { home = castHome, x = { "castX" }, y = { "castY" } },
       size = { h = { "castHeight" } } },
+    { label = "Cast target", at = function(p) return p.cast.target:GetAlpha() > 0 and p.cast.target or nil end,
+      keys = { "castTarget", "castTargetSize", "castTargetX", "castTargetY" }, size = { s = { "castTargetSize" } } },
+    { label = "YOU", at = function(p) local cue = p.cast.cue; return cue and cue.you:GetAlpha() > 0 and cue.you or nil end,
+      keys = { "youText", "youTextSize", "youColor" }, size = { s = { "youTextSize" } } },
     { label = "Power bar", at = at("power"),
       keys = { "power", "powerShow", "powerHeight", "powerGap", "powerColor", "powerCustom", "media.power", "friendly.power" },
       size = { h = { "powerHeight" } } },
@@ -233,7 +250,7 @@ Sample.PARTS = {
       move = { spot = { "comboPosition" }, only = { above = true, below = true } },
       size = { h = { "comboHeight" } } },
     { label = "Your debuffs", at = rowIcons("debuffs"),
-      keys = { "debuffs", "debuffSize", "maxDebuffs", "debuffSwipe", "debuffSpot", "debuffGrow", "debuffX", "debuffY" },
+      keys = { "debuffs", "debuffSize", "maxDebuffs", "refreshGlow", "refreshColor", "debuffSwipe", "debuffSpot", "debuffGrow", "debuffX", "debuffY" },
       move = { spot = DEBUFF("Spot"), x = DEBUFF("X"), y = DEBUFF("Y"), outside = true }, size = { s = { "debuffSize" } } },
     { label = "Crowd control", at = rowIcons("cc"), keys = { "cc", "ccSize", "ccSpot", "ccX", "ccY" },
       move = { spot = CC("Spot"), x = CC("X"), y = CC("Y"), outside = true }, size = { s = { "ccSize" } } },
@@ -574,6 +591,10 @@ local function refresh(s, width, maxH)
         u = setmetatable(as, { __index = u })
     end
     p.friendly, p.sampleTarget = friendly, not friendly
+    local mark = s.id == "target" and Sample.markView or nil
+    p.isFocus = mark == "focus" and c.focusLook == true or nil
+    p.idle = mark == "idle" and c.dullIdle == true or nil
+    if p.idle then p.sampleTarget = false end
     local pc = Plate.Cfg(p)
     p.sizeGroup = (not friendly and c.targetScale) and "target" or nil
     -- The Threat page shows the size of the state its chips picked.
@@ -632,6 +653,11 @@ local function refresh(s, width, maxH)
     local t = Plate.ThreatColorOf(state)
     p.threatNow, p.threatState = t, state
     paintBar(p, pc, u, pct, t)
+    if p.idle then
+        local r, g, b = Style.ReactionColor(u.reaction)
+        ns.Cues.PaintDull(p.health, r, g, b, Plate.SetBarColor)
+    end
+    ns.Cues.PaintFocus(p, true)
     Plate.ApplyThreatBorder(p, t)
     Plate.ApplyThreatGlow(p, t)
     Plate.ApplyThreatPulse(p, t)
@@ -655,8 +681,12 @@ local function refresh(s, width, maxH)
     Plate.UpdateTarget(p)
     Plate.ShowFocus(p, s.id == "target" and not friendly and c.groupFocus == true)
 
-    if u.cast then u.cast.look = s.id == "cast" and Sample.kickView or "ready" end
-    Cast.ShowSample(p, Cast.Wanted(p) and u.cast or nil)
+    if u.cast then
+        u.cast.look = s.id == "cast" and Sample.kickView or "ready"
+        u.cast.cue = s.id == "cast" and not friendly and Sample.cueView or nil
+    end
+    Cast.ShowSample(p, Cast.Wanted(p) and not p.idle and u.cast or nil)
+    if not friendly then Plate.Dim(p, true) end
     Auras.ShowSample(p, "debuffs", (not friendly and c.debuffs) and first(u.debuffs, c.maxDebuffs) or NONE)
     Auras.ShowSample(p, "cc", (not friendly and c.cc) and u.cc or NONE)
     Auras.ShowSample(p, "defensives", (not friendly and c.defensives) and u.defensives or NONE)
@@ -745,6 +775,16 @@ function Sample.New(id, parent)
                 end
             end
         end
+        for _, v in ipairs(s.id == "cast" and Sample.CUE_VIEWS or NONE) do
+            if ns.cfg[v.on] == true or (v.or_ and ns.cfg[v.or_] == true) then
+                list[#list + 1] = { key = v.key, label = L[v.label], on = Sample.cueView == v.view }
+            end
+        end
+        for _, v in ipairs(s.id == "target" and Sample.MARK_VIEWS or NONE) do
+            if ns.cfg[v.on] == true then
+                list[#list + 1] = { key = v.key, label = L[v.label], on = Sample.markView == v.view }
+            end
+        end
         if s.id == "cast" and ns.cfg.castKickColor == true then
             for _, v in ipairs(Sample.KICK_VIEWS) do
                 if DUI.IS_RETAIL or not v.retail then
@@ -769,6 +809,12 @@ function Sample.New(id, parent)
         if key == "guild" or key == "job" then
             Sample.enemyLine = on and key or nil
             return
+        end
+        for _, v in ipairs(Sample.CUE_VIEWS) do
+            if v.key == key then Sample.cueView = on and v.view or nil return end
+        end
+        for _, v in ipairs(Sample.MARK_VIEWS) do
+            if v.key == key then Sample.markView = on and v.view or nil return end
         end
         for _, v in ipairs(Sample.KICK_VIEWS) do
             if v.key == key then

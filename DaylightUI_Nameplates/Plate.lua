@@ -327,6 +327,7 @@ end
 -- A fight started or ended: friendly plates that wait for one change.
 function Plate.FightChanged(inFight)
     Plate.inFight = inFight
+    ns.Cues.FightChanged()
     if not (ns.Manager and ns.cfg.friendly and ns.cfg.friendly.enabled) then return end
     local f = ns.cfg.friendly
     -- Friendly cast bars shown only in or out of a fight (friendly.castWhen).
@@ -818,6 +819,7 @@ function Plate.LayoutMarks(p)
     Plate.LayoutRing(p.glow, p.hp, Plate.GLOW_REACH, rT, rB, nil, lT, lB)
     Plate.LayoutRing(p.outline, p.hp, Pixel.Px(p.hp, Plate.OUTLINE_PX), rT, rB, p.body.radius, lT, lB)
     Plate.LayoutRing(p.threatGlow, p.hp, Plate.GLOW_REACH, rT, rB, nil, lT, lB)
+    ns.Cues.LayoutFocus(p)
 end
 
 -- A plate's scale: the UI scale times the Scale setting, times its size group's
@@ -1844,7 +1846,7 @@ function Plate.ApplyThreatBorder(p, t)
         end
         ns.Body.SetColors(p.body, t, band)
     else
-        ns.Body.SetColors(p.body, nil, nil)
+        ns.Body.SetColors(p.body, ns.Cues.Edge(p), nil)
     end
     -- Your target's outline sits around the border, so it takes the threat color too;
     -- otherwise it would box the warning in.
@@ -2126,6 +2128,9 @@ function Plate.UpdateBarColor(p)
         p.layersOff = not classMode
     end
     if p.minionBar and not onBar then ns.Minion.PaintBar(p) end
+    -- A mob that isn't in your fight: its color mostly gone, threat still wins.
+    local dull = p.idle == true and not onBar
+    if dull then ns.Cues.PaintDull(p.health, r, g, b, Plate.SetBarColor) end
     Plate.ApplyThreatBorder(p, t)
     Plate.ApplyThreatGlow(p, t)
     Plate.ApplyThreatPulse(p, t)
@@ -2139,7 +2144,7 @@ function Plate.UpdateBarColor(p)
         if fill and fill.SetVertexColorFromBoolean then
             -- A custom gradient's colors lie over a white fill, so untapped
             -- stays white; tapped, they shade the gray instead.
-            if own then r, g, b = 1, 1, 1 end
+            if own or dull then r, g, b = 1, 1, 1 end
             pcall(fill.SetVertexColorFromBoolean, fill, tapped, tappedColor(), untappedColor(r, g, b))
         end
     elseif tapped then
@@ -3430,6 +3435,7 @@ function Plate.Dim(p, snap)
     if c.rangeFade and p.outOfRange and not full then
         goal = math.min(goal, c.rangeAlpha or 0.5)
     end
+    if p.idle and not full then goal = math.min(goal, c.dullAlpha or 0.6) end
     if p.dimGoal == goal then return end
     local from = p.dimGoal or 1
     p.dimGoal = goal
@@ -3447,6 +3453,7 @@ function Plate.UpdateTarget(p)
     local was = p.isTarget == true
     p.isTarget = target
     if target and not was and not p.isSample and p.unit then queueContent(p) end
+    if was ~= target and p.unit and p.colored then ns.Cues.Idle(p) end
     -- Power bar on your target only: it comes and goes with the target.
     if p.powerSet and was ~= target then ns.Power.Refresh(p) end
     ns.Minion.Target(p, target)
@@ -3697,6 +3704,7 @@ end
 
 -- What you see first: the bar, its colors, the name, the target mark, a cast.
 local function updateNow(p)
+    ns.Cues.Read(p)
     Plate.UpdateHealth(p, true)
     Plate.UpdatePrediction(p)
     ns.Minion.Update(p)
@@ -3707,6 +3715,7 @@ local function updateNow(p)
     Plate.UpdateMobTarget(p)
     ns.Power.Refresh(p, true)
     ns.Cast.Update(p)
+    ns.Cues.PaintFocus(p)
 end
 
 -- The rest: level, guild or title line, quest mark, raid marker.
@@ -3832,6 +3841,8 @@ function Plate.OnEvent(p, event, unit, ...)
         Plate.UpdateColor(p) -- the name and its class copies
         queueContent(p)
     elseif what == "color" then
+        -- Pulled, or dropped out of the fight.
+        if event == "UNIT_FLAGS" or p.idle then ns.Cues.Idle(p) end
         -- Threat lists change many times a second in combat; the plate only changes when
         -- the threat color does. The threat % follows every update (it changes while the
         -- color holds).
@@ -3991,6 +4002,7 @@ function Plate.Uninstall(p)
     end
     Plate.DropRing(p.outline)
     Plate.DropRing(p.glow)
+    ns.Cues.Leave(p)
     -- The combo row leaves, and its cast bar is laid out fresh for the next unit (it
     -- may have dropped below the row).
     if ns.Combo and ns.Combo.Leave then ns.Combo.Leave(p) end

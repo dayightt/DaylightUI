@@ -13,6 +13,9 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Nameplates", "Nameplates light up what needs you: important casts glow orange, and casts aimed at you glow red with YOU beside them. Every enemy cast now names who it's aimed at too", "retail" },
+        { "Nameplates", "In a fight, mobs nobody has pulled go dull, your focus gets a purple edge and stripes, and your debuffs glow green when it's time to refresh them", "retail" },
+        { "Nameplates", "New nameplate options, off until you turn them on: a glow for casts aimed at you, a mark on your focus, and dull colors for mobs that aren't in the fight", "forever" },
         { "Unit frames", "Party and raid frames show big defensives: the edge lights up gold, with the icon and seconds on the corner. It has its own card with every setting on the Party and Raid pages", "retail" },
         { "Unit frames", "Party and raid frames show max health a boss took away, as red stripes on the end of the health bar", "retail" },
         { "Unit frames", "Party and raid frames mark members in another phase with a teal swirl and fade them, since your heals can't reach them", "retail" },

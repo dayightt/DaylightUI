@@ -1249,6 +1249,8 @@ end)
 T.test("interrupt colors: the preview shows each state its chips pick", function()
     for _, retail in ipairs({ false, true }) do
         local NP = login(retail, { off = true })
+        for _, k in ipairs({ "importantGlow", "youGlow", "youText" }) do DaylightUI:Set("Nameplates", k, false) end
+        stub.RunTimers()
         local s = NP.Sample.New("cast", UIParent)
         s.Refresh(400, 200)
         T.eq(#s.Views(), 0, "off: no chips")

@@ -3,6 +3,8 @@
 local _, ns = ...
 
 local INK = DaylightUI.Style.INK
+-- On for retail, there to pick on Forever.
+local RETAIL_ON = DaylightUI.ForGame(false, true)
 
 -- Nameplates have their own bar texture and font settings (Media.RegisterArea,
 -- Plate.MEDIA): the plate font, plus name, health and cast text that follow it.
@@ -159,7 +161,16 @@ ns.DEFAULTS = {
     -- ("left") or left out of the whole cast ("total").
     castSpell = { show = true, size = 0, pos = "left", x = 0, y = 0, color = { INK.VALUE[1], INK.VALUE[2], INK.VALUE[3] } },
     castTime = { show = true, format = "left", size = 0, pos = "right", x = 0, y = 0, color = { INK.VALUE[1], INK.VALUE[2], INK.VALUE[3] } },
-    castTarget = false, -- who an enemy's cast is aimed at, in their class color, on its cast bar
+    -- Who an enemy's cast is aimed at, in their class color, on its cast bar. Size 0
+    -- follows the bar's height.
+    castTarget = RETAIL_ON, castTargetSize = 0, castTargetX = 0, castTargetY = 0,
+    -- What needs you (Cues.lua).
+    importantGlow = RETAIL_ON, importantColor = { 1, 0.604, 0.235 }, -- casts the game marks important
+    youGlow = RETAIL_ON, youColor = { 1, 0.353, 0.29 }, -- casts aimed at you
+    youText = RETAIL_ON, youTextSize = 11, -- ...with YOU beside the cast bar
+    focusLook = RETAIL_ON, focusColor = { 0.725, 0.541, 0.941 }, focusStripes = true, focusGlow = true,
+    dullIdle = RETAIL_ON, dullAlpha = 0.6, -- in a fight, mobs that aren't in it
+    refreshGlow = RETAIL_ON, refreshColor = { 0.498, 0.91, 0.541 }, -- your debuffs, once refreshing them loses no time
     castKickColor = false, -- color enemy casts by your interrupt: blue while it cools down, on retail gray when it can't be interrupted
     castKickMark = false, -- a thin mark on enemy casts where your interrupt comes off cooldown (DUI.Interrupt)
     kickStyle = "blade", -- interrupted cast animation, one of Motion.KICKS

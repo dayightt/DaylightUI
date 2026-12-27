@@ -118,6 +118,24 @@ local RECIPES = {
         box:SetPoint("BOTTOMRIGHT", ns.HealerMana.holder, "BOTTOMRIGHT", 15, -15)
         return box
       end },
+    platecues = { about = "retail: nameplate cues: important cast, cast at you, focus, not pulled, refresh light",
+      game = "retail", world = "retailworld", without = { "unitframes", "actionbars", "bags", "quests", "auctionhouse" },
+      before = function(RW) RW.Player({ class = "PRIEST" }) end,
+      open = function(DUI)
+        local ns = DUI:GetModule("Nameplates").ns
+        local S = ns.Sample
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetSize(560, 420); box:SetPoint("CENTER")
+        local bg = box:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.14, 0.15, 0.17, 1)
+        for i, v in ipairs({ { "cast", "cueView", "important" }, { "cast", "cueView", "you" }, { "target", "markView", "focus" },
+                             { "target", "markView", "idle" }, { "auras" } }) do
+            if v[2] then S[v[2]] = v[3] end
+            local s = S.New(v[1], box)
+            s.Refresh(270, 135)
+            s.frame:SetPoint("TOPLEFT", box, "TOPLEFT", 5 + ((i - 1) % 2) * 280, -5 - math.floor((i - 1) / 2) * 138)
+        end
+        return box
+      end },
     raidpets = { about = "test mode's raid of 20 with the pets on [left|free: that spot] [wide: pets 20 px wider, 6 shorter]", open = function(DUI, arg)
         local ns = DUI:GetModule("UnitFrames").ns
         DUI:Set("UnitFrames", "raid.pets.show", true)
