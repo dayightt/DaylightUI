@@ -1140,7 +1140,20 @@ end
 -- manager. Never hooked: the game calls HideAlert from its action buttons'
 -- protected code, and with a hook on it every call failed ("attempt to call a nil
 -- value").
+-- The manager only knows the game's own icons, so for one Daylight UI draws the
+-- game is asked about the spell.
+function Fx.ProcOnly(b) return type(b) == "table" and b.track == "proc" and b.hideMissing ~= true end
 local function readAlert(item)
+    if own[item] and Fx.ProcOnly(opts[item]) then
+        local sid, S = Fx.SpellOf(item), C_SpellActivationOverlay
+        if not sid or type(S) ~= "table" or type(S.IsSpellOverlayed) ~= "function" then return end
+        local up = S.IsSpellOverlayed(sid)
+        if secret(up) then return end
+        local was = alerts[item] == true
+        alerts[item] = up == true or nil
+        if was ~= (up == true) then tell("CooldownProc", item, nil, not was) end
+        return
+    end
     local m = _G.ActionButtonSpellAlertManager
     if type(m) ~= "table" or type(m.HasAlert) ~= "function" then return end
     local ok, up = pcall(m.HasAlert, m, item)
@@ -1342,15 +1355,20 @@ local function applyAlpha(item)
     local b, state = opts[item], cdState[item]
     local mode = state == true and Fx.Get(b, "onCd") or state == false and Fx.Get(b, "onReady") or "show"
     local outOfForm = offForm(b)
+    -- Proc only: the proc alone brings it up, whatever its cooldown or buff does.
+    -- Not usable and Short of power below still count while it's up.
+    local proc = Fx.ProcOnly(b) and not buffOnly[item] and not item.totem
+    if proc then mode = "show" end
     -- While its buff is up, Buff up decides (Show, or Hide below): a buff that
     -- starts the cooldown would otherwise sit faded the whole time it's up.
-    if down[item] == false then
+    if down[item] == false and not proc then
         mode = "show"
     elseif state == false and castable[item] == false and Fx.Get(b, "onUnusable") ~= "show" then
         mode = Fx.Get(b, "onUnusable")
     elseif state == false and short[item] and Fx.Get(b, "onShort") ~= "show" then
         mode = Fx.Get(b, "onShort")
     end
+    if proc and alerts[item] ~= true and not DUI.testMode then mode = "hide" end
     -- An element piece with nothing in its slot and no cooldown running hides like
     -- When ready Hide, except in test mode.
     if state == false and item.totem and not DUI.testMode and ns.CdmCustom

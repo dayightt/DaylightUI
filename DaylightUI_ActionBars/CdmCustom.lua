@@ -941,6 +941,8 @@ function Custom.Track(id, set)
     local t = p and p.track
     -- Buff missing mode tracks the buff, shown only while it's up.
     if p and p.hideMissing == true and f.aura then return "aura" end
+    -- Proc only is the cooldown, hidden until its proc (Fx.ProcOnly).
+    if t == "proc" and Custom.CanTrack(id) then return "cooldown" end
     if (t == "aura" or t == "cooldown" or t == "both") and Custom.CanTrack(id) then return t end
     if t == "aura" and f.aura then return "aura" end
     -- Spells added by ID: the cooldown if it has a real one, else the buff.

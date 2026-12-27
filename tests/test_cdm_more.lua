@@ -3582,6 +3582,19 @@ T.test("cdm card: Buff up and Buff missing each have one Visibility; Buff missin
         T.falsy(on(r, 12), key .. ": Buff only has no cooldown to act on")
         T.truthy(on(r, 11), key .. ": Cooldown and buff does")
     end
+    -- Proc only: picked on a cooldown, where its own rows for ready and on cooldown rest.
+    Ed.Select(11)
+    local before = track.get()
+    T.truthy(track.choices().proc, "a cooldown can pick it")
+    track.set("proc")
+    T.eq(track.get(), "proc")
+    for key, want in pairs({ onReady = false, readyGlow = false, onCd = false, onUnusable = true, onShort = true }) do
+        local _, r = item("cdm.card." .. key)
+        T.eq(on(r, 11) == true, want, key .. " under Proc only")
+    end
+    track.set(before)
+    T.eq(track.get(), before)
+    Ed.Select(12)
     down.set("show")
     T.eq(down.get(), "show")
     T.eq(q.missing, true); T.falsy(q.hideMissing)

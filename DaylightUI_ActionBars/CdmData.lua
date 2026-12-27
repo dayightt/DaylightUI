@@ -1481,7 +1481,7 @@ Data.SPELL_FIELDS = {
     onReady = { values = { "show", "fade", "hide" } },
     onUnusable = { values = { "show", "fade", "hide" } },
     onShort = { values = { "show", "fade", "hide" } },
-    track = { values = { "both", "cooldown", "buff", "totem" } },
+    track = { values = { "both", "cooldown", "buff", "totem", "proc" } },
     cdAlpha = { min = 0, max = 1 },
     barMode = { values = { "block", "solid", "gradient", "customGradient" }, bar = true },
     barStops = { stops = true, bar = true },
@@ -1716,7 +1716,7 @@ end
 
 -- What a custom spell's piece (CdmCustom) shows: its cooldown or its buff/debuff.
 -- The game's pieces (number keys) have no track.
-Data.TRACKS = { "cooldown", "aura", "both" }
+Data.TRACKS = { "cooldown", "aura", "both", "proc" }
 function Data.SetTrack(set, id, track)
     local p = set.pieces[id]
     if not (p and type(id) == "string" and oneOf(Data.TRACKS, track)) then return false end
@@ -1725,7 +1725,7 @@ function Data.SetTrack(set, id, track)
         p.track = track
     end
     -- Buff missing's visibility only applies when showing the buff.
-    if track == "cooldown" and (p.hideMissing or p.missing) then Data.Changed(); p.hideMissing, p.missing = nil, nil end
+    if (track == "cooldown" or track == "proc") and (p.hideMissing or p.missing) then Data.Changed(); p.hideMissing, p.missing = nil, nil end
     return true
 end
 

@@ -29,6 +29,8 @@ DUI.PatchNotes = {
         { "Unit frames", "Target, focus, boss and arena cast bars show who the spell is aimed at, and say You in red when it's you. Change or turn it off under Cast's target on each frame's page", "retail" },
         { "Unit frames", "Target and focus cast bars can show who the spell is aimed at, with You in red when it's you. It's off: turn on Cast's target on the frame's page", "forever" },
         { "Cooldown Manager", "With keybinds on, a proc like Rime or Hot Streak shows the key of the spell that uses it. Its icon can be that spell's too: turn on Show the spell to press on its card", "both" },
+        { "Cooldown Manager", "Show an ability only while its proc is up, like Obliterate on Killing Machine: pick Proc only under What it shows on its card", "retail" },
+        { "Cooldown Manager", "Show an ability only while its proc is up, like Riposte after a parry: pick Proc only under What it shows on its card", "forever" },
         { "Translations", "136 more texts in Korean, for quests and the map (thanks jSeunge)", "both" },
     }, changed = {
         { "Boss fights", "The boss timeline and warnings are in Daylight UI's look: abilities slide along a track, and light up, grow and say their name as they land. Both start where the game's own did, and pointing at an icon or a warning shows the spell at your mouse. Lay it flat, move it with /dui unlock, or bring the game's back under Boss timeline", "retail" },

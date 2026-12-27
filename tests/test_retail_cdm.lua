@@ -719,3 +719,99 @@ T.test("retail cdm: buttons made in a fight have the key from the start", functi
     stub.combat = false
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Obliterate placed for Killing Machine: there only while the game lights it up.
+T.test("retail cdm: Proc only shows a cooldown just while its proc is up, in a fight", function()
+    local DUI, AB, D, set = dk(false)
+    local id, howl = CW.ID(OBLIT, ESSENTIAL), CW.ID(HOWL, ESSENTIAL)
+    D.AddChain(set, { id, howl }, "icon", 0, 0)
+    local lit, can = {}, true
+    C_Spell.IsSpellUsable = function() return can, not can end
+    pass(AB)
+    local item, Fx = CW.Item(id), AB.CdmEffects
+    _G.ActionButtonSpellAlertManager = { HasAlert = function(_, i) return i == item and lit[OBLIT] == true end }
+    local function proc(on)
+        lit[OBLIT] = on or nil
+        stub.FireEvent("SPELL_ACTIVATION_OVERLAY_GLOW_" .. (on and "SHOW" or "HIDE"), OBLIT); stub.RunTimers()
+    end
+    T.eq(item:GetAlpha(), 1, "Cooldown: always there")
+    T.truthy(D.SetSpellValue(set, id, "track", "proc")); pass(AB)
+    T.eq(item:GetAlpha(), 0, "no proc: hidden")
+    T.truthy(Fx.Gone(item), "and its spot closes up")
+    stub.EnterCombat()
+    proc(true)
+    T.eq(item:GetAlpha(), 1, "Killing Machine: there"); T.falsy(Fx.Gone(item)); T.truthy(Fx.GlowShown(item), "and lit")
+    can = false; stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.eq(item:GetAlpha(), 1, "too few runes: still there")
+    T.truthy(AB.Cooldowns.IconOf(item):GetVertexColor() < 1, "but tinted")
+    set.pieces[id].onShort = "hide"; stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.eq(item:GetAlpha(), 0, "Short of power: Hide still counts")
+    set.pieces[id].onShort = nil; can = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.eq(item:GetAlpha(), 1)
+    proc(false)
+    T.eq(item:GetAlpha(), 0, "used: gone again")
+    -- A pick from before that its card no longer shows.
+    set.pieces[id].onReady = "hide"; proc(true)
+    T.eq(item:GetAlpha(), 1, "an old When ready pick rests")
+    set.pieces[id].onReady = nil; proc(false)
+    stub.LeaveCombat(); stub.RunTimers()
+    DUI.testMode = true; DUI.Fire("TestModeChanged"); stub.RunTimers()
+    T.eq(item:GetAlpha(), 1, "test mode shows it")
+    DUI.testMode = nil; DUI.Fire("TestModeChanged"); stub.RunTimers()
+    T.truthy(D.SetSpellValue(set, id, "track", "cooldown")); pass(AB)
+    T.eq(item:GetAlpha(), 1, "back on Cooldown")
+    _G.ActionButtonSpellAlertManager = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: every ability a proc is used on can be Proc only, from the game's list or added by ID", function()
+    local DUI, AB, D, set = dk(false)
+    AB.CdmCustom.Learned = function(key) return tonumber(key:match("%d+")) end
+    AB.CdmOwn.Forget()
+    local rows = {}
+    for _, r in ipairs(CW.Catalogue()) do if r.category == 0 or r.category == 1 then rows[r.spell] = true end end
+    local seen, listed, byID = {}, 0, 0
+    for _, list in pairs(AB.CdmOwn.USES) do
+        for _, sid in ipairs(list) do
+            if not seen[sid] then
+                seen[sid] = true
+                if rows[sid] then listed = listed + 1
+                else
+                    byID = byID + 1
+                    local key = "s" .. sid
+                    set.pieces[key] = { shape = "icon", x = 0, y = 0 }
+                    T.truthy(AB.CdmCustom.CanTrack(key), key .. " picks what it shows")
+                    T.truthy(D.SetTrack(set, key, "proc"), key)
+                    T.eq(AB.CdmCustom.Track(key, set), "cooldown"); T.truthy(AB.CdmEffects.ProcOnly(set.pieces[key]))
+                    set.pieces[key] = nil
+                end
+            end
+        end
+    end
+    T.truthy(listed > 100, listed .. " in the game's list"); T.truthy(byID > 0, byID .. " by ID")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's alert manager only knows its own icons, so one Daylight UI draws asks
+-- the game about the spell.
+T.test("retail cdm: Proc only on an ability added by its ID, in a fight", function()
+    local DUI, AB, D, set = dk(false)
+    AB.CdmCustom.Learned = function(key) return tonumber(key:match("%d+")) end
+    AB.CdmOwn.Forget()
+    local key = "s234153"
+    D.AddPiece(set, key, "icon", 0, 0)
+    set.pieces[key].track = "proc"
+    pass(AB)
+    local item = AB.CdmOwn.Frame(key)
+    T.truthy(item, "drawn by Daylight UI: " .. tostring(AB.CdmRows.DrawnBy(key)))
+    T.eq(item:GetAlpha(), 0, "no proc: hidden")
+    stub.EnterCombat()
+    stub.overlay[234153] = true
+    stub.FireEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 234153); stub.RunTimers()
+    T.eq(item:GetAlpha(), 1, "lit: there"); T.truthy(AB.CdmEffects.GlowShown(item))
+    stub.overlay[234153] = nil
+    stub.FireEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 234153); stub.RunTimers()
+    T.eq(item:GetAlpha(), 0)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

@@ -207,6 +207,8 @@ end
 function Own.Picked(p)
     if type(p) == "table" and p.hideMissing == true then return "buff" end
     local t = type(p) == "table" and p.track
+    -- Proc only is the cooldown, hidden until its proc (Fx.ProcOnly).
+    if t == "proc" then return "cooldown" end
     if valid(t) then return t end
 end
 
