@@ -3278,6 +3278,7 @@ function stub.SecureClick(b, button, down)
     local okc, errc = pcall(function() if fn then fn(b, button, down) end end)
     b.__wrapsRan = nil
     if not okc then error(errc, 0) end
+    for _, run in ipairs(b.__wrappedAfter or {}) do run(b, button, down) end
     local post = b:GetScript("PostClick")
     if post then post(b, button, down) end
 end
@@ -3906,17 +3907,29 @@ end
 -- SecureHandlers.lua: a header's snippet runs before the frame's own script, in
 -- the restricted environment (self is a handle). OnAttributeChanged skips names
 -- starting with "_" (Wrapped_Attribute). Wrapping is a protected change.
-_G.SecureHandlerWrapScript = function(frame, script, header, preBody)
+-- OnClick's third body runs after the click (stub.SecureClick), and only when the
+-- first returned a second value, its message.
+_G.SecureHandlerWrapScript = function(frame, script, header, preBody, postBody)
     blockedInCombat("SecureHandlerWrapScript")
     assert(type(header) == "table" and header.__protected, "SecureHandlerWrapScript: a secure header")
     local old = frame.__scripts[script]
     if script == "OnClick" and type(preBody) == "string" then
         frame.__wrappedClick = frame.__wrappedClick or {}
+        local message
         table.insert(frame.__wrappedClick, 1, function(self, button, down)
+            message = nil
             if not stub.combat or self.__protected then
-                stub.RunSnippet(self, preBody, { owner = handle(header), button = button, down = down })
+                local _, m = stub.RunSnippet(self, preBody, { owner = handle(header), button = button, down = down })
+                message = m
             end
         end)
+        if type(postBody) == "string" then
+            frame.__wrappedAfter = frame.__wrappedAfter or {}
+            table.insert(frame.__wrappedAfter, function(self, button, down)
+                if message == nil then return end
+                stub.RunSnippet(self, postBody, { owner = handle(header), message = message, button = button, down = down })
+            end)
+        end
     end
     frame.__scripts[script] = function(self, ...)
         -- Wrapped_Drag: false stops there, "action" and a slot picks that slot up
@@ -5717,7 +5730,7 @@ stub.CHARACTER_FILES = { "Defaults.lua", "Colors.lua", "Gear.lua", "GearInfo.lua
                          "Pages/Skills.lua", "Pages/PvP.lua", "Pages/Statistics.lua", "Pages/Currency.lua",
                          "Options.lua", "Module.lua" }
 stub.NPC_FILES = { "Defaults.lua", "Data.lua", "Shop.lua", "Train.lua", "Window.lua", "Scene.lua", "Popups.lua", "Options.lua", "Module.lua" }
-stub.BOOK_FILES = { "Defaults.lua", "TalentData.lua", "RetailTrees.lua", "Arrows.lua", "Spend.lua", "Talents.lua", "RetailPage.lua", "Hero.lua", "Specs.lua", "PvpTalents.lua", "LoadoutString.lua", "Builds.lua", "Loadouts.lua", "SpellData.lua", "RetailSpells.lua", "Cast.lua", "Spells.lua", "Training.lua", "Fight.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.BOOK_FILES = { "Defaults.lua", "TalentData.lua", "RetailTrees.lua", "Arrows.lua", "Spend.lua", "Talents.lua", "RetailPage.lua", "Hero.lua", "Specs.lua", "PvpTalents.lua", "LoadoutString.lua", "Builds.lua", "Loadouts.lua", "SpellData.lua", "RetailSpells.lua", "Cast.lua", "Spells.lua", "Groups.lua", "Training.lua", "Fight.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.INSPECT_FILES = { "Defaults.lua", "Model.lua", "Gear.lua", "RetailTalents.lua", "Talents.lua", "Pvp.lua", "GuildCard.lua", "Stats.lua", "StatsPanel.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "Share.lua", "Spells.lua", "List.lua", "Recipe.lua", "Make.lua", "View.lua", "Key.lua", "Track.lua", "Window.lua", "Swap.lua", "Options.lua", "Module.lua" }
 stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Lookup.lua", "Names.lua", "Say.lua", "Order.lua", "Filters.lua", "Rows.lua", "Panel.lua", "Browse.lua", "Listing.lua", "Who.lua", "Whispers.lua", "Window.lua", "Options.lua", "Retail/Data.lua", "Retail/Rail.lua", "Retail/Window.lua", "Retail/Queue.lua", "Retail/Roles.lua", "Retail/Card.lua", "Retail/Moment.lua", "Retail/Dungeons.lua", "Retail/Raid.lua", "Retail/Groups.lua", "Retail/Search.lua", "Retail/Post.lua", "Retail/Filter.lua", "Retail/RaiderIO.lua", "Retail/Apply.lua", "Retail/Find.lua", "Retail/Form.lua", "Retail/Applicants.lua", "Retail/Press.lua", "Retail/PvpInfo.lua", "Retail/Pvp.lua", "Retail/Rated.lua", "Retail/Plunder.lua", "Retail/Master.lua", "Retail/Keys.lua", "Retail/Talks.lua", "Retail/Seek.lua", "Module.lua" }

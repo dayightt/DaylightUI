@@ -1463,7 +1463,7 @@ local RECIPES = {
             stub.RunTimers()
             return _G.DaylightUIBook
         end },
-    retailspells = { about = "retail: the spellbook, a Frost Death Knight's [page|scrolled|assist]", game = "retail", world = "spellworld",
+    retailspells = { about = "retail: the spellbook, a Frost Death Knight's [page|scrolled|assist|group|left]", game = "retail", world = "spellworld",
         before = function(SW)
             SW.world({})()
             require("retailworld").Resources({ runes = {} })
@@ -1477,6 +1477,15 @@ local RECIPES = {
             local ns = stub.book
             if arg == "scrolled" then ns.Spells.page.stack:ScrollTo(400) end
             if arg == "assist" then ns.RetailSpells.Hover({ assist = true }) end
+            if arg == "group" or arg == "left" then
+                -- A mage's worth of spells in the tray; "left": the group in the last column.
+                local g = SW.GROUPS[SW.PATH].spells
+                for i = 1, arg == "group" and 9 or 3 do g[#g + 1] = { spellID = 700000 + i, name = "Path " .. i, icon = 1002596 } end
+                if arg == "left" then table.remove(SW.book[1].items, 1) end
+                ns.Spells.Fill(ns.Spells.page)
+                for _, b in ipairs(ns.Spells.Cells()) do if b.cell.flyout then ns.Groups.Open(b); break end end
+                for _ = 1, 15 do stub.RunTimers(); local d = DaylightUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1 / 30) end end
+            end
             stub.RunTimers()
             return _G.DaylightUIBook
         end },

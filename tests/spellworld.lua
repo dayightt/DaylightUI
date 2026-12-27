@@ -64,6 +64,8 @@ local SPECS = {
     } },
 }
 
+SW.SPECS = SPECS
+
 local function lines()
     local general = { name = "General", icon = 136830, items = {} }
     for _, it in ipairs(GENERAL) do general.items[#general.items + 1] = it end

@@ -17,6 +17,7 @@ DUI.PatchNotes = {
     }, changed = {
         { "Profiles", "The Daylight Special setup puts the pet bar right above bar 1, and a smaller, plainer pet frame under yours. A profile you already made from it stays as it is", "both" },
         { "Group finder", "Mythic+ is near the top of the list now, right under Dungeons", "retail" },
+        { "Spellbook", "Spells that belong together, like Hero's Path, portals and Call Pet, take one row. Click it and they pop out beside it, ready to cast or drag to your bars, in fights too", "retail" },
     }, fixed = {
         { "Action bars", "The extra action button moves along with its handle in /dui unlock, instead of staying put until you reload", "retail" },
         { "Tooltips", "Simple and Very simple tooltips say when a creature is rare, elite or a boss, in silver, gold or red", "both" },

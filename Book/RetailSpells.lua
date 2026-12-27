@@ -3,7 +3,8 @@
 -- out as on Forever, with more on a spell:
 --   baseID    the spell the bars and casting know; spellID is what it is now
 --   offSpec   belongs to a spec you aren't in
---   flyout    the id of a group that pops out (Hero's Path); its own row
+--   flyout    the id of a group that pops out (Hero's Path); one row
+--   members   the group's spells, for its tray (Groups.lua)
 --   inFlyout  the id of the group this spell is in, groupName its name
 --   assist    the one-button assistant
 --
@@ -46,7 +47,8 @@ end
 
 -- The spells in a group: yours, or a spec's own for a group of another spec
 -- (SpellFlyoutMixin:Toggle).
-local function readGroup(spells, group, specID)
+local function readGroup(group, specID)
+    local spells = {}
     local _, _, count = call(GetFlyoutInfo, group.flyout)
     for i = 1, type(count) == "number" and count or 0 do
         local base, now, known, name, slotSpec = call(GetFlyoutSlotInfo, group.flyout, i)
@@ -62,6 +64,7 @@ local function readGroup(spells, group, specID)
                 inFlyout = group.flyout, groupName = group.name }
         end
     end
+    return spells
 end
 
 local function readLine(section, bank, first, count, line, data)
@@ -80,7 +83,7 @@ local function readLine(section, bank, first, count, line, data)
             end
             if e.passive then data.anyPassive = true end
             section.spells[#section.spells + 1] = e
-            if e.flyout then readGroup(section.spells, e, line and line.specID) end
+            if e.flyout then e.members = readGroup(e, line and line.specID) end
         end
     end
 end
@@ -140,7 +143,12 @@ function RS.Seed(data, spec)
     if char.spellSpecsSeen[spec] then return end
     char.spellSpecsSeen[spec] = true
     for _, section in ipairs(data.sections) do
-        for _, cell in ipairs(section.spells) do if not cell.offSpec then ns.Spells.MarkSeen(cell) end end
+        for _, cell in ipairs(section.spells) do
+            if not cell.offSpec then
+                ns.Spells.MarkSeen(cell)
+                for _, inside in ipairs(cell.members or {}) do ns.Spells.MarkSeen(inside) end
+            end
+        end
     end
 end
 
@@ -210,6 +218,7 @@ function RS.PaintAllAssist()
     for _, row in ipairs(page and page.stack.used or {}) do
         for _, c in ipairs(row.cells or {}) do if c:IsShown() and c.cell then RS.PaintAssist(c) end end
     end
+    for _, c in ipairs(ns.Groups.Tiles()) do RS.PaintAssist(c) end
 end
 
 function RS.Hover(cell)
@@ -267,6 +276,7 @@ function RS.Paint(b)
     end
     if RS.Locked(cell) then mark(b, "lock", "QuestSharing-Padlock", "CENTER", 0, 0) end
     RS.PaintAssist(b)
+    ns.Groups.PaintArrow(b)
 end
 
 -- A glyph goes on a spell, and the game's click casting window takes one, only

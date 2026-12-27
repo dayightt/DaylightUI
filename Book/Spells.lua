@@ -77,6 +77,12 @@ end
 
 function Spells.IsNew(cell)
     local seen = Spells.Seen()
+    -- A group glows as long as a spell inside it does.
+    if cell.members and not cell.offSpec then
+        local new = false
+        for _, inside in ipairs(cell.members) do new = Spells.IsNew(inside) or new end
+        return new
+    end
     -- Lower ranks are never new, even if they only now appear in the list.
     if not seen or cell.passive or cell.future or cell.low or apart(cell) then return false end
     local key = seenKey(cell)
@@ -157,10 +163,46 @@ local function makeCell(parent)
     b:SetScript("OnLeave", function(self) Spells.Leave(self) end)
     b:SetScript("OnDragStart", function(self) if not Spells.binding then Spells.Drag(self) end end)
     b:SetScript("OnClick", function(self, button)
-        if Spells.binding then Spells.BindClick(self, button)
+        local cell = self.cell
+        if cell and cell.flyout and button == "LeftButton" and not Spells.frozen
+            and not IsModifiedClick("CHATLINK") and not IsModifiedClick("PICKUPACTION") then
+            ns.Groups.Toggle(self)
+        elseif Spells.binding then Spells.BindClick(self, button)
         else Spells.Modified(self, button) end
     end)
     return b
+end
+Spells.MakeCell = makeCell   -- a group's tray holds the same cells (Groups.lua)
+
+-- Every spell cell showing in the list.
+function Spells.Cells()
+    local out = {}
+    for _, p in ipairs(Spells.page and Spells.page.stack.used or {}) do
+        for _, b in ipairs(p.cells or {}) do if b:IsShown() and b.cell then out[#out + 1] = b end end
+    end
+    return out
+end
+
+-- Where a cell sits: x and y from the top left of what the list shows, its width,
+-- its column k and how many columns n there are.
+function Spells.BoxOf(cell)
+    local stack = Spells.page.stack
+    for _, p in ipairs(stack.used) do
+        for k, b in ipairs(p.cells or {}) do
+            if b == cell and p.cw and type(p.stackY) == "number" then
+                return { x = (k - 1) * (p.cw + Spells.COL_GAP), y = p.stackY - stack:Scrolled(), cw = p.cw, k = k, n = p.n or 2 }
+            end
+        end
+    end
+end
+
+-- How much of the list shows, top to bottom: the page's made or saved size while
+-- the client hasn't laid the list out yet.
+function Spells.View()
+    local h = Spells.page.stack.scroll:GetHeight()
+    if type(h) == "number" and h > 0 then return h end
+    local _, ht = ns.Window.PageSize("spells")
+    return ht - (Win.HEADER + 1) - Spells.TOP - Spells.FOOT
 end
 
 -- How many columns fit in width w.
@@ -177,6 +219,7 @@ local function layPair(pair, w)
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", pair, "TOPLEFT", (k - 1) * (cw + Spells.COL_GAP), 0)
         b:SetSize(cw, Spells.ROW)
+        b.lastColumn = k == n   -- a group's tray opens to the left there
     end
 end
 
@@ -379,10 +422,12 @@ function Spells.Enter(b)
     local cell = b.cell
     if not cell then return end
     DUI.Win.Parts.Light(b.hover, true)
-    if b.new then
+    if b.new and not cell.members then
         b.new = nil
         b.glow:Hide()
         Spells.MarkSeen(cell)
+        local group = b.inTray and ns.Groups.row
+        if group then Spells.PaintNew(group) end
     end
     Spells.hovered = b
     Spells.Tip(b)
@@ -467,7 +512,8 @@ function Spells.Modified(b, button)
     local cell = b.cell
     if not cell or button ~= "LeftButton" or type(IsModifiedClick) ~= "function" then return end
     if not IsModifiedClick("CHATLINK") then
-        if IsModifiedClick("PICKUPACTION") then Spells.Pickup(cell) end
+        if IsModifiedClick("PICKUPACTION") then Spells.Pickup(cell)
+        elseif b.inTray and not cell.offSpec and not Spells.frozen then ns.Groups.Close() end   -- it was cast
         return
     end
     local insert = DUI.InsertLink
@@ -675,6 +721,9 @@ function Spells.Build(page)
     page.search = box
     page.chips = {}
     page.stack = Win.Parts.Stack(page, { top = Spells.TOP, bottom = Spells.FOOT })
+    page.stack.scroll:HookScript("OnVerticalScroll", function()
+        if DUI.IS_RETAIL and not Spells.filling then ns.Groups.Scrolled() end
+    end)
     page.switch = makeSwitch(page, "hideLowRanks", L["Hide lower ranks"])
     page.passives = makeSwitch(page, "hidePassives", L["Hide passives"])
     page.bind = makeBind(page)
@@ -730,6 +779,9 @@ function Spells.Cooldowns()
     if not (page and page:IsVisible()) then return end
     for _, b in ipairs(page.stack.used) do
         if b.cells then for _, c in ipairs(b.cells) do if c:IsShown() and c.cell then Spells.PaintCooldown(c) end end end
+    end
+    if DUI.IS_RETAIL then
+        for _, c in ipairs(ns.Groups.Tiles()) do Spells.PaintCooldown(c) end
     end
     -- The hovered spell's tooltip shows its cooldown: draw it again, as the game's book does.
     local over = Spells.hovered
@@ -895,6 +947,10 @@ function Spells.Render(page, ease)
                 for _, low in ipairs(cell.lows) do if matches(low, want) then lows[#lows + 1] = low end end
                 if matches(cell, want) or #lows > 0 then cells[#cells + 1] = cell end
                 for _, low in ipairs(lows) do cells[#cells + 1] = low end
+                -- A search reaches into a group and lists what it finds there.
+                for _, inside in ipairs(want and cell.members or {}) do
+                    if matches(inside, want) then cells[#cells + 1] = inside end
+                end
             end
         end
         if #cells > 0 then
@@ -1072,9 +1128,13 @@ function Spells.Fill(page, keep, ease)
     Spells.filter = nil
     local t = page.search:GetText() or ""
     if t ~= "" then Spells.filter = string.lower(t) end
+    -- The list goes to its top and back here: that isn't the player scrolling.
+    Spells.filling = true
     Spells.Render(page, ease)
     Spells.renderUnit = DUI.Pixel.Px(page, 1)
     page.stack:ScrollTo(at)
+    Spells.filling = nil
+    if DUI.IS_RETAIL then ns.Groups.Refresh() end
     Spells.TryJumpPet()
 end
 
@@ -1113,6 +1173,7 @@ function Spells.Search(text)
     local page = Spells.page
     if not (page and Spells.data) then return end
     if Spells.frozen then Spells.dirty = true; return end
+    if DUI.IS_RETAIL then ns.Groups.Close() end
     Spells.filter = (type(text) == "string" and text ~= "") and string.lower(text) or nil
     Spells.Render(page)
 end
@@ -1138,7 +1199,8 @@ function Spells.Prepare(f)
 end
 
 -- Every castable row with its box in list coordinates (x, y from the top, w, h)
--- and what it casts (attrs).
+-- and what it casts (attrs). A group casts nothing: it carries its cell (group) and
+-- what its tray is placed by, and Fight.lua gives it a button that opens the tray.
 function Spells.Rows(page)
     local out = {}
     local cast = ns.Cast
@@ -1147,9 +1209,10 @@ function Spells.Rows(page)
             for k = 1, p.n or 2 do
                 local b = p.cells[k]
                 local attrs = b and b:IsShown() and b.cell and cast and cast.Attributes(b.cell)
-                if attrs then
+                local group = b and b:IsShown() and b.cell and b.cell.members and #b.cell.members > 0 and b.cell or nil
+                if attrs or group then
                     out[#out + 1] = { row = b, x = (k - 1) * (p.cw + Spells.COL_GAP), y = p.stackY, w = p.cw, h = Spells.ROW,
-                        attrs = attrs }
+                        attrs = attrs or {}, group = group, cw = p.cw, k = k, n = p.n or 2 }
                 end
             end
         end
@@ -1175,6 +1238,7 @@ function Spells.Freeze(on)
         if M then M.Fade(c, from, to, M.FAST) else c:SetAlpha(to) end
         c:EnableMouse(not on)
     end
+    if DUI.IS_RETAIL then ns.Groups.Close() end   -- a tray belongs to the fight or to the time out of it
     if on and page.search.ClearFocus then page.search:ClearFocus() end
     page.stack.bar.Lock(on)
     if not on and Spells.dirty and page:IsVisible() then Spells.Fill(page, true) end

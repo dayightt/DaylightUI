@@ -182,6 +182,7 @@ Book\SpellData.lua
 Book\RetailSpells.lua
 Book\Cast.lua
 Book\Spells.lua
+Book\Groups.lua
 Book\Training.lua
 Book\Fight.lua
 Book\Window.lua

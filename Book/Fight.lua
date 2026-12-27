@@ -17,6 +17,8 @@
 --     so the layer always knows whether the book is open.
 --   - Each section chip gets one too, which scrolls the cast buttons straight
 --     to its section the way the wheel does.
+--   - A spell group's row opens a secure tray beside it (retail), with a cast
+--     button per spell; Groups.lua's own tray follows it.
 --
 -- Insecure code can't update secure attributes in combat, so the cast list is
 -- frozen when the fight starts: search, folds, the switches and the More menu
@@ -41,6 +43,7 @@ Fight.TOGGLES = { spells = Fight.NAME .. "Spells", talents = Fight.NAME .. "Tale
 -- Shows the close button, tabs, list and chips for the current page, and binds
 -- Escape to close while open.
 Fight.REFRESH = [[
+    self:RunAttribute("shuttray")
     local open, page = self:GetAttribute("open"), self:GetAttribute("page") or "spells"
     local a, close, list = self:GetFrameRef("anchor"), self:GetFrameRef("close"), self:GetFrameRef("list")
     local chips = self:GetFrameRef("chips")
@@ -83,6 +86,33 @@ Fight.SHUT = [[
     if game and game:IsShown() then game:Hide() end
 ]]
 
+-- A group's tray: one open at a time, and the visible one is told.
+Fight.SHUT_TRAY = [[
+    local was = self:GetAttribute("tray")
+    if was then
+        self:SetAttribute("tray", false)
+        self:GetFrameRef("tray" .. was):Hide()
+        if self:GetAttribute("open") then self:SetBindingClick(true, "ESCAPE", self:GetFrameRef("close"):GetName()) end
+        self:CallMethod("Tray", 0)
+    end
+]]
+-- A click on a group's row. The tray lines up with the row unless that would take
+-- it past the page's bottom (Groups.Spot).
+Fight.OPEN_TRAY = [[
+    local h, i = self:GetFrameRef("h"), self:GetAttribute("i")
+    local was = h:GetAttribute("tray")
+    h:RunAttribute("shuttray")
+    if was == i then return end
+    local list, tray = h:GetFrameRef("list"), h:GetFrameRef("tray" .. i)
+    local top = math.min((tray:GetAttribute("y") or 0) - (list:GetAttribute("at") or 0), tray:GetAttribute("low") or 0)
+    tray:ClearAllPoints()
+    tray:SetPoint("TOPLEFT", list, "TOPLEFT", tray:GetAttribute("x") or 0, -top)
+    tray:Show()
+    h:SetAttribute("tray", i)
+    h:SetBindingClick(true, "ESCAPE", h:GetFrameRef("trayesc"):GetName())   -- the tray first, then the book
+    h:CallMethod("Tray", i)
+]]
+
 -- Open on this page, or close if it's already showing.
 Fight.TOGGLE = [[
     local h = self:GetFrameRef("h")
@@ -109,6 +139,7 @@ Fight.TAB = [[
 -- Position the cast buttons for scroll offset `at`, clipped to the visible
 -- part of each row and hidden when the row is out of view.
 Fight.LAY = [[
+    self:GetFrameRef("h"):RunAttribute("shuttray")
     local at, view = self:GetAttribute("at") or 0, self:GetAttribute("view") or 0
     for i = 1, self:GetAttribute("n") or 0 do
         local b = self:GetFrameRef("b" .. i)
@@ -214,12 +245,19 @@ function Fight.Build(f)
     h:SetFrameStrata(above(f))
     h:SetAttribute("refresh", Fight.REFRESH)
     h:SetAttribute("shut", Fight.SHUT)
+    h:SetAttribute("shuttray", Fight.SHUT_TRAY)
     h:SetAttribute("open", false)
+    h.Tray = function(_, i) Fight.TrayMoved(i) end
     h.anchor = CreateFrame("Frame", nil, h, "SecureHandlerBaseTemplate")
     h.anchor:SetSize(1, 1)
     SecureHandlerSetFrameRef(h, "anchor", h.anchor)
     h.close = cover(h, Fight.NAME .. "Close", f.close, Fight.CLOSE)
     SecureHandlerSetFrameRef(h, "close", h.close)
+    local esc = CreateFrame("Button", Fight.NAME .. "TrayEscape", h, "SecureHandlerClickTemplate")
+    esc:RegisterForClicks("LeftButtonUp")
+    esc:SetAttribute("_onclick", [[ self:GetFrameRef("h"):RunAttribute("shuttray") ]])
+    SecureHandlerSetFrameRef(esc, "h", h)
+    SecureHandlerSetFrameRef(h, "trayesc", esc)
     h.tabs = {}
     for i, tab in ipairs(f.tabs or {}) do
         local t = cover(h, Fight.NAME .. "Tab" .. i, tab, Fight.TAB)
@@ -251,6 +289,7 @@ t:SetAttribute("_onclick", Fight.TOGGLE)
     list:Hide()
     h.list = list
     SecureHandlerSetFrameRef(h, "list", list)
+    SecureHandlerSetFrameRef(list, "h", h)
     -- Holds the chips' covers (layChips), so they show and hide together.
     local chips = CreateFrame("Frame", nil, h, "SecureHandlerBaseTemplate")
     chips:SetAllPoints(h)
@@ -349,6 +388,87 @@ local function layChips(page, w, max)
     end
 end
 
+-- The secure tray for the i-th group in the list, made once: `press` is what a
+-- click on the group's row clicks.
+Fight.trays = {}
+local function trayFor(i)
+    local h = Fight.h
+    local t = Fight.trays[i]
+    if t then return t end
+    t = CreateFrame("Frame", nil, h.chips, "SecureHandlerBaseTemplate")
+    t:SetFrameLevel(h.list:GetFrameLevel() + 20)
+    t:EnableMouse(true)   -- a click between two icons never casts the row below
+    t:Hide()
+    t.casts = {}
+    SecureHandlerSetFrameRef(h, "tray" .. i, t)
+    local p = CreateFrame("Button", Fight.NAME .. "Group" .. i, h, "SecureHandlerClickTemplate")
+    p:RegisterForClicks("AnyUp")
+    p:EnableMouse(false)   -- only the row's button clicks it
+    p:SetAttribute("_onclick", Fight.OPEN_TRAY)
+    p:SetAttribute("i", i)
+    SecureHandlerSetFrameRef(p, "h", h)
+    t.press = p
+    -- What a click on the group's row does. Kept, so an unchanged list writes nothing.
+    t.attrs = { type1 = "click", clickbutton1 = p }
+    Fight.trays[i] = t
+    return t
+end
+
+-- A tray button forwards to the visible icon at its place.
+local function trayTile(self) return ns.Groups.Tiles()[self.i] end
+
+local function trayButton(t, i)
+    local b = t.casts[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, t, "SecureActionButtonTemplate")
+    b.i = i
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetAttribute("useOnKeyDown", false)
+    b:SetScript("OnEnter", function(self) local v = trayTile(self); if v then ns.Spells.Enter(v) end end)
+    b:SetScript("OnLeave", function(self) local v = trayTile(self); if v then ns.Spells.Leave(v) end end)
+    b:SetScript("PostClick", function(self, button) local v = trayTile(self); if v then ns.Spells.Modified(v, button) end end)
+    -- Casting shuts the tray, as the game's does; linking leaves it open.
+    SecureHandlerWrapScript(b, "OnClick", Fight.h, [[ return nil, "cast" ]],
+        [[ if self:GetAttribute("type1") and not IsModifiedClick("CHATLINK") then owner:RunAttribute("shuttray") end ]])
+    t.casts[i] = b
+    return b
+end
+
+-- Lays the i-th group's tray out for row `r`, and returns what a click on the row does.
+local function layTray(i, r, view)
+    local G = ns.Groups
+    local t = trayFor(i)
+    t.row = r.row
+    local members = r.group.members
+    local x, y, w, ht, across = G.Spot(r, #members, math.huge)
+    if t:GetWidth() ~= w or t:GetHeight() ~= ht then t:SetSize(w, ht) end
+    put(t, "x", x)
+    put(t, "y", y)
+    put(t, "low", G.Limit(view) - ht)
+    for n, cell in ipairs(members) do
+        local b = trayButton(t, n)
+        local tx, ty = G.TileAt(n, across)
+        if b.tx ~= tx or b.ty ~= ty then
+            b.tx, b.ty = tx, ty
+            b:SetSize(G.TILE, G.TILE)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", t, "TOPLEFT", tx, -ty)
+        end
+        -- Another spec's spell keeps its button, which casts nothing.
+        local attrs = ns.Cast.Attributes(cell) or {}
+        if not sameCast(b.castAttrs, attrs) then Win.SetCast(b, attrs) end
+        if not b:IsShown() then b:Show() end
+    end
+    for n = #members + 1, #t.casts do if t.casts[n]:IsShown() then t.casts[n]:Hide() end end
+    return t.attrs
+end
+
+-- The secure side opened tray i, or shut the open one (0).
+function Fight.TrayMoved(i)
+    local t = Fight.trays[i]
+    if t and t.row then ns.Groups.Open(t.row) elseif ns.Groups then ns.Groups.Close() end
+end
+
 -- Set up cast buttons from Spells.Rows at the spells page's size. Only what
 -- changed since the last time is written, so a fight starting on an unchanged
 -- list costs almost nothing on its first frame.
@@ -366,7 +486,12 @@ local function layList(f)
     list:SetSize(w - 2 * side, view)
     local rows = S.Rows(page)
     local changed = false
+    local groups = 0
     for i, r in ipairs(rows) do
+        if r.group then
+            groups = groups + 1
+            r.attrs = layTray(groups, r, view)
+        end
         local made = Fight.casts[i] == nil
         local b = castButton(i)
         if made then changed = true end
@@ -469,6 +594,8 @@ function Fight.Disarm()
     local h = Fight.h
     ClearOverrideBindings(h)
     h:SetAttribute("open", false)
+    h:SetAttribute("tray", false)
+    for _, t in ipairs(Fight.trays) do t:Hide() end
     h.close:Hide()
     for _, t in ipairs(h.tabs) do t:Hide() end
     h.list:Hide()
