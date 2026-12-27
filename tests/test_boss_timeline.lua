@@ -19,7 +19,7 @@ local function at(e) local _, _, p, x, y = e:GetPoint(1); return p, x, y end
 local function alpha(r) return stub.Plain(r:GetAlpha()) end
 
 T.test("boss timeline: icons slide to the bright end; under 5 seconds one lights up, grows and says its name", function()
-    local v = login()
+    local v = login({ set = { dir = "horizontal" } })
     BW.Fight(true)
     local id = BW.Add{ name = "Shadow Crash", time = 20 }
     BW.Frames()
@@ -43,6 +43,34 @@ T.test("boss timeline: icons slide to the bright end; under 5 seconds one lights
     clean()
 end)
 
+T.test("boss timeline: untouched, it stands where the game's own does and lands at the bottom, also mid fight", function()
+    local v = login()
+    local function spot() local a, _, b, x, y = v.frame:GetPoint(1); return a, b, x, y end
+    BW.Fight(true)
+    local id = BW.Add{ name = "Void Rupture", time = 20 }
+    BW.Frames()
+    -- The game's preset: BOTTOMRIGHT on the screen's BOTTOM at -457, 336, its
+    -- line in the middle of a 55 wide frame.
+    local a, b, x, y = spot()
+    T.eq(a, "BOTTOM"); T.eq(b, "BOTTOM"); T.near(x, -457 - 55 / 2, 0.6); T.eq(y, 336)
+    T.truthy(v.frame:GetHeight() > v.frame:GetWidth(), "standing")
+    T.eq((at(v.entries[id])), "BOTTOM", "falls to the bottom, like the game's")
+    BW.Fight(false)
+    -- Laid flat it goes to the top middle: there it would cover the player frame.
+    DaylightUI:Set("general", "bossTimeline.dir", "horizontal")
+    stub.RunTimers()
+    a, b, x, y = spot()
+    T.eq(a, "TOP"); T.eq(x, 0); T.eq(y, -110)
+    -- A track the player moved stays put whichever way it's turned.
+    DaylightUI.Movers.MoveTo(BT.KEY, 50, 60)
+    local _, _, mx, my = spot()
+    DaylightUI:Set("general", "bossTimeline.dir", "vertical")
+    stub.RunTimers()
+    a, b, x, y = spot()
+    T.eq(b, "CENTER"); T.eq(x, mx); T.eq(y, my)
+    clean()
+end)
+
 T.test("boss timeline: turned upright, everything sits right, names beside the icons", function()
     local v = login({ set = { dir = "vertical" } })
     BW.Fight(true)
@@ -62,6 +90,36 @@ T.test("boss timeline: turned upright, everything sits right, names beside the i
     DaylightUI:Set("general", "bossTimeline.dir", "horizontal")
     p = at(e)
     T.eq(p, "RIGHT", "flat, landing right")
+    clean()
+end)
+
+T.test("boss timeline: pointing at an icon shows its spell, in a fight where it's hidden and on the samples", function()
+    local v = login()
+    BW.Fight(true)
+    local id = BW.Add{ name = "Void Rupture", time = 20 }
+    BW.Frames()
+    local e = v.entries[id]
+    T.truthy(issecretvalue(e.info.spellID), "hidden, like in a real fight")
+    e:GetScript("OnEnter")(e)
+    T.truthy(GameTooltip:IsShown()); T.eq(GameTooltip.spell, 1000 + id)
+    T.eq(GameTooltip.ownAnchor, "ANCHOR_CURSOR_RIGHT", "at the mouse, like the game's")
+    e:GetScript("OnLeave")(e)
+    T.falsy(GameTooltip:IsShown())
+    -- It lands under the mouse: the tooltip goes with it.
+    e:GetScript("OnEnter")(e)
+    BW.State(id, "Finished")
+    T.falsy(GameTooltip:IsShown())
+    BW.Fight(false)
+    DaylightUI.SetTestSolo({ "bosstimeline" })
+    BW.Frames()
+    e = v.order[1]
+    e:GetScript("OnEnter")(e)
+    T.truthy(GameTooltip:IsShown(), "a sample answers too")
+    e:GetScript("OnLeave")(e)
+    DaylightUI:Set("general", "bossTimeline.tip", "off")
+    e:GetScript("OnEnter")(e)
+    T.falsy(GameTooltip:IsShown(), "switched off")
+    DaylightUI.SetTestMode(false)
     clean()
 end)
 
@@ -134,7 +192,7 @@ T.test("boss timeline: paused, blocked and waiting abilities each say so, and a 
 end)
 
 T.test("boss timeline: six abilities inside five seconds, the soonest on top and every name on its own row", function()
-    local v = login()
+    local v = login({ set = { dir = "horizontal" } })
     BW.Fight(true)
     local ids = {}
     for i = 1, 6 do ids[i] = BW.Add{ name = "Spell " .. i, time = 1 + i * 0.6 } end
@@ -152,7 +210,7 @@ T.test("boss timeline: six abilities inside five seconds, the soonest on top and
 end)
 
 T.test("boss timeline: abilities past the track wait at its far end, and hidden ones only come when the game says", function()
-    local v = login()
+    local v = login({ set = { dir = "horizontal" } })
     BW.Fight(true)
     local far, off = BW.Add{ name = "Late", time = 90 }, BW.Add{ name = "Off", time = 50, track = 4 }
     BW.Frames()
@@ -228,7 +286,7 @@ T.test("boss timeline: test mode and unlock show samples, and a real fight gets 
 end)
 
 T.test("boss timeline: the options preview fits its strip both ways, and follows the settings", function()
-    login()
+    login({ set = { dir = "horizontal" } })
     local page = DaylightUI.Options.GetPage("bosstimeline")
     local s = page.sample(CreateFrame("Frame", nil, UIParent))
     s.Refresh(900, 170)

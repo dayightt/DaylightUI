@@ -83,7 +83,7 @@ Options.RegisterPage({
             { type = "toggle", key = "bossTimeline.enabled", label = "Show the boss timeline",
               desc = "Icons slide along a track to its bright end, where they land. In the last seconds one lights up, grows and says its name. When off, the game's own timeline is back." },
             { type = "dropdown", key = "bossTimeline.dir", label = "Timeline direction", values = { horizontal = "Side to side", vertical = "Up and down" },
-              order = { "horizontal", "vertical" }, desc = "Whether the track lies flat or stands up." },
+              order = { "vertical", "horizontal" }, desc = "Whether the track lies flat or stands up." },
             { type = "dropdown", key = "bossTimeline.land", label = "Abilities land at", values = { start = "Left or bottom", ["end"] = "Right or top" },
               order = { "start", "end" }, desc = "The bright end: left or right on a flat track, bottom or top on a standing one." },
             { type = "dropdown", key = "bossTimeline.nameSide", label = "Names on the side", values = { left = "Left", right = "Right" }, order = { "left", "right" },

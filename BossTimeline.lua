@@ -16,18 +16,21 @@ DUI.BossTimeline = BT
 
 DUI.DB.GENERAL_DEFAULTS.bossTimeline = {
     enabled = DUI.ForGame(false, true),
-    dir = "horizontal",     -- horizontal | vertical
+    dir = "vertical",       -- vertical | horizontal
     land = "start",         -- where abilities land: start (left, or bottom) | end (right, or top)
     nameSide = "left",      -- upright: which side the names are on
     length = 600, thick = 26, icon = 26,
     names = true, seconds = true, marks = true,
     lane = 1, alpha = 1,
     show = "boss",          -- boss | always
-    tip = "default",        -- default | cursor | off
+    tip = "cursor",         -- cursor | default | off
 }
 
 BT.KEY = "boss.timeline"
-BT.HOME = { "TOP", nil, "TOP", 0, -110 }
+-- Standing, it starts where the game's own timeline does (its Edit Mode preset:
+-- the bottom right corner of a 55 wide frame at -457, 336, the line in its
+-- middle). Lying there it would cover the player frame, so flat it's up top.
+BT.HOME = { vertical = { "BOTTOM", nil, "BOTTOM", -484, 336 }, horizontal = { "TOP", nil, "TOP", 0, -110 } }
 BT.SPAN = 45                    -- seconds on the track; anything later waits at its far end
 BT.TICKS = { 5, 10, 20, 30 }
 BT.CUT = 12 / 26                -- the angled end's width for the track's thickness
@@ -171,11 +174,20 @@ end
 -- An ability's icon
 
 local function onEnter(e)
-    local how, spell = db().tip, e.info and e.info.spellID
-    if how == "off" or type(spell) == "nil" then return end
+    local how, info = db().tip, e.info
+    if how == "off" or not info then return end
     if how == "cursor" then GameTooltip:SetOwner(e, "ANCHOR_CURSOR_RIGHT")
     else GameTooltip_SetDefaultAnchor(GameTooltip, e) end
-    -- A boss's spell is secret in the fight, and the tooltip may refuse it.
+    local spell = info.spellID
+    if type(spell) == "nil" then
+        -- A sample is no real spell.
+        DUI.Tips.Clear()
+        DUI.Tips.Title(info.spellName)
+        DUI.Tips.Text(L["The spell's tooltip when you point at an icon."])
+        DUI.Tips.Flush(GameTooltip)
+        return GameTooltip:Show()
+    end
+    -- A boss's spell is secret in the fight; the tooltip takes it all the same.
     if pcall(GameTooltip.SetSpellByID, GameTooltip, spell) then GameTooltip:Show() else GameTooltip:Hide() end
 end
 local function onLeave(e) if GameTooltip:IsOwned(e) then GameTooltip:Hide() end end
@@ -662,7 +674,8 @@ DUI.On("Login", function()
     listener:SetScript("OnEvent", onEvent)
     live = BT.New(UIParent, "DaylightUIBossTimeline")
     live.frame:Hide()
-    DUI.Movers.Register(live.frame, BT.KEY, "Boss timeline", BT.HOME, { active = BT.On })
+    DUI.Movers.Register(live.frame, BT.KEY, "Boss timeline",
+        function() return BT.HOME[db().dir] or BT.HOME.vertical end, { active = BT.On })
     DUI.RegisterTestPart("bosstimeline", "Boss timeline", 88, BT.On)
     BT.Refresh()
 end)
@@ -671,4 +684,5 @@ DUI.On("SettingChanged", function(scope, path, value)
     if scope ~= "general" or type(path) ~= "string" or path:sub(1, 13) ~= "bossTimeline." then return end
     if path == "bossTimeline.enabled" and value == true and live then BT.WakeGame("combatWarningsEnabled", "encounterTimelineEnabled") end
     BT.Refresh()
+    if path == "bossTimeline.dir" and live then DUI.Movers.Apply(BT.KEY) end
 end)

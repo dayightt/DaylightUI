@@ -101,7 +101,7 @@ function W.Install(opts)
     end
     put(_G, "GameTooltip", CreateFrame("GameTooltip", "GameTooltip", UIParent))
     GameTooltip.IsOwned = function(t, f) return t:IsShown() and t.owner == f end
-    GameTooltip.SetOwner = function(t, f) t.owner = f end
+    GameTooltip.SetOwner = function(t, f, at) t.owner, t.ownAnchor = f, at end
     GameTooltip.SetSpellByID = function(t, spell) t.spell = stub.Plain(spell) end
     GameTooltip:Hide()
     put(_G, "GameTooltip_SetDefaultAnchor", function(t, f) t:SetOwner(f) end)
@@ -109,7 +109,7 @@ function W.Install(opts)
     stub.onReset[#stub.onReset + 1] = function()
         for i = #old, 1, -1 do old[i][1][old[i][2]] = old[i][3] end
         Enum.EncounterTimelineEventState, Enum.EncounterTimelineTrack, Enum.EncounterTimelineViewType = nil, nil, nil
-        Constants.EncounterTimelineIconMasks = nil
+        if _G.Constants then Constants.EncounterTimelineIconMasks = nil end
     end
 end
 
