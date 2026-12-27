@@ -23,6 +23,8 @@ local function chatWindow(i, docked)
     cf:EnableMouseWheel(true)
     for _, s in ipairs(CHAT_FRAME_TEXTURES) do cf:CreateTexture(name .. s) end
     for _, s in ipairs(CHAT_FRAME_TEXTURES) do _G[name .. s]:SetTexture("art") end
+    -- Every line is drawn in here (ScrollingMessageFrameMixin's fontStringPool).
+    cf.FontStringContainer = CreateFrame("Frame", nil, cf)
     cf.buttonFrame = CreateFrame("Frame", name .. "ButtonFrame", cf)
     cf.ScrollBar = CreateFrame("Frame", nil, cf)
     cf.ScrollBar:Show()
@@ -101,7 +103,7 @@ local function chatWindow(i, docked)
     function cf:AddOnDisplayRefreshedCallback(fn) table.insert(self.onDisplayRefreshedCallbacks, fn) end
     function cf:FakeRefresh()
         for n = 1, #self.lines do
-            local line = self.visibleLines[n] or self:CreateFontString()
+            local line = self.visibleLines[n] or self.FontStringContainer:CreateFontString()
             self.visibleLines[n] = line
             local e = self.historyBuffer:GetEntryAtIndex(n)
             line.messageInfo = e
@@ -7628,6 +7630,33 @@ T.test("chat daylight: a step of the watcher failing still keeps the game's wind
     T.truthy(#stub.errors > 0, "the failing step is still reported")
     stub.errors = {}
 end)
+
+-- Something can keep raising a parked window's alpha between two looks of the
+-- watcher (a player's video: up 10% every 0.05 s, back to 0 every 0.25 s), and the
+-- game's lines blinked behind the box's.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("chat daylight: another addon raising a parked window never shows its lines (" .. game .. ")", function()
+        daylight(nil, game)
+        local function seen(cf) return cf:GetAlpha() * cf.FontStringContainer:GetAlpha() end
+        for _, cf in ipairs({ ChatFrame1, ChatFrame2 }) do
+            for i = 1, 4 do
+                cf:SetAlpha(i / 10)
+                T.eq(seen(cf), 0, cf:GetName() .. " raised to " .. i / 10)
+            end
+        end
+        -- The combat log tab shows the game's own window, lines and all, then puts it away.
+        local Tabs = stub.chatModule.Tabs
+        Tabs.ShowCombatLog(true, stub.chatModule.Box.main)
+        T.eq(seen(ChatFrame2), 1, "the combat log's lines show in its tab")
+        Tabs.ShowCombatLog(false)
+        ChatFrame2:SetAlpha(0.4)
+        T.eq(seen(ChatFrame2), 0, "and are gone after it")
+        DaylightUI:Set("Chat", "style", "classic")
+        stub.RunTimers()
+        T.eq(seen(ChatFrame1), 1, "the classic style shows the game's lines again")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
 
 T.test("chat daylight: a plugin's formatter changes or drops a line; its links come back to it", function()
     local Box, box = daylight()

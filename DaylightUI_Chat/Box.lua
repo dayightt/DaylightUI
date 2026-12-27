@@ -618,6 +618,14 @@ end
 -- The game's chat, hidden
 -- ---------------------------------------------------------------------
 
+-- A window's lines are drawn in a frame of their own. That one goes clear too: other
+-- code can raise the window's alpha at any time, and its lines blinked behind the
+-- box's until the next look here.
+local function lineAlpha(f, a)
+    local lines = f.FontStringContainer
+    if type(lines) == "table" and lines:GetAlpha() ~= a then lines:SetAlpha(a) end
+end
+
 local function park(f)
     if type(f) ~= "table" or type(f.SetAlpha) ~= "function" then return end
     if f == _G.ChatFrame2 and ns.Tabs.combatShown then return end -- shown in a combat log tab
@@ -627,6 +635,7 @@ local function park(f)
                       links = f.GetHyperlinksEnabled and f:GetHyperlinksEnabled() }
     end
     if f:GetAlpha() ~= 0 then f:SetAlpha(0) end
+    lineAlpha(f, 0)
     if f.IsMouseEnabled and f:IsMouseEnabled() then f:EnableMouse(false) end
     if f.IsMouseWheelEnabled and f:IsMouseWheelEnabled() then f:EnableMouseWheel(false) end
     -- A window's links still catch clicks with its mouse off: under the box, its long
@@ -636,6 +645,7 @@ end
 
 local function give(f, was)
     f:SetAlpha(1)
+    lineAlpha(f, 1)
     if was.mouse and f.EnableMouse then f:EnableMouse(true) end
     if was.wheel and f.EnableMouseWheel then f:EnableMouseWheel(true) end
     if was.links and f.SetHyperlinksEnabled then f:SetHyperlinksEnabled(true) end
