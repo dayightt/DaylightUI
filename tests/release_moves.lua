@@ -13,9 +13,7 @@ return {
     frames = {},
     plates = {},
     retail = {
-        values = {
-            ["Nameplates.castTarget"] = "enemy cast bars name who the spell is aimed at, on for every retail player with the other plate cues",
-        },
+        values = {},
         frames = {}, plates = {},
     },
 }
