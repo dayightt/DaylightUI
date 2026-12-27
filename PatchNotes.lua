@@ -52,6 +52,7 @@ DUI.PatchNotes = {
         { "Nameplates", "With Interrupt colors on, a cast you can interrupt no longer stays gray or blue. Gray now only means nobody can interrupt it", "both" },
         { "Unit frames", "In a fight, enemy cast bars only turn gray when the cast can't be interrupted", "both" },
         { "Unit frames", "In a vehicle, your player frame shows the vehicle's health and power, and the pet frame shows you, like the game's own", "retail" },
+        { "Unit frames", "Delve companions like Valeera and Brann lose and gain health on your party frames, instead of always looking full", "retail" },
         { "Quest tracker", "The quest you follow stays your priority once it's finished, so you can still see where to hand it in", "both" },
         { "Skins", "The talking head moves with its /dui unlock handle, right away and on any Edit Mode layout, instead of staying in the middle", "retail" },
         { "Unlock mode", "The X and Y numbers change as you drag a frame, instead of staying where they were", "both" },

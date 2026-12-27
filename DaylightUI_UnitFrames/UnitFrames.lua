@@ -7284,6 +7284,32 @@ function UF.EnablePolling(f, interval)
     end)
 end
 
+-- A party member the game plays (a delve companion, a follower dungeon's). Their
+-- tile can't count on unit events, so it's read on the range ticker, the way the
+-- game's own party frame reads health every frame. One made anew keeps the same
+-- unit token without a roster change, so who it is gets checked too.
+function UF.ReadCompanion(f)
+    local u = f.unitToken
+    if f.test or type(u) ~= "string" or not UnitExists(u) then return end
+    if not flag(UnitInPartyIsAI, u) then return end
+    local who = ns.WhoOn(u)
+    if who and who ~= f.rosterWho then
+        f.rosterWho = who
+        UF.RedrawTile(f)
+        return
+    end
+    UF.UpdateHealth(f)
+    UF.UpdatePower(f)
+    UF.UpdateThreat(f)
+    f.companionReads = (f.companionReads or 0) % UF.POLL_FULL + 1
+    if f.companionReads == 1 then
+        ns.TileInfo.UpdateLost(f)
+        UF.UpdateIdentity(f)
+        UF.UpdateStatus(f)
+        UF.UpdateRole(f)
+    end
+end
+
 -- What plugins get from a unit frame or group tile (DaylightUI.API's Paint,
 -- kinds "unit", "party", "raid", "partypet"), and how one gets its own look back
 -- when a plugin releases a piece. A piece the frame doesn't have is nil.

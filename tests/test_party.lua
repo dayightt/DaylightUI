@@ -1065,3 +1065,69 @@ T.test("Show leader crown in combat counts for the crown on the name tab", funct
     T.eq(b.status.icons.leader:GetAlpha(), 0, "hidden in a fight")
     ns.UF.fighting = false
 end)
+
+-- A delve companion's tile when none of its unit events arrive: only what the
+-- shared ticker reads by itself.
+local function companion(game, data)
+    local DUI, ns = stub.Load({ game = game, module = true })
+    DUI:Set("General", "smoothBars", false)
+    local u = { name = "Valeera Sanguinar", guid = "Creature-0-1-2-3-248567-01", isPlayer = false, class = "ROGUE",
+        health = 100, maxHealth = 100, power = 100, maxPower = 100, party = true, ai = true }
+    for k, v in pairs(data or {}) do u[k] = v end
+    local b = button(ns, 1, "party1", u)
+    b:Show()
+    stub.RunTimers()
+    local function tick(n)
+        for _ = 1, n or 1 do stub.RunOnUpdate(ns.RangeTicker(), ns.UF.RANGE_INTERVAL + 0.01) end
+        stub.RunTimers()
+    end
+    return ns, b, u, tick
+end
+local function shown(bar) return stub.Plain(bar:GetValue()) end
+
+T.test("retail: a delve companion's health, power and death show with no unit event", function()
+    local _, b, u, tick = companion("retail")
+    T.eq(shown(b.health), 100)
+    u.health, u.power = 40, 30
+    tick()
+    T.eq(shown(b.health), 40, "the hit shows")
+    T.eq(shown(b.power), 30, "and the energy spent")
+    u.maxHealth = 200
+    tick()
+    local _, max = b.health:GetMinMaxValues()
+    T.eq(stub.Plain(max), 200, "a new max health too")
+    u.dead, u.health = true, 0
+    tick()
+    T.eq(b.state, "dead")
+    u.dead, u.health = nil, 200
+    tick()
+    T.isnil(b.state, "back on their feet")
+    T.eq(shown(b.health), 200)
+end)
+
+T.test("retail: a companion made anew on the same token gets a whole new tile", function()
+    local ns, b, u, tick = companion("retail")
+    local wired = 0
+    local real = ns.UF.RegisterUnitEvents
+    ns.UF.RegisterUnitEvents = function(f) if f == b then wired = wired + 1 end return real(f) end
+    tick(10)
+    T.eq(wired, 0, "the same companion: nothing is wired again")
+    u.guid, u.name = "Creature-0-1-2-3-206017-02", "Brann Bronzebeard"
+    tick()
+    ns.UF.RegisterUnitEvents = real
+    T.eq(wired, 1, "its events are asked for again, once")
+    T.truthy(string.find(b.nameText.__text, "Brann", 1, true), "and the name is the new one's")
+end)
+
+T.test("a party member who is a player is never read between events", function()
+    for _, game in ipairs({ "retail", "forever" }) do
+        local ns, b, u, tick = companion(game, { ai = false, isPlayer = true, guid = "Player-1-0000001" })
+        local reads = 0
+        local real = ns.UF.UpdateHealth
+        ns.UF.UpdateHealth = function(f, ...) if f == b then reads = reads + 1 end return real(f, ...) end
+        u.health = 40
+        tick(10)
+        ns.UF.UpdateHealth = real
+        T.eq(reads, 0, game)
+    end
+end)

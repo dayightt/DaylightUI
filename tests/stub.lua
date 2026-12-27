@@ -4063,6 +4063,8 @@ _G.UnitIsUnit = function(a, b)
 end
 _G.UnitInParty = function(u) local x = U(u); return x ~= nil and x.party == true end
 _G.UnitInRaid = function(u) local x = U(u); if x and x.raid then return 1 end return nil end
+-- A party member the game plays (a delve companion, a follower dungeon's).
+_G.UnitInPartyIsAI = function(u) local x = U(u); return x ~= nil and x.ai == true end
 _G.UnitIsFriend = function(_, u) local x = U(u); if x then return x.friend == true end return false end
 -- Within the game's sight range. A unit's visible = false says it isn't.
 _G.UnitIsVisible = function(u)

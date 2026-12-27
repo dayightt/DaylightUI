@@ -559,11 +559,13 @@ local function startRangeTicker()
             if f and spec.range and f:IsShown() then UF.UpdateRange(f) end
         end
         ns.Stacks.EachShown(UF.UpdateRange)
+        local companions = DUI.IS_RETAIL and not IsInRaid()
         for _, b in ns.Group.Buttons() do
             if b:IsShown() then
                 UF.UpdateRange(b)
                 ns.GroupParts.UpdateBuffsSeen(b)
                 ns.TileInfo.Tick(b)
+                if companions then UF.ReadCompanion(b) end
             end
         end
     end)
@@ -840,6 +842,7 @@ local function registerEvents()
         end
         if b.ptarget then ns.PartyTargets.Refresh(b.ptarget) end
     end
+    UF.RedrawTile = redrawTile
     local function roster()
         for _, f in pairs(ns.frames) do
             if not f.test then
