@@ -718,11 +718,8 @@ Engine.Register({ key = "lootroll", pack = "system",
     skip = function() return (ns.RollStack ~= nil and ns.RollStack.On()) or plainPopups() end,
     apply = function(Kit)
     local function all()
+        -- By name: bonus rolls hang in the same column and are built differently.
         for i = 1, 8 do skinRoll(Kit, _G["GroupLootFrame" .. i]) end
-        local c = _G.GroupLootContainer
-        if type(c) == "table" and type(c.rollFrames) == "table" then
-            for _, f in pairs(c.rollFrames) do skinRoll(Kit, f) end
-        end
     end
     local soon = DUI.Soon(function() DUI.SafeCall(all) end)
     for _, fn in ipairs({ "GroupLootContainer_AddFrame", "GroupLootContainer_Update" }) do

@@ -19,7 +19,7 @@ local SEVEN = {
 local function rollsLogin(opts)
     opts = opts or {}
     local RW = require("rollworld")
-    stub.Load({ skins = true, before = function()
+    stub.Load({ skins = true, game = opts.game, before = function()
         RW.Install()
         RW.GameFrames()
         if opts.history == false then RW.UseHistory(false) end
@@ -61,6 +61,50 @@ T.test("rolls quiet: the game's popups are unseen and take no mouse", function()
     T.isnil(S.LootRoll.Of(f), "the old popup skin stays off")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The popups stand in a column of the game's own: a button nobody can see, as
+-- wide as a popup and a popup tall for each roll.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("rolls quiet: the unseen column behind the popups takes no mouse, " .. game, function()
+        local S, RW = rollsLogin({ game = game == "retail" and "retail" or nil })
+        local c = _G.GroupLootContainer
+        local ids = {}
+        for i = 1, 2 do
+            ids[i] = RW.Drop({ name = "Item " .. i, link = "|cffa335ee|Hitem:" .. (980 + i) .. "|h[Item " .. i .. "]|h|r", players = SEVEN })
+        end
+        T.truthy(c:IsShown(), "the column is up while the group rolls")
+        T.eq(c:IsMouseEnabled(), false, "and lets the mouse through")
+        -- Another addon hands it the mouse, then the next popup goes up.
+        c:EnableMouse(true)
+        RollOnLoot(ids[1], 0)
+        RW.Drop({ name = "Item 3", link = "|cffa335ee|Hitem:983|h[Item 3]|h|r", players = SEVEN })
+        T.eq(c:IsMouseEnabled(), false, "still through with the next roll")
+        -- Cards that failed to draw give the game its column back as it was.
+        S.RollStack.GiveBack()
+        T.eq(c:IsMouseEnabled(), true)
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+-- The game hangs a boss's bonus roll, and what it won, in the same column.
+-- Daylight UI has no card for those, so they must stay in sight and clickable.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("rolls quiet: a bonus roll in the same column stays, " .. game, function()
+        local _, RW = rollsLogin({ game = game == "retail" and "retail" or nil })
+        local bonus = CreateFrame("Frame", "BonusRollFrame", UIParent)
+        bonus:SetSize(286, 76)
+        bonus.PromptFrame = CreateFrame("Frame", nil, bonus)
+        bonus.PromptFrame.RollButton = CreateFrame("Button", nil, bonus.PromptFrame)
+        bonus:Hide()
+        GroupLootContainer_AddFrame(GroupLootContainer, bonus)
+        RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+        T.truthy(bonus:IsShown())
+        T.eq(bonus:GetAlpha(), 1, "in sight")
+        T.eq(bonus.PromptFrame.RollButton:IsMouseEnabled(), true, "and its button can be clicked")
+        T.eq(GroupLootFrame1:GetAlpha(), 0, "the roll popup beside it is still quiet")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
 
 T.test("rolls quiet: with the switch off the game's popups are skinned as before", function()
     local S, RW = rollsLogin({ enabled = false })

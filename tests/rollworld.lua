@@ -205,7 +205,9 @@ end
 -- The roll popups and their container, as the game's XML makes them, with the
 -- container's own functions copied from GroupLootFrame.lua.
 function RW.GameFrames()
-    local c = CreateFrame("Frame", "GroupLootContainer", UIParent)
+    -- A ContainedAlertFrame, which the game makes from a Button: it takes the
+    -- mouse from the start (AlertFrameIntrinsic.xml).
+    local c = CreateFrame("Button", "GroupLootContainer", UIParent)
     c:SetSize(280, 100)
     c.rollFrames, c.waitingRolls, c.reservedSize, c.maxIndex = {}, {}, 100, 0
     c:Hide()

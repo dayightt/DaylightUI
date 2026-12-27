@@ -98,11 +98,12 @@ function RollStack.GiveBack()
 end
 
 local function quietAll()
+    -- Only the roll popups. The game hangs bonus rolls in the same column, and
+    -- Daylight UI has no card for those.
     for i = 1, 4 do RollStack.Quiet(_G["GroupLootFrame" .. i]) end
-    local c = _G.GroupLootContainer
-    if type(c) == "table" and type(c.rollFrames) == "table" then
-        for _, f in pairs(c.rollFrames) do RollStack.Quiet(f) end
-    end
+    -- The column itself is a button with no art, up as long as any roll is, and
+    -- a button takes the mouse unless told not to.
+    noMouse(_G.GroupLootContainer)
 end
 
 -- ---------------------------------------------------------------------

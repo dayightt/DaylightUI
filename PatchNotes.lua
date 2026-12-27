@@ -12,7 +12,10 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Loot rolls", "A boss's bonus roll window shows again while Daylight UI's loot roll cards are on", "retail" },
+        { "Loot rolls", "Clicks near your loot roll cards no longer get lost on an invisible box", "both" },
+    } },
     { version = "3.4", date = "2026-12-27", summary = "Retail gets its own achievements window, a boss timeline in Daylight UI's look, a bigger character window, and nameplates and group frames that show what needs you. Forever gets many of the same nameplate and group frame options, off until you turn them on. In both games, procs work better in the Cooldown Manager, and there's a round of fixes.", new = {
         { "Achievements", "A new achievements window with what you're closest to finishing, guild achievements, statistics and comparing with others. A button by the X brings back the game's", "retail" },
         { "Boss fights", "The boss timeline and warnings are in Daylight UI's look, and abilities light up as they land. Change them, or bring back the game's, under Boss timeline", "retail" },
