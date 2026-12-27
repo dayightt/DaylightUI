@@ -161,6 +161,54 @@ T.test("buffs reminder items: Well Fed: no food in the bags: display only; show 
     T.near(entry(BL.Reminder.Collect(), "wellfed").expireAt, now + 120, 0.01, "3 minutes of Show Below")
 end)
 
+-- WoW Forever's own foods give a Well Fed the Traditional Chinese client names
+-- differently (19705 進食充分, 1249521 充分進食), so its icon stayed after eating.
+T.test("buffs reminder items: Well Fed: a buff the client names differently clears the icon", function()
+    local BL = foodWorld()
+    local function shown() return entry(BL.Reminder.Collect(), "wellfed") end
+    local function row()
+        for _, t in ipairs(BL.ReminderRow.active) do if t.key == "wellfed" then return t end end
+    end
+    stub.SetInstance(nil); stub.difficulty = 0
+    for id, name in pairs({ [19705] = "進食充分", [25694] = "進食充足", [1248406] = "充分進食", [1283082] = "充分進食" }) do
+        stub.spells[id] = { name = name }
+    end
+    set("wellFedBelow", 5)
+    local function eat(name, id, left)
+        stub.SetAuras("player", "HELPFUL", { { name = name, spellId = id, expirationTime = GetTime() + left } })
+        stub.FireEvent("UNIT_AURA", "player")
+        stub.RunTimers()
+    end
+    eat("充分進食", 1249521, 120)
+    T.truthy(row(), "2 minutes left, under the 5 of Show Below")
+    T.near(row().entry.expireAt, GetTime() + 120, 0.01, "counts down, not just missing")
+    eat("充分進食", 1249521, 900)
+    T.isnil(row(), "eaten again: the icon goes")
+    eat("進食充足", 25694, 900)
+    T.isnil(shown(), "the third name")
+    -- French: three of the buffs have a name of their own.
+    stub.spells[1283082] = { name = "Personnage bien nourri" }
+    eat("Personnage bien nourri", 1294007, 900)
+    T.isnil(shown(), "the French one")
+    stub.SetAuras("player", "HELPFUL", {})
+    T.truthy(shown(), "none up: missing")
+end)
+
+T.test("buffs reminder items: Well Fed: no icon while any of its names can't be read", function()
+    local BL = foodWorld()
+    local ask = C_Secrets.ShouldSpellAuraBeSecret
+    local hidden = 1248406
+    C_Secrets.ShouldSpellAuraBeSecret = function(id) return id == hidden end
+    local was = BL.Reminder.AurasSecret
+    BL.Reminder.AurasSecret = function() return true end
+    local e = entry(BL.Reminder.Collect(), "wellfed")
+    hidden = nil
+    local plain = entry(BL.Reminder.Collect(), "wellfed")
+    C_Secrets.ShouldSpellAuraBeSecret, BL.Reminder.AurasSecret = ask, was
+    T.isnil(e, "it could be up under that name")
+    T.truthy(plain, "every name readable: missing")
+end)
+
 -- ---------------------------------------------------------------------
 -- The Arcane Censer
 -- ---------------------------------------------------------------------

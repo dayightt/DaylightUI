@@ -195,6 +195,10 @@ Data.CAMP = 1229741
 Data.SLEEPING_BAG = { buff = 429959, sleeping = 1331671, item = 211527, stacks = 3 }
 Data.CENSER = { items = { 275730, 281371 }, buff = 1297774 }   -- Arcane Censer, Elemental Attractor
 Data.WELL_FED = 19705
+-- The client names some Well Fed buffs apart in a few languages: one id for
+-- each other name (25694: Chinese; 1248406, most of WoW Forever's own foods:
+-- Traditional Chinese; 1283082: French).
+Data.WELL_FED_ALSO = { 25694, 1248406, 1283082 }
 -- Food buffs not named Well Fed, read by id (their names are shared with
 -- other buffs): Grilled Squid, Nightfin Soup, Runn Tum Tuber Surprise,
 -- Dirge's Chops, Blessed Sunfruit and its juice.

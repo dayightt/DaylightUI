@@ -185,10 +185,10 @@ local function wellFed(state, out)
     local h = H()
     local c = cfg()
     local name = h.spellName(Data.WELL_FED) or L["Well Fed"]
-    if state.secret and not h.ranksReadable({ Data.WELL_FED }) then return end
+    if state.secret and not (h.ranksReadable({ Data.WELL_FED }) and h.ranksReadable(Data.WELL_FED_ALSO)) then return end
     local aura = h.auraByName("player", name)
     if aura == nil then return end
-    -- Retail's Hearty foods leave a Well Fed with a name of its own.
+    -- Some foods leave a Well Fed with a name of its own.
     for _, id in ipairs(Data.WELL_FED_ALSO or {}) do
         if aura == false then
             aura = h.auraByName("player", h.spellName(id))
