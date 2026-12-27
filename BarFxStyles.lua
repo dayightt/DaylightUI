@@ -97,7 +97,7 @@ local function layout(s, p, w, h)
     local side = left and "LEFT" or "RIGHT"
     local _, cut, under = Style.GetFillAngle(bar)
     cut = cut or 0
-    local thin = h < BarFx.THIN
+    local thin = h / Style.BarUnits(bar) < BarFx.THIN
     local art = (thin and "thin" or "tall") .. side
     if p.art ~= art then
         p.art = art

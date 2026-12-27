@@ -909,3 +909,44 @@ T.test("retail cdm: hidden while ready and on cooldown, it still shows while the
 end)
 end
 end
+
+-- The client moves a bar's fill one whole unit of the bar's own scale at a time, and its
+-- hard edge lands on whole pixels, so a long time ticked down (a player's videos). Seen
+-- in game: only a bar at an eighth of the scale with a soft end glides. Everything on
+-- the bar has to stay its normal size, and with Smooth bars off it's all undone.
+local function fineBar(DUI, bar, on, what, texts)
+    local fill = bar:GetStatusBarTexture()
+    T.eq(bar:GetScale(), on and 1 / 8 or 1, what .. ": the bar's own scale")
+    T.eq(fill:GetNumMaskTextures(), on and 1 or 0, what .. ": the soft end")
+    if on then
+        local m = fill:GetMaskTexture(1)
+        T.eq(m.__texture, DUI.MEDIA .. "mask-soft-end.png", what)
+        T.near(m:GetWidth() / 8, 8 * DUI.Pixel.Px(bar:GetParent(), 1), 0.001, what .. ": one pixel of it is soft")
+    end
+    for name, part in pairs(texts) do
+        T.near(part:GetEffectiveScale(), bar:GetParent():GetEffectiveScale(), 0.0001, what .. ": normal size: " .. name)
+    end
+end
+
+T.test("retail cdm bars: Smooth bars glides: fine steps and a soft end, aura and cooldown bars", function()
+    local DUI, AB, D = world()
+    DUI.DB.General().motion = true
+    local a, c = CW.ID(SHIELD, UTILITY) or CW.ID(SHIELD, ESSENTIAL), CW.ID(HOJ, UTILITY) or CW.ID(HOJ, ESSENTIAL)
+    local set = D.Ensure(D.CurrentIndex())
+    D.AddPiece(set, a, "bar", 0, 0); set.pieces[a].track = "buff"
+    D.AddPiece(set, c, "bar", 0, -96); set.pieces[c].track = "cooldown"
+    pass(AB)
+    local h, f = AB.CdmBars.AuraFrame(a), AB.CdmBars.CooldownFrame(c)
+    T.truthy(h and f, "both bars are there")
+    local parts = h.parts[h.containers[1].c.__groups.a.button]
+    local function both(on, what)
+        fineBar(DUI, parts.bar, on, "aura bar, " .. what, { time = parts.time, name = parts.name })
+        fineBar(DUI, f.Bar, on, "cooldown bar, " .. what, { time = f.Timer, name = f.Bar.Name })
+    end
+    both(true, "on")
+    DUI.DB.General().smoothBars = false
+    DUI:NotifyStyleChanged(); stub.RunTimers(); pass(AB)
+    both(false, "off")
+    DUI.DB.General().smoothBars = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

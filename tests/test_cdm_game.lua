@@ -2121,3 +2121,96 @@ end)
 end
 end
 end
+
+-- The client moves a bar's fill one whole unit of the bar's own scale at a time, and its
+-- hard edge lands on whole pixels, so a long time ticked down (a player's videos). Seen
+-- in game: only a bar at an eighth of the scale with a soft end glides. Everything on
+-- the bar has to stay its normal size, and with Smooth bars off it's all undone.
+local function fineBar(DUI, bar, on, what, texts)
+    local fill = bar:GetStatusBarTexture()
+    T.eq(bar:GetScale(), on and 1 / 8 or 1, what .. ": the bar's own scale")
+    T.eq(fill:GetNumMaskTextures(), on and 1 or 0, what .. ": the soft end")
+    if on then
+        local m = fill:GetMaskTexture(1)
+        T.eq(m.__texture, DUI.MEDIA .. "mask-soft-end.png", what)
+        T.near(m:GetWidth() / 8, 8 * DUI.Pixel.Px(bar:GetParent(), 1), 0.001, what .. ": one pixel of it is soft")
+    end
+    for name, part in pairs(texts) do
+        T.near(part:GetEffectiveScale(), bar:GetParent():GetEffectiveScale(), 0.0001, what .. ": normal size: " .. name)
+    end
+end
+
+T.test("cdm bars: Smooth bars glides: fine steps and a soft end, aura and cooldown bars", function()
+    local DUI, AB, D = classWorld("PALADIN", 20154, { 20154, 853 })
+    DUI.DB.General().motion = true
+    local set = D.Current()
+    D.AddPiece(set, "s20154", "bar", 0, 0); D.SetTrack(set, "s20154", "aura")
+    D.AddPiece(set, "s853", "bar", 0, -96); D.SetTrack(set, "s853", "cooldown")
+    pass(AB)
+    local h, f = AB.CdmBars.AuraFrame("s20154"), AB.CdmBars.CooldownFrame("s853")
+    local btn = h.containers[1].c.__groups.a.button
+    local parts = h.parts[btn]
+    local _, _, _, x = parts.bar:GetPoint(1)
+    local function both(on, what)
+        fineBar(DUI, parts.bar, on, "aura bar, " .. what, { time = parts.time, name = parts.name })
+        fineBar(DUI, f.Bar, on, "cooldown bar, " .. what, { time = f.Timer, name = f.Bar.Name })
+        local _, _, _, now = parts.bar:GetPoint(1)
+        T.near(now * parts.bar:GetScale(), x / 8, 0.001, "the aura bar's spot, " .. what)
+    end
+    both(true, "on")
+    pass(AB); pass(AB)
+    both(true, "after more passes")
+    DUI.DB.General().smoothBars = false
+    DUI:NotifyStyleChanged(); stub.RunTimers(); pass(AB)
+    both(false, "off")
+    DUI.DB.General().smoothBars = true
+    DUI:NotifyStyleChanged(); stub.RunTimers(); pass(AB)
+    both(true, "on again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm bars: Smooth bars glides on the game's own buff bar, and gives it back whole", function()
+    local DUI, AB, D, R = world({ bars = { 199613 } })
+    DUI.DB.General().motion = true
+    local id = CW.ID(WALL, BUFFS)
+    local set = D.Current()
+    D.AddPiece(set, id, "bar", 0, 0)
+    set.pieces[id].track = "buff"
+    pass(AB)
+    CW.Aura("player", WALL); stub.RunTimers(); pass(AB)
+    local item = CW.Item(id)
+    T.eq(R.DrawnBy(id), "game", "the game's bar")
+    local texts = { name = item.Bar.Name, time = item.Bar.Duration }
+    fineBar(DUI, item.Bar, true, "in the layout", texts)
+    local clock = AB.BuffBars.Clock(id)
+    if clock and clock.item then
+        T.near(clock:GetEffectiveScale(), item:GetEffectiveScale(), 0.0001, "Daylight UI's time on it")
+    end
+    local _, _, _, x = item.Bar:GetPoint(1)
+    D.RemovePiece(set, id)
+    pass(AB)
+    fineBar(DUI, item.Bar, false, "let go", texts)
+    local _, _, _, now = item.Bar:GetPoint(1)
+    T.near(now, x / 8, 0.001, "still in the same spot")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A bar animation picks its art by the bar's height, which an eighth of the scale
+-- would make eight times too tall.
+T.test("cdm bars: a gliding bar's animation still sees its real height", function()
+    local DUI, AB, D = classWorld("PALADIN", 853, { 853 })
+    DUI.DB.General().motion = true
+    AB.db.cdmBarFx = { style = "comet" }
+    local set = D.Current()
+    D.AddPiece(set, "s853", "bar", 0, 0); D.SetTrack(set, "s853", "cooldown")
+    pass(AB)
+    local f = AB.CdmBars.CooldownFrame("s853")
+    f.Bar:SetSize(200 * 8, 10 * 8)
+    DUI.BarFx.Refresh()
+    local thin
+    for _, t in ipairs({ f.Bar:GetRegions() }) do
+        if type(t.__texture) == "string" and t.__texture:find("barfx-comet", 1, true) then thin = t.__texture end
+    end
+    T.truthy(thin and thin:find("-thin", 1, true), "a 10 high bar wears the thin art: " .. tostring(thin))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

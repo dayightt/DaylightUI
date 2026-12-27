@@ -128,12 +128,14 @@ function BarFx.AddPlugin(key, owner, spec)
         p.lay = function(t) layTip(p, t) end
         state[m] = p
         hookShow(s)
-        m.width, m.height, m.left = s.bar:GetWidth(), s.bar:GetHeight(), BarFx.Leftward(s)
+        local units = Style.BarUnits(s.bar)
+        m.width, m.height, m.left = s.bar:GetWidth() / units, s.bar:GetHeight() / units, BarFx.Leftward(s)
         call(def, spec.build, m)
         return p
     end
     function def.layout(s, p, w, h)
-        p.m.width, p.m.height, p.m.left = w, h, BarFx.Leftward(s)
+        local units = Style.BarUnits(s.bar)
+        p.m.width, p.m.height, p.m.left = w / units, h / units, BarFx.Leftward(s)
         for t in pairs(p.tips) do p.lay(t) end
         call(def, spec.layout, p.m)
     end

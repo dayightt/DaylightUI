@@ -181,7 +181,10 @@ function CD.StyleText(item, given)
         -- The others keep the game's, with just Daylight UI's font and border.
         local p = skinned[item]
         local block = given or (p and ns.CdmRows and ns.CdmRows.BlockOf(item))
-        CD.TrackFx(item, bar, p, block ~= nil and block.kind == "bar")
+        local inBlock = block ~= nil and block.kind == "bar"
+        -- One of the game's bars goes back to its own scale once it leaves the blocks.
+        Style.FineBar(bar, (inBlock or item.ownBar ~= nil) and ns.CdmBars.Smooth())
+        CD.TrackFx(item, bar, p, inBlock)
         if not (block and block.kind == "bar") then
             styleText(bar.Name, CD.TEXT)
             styleText(bar.Duration, CD.TEXT)
@@ -790,7 +793,6 @@ function CD.ColorBase(item, bar, p, mode, button, stops)
     local b = button or (Fx and Fx.ButtonOf(item)) or item.button
     local own = Fx and Fx.Get(b, "barMode")
     Style.ClearBarStops(bar)
-    ns.CdmBars.Glide(bar)
     local G = DUI.Gradients
     -- A gradient in colors picked for this spell, or for its whole group.
     if G and (own == "customGradient" or ((own == nil or own == "block") and mode == "customGradient")) then
@@ -908,6 +910,9 @@ function CD.SkinItem(item)
         p.back:SetAllPoints(bar)
         Style.TrackBack(p.back, ns.MEDIA.bars.cdm)
         mine[p.back] = true
+        for _, text in ipairs({ bar.Name or false, bar.Duration or false }) do
+            if type(text) == "table" and text:GetParent() == bar then Style.FullSize(bar, text) end
+        end
         CD.PlaceSlot(item)
     end
     hideArt(item, p)

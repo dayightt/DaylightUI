@@ -86,6 +86,7 @@ local function barParts(item)
     p = { bar = true }
     local text = Style.Text(item.Bar, 12, "RIGHT")
     text:SetPoint("RIGHT", item.Bar, "RIGHT", -4, 0)
+    Style.FullSize(item.Bar, text)
     text:SetAlpha(0)
     p.text = text
     parts[item] = p

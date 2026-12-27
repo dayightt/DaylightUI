@@ -43,6 +43,7 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Cooldown Manager", "Procs like Rime and Killing Machine glow in a fight, sit side by side when both are up, and stay in the middle with Grow from middle. Other procs the game keeps hidden do too, after the first /reload once you've placed them", "both" },
         { "Cooldown Manager", "Glow on proc shows the glow you picked, no longer hidden under the game's gold one. It also works on spells you added by ID, and off means no glow", "both" },
+        { "Cooldown Manager", "Bars that count down a buff or cooldown glide instead of ticking along in small steps, with Smooth bars on", "both" },
         { "Cooldown Manager", "A spell set to Hide both when ready and on cooldown shows again while its buff is up, like Power Word: Shield. It used to stay hidden until you removed it and added it back", "both" },
         { "Chat", "The game's own chat no longer flickers behind your messages", "both" },
         { "Sounds", "Fixed an error when the game plays a sound it keeps hidden from addons", "both" },

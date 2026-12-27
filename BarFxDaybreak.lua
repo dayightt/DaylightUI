@@ -105,7 +105,7 @@ local function layout(s, p, w, h)
     local left = BarFx.Leftward(s)
     local side = left and "LEFT" or "RIGHT"
     local _, cut, under = Style.GetFillAngle(bar)
-    local thin = h <= BarFx.DAYBREAK_THIN
+    local thin = h / Style.BarUnits(bar) <= BarFx.DAYBREAK_THIN
     local art = (thin and "thin" or "tall") .. side
     if p.art ~= art then
         -- The reaction in flight was drawn for the old shape or direction.

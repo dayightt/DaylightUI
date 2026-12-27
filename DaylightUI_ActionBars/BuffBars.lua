@@ -225,13 +225,15 @@ function syncOne(item)
         h:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
         h:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
         h:SetWidth(BB.CLOCK_W)
+        DUI.Style.FullSize(bar, h)
         h:SetFrameLevel(bar:GetFrameLevel() + 4)
         if not h.item then
             for _, k in ipairs(h.containers) do pcall(k.c.SetEnabled, k.c, true) end
         end
         h.item = item
     end
-    fitClock(h, num(bar:GetHeight()) or 18, size, color)
+    local height = num(bar:GetHeight())
+    fitClock(h, height and height / DUI.Style.BarUnits(bar) or 18, size, color)
     h:SetAlpha(on and 1 or 0)
     if not h:IsShown() then h:Show() end
     if text:IsShown() then text:SetShown(false) end

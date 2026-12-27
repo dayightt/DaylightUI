@@ -113,8 +113,8 @@ function B.Interp()
     return I.Immediate
 end
 
--- The client draws a fill to the nearest whole screen pixel, so a long time ran down
--- in ticks. With Smooth bars its edge may sit between two.
+-- With Smooth bars a shield bar's end may sit between two screen pixels. Bars that run
+-- down a time need more than that to glide (Style.FineBar).
 function B.Glide(bar)
     local smooth = B.Smooth()
     local fill = bar:GetStatusBarTexture()
@@ -136,13 +136,14 @@ end
 -- off the fill's moving edge and the client fills it from the recharge.
 local function lines(f, most)
     f.lines = f.lines or {}
-    local w = f.Bar:GetWidth()
+    local w = f.Bar:GetWidth() / Style.BarUnits(f.Bar)
     for i = 1, math.max(most - 1, #f.lines) do
         local t = f.lines[i]
         if i < most then
             if not t then
                 f.lineFrame = f.lineFrame or CreateFrame("Frame", nil, f.Bar)
                 f.lineFrame:SetAllPoints(f.Bar)
+                Style.FullSize(f.Bar, f.lineFrame)
                 f.lineFrame:SetFrameLevel(f.Bar:GetFrameLevel() + 3)
                 t = f.lineFrame:CreateTexture(nil, "OVERLAY")
                 DUI.Palette.Paint(t, "SetColorTexture", B.LINE)
@@ -151,7 +152,7 @@ local function lines(f, most)
             t:ClearAllPoints()
             t:SetPoint("TOP", f.Bar, "TOPLEFT", w * i / most, 0)
             t:SetPoint("BOTTOM", f.Bar, "BOTTOMLEFT", w * i / most, 0)
-            t:SetWidth(Pixel.Px(f.Bar, 1))
+            t:SetWidth(Pixel.Px(f.lineFrame, 1))
             t:Show()
         elseif t then
             t:Hide()
@@ -166,6 +167,7 @@ local function segmented(f, most, count, d)
         Style.TrackBar(f.next, nil, ns.MEDIA.bars.cdm)
         f.next:SetMinMaxValues(0, 1)
     end
+    Style.FineBar(f.next, B.Smooth(), true)
     f.Bar:SetMinMaxValues(0, most)
     -- A charge used or back glides with Smooth bars, the recharge piece riding its edge.
     Style.SetBarValue(f.Bar, count)
@@ -302,6 +304,7 @@ end
 
 local function fitCooldown(f, w, h, block, button)
     dressTimer(f, block)
+    Style.FineBar(f.Bar, B.Smooth())
     -- Per-button options (charge lines) and the bar's new width.
     if button then f.button = button end
     B.UpdateCooldown(f)
@@ -323,6 +326,7 @@ local function addTimer(f)
     local clock = Style.ClockFormatter()
     if clock and t.SetCountdownFormatter then DUI.SafeCall(t.SetCountdownFormatter, t, clock) end
     rightNumbers(t)
+    Style.FullSize(f.Bar, t)
     t:HookScript("OnCooldownDone", function() DUI.SafeCall(B.UpdateCooldown, f) end)
     f.Timer = t
     local count = f.Icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -513,14 +517,15 @@ local function layoutShield(h)
     local block = ns.CdmRows and ns.CdmRows.BlockOf(h)
     local Look = ns.CdmData.Look
     local icon = not block or Look(block, "icon") ~= false
-    local T = (p and p.slot) and Pixel.Px(h.Bar, Style.BorderPx(p.slot)) or 0
+    local T = (p and p.slot) and Pixel.Px(h, Style.BorderPx(p.slot)) or 0
     s:ClearAllPoints()
-    s:SetPoint("TOPLEFT", h, "TOPLEFT", icon and (hh + Pixel.Px(h.Bar, 1) + T) or T, -T)
+    s:SetPoint("TOPLEFT", h, "TOPLEFT", icon and (hh + Pixel.Px(h, 1) + T) or T, -T)
     s:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -T, T)
     s:SetFrameLevel(h.over:GetFrameLevel() - 1)
     s:SetStatusBarTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm))
     Style.SetBarGradient(s, false)
     s.spellColor = nil
+    B.Glide(s)
     CD.ColorBase(h, s, s, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button,
         block and Look(block, "barStops"))
     s.fx = s.fx or {}
@@ -665,7 +670,7 @@ function B.LayoutButton(h, btn, parts)
     local Look = ns.CdmData.Look
     local icon = not block or Look(block, "icon") ~= false
     local inset = Pixel.Px(h, Skin.BORDER_PX)
-    local T = (p and p.slot) and Pixel.Px(h.Bar, Style.BorderPx(p.slot)) or 0
+    local T = (p and p.slot) and Pixel.Px(h, Style.BorderPx(p.slot)) or 0
     local side = math.max(1, hh - 2 * inset)
     parts.icon:ClearAllPoints()
     parts.icon:SetPoint("TOPLEFT", btn, "TOPLEFT", inset, -inset)
@@ -676,9 +681,11 @@ function B.LayoutButton(h, btn, parts)
     Skin.PaintCdmShell(parts.iconShell)
     parts.shade:SetAlpha(icon and Skin.SHADE or 0)
     parts.count:SetAlpha(icon and 1 or 0)
+    Style.FineBar(parts.bar, B.Smooth())
+    local units = Style.BarUnits(parts.bar)
     parts.bar:ClearAllPoints()
-    parts.bar:SetPoint("TOPLEFT", btn, "TOPLEFT", icon and (hh + Pixel.Px(h.Bar, 1) + T) or T, -T)
-    parts.bar:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -T, T)
+    parts.bar:SetPoint("TOPLEFT", btn, "TOPLEFT", (icon and (hh + Pixel.Px(h, 1) + T) or T) * units, -T * units)
+    parts.bar:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -T * units, T * units)
     -- Over a cooldown, use a solid back so the cooldown underneath doesn't show
     -- through the aura bar's empty part while the aura is up.
     local cover = h.cooldownUnder and 1 or 0
@@ -802,6 +809,8 @@ local function makeParts(btn)
     parts.name = parts.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     parts.name:SetWordWrap(false)
     parts.name:SetAlpha(0)
+    try(Style.FullSize, parts.bar, parts.time)
+    try(Style.FullSize, parts.bar, parts.name)
     if btn.SetMouseMotionEnabled then try(btn.SetMouseMotionEnabled, btn, false) end
     return parts
 end
@@ -849,6 +858,7 @@ function B.MakeFace(h)
     local clock = Style.ClockFormatter()
     if clock and t.SetCountdownFormatter then DUI.SafeCall(t.SetCountdownFormatter, t, clock) end
     rightNumbers(t)
+    Style.FullSize(bar, t)
     f.Timer = t
     function f.SetTime(start, dur)
         local U = _G.C_DurationUtil

@@ -159,12 +159,15 @@ end
 local function endOf(s, h)
     local left = BarFx.Leftward(s)
     local _, cut, under = Style.GetFillAngle(s.bar)
-    return left and "LEFT" or "RIGHT", cut or 0, under == true, h < BarFx.THIN, left
+    return left and "LEFT" or "RIGHT", cut or 0, under == true, h / Style.BarUnits(s.bar) < BarFx.THIN, left
 end
 
 -- The tiles for the bar's height, and how long one tile's drift takes.
 local function layPatterns(s, p, h, thin, left)
     local wide = thin and BarFx.TILE_THIN or BarFx.TILE_WIDE
+    -- Tiles repeat at the image's own size, so on a small-scaled bar they're scaled back up.
+    local units = Style.BarUnits(s.bar)
+    h = h / units
     for _, pat in ipairs(p.patterns) do
         local file = M .. "barfx-" .. pat.name .. (thin and "-thin" or "") .. ".png"
         if pat.file ~= file then
@@ -172,6 +175,7 @@ local function layPatterns(s, p, h, thin, left)
             pat.tex:SetTexture(file, "REPEAT", "REPEAT")
             pat.tex:SetHorizTile(true)
         end
+        pat.tex:SetScale(units)
         local loop = wide / (pat.speed * h / 30)
         pat.right:GetAnimations():SetDuration(loop)
         pat.left:GetAnimations():SetDuration(loop)
@@ -432,6 +436,7 @@ BarFx.Add("slosh", function() return L["Slosh"] end, {
         local side, _, _, thin, left = endOf(s, h)
         p.h, p.flipped, p.px = h, left, DUI.Pixel.Px(s.bar, 1)
         layPatterns(s, p, h, thin, left)
+        p.bubbles:SetScale(Style.BarUnits(s.bar))
         -- Rings drawn for a tall bar would be squashed flat in a thin one.
         p.bubbles:SetAlpha(thin and 0 or 1)
         p.still[1]:GetAnimations():SetDuration(BarFx.BUBBLES_LOOP)

@@ -1791,7 +1791,7 @@ T.test("cdm bars: the aura bar takes the block's look and the spell's own color"
     lookOf(set, 1).icon = false
     pass(AB)
     T.eq(parts.icon:GetAlpha(), 0, "icon off")
-    T.truthy(select(4, parts.bar:GetPoint(1)) < 18, "the bar starts at the left")
+    T.truthy(select(4, parts.bar:GetPoint(1)) * parts.bar:GetScale() < 18, "the bar starts at the left")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
