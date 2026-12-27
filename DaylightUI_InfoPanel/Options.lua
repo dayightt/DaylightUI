@@ -130,7 +130,9 @@ ns.OPTIONS = { pages = {
       desc = "The top-right panel: experience bar on top, damage meter and minimap below. Move it in unlock mode. The experience bar has its own page.",
       groups = {
         { label = "Borders and background", desc = "The experience bar's box. The minimap's box and each meter window have their own. At 0 opacity the box disappears; the bars still show.", items = panelLook },
-        DaylightUI.Fade.Card("fade.", { { type = "text", label = "The damage meter and minimap fade together (and the separate meter windows, if used). So do the experience bar and the data texts, unless you give them their own fade on their pages. The damage meters can have their own on the Meters page." } }, nil, "Info panel"),
+        DaylightUI.Fade.Card("fade.", { { type = "text", label = "The damage meter and minimap fade together (and the separate meter windows, if used). So do the experience bar and the data texts, unless you give them their own fade on their pages. The damage meters can have their own on the Meters page." },
+            { type = "text", label = "The map itself never goes partly see-through, because the game stops drawing it indoors. To fade the map out, set Faded opacity to 0%.",
+              hidden = off("map.enabled") } }, nil, "Info panel"),
       } },
     { id = "xp", label = "Experience bar",
       desc = "What the experience and reputation bars show, how they look and where they sit.",

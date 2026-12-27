@@ -4938,3 +4938,22 @@ T.test("info panel: with mouse and keyboard, Select stays the game's; the contro
     _G.GamepadMode, _G.InputUtil = nil, nil
     DUI.Pad.HudChanged()
 end)
+
+-- The map never goes partly see-through with its panel, so the fade card says how
+-- to fade it out. With no map there's nothing to say.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("info panel options: the fade card says how to fade the map out (" .. game .. ")", function()
+        local DUI = stub.Load({ infopanel = true, module = true, game = game == "retail" and "retail" or nil, before = PW.world })
+        local O = DUI.Options
+        local page, hint = O.GetPage("InfoPanel.panel"), nil
+        for _, group in ipairs(page.groups) do
+            for _, item in ipairs(group.items) do
+                if item.type == "text" and type(item.label) == "string" and string.find(item.label, "Faded opacity to 0%", 1, true) then hint = item end
+            end
+        end
+        T.truthy(hint, "the hint is on the page")
+        T.falsy(O.IsHidden(page, hint), "shown with the map on")
+        DUI:Set("InfoPanel", "map.enabled", false)
+        T.truthy(O.IsHidden(page, hint), "gone with the map off")
+    end)
+end
