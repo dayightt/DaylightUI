@@ -294,14 +294,15 @@ function Overview.New(page, V)
         local done, total = D.Totals(guild)
         O.ring.Set(total > 0 and done / total or 0)
         O.earned:SetText(ns.Rows.Pop(D.Big(done)) .. Win.Parts.Hex(Style.INK.LABEL) .. " / " .. D.Big(total) .. "|r")
-        O.month:SetText(r and ns.Rows.Pop("+" .. D.Big(r.points)) or "...")
-        local list = r and r.close or {}
+        O.month:SetText(r and r.points and ns.Rows.Pop("+" .. D.Big(r.points)) or "...")
+        local close = r and r.close
+        local list = close or {}
         for i, b in ipairs(O.close) do
             local x = list[i]
             b:SetShown(x ~= nil)
             if x then b.Set(x.a, i) end
         end
-        O.wait:SetText(#list == 0 and (r and L["Nothing close to done yet."] or L["Looking through your achievements..."]) or "")
+        O.wait:SetText(#list == 0 and (close and L["Nothing close to done yet."] or L["Looking through your achievements..."]) or "")
         O.almost.link:SetShown(#list > Overview.ALMOST)
         local left, room, width = wide()
         recent(left, room)

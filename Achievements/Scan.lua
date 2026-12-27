@@ -2,9 +2,11 @@
 -- ones closest to done, the points earned this month, the days of the last 30 and the
 -- newest earned. There are over six thousand, so it takes a small slice of each frame, only
 -- while the window is open, and rests in a fight. What it found stays until it is old.
+-- The earned ones go first: they are few, quick to read, and fill most of the first page.
 --
 -- Scan.Of(kind) -> { close = { { a, p } }, points, days = { [day] = n }, newest = { a } }
--- or nil before the first walk ends.
+-- or nil before the earned ones are in. close is nil until it is known; until a new walk
+-- ends it is the last one's, kept over a logout too.
 
 local _, DUI = ...
 DUI.Achievements = DUI.Achievements or {}
@@ -13,7 +15,7 @@ local ns = DUI.Achievements
 local Scan = {}
 ns.Scan = Scan
 
-Scan.SLICE = 2          -- ms of each frame at most
+Scan.SLICE = 5          -- ms of each frame at most
 Scan.CLOSE = 100        -- how many "almost there" are kept
 Scan.NEWEST = 30
 Scan.DAYS = 30
@@ -55,6 +57,8 @@ end
 
 -- One earned achievement into the days, the month and the newest.
 local function earned(r, a)
+    if r.got[a.id] then return end
+    r.got[a.id] = true
     local day = Scan.DayOf(a)
     if not day then return end
     local today, now = Scan.Today()
@@ -64,11 +68,31 @@ local function earned(r, a)
     r.newest[#r.newest + 1] = a
 end
 
-local function tidy(r)
-    table.sort(r.newest, newer)
-    for i = #r.newest, Scan.NEWEST + 1, -1 do r.newest[i] = nil end
-    table.sort(r.close, closer)
-    for i = #r.close, Scan.CLOSE + 1, -1 do r.close[i] = nil end
+local function cut(list, order, most)
+    table.sort(list, order)
+    for i = #list, most + 1, -1 do list[i] = nil end
+end
+
+-- The last list of this character, by id: a start to show while a new one is made.
+local function saved()
+    local c = DUI.DB.Character()
+    c.closeAchievements = c.closeAchievements or {}
+    return c.closeAchievements
+end
+local function remember(kind, close)
+    local ids = {}
+    for i, x in ipairs(close) do ids[i] = x.a.id end
+    saved()[kind] = ids
+end
+local function remembered(kind)
+    local out = {}
+    for _, id in ipairs(saved()[kind] or {}) do
+        local a = ns.Data.Info(id)
+        local p = a and not a.done and ns.Data.Progress(id)
+        if p then out[#out + 1] = { a = a, p = p } end
+    end
+    cut(out, closer, Scan.CLOSE)
+    return #out > 0 and out or nil
 end
 
 local function begin(kind)
@@ -76,32 +100,52 @@ local function begin(kind)
     local _, by = ns.Data.Tree(kind)
     for id in pairs(by) do cats[#cats + 1] = id end
     table.sort(cats)
-    walk = { kind = kind, cats = cats, c = 1, i = 0, r = { close = {}, days = {}, newest = {}, points = 0 } }
+    local r = { days = {}, newest = {}, points = 0, got = {} }
+    r.close = found[kind] and found[kind].close or remembered(kind)
+    walk = { kind = kind, cats = cats, c = 1, i = 0, r = r, close = {}, least = ns.Data.CLOSE_MIN, done = {} }
+    if not found[kind] and r.close then found[kind] = { days = {}, newest = {}, got = {}, close = r.close } end
 end
 
 local function look(w, a, cat)
     if a.warband or a.mine then
         earned(w.r, a)
         -- Only the newest are kept, so the list is cut now and then.
-        if #w.r.newest > 400 then tidy(w.r) end
+        if #w.r.newest > 400 then cut(w.r.newest, newer, Scan.NEWEST) end
         return
     end
     if ns.Data.NO_TOTAL[cat] then return end
-    local p = ns.Data.Progress(a.id)
-    if p and p.share >= ns.Data.CLOSE_MIN and p.share < 1 then w.r.close[#w.r.close + 1] = { a = a, p = p } end
+    local p = ns.Data.Progress(a.id, w.least)
+    if not (p and p.share >= w.least and p.share < 1) then return end
+    w.close[#w.close + 1] = { a = a, p = p }
+    -- With the list full, the last one on it is what the next has to beat.
+    if #w.close >= 2 * Scan.CLOSE then
+        cut(w.close, closer, Scan.CLOSE)
+        w.least = w.close[Scan.CLOSE].p.share
+    end
 end
 
 local function step()
     local w = walk
     local cat = w.cats[w.c]
     if not cat then
-        tidy(w.r)
-        w.r.at = GetTime()
-        found[w.kind], walk = w.r, nil
+        cut(w.r.newest, newer, Scan.NEWEST)
+        found[w.kind] = w.r
         ns.Window.Refresh("scan")
+        if not w.rest then
+            w.rest, w.c, w.i = true, 1, 0
+            return true
+        end
+        cut(w.close, closer, Scan.CLOSE)
+        w.r.close, w.r.at, w.r.stale, walk = w.close, GetTime(), nil, nil
+        remember(w.kind, w.close)
         return false
     end
-    if w.i == 0 then w.total = ns.Data.call(GetCategoryNumAchievements, cat) or 0 end
+    if w.i == 0 then
+        -- The game lists a category's earned ones first.
+        local total, done = ns.Data.call(GetCategoryNumAchievements, cat)
+        if w.rest then w.i, w.total = w.done[cat] or 0, total or 0
+        else w.done[cat], w.total = done or 0, done or 0 end
+    end
     w.i = w.i + 1
     if w.i > w.total then
         w.c, w.i = w.c + 1, 0
@@ -125,7 +169,7 @@ end
 function Scan.Want(kind)
     local r = found[kind]
     if walk and walk.kind == kind then driver:Show() return end
-    if r and GetTime() - r.at < (r.stale and Scan.MOVED or Scan.OLD) then return end
+    if r and r.at and GetTime() - r.at < (r.stale and Scan.MOVED or Scan.OLD) then return end
     if not driver then
         driver = CreateFrame("Frame")
         driver:Hide()
@@ -141,12 +185,15 @@ function Scan.Rest() if driver then driver:Hide() end end
 -- Earned just now: into what's known, without walking again.
 function Scan.Earned(id)
     local a = ns.Data.Info(id)
-    local r = a and found[a.guild and "guild" or "mine"]
+    if not a then return end
+    local kind = a.guild and "guild" or "mine"
+    local r = found[kind]
+    if walk and walk.kind == kind and walk.r ~= r then earned(walk.r, a) end
     if not r then return end
-    for i = #r.close, 1, -1 do if r.close[i].a.id == id then table.remove(r.close, i) end end
-    for _, old in ipairs(r.newest) do if old.id == id then return end end
+    for i = #(r.close or {}), 1, -1 do if r.close[i].a.id == id then table.remove(r.close, i) end end
+    if not r.points then return end
     earned(r, a)
-    tidy(r)
+    cut(r.newest, newer, Scan.NEWEST)
 end
 -- Steps moved on: the next opening walks again.
 function Scan.Moved() for _, r in pairs(found) do r.stale = true end end

@@ -90,10 +90,11 @@ function Window.ShowTab(tab)
     if Window.tab ~= tab or f.current ~= pageId(tab) then D.StopSearch() end
     Window.tab = tab
     tabs()
+    -- Before the page paints: it shows the list known from last time.
+    if not Window.versus and tab ~= "stats" then ns.Scan.Want(tab) else ns.Scan.Rest() end
     Win.PickTab(f, tab)
     Win.ShowPage(f, pageId(tab))
     Window.Header()
-    if not Window.versus and tab ~= "stats" then ns.Scan.Want(tab) else ns.Scan.Rest() end
 end
 
 -- Repaint once, next frame, however many events came. "scan": the walk ended, which only

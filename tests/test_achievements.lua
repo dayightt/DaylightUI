@@ -425,6 +425,55 @@ T.test("achievements: the walk rests while closed and in a fight, and picks up a
     clean()
 end)
 
+T.test("achievements: this month and the days fill before the slow part, and the last list shows until the new one is in", function()
+    local ns = load()
+    local slice = ns.Scan.SLICE
+    ns.Scan.SLICE = -1   -- one achievement a frame
+    open(ns)
+    local O, fn, d = ns.View.mine.first, ns.Scan.driver:GetScript("OnUpdate"), ns.Scan.driver
+    local n = 0
+    while O.month:GetText() == "..." and n < 60 do fn(d, 0.03); frame(1); n = n + 1 end
+    T.eq(plain(O.month:GetText()), "+20")
+    T.truthy(d:IsShown(), "still looking for the closest")
+    T.eq(O.wait:GetText(), DaylightUI.L["Looking through your achievements..."])
+    while d:IsShown() and n < 200 do fn(d, 0.03); n = n + 1 end
+    frame(2)
+    T.eq(O.close[1].a.id, 503); T.eq(O.wait:GetText(), ""); T.eq(O.days.days[30].net, 2, "each counted once")
+    -- The next login: the same list at once, before anything was walked.
+    AW.Key(); frame(20)
+    ns.Scan.Forget()
+    AW.Key(); frame(3)
+    T.eq(O.close[1].a.id, 503); T.truthy(O.close[1]:IsShown()); T.truthy(d:IsShown(), "and looks again behind it")
+    ns.Scan.SLICE = slice
+    clean()
+end)
+
+T.test("achievements: one that can't make the list isn't read to its end", function()
+    local ns = load()
+    local real, reads = GetAchievementCriteriaInfo, 0
+    local count = GetAchievementNumCriteria
+    _G.GetAchievementNumCriteria = function() return 100 end
+    _G.GetAchievementCriteriaInfo = function() reads = reads + 1; return "", 0, false, 0, 1, nil, 0, 0, "" end
+    T.isnil(ns.Data.Progress(503, 0.9))
+    T.truthy(reads <= 12, reads)
+    T.eq(ns.Data.Progress(503).need, 100, "read whole when it is shown")
+    _G.GetAchievementCriteriaInfo, _G.GetAchievementNumCriteria = real, count
+    clean()
+end)
+
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test(game .. ": a ring's fill is a cooldown the client can draw", function()
+        stub.Load({ game = game })
+        local r = DaylightUI.Widgets.Ring(UIParent, 100)
+        local start, long
+        r.fill.SetCooldown = function(_, s, l) start, long = s, l end
+        r.Set(0.267)
+        T.truthy(long <= 1000, "a length the game itself uses")
+        T.truthy(math.abs((GetTime() - start) / long - 0.267) < 0.001)
+        T.truthy(r.fill.__paused, "and it stands still")
+    end)
+end
+
 T.test("achievements: a new character with nothing earned gets the game's suggestions", function()
     local list = AW.Achievements()
     for _, a in ipairs(list) do a.done, a.mine = nil, nil end
