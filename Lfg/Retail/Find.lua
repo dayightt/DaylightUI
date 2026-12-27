@@ -471,7 +471,7 @@ function Find.Asked(category, filters)
     local page = shown()
     if page then page.category = nil end
     Groups.rows, Groups.total = {}, 0
-    Groups.searching, Groups.failed, Groups.asked = true, false, true
+    Groups.Sent()
 end
 
 -- A group met outside the finder: its page opens with that group picked.
@@ -597,6 +597,14 @@ local function build(page)
     end)
 end
 
+-- What sends a search waits while one is out, and for a moment after the server refused one.
+local function fillWait(page)
+    local wait, again = Groups.Hold(), page.note.again
+    page.refresh.SetOff(Groups.WhyFind() ~= nil or Groups.searching or wait > 0)
+    page.note.go.SetOff(again and wait > 0)
+    if again then page.note.go.text:SetText(L["Try again"] .. (wait > 0 and " (" .. wait .. ")" or "")) end
+end
+
 local function fillNoteOver(page)
     local n, rows = page.note, #Groups.rows
     local quiet = Groups.WhyFind()
@@ -618,6 +626,7 @@ local function fillNoteOver(page)
         if Groups.WhyStart() == nil then go = START_A_GROUP or L["Start a group"] end
         n.act = function() Retail.Form.Start(page.at) end
     end
+    n.again = title ~= nil and go ~= nil and Groups.failed and n.act == Find.Search
     n:SetShown(title ~= nil)
     if not title then return end
     -- Only your sign-ups are left: the words go under them.
@@ -667,7 +676,7 @@ function Find.Enter(page, clicked)
     page.fresh, page.keep = true, {}
     if Find.key ~= page.at.key or not Groups.searching then
         -- The one you came for from Quick Join must not go with the old groups.
-        if Find.guest then Groups.rows, Groups.asked = {}, false else Groups.Clear() end
+        if Find.guest then Groups.rows, Groups.asked, Groups.gotAt = {}, false, nil else Groups.Clear() end
         Find.key = page.at.key
         if page.box.lent.On() or page.box.lent.Give() then page.box.lent.Box():ClearFocus() end
         if not Groups.WhyFind() and clicked then Groups.Search(page.at) end
@@ -706,7 +715,6 @@ function Find.Fill(page)
     local n = page.filter and Filter.Count(page.filter) or 0
     page.filters.SetWords((FILTERS or L["Filters"]) .. (n > 0 and "  " .. hex(Style.Pop()) .. n .. "|r" or ""))
     page.filters.SetActive(page.side == "filter")
-    page.refresh.SetOff(Groups.WhyFind() ~= nil)
     layout(page)
     page.box.Fill()
 
@@ -718,6 +726,7 @@ function Find.Fill(page)
     page.fresh = nil
     page.table.view:SetAlpha(Groups.searching and 0.4 or 1)
     fillNoteOver(page)
+    fillWait(page)
     fillFoot(page)
 
     page.panel:SetShown(page.side == "filter")
@@ -779,23 +788,32 @@ local function open(page, category)
         page.at = page.views[1]
         for _, v in ipairs(page.views) do if v.key == Find.views[category] then page.at = v end end
         page.side = nil
-        -- Opened by a key, the same category still has its groups.
-        if Find.key ~= page.at.key or Retail.clicked and not Groups.searching then return Find.Enter(page, Retail.clicked) end
+        -- Opened by a key, or left a moment ago, the same category still has its groups.
+        if Find.key ~= page.at.key or Retail.clicked and not Groups.searching and not Groups.Fresh() then return Find.Enter(page, Retail.clicked) end
         page.card.Pick(nil)
         page.fresh = true
     end
     Find.Fill(page)
 end
 
--- Once a second: the clocks of your sign-ups alone.
+-- Once a second: the clocks of your sign-ups, the wait for a search and its answer.
 local function tick(page)
     if not page.at then return end
+    if Groups.Late() then
+        Groups.Fail()
+        Find.Fill(page)
+    elseif Groups.refusedAt then
+        fillWait(page)
+        if Groups.Hold() == 0 then Groups.refusedAt = nil end
+    end
     for i, b in pairs(page.table.shown) do
         local d = page.table.rows[i]
         if d and Groups.State(d.g).ends then fillAction(b, d.g) end
     end
     if page.side ~= "filter" then page.card.Tick() end
 end
+
+Queue.Waits[#Queue.Waits + 1] = function() return shown() ~= nil and (Groups.searching or Groups.refusedAt ~= nil) end
 
 Retail.Pages.find = {
     build = build, fill = open, tick = tick,
@@ -830,11 +848,11 @@ local badges = Win.Soon(function() return Retail.frame end, function()
 end)
 
 DUI.RegisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED", function()
-    Groups.searching, Groups.failed = false, false
+    Groups.Got()
     resort()
 end)
 DUI.RegisterEvent("LFG_LIST_SEARCH_FAILED", function()
-    Groups.searching, Groups.failed = false, true
+    Groups.Fail(true)
     resort()
 end)
 DUI.RegisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED", function(_, id) Find.Touch(id) end)
