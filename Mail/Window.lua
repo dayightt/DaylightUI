@@ -36,7 +36,8 @@ Mail.replyTo = nil    -- { name, subject, id = Inbox.Id }: the inbox's Reply, fo
 function ns.Game(key, fallback)
     local s = _G[key]
     if type(s) ~= "string" or s == "" then return fallback end
-    s = s:gsub("%s*[:：]%s*$", "")
+    -- One pattern each: in a [set] Lua takes the full-width colon as three loose bytes.
+    s = s:gsub("%s*:%s*$", ""):gsub("%s*：%s*$", "")
     return s
 end
 
