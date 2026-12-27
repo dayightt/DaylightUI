@@ -416,6 +416,9 @@ function GM.PlaceSoon() soon() end
 -- the player's own, only pieces with a handle spot it doesn't have yet are written.
 -- size: for a piece the game scales itself (its Edit Mode Size), the game's
 -- value with Daylight UI's on top, reapplied every time the game sets it.
+-- live: a button that stays on screen, so it goes along with its handle (moveLive).
+
+local liveHome -- defined below with moveLive
 
 GM.EDIT_FRAMES = {
     -- With "Open loot window at mouse" on, the game opens it at the cursor.
@@ -472,9 +475,11 @@ GM.EDIT_FRAMES = {
     -- middle of the screen, so its handle starts low in the middle, where the button
     -- shows up. fixed: it keeps the size the game gives it, whatever the Scale.
     { name = "ExtraAbilityContainer", system = "ExtraAbilities", label = "Extra Action Button", minW = 250, minH = 120,
-      retail = true, fixed = true,
+      retail = true, fixed = true, live = true,
       home = function(spec)
           local f = _G[spec.name]
+          local x, y = liveHome(spec)
+          if x then return x, y end
           local cx, cy = f:GetCenter()
           local unplaced = not f:IsShown() and not (type(f.systemInfo) == "table" and f.systemInfo.isInDefaultPosition == false)
           if unplaced or not cx then return 0, 96 + spec.minH / 2 - UIParent:GetHeight() / 2 end
@@ -581,6 +586,41 @@ notePlaced = function()
     for _, spec in ipairs(GM.EDIT_FRAMES) do
         if GM.Spot(spec.name) then placed[spec.name] = isPlaced(layout, spec) or nil end
     end
+end
+
+-- Moves the piece itself with its handle. Edit Mode swaps SetPoint and ClearAllPoints for
+-- its own versions, which would taint it, so this calls the game's plain ones it keeps
+-- under the Base names. The spot is still written into the layout on lock.
+local liveFrom = {} -- name -> where the piece stood before its handle first moved it
+local function moveLive(spec, x, y)
+    local f = _G[spec.name]
+    if not (x and f.SetPointBase and f.ClearAllPointsBase and f:IsShown()) or InCombatLockdown() then return end
+    local cx, cy = f:GetCenter()
+    if not cx then return end
+    local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    cx, cy = cx * r - UIParent:GetWidth() / 2, cy * r - UIParent:GetHeight() / 2
+    if math.abs(cx - x) < 0.5 and math.abs(cy - y) < 0.5 then return end
+    liveFrom[spec.name] = liveFrom[spec.name] or { cx, cy }
+    f:ClearAllPointsBase()
+    f:SetPointBase("CENTER", UIParent, "CENTER", x / r, y / r)
+end
+
+-- Where a reset takes a live piece: the spot the layout gets for it, or on a layout of
+-- the player's own that never had the handle's spot, back where it stood. Nil for a
+-- piece no handle has moved.
+liveHome = function(spec)
+    local name = spec.name
+    local from, home = liveFrom[name], GM.editHomes[name]
+    if home and (placed[name] or from and DUI.EditMode.IsActive()) then
+        local point, rel, x, y = home()
+        local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+        local px, py = DUI.Movers.PointOf(rel, w / 2, h / 2, w, h)
+        local sign = DUI.Movers.ANCHOR_SIGN[point]
+        local f = _G[name]
+        local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        return px + x - sign[1] * f:GetWidth() * r / 2 - w / 2, py + y - sign[2] * f:GetHeight() * r / 2 - h / 2
+    end
+    if from then return from[1], from[2] end
 end
 
 -- Tells the samples a piece's handle moved, was reset or sized.
@@ -708,7 +748,10 @@ local function setupEdit()
                 minW = spec.minW, minH = spec.minH, active = spec.active,
                 home = spec.home and function() return spec.home(spec) end or nil,
                 scale = scale,
-                onDrag = function(x, y) pieceMoved(spec.name, x, y) end,
+                onDrag = function(x, y)
+                    if spec.live then moveLive(spec, x, y) end
+                    pieceMoved(spec.name, x, y)
+                end,
                 onMoved = function()
                     editMoved[spec.name] = spec
                     editReset[spec.name] = DUI.DB.Positions()[key] == nil or nil

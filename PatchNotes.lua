@@ -18,6 +18,7 @@ DUI.PatchNotes = {
         { "Profiles", "The Daylight Special setup puts the pet bar right above bar 1, and a smaller, plainer pet frame under yours. A profile you already made from it stays as it is", "both" },
         { "Group finder", "Mythic+ is near the top of the list now, right under Dungeons", "retail" },
     }, fixed = {
+        { "Action bars", "The extra action button moves along with its handle in /dui unlock, instead of staying put until you reload", "retail" },
         { "Tooltips", "Simple and Very simple tooltips say when a creature is rare, elite or a boss, in silver, gold or red", "both" },
         { "Quest tracker", "The quest you follow stays your priority once it's finished, so you can still see where to hand it in", "both" },
         { "Skins", "The talking head in test mode moves with its /dui unlock handle", "retail" },

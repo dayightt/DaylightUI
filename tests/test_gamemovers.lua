@@ -276,6 +276,16 @@ local function lootWorld(opts)
         box:SetSize(250, 120)
         box:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         box.systemInfo = { isInDefaultPosition = true }
+        -- EditModeSystemTemplates.lua swaps these methods for its own, which write into
+        -- Edit Mode's tables. Only the plain ones are safe for an addon, out of combat.
+        for _, m in ipairs({ "SetPoint", "ClearAllPoints" }) do
+            local plain = box[m]
+            box[m .. "Base"] = function(...)
+                if InCombatLockdown() then error("blocked: " .. m .. " in combat") end
+                return plain(...)
+            end
+            box[m] = function() error("tainted Edit Mode: " .. m) end
+        end
         box:Hide()
         local bar = CreateFrame("Frame", "ExtraActionBarFrame", box)
         bar:SetSize(256, 128)
@@ -891,6 +901,123 @@ T.test("extra action button: its handle writes the spot into our layout, and a r
     T.truthy(DUI.GameMovers.EditCurrent(layouts.list[1]), "up to date after the reset")
     DUI.Movers.Unlock(); DUI.Movers.Lock()
     T.eq(layouts.saves, saves, "nothing more to write")
+end)
+
+-- The fake game doesn't measure: a frame hung from the screen's middle or bottom edge
+-- tells its center from its own anchor.
+local function measured(f)
+    f.GetCenter = function(self)
+        local point, _, _, x, y = self:GetPoint(1)
+        local w, h = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+        if point == "CENTER" then return w + (x or 0), h + (y or 0) end
+        if point == "BOTTOM" then return w + x, y + self:GetHeight() / 2 end
+    end
+end
+
+-- Where the button stands, as offsets from the middle of the screen.
+local function extraAt()
+    local cx, cy = ExtraAbilityContainer:GetCenter()
+    return math.floor(cx - UIParent:GetWidth() / 2 + 0.5), math.floor(cy - UIParent:GetHeight() / 2 + 0.5)
+end
+
+-- The button is up at Daylight UI's own spot beside the bars, as after a login.
+local function extraUp(opts)
+    opts = opts or {}
+    opts.game = "retail"
+    local DUI, layouts = lootWorld(opts)
+    local box = ExtraAbilityContainer
+    measured(box)
+    box.systemInfo.isInDefaultPosition = false
+    box:ClearAllPointsBase()
+    box:SetPointBase("BOTTOM", UIParent, "BOTTOM", 400, 200)
+    box:Show()
+    DUI.GameMovers.SetEditHome("ExtraAbilityContainer", function() return "BOTTOM", "BOTTOM", 400, 200 end)
+    return DUI, layouts
+end
+
+local function dragExtra(DUI, x, y, drop)
+    local h = DUI.Movers.Handle(EXTRA)
+    measured(h)
+    h:GetScript("OnMouseDown")(h, "LeftButton")
+    h:GetScript("OnDragStart")(h)
+    h:ClearAllPoints()
+    h:SetPoint("CENTER", UIParent, "CENTER", x, y)
+    h:GetScript("OnUpdate")(h, 0.02)
+    if drop then drop() end
+    h:GetScript("OnDragStop")(h)
+    stub.RunTimers()
+end
+
+T.test("extra action button: the button on screen moves with its handle, and a reset takes it back", function()
+    local DUI, layouts = extraUp()
+    DUI.DB.General().gridSnap, DUI.DB.General().magnet = false, false
+    local hx, hy = extraAt()
+    DUI.Movers.Unlock()
+    local x, y = extraAt()
+    T.eq(x, hx, "unlocking moves nothing"); T.eq(y, hy)
+    dragExtra(DUI, -300, 120, function()
+        local mx, my = extraAt()
+        T.eq(mx, -300, "along during the drag"); T.eq(my, 120)
+    end)
+    x, y = extraAt()
+    T.eq(x, -300, "and it stays where it was dropped"); T.eq(y, 120)
+    DUI.Movers.Reset(EXTRA)
+    x, y = extraAt()
+    T.eq(x, hx, "back beside the bars"); T.eq(y, hy)
+    local _, _, _, sx, sy = DUI.Movers.Handle(EXTRA):GetPoint(1)
+    T.near(sx, hx, 1, "with its handle"); T.near(sy, hy, 1)
+    dragExtra(DUI, -300, 120)
+    DUI.Movers.Lock()
+    stub.RunTimers()
+    T.near(extraEntry(layouts).anchorInfo.offsetX, -300, 1, "saved as before")
+    x, y = extraAt()
+    T.eq(x, -300); T.eq(y, 120)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("extra action button: a spot from an earlier session resets on screen too", function()
+    local DUI = extraUp()
+    local hx, hy = extraAt()
+    DUI.Movers.Unlock()
+    dragExtra(DUI, -300, 120)
+    DUI.Movers.Lock()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    stub.RunTimers()
+    DUI.Movers.Unlock()
+    DUI.Movers.Reset(EXTRA)
+    local x, y = extraAt()
+    T.eq(x, hx); T.eq(y, hy)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("extra action button: on a layout of the player's own a reset takes it back where it stood", function()
+    local DUI, layouts = extraUp({ layoutName = "Mine" })
+    local box = ExtraAbilityContainer
+    box:ClearAllPointsBase()
+    box:SetPointBase("CENTER", UIParent, "CENTER", 50, -90)
+    DUI.Movers.Unlock()
+    dragExtra(DUI, -300, 120)
+    DUI.Movers.Reset(EXTRA)
+    local x, y = extraAt()
+    T.eq(x, 50, "not the bars' spot: nothing was saved yet"); T.eq(y, -90)
+    DUI.Movers.Lock()
+    T.isnil(layouts.saves, "nothing written")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("extra action button: a fight starting mid-drag drops it without touching the button in combat", function()
+    local DUI = extraUp()
+    DUI.Movers.Unlock()
+    dragExtra(DUI, -300, 120, function() stub.combat = true end)
+    DUI.Movers.Reset(EXTRA)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("extra action button: resetting everything leaves a button nobody moved where it is", function()
+    local DUI = extraUp()
+    DUI.Movers.ResetAll()
+    T.eq((ExtraAbilityContainer:GetPoint(1)), "BOTTOM", "still on the game's own anchor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("extra action button: nothing changes for a player who never moves it, at any Scale", function()
