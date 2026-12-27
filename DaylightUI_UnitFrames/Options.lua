@@ -3074,7 +3074,8 @@ local function raidPage(size)
               disabled = off("raid.enabled") },
         }, targetItems(function(s) return "raid." .. s end, "raid.enabled")) },
         raidPetCard(),
-        healerManaCard(), healerManaShell(),
+        -- One list for every size, so only on Raid 10 too.
+        size == 10 and healerManaCard(), size == 10 and healerManaShell(),
     }, auraCards(function(s) return "raid." .. s end, "raid.enabled"), {
         { label = "Dispels", desc = "How a debuff you can remove shows on each raid tile: an icon, a highlight or a glow.",
           items = dispelItems(function(s) return "raid." .. s end, "raid.enabled", 24, "tile", raidIcons.dispel) },

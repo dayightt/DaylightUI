@@ -195,3 +195,18 @@ T.test("healer mana: test mode shows three healers", function()
     DUI:SetTestMode(false); stub.RunTimers(); settle()
     T.eq(#stub.errors, 0, errors())
 end)
+
+T.test("healer mana: its box in the test box takes the samples away and back", function()
+    for _, game in ipairs({ "forever", "retail" }) do
+        local DUI, ns = stub.Load({ module = true, game = game })
+        DUI:Set("UnitFrames", "healerMana.enabled", true)
+        DUI.SetTestMode(true); stub.RunTimers(); settle()
+        T.truthy(ns.HealerMana.testing, game .. " starts with its samples")
+        DUI.SetTestPartShown("healermana", false); stub.RunTimers(); settle()
+        T.falsy(ns.HealerMana.testing, game .. " box off")
+        DUI.SetTestPartShown("healermana", true); stub.RunTimers(); settle()
+        T.truthy(ns.HealerMana.testing, game .. " box on again")
+        DUI.SetTestMode(false)
+        T.eq(#stub.errors, 0, errors())
+    end
+end)

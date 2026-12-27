@@ -221,7 +221,7 @@ DUI.RegisterTestPart("auras", "Auras", 75)
 
 -- A box was ticked or unticked, so redo the samples.
 local PARTS = { target = true, focus = true, pet = true, targettarget = true, focustarget = true, pettarget = true, castbars = true, personal = true, arena = true, boss = true,
-                auras = true }
+                auras = true, healermana = true }
 DUI.On("TestPartChanged", function(key)
     if not (PARTS[key] and Test.active) or InCombatLockdown() then return end
     Test.Stop()

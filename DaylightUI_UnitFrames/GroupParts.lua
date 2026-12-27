@@ -401,8 +401,9 @@ function GP.ShowDefensiveSample(b, cfg)
     local f = b.sampleDef
     if not f then return end
     local g = type(cfg.auras) == "table" and cfg.auras.defensives
-    local c = not b.noAuras and b.sampleSet and b.sampleSet.defensives
-    local icon = c and c.pool and c.pool[1]
+    local c, icon
+    if not b.noAuras then c = b.sampleSet and b.sampleSet.defensives end
+    if c then icon = c.pool and c.pool[1] end
     local on = type(g) == "table" and g.edge ~= false and icon ~= nil and icon:IsShown() == true and c:IsShown() == true
     if on then
         b.defColor = g.edgeColor
