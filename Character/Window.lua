@@ -18,6 +18,7 @@ Window.NAME = "DaylightUICharacter"
 -- Header metrics, from Win.Header.
 Window.HEADER = DUI.Win.HEADER
 Window.W, Window.W_ICONS, Window.H = 1000, 780, 580 + Window.HEADER
+if DUI.IS_RETAIL then Window.W, Window.W_ICONS, Window.H = 1164, 864, 720 end   -- room for what its gear rows say
 Window.EDGE = DUI.Win.EDGE
 Window.TAB_MIN = 30
 Window.WHITE = "Interface\\Buttons\\WHITE8X8"
@@ -68,7 +69,9 @@ if DUI.IS_RETAIL then
         "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" }) do
         Window.STAT_EVENTS[e] = true
     end
-    Window.EVENTS[#Window.EVENTS + 1] = "PLAYER_AVG_ITEM_LEVEL_UPDATE"
+    for _, e in ipairs({ "PLAYER_AVG_ITEM_LEVEL_UPDATE", "WEEKLY_REWARDS_UPDATE", "CHALLENGE_MODE_MAPS_UPDATE", "CURRENCY_DISPLAY_UPDATE" }) do
+        Window.EVENTS[#Window.EVENTS + 1] = e
+    end
 end
 
 -- id -> page definition.
@@ -467,12 +470,23 @@ local function listen(f)
     end
 end
 
+-- The scale from the options, or the biggest that still fits the screen: retail's
+-- window is nearly as tall as the UI on a small one.
+Window.SCREEN_EDGE = 8
+function Window.Scale()
+    local own = DUI.Win.Scale(ns.Setting("scale"))
+    if not DUI.IS_RETAIL then return own end
+    local w, h = UIParent:GetWidth() or 0, UIParent:GetHeight() or 0
+    if w <= 0 or h <= 0 then return own end
+    return math.min(own, (w - Window.SCREEN_EDGE) / Window.Width(), (h - Window.SCREEN_EDGE) / Window.H)
+end
+
 -- Applies size, scale and position, re-lays out every page and reports the width to the game.
 function Window.Apply()
     local f = ns.window
     if not f then return end
     f:SetSize(Window.Width(), Window.H)
-    f:SetScale(DUI.Win.Scale(ns.Setting("scale")))
+    f:SetScale(Window.Scale())
     DUI.Win.Repaint(f)
     Window.Place(f)
     for id, page in pairs(f.pages) do
@@ -494,6 +508,7 @@ function Window.Build(mod)
         function(v) DUI:Set("Character", "scale", v) end)
     f:SetFrameStrata("MEDIUM")
     f:SetToplevel(true)
+    if DUI.IS_RETAIL then f:SetClampedToScreen(true) end   -- the game's spot is too low for it on a small screen
     f.room = true   -- other open windows glide aside for it (Win.Room)
     f:EnableMouse(true)
     f:Hide()

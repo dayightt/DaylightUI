@@ -6471,6 +6471,7 @@ end
 -- closes a card, and a module's on/off dot in the rail. Each reads the accent
 -- when it paints and repaints on a General change through one shared list.
 W.SLANT_TAB_H, W.SLANT_TAB_SLANT, W.SLANT_TAB_PAD, W.SLANT_TAB_GAP = 28, 8, 16, 2
+W.SLANT_TAB_PLAIN = {}
 W.SLANT_TAB_OFF_FILL, W.SLANT_TAB_OFF_TEXT = 0.6, 0.65   -- an off tab's fill and text opacity
 W.MORE_H, W.MORE_PAD, W.MORE_GAP = 30, 14, 8
 W.MORE_WASH = 0.04   -- the white wash under the mouse
@@ -6498,16 +6499,28 @@ do
     -- texture clipped to the angled ends (two masks, no shell). t.Pick(on,
     -- animate) fills it with the accent, t.SetOff(on) dims it and blocks clicks,
     -- t.FitWidth() sizes it to its words. The caller places it and sets OnClick.
-    function W.SlantTab(parent, text)
+    -- opts: height, slant, side ("left" or "right": only that end is slanted, for
+    -- the last and first tab of a row that fills its column), wash (an off tab is
+    -- this much white over the window instead of a card).
+    function W.SlantTab(parent, text, opts)
+        opts = opts or W.SLANT_TAB_PLAIN
+        local side, slant, wash = opts.side or "both", opts.slant or W.SLANT_TAB_SLANT, opts.wash
         local t = CreateFrame("Button", nil, parent)
-        t:SetSize(2 * W.SLANT_TAB_PAD, W.SLANT_TAB_H)
+        t:SetSize(2 * W.SLANT_TAB_PAD, opts.height or W.SLANT_TAB_H)
         t.bg = t:CreateTexture(nil, "BACKGROUND")
         t.bg:SetTexture(WHITE)
         t.bg:SetAllPoints(t)
         Style.Clip(t, t.bg, "outer")
-        Style.Slant(t, "both", W.SLANT_TAB_SLANT, nil, "left")
+        if wash then
+            t.wash = t:CreateTexture(nil, "BACKGROUND", nil, -1)
+            t.wash:SetTexture(WHITE)
+            t.wash:SetAllPoints(t)
+            Style.Clip(t, t.wash, "outer")
+        end
+        Style.Slant(t, side, slant, nil, side ~= "right" and "left" or nil)
         t.text = W.Font(t, W.BODY, SIZE.body, INK.LABEL, "CENTER")
-        t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
+        -- A straight end leaves more room on its side: the words sit in the middle of what shows.
+        t.text:SetPoint("CENTER", t, "CENTER", side == "right" and -slant / 4 or side == "left" and slant / 4 or 0, 0)
         t.text:SetText(text or "")
         t.glow, t.lit = 0, 0   -- hover, then the accent fill, each 0 to 1
         t.glowKey, t.litKey = {}, {}
@@ -6519,7 +6532,10 @@ do
             end
             local glow, lit = t.glow, t.lit
             local base = mix(mixFill, C.card, C.control, glow)
-            if lit >= 1 then Style.PaintAccent(t.bg, 1)
+            if wash then
+                W.Tint(t.wash, WHITE_RGB, wash * (1 + glow))
+                Style.PaintAccent(t.bg, lit)
+            elseif lit >= 1 then Style.PaintAccent(t.bg, 1)
             elseif lit > 0 then
                 local lo, hi = Style.AccentPair()
                 if lo and t.bg.SetGradient and CreateColor then

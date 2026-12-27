@@ -240,28 +240,29 @@ T.test("forever character: ranged and ammo slots, six stat groups and every page
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- The right column: the game's three side tabs as chips (PAPERDOLL_SIDEBARS).
-T.test("retail sidebar: three chips, Stats picked on open", function()
+-- The right column: the game's three side tabs (PAPERDOLL_SIDEBARS).
+local function plain(fs) return ((fs:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+T.test("retail sidebar: three tabs, Stats picked on open", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
     local S = ns.Sidebar
     T.eq(table.concat(S.PANES, " "), "stats titles sets")
-    for _, id in ipairs(S.PANES) do T.truthy(S.chips[id] and S.chips[id]:IsShown(), id .. " chip") end
+    for _, id in ipairs(S.PANES) do T.truthy(S.tabs[id] and S.tabs[id]:IsShown(), id .. " tab") end
     T.eq(S.current, "stats")
-    T.truthy(S.chips.stats.on); T.falsy(S.chips.titles.on)
+    T.truthy(S.tabs.stats.picked); T.falsy(S.tabs.titles.picked)
     T.eq(ns.window.pages.character.stats:IsShown(), true)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("retail sidebar: a chip swaps the pane, and the stats come back", function()
+T.test("retail sidebar: a tab swaps the pane, and the stats come back", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
     local S, page = ns.Sidebar, ns.window.pages.character
-    S.chips.titles:Click(); stub.RunTimers()
+    S.tabs.titles:Click(); stub.RunTimers()
     T.eq(S.current, "titles")
     T.eq(page.stats:IsShown(), false); T.eq(S.level:IsShown(), false)
     T.eq(S.panes.titles.frame:IsShown(), true)
-    S.chips.sets:Click(); stub.RunTimers()
+    S.tabs.sets:Click(); stub.RunTimers()
     T.eq(S.panes.titles.frame:IsShown(), false); T.eq(S.panes.sets.frame:IsShown(), true)
-    S.chips.stats:Click(); stub.RunTimers()
+    S.tabs.stats:Click(); stub.RunTimers()
     T.eq(page.stats:IsShown(), true); T.eq(S.level:IsShown(), true)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -273,7 +274,7 @@ T.test("retail sidebar: the footer's Equipment sets button opens the Sets pane, 
     T.isnil(ns.Sets.panel, "Forever's side panel is never built")
 end)
 
-T.test("forever: no chips, the stats column is where it was", function()
+T.test("forever: no tabs, the stats column is where it was", function()
     local _, ns = load({ class = "WARRIOR" }, { game = "forever" })
     ToggleCharacter("PaperDollFrame"); ns.Follow.Tick(); stub.RunTimers()
     T.falsy(ns.Sidebar)
@@ -293,13 +294,13 @@ T.test("retail stats: the item level leads the column, with what's in the bags",
     local S = ns.Sidebar
     local shown, overall, equipped = ns.Gear.Levels()
     T.eq(shown, math.floor(CW.state.stats.avg)); T.eq(overall, math.floor(CW.state.stats.avg + 1)); T.eq(equipped, CW.state.stats.avg)
-    T.eq(S.level.num:GetText(), tostring(shown))
-    T.eq((select(2, S.level.num:GetFont())), 26)
+    T.eq(plain(S.level.num), tostring(shown))
+    T.eq((select(2, S.level.num:GetFont())), 62)
     T.truthy(string.find(S.level.sub:GetText(), tostring(overall) .. " in bags", 1, true), S.level.sub:GetText())
     T.eq(ns.window.pages.character.foot.level:GetText() or "", "", "not said twice: the footer keeps durability only")
     CW.state.retail.minLevel = shown + 30
     stub.FireEvent("PLAYER_AVG_ITEM_LEVEL_UPDATE"); stub.RunTimers()
-    T.eq(S.level.num:GetText(), tostring(shown + 30))
+    T.eq(plain(S.level.num), tostring(shown + 30))
     T.falsy(string.find(S.level.sub:GetText(), "in bags", 1, true), "nothing better in the bags than what shows")
 end)
 
@@ -370,7 +371,7 @@ local TITLES = { { name = "Private ", known = true }, { name = "Corporal", known
 local function openPane(id, spec)
     spec.class, spec.specIndex = spec.class or "PALADIN", spec.specIndex or 2
     local DUI, ns = open(spec)
-    ns.Sidebar.chips[id]:Click(); stub.RunTimers()
+    ns.Sidebar.tabs[id]:Click(); stub.RunTimers()
     return ns, DUI
 end
 
@@ -553,7 +554,7 @@ T.test("retail sets: a slot is left out on the character itself, its icon still 
     T.eq(setRow(ns, 1).lineSpec.value, "Not saved yet")
     head:GetScript("OnMouseUp")(head, "LeftButton"); stub.RunTimers()
     T.falsy(head.leftOut)
-    ns.Sidebar.chips.stats:Click(); stub.RunTimers()
+    ns.Sidebar.tabs.stats:Click(); stub.RunTimers()
     T.isnil(head.leave, "off the Sets pane a slot is only a slot")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

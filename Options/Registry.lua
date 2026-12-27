@@ -1574,6 +1574,8 @@ Options.ALIASES = {
     ["cooldowns"] = { "cdm.layout" },
     ["gamepad"] = { "ActionBars.controller", "ActionBars.controllerhud", "controllerlayout" },
     ["skins"] = { "Skins.skins" },
+    ["gear display"] = { "Character.window|gear.names", "Character.window|gear.level", "Character.window|gear.track",
+        "Character.window|gear.enchant", "Character.window|gear.gems" },
     ["colors"] = { "UnitFrames.colors" },
     ["orbs"] = { "InfoPanel.xp|xpGain" },
     ["overheal"] = { "UnitFrames.colors|colors.overheal" },

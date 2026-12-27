@@ -106,6 +106,12 @@ function Colors.HeadText(fs, n, text)
 end
 
 function Colors.Line(tex, alpha) Colors.PaintTexture(tex, "line", alpha) end
+-- The same line fading out to its right.
+function Colors.FadeLine(tex, alpha)
+    local r, g, b = Colors.RGB(Colors.Mode("line"), source("line"))
+    tex:SetVertexColor(1, 1, 1, 1)
+    Style.Gradient(tex, "HORIZONTAL", r, g, b, alpha, r, g, b, 0)
+end
 function Colors.Glow(tex, alpha) Colors.PaintTexture(tex, "glow", alpha) end
 function Colors.Tab(tex, alpha) Colors.PaintTexture(tex, "tab", alpha) end
 

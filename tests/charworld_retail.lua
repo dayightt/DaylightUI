@@ -49,7 +49,7 @@ local GLOBALS = { "GetHaste", "GetMasteryEffect", "GetVersatilityBonus", "GetLif
     "CR_VERSATILITY_DAMAGE_DONE", "CR_VERSATILITY_DAMAGE_TAKEN", "C_SpecializationInfo", "MAX_REPUTATION_REACTION", "GetCombatRating", "STAT_AVERAGE_ITEM_LEVEL", "STAT_AVERAGE_ITEM_LEVEL_TOOLTIP",
     "RENOWN_LEVEL_LABEL", "REPUTATION_SORT_TYPE_SHOW_ALL", "REPUTATION_SORT_TYPE_ACCOUNT", "REPUTATION_CHECKBOX_SHOW_LEGACY_REPUTATIONS",
     "GetExpansionLevel", "GetServerExpansionLevel", "LE_EXPANSION_CLASSIC", "RenownRewardUtil", "ReputationUtil", "EmbeddedItemTooltip",
-    "EJMicroButton", "EncounterJournal", "OpenEncounterJournalToJourney", "GetSpecializationInfoByID" }
+    "EJMicroButton", "EncounterJournal", "OpenEncounterJournalToJourney", "GetSpecializationInfoByID", "IsPlayerAtEffectiveMaxLevel" }
 
 local function install(spec)
     local S = CW.state
@@ -142,6 +142,8 @@ local function install(spec)
     _G.MAX_REPUTATION_REACTION = 8
     _G.RENOWN_LEVEL_LABEL = "Renown %d"
     _G.BLUE_FONT_COLOR = _G.BLUE_FONT_COLOR or { r = 0, g = 0.749, b = 0.953 }
+    local oldTrade
+    local oldWeek = { [1] = _G.C_WeeklyRewards, [2] = _G.C_ChallengeMode, [3] = _G.C_MythicPlus, [4] = Enum.WeeklyRewardChestThresholdType }
     local oldGossip = _G.C_GossipInfo
     _G.C_GossipInfo = setmetatable({
         GetFriendshipReputation = function(id)
@@ -214,10 +216,84 @@ local function install(spec)
         _G.OpenEncounterJournalToJourney = function(id) CW.record("Journey", id) end
     end
 
+    -- What retail tells about a worn item (C_Item, C_TradeSkillUI). An item's fields:
+    -- track = { "Hero", 974, 6, 6 } (word, its id, rank, highest rank), sockets = { gem id
+    -- or false for an empty one }, bonus = { ids in its link }, craftedQuality, enchantId.
+    -- loading = true: the client hasn't got its data yet and answers with nothing.
+    _G.GetInventoryItemLink = function(_, id)
+        local x = S.items[id]
+        if not x then return nil end
+        local f = { CW.ItemId(x), x.enchantId or "" }
+        for i = 1, 4 do f[#f + 1] = x.sockets and x.sockets[i] or "" end
+        for _, v in ipairs({ "", "", 90, 105, "", "" }) do f[#f + 1] = v end
+        f[#f + 1] = x.bonus and #x.bonus or ""
+        for _, b in ipairs(x.bonus or {}) do f[#f + 1] = b end
+        return "|cnIQ4:|Hitem:" .. table.concat(f, ":") .. ":::|h[" .. x.name .. "]|h|r"
+    end
+    local function worn(link)
+        if issecretvalue(link) then error("bad argument: secret", 2) end
+        for _, x in pairs(S.items) do
+            if type(link) == "string" and link:find("[" .. x.name .. "]", 1, true) then return x end
+        end
+    end
+    local function loaded(link) local x = worn(link); return x and not x.loading and x or nil end
+    local itemInfo = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function(link)
+        local x = worn(link)
+        if x and x.loading then return nil end
+        return itemInfo(link)
+    end
+    C_Item.GetItemUpgradeInfo = function(link)
+        local x = loaded(link)
+        if not (x and x.track) then return nil end
+        return { trackString = x.track[1], trackStringID = x.track[2], currentLevel = x.track[3], maxLevel = x.track[4], maxItemLevel = 0 }
+    end
+    C_Item.GetItemNumSockets = function(link) local x = loaded(link); return x and x.sockets and #x.sockets or 0 end
+    C_Item.GetItemGemID = function(link, i) local x = loaded(link); return x and x.sockets and x.sockets[i] or nil end
+    C_Item.GetItemIconByID = function(id) return "icon:gem" .. tostring(id) end
+    oldTrade = _G.C_TradeSkillUI
+    _G.C_TradeSkillUI = setmetatable({
+        GetItemCraftedQualityByItemInfo = function(link) local x = loaded(link); return x and x.craftedQuality end,
+    }, { __index = oldTrade })
+    _G.IsPlayerAtEffectiveMaxLevel = function() return spec.leveling ~= true end
+
+    -- The week. S.week = { vault = { { type, threshold, progress } }, waiting, rating,
+    -- crests = { [id] = { name, quantity, earned, cap } }, tier = { [set id] = true } }.
+    -- The vault's types are retail's (3 raid, 1 dungeons, 6 world, 2 ranked PvP); the
+    -- game hands its rows out in no set order, so here they come last first.
+    S.week = spec.week or {}
+    Enum.WeeklyRewardChestThresholdType = { None = 0, Activities = 1, RankedPvP = 2, Raid = 3, World = 6 }
+    _G.C_WeeklyRewards = {
+        HasAvailableRewards = function() return S.week.waiting == true end,
+        GetActivities = function()
+            local out, seen = {}, {}
+            for _, a in ipairs(S.week.vault or {}) do
+                seen[a[1]] = (seen[a[1]] or 0) + 1
+                table.insert(out, 1, { type = a[1], index = seen[a[1]], threshold = a[2], progress = a[3], rewards = {} })
+            end
+            return out
+        end,
+    }
+    _G.C_ChallengeMode = { GetOverallDungeonScore = function() return S.week.rating or 0 end }
+    _G.C_MythicPlus = { RequestMapInfo = function() CW.record("RequestMapInfo") end }
+    C_CurrencyInfo.GetCurrencyInfo = function(id)
+        local c = (S.week.crests or {})[id]
+        if c then return { currencyID = id, name = c[1], quantity = c[2], totalEarned = c[3], maxQuantity = c[4] or 0, useTotalEarnedForMaxQty = true } end
+    end
+    -- Nothing for a set without bonuses for that spec (MayReturnNothing).
+    C_Item.GetSetBonusesForSpecializationByItemID = function(_, itemID)
+        for _, x in pairs(S.items) do
+            if CW.ItemId(x) == itemID and x.set and (S.week.tier or {})[x.set] then return { 1, 2 } end
+        end
+    end
+
     stub.onReset = stub.onReset or {}
     stub.onReset[#stub.onReset + 1] = function()
         for _, name in ipairs(GLOBALS) do _G[name] = nil end
         _G.C_GossipInfo = oldGossip
+        _G.C_TradeSkillUI = oldTrade
+        _G.C_WeeklyRewards, _G.C_ChallengeMode, _G.C_MythicPlus = oldWeek[1], oldWeek[2], oldWeek[3]
+        Enum.WeeklyRewardChestThresholdType = oldWeek[4]
     end
 end
 

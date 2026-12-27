@@ -33,11 +33,54 @@ local function groupColor(key, label, game)
     return c
 end
 
+-- Retail's gear rows. A preset is only a shortcut that sets the rows below it,
+-- so it's read back from them, and "custom" when they match none.
+local GEAR = "Gear display"
+local function forever() return DaylightUI.IS_RETAIL ~= true end
+local PRESETS = {
+    original = { names = true, level = "long", track = "off", enchant = "full", gems = "off",
+                 warnEnchant = false, warnEmpty = false, warnSocket = false },
+    compact = { names = true, level = "short", track = "full", enchant = "stats", gems = "inline",
+                warnEnchant = true, warnEmpty = true, warnSocket = true },
+    minimal = { names = false, level = "number", track = "rank", enchant = "stats", gems = "icon",
+                warnEnchant = true, warnEmpty = true, warnSocket = true },
+}
+local SIZES = {
+    small = { name = 12, level = 12, enchant = 12, alert = 12 },
+    balanced = { name = 14, level = 14, enchant = 14, alert = 13 },
+    large = { name = 17, level = 16, enchant = 16, alert = 15 },
+}
+local function matching(sets, path)
+    for name, set in pairs(sets) do
+        local same = true
+        for k, v in pairs(set) do same = same and DaylightUI:Get("Character", path .. k) == v end
+        if same then return name end
+    end
+    return "custom"
+end
+local function shortcut(label, desc, sets, path, start, values, order)
+    return { type = "dropdown", label = label, desc = desc, values = values, order = order, hidden = forever, since = "3.4",
+             shownAs = function(v) return v == "custom" and DUI.L["Custom"] or nil end,
+             get = function() return matching(sets, path) end,
+             set = function(name)
+                 for k, v in pairs(sets[name] or {}) do DaylightUI:Set("Character", path .. k, v) end
+             end,
+             default = function() return start end }
+end
+local function gearRow(kind, key, label, desc, more)
+    local row = { type = kind, key = "gear." .. key, label = label, desc = desc, hidden = forever, since = "3.4" }
+    for k, v in pairs(more or {}) do row[k] = v end
+    return row
+end
+local function gearSize(key, label)
+    return gearRow("slider", "size." .. key, label, "How big this line is.", { min = 11, max = 17, step = 1 })
+end
+
 ns.OPTIONS = { pages = {
     { id = "window", label = "Character window",
       desc = "Your character window: gear, model, stats and the other pages. It opens with C, as always.",
       groups = {
-        { label = "Window", items = {
+        { label = "Window", tab = "Window", items = {
             { type = "toggle", key = "enabled", label = "Daylight UI style character window",
               desc = "Pressing C opens Daylight UI's character window. Turn it off to use the game's own, in Daylight UI's look. Each window also has a button to switch to the other." },
             { type = "slider", key = "scale", label = "Character window scale", min = 0.7, max = 1.3, step = 0.05, unit = "x",
@@ -50,14 +93,15 @@ ns.OPTIONS = { pages = {
         { label = "Borders and background", items = lookRows },
         { label = "Look", items = {
             DUI.NameStyleOption("character", "at the top of the window"),
-            { type = "toggle", key = "names", label = "Item names beside icons",
+            { type = "toggle", key = "names", label = DUI.ForGame("Item names beside icons", "Text beside icons"),
               desc = "Each item's name and item level next to its icon. When off, only the icons show, with the item level in each corner and more room for the model." },
             { type = "toggle", key = "itemLevel", label = "Item level line",
               desc = "The dim line under each item's name. Repair warnings still show when it's off." },
             { type = "toggle", key = "levelInIcon", label = "Item level in the icon",
               desc = "The item level in the icon's corner instead of a line under the name, so long names have the room." },
             { type = "toggle", key = "missingEnchants", since = "2.2.4", label = "Missing enchants",
-              desc = "A soft No enchant line under gear that could carry an enchant but has none. Enchants themselves show in your accent color." },
+              desc = "A soft No enchant line under gear that could carry an enchant but has none. Enchants themselves show in your accent color.",
+              hidden = function() return DaylightUI.IS_RETAIL end },   -- retail has its own, under Gear display
             { type = "slider", key = "repairAt", label = "Repair warning at", min = 0.05, max = 0.5, step = 0.05, unit = "%",
               desc = "A slot at or under this much durability gets an amber dot and says Repair soon." },
         } },
@@ -90,6 +134,40 @@ ns.OPTIONS = { pages = {
               desc = "Every other row on a faint stripe, in the stats and the long lists, so lines are easier to follow." },
             { type = "toggle", key = "footColors", label = "Colored item level and durability",
               desc = "The item level at the bottom in your gear's quality color, durability green to yellow to red. When off, both are plain white." },
+        } },
+        { label = "Gear lines", tab = GEAR, items = {
+            shortcut("Preset", "Sets the lines, sockets and alerts on this page in one go. Text sizes and badges stay as they are.",
+                PRESETS, "gear.", "compact", { original = "Original", compact = "Compact", minimal = "Minimal" },
+                { "original", "compact", "minimal" }),
+            gearRow("toggle", "names", "Item names", "Each item's name, in its quality color."),
+            gearRow("dropdown", "level", "Item level reads", "How the item level is written.",
+                { values = { long = "Item level 321", short = "ilvl 321", number = "321" }, order = { "long", "short", "number" } }),
+            gearRow("dropdown", "track", "Upgrade track", "The item's upgrade track and how far it is upgraded.",
+                { values = { full = "Hero 6/6", rank = "6/6", off = "Off" }, order = { "full", "rank", "off" } }),
+            gearRow("dropdown", "enchant", "Enchants",
+                "Stats shows the numbers when the game lists them, and the enchant's short name when it doesn't.",
+                { values = { full = "Full name", short = "Short name", stats = "Stats", off = "Off" }, order = { "full", "short", "stats", "off" } }),
+            gearRow("dropdown", "gems", "Gem sockets", "Where an item's gems and empty sockets show.",
+                { values = { inline = "Beside the item level", icon = "On the icon", off = "Off" }, order = { "inline", "icon", "off" } }),
+        } },
+        { label = "Gear alerts", items = {
+            gearRow("toggle", "warnEnchant", "Missing enchant", "A red glow and a line on gear that could carry an enchant but has none. Only at the highest level."),
+            gearRow("toggle", "warnEmpty", "Empty socket", "An amber glow and a line on gear with an empty gem socket. Only at the highest level."),
+            gearRow("toggle", "warnSocket", "Socket can be added", "An amber glow and a line on a helm, bracers or belt that could get a gem socket. Only at the highest level."),
+        } },
+        { label = "Text size", items = {
+            shortcut("All lines", "Sets the four sizes below in one go.", SIZES, "gear.size.", "balanced",
+                { small = "Small", balanced = "Balanced", large = "Large" }, { "small", "balanced", "large" }),
+            gearSize("name", "Item name size"),
+            gearSize("level", "Item level and track size"),
+            gearSize("enchant", "Enchant size"),
+            gearSize("alert", "Gear alert size"),
+            gearRow("toggle", "fit", "Shrink long lines to fit", "A line too long for its room gets smaller before it is cut."),
+        } },
+        { label = "Item badges", items = {
+            gearRow("toggle", "badgeCrafted", "Crafted", "A small hammer on crafted gear."),
+            gearRow("toggle", "badgeVenom", "Ascendant Venomforged", "A small green gem on gear upgraded with an Ascendant Venomstone.",
+                { search = "venomstone" }),
         } },
     } },
 } }

@@ -13,13 +13,16 @@ local CharacterPage = {}
 ns.CharacterPage = CharacterPage
 
 CharacterPage.EDGE = 16
-CharacterPage.TOP = 12          -- under the header
-CharacterPage.ROW = 58          -- slot to slot
-CharacterPage.COL = 200         -- a slot column with names (snug to the model: the names sit close in)
+-- Retail's rows say more (GearRow.lua), so there everything is a size up.
+local G = DUI.ForGame
+CharacterPage.ICON = G(ns.Slots.ICON, 60)
+CharacterPage.TOP = G(12, 9)    -- under the header
+CharacterPage.ROW = G(58, 66)   -- slot to slot
+CharacterPage.COL = G(200, 292)        -- a slot column with names (snug to the model: the names sit close in)
 CharacterPage.GAP = 8
 CharacterPage.WEAPON_W = 190    -- a weapon slot with names (the row sits centered)
 CharacterPage.ICON_GAP = 12     -- icons only: icon column to model
-CharacterPage.STATS_W = 280         -- wide enough for most stat names beside their values in the longer languages
+CharacterPage.STATS_W = G(280, 337)         -- wide enough for most stat names beside their values in the longer languages
 CharacterPage.STATS_PAD = 10
 CharacterPage.FOOTER = 36
 CharacterPage.FOOT_LIFT = 8     -- the footer up off the window's bottom edge, like the other windows' footers
@@ -43,6 +46,14 @@ CharacterPage.STALE = Style.INK.OFF    -- a value not read yet
 -- The game's stat tooltips repainted in Daylight UI colors (StatText.Restyle).
 CharacterPage.TIP = { title = Style.INK.VALUE, body = Style.INK.TEXT, value = "pop", up = CharacterPage.UP, down = CharacterPage.DOWN }
 
+-- Retail's model stands under the columns, whose words reach over it, and its
+-- two weapons have their own spots.
+if DUI.IS_RETAIL then
+    CharacterPage.RIGHT_GAP = 16   -- the right column to the stats
+    CharacterPage.MODEL = { x = 265, y = -14, w = 262, h = 515 }
+    CharacterPage.WEAPONS = { { x = 222, y = -538, w = 254 }, { x = 490, y = -538, w = 272 } }
+end
+
 -- Where everything goes, as { x, y (down is negative), w, h } from the
 -- page's top left. ammo: the room the small ammo slot takes beside the
 -- ranged icon (0 or nil without): icons only keeps the row centered, with
@@ -50,7 +61,7 @@ CharacterPage.TIP = { title = Style.INK.VALUE, body = Style.INK.TEXT, value = "p
 -- Pure: tested without frames.
 function CharacterPage.Rects(width, height, names, ammo)
     local E, T, G = CharacterPage.EDGE, CharacterPage.TOP, CharacterPage.GAP
-    local icon = ns.Slots.ICON
+    local icon = CharacterPage.ICON
     local col = names and CharacterPage.COL or icon
     local gap = names and G or CharacterPage.ICON_GAP
     local bodyH = height - CharacterPage.FOOTER - CharacterPage.FOOT_LIFT
@@ -58,14 +69,17 @@ function CharacterPage.Rects(width, height, names, ammo)
     local R = {}
     R.stats = { x = statsX, y = -T, w = CharacterPage.STATS_W, h = bodyH - T - 4 }
     R.left = { x = E, y = -T, w = col }
-    R.right = { x = statsX - gap - col, y = -T, w = col }
+    R.right = { x = statsX - (names and CharacterPage.RIGHT_GAP or gap) - col, y = -T, w = col }
     local modelX = E + col + gap
     local slotsH = 8 * CharacterPage.ROW
     R.model = { x = modelX, y = -T, w = R.right.x - gap - modelX, h = slotsH - (CharacterPage.ROW - icon) }
+    if names and CharacterPage.MODEL then R.model = CharacterPage.MODEL end
     local rowY = -T - slotsH
     R.bottom = {}
     local n = #ns.Gear.BOTTOM
-    if names then
+    if names and CharacterPage.WEAPONS then
+        for i = 1, n do R.bottom[i] = CharacterPage.WEAPONS[i] end
+    elseif names then
         -- The icons centered under the model (the middle one at its center,
         -- the others evenly either side), in from the side columns: the main
         -- hand doesn't line up under the armor. The last one's words stop at
@@ -128,7 +142,7 @@ function CharacterPage.Place(page)
     put(page, page.model, R.model)
     ns.Model.Spread(R.model.x - R.left.x)   -- the model's box out under the slot columns
     if ns.Sidebar then ns.Sidebar.Place(page, R.stats) else put(page, page.stats, R.stats) end
-    page.stats.content:SetWidth(CharacterPage.STATS_W - 2 * CharacterPage.STATS_PAD)
+    if not page.stats.column then page.stats.content:SetWidth(CharacterPage.STATS_W - 2 * CharacterPage.STATS_PAD) end
     put(page, page.foot, R.footer)
 end
 
@@ -290,6 +304,7 @@ function CharacterPage.FadeOut(r)
 end
 
 function CharacterPage.RefreshStats(page)
+    if page.stats.column then return ns.StatColumn.RefreshStats(page) end
     local pane = page.stats
     local cfg = ns.module and ns.module.db or {}
     local _, class = UnitClass("player")
@@ -440,7 +455,8 @@ function CharacterPage.BuildFooter(page)
     sets:SetScript("OnClick", function()
         if ns.Sidebar then ns.Sidebar.Show("sets") elseif ns.Sets then ns.Sets.Toggle() end
     end)
-    -- Retail has the item level over the stats, so the durability starts the line.
+    -- Retail has the item level over the stats, so the durability starts the line,
+    -- there while another tab hides the stats' own.
     if ns.Sidebar then
         foot.dura:ClearAllPoints()
         foot.dura:SetPoint("LEFT", foot, "LEFT", 0, 0)
@@ -629,8 +645,9 @@ function CharacterPage.PadSetup(f)
 end
 
 function CharacterPage.Build(page)
-    page.slots = ns.Slots.MakeAll(page)
-    for _, h in pairs(page.slots) do
+    page.slots = ns.Slots.MakeAll(page, nil, nil, CharacterPage.ICON)
+    for key, h in pairs(page.slots) do
+        if ns.GearRow then ns.GearRow.Build(h, key == "MainHand" or key == "SecondaryHand") end
         h:SetScript("OnMouseUp", swapMenu)
         CharacterPage.PadSlot(h)
     end
@@ -640,8 +657,7 @@ function CharacterPage.Build(page)
     local base = page:GetFrameLevel() or 0
     page.model:SetFrameLevel(base)
     if ns.Model.scene then ns.Model.scene:SetFrameLevel(base) end
-    page.stats = CharacterPage.BuildStats(page)
-    if ns.Sidebar then ns.Sidebar.Build(page) end
+    if ns.Sidebar then ns.Sidebar.Build(page) else page.stats = CharacterPage.BuildStats(page) end
     page.foot = CharacterPage.BuildFooter(page)
     page:SetScript("OnUpdate", CharacterPage.OnUpdate)
     ns.Slots.Lend()
@@ -650,6 +666,7 @@ end
 -- The model rises with what's coming in: the whole window (still closed
 -- here, it shows after) or just this page on a tab switch.
 function CharacterPage.Open()
+    if ns.Week then ns.Week.Request() end
     ns.Model.SetUp(0)   -- the window and page move by their anchors and carry the model
 end
 
@@ -698,12 +715,19 @@ function CharacterPage.Refresh(page)
     local all = ns.Gear.All(cfg.repairAt)
     local opts = { itemLevel = cfg.itemLevel ~= false, levelInIcon = cfg.levelInIcon == true,
                    missingEnchants = cfg.missingEnchants == true }
+    if ns.GearRow then
+        local capped = ns.GearInfo.Capped()
+        opts.gear, opts.info = cfg.gear, {}
+        for key, e in pairs(all) do opts.info[key] = ns.GearInfo.Read(e, capped) end
+    end
     for key, h in pairs(page.slots) do
         if all[key] then ns.Slots.Paint(h, all[key], opts) end
     end
-    CharacterPage.PaintFooter(page, ns.Gear.Summary(all), cfg.repairAt)
+    local sum = ns.Gear.Summary(all)
+    CharacterPage.PaintFooter(page, sum, cfg.repairAt)
     ns.Model.Paint()
-    CharacterPage.RefreshStats(page)
+    if ns.StatColumn then ns.StatColumn.Refresh(page, all, opts.info, sum, cfg.repairAt)
+    else CharacterPage.RefreshStats(page) end
     if ns.Sidebar then ns.Sidebar.Refresh(page) end
     ns.Slots.Holding()
     DUI.AfterCombat(ns.Slots.Pin, "characterPin")

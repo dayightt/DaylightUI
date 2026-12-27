@@ -12,6 +12,21 @@ ns.DEFAULTS = {
     missingEnchants = false, -- a soft "No enchant" under gear that could have one
     scale = 1,
     frameStyle = DaylightUI.Style.LookDefaults(), -- borders, shadows and background, or General's (Style.LookOf)
+    -- Retail's gear rows (GearRow.lua).
+    gear = {
+        names = true,
+        level = "short",      -- long | short | number
+        track = "full",       -- full | rank | off
+        enchant = "stats",    -- full | short | stats | off
+        gems = "inline",      -- inline | icon | off
+        warnEnchant = true,
+        warnEmpty = true,
+        warnSocket = true,
+        size = { name = 14, level = 14, enchant = 14, alert = 13 },
+        fit = true,           -- a long line shrinks to its room
+        badgeCrafted = true,
+        badgeVenom = true,
+    },
     repairAt = 0.25,      -- a slot at or under this much durability says "Repair soon"
     gradient = true,      -- gradient bars, or plain fills when off
     statsOpen = "all",    -- "all", or "auto" for Attributes plus your class and spec's group

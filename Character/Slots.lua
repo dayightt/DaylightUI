@@ -185,11 +185,12 @@ function Slots.Make(parent, key, side, size, into)
 end
 
 -- into as in Slots.Make. unit decides whether there's an ammo slot (player by default).
-function Slots.MakeAll(parent, into, unit)
+-- size is the icons' size, Slots.ICON by default.
+function Slots.MakeAll(parent, into, unit, size)
     into = into or Slots.frames
-    for _, key in ipairs(ns.Gear.LEFT) do Slots.Make(parent, key, "left", nil, into) end
-    for _, key in ipairs(ns.Gear.RIGHT) do Slots.Make(parent, key, "right", nil, into) end
-    for _, key in ipairs(ns.Gear.BOTTOM) do Slots.Make(parent, key, "left", nil, into) end
+    for _, key in ipairs(ns.Gear.LEFT) do Slots.Make(parent, key, "left", size, into) end
+    for _, key in ipairs(ns.Gear.RIGHT) do Slots.Make(parent, key, "right", size, into) end
+    for _, key in ipairs(ns.Gear.BOTTOM) do Slots.Make(parent, key, "left", size, into) end
     -- Small ammo slot beside the ranged icon, placed by the page. Shown from the
     -- start so the game's ammo button gets borrowed correctly.
     if ns.Gear.AMMO then
@@ -212,6 +213,8 @@ local function natural(fs)
     if ok and type(w) == "number" and not DUI.IsSecret(w) then return w end
     return 0   -- not measurable (a secret): it is left on one line
 end
+
+Slots.Natural = natural
 
 -- Text beside the icon. Name and line are centered on it, or with an enchant
 -- all three lines span its height. A name too long for one line (h.wrap) takes two and
@@ -256,7 +259,7 @@ end
 -- long line under it ("Repair soon", "Broken" in a long language), so none ends in dots
 -- (a slot with an enchant has no room for one). The whole name is in the tooltip.
 function Slots.FitText(h)
-    if not h.entry then return end
+    if not h.entry or h.row then return end   -- a retail gear row fits its own words
     local lineless = h.lineFull == ""
     if lineless ~= (h.lineless == true) then
         h.lineless = lineless
@@ -302,14 +305,15 @@ function Slots.Layout(h, width, names, lead)
     else
         h.icon:SetPoint("LEFT", h, "LEFT", 0, 0)
     end
-    stack(h, h.three == true)
     local textW = math.max(0, width - h.px - gap)
+    h.names = names
+    if h.row then return ns.GearRow.Layout(h, textW) end
+    stack(h, h.three == true)
     h.name:SetWidth(textW)
     h.line:SetWidth(textW)
     h.enchant:SetWidth(textW)
     h.name:SetShown(names)
     h.line:SetShown(names)
-    h.names = names
     Slots.FitText(h)
 end
 
@@ -383,6 +387,11 @@ function Slots.Paint(h, e, opts)
         h.corner:SetWidth(w)
         local side = w + 2 * Slots.CORNER_BG_PAD
         h.cornerBg:SetSize(side, side)
+    end
+    if h.row then
+        ns.GearRow.Paint(h, e, opts, kind ~= "dim")
+        if h.over then Style.InkText(h.name, "VALUE") end
+        return
     end
     Slots.PaintEnchant(h, e, opts.missingEnchants == true and ns.Gear.MissingEnchant(e))
     Slots.FitText(h)
