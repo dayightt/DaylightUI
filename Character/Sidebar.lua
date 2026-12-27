@@ -23,7 +23,7 @@ Sidebar.panes = {}                -- id -> { build(parent) -> frame, refresh(), 
 Sidebar.tabs = {}
 
 local function label(id)
-    if id == "stats" then return PAPERDOLL_SIDEBAR_STATS or L["Stats"] end
+    if id == "stats" then return L["Stats"] end   -- the game's "Character Stats" is too long for the tab
     if id == "titles" then return PAPERDOLL_SIDEBAR_TITLES or L["Titles"] end
     return PAPERDOLL_SIDEBAR_SETS or L["Sets"]
 end

@@ -46,7 +46,7 @@ end
 
 local GLOBALS = { "GetHaste", "GetMasteryEffect", "GetVersatilityBonus", "GetLifesteal", "GetAvoidance", "GetSpeed",
     "GetShieldBlock", "LE_UNIT_STAT_STRENGTH", "LE_UNIT_STAT_AGILITY", "LE_UNIT_STAT_STAMINA", "LE_UNIT_STAT_INTELLECT",
-    "CR_VERSATILITY_DAMAGE_DONE", "CR_VERSATILITY_DAMAGE_TAKEN", "C_SpecializationInfo", "MAX_REPUTATION_REACTION", "GetCombatRating", "STAT_AVERAGE_ITEM_LEVEL", "STAT_AVERAGE_ITEM_LEVEL_TOOLTIP",
+    "CR_VERSATILITY_DAMAGE_DONE", "CR_VERSATILITY_DAMAGE_TAKEN", "C_SpecializationInfo", "MAX_REPUTATION_REACTION", "GetCombatRating", "STAT_AVERAGE_ITEM_LEVEL", "PAPERDOLL_SIDEBAR_STATS", "STAT_AVERAGE_ITEM_LEVEL_TOOLTIP",
     "RENOWN_LEVEL_LABEL", "REPUTATION_SORT_TYPE_SHOW_ALL", "REPUTATION_SORT_TYPE_ACCOUNT", "REPUTATION_CHECKBOX_SHOW_LEGACY_REPUTATIONS",
     "GetExpansionLevel", "GetServerExpansionLevel", "LE_EXPANSION_CLASSIC", "RenownRewardUtil", "ReputationUtil", "EmbeddedItemTooltip",
     "EJMicroButton", "EncounterJournal", "OpenEncounterJournalToJourney", "GetSpecializationInfoByID", "IsPlayerAtEffectiveMaxLevel" }
@@ -128,6 +128,7 @@ local function install(spec)
         return overall, equipped, S.retail.pvpLevel or overall
     end
     _G.STAT_AVERAGE_ITEM_LEVEL = "Item Level"
+    _G.PAPERDOLL_SIDEBAR_STATS = "Character Stats"
     _G.STAT_AVERAGE_ITEM_LEVEL_TOOLTIP = "The average item level of your best equipment."
 
     -- Reputation (Mainline ReputationFrame.lua): a faction is a friendship

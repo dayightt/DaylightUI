@@ -313,6 +313,7 @@ T.test("retail stats tab: the tabs fill the column, slanted between each other",
     local _, ns = load(gear({}))
     local S = ns.Sidebar
     local w, right = S.bar:GetWidth(), 0
+    T.eq(S.tabs.stats.text:GetText(), "Stats", "the game's \"Character Stats\" is too long for a third of the column")
     T.eq(w, 337)
     for i, id in ipairs(S.PANES) do
         local _, _, _, x = S.tabs[id]:GetPoint(1)
