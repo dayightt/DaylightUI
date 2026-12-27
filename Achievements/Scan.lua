@@ -5,8 +5,8 @@
 -- The earned ones go first: they are few, quick to read, and fill most of the first page.
 --
 -- Scan.Of(kind) -> { close = { { a, p } }, points, days = { [day] = n }, newest = { a } }
--- or nil before the earned ones are in. close is nil until it is known; until a new walk
--- ends it is the last one's, kept over a logout too.
+-- or nil before the earned ones are in. Until a new walk ends, close is the last one's, kept
+-- over a logout too; the very first time it is the closest seen so far, nil before any.
 
 local _, DUI = ...
 DUI.Achievements = DUI.Achievements or {}
@@ -16,11 +16,14 @@ local Scan = {}
 ns.Scan = Scan
 
 Scan.SLICE = 5          -- ms of each frame at most
+Scan.CALM = 2           -- the same with the last list to look at meanwhile
+Scan.TELL = 0.5         -- seconds between two looks at the closest so far
+Scan.START = 12         -- how many of the last list are read at once, on opening
 Scan.CLOSE = 100        -- how many "almost there" are kept
 Scan.NEWEST = 30
 Scan.DAYS = 30
-Scan.OLD = 300          -- seconds until it is walked again
-Scan.MOVED = 30         -- the same once steps moved on, which any kill can do
+Scan.OLD = 3600         -- seconds until it is walked again
+Scan.MOVED = 900        -- the same once steps moved on, which any kill can do
 
 local found = {}        -- by kind
 local walk              -- the walk going on
@@ -87,6 +90,7 @@ end
 local function remembered(kind)
     local out = {}
     for _, id in ipairs(saved()[kind] or {}) do
+        if #out == Scan.START then break end
         local a = ns.Data.Info(id)
         local p = a and not a.done and ns.Data.Progress(id)
         if p then out[#out + 1] = { a = a, p = p } end
@@ -102,7 +106,8 @@ local function begin(kind)
     table.sort(cats)
     local r = { days = {}, newest = {}, points = 0, got = {} }
     r.close = found[kind] and found[kind].close or remembered(kind)
-    walk = { kind = kind, cats = cats, c = 1, i = 0, r = r, close = {}, least = ns.Data.CLOSE_MIN, done = {} }
+    walk = { kind = kind, cats = cats, c = 1, i = 0, r = r, close = {}, least = ns.Data.CLOSE_MIN, done = {},
+        known = r.close ~= nil, told = 0 }
     if not found[kind] and r.close then found[kind] = { days = {}, newest = {}, got = {}, close = r.close } end
 end
 
@@ -117,6 +122,7 @@ local function look(w, a, cat)
     local p = ns.Data.Progress(a.id, w.least)
     if not (p and p.share >= w.least and p.share < 1) then return end
     w.close[#w.close + 1] = { a = a, p = p }
+    w.more = true
     -- With the list full, the last one on it is what the next has to beat.
     if #w.close >= 2 * Scan.CLOSE then
         cut(w.close, closer, Scan.CLOSE)
@@ -156,13 +162,26 @@ local function step()
     return true
 end
 
+-- Nothing known from before: the closest so far, now and then, instead of a wait.
+local function tell(w)
+    local now = GetTime()
+    if w.known or not (w.rest and w.more) or now - w.told < Scan.TELL then return end
+    w.told, w.more = now, false
+    cut(w.close, closer, 2 * Scan.CLOSE)
+    local so = {}
+    for i = 1, math.min(#w.close, Scan.CLOSE) do so[i] = w.close[i] end
+    w.r.close = so
+    ns.Window.Refresh("scan")
+end
+
 local driver            -- Scan.driver, made at the first walk
 local function tick()
     if InCombatLockdown() then return end
-    local t0 = debugprofilestop()
+    local t0, slice = debugprofilestop(), walk.known and math.min(Scan.CALM, Scan.SLICE) or Scan.SLICE
     repeat
         if not step() then driver:Hide() return end
-    until debugprofilestop() - t0 > Scan.SLICE
+    until debugprofilestop() - t0 > slice
+    tell(walk)
 end
 
 -- The window shows kind's list: walk it, unless what's known is fresh enough.

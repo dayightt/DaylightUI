@@ -448,6 +448,28 @@ T.test("achievements: this month and the days fill before the slow part, and the
     clean()
 end)
 
+T.test("achievements: the first time, the closest so far show while it looks on", function()
+    local ns = load()
+    local slice, real, now = ns.Scan.SLICE, GetTime, GetTime()
+    _G.GetTime = function() return now end
+    ns.Scan.SLICE = -1
+    open(ns)
+    local O, d = ns.View.mine.first, ns.Scan.driver
+    local fn, n, early = d:GetScript("OnUpdate"), 0, nil
+    while d:IsShown() and n < 200 do
+        fn(d, 0.03); now = now + 1; frame(1); n = n + 1
+        if d:IsShown() and O.close[1]:IsShown() then early = true; T.eq(O.wait:GetText(), "") end
+    end
+    T.truthy(early, "something to see before it is done")
+    T.eq(O.close[1].a.id, 503, "and the right one leads at the end")
+    -- A kill moves steps on: opening again a minute later doesn't walk it all again.
+    AW.Key(); frame(20); ns.Scan.Moved(); now = now + 60
+    AW.Key(); frame(3)
+    T.falsy(d:IsShown())
+    _G.GetTime, ns.Scan.SLICE = real, slice
+    clean()
+end)
+
 T.test("achievements: one that can't make the list isn't read to its end", function()
     local ns = load()
     local real, reads = GetAchievementCriteriaInfo, 0
