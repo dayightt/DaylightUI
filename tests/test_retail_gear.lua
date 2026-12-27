@@ -325,23 +325,99 @@ T.test("retail stats tab: the tabs fill the column, slanted between each other",
     clean()
 end)
 
-T.test("retail stats tab: a bar per stat, as long as it is against the highest", function()
-    local _, ns = load(gear({}, { specIndex = 3 }))
+-- Haste past its first breakpoint, mastery short of it although its percent is higher.
+local function past(more)
+    local R = CW.state.retail
+    R.haste, R.mastery, R.versatility, R.versatilityFlat = 36.4, 47.93, 6.15, 0
+    R.bonus, R.ratings = { [9] = 15.97, [18] = 34.6, [26] = 27.2 }, { [9] = 717, [18] = 1840, [26] = 1253, [29] = 98 }
+    for k, v in pairs(more or {}) do R[k] = v end
+    stub.character.Window.Refresh(); stub.RunTimers()
+end
+local function small(ns)
+    local out = {}
+    for _, r in ipairs(column(ns).small) do if r:IsShown() then out[#out + 1] = r; out[r.row.id] = r end end
+    return out
+end
+local function isWarn(fs)
+    local r, g, b = fs:GetTextColor()
+    local c = stub.addon.Style.INK.WARN
+    return math.abs(r - c[1]) + math.abs(g - c[2]) + math.abs(b - c[3]) < 0.01
+end
+
+T.test("retail stats tab: four big rows, and only the one past a breakpoint says so", function()
+    local DUI, ns = load(gear({}, { specIndex = 3 }))
+    stub.addon = DUI
+    past()
     local b = bars(ns)
-    local _, top = b.mastery:GetMinMaxValues()
-    T.eq(top, 31.25); T.eq(b.mastery:GetValue(), 31.25); T.eq(b.haste:GetValue(), 12.4)
-    T.eq(b.haste.value:GetText(), "12.40%")
-    T.eq(b[1]:GetHeight(), 33)
+    T.eq(#b, 4)
+    T.eq(b[1]:GetHeight(), 42)
+    T.eq(b.haste.value:GetText(), "36.4%"); T.eq(b.mastery.value:GetText(), "47.9%")
+    T.truthy(isWarn(b.haste.value)); T.falsy(isWarn(b.mastery.value), "only what gear gives counts")
+    T.eq(b.haste.worth:GetText(), "worth 90%"); T.eq(b.haste.worth:GetAlpha(), 1); T.eq(b.haste.wash:GetAlpha(), 1)
+    T.eq(b.mastery.worth:GetAlpha(), 0); T.eq(b.mastery.wash:GetAlpha(), 0)
+    past({ bonus = { [9] = 15.97, [18] = 47, [26] = 29.99 } })
+    T.eq(b.haste.worth:GetText(), "worth 70%", "on the third breakpoint")
+    T.eq(b.mastery.worth:GetAlpha(), 0)
+    past({ bonus = { [9] = 15.97, [18] = 12, [26] = 27 } })
+    T.falsy(isWarn(b.haste.value), "gear swapped away: calm again"); T.eq(b.haste.wash:GetAlpha(), 0)
     clean()
 end)
 
-T.test("retail stats tab: in a fight the bars take hidden numbers, scaled as before", function()
-    local _, ns = load(gear({}))
+T.test("retail stats tab: the hover says what each breakpoint is worth and the rating to the next", function()
+    local DUI, ns = load(gear({}, { specIndex = 3 }))
+    past()
+    local text
+    local function record(fn)
+        local rows, line, double = {}, GameTooltip.AddLine, GameTooltip.AddDoubleLine
+        GameTooltip.AddLine = function(_, l) rows[#rows + 1] = tostring(l) end
+        GameTooltip.AddDoubleLine = function(_, l, r) rows[#rows + 1] = tostring(l) .. "=" .. tostring(r) end
+        fn()
+        GameTooltip.AddLine, GameTooltip.AddDoubleLine = line, double
+        text = table.concat(rows, " | ")
+    end
+    local function hover(id)
+        local r = bars(ns)[id] or small(ns)[id]
+        record(function() r:GetScript("OnEnter")(r) end)
+        return r
+    end
+    hover("haste")
+    T.truthy(text:find("34.6%%"), text); T.truthy(text:find("%+257"), text)
+    -- Haste and what else speeds you up multiply: 1.39 * 1.364 / 1.346.
+    T.truthy(text:find("40.9%%"), text); T.truthy(text:find("80%%"), text)
+    hover("mastery")
+    T.truthy(text:find("50.7%%"), text)
+    -- The game's mastery hover redraws itself while it shows: the lines come back with it.
+    local old, oldShow = _G.PaperDollFrame_SetMastery, _G.PaperDollStatTooltip
+    _G.PaperDollStatTooltip = function() end
+    local function enter(f) f.UpdateTooltip = f.onEnterFunc; GameTooltip:SetText("Mastery"); GameTooltip:Show() end
+    _G.PaperDollFrame_SetMastery = function(f) f.onEnterFunc = enter end
+    local m = hover("mastery")
+    T.truthy(text:find("50.7%%"), text)
+    record(function() m:UpdateTooltip() end)
+    T.truthy(text:find("50.7%%"), "after a redraw: " .. text)
+    _G.PaperDollFrame_SetMastery, _G.PaperDollStatTooltip = old, oldShow
+    past({ masteryCoef = 1.5, mastery = 60 })
+    hover("mastery")
+    T.truthy(text:find("40.8%%"), "from gear, as your spec's mastery counts it: " .. text)
+    T.truthy(text:find("64.2%%"), text)
+    past({ bonus = { [9] = 15.97, [18] = 0, [26] = 27.2 }, ratings = {}, haste = 3 })
+    hover("haste")
+    T.falsy(text:find("inf") or text:find("nan"), text)
+    CW.state.secret = true
+    stub.character.Window.Refresh(); stub.RunTimers()
+    hover("haste")
+    T.falsy(text:find("Breakpoints"), "a fight hides the numbers: " .. text)
+    clean()
+end)
+
+T.test("retail stats tab: in a fight the hidden numbers go to the text and amber stays", function()
+    local DUI, ns = load(gear({}, { specIndex = 3 }))
+    stub.addon = DUI
+    past()
     CW.state.secret = true
     stub.FireEvent("UNIT_AURA", "player"); stub.RunTimers()
-    local _, top = bars(ns).mastery:GetMinMaxValues()
-    T.eq(top, 31.25)
-    T.truthy(issecretvalue(bars(ns).haste:GetValue()), "the hidden number itself went to the bar")
+    local b = bars(ns)
+    T.truthy(isWarn(b.haste.value)); T.eq(b.haste.worth:GetText(), "worth 90%"); T.falsy(isWarn(b.mastery.value))
     clean()
 end)
 
@@ -355,19 +431,22 @@ T.test("retail stats tab: first opened in a fight it still draws", function()
     clean()
 end)
 
-T.test("retail stats tab: a tank's ten bars thin until the week fits under them", function()
-    local _, ns = load(gear({}, { week = week() }))
-    local R = CW.state.retail
-    R.leech, R.avoidance, R.speed = 3, 2, 1
+T.test("retail stats tab: a tank's small stats take two lines and the week still fits", function()
+    local DUI, ns = load(gear({ Neck = item("A", { track = MYTH }) }, { week = week() }))
+    stub.addon = DUI
     CW.state.stats.dodge, CW.state.stats.parry, CW.state.stats.block = 9, 8, 20
     C_PaperDollInfo.OffhandHasShield = function() return true end
-    ns.Window.Refresh(); stub.RunTimers()
-    local b, pane = bars(ns), column(ns)
-    T.eq(#b, 10)
-    T.truthy(b[1]:GetHeight() < 33 and b[1]:GetHeight() >= 21, b[1]:GetHeight())
+    past({ leech = 11, avoidance = 2, speed = 1, bonus = { [9] = 10, [17] = 11, [18] = 31, [21] = 2, [14] = 1, [26] = 20 } })
+    local b, s, pane = bars(ns), small(ns), column(ns)
+    T.eq(#b, 4); T.eq(#s, 6)
+    T.truthy(pane.week.crest:IsShown(), "all four week rows")
+    T.eq(s.leech.value:GetText(), "11%"); T.truthy(isWarn(s.leech.value), "leech's first breakpoint is 10")
+    T.falsy(isWarn(s.block.value), "block has none")
     T.truthy(pane.content:GetHeight() <= pane:GetHeight() - 2 * ns.StatColumn.TOP, pane.content:GetHeight() .. " in " .. pane:GetHeight())
-    pane.bar.Update(); stub.RunTimers()
-    T.eq(pane.bar:GetAlpha(), 0, "it all fits: no scroll bar")
+    T.eq(pane.bar.max or 0, 0, "the bar knows it all fits without being told")
+    T.eq(pane.bar:GetAlpha(), 0, "it all fits: no scroll bar, content " .. pane.content:GetHeight() .. " view " .. pane.scroll:GetHeight())
+    past({ leech = 0, avoidance = 0, speed = 0 })
+    T.eq(#small(ns), 3 + (small(ns).speed and 1 or 0), "a stat you have none of leaves")
     clean()
 end)
 

@@ -109,11 +109,13 @@ local function install(spec)
     _G.GetCombatRatingBonus = function(cr)
         if cr == 29 then return secret(S.retail.versatility) end
         if cr == 31 then return secret(S.retail.versatility / 2) end
+        -- What a stat's rating gives, after the game's own steps (S.retail.bonus).
+        if S.retail.bonus and S.retail.bonus[cr] then return secret(S.retail.bonus[cr]) end
         return rating(cr)
     end
     _G.GetVersatilityBonus = function() return secret(S.retail.versatilityFlat) end
     _G.GetHaste = function() return secret(S.retail.haste) end
-    _G.GetMasteryEffect = function() return secret(S.retail.mastery), secret(1) end
+    _G.GetMasteryEffect = function() return secret(S.retail.mastery), secret(S.retail.masteryCoef or 1) end
     _G.GetLifesteal = function() return secret(S.retail.leech) end
     _G.GetAvoidance = function() return secret(S.retail.avoidance) end
     _G.GetSpeed = function() return secret(S.retail.speed) end

@@ -1,6 +1,6 @@
--- Retail's Stats tab: your main stats beside the item level, a colored bar for each
--- of the others as long as it is against your highest, what your gear still needs,
--- and how far this week is.
+-- Retail's Stats tab: your main stats beside the item level, a big number for each
+-- of the four your gear raises (amber once a point of it is worth less), the small
+-- ones in a line, what your gear still needs, and how far this week is.
 
 local _, DUI = ...
 DUI.Char = DUI.Char or {}   -- the character window's own namespace
@@ -15,25 +15,22 @@ ns.StatColumn = Column
 Column.PAD, Column.TOP = 16, 4
 Column.HERO_W, Column.HERO_ROW, Column.HERO_ROW_TIGHT = 190, 24, 22
 Column.HERO_GAP = 6                  -- a main stat's name to its number
-Column.BAR, Column.BAR_MIN = 33, 21      -- a tank has ten of them: they thin before the column scrolls
-Column.BAR_GAP, Column.BAR_GAP_MIN = 5, 3
+Column.ROW, Column.ROW_MIN = 42, 30      -- they thin before the column scrolls
+Column.ROW_GAP = 4
+Column.WORDS = 14                    -- a row's words in from its ends
+Column.NUMBER = 24                   -- a row's percent
+Column.WORTH_GAP = 12                -- "worth 90%" to the percent
+Column.SMALL_TOP, Column.SMALL_H, Column.SMALL_GAP = 14, 18, 6
+Column.SMALL_EACH = 3                -- small stats to a line
 Column.LEAN = 0.2493                 -- how far a slanted end runs per unit of height
-Column.WORDS = 14                    -- a bar's words in from its ends
 Column.HEAD_TOP, Column.HEAD_H, Column.HEAD_BOTTOM = 16, 15, 9
 Column.TILE_H, Column.TILE_GAP, Column.TILE_PAD = 53, 6, 10
 Column.WEEK_ROW, Column.WEEK_GAP = 18, 7
 Column.PIP, Column.PIP_GAP, Column.PIP_GROUP = 15, 4, 6
 Column.TRACK = { 1, 1, 1, 0.04 }
 Column.PIP_OFF = { 1, 1, 1, 0.08 }
-Column.FILL_FROM, Column.FILL_TO = 0.25, 0.8   -- a fill's strength at its two ends
-Column.TOP_GUESS = 50                -- the longest bar's percent until a stat could be read
-
-local function rgb(r, g, b) return { r / 255, g / 255, b / 255 } end
-Column.COLOR = {
-    crit = rgb(199, 90, 120), haste = rgb(208, 162, 76), mastery = rgb(143, 107, 216), versatility = rgb(79, 174, 156),
-    leech = rgb(111, 154, 90), avoidance = rgb(95, 134, 184), speed = rgb(184, 160, 92), dodge = rgb(95, 163, 184),
-    parry = rgb(184, 122, 92), block = rgb(138, 147, 166),
-}
+Column.WASH = 0.22                   -- the amber's strength at a row's far end
+Column.MAIN = { crit = true, haste = true, mastery = true, versatility = true }
 
 local function hideTip() if type(GameTooltip) == "table" then GameTooltip:Hide() end end
 
@@ -47,16 +44,11 @@ end
 
 -- The words of a stat ---------------------------------------------------------------
 
-local function words(r, inset)
-    r.value = Style.Text(r, Style.SIZE.head, "RIGHT")
+local function words(r, inset, size)
+    r.value = Style.Text(r, size or Style.SIZE.head, "RIGHT")
     r.value:SetPoint("RIGHT", r, "RIGHT", -inset, 0)
     r.value:SetWordWrap(false)
-    r.rating = Style.Text(r, Style.SIZE.tiny, "RIGHT")
-    r.rating:SetWordWrap(false)
-    Style.InkText(r.rating, "LABEL")
-    r.rating:SetPoint("RIGHT", r.value, "LEFT", -ns.CharacterPage.RATING_GAP, 0)
-    r.rating:Hide()
-    r.label = Style.Text(r, Style.SIZE.head, "LEFT")
+    r.label = Style.Text(r, size and Style.SIZE.title or Style.SIZE.head, "LEFT")
     r.label:SetWordWrap(false)
 end
 
@@ -65,8 +57,6 @@ local function fill(r, row, plain)
     r.row = row
     r.label:SetText(row.label)
     ns.Stats.Paint(r.value, row)
-    r.rating:SetShown(row.rating ~= nil)
-    if row.rating then r.rating:SetText(ns.List.Number(row.rating)) end
     local P = ns.CharacterPage
     local c = row.stale and P.STALE or row.buff == "up" and P.UP or row.buff == "down" and P.DOWN or plain
     DUI.Palette.Paint(r.value, "SetTextColor", c or { Style.Pop() }, 1)
@@ -86,32 +76,90 @@ local function heroRow(pane, i)
     return r
 end
 
-local function barRow(pane, i)
+-- Under the game's own hover: how much your gear gives, and every breakpoint as the
+-- percent you'd have there. A fight hides the numbers, so then there's nothing to add.
+local function pointsTip(r)
+    local b = ns.Breakpoints.Read(r.row)
+    if not b then return end
+    local Tips, INK = DUI.Tips, Style.INK
+    local function pct(v) return string.format("%.1f%%", v) end
+    Tips.Clear()
+    Tips.Gap()
+    Tips.Line(L["From your gear"], pct(b.gear))
+    Tips.Line(L["Each point is worth"], b.worth .. "%", b.worth < 100 and INK.WARN or INK.GOOD)
+    if b.need then Tips.Line(L["Rating to the next breakpoint"], "+" .. ns.List.Number(b.need), { Style.Pop() }) end
+    Tips.Gap()
+    Tips.Sub(L["Breakpoints"])
+    for _, p in ipairs(b.list) do
+        Tips.Line(string.format(L["Past %s"], pct(p.total)), string.format(L["worth %d%%"], p.worth), p.past and INK.WARN or INK.LABEL)
+    end
+    Tips.Flush(GameTooltip)
+    GameTooltip:Show()
+end
+
+local function bigRow(pane, i)
     local r = pane.groups.enhancements.rows[i]
     if r then return r end
-    r = Style.Bar(pane.content)
-    words(r, Column.WORDS)
+    r = CreateFrame("Frame", nil, pane.content)
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints()
+    DUI.Palette.Paint(r.bg, "SetColorTexture", Column.TRACK)
+    r.wash = r:CreateTexture(nil, "BORDER")
+    r.wash:SetTexture("Interface\\Buttons\\WHITE8X8")
+    r.wash:SetAllPoints()
+    r.wash:SetAlpha(0)
+    words(r, Column.WORDS, Column.NUMBER)
+    r.worth = Style.Text(r, Style.SIZE.body, "RIGHT")
+    r.worth:SetWordWrap(false)
+    r.worth:SetPoint("RIGHT", r.value, "LEFT", -Column.WORTH_GAP, 0)
+    r.worth:SetAlpha(0)
+    Style.InkText(r.worth, "WARN")
     Style.InkText(r.label, "TEXT")
     r.label:SetPoint("LEFT", r, "LEFT", Column.WORDS, 0)
-    r.label:SetPoint("RIGHT", r.rating, "LEFT", -ns.CharacterPage.RATING_GAP, 0)
-    Style.Clip(r, r:GetStatusBarTexture(), "outer", nil, "left")
-    Style.Clip(r, Style.BarBack(r), "outer")
+    r.label:SetPoint("RIGHT", r.worth, "LEFT", -Column.HERO_GAP, 0)
+    r.MoreTip = pointsTip
     hoverable(r, ns.CharacterPage.StatTip)
     pane.groups.enhancements.rows[i] = r
     return r
 end
 
-local function colorBar(r)
-    local c = Column.COLOR[r.row.id] or Style.NEUTRAL
-    r.painted = r.row.id
-    Style.SetBarColor(r, c[1], c[2], c[3])
-    local tex = r:GetStatusBarTexture()
-    if tex.SetGradient and CreateColor then
-        tex:SetVertexColor(1, 1, 1, 1)
-        Style.Gradient(tex, "HORIZONTAL", c[1], c[2], c[3], Column.FILL_FROM, c[1], c[2], c[3], Column.FILL_TO)
+local function smallStat(pane, i)
+    local r = pane.small[i]
+    if r then return r end
+    r = CreateFrame("Frame", nil, pane.content)
+    r.label = Style.Text(r, Style.SIZE.head, "LEFT")
+    r.label:SetWordWrap(false)
+    Style.InkText(r.label, "LABEL")
+    r.value = Style.Text(r, Style.SIZE.head, "LEFT")
+    r.value:SetWordWrap(false)
+    -- The last of a line ends at the column's right edge.
+    if i % Column.SMALL_EACH == 0 then
+        r.value:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+        r.label:SetPoint("RIGHT", r.value, "LEFT", -Column.HERO_GAP, 0)
+    else
+        r.label:SetPoint("LEFT", r, "LEFT", 0, 0)
+        r.value:SetPoint("LEFT", r.label, "RIGHT", Column.HERO_GAP, 0)
     end
-    local t = Column.TRACK
-    Style.BarBack(r):SetVertexColor(t[1], t[2], t[3], t[4])
+    r.MoreTip = pointsTip
+    hoverable(r, ns.CharacterPage.StatTip)
+    pane.small[i] = r
+    return r
+end
+
+-- Amber once a point is worth less than a full one. In a fight the last answer stays.
+local function mark(pane, r, row)
+    local worth = ns.Breakpoints.Worth(row)
+    local past = worth ~= nil and worth < 100
+    if past then
+        r.worth:SetText(string.format(L["worth %d%%"], worth))
+        local c = Style.INK.WARN
+        Style.Gradient(r.wash, "HORIZONTAL", c[1], c[2], c[3], 0, c[1], c[2], c[3], Column.WASH)
+    end
+    -- A row that now stands for another stat, or a closed window, takes it at once.
+    local dur = (r.marked ~= row.id or not pane:IsVisible()) and 0 or Motion.NORMAL
+    r.marked = row.id
+    Motion.AlphaTo(r.wash, past and 1 or 0, dur)
+    Motion.AlphaTo(r.worth, past and 1 or 0, dur)
 end
 
 -- Headings, tiles and the week ---------------------------------------------------------
@@ -237,6 +285,7 @@ function Column.Build(page, hero)
     pane.scroll:SetScrollChild(pane.content)
     pane.bar = DUI.Widgets.Scroll(pane.scroll, { x = (P - DUI.Widgets.SCROLL.width) / 2, step = ns.CharacterPage.WHEEL, whole = true })
     pane.groups = { attributes = { rows = {} }, enhancements = { rows = {} } }
+    pane.small = {}
     pane.gearHead, pane.weekHead = heading(pane, L["Your gear"]), heading(pane, L["This week"])
     pane.tiles = { enchant = tile(pane, L["No enchant"]), socket = tile(pane, L["Empty socket"]), durability = tile(pane, L["Durability"]) }
     pane.week = {
@@ -246,9 +295,6 @@ function Column.Build(page, hero)
         tier = weekRow(pane, L["Tier set"], tierTip),
     }
     buildPips(pane.week.vault)
-    -- The bars grow in each time the stats come up.
-    pane:SetScript("OnShow", function() pane.grow = true end)
-    pane.grow = true
     return pane
 end
 
@@ -259,29 +305,34 @@ local function place(pane, f, y, h)
     return y + h
 end
 
--- Everything down the column, for this many bars. Returns nothing when it stands already.
-local function layout(pane, bars)
+-- Everything down the column, for this many big rows and small stats. Returns nothing when it stands already.
+local function layout(pane, bigs, smalls)
     local room = pane:GetHeight() - 2 * Column.TOP
     local crest = pane.week.crest.data ~= nil
-    if pane.laidBars == bars and pane.laidRoom == room and pane.laidWeek == pane.capped and pane.laidCrest == crest then return end
-    pane.laidBars, pane.laidRoom, pane.laidWeek, pane.laidCrest = bars, room, pane.capped, crest
+    if pane.laidBigs == bigs and pane.laidSmalls == smalls and pane.laidRoom == room and pane.laidWeek == pane.capped and pane.laidCrest == crest then return end
+    pane.laidBigs, pane.laidSmalls, pane.laidRoom, pane.laidWeek, pane.laidCrest = bigs, smalls, room, pane.capped, crest
     local head = Column.HEAD_TOP + Column.HEAD_H + Column.HEAD_BOTTOM
     local week = { pane.week.vault, pane.week.rating }
     if crest then week[#week + 1] = pane.week.crest end
     week[#week + 1] = pane.week.tier
     local below = head + Column.TILE_H
     if pane.capped then below = below + head + #week * Column.WEEK_ROW + (#week - 1) * Column.WEEK_GAP end
-    local h, gap = Column.BAR, Column.BAR_GAP
-    if bars > 0 and bars * h + (bars - 1) * gap > room - below then
-        gap = Column.BAR_GAP_MIN
-        h = math.max(Column.BAR_MIN, math.min(Column.BAR, math.floor((room - below - (bars - 1) * gap) / bars)))
+    local lines = math.ceil(smalls / Column.SMALL_EACH)
+    if lines > 0 then below = below + Column.SMALL_TOP + lines * Column.SMALL_H + (lines - 1) * Column.SMALL_GAP end
+    local h, gaps = Column.ROW, math.max(bigs - 1, 0) * Column.ROW_GAP
+    if bigs > 0 and bigs * h + gaps > room - below then
+        h = math.max(Column.ROW_MIN, math.floor((room - below - gaps) / bigs))
     end
     local y = 0
-    for i = 1, bars do
-        local r = pane.groups.enhancements.rows[i]
-        y = place(pane, r, y + (i > 1 and gap or 0), h)
-        Style.Slant(r, "both", h * Column.LEAN, nil, "left")
-        Style.AngleFill(r, "right", h * Column.LEAN)
+    for i = 1, bigs do y = place(pane, pane.groups.enhancements.rows[i], y + (i > 1 and Column.ROW_GAP or 0), h) end
+    if lines > 0 then y = y + Column.SMALL_TOP end
+    for i = 1, smalls do
+        local r, at = pane.small[i], (i - 1) % Column.SMALL_EACH
+        local cell = pane.width / Column.SMALL_EACH
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", pane.content, "TOPLEFT", at * cell, -y)
+        r:SetSize(cell, Column.SMALL_H)
+        if i == smalls or at == Column.SMALL_EACH - 1 then y = y + Column.SMALL_H + (i < smalls and Column.SMALL_GAP or 0) end
     end
     y = place(pane, pane.gearHead, y + Column.HEAD_TOP, Column.HEAD_H) + Column.HEAD_BOTTOM
     local w = (pane.width - 2 * Column.TILE_GAP) / 3
@@ -302,20 +353,7 @@ local function layout(pane, bars)
     pane.content:SetHeight(math.max(y, 1))
 end
 
--- The highest percent you have, which the longest bar stands for. A fight hides the
--- numbers, so the last one read stays until they come back.
-local function highest(pane, rows)
-    local top = 0
-    for _, row in ipairs(rows) do
-        local v = row.values and row.values[1]
-        if row.secret or DUI.IsSecret(v) then return pane.top or Column.TOP_GUESS end
-        if type(v) == "number" then top = math.max(top, v) end
-    end
-    pane.top = top > 0 and top or nil
-    return pane.top or Column.TOP_GUESS
-end
-
-function Column.RefreshStats(page, repaint)
+function Column.RefreshStats(page)
     local pane = page.stats
     local hero, rows = ns.Stats.Read("attributes"), ns.Stats.Read("enhancements")
     local rowH = #hero > 3 and Column.HERO_ROW_TIGHT or Column.HERO_ROW
@@ -330,28 +368,24 @@ function Column.RefreshStats(page, repaint)
     end
     for i = #hero + 1, #pane.groups.attributes.rows do pane.groups.attributes.rows[i]:Hide() end
 
-    for i, row in ipairs(rows) do
-        fill(barRow(pane, i), row, Style.INK.VALUE)
-        pane.groups.enhancements.rows[i]:Show()
-    end
-    for i = #rows + 1, #pane.groups.enhancements.rows do pane.groups.enhancements.rows[i]:Hide() end
-    layout(pane, #rows)
-
-    local most, grow = highest(pane, rows), pane.grow and pane:IsVisible()
-    for i, row in ipairs(rows) do
-        local r = pane.groups.enhancements.rows[i]
-        if repaint or r.painted ~= row.id then colorBar(r) end
-        local v = row.values and row.values[1]
-        if type(v) == "nil" then v = 0 end
-        Style.SetBarRange(r, 0, most)
-        if grow then
-            r:SetValue(0)
-            Style.GlideBar(r, v)
+    local bigs, smalls = 0, 0
+    for _, row in ipairs(rows) do
+        local worth, r = ns.Breakpoints.Worth(row), nil
+        if Column.MAIN[row.id] then
+            bigs = bigs + 1
+            r, row.fmt = bigRow(pane, bigs), "%.1f%%"
+            mark(pane, r, row)
         else
-            Style.SetBarValue(r, v, not pane:IsVisible())
+            smalls = smalls + 1
+            r, row.fmt = smallStat(pane, smalls), "%.0f%%"
         end
+        fill(r, row, worth and worth < 100 and Style.INK.WARN or Style.INK.TEXT)
+        r:Show()
     end
-    if grow then pane.grow = nil end
+    for i = bigs + 1, #pane.groups.enhancements.rows do pane.groups.enhancements.rows[i]:Hide() end
+    for i = smalls + 1, #pane.small do pane.small[i]:Hide() end
+    layout(pane, bigs, smalls)
+
     for _, list in ipairs({ hero, rows }) do
         for _, row in ipairs(list) do
             -- A battleground's hidden stats come back when it ends, with no stat event to say so.
@@ -414,5 +448,5 @@ function Column.Refresh(page, all, infos, sum, repairAt)
         Motion.Roll(W.tier.value, string.format(L["%d of %d"], t.n, t.all))
         Style.InkText(W.tier.value, t.n > 0 and "pop" or "OFF")
     end
-    Column.RefreshStats(page, true)
+    Column.RefreshStats(page)
 end

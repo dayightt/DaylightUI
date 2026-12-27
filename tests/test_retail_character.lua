@@ -317,7 +317,7 @@ T.test("retail stats: the item level hover says overall, equipped and PvP as the
     T.falsy(string.find(table.concat(ns.Sidebar.LevelTip(), " | "), "PvP", 1, true), "no PvP line when it is the same")
 end)
 
-T.test("retail stats: a percent shows its rating beside it, none where the game has none", function()
+T.test("retail stats: a percent knows its rating, none where the game has none", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
     local S = ns.Stats
     CW.state.retail.ratings = { [18] = 1840, [26] = 3310, [29] = 720, [9] = 2940 }
@@ -334,9 +334,7 @@ T.test("retail stats: a percent shows its rating beside it, none where the game 
     for _, r in ipairs(page.stats.groups.enhancements.rows) do
         if r.row and r.row.id == "haste" then found = r end
     end
-    T.eq(found.rating:GetText(), "1,840")
-    T.eq(found.rating:IsShown(), true)
-    for _, r in ipairs(page.stats.groups.attributes.rows) do T.falsy(r.rating:IsShown(), "attributes have none") end
+    T.eq(found.value:GetText(), "12.4%", "one decimal: the hover has the rest")
 end)
 
 T.test("retail stats: a rating that is secret in a fight keeps its last value", function()
@@ -351,14 +349,14 @@ end)
 
 T.test("retail stats: speed repaints on its own event, a spec switch too", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
-    CW.state.retail.speed = 9.5
+    CW.state.retail.speed = 9.3
     stub.FireEvent("SPEED_UPDATE"); stub.RunTimers()
     local page = ns.window.pages.character
     local seen
-    for _, r in ipairs(page.stats.groups.enhancements.rows) do
+    for _, r in ipairs(page.stats.small) do
         if r:IsShown() and r.row.id == "speed" then seen = r.value:GetText() end
     end
-    T.eq(seen, "9.50%")
+    T.eq(seen, "9%")
     CW.state.specIndex = 1
     stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED"); stub.RunTimers()
     T.eq(page.stats.groups.attributes.rows[1].row.id, "int")
@@ -640,8 +638,10 @@ end)
 T.test("retail stats: each row's hover is the game's text", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
     local made, asked = {}, {}
-    for _, group in ipairs(ns.Stats.GROUPS) do
-        for _, r in ipairs(ns.window.pages.character.stats.groups[group].rows) do
+    local stats = ns.window.pages.character.stats
+    local lists = { stats.groups.attributes.rows, stats.groups.enhancements.rows, stats.small }
+    for _, list in ipairs(lists) do
+        for _, r in ipairs(list) do
             if r:IsShown() and r.row then
                 T.eq(type(r.row.game), "string", r.row.id .. " knows the game's function")
                 if not _G[r.row.game] then
@@ -653,8 +653,8 @@ T.test("retail stats: each row's hover is the game's text", function()
         end
     end
     _G.PaperDollStatTooltip = function(f) GameTooltip:SetOwner(f, "ANCHOR_RIGHT"); GameTooltip:SetText(f.tooltip); GameTooltip:Show() end
-    for _, group in ipairs(ns.Stats.GROUPS) do
-        for _, r in ipairs(ns.window.pages.character.stats.groups[group].rows) do
+    for _, list in ipairs(lists) do
+        for _, r in ipairs(list) do
             if r:IsShown() and r.row then ns.CharacterPage.StatTip(r); T.truthy(asked[r.row.game], r.row.id) end
         end
     end

@@ -134,6 +134,7 @@ Character\GearInfo.lua
 Character\Week.lua
 Character\Stats.lua
 Character\StatText.lua
+Character\Breakpoints.lua
 Character\Window.lua
 Character\Follow.lua
 Character\Slots.lua

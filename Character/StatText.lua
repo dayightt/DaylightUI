@@ -234,6 +234,7 @@ function StatText.GameTip(owner, row, look)
     end
     if not pcall(owner.onEnterFunc or show, owner) then return false end
     StatText.Restyle(GameTooltip, look)
+    if owner.MoreTip then owner:MoreTip() end   -- a row's own lines under the game's
     StatText.KeepStyled(owner, look)
     return true
 end
@@ -247,7 +248,10 @@ function StatText.KeepStyled(owner, look)
     if type(redraw) ~= "function" then return end
     local function update(self)
         if InCombatLockdown() or DUI.Restricted() then return end
-        if pcall(redraw, self) then StatText.Restyle(GameTooltip, look) end
+        if pcall(redraw, self) then
+            StatText.Restyle(GameTooltip, look)
+            if self.MoreTip then self:MoreTip() end
+        end
         self.UpdateTooltip = update   -- the game's redraw sets itself back
     end
     owner.UpdateTooltip = update

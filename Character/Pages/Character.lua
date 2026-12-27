@@ -403,6 +403,7 @@ function CharacterPage.StatTip(r)
     if from then Tips.Sub(from) end
     if not say and (r.row.secret or r.row.stale) then Tips.Hint(CharacterPage.Later()) end
     Tips.Flush(GameTooltip)
+    if r.MoreTip then r:MoreTip() end
     GameTooltip:Show()
 end
 
