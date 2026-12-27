@@ -483,29 +483,7 @@ function Cast.Update(p)
     Cast.Painted(p)
 end
 
--- The cast's target in its class color (castTarget, on by default). The client
--- always hands the name and class over secret, so both go whole to the text: the
--- name to SetText, the class through the game's own class color to SetTextColor.
--- No answer (an area spell, a self cast) leaves it empty.
-local function classRGB(class)
-    local col = C_ClassColor.GetClassColor(class)
-    if type(col) ~= "table" then return nil end
-    return col.r, col.g, col.b
-end
-
-local function targetColor(fs, class)
-    if type(class) ~= "nil" and C_ClassColor and C_ClassColor.GetClassColor then
-        -- A secret class gives a color that can count as secret itself. A text still
-        -- takes its numbers, so they go on whole; only a refused read stays white.
-        local ok, r, g, b = pcall(classRGB, class)
-        if ok and type(r) ~= "nil" then
-            fs:SetTextColor(r, g, b)
-            return
-        end
-    end
-    Style.InkText(fs, "VALUE")
-end
-
+-- The cast's target in its class color (castTarget), left of the time.
 function Cast.UpdateTarget(c, u)
     local fs = c.target
     if ns.cfg.castTarget == false or type(UnitSpellTargetName) ~= "function" then
@@ -513,15 +491,7 @@ function Cast.UpdateTarget(c, u)
         fs:Hide()
         return
     end
-    local ok, name = pcall(UnitSpellTargetName, u)
-    if not ok or type(name) == "nil" then name = "" end
-    fs:SetText(name)
-    local class
-    if type(UnitSpellTargetClass) == "function" then
-        local got, cls = pcall(UnitSpellTargetClass, u)
-        if got then class = cls end
-    end
-    targetColor(fs, class)
+    DUI.CastTarget.Write(fs, u)
     fs:Show()
 end
 

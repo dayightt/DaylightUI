@@ -351,6 +351,12 @@ for _, k in ipairs(ns.CAST_TEXTS) do
     ns.DEFAULTS[k].spell = { show = true, size = size, pos = "left", x = 0, y = 0, color = { 1, 1, 1 } }
     ns.DEFAULTS[k].time = { show = true, format = "left", size = size, pos = "right", x = 0, y = 0, color = { 1, 1, 1 } }
 end
+-- Who an enemy's cast is aimed at, a third text on the bars of anyone hostile.
+-- color: "class" or "custom". you: "You" in youColor in place of your own name.
+for _, k in ipairs({ "targetCastbar", "focusCastbar" }) do
+    ns.DEFAULTS[k].target = { show = DaylightUI.ForGame(false, true), size = 11, pos = "right", x = 0, y = 0, color = "class", custom = { 1, 1, 1 },
+                              you = true, youColor = { 1, 0.353, 0.29 } }
+end
 ns.DEFAULTS.combo.media = { bar = G, barBack = G }
 -- A bar detached on its own (swing.bars.<hand>.detach) is a separate piece
 -- with its own mover and these settings.

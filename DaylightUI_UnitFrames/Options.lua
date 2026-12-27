@@ -2730,6 +2730,34 @@ local function castTextCard(unit, who, whose, inside)
         desc = "What's left of the cast, or what's left out of the whole cast.",
         disabled = offAny(bar .. ".enabled", bar .. ".time.show") }
     rows("time", "Cast time", items)
+    if ns.CastBar.KICKABLE[unit] then
+        local k = function(s) return bar .. ".target." .. s end
+        local dis = offAny(bar .. ".enabled", k("show"))
+        local it = #items
+        items[it + 1] = { type = "toggle", key = k("show"), label = who .. " cast's target", since = "3.4",
+            desc = "Who a spell is aimed at, on " .. whose .. " cast bar. Spells with no one target (an area spell, a self heal) show none.",
+            disabled = off(bar .. ".enabled") }
+        items[it + 2] = { type = "slider", key = k("size"), label = who .. " cast's target text size", min = 6, max = 24, step = 1, since = "3.4",
+            desc = "The size of the name of who " .. whose .. " spell is aimed at. Inside the frame, left at its default, it shrinks to fit the power bar.", disabled = dis }
+        items[it + 3] = { type = "dropdown", key = k("pos"), label = who .. " cast's target position", since = "3.4",
+            values = TEXT_SPOTS, order = TEXT_SPOT_ORDER,
+            desc = "Where the name sits on " .. whose .. " cast bar. On the time's side it stands beside the time.", disabled = dis }
+        items[it + 4] = { type = "slider", key = k("x"), label = who .. " cast's target left / right", min = -100, max = 100, step = 1, unit = "px", since = "3.4",
+            desc = "Moves the name of who " .. whose .. " spell is aimed at sideways from its position.", disabled = dis }
+        items[it + 5] = { type = "slider", key = k("y"), label = who .. " cast's target up / down", min = -40, max = 40, step = 1, unit = "px", since = "3.4",
+            desc = "Moves the name of who " .. whose .. " spell is aimed at up or down. It can sit outside the bar.", disabled = dis }
+        items[it + 6] = { type = "dropdown", key = k("color"), label = who .. " cast's target color", since = "3.4",
+            values = { class = "Class color", custom = "One color" }, order = { "class", "custom" },
+            desc = "The color of the name of who " .. whose .. " spell is aimed at.", disabled = dis }
+        items[it + 7] = { type = "color", key = k("custom"), label = "Custom " .. string.lower(who) .. " cast's target color", since = "3.4",
+            desc = "The name's color when " .. who .. " cast's target color is One color.",
+            disabled = function(get) return dis(get) or get(k("color")) ~= "custom" end }
+        items[it + 8] = { type = "toggle", key = k("you"), label = "Say You on " .. string.lower(who) .. " casts at you", since = "3.4",
+            desc = "A spell aimed at you says You instead of your name. When off, it shows your name.", disabled = dis }
+        items[it + 9] = { type = "color", key = k("youColor"), label = who .. " cast's You color", since = "3.4",
+            desc = "The color of You when " .. whose .. " spell is aimed at you.",
+            disabled = function(get) return dis(get) or get(k("you")) == false end }
+    end
     if inside then
         items[#items + 1] = { type = "slider", key = bar .. ".insideTextSize", label = who .. " text size inside the frame", min = 0, max = 20, step = 1,
             desc = "The spell name and time while the bar sits inside the frame, even past the power bar's height. 0 keeps each text's own size, shrinking a default one to fit the power bar.",

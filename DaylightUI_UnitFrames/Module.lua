@@ -6,7 +6,7 @@ DaylightUI:RegisterModule("UnitFrames", {
     -- Every file that defines a part. If one is missing after an update, the
     -- module turns itself off with a single line in chat.
     ns = ns,
-    parts = { "UF", "UnitSpec", "HealSpells", "AuraLists", "Auras", "Spots", "AuraGroups", "Indicators", "Texts", "Looks", "Combo", "Happiness", "HealLook", "FormModel", "DruidBars", "Blizzard", "Group", "Raid", "RaidPets", "PartyPets", "PartyTargets", "PartyCasts", "Party", "Stacks", "Arena", "ArenaParts", "Boss", "Leader", "Pull", "Test", "Sample",
+    parts = { "UF", "UnitSpec", "HealSpells", "AuraLists", "Auras", "Spots", "AuraGroups", "Indicators", "Texts", "Looks", "Combo", "Happiness", "HealLook", "FormModel", "DruidBars", "Blizzard", "Group", "Raid", "RaidPets", "PartyPets", "PartyTargets", "PartyCasts", "Party", "Stacks", "Arena", "ArenaParts", "Boss", "Vehicle", "Leader", "Pull", "Test", "Sample",
                "PageSample", "Sweep", "Layers", "CastBar", "PowerBar", "Personal", "Skyriding", "Resources", "Arrive", "Moments", "Socket", "Ignite", "Swing", "GroupParts", "GroupPrivate",
                "ClickCast", "ClickBinder", "ClickCastPage", "AuraListsPage", "SpecBoard" },
     label = "Unit Frames",

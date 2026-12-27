@@ -180,11 +180,11 @@ local function gradientKey(f)
     if not s then
         -- A party pet in its owner's colors (PartyPets.lua).
         if f.ownerClass and DUI.Gradients.Has(f.ownerClass) then return f.ownerClass end
-        local key = DUI.Gradients.KeyFor(f.unitToken)
+        local key = DUI.Gradients.KeyFor(UF.LookUnit(f))
         -- A class hidden here but readable from the unit's group token.
-        local isPlayer = key == "FALLBACK" and UnitIsPlayer(f.unitToken)
+        local isPlayer = key == "FALLBACK" and UnitIsPlayer(UF.LookUnit(f))
         if not isSecret(isPlayer) and isPlayer == true then
-            local token = UF.ClassOf(f.unitToken)
+            local token = UF.ClassOf(UF.LookUnit(f))
             if token and DUI.Gradients.Has(token) then return token end
         end
         return key
@@ -200,12 +200,12 @@ UF.GradientKey = gradientKey
 -- Returns true when the unit's color is on the bar (class mode), so the
 -- tapped and hidden-class adjustments apply.
 function UF.PlayerGradient(f)
-    return f.unitToken == "player" and not f.state and f.healthMode == "daylight"
+    return UF.LookUnit(f) == "player" and not f.state and f.healthMode == "daylight"
 end
 
 -- Your own bar in your accent (the player page's Health bar color).
 function UF.PlayerAccent(f)
-    return f.unitToken == "player" and not f.state and f.healthMode == "accent"
+    return UF.LookUnit(f) == "player" and not f.state and f.healthMode == "accent"
 end
 
 -- The target's side runs its class gradient in the other direction.

@@ -120,6 +120,7 @@ return {
         ["Character/StatText.lua"] = 4,
         ["Character/Stats.lua"] = 4,
         ["Character/Window.lua"] = 3,
+        ["CastTarget.lua"] = 2,   -- a cast target's name and class: secret reads the client may refuse
         ["CombatText/Feed.lua"] = 2,
         ["Core.lua"] = 18,
         ["Craft/Data.lua"] = 1,
@@ -196,7 +197,7 @@ return {
         ["DaylightUI_InfoPanel/ThreatMeter.lua"] = 8,
         ["DaylightUI_InfoPanel/XPBar.lua"] = 2,
         ["DaylightUI_Nameplates/Auras.lua"] = 11,
-        ["DaylightUI_Nameplates/Cast.lua"] = 4,
+        ["DaylightUI_Nameplates/Cast.lua"] = 1,
         ["DaylightUI_Nameplates/Manager.lua"] = 16,
         ["DaylightUI_Nameplates/Plate.lua"] = 21,
         ["DaylightUI_Nameplates/Range.lua"] = 3,

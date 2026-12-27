@@ -115,7 +115,7 @@ function Stacks.OwnCast(cfg, at)
              width = cfg.width, fitFrame = cfg.fitFrame, height = cfg.height, showIcon = cfg.showIcon,
              slant = slides or cfg.slant, slantLeft = cfg.slantLeft,
              slantUnder = not slides and cfg.slantUnder, slantUnderLeft = not slides and cfg.slantUnderLeft,
-             ownAngle = cfg.ownAngle, lean = cfg.lean, spell = cfg.spell, time = cfg.time,
+             ownAngle = cfg.ownAngle, lean = cfg.lean, spell = cfg.spell, time = cfg.time, target = cfg.target,
              reverseFill = cfg.reverseFill, strata = cfg.strata, shell = cfg.shell }
 end
 
@@ -127,7 +127,7 @@ local function layoutCasts(S, b, d)
         makeCasts(S, b)
     end
     local at = CB.At(S.key, cfg)
-    CB.Layout(b.casts.inside, { enabled = cfg.enabled and at == "power", spell = cfg.spell, time = cfg.time }, d[S.key])
+    CB.Layout(b.casts.inside, { enabled = cfg.enabled and at == "power", spell = cfg.spell, time = cfg.time, target = cfg.target }, d[S.key])
     local own = b.casts.own
     CB.Layout(own, Stacks.OwnCast(cfg, at))
     if at == "free" then ns.PartyCasts.Place(own, b, cfg) end

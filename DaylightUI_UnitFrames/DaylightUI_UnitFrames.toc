@@ -46,6 +46,7 @@ Stacks.lua
 Arena.lua
 ArenaParts.lua
 Boss.lua
+Vehicle.lua
 Leader.lua
 Pull.lua
 ClickCast.lua

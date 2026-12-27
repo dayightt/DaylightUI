@@ -13,6 +13,8 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Unit frames", "Target, focus, boss and arena cast bars show who the spell is aimed at, and say You in red when it's you. Change or turn it off under Cast's target on each frame's page", "retail" },
+        { "Unit frames", "Target and focus cast bars can show who the spell is aimed at, with You in red when it's you. It's off: turn on Cast's target on the frame's page", "forever" },
         { "Group finder", "Mythic+ groups can be filtered by region (North America, Oceania, Brazil or Latin America, by realm language in Europe), room for your party, Bloodlust, battle rez, and leaders who timed the dungeon or match your rating. Groups that don't fit are hidden at once, and each one shows its leader's region", "retail" },
         { "Setup guide", "Pick No background when it asks how portraits should look. Daylight Special starts on it", "both" },
     }, changed = {
@@ -20,6 +22,7 @@ DUI.PatchNotes = {
         { "Group finder", "Mythic+ is near the top of the list now, right under Dungeons", "retail" },
         { "Spellbook", "Spells that belong together, like Hero's Path, portals and Call Pet, take one row. Click it and they pop out beside it, ready to cast or drag to your bars, in fights too", "retail" },
     }, fixed = {
+        { "Unit frames", "In a vehicle, your player frame shows the vehicle's health and power, and the pet frame shows you, like the game's own", "retail" },
         { "Action bars", "The extra action button moves along with its handle in /dui unlock, instead of staying put until you reload", "retail" },
         { "Tooltips", "Simple and Very simple tooltips say when a creature is rare, elite or a boss, in silver, gold or red", "both" },
         { "Quest tracker", "The quest you follow stays your priority once it's finished, so you can still see where to hand it in", "both" },

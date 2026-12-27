@@ -2056,7 +2056,7 @@ function UF.Layout(f, cfg, text, keepSize)
         local was = f.power:IsShown()
         f.power:SetShown(showPower)
         f.separator:SetShown(showPower and where == "inside")
-        if f.unitToken ~= "player" then UF.WatchPower(f, showPower and true or false) end
+        if f.spec.unit ~= "player" then UF.WatchPower(f, showPower and true or false) end
         -- Power events skip a hidden bar, which catches up when it comes back.
         if showPower and not was and not f.test and type(f.unitToken) == "string" and UnitExists(f.unitToken) then
             UF.UpdatePower(f, true)
@@ -3308,8 +3308,9 @@ local function ringColors(f, mode)
         if f.test then
             lo, hi = Grad.Colors(f.test.portraitClass or "HOSTILE")
         else
-            sr, sg, sb = Grad.HiddenClassColor(f.unitToken)
-            if type(sr) == "nil" then lo, hi = Grad.Colors(Grad.KeyFor(f.unitToken)) end
+            local look = UF.LookUnit(f)
+            sr, sg, sb = Grad.HiddenClassColor(look)
+            if type(sr) == "nil" then lo, hi = Grad.Colors(Grad.KeyFor(look)) end
         end
     elseif mode == "accent" then
         local a, b = Style.AccentPair()
@@ -3913,6 +3914,10 @@ local function classOf(unit)
     return token
 end
 UF.ClassOf = classOf
+
+-- Whose look a frame wears: its unit's, but yours while it shows the vehicle you
+-- ride (Vehicle.lua).
+function UF.LookUnit(f) return f.riding and "player" or f.unitToken end
 
 function UF.UnitColor(unit)
     local isPlayer = UnitIsPlayer(unit)
@@ -5314,7 +5319,7 @@ function UF.UpdateStatus(f, sample, animate)
         UF.UpdatePvPTimer(f)
         return
     end
-    local u = f.unitToken
+    local u = UF.LookUnit(f)
     local leader, resting, pvp, faction, fighting
     if sample then
         leader = sample.leader == true
@@ -5352,7 +5357,7 @@ function UF.UpdateStatus(f, sample, animate)
     local level
     -- An empty group slot has no unit yet, so no level.
     if sample then level = sample.level elseif u then level = UnitLevel(u) end
-    local show = f.showLevel and type(level) ~= "nil"
+    local show = f.showLevel and not f.riding and type(level) ~= "nil"
     st.icons.level:SetShown(show)
     local skull = show and not isSecret(level) and level < 1
     st.skull:SetShown(skull)
@@ -5444,7 +5449,7 @@ function UF.UpdateLeader(f, sample, animate)
     if sample then
         leader = sample.leader == true
     elseif f.unitToken then
-        leader = plainFlag(UnitIsGroupLeader, f.unitToken)
+        leader = plainFlag(UnitIsGroupLeader, UF.LookUnit(f))
     end
     local hide = f.hideLeaderFight and UF.fighting
     if not f.leaderSpot then
@@ -5650,7 +5655,7 @@ function UF.UpdateRole(f, sample)
     if sample then
         role = sample.role
     else
-        role = plain(UnitGroupRolesAssigned, f.unitToken)
+        role = plain(UnitGroupRolesAssigned, UF.LookUnit(f))
     end
     local hidden = (f.roleHideDamage and role == "DAMAGER") or (f.roleHideFight and UF.fighting)
     local c = f.showRole ~= false and not hidden and type(role) == "string" and UF.ROLE_COORDS[role]
@@ -6173,7 +6178,7 @@ function UF.UpdatePower(f, instant)
     if f.powerText:IsShown() then UF.WritePower(f.powerText, f.powerFormat, u, f.hideFullPower, f.powerPercentSign) end
     if f.altMana then
         -- The druid form bars' mana bar takes its place while it shows.
-        UF.UpdateAltMana(f.altMana, f.druidMana and not (ns.DruidBars and ns.DruidBars.ShowsMana()), token, instant)
+        UF.UpdateAltMana(f.altMana, f.druidMana and not f.riding and not (ns.DruidBars and ns.DruidBars.ShowsMana()), token, instant)
     end
 end
 
@@ -6321,7 +6326,8 @@ end
 
 function UF.UpdateCost(f, spellID)
     if not f.cost then return end
-    if not f.costPreview then f.cost:Hide(); return end
+    -- A vehicle's power isn't what your spells cost.
+    if not f.costPreview or f.riding then f.cost:Hide(); return end
     local cost = UF.SpellCost(spellID, (UnitPowerType("player")))
     if type(cost) == "nil" then f.cost:Hide(); return end
     f.cost:SetMinMaxValues(0, UnitPowerMax("player"))
@@ -6342,7 +6348,7 @@ function UF.UpdateIdentity(f)
     if f.health then DUI.BarFx.SetUnit(f.health, u) end
     if f.spec and f.spec.group then f.flagSig = UF.FlagSig(u) end
     identityUnit, identityToken = type(u) == "string" and u or nil, nil
-    local r, g, b = UF.UnitColor(u)
+    local r, g, b = UF.UnitColor(UF.LookUnit(f))
     -- A party pet in its owner's class color (PartyPets.lua).
     if f.ownerClass then r, g, b = Style.ClassColor(f.ownerClass) end
     if f.state then r, g, b = UF.StateColor(f.state) end
@@ -6353,7 +6359,7 @@ function UF.UpdateIdentity(f)
     UF.PaintName(f, r, g, b)
     -- A group button reads its group's switch (your own button included).
     local element = f.spec and (f.spec.group or f.spec.names) or nil
-    UF.ApplyCrest(f, UnitClassification(u))
+    UF.ApplyCrest(f, UnitClassification(UF.LookUnit(f)))
     local name = UF.WriteName(f, DUI.UnitName(u, element))
     if f.nameCapped ~= f.nameSecret and not f.tab and f.tileName then
         -- A small frame's name (target of target, pet, tiles) placed at a spot.
@@ -6383,8 +6389,9 @@ end
 -- battleground): its secret class id, else nil (also for samples and dead or
 -- offline units).
 local function hiddenClassID(f)
-    if f.state or f.test or classOf(f.unitToken) then return nil end
-    return DUI.Gradients.HiddenClassID(f.unitToken)
+    local look = UF.LookUnit(f)
+    if f.state or f.test or classOf(look) then return nil end
+    return DUI.Gradients.HiddenClassID(look)
 end
 
 -- That player's class color as secret numbers, for text. Otherwise nil.
@@ -6467,7 +6474,7 @@ function UF.UpdateMarker(f, arrive)
     if not f.marker then return end
     -- A raid tile can be waiting for its unit.
     if type(f.unitToken) ~= "string" then f.marker:Hide() return end
-    local i = GetRaidTargetIndex(f.unitToken)
+    local i = GetRaidTargetIndex(UF.LookUnit(f))
     local shown = false
     if f.showMarker then
         if isSecret(i) then
@@ -6696,14 +6703,16 @@ local function setFaded(f, m)
         u = nil
         if f == owner.freePower and not owner.test and paintEnds(f, owner, m) then return end
     end
-    if not owner.test and not owner.group and type(u) == "string" and (ns.FADE_FULL_HEALTH[u] or ns.FADE_FULL_MANA[u]) then
-        local paths = fullPaths[u]
+    -- Whose fade settings: in a vehicle the frames show someone else's unit.
+    local key = ns.Vehicle.FrameOf(u)
+    if not owner.test and not owner.group and type(u) == "string" and (ns.FADE_FULL_HEALTH[key] or ns.FADE_FULL_MANA[key]) then
+        local paths = fullPaths[key]
         if not paths then
-            paths = { u .. ".fade.fullHealth", u .. ".fade", u .. ".fade.fullMana" }
-            fullPaths[u] = paths
+            paths = { key .. ".fade.fullHealth", key .. ".fade", key .. ".fade.fullMana" }
+            fullPaths[key] = paths
         end
-        local health = ns.FADE_FULL_HEALTH[u] and DUI:Get("UnitFrames", paths[1]) == true
-        local mana = ns.FADE_FULL_MANA[u] and DUI:Get("UnitFrames", paths[3]) == true and UF.ShowsMana(u)
+        local health = ns.FADE_FULL_HEALTH[key] and DUI:Get("UnitFrames", paths[1]) == true
+        local mana = ns.FADE_FULL_MANA[key] and DUI:Get("UnitFrames", paths[3]) == true and UF.ShowsMana(u)
         if health or mana then
             local hi = DUI.Fade.Opacity("UnitFrames", paths[2])
             if m < hi then
