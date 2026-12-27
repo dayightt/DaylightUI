@@ -561,9 +561,6 @@ L["You don't have enough money."] = "돈이 부족합니다."
 L["you have no groups of your own yet"] = "아직 만든 그룹이 없습니다"
 L["Your bags sort items into groups by kind. Press %s to open them."] = "가방이 아이템을 종류별 그룹으로 정렬합니다. %s을(를) 눌러 여세요."
 L["Your bank, from anywhere."] = "어디서든 내 은행입니다."
-L["Your groups with nothing in them always show in the bag. When off, they show only while you hold Shift with an item on the cursor."] = "아무것도 없는 그룹이 가방에 항상 표시됩니다. 끄면 커서에 아이템을 든 채 Shift를 누를 때만 표시됩니다."
-L["Your own groups as text to copy: paste it on another character, or give it to a friend."] = "복사할 텍스트로 만든 내 그룹입니다: 다른 캐릭터에 붙여넣거나 친구에게 주세요."
-L["Your own groups: their names, searches and the items you moved to them. Ctrl+C to copy, then share it."] = "내 그룹: 이름, 검색, 그곳으로 옮긴 아이템입니다. Ctrl+C로 복사해 공유하세요."
 -- Korean localization, batch 5: chat and guild (checked by a native speaker).
 -- 공개 / 거래 channel names and 길드 권한 / 명단 / 오늘의 메시지 follow Korean guides and patch notes;
 -- game-window labels follow the Korean client's GlobalStrings (see PR description).
@@ -765,6 +762,9 @@ L["Join or create"] = "커뮤니티 참가 또는 만들기"
 L["Not available right now."] = "현재 이용 불가"
 L["Guild Recruitment"] = "모집"
 L["Mobile"] = "모바일 대화"
+L["Your groups with nothing in them always show in the bag. When off, they show only while you hold Shift with an item on the cursor."] = "아무것도 없는 그룹이 가방에 항상 표시됩니다. 끄면 커서에 아이템을 든 채 Shift를 누를 때만 표시됩니다."
+L["Your own groups as text to copy: paste it on another character, or give it to a friend."] = "복사할 텍스트로 만든 내 그룹입니다: 다른 캐릭터에 붙여넣거나 친구에게 주세요."
+L["Your own groups: their names, searches and the items you moved to them. Ctrl+C to copy, then share it."] = "내 그룹: 이름, 검색, 그곳으로 옮긴 아이템입니다. Ctrl+C로 복사해 공유하세요."
 -- Machine draft below this line: not yet checked by a native speaker.
 L["Brackets"] = "모서리"
 L["Ticks"] = "눈금"
