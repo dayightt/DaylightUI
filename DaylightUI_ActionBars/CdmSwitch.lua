@@ -5,6 +5,10 @@
 -- can only be drawn. So each hidden buff of the class goes into its own row of the
 -- game's layout, and the player never has to open the game's settings for it.
 --
+-- Retail shows most buffs from the start and hides some (Rime, Killing Machine).
+-- There only the ones placed in a Daylight UI layout are switched on, and one goes
+-- back to hidden once it's placed nowhere.
+--
 -- The layout is one string (C_CooldownViewer.GetLayoutData), written the way the
 -- game's own serializer writes it (Blizzard_CooldownViewer,
 -- CooldownViewerSettingsDataStoreSerialization.lua): CBOR, deflate, base64. Only
@@ -280,7 +284,11 @@ end
 function Switch.Apply(t, tag, hidden, added, name, placed, unhid)
     placed, unhid = placed or {}, unhid or {}
     if next(hidden) == nil and next(placed) == nil then return 0 end
-    if not inUse(t, tag) and not make(t, tag, name) then return 0 end
+    if not inUse(t, tag) then
+        -- The game's default has nothing hidden by hand, so it's only worth a layout
+        -- of its own for a buff that has to be switched on.
+        if next(hidden) == nil or not make(t, tag, name) then return 0 end
+    end
     local n = 0
     for _, layout in pairs(t[3][tag]) do
         if type(layout) == "table" then
@@ -351,8 +359,6 @@ local arrived, started = false, false
 -- nobody placed out of sight. A player who shows those, or uses the game's own
 -- layout on this character, would get a row of buff icons they never asked for.
 function Switch.Wanted()
-    -- Retail's layouts are left as the player keeps them in the game's own settings.
-    if DUI.IS_RETAIL then return false end
     return ns.db ~= nil and ns.db.cooldowns == true and Data.Switch("on") and Data.Switch("hideUnplaced")
 end
 
@@ -376,13 +382,17 @@ function Switch.Run()
         -- A buff brought out of a hidden row whose info fails the check goes back
         -- there. Its record goes only once it was moved in this spec's layout.
         local back = 0
-        for id, from in pairs(unhid) do
+        for id in pairs(DUI.IS_RETAIL and added or unhid) do
             if not placed[id] and Data.Info(id) then
-                local moved = Switch.Remove(t, tag, { [id] = added[id] }, { [id] = from })
+                local moved = Switch.Remove(t, tag, { [id] = added[id] }, { [id] = unhid[id] })
                 if moved > 0 then added[id], unhid[id], back = nil, nil, back + moved end
             end
         end
-        n = back + Switch.Apply(t, tag, Switch.Hidden(), added, layoutName(classID, spec), placed, unhid)
+        local hidden = Switch.Hidden()
+        if DUI.IS_RETAIL then
+            for id in pairs(hidden) do if not placed[id] then hidden[id] = nil end end
+        end
+        n = back + Switch.Apply(t, tag, hidden, added, layoutName(classID, spec), placed, unhid)
         if n > 0 then
             char.cdmSwitched = added
             char.cdmUnhid = next(unhid) ~= nil and unhid or nil

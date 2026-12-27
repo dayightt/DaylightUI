@@ -141,13 +141,12 @@ T.test("retail cdm: the tray lists only the game's own rows, none of Forever's s
     end
 end)
 
-T.test("retail cdm: the game's layout string is never written", function()
+T.test("retail cdm: the game's layout string isn't written with no hidden buff placed", function()
     local writes = 0
     local _, AB, D = world()
     local CV = C_CooldownViewer
     local was = CV.SetLayoutData
     CV.SetLayoutData = function(...) writes = writes + 1; if was then return was(...) end end
-    T.eq(AB.CdmSwitch.Wanted(), false)
     stub.FireEvent("PLAYER_ENTERING_WORLD", true, false); stub.RunTimers()
     RW.SetSpec(HOLY); RW.SetSpec(RET)
     stub.FireEvent("PLAYER_LOGOUT"); stub.RunTimers()
