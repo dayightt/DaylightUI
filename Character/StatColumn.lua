@@ -31,6 +31,11 @@ Column.TRACK = { 1, 1, 1, 0.04 }
 Column.PIP_OFF = { 1, 1, 1, 0.08 }
 Column.WASH = 0.22                   -- the amber's strength at a row's far end
 Column.MAIN = { crit = true, haste = true, mastery = true, versatility = true }
+-- Each stat's name in Style.STAT_COLORS: the color its tooltip lines have.
+Column.STAT = {
+    crit = "Critical Strike", haste = "Haste", mastery = "Mastery", versatility = "Versatility",
+    leech = "Leech", avoidance = "Avoidance", speed = "Speed", dodge = "Dodge", parry = "Parry", block = "Block",
+}
 
 local function hideTip() if type(GameTooltip) == "table" then GameTooltip:Hide() end end
 
@@ -379,7 +384,7 @@ function Column.RefreshStats(page)
             smalls = smalls + 1
             r, row.fmt = smallStat(pane, smalls), "%.0f%%"
         end
-        fill(r, row, worth and worth < 100 and Style.INK.WARN or Style.INK.TEXT)
+        fill(r, row, worth and worth < 100 and Style.INK.WARN or Style.STAT_COLORS[Column.STAT[row.id]] or Style.INK.TEXT)
         r:Show()
     end
     for i = bigs + 1, #pane.groups.enhancements.rows do pane.groups.enhancements.rows[i]:Hide() end

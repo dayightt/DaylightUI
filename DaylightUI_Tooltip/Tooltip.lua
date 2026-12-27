@@ -1067,34 +1067,9 @@ Tip.SCHOOL_COLORS = {
     Arcane = { 0.96, 0.56, 0.96 },
     Holy   = { 1.00, 0.90, 0.52 },
 }
-local MELEE, CASTER, DEFENSE = { 0.94, 0.48, 0.42 }, { 0.80, 0.62, 1.00 }, { 0.70, 0.80, 0.92 }
 -- By name, so a theme can replace them (Palette.lua).
 for k, c in pairs(Tip.SCHOOL_COLORS) do DUI.Palette.Role("tooltip.school." .. k:lower(), c) end
-DUI.Palette.Role("tooltip.melee", MELEE)
-DUI.Palette.Role("tooltip.caster", CASTER)
-DUI.Palette.Role("tooltip.defense", DEFENSE)
-Tip.STAT_COLORS = {
-    Strength = MELEE, ["Attack Power"] = MELEE, ["Ranged Attack Power"] = MELEE,
-    Agility = { 0.96, 0.80, 0.42 }, ["Attack Speed"] = { 0.96, 0.80, 0.42 },
-    Stamina = { 0.96, 0.64, 0.38 },
-    Intellect = { 0.46, 0.70, 1.00 },
-    Spirit = { 0.52, 0.88, 0.84 },
-    Hit = { 1.00, 0.86, 0.56 }, Crit = { 1.00, 0.62, 0.48 },
-    ["Spell Power"] = CASTER, ["Spell Damage"] = CASTER,
-    ["Spell Hit"] = { 0.62, 0.76, 1.00 }, ["Spell Crit"] = { 0.90, 0.64, 1.00 },
-    ["Spell Penetration"] = { 0.72, 0.56, 0.96 },
-    Healing = Style.INK.GOOD, ["Health per 5 sec"] = Style.INK.GOOD,
-    Defense = DEFENSE, Dodge = DEFENSE, Parry = DEFENSE, Block = DEFENSE, ["Block Value"] = DEFENSE,
-    Armor = { 0.82, 0.77, 0.68 },
-    ["All Resistances"] = { 0.92, 0.86, 0.74 },
-}
--- Retail's own stats, each by the game's word for it too, so any language is colored.
-if DUI.IS_RETAIL then
-    local S = Tip.STAT_COLORS
-    S["Critical Strike"], S.Haste, S.Mastery, S.Versatility = S.Crit, S["Attack Speed"], CASTER, DEFENSE
-    S.Leech, S.Avoidance, S.Speed = Style.INK.GOOD, DEFENSE, S["Attack Speed"]
-end
-DUI.Palette.Roles("tooltip.stat", Tip.STAT_COLORS)   -- a theme can replace them (Palette.lua)
+Tip.STAT_COLORS = Style.STAT_COLORS   -- the core's, the character window paints from them too
 
 -- The game's words for retail's stats, and the color each takes.
 Tip.STAT_WORDS = DUI.ForGame({}, {
@@ -1112,7 +1087,7 @@ function Tip.StatColor(name)
     local school = name:match("^(%a+) Resistance$") or name:match("^(%a+) Damage$")
     if school and Tip.SCHOOL_COLORS[school] then return Tip.SCHOOL_COLORS[school] end
     if Tip.STAT_COLORS[name] then return Tip.STAT_COLORS[name] end
-    if name:find(" Skill$") then return MELEE end
+    if name:find(" Skill$") then return Tip.STAT_COLORS.Strength end
 end
 
 -- The game's own formats for the base stats and resistances, so a stat line

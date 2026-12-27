@@ -557,6 +557,32 @@ Style.INK = {
     MONEY = { 1, 0.82, 0 },         -- gold
 }
 
+-- A color per stat, in tooltips and the character window: melee stats warm, caster
+-- stats blue and violet, defense steel, healing and health green.
+do
+    local MELEE, CASTER, DEFENSE = { 0.94, 0.48, 0.42 }, { 0.80, 0.62, 1.00 }, { 0.70, 0.80, 0.92 }
+    Style.STAT_COLORS = {
+        Strength = MELEE, ["Attack Power"] = MELEE, ["Ranged Attack Power"] = MELEE,
+        Agility = { 0.96, 0.80, 0.42 }, ["Attack Speed"] = { 0.96, 0.80, 0.42 },
+        Stamina = { 0.96, 0.64, 0.38 },
+        Intellect = { 0.46, 0.70, 1.00 },
+        Spirit = { 0.52, 0.88, 0.84 },
+        Hit = { 1.00, 0.86, 0.56 }, Crit = { 1.00, 0.62, 0.48 },
+        ["Spell Power"] = CASTER, ["Spell Damage"] = CASTER,
+        ["Spell Hit"] = { 0.62, 0.76, 1.00 }, ["Spell Crit"] = { 0.90, 0.64, 1.00 },
+        ["Spell Penetration"] = { 0.72, 0.56, 0.96 },
+        Healing = Style.INK.GOOD, ["Health per 5 sec"] = Style.INK.GOOD,
+        Defense = DEFENSE, Dodge = DEFENSE, Parry = DEFENSE, Block = DEFENSE, ["Block Value"] = DEFENSE,
+        Armor = { 0.82, 0.77, 0.68 },
+        ["All Resistances"] = { 0.92, 0.86, 0.74 },
+    }
+    if DUI.IS_RETAIL then
+        local S = Style.STAT_COLORS
+        S["Critical Strike"], S.Haste, S.Mastery, S.Versatility = S.Crit, S["Attack Speed"], CASTER, DEFENSE
+        S.Leech, S.Avoidance, S.Speed = Style.INK.GOOD, DEFENSE, S["Attack Speed"]
+    end
+end
+
 -- Retail's specs, by spec id: a color for the spec's name wherever it is written.
 -- Picked from what the spec is about, bright enough to read on a dark window, and
 -- far enough apart within a class to tell its specs at a glance.

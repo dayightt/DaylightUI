@@ -175,5 +175,12 @@ end
 Palette.Roles("reaction", Style.REACTION)
 if DUI.IS_RETAIL then Palette.Roles("spec", Style.SPEC_COLORS) end
 Palette.Roles("cast", Style.CAST)
+-- The shared ones first, so each always gets the same name.
+Palette.Role("tooltip.melee", Style.STAT_COLORS.Strength)
+Palette.Role("tooltip.caster", Style.STAT_COLORS["Spell Power"])
+Palette.Role("tooltip.defense", Style.STAT_COLORS.Defense)
+Palette.Role("tooltip.stat.Crit", Style.STAT_COLORS.Crit)
+Palette.Role("tooltip.stat.Attack Speed", Style.STAT_COLORS["Attack Speed"])
+Palette.Roles("tooltip.stat", Style.STAT_COLORS)
 Palette.Role("power.mana", Style.POWER.MANA)
 Palette.Role("power.fallback", Style.POWER_FALLBACK)

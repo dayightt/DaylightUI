@@ -350,6 +350,7 @@ T.test("retail data: gear's Haste, Mastery and Versatility have colors in any la
     ITEM_MOD_MASTERY_RATING_SHORT = nil
     for _, n in ipairs({ "Haste", "Mastery", "Versatility", "Critical Strike", "Leech", "Avoidance", "Speed" }) do
         T.truthy(Tip.StatColor(n), n)
+        T.eq(Tip.StatColor(n), DaylightUI.Style.STAT_COLORS[n], "the character window paints from the same table: " .. n)
     end
 end)
 

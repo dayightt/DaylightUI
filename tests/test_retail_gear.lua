@@ -363,6 +363,28 @@ T.test("retail stats tab: four big rows, and only the one past a breakpoint says
     clean()
 end)
 
+T.test("retail stats tab: each stat wears its tooltip color, and amber past a breakpoint still wins", function()
+    local DUI, ns = load(gear({}, { specIndex = 3 }))
+    stub.addon = DUI
+    past({ leech = 3, avoidance = 1, speed = 1, bonus = { [9] = 15.97, [18] = 12, [26] = 27, [17] = 3, [21] = 1, [14] = 1 } })
+    local C = DUI.Style.STAT_COLORS
+    local function wears(r, c, what)
+        local red, g, b = r.value:GetTextColor()
+        T.near(red, c[1], 0.01, what); T.near(g, c[2], 0.01, what); T.near(b, c[3], 0.01, what)
+    end
+    local b, s = bars(ns), small(ns)
+    wears(b.crit, C["Critical Strike"], "crit"); wears(b.haste, C.Haste, "haste")
+    wears(b.mastery, C.Mastery, "mastery"); wears(b.versatility, C.Versatility, "versatility")
+    wears(s.leech, C.Leech, "leech"); wears(s.avoidance, C.Avoidance, "avoidance"); wears(s.speed, C.Speed, "speed")
+    CW.state.secret = true
+    stub.FireEvent("UNIT_AURA", "player"); stub.RunTimers()
+    wears(b.mastery, C.Mastery, "hidden by a fight")
+    CW.state.secret = nil
+    past()
+    T.truthy(isWarn(b.haste.value)); wears(b.mastery, C.Mastery, "the others keep theirs")
+    clean()
+end)
+
 T.test("retail stats tab: the hover says what each breakpoint is worth and the rating to the next", function()
     local DUI, ns = load(gear({}, { specIndex = 3 }))
     past()
