@@ -53,6 +53,7 @@ Threat.lua
 Specs.lua
 Interrupt.lua
 CastTarget.lua
+Defensives.lua
 Dodges.lua
 Spots.lua
 Dots.lua

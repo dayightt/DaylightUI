@@ -37,6 +37,8 @@ GroupParts.lua
 GroupPrivate.lua
 Group.lua
 Raid.lua
+TileInfo.lua
+HealerMana.lua
 RaidPets.lua
 PartyPets.lua
 PartyTargets.lua

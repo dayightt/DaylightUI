@@ -36,6 +36,15 @@ local function auraSlots(into)
     return into
 end
 
+-- A big defensive on a member (AuraGroups.lua): on for retail, there but off on
+-- Forever. The icon sits over the frame's top right corner, and a dispel icon there
+-- draws on top of it. edge: the frame's edge lights up in edgeColor.
+local function defensives()
+    return { show = DaylightUI.ForGame(false, true), spot = "topright", grow = "left", size = 16, max = 1, rows = 1, perRow = 0,
+             spacing = 2, x = 7, y = 9, timers = true, shortTimers = false, swipe = false, tooltips = false, timeSize = 9,
+             countSize = 10, counts = true, edge = true, edgeColor = { 0.941, 0.804, 0.400 } }
+end
+
 -- Heal indicators (Indicators.lua). Off by default (the Healer setup turns them
 -- on). Three squares along the top and one under them for a priest's Weakened
 -- Soul, using your class's picks. Two more, off, in the bottom corners for a
@@ -135,6 +144,11 @@ ns.DEFAULTS = {
     -- The target's and focus's own cast bar colors.
     targetCasts = { cast = { 0.78, 0.62, 0.30 }, channel = { 0.78, 0.62, 0.30 }, locked = { 0.42, 0.42, 0.45 },
                     interrupted = { 0.52, 0.17, 0.15 }, classColor = false, customGradient = DaylightUI.Style.DefaultStops() },
+    -- The healers' mana list (HealerMana.lua), with its own mover. low: the percent
+    -- where a bar turns red. showIn: "party", "raid" or "both".
+    healerMana = { enabled = DaylightUI.ForGame(false, true), showIn = "both", width = 190, height = 18, spacing = 6, growUp = false,
+                   textSize = 13, low = 30, onlyCombat = false,
+                   shell = { own = false, borderPx = 8, cornerPx = 6, shadowPx = 4 } },
     -- Swing timers: under the player cast bar (attach) or on their own mover.
     -- inCast: one bar for swings and casts, in the cast bar's spot and size.
     swing = { enabled = true, attach = true, inCast = false, mainHand = true, width = 204, height = 14, visibility = "swinging",
@@ -177,6 +191,7 @@ ns.DEFAULTS = {
                          x = 0, y = 0, timers = true, shortTimers = false, swipe = false, tooltips = true, timeSize = 9, countSize = 10, counts = true },
                   buffs = { show = true, which = "heals", spot = "below", grow = "right", size = 14, max = 4,
                             rows = 1, perRow = 0, spacing = 2, x = 0, y = 0, timers = true, shortTimers = false, swipe = false, tooltips = false, timeSize = 8, countSize = 10, counts = true },
+                  defensives = defensives(),
               }),
               -- Header layout: down or across, frames per line, sorting, you.
               direction = "columns", perLine = 5, groupSpacing = 4, sortBy = "role", hideSelf = true, showSolo = false,
@@ -187,6 +202,8 @@ ns.DEFAULTS = {
               fillVertical = false, showPower = true, namePos = "bar", nameAlign = "center", nameX = 0, nameY = 0, nameTag = true,
               rolePos = "home", roleSize = 11, roleX = 0, roleY = 0, markerPos = "home", markerX = 0, markerY = 0, leaderPos = "home", leaderX = 0, leaderY = 0, showReady = true, readyPos = "right", readySize = 14, readyX = 0, readyY = 0,
               showSummon = true, summonPos = "center", summonSize = 18, summonX = 0, summonY = 0,
+              showLost = DaylightUI.ForGame(false, true), lostColor = { 0.361, 0.137, 0.149 }, lostStrength = 1, lostLine = true,
+              showPhase = DaylightUI.ForGame(false, true), phasePos = "topright", phaseSize = 14, phaseX = 7, phaseY = 7, phaseFade = true, phaseAlpha = 0.5,
               showRez = true, rezPos = "left", rezSize = 18, rezX = 0, rezY = 0,
               roleHideDamage = false, roleHideInCombat = false, leaderHideInCombat = false,
               showDispel = false, dispelSize = 14, dispelHighlight = "none", dispelGlow = true, dispelAlpha = 0.3,
@@ -220,10 +237,13 @@ ns.DEFAULTS = {
                  -- bottomleft matches the old tile buffs' "below". An upgrade step leaves an unsaved spot at this.
                  buffs = { show = false, which = "heals", spot = "bottomleft", grow = "right", size = 14, max = 4,
                            rows = 1, perRow = 0, spacing = 2, x = 0, y = 0, timers = false, shortTimers = false, swipe = false, tooltips = false, timeSize = 8, countSize = 10, counts = true },
+                 defensives = defensives(),
              }),
              showPercent = false, slant = false, showPower = true, powerHeight = 3, showMarker = true,
              predictHeals = true, predictAbsorbs = true, showThreat = true, showDispel = true, dispelSize = 12, dispelHighlight = "none", dispelGlow = true, dispelAlpha = 0.3, dispelOnlyMine = true, dispelPos = "topright", dispelX = 0, dispelY = 0, rolePos = "bottomleft", roleSize = 11, roleX = 0, roleY = 0, markerPos = "bottomright", markerSize = 11, markerX = 0, markerY = 0, leaderPos = "topleft", leaderPx = 11, leaderX = 0, leaderY = 0, showReady = true, readyPos = "right", readySize = 14, readyX = 0, readyY = 0,
               showSummon = true, summonPos = "center", summonSize = 18, summonX = 0, summonY = 0,
+              showLost = DaylightUI.ForGame(false, true), lostColor = { 0.361, 0.137, 0.149 }, lostStrength = 1, lostLine = true,
+              showPhase = DaylightUI.ForGame(false, true), phasePos = "topright", phaseSize = 14, phaseX = 7, phaseY = 7, phaseFade = true, phaseAlpha = 0.5,
               showRez = true, rezPos = "left", rezSize = 18, rezX = 0, rezY = 0, roleHideDamage = false, roleHideInCombat = false, leaderHideInCombat = false,
              showLeader = true, fade = DaylightUI.Fade.Defaults(), healthText = "percent", healthTextPos = "inner", healthTextX = 0, healthTextY = 0, percentSign = false, hideFullHealth = false, showRole = true,
              targetMark = true, targetMarkColor = "accent", targetMarkCustom = { 1, 1, 1 },
@@ -639,7 +659,7 @@ end
 ns.STRATA = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG" }
 ns.STRATA_LABELS = { BACKGROUND = "Background", LOW = "Low", MEDIUM = "Medium", HIGH = "High", DIALOG = "Dialogue" }
 ns.STRATA_FRAMES = { "player", "target", "targettarget", "pet", "pettarget", "focus", "focustarget", "party", "partyTarget", "raid", "arena",
-                     "personal", "playerCastbar", "targetCastbar", "focusCastbar", "swing" }
+                     "personal", "playerCastbar", "targetCastbar", "focusCastbar", "swing", "healerMana" }
 if ns.DEFAULTS.boss then table.insert(ns.STRATA_FRAMES, "boss") end
 for _, k in ipairs(ns.STRATA_FRAMES) do
     ns.DEFAULTS[k].strata = k == "personal" and "LOW" or "MEDIUM"

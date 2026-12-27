@@ -91,6 +91,33 @@ local RECIPES = {
         box:SetPoint("BOTTOMRIGHT", ns.Arena.holder, "BOTTOMRIGHT", 110, -40)
         return box
       end },
+    tileinfo = { about = "retail: big defensive, lost max health and other phase on raid tiles [party: on the party's]",
+      game = "retail", world = "retailworld", without = { "actionbars", "bags", "quests", "auctionhouse" },
+      before = function(RW) RW.Player({ class = "MAGE" }) end,
+      open = function(DUI, arg)
+        local ns = DUI:GetModule("UnitFrames").ns
+        ns.Raid.SetEditing(20)
+        DUI.SetTestSolo({ arg == "party" and "party" or "raid" })
+        stub.RunTimers()
+        local at = arg == "party" and ns.Party.holder or ns.Raid.holder
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", at, "TOPLEFT", -40, 40)
+        box:SetPoint("BOTTOMRIGHT", at, "BOTTOMRIGHT", 40, -40)
+        return box
+      end },
+    healermana = { about = "retail: the healer mana list, test mode's three healers [up: growing up]",
+      game = "retail", world = "retailworld", without = { "actionbars", "bags", "quests", "auctionhouse" },
+      before = function(RW) RW.Player({ class = "MAGE" }) end,
+      open = function(DUI, arg)
+        local ns = DUI:GetModule("UnitFrames").ns
+        if arg == "up" then DUI:Set("UnitFrames", "healerMana.growUp", true); stub.RunTimers() end
+        DUI.SetTestSolo({ "healermana" })
+        stub.RunTimers()
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", ns.HealerMana.holder, "TOPLEFT", -15, 15)
+        box:SetPoint("BOTTOMRIGHT", ns.HealerMana.holder, "BOTTOMRIGHT", 15, -15)
+        return box
+      end },
     raidpets = { about = "test mode's raid of 20 with the pets on [left|free: that spot] [wide: pets 20 px wider, 6 shorter]", open = function(DUI, arg)
         local ns = DUI:GetModule("UnitFrames").ns
         DUI:Set("UnitFrames", "raid.pets.show", true)

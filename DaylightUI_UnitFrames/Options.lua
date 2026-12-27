@@ -254,6 +254,48 @@ local function iconItems(k, dis, skip, home)
     return { role = role, marker = marker, leader = leader, dispel = dispel, ready = ready, summon = summon, rez = rez }
 end
 
+-- What a member can't do right now (TileInfo.lua): the max health a boss took,
+-- which only retail has, and being in another phase.
+local function infoCards(k, dis)
+    local cards = {}
+    local lostOff = function(get) return dis(get) or get(k("showLost")) ~= true end
+    if DaylightUI.IS_RETAIL then
+        cards[1] = { label = "Lost max health", switch = k("showLost"),
+            desc = "When a boss takes part of someone's max health, that end of their health bar fills with stripes, so a full bar is really full.",
+            items = {
+                { type = "toggle", key = k("showLost"), label = "Show lost max health", since = "3.4", disabled = dis,
+                  desc = "Marks the part of the health bar that can't be healed right now." },
+                { type = "color", key = k("lostColor"), label = "Lost health color", since = "3.4", disabled = lostOff,
+                  desc = "The color of the stripes." },
+                { type = "slider", key = k("lostStrength"), label = "Stripe strength", since = "3.4", min = 0.2, max = 1, step = 0.05,
+                  unit = "%", disabled = lostOff, desc = "How strong the stripes look. Lower is calmer." },
+                { type = "toggle", key = k("lostLine"), label = "Line where it starts", since = "3.4", disabled = lostOff,
+                  desc = "A thin red line between the health they can have and the part that's gone." },
+            } }
+    end
+    local phaseOff = function(get) return dis(get) or get(k("showPhase")) ~= true end
+    local fadeOff = function(get) return phaseOff(get) or get(k("phaseFade")) == false end
+    cards[#cards + 1] = { label = "Other phase", switch = k("showPhase"),
+        desc = "Marks members in another phase, or in another group of the same instance: your heals and buffs can't reach them.",
+        items = {
+            { type = "toggle", key = k("showPhase"), label = "Show other phase", since = "3.4", disabled = dis,
+              desc = "A teal swirl on the frame, only while they're near. Hover the frame to see why." },
+            { type = "dropdown", key = k("phasePos"), label = "Phase icon position", since = "3.4", values = SPOT_VALUES,
+              order = ns.Spots.ORDER, disabled = phaseOff, desc = "Where the swirl sits on each frame, or just outside it." },
+            { type = "slider", key = k("phaseSize"), label = "Phase icon size", since = "3.4", min = 6, max = 32, step = 1, unit = "px",
+              disabled = phaseOff, desc = "How big the swirl is." },
+            { type = "slider", key = k("phaseX"), label = "Phase icon left / right", since = "3.4", min = -50, max = 50, step = 1, unit = "px",
+              disabled = phaseOff, desc = "Nudges the swirl sideways from its position." },
+            { type = "slider", key = k("phaseY"), label = "Phase icon up / down", since = "3.4", min = -50, max = 50, step = 1, unit = "px",
+              disabled = phaseOff, desc = "Nudges the swirl up or down from its position." },
+            { type = "toggle", key = k("phaseFade"), label = "Fade the frame in another phase", since = "3.4", disabled = phaseOff,
+              desc = "The whole frame fades while they're in another phase. When off, only the swirl shows." },
+            { type = "slider", key = k("phaseAlpha"), label = "Other phase opacity", since = "3.4", min = 0.1, max = 1, step = 0.05,
+              unit = "%", disabled = fadeOff, desc = "How visible that frame stays. Out of range too, the lower of the two counts." },
+        } }
+    return cards
+end
+
 -- Whether a group frame has neither portrait nor name tab showing (so level
 -- and PvP have no home, and the corner icons are in use). Uses the builder's
 -- own portrait rule, so a frame too short for a portrait counts as none.
@@ -822,7 +864,7 @@ end
 
 -- Each group's name in its rows' labels.
 local GROUP_KINDS = { debuffs = { one = "Debuff", many = "debuffs" }, cc = { one = "Crowd control", many = "crowd control icons" },
-                      buffs = { one = "Buff", many = "buffs" } }
+                      buffs = { one = "Buff", many = "buffs" }, defensives = { one = "Big defensive", many = "big defensives" } }
 -- The frame's icon borders (Auras.SetBorder), one card per frame. key(s):
 -- the full settings key of s in the frame's aura settings. glow: the frame's
 -- icons have the soft light behind what you can dispel or purge (target and focus).
@@ -870,9 +912,10 @@ local function auraCards(k, gate)
             items[#items + 1] = { type = "dropdown", key = g("which"), label = kind.one .. " filter", values = values,
                                   desc = "Which " .. string.lower(def.label) .. " show.", order = order, disabled = dis }
         end
-        local what = def.key == "buffs" and "buffs" or "debuffs"
+        local helpful = def.key == "buffs" or def.key == "defensives"
+        local what = helpful and "buffs" or "debuffs"
         local keyOf = def.key == "cc" and function(f) return f == "hide" and g(f) or nil end or g
-        for _, it in ipairs(auraListRows(keyOf, what, def.key == "buffs", dis, nil, kind.one)) do items[#items + 1] = it end
+        for _, it in ipairs(auraListRows(keyOf, what, helpful, dis, nil, kind.one)) do items[#items + 1] = it end
         groupRows(items, g, dis, offAny(gate, g("show"), g("timers")), nil, kind)
         if def.key == "cc" and AG.Refused(def, "cc") then
             for _, it in ipairs(items) do it.hidden = function() return true end end
@@ -884,9 +927,16 @@ local function auraCards(k, gate)
                 desc = "The boss debuffs addons can't read, drawn by the game: up to two big icons in the middle, with a sweep for the time left. They only appear when a boss uses them.",
                 disabled = off(gate) }
         end
+        if def.key == "defensives" then
+            for _, it in ipairs(items) do it.since = "3.4" end
+            items[#items + 1] = { type = "toggle", key = g("edge"), label = "Light up the edge", since = "3.4", disabled = dis,
+                desc = "The frame's edge glows while a big defensive is on them, so you see it without looking for the icon." }
+            items[#items + 1] = { type = "color", key = g("edgeColor"), label = "Edge light color", since = "3.4",
+                desc = "The color of that light and of the icon's border.", disabled = offAny(gate, g("show"), g("edge")) }
+        end
         -- Crowd control and buffs put their switch on the title line; the debuffs
         -- card also holds the hidden boss debuffs, which don't follow it.
-        local switch = (def.key == "cc" or def.key == "buffs") and g("show") or nil
+        local switch = def.key ~= "debuffs" and g("show") or nil
         cards[#cards + 1] = { label = def.label, desc = def.desc, switch = switch, items = items }
         if def.key == "buffs" then
             for _, card in ipairs(indicatorCards(k, gate)) do cards[#cards + 1] = card end
@@ -1583,6 +1633,40 @@ local function tabCard(id, onRow)
         } }
 end
 
+-- The healers' mana list, the same settings on the party's and the raid's page.
+local function healerManaCard()
+    local h = function(s) return "healerMana." .. s end
+    local dis = off(h("enabled"))
+    return { label = "Healer mana", switch = h("enabled"),
+        desc = "A small list with a mana bar for each healer in your group, so you know when to wait before a pull. Drag it anywhere in /dui unlock.",
+        items = {
+            { type = "toggle", key = h("enabled"), label = "Show healer mana", since = "3.4",
+              desc = "Each healer's name and mana. You aren't on it: your own mana is on your frame." },
+            { type = "dropdown", key = h("showIn"), label = "Show healer mana in", since = "3.4", disabled = dis,
+              values = { party = "Parties", raid = "Raids", both = "Both" }, order = { "party", "raid", "both" },
+              desc = "Which kind of group shows the list." },
+            { type = "toggle", key = h("onlyCombat"), label = "Healer mana only in combat", since = "3.4", disabled = dis,
+              desc = "The list comes in when a fight starts and leaves when it ends." },
+            { type = "slider", key = h("low"), label = "Low mana at", since = "3.4", min = 0, max = 90, step = 5, disabled = dis,
+              desc = "A healer at or under this percent gets a red bar. 0 never turns red." },
+            { type = "slider", key = h("width"), label = "Healer mana width", since = "3.4", min = 80, max = 400, step = 1, unit = "px",
+              disabled = dis, desc = "How wide each bar is." },
+            { type = "slider", key = h("height"), label = "Healer mana height", since = "3.4", min = 8, max = 40, step = 1, unit = "px",
+              disabled = dis, desc = "How tall each bar is, without its border." },
+            { type = "slider", key = h("spacing"), label = "Healer mana spacing", since = "3.4", min = 0, max = 30, step = 1, unit = "px",
+              disabled = dis, desc = "The gap between two healers." },
+            { type = "slider", key = h("textSize"), label = "Healer mana text size", since = "3.4", min = 6, max = 24, step = 1, unit = "px",
+              disabled = dis, desc = "How big the names and percents are." },
+            { type = "toggle", key = h("growUp"), label = "Healer mana grows up", since = "3.4", disabled = dis,
+              desc = "The first healer sits at the bottom and the rest stack above. When off, they run down." },
+            strataRow(h("strata"), "Healer mana layer", "The layer the list draws in.", dis),
+        } }
+end
+local function healerManaShell()
+    local card = shellCard("healerMana", "healerMana.enabled", true)
+    card.label = "Healer mana border and shadow"
+    return card
+end
 local function petCard()
     local p = function(s) return "partyPet." .. s end
     local petOff = offAny("party.enabled", p("enabled"))
@@ -1722,7 +1806,7 @@ local TAB_ORDER = { "Basics", "Bars", "Portrait", "Name", "Text", "Cast bar", "A
 local TAB_OF = { Layers = "Layers", Portrait = "Portrait", ["Raid size"] = "Basics", ["Quick looks"] = "Basics", Layout = "Basics", Frame = "Basics", Position = "Basics",
     [DaylightUI.Fade.CARD_LABEL] = "Basics", ["Health and power"] = "Bars", ["Health bar"] = "Bars",
     ["Border and shadow"] = "Bars", ["Bar animation"] = "Bars", Text = "Text", Name = "Name", ["Name tab"] = "Name", Debuffs = "Auras", Buffs = "Auras",
-    ["Heal indicators"] = "Auras", Dispels = "Auras", ["Icon borders"] = "Auras" }
+    ["Heal indicators"] = "Auras", Dispels = "Auras", ["Lost max health"] = "Bars", ["Icon borders"] = "Auras" }
 local function tabOf(label)
     if TAB_OF[label] then return TAB_OF[label] end
     if string.find(label, "^Extra text") then return "Text" end
@@ -2540,6 +2624,7 @@ local function framePage(id, label, desc, opts)
         for _, card in ipairs(auraCards(k, k("enabled"))) do groups[#groups + 1] = card end
     end
     if opts.pets then groups[#groups + 1] = petCard() end
+    if opts.tile then groups[#groups + 1], groups[#groups + 2] = healerManaCard(), healerManaShell() end
     if opts.tile then
         local icons = iconItems(k, shown, { markerSize = true, leaderPxLabel = "Leader crown pixel",
             leaderPxDesc = "How big the leader's crown is, in pixels. With the name or portrait it fits there until you change this, and Leader crown size scales it." },
@@ -2556,6 +2641,7 @@ local function framePage(id, label, desc, opts)
             items = cat({ row("showLeader"), row("leaderSize") }, icons.leader) }
         groups[#groups + 1] = { label = "Ready check, summon and rez", desc = "Answers to a ready check, who's being summoned, and who's being rezzed, on each party frame.",
             items = cat(icons.ready, icons.summon, icons.rez) }
+        for _, card in ipairs(infoCards(k, shown)) do groups[#groups + 1] = card end
     end
     if opts.layout then
         table.insert(groups, 1, { label = "Layout", items = {
@@ -2988,11 +3074,13 @@ local function raidPage(size)
               disabled = off("raid.enabled") },
         }, targetItems(function(s) return "raid." .. s end, "raid.enabled")) },
         raidPetCard(),
+        healerManaCard(), healerManaShell(),
     }, auraCards(function(s) return "raid." .. s end, "raid.enabled"), {
         { label = "Dispels", desc = "How a debuff you can remove shows on each raid tile: an icon, a highlight or a glow.",
           items = dispelItems(function(s) return "raid." .. s end, "raid.enabled", 24, "tile", raidIcons.dispel) },
         { label = "Icon positions and sizes", desc = "Where the role, marker and crown sit on a tile, and the ready check, summon and rez icons.",
           items = cat(raidIcons.role, raidIcons.marker, raidIcons.leader, raidIcons.ready, raidIcons.summon, raidIcons.rez) },
+    }, infoCards(function(s) return "raid." .. s end, off("raid.enabled")), {
         barFxCard("raid", offAny("raid.enabled", "raid.showPower"), off("raid.enabled"), false,
                   function(key) return DaylightUI:Get("UnitFrames", ns.Raid.MapKey(key, size)) end,
                   size ~= 10 and function() return ns.Raid.Locked(size) end or nil),

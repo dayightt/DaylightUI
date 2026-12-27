@@ -45,6 +45,8 @@ function Raid.SampleFor(i)
     if i == 9 then s.absorbs = 15 end
     if i == 5 then s.absorbs, s.overshield = 5, 10 end   -- at 95%: a shield past full
     if i == 12 then s.healAbsorbs = 15 end
+    if i == 6 then s.lost = 0.3 end
+    if i == 13 then s.phase = "phase" end
     -- A tank and a healer here and there, not always at the top of a group.
     local roles = { [1] = "TANK", [2] = "HEALER", [9] = "TANK", [7] = "HEALER", [15] = "HEALER",
                     [18] = "TANK", [24] = "HEALER", [33] = "HEALER" }
@@ -64,6 +66,7 @@ function Raid.FullSample()
     s.threat, s.dispel, s.target, s.ready = nil, "Magic", true, "ready"
     s.summon = Enum.SummonStatus and Enum.SummonStatus.Pending or 1
     s.rez = "cast"
+    s.lost, s.phase = 0.2, "phase"
     return s
 end
 

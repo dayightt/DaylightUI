@@ -13,6 +13,11 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Unit frames", "Party and raid frames show big defensives: the edge lights up gold, with the icon and seconds on the corner. It has its own card with every setting on the Party and Raid pages", "retail" },
+        { "Unit frames", "Party and raid frames show max health a boss took away, as red stripes on the end of the health bar", "retail" },
+        { "Unit frames", "Party and raid frames mark members in another phase with a teal swirl and fade them, since your heals can't reach them", "retail" },
+        { "Unit frames", "Healer mana: a small list with a bar for each healer in your group, so you know when to wait. Move it with /dui unlock", "retail" },
+        { "Unit frames", "New on the Party and Raid pages, off until you turn them on: big defensives, members in another phase, and a healer mana list you can move", "forever" },
         { "Unit frames", "Target, focus, boss and arena cast bars show who the spell is aimed at, and say You in red when it's you. Change or turn it off under Cast's target on each frame's page", "retail" },
         { "Unit frames", "Target and focus cast bars can show who the spell is aimed at, with You in red when it's you. It's off: turn on Cast's target on the frame's page", "forever" },
         { "Group finder", "Mythic+ groups can be filtered by region (North America, Oceania, Brazil or Latin America, by realm language in Europe), room for your party, Bloodlust, battle rez, and leaders who timed the dungeon or match your rating. Groups that don't fit are hidden at once, and each one shows its leader's region", "retail" },

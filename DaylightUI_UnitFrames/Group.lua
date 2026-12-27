@@ -355,6 +355,7 @@ end
 function Group:LayoutAuras(b, cfg)
     if self.opts.plain then return end
     GP.LayoutDispel(b, cfg)
+    if b.auraSet then GP.LayoutDefensive(b, cfg) end
     ns.GroupPrivate.Layout(b, cfg)
     if b.auraSet then
         local box = ns.AuraGroups.Box(b, cfg)
@@ -780,6 +781,12 @@ function Group:NewSampleButton(parent, i, dress)
     b.sampleHL.glow = GP.MakeGlow(b.sampleGlowFrame)
     for _, t in ipairs(b.sampleHL.strips) do t:SetParent(b.sampleGlowFrame) end
     b.sampleGlowFrame:Hide()
+    -- A big defensive's light, its own frame like the real one (GP.LayoutDefensive).
+    b.sampleDef = CreateFrame("Frame", nil, b)
+    b.sampleDef:SetAllPoints(b)
+    b.sampleDef:SetFrameLevel(b:GetFrameLevel() + 1)
+    b.sampleDef.glow, b.sampleDef.highlight = GP.MakeGlow(b.sampleDef), GP.MakeHighlight(b.sampleDef)
+    b.sampleDef:Hide()
     GP.MakeTargetMark(b)
     if dress then dress(b) end
     return b
@@ -887,6 +894,7 @@ function Group:FillSamples(list, count, cfg, noAuras)
             b.targetMark:SetShown(mark)
             b.targetMark:SetAlpha(mark and 1 or 0)
             if self.opts.showSample then self.opts.showSample(b, i, cfg) end
+            GP.ShowDefensiveSample(b, cfg)
             if b.noAuras then ns.GroupPrivate.HideSample(b) else ns.GroupPrivate.ShowSample(b, i, cfg) end
         else
             b.test = nil

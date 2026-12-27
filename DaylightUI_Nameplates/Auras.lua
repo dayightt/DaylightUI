@@ -47,23 +47,7 @@ end
 -- secret. No filter string narrows an enemy's buffs to defensives here:
 -- HELPFUL|INCLUDE_NAME_PLATE_ONLY is every buff they have (the game's own plates
 -- narrow that list in Lua by spell), so the slot showed a blessing instead.
-Auras.BIG_DEFENSIVES = {}
-for _, id in ipairs({
-    642, 1020,              -- Divine Shield
-    498, 5573,              -- Divine Protection
-    1022, 5599, 10278,      -- Blessing of Protection
-    19752,                  -- Divine Intervention
-    11958, 45438,           -- Ice Block
-    5277, 26669,            -- Evasion
-    31224,                  -- Cloak of Shadows
-    871,                    -- Shield Wall
-    12975,                  -- Last Stand
-    23920,                  -- Spell Reflection
-    22812,                  -- Barkskin
-    19263,                  -- Deterrence
-    33206,                  -- Pain Suppression
-    3169,                   -- Limited Invulnerability Potion
-}) do Auras.BIG_DEFENSIVES[id] = true end
+Auras.BIG_DEFENSIVES = DUI.Defensives.SPELLS
 
 -- On a hostile NPC the client never tests a buff's spell id (only on someone you
 -- can help), so the named list could match nothing there: a boss's Divine Shield

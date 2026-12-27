@@ -19,6 +19,10 @@ AuraGroups.DEFS = {
       desc = "Stuns, fears, roots and the like: one big icon in the middle by default." },
     { key = "buffs", label = "Buffs", kind = "tilebuff", choices = { "heals", "mine", "all" },
       desc = "Your heals over time and shields, everything you cast, or all of them. A class without heals or shields shows none." },
+    -- lazy: its container is made the first time it's switched on, since forty
+    -- tiles of it are four hundred buttons.
+    { key = "defensives", label = "Big defensives", kind = "gbig", choices = { "big" }, lazy = true, corner = true, fields = { "edge", "edgeColor" },
+      desc = "Pain Suppression, Ice Block and the like: the icon with its time left, and the frame's edge lit up while it lasts." },
 }
 AuraGroups.BY_KEY = {}
 for _, def in ipairs(AuraGroups.DEFS) do AuraGroups.BY_KEY[def.key] = def end
@@ -52,6 +56,10 @@ AuraGroups.SAMPLES = {
         { icon = I .. "Spell_Holy_Renew", time = "9s", left = 0.3 },
         { icon = I .. "Spell_Holy_PowerWordShield", time = "25s", left = 0.55 },
     },
+    defensives = {
+        { icon = I .. "Spell_Holy_SealOfProtection", time = "6s", left = 0.6 },
+        { icon = I .. "Spell_Holy_PainSupression", time = "4s", left = 0.4 },
+    },
 }
 
 -- Where Place last put each container, for ShowSample.
@@ -63,6 +71,7 @@ AuraGroups.SAMPLE_COUNTS = {
     debuffs = { 1, 0, 2, 0, 0, 1, 0, 0 },
     cc = { 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 },
     buffs = { 1, 2, 3, 0 },
+    defensives = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
 }
 
 local function groupOf(def, choice)
@@ -150,10 +159,12 @@ end
 function AuraGroups.Create(frame, unit)
     local set = { unit = unit }
     for _, def in ipairs(AuraGroups.DEFS) do
-        local c = ns.Auras.NewContainer(frame, def.kind, "right", unit, false, nil, true)
-        if not c then return nil end
-        c:SetFrameLevel(frame:GetFrameLevel() + 8)
-        set[def.key] = c
+        if not def.lazy then
+            local c = ns.Auras.NewContainer(frame, def.kind, "right", unit, false, nil, true)
+            if not c then return nil end
+            c:SetFrameLevel(frame:GetFrameLevel() + 8)
+            set[def.key] = c
+        end
     end
     return set
 end
@@ -238,12 +249,9 @@ function AuraGroups.Containers(set)
     end
 end
 
--- The slot's container for def, created now if possible: stand-ins any time,
+-- slot's container for def, created now if possible: stand-ins any time,
 -- client containers only out of combat since the parent may be protected.
-local function extraContainer(set, frame, key, def)
-    set.extra = set.extra or {}
-    local slot = set.extra[key] or {}
-    set.extra[key] = slot
+local function ensure(set, slot, frame, def)
     if slot[def.key] then return slot[def.key] end
     local c
     if set.plain then
@@ -252,13 +260,20 @@ local function extraContainer(set, frame, key, def)
     elseif not InCombatLockdown() then
         c = ns.Auras.NewContainer(frame, def.kind, "right", set.unit, false, nil, true)
         if c then
-            c:SetFrameLevel(frame:GetFrameLevel() + 8)
+            -- One under the dispel icon where they share a corner: that one needs a click.
+            c:SetFrameLevel(frame:GetFrameLevel() + (def.corner and 7 or 8))
             local unit = type(frame.unitToken) == "string" and frame.unitToken or set.unit
             if type(unit) == "string" then DUI.SafeCall(c.SetUnit, c, unit) end
         end
     end
     slot[def.key] = c
     return c
+end
+
+local function extraContainer(set, frame, key, def)
+    set.extra = set.extra or {}
+    set.extra[key] = set.extra[key] or {}
+    return ensure(set, set.extra[key], frame, def)
 end
 
 -- The room on frame for Spots.Layout. cfg is the frame's settings (power bar,
@@ -337,6 +352,16 @@ function AuraGroups.Corners(cfg, homed)
     return out
 end
 
+-- Big defensives ride the tile's corner itself, half outside it, so the frame's own
+-- icons there don't push them in, and an angled end only where it cuts that corner.
+local function cornerBox(frame, box, spot)
+    local sl = Style.GetSlant(frame)
+    local under = sl and sl.under
+    local bottom = type(spot) == "string" and spot:find("^bottom") ~= nil
+    local function cut(end_, was) return ((under == end_ or under == "both") ~= bottom) and was or 0 end
+    return setmetatable({ corners = false, cutL = cut("left", box.cutL), cutR = cut("right", box.cutR) }, { __index = box })
+end
+
 -- One container placed from its group's settings g. on is the filter shown,
 -- or nil for none (counts of 0).
 -- border: the frame's iconBorder settings.
@@ -348,6 +373,7 @@ local function placeOne(c, def, g, on, frame, box, border)
     -- A set number per row wins over rows; 0 spreads max over the rows.
     local perRow = math.floor(tonumber(g.perRow) or 0)
     local per = perRow > 0 and perRow or math.max(1, math.ceil(math.max(max, 1) / rows))
+    if def.corner then box = cornerBox(frame, box, g.spot) end
     local L = ns.Spots.Layout(g.spot, g.grow, box,
         { x = g.x, y = g.y, line = per * (s[1] + gap) - gap })
     -- Under the frame, the numbers on each icon's top edge need room.
@@ -365,14 +391,20 @@ local function placeOne(c, def, g, on, frame, box, border)
     ns.Auras.SetSwipe(c, g.swipe == true)
     ns.Auras.SetTips(c, g.tooltips == true)
     ns.Auras.SetBorder(c, border)
+    if def.key == "defensives" then ns.Auras.SetEdge(c, g.edge ~= false and g.edgeColor or nil) end
     ns.AuraLists.Use(c, ns.AuraLists.FromGroup(g))
-    if real and on then ns.Auras.AddGroup(c, on) end
+    local groups = ns.Auras.KINDS[def.kind].groups
+    if real and on then
+        for _, kg in ipairs(groups) do
+            if kg.key == on or kg.with == on then ns.Auras.AddGroup(c, kg.key) end
+        end
+    end
     if def.kind == "tilebuff" then
         ns.Auras.SetBuffCounts(c, { showBuffs = on ~= nil, buffFilter = on }, max)
     elseif real then
-        for _, kg in ipairs(ns.Auras.KINDS[def.kind].groups) do
+        for _, kg in ipairs(groups) do
             if c.dluiGroups[kg.key] then
-                ns.Auras.SetGroupCount(c, kg.key, kg.key == on and max or 0, kg.filter)
+                ns.Auras.SetGroupCount(c, kg.key, on and (kg.key == on or kg.with == on) and max or 0, kg.filter)
             end
         end
     end
@@ -396,10 +428,11 @@ function AuraGroups.Place(set, frame, all, box, border)
     if not set then return end
     set.seen = nil   -- a container made here learns the unit's sight on the next tick
     for _, def in ipairs(AuraGroups.DEFS) do
-        local c = set[def.key]
+        local on = AuraGroups.ActiveKey(def, all, set.plain)
+        local c = set[def.key] or (on and def.lazy and ensure(set, set, frame, def)) or nil
         if c then
             local g = type(all) == "table" and type(all[def.key]) == "table" and all[def.key] or {}
-            placeOne(c, def, g, AuraGroups.ActiveKey(def, all, set.plain), frame, box, border)
+            placeOne(c, def, g, on, frame, box, border)
         end
     end
     for _, key in ipairs(ns.AURA_SLOTS) do

@@ -95,17 +95,28 @@ Auras.KINDS = {
     gcc = { groups = {
         { key = "cc", filter = "HARMFUL|CROWD_CONTROL", index = 1 },
     } },
+    -- A big defensive on them. Retail's client judges it, Forever's tags none
+    -- of its spells, so there the list names them (allowed on people you can help).
+    -- with: a group that shows whenever that one does. Spells the client only calls
+    -- external (cast on someone else) come that way, never twice.
+    gbig = { groups = DUI.IS_RETAIL and {
+        { key = "big", filter = "HELPFUL|BIG_DEFENSIVE", index = 1, sort = "BigDefensive" },
+        { key = "ext", filter = "HELPFUL|EXTERNAL_DEFENSIVE|!BIG_DEFENSIVE", index = 2, sort = "BigDefensive", with = "big" },
+    } or {
+        { key = "big", filter = "HELPFUL", index = 1, sort = "BigDefensive",
+          ids = function() return DUI.Defensives.SPELLS end },
+    } },
 }
 
 -- Kinds that get a plain border (no dispel-colored edge).
-local BUFF_KINDS = { buff = true, tilebuff = true, selfbuff = true }
+local BUFF_KINDS = { buff = true, tilebuff = true, selfbuff = true, gbig = true }
 -- Kinds whose buffs you can purge or steal get a soft halo (Style.AuraHalo),
 -- i.e. the target's buffs. Dispellable debuffs get one through their group (`halo`).
 local HALO_KINDS = { buff = true }
 
 -- Gap between icons. Timers read "49m", not "49 m" (Style.SetAuraTime), so they
 -- fit even on the small buff icons.
-Auras.SPACING = { debuff = 3, buff = 3, tilebuff = 2, gdebuff = 2, gcc = 2, selfdebuff = 3, selfbuff = 3 }
+Auras.SPACING = { debuff = 3, buff = 3, tilebuff = 2, gdebuff = 2, gcc = 2, gbig = 2, selfdebuff = 3, selfbuff = 3 }
 Auras.GAP = 3               -- gap between the name tab and the debuffs above it
 Auras.ASPECT = 0.88         -- icon height as a share of its width
 Auras.BORDER_PX = 2         -- icons are small, so a lighter border than frames
@@ -118,7 +129,9 @@ Auras.DISPEL_COLORS = {
     Poison = { 0.3, 0.7, 0.25 }, Bleed = { 0.78, 0.14, 0.14 }, None = Auras.DEBUFF_BORDER,
 }
 Auras.TIME_COLOR = DUI.Style.INK.VALUE
-Auras.TIME_SIZE = { debuff = 12, buff = 9, tilebuff = 8, gdebuff = 8, gcc = 9, selfdebuff = 12, selfbuff = 9 }
+-- Where the seconds sit when not on the icon's top edge.
+Auras.TIME_AT = { gbig = "CENTER" }
+Auras.TIME_SIZE = { debuff = 12, buff = 9, tilebuff = 8, gdebuff = 8, gcc = 9, gbig = 9, selfdebuff = 12, selfbuff = 9 }
 Auras.COUNT_SIZE = 10
 -- The client shows the aura tooltip itself once a button has an anchor for it.
 -- Above the icon keeps it clear of the frames below.
@@ -141,7 +154,7 @@ local function dims(w)
     return { w, math.floor(w * Auras.ASPECT + 0.5) }
 end
 
-local sizeOf = { debuff = dims(30), buff = dims(18), tilebuff = dims(14), gdebuff = dims(14), gcc = dims(18),
+local sizeOf = { debuff = dims(30), buff = dims(18), tilebuff = dims(14), gdebuff = dims(14), gcc = dims(18), gbig = dims(16),
                  selfdebuff = dims(30), selfbuff = dims(18) }
 
 -- A container's own icon size and gap, where it has one (aura groups, and the
@@ -287,7 +300,9 @@ end
 
 -- A buff's border color for look, read at paint time (the accent can change
 -- any time). nil is the plain border.
-function Auras.BuffBorderColor(look)
+-- c (optional): its container, whose own edge color wins (Auras.SetEdge).
+function Auras.BuffBorderColor(look, c)
+    if c and c.dluiEdge then return c.dluiEdge end
     if look.buff == "accent" then return { Style.Accent() } end
     if look.buff == "class" then
         local _, token = UnitClass("player")
@@ -308,7 +323,7 @@ end
 -- (click-casting), and hover too unless its tooltip is on. An icon that takes
 -- the hover keeps the mouse off the tile, so a mouseover cast misses that
 -- player.
-Auras.TILE_KINDS = { tilebuff = true, gdebuff = true, gcc = true }
+Auras.TILE_KINDS = { tilebuff = true, gdebuff = true, gcc = true, gbig = true }
 function Auras.TileMouse(btn, tips)
     DUI.SafeCall(btn.EnableMouse, btn, tips == true)
     DUI.SafeCall(btn.SetMouseClickEnabled, btn, false)
@@ -354,7 +369,7 @@ local function dressBorder(btn, parts, again)
     shell.opts.glowFrom = look.part
     -- Kept out of the global style repaint sets: the client owns the button.
     Style.Untrack(shell)
-    if buff and not auraOwned(btn, "border") then Style.SetShellColors(shell, Auras.BuffBorderColor(look)) end
+    if buff and not auraOwned(btn, "border") then Style.SetShellColors(shell, Auras.BuffBorderColor(look, parts.container)) end
     if (HALO_KINDS[parts.kind] or parts.cure) and look.glow then
         parts.halo = Style.AuraHalo(btn, Auras.DISPEL_COLORS, parts.cure, nil, parts.halo)
         Style.PlaceAuraHalo(parts.halo, btn, dimsOf(parts.container, parts.kind)[1])
@@ -381,6 +396,18 @@ function Auras.SetBorder(c, cfg)
     end, "auras:border:" .. tostring(c))
 end
 
+-- A container's own edge color for its icons' borders, nil for the frame's.
+function Auras.SetEdge(c, color)
+    if not c then return end
+    local old = c.dluiEdge
+    if old == color or (old and color and old[1] == color[1] and old[2] == color[2] and old[3] == color[3]) then return end
+    c.dluiEdge = color and { color[1], color[2], color[3] } or nil
+    if plain[c] or next(ownButtons(c)) == nil then return end
+    DUI.AfterRestrictions(function()
+        for btn, parts in pairs(ownButtons(c)) do DUI.SafeCall(dressBorder, btn, parts, true) end
+    end, "auras:border:" .. tostring(c))
+end
+
 -- Repaints the buffs' accent and class borders (the accent can change any
 -- time). Colors only, after restrictions like every touch of these buttons.
 function Auras.RepaintBorders()
@@ -390,7 +417,7 @@ function Auras.RepaintBorders()
             if BUFF_KINDS[parts.kind] and (look.buff == "accent" or look.buff == "class") then
                 local s = Style.GetShell(btn)
                 if s and not auraOwned(btn, "border") then
-                    DUI.SafeCall(Style.SetShellColors, s, Auras.BuffBorderColor(look))
+                    DUI.SafeCall(Style.SetShellColors, s, Auras.BuffBorderColor(look, parts.container))
                 end
             end
             auraPainted(btn)
@@ -427,7 +454,7 @@ function Auras.InitButton(btn, kind, container, cure)
     local timeSize, countSize = textOf(container, kind)
     local top = Style.OverSweep(btn, cd)
     local time = Style.Text(top, timeSize, "CENTER")
-    time:SetPoint("CENTER", btn, "TOP", 0, 0)
+    time:SetPoint("CENTER", btn, Auras.TIME_AT[kind] or "TOP", 0, 0)
     local c = Auras.TIME_COLOR
     DUI.Palette.Paint(time, "SetTextColor", c, 1)
     local f = formatterOf(container)
@@ -493,7 +520,7 @@ function Auras.AddGroup(c, key)
     if g.ids and not ids then return false end   -- a spell list your class doesn't have
     local ok, err = pcall(function()
         c:AddAuraGroup(g.key, g.filter, {
-            sortMethod = AuraContainerSortMethod.ExpirationOnly,
+            sortMethod = AuraContainerSortMethod[g.sort or "ExpirationOnly"],
             sortDirection = AuraContainerSortDirection.Normal,
             maxFrameCount = 0,
             candidateFilters = ns.AuraLists.Filters(c, g),
@@ -1264,7 +1291,7 @@ local function sampleButton(parent, kind)
     btn.timeSize, btn.countSize = textOf(nil, kind)
     local top = Style.OverSweep(btn, btn.cd)
     btn.time = Style.Text(top, btn.timeSize, "CENTER")
-    btn.time:SetPoint("CENTER", btn, "TOP", 0, 0)
+    btn.time:SetPoint("CENTER", btn, Auras.TIME_AT[kind] or "TOP", 0, 0)
     local c = Auras.TIME_COLOR
     DUI.Palette.Paint(btn.time, "SetTextColor", c, 1)
     btn.count = Style.Text(top, btn.countSize, "RIGHT")
@@ -1330,7 +1357,7 @@ local function fitSample(btn, s, sample, c)
                                borderPx = px > 0 and px or Auras.BORDER_PX, borderAlpha = px == 0 and 0 or nil })
         end
         local shell = Style.GetShell(btn)
-        if shell then Style.SetShellColors(shell, Auras.BuffBorderColor(look)) end
+        if shell then Style.SetShellColors(shell, Auras.BuffBorderColor(look, c)) end
     end
     if btn.halo then
         -- A buff you can purge, or a debuff you can dispel (sample.cure).

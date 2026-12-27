@@ -243,7 +243,7 @@ return {
         ["DaylightUI_Tooltip/Tooltip.lua"] = 18,
         ["DaylightUI_UnitFrames/AuraLists.lua"] = 1,
         ["DaylightUI_UnitFrames/Auras.lua"] = 2,
-        ["DaylightUI_UnitFrames/GroupParts.lua"] = 4,
+        ["DaylightUI_UnitFrames/GroupParts.lua"] = 2,
         ["DaylightUI_UnitFrames/Indicators.lua"] = 2,
         ["ResourceKinds.lua"] = 1,
         ["DaylightUI_UnitFrames/Texts.lua"] = 1,

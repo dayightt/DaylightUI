@@ -37,6 +37,8 @@ local function passesString(filter, aura, unit)
     -- The spell's own flags in the client's data (retail tags them; Forever's
     -- classic spells carry neither).
     if wants.BIG_DEFENSIVE and not aura.bigDefensive then return false end
+    if wants["!BIG_DEFENSIVE"] and aura.bigDefensive then return false end
+    if wants.EXTERNAL_DEFENSIVE and not aura.externalDefensive then return false end
     if wants.RAID_IN_COMBAT and not aura.raidInCombat then return false end
     if wants.PLAYER and not aura.mine then return false end
     if wants["!PLAYER"] and aura.mine then return false end

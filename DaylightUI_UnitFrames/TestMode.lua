@@ -101,6 +101,7 @@ function Test.Start()
     if casts and cfg and cfg.playerCastbar.enabled and not inside then CB.ShowSample(ns.playerCastbar, Test.CASTS.player) end
     if swings then ns.Swing.ShowSample(ns.swing) end
     if DUI.TestPartShown("personal") then ns.Personal.ShowSample() end
+    if DUI.TestPartShown("healermana") then ns.HealerMana.ShowSample() end
     for _, S in ipairs(ns.Stacks.list) do S:ShowSamples() end
     if casts and cfg and cfg.targetCastbar.enabled and ns.frames.target.test then
         CB.ShowSample(CB.At("target", cfg.targetCastbar) ~= "power" and ns.targetCastbarFree or ns.targetCastbar, Test.CASTS.target)
@@ -158,6 +159,7 @@ function Test.Stop()
     CB.HideSample(ns.playerCastbar)
     ns.Swing.HideSample(ns.swing)
     ns.Personal.HideSample()
+    ns.HealerMana.HideSample()
     CB.HideSample(ns.targetCastbar)
     CB.HideSample(ns.targetCastbarFree)
     CB.HideSample(ns.focusCastbar)

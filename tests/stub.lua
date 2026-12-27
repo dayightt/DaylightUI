@@ -4056,6 +4056,16 @@ _G.UnitIsVisible = function(u)
     if x then return x.visible ~= false end
     return u == "player"
 end
+-- Lost max health, 0 to 1 (a unit's maxLost), another phase (phaseReason, an
+-- Enum.PhaseReason) and another group of this instance (otherParty). The distance
+-- is only known for your group: a unit's yards, 20 left out.
+_G.GetUnitTotalModifiedMaxHealthPercent = function(u) local x = U(u); return x and x.maxLost or 0 end
+_G.UnitPhaseReason = function(u) local x = U(u); return x and x.phaseReason or nil end
+_G.UnitInOtherParty = function(u) local x = U(u); return x ~= nil and x.otherParty == true end
+_G.UnitDistanceSquared = function(u) local x = U(u); if not x then return 0, false end local d = x.yards or 20; return d * d, true end
+_G.PartyUtil = _G.PartyUtil or {}
+_G.PartyUtil.GetPhasedReasonString = function(reason) return reason and "This player is in a different phase." or nil end
+_G.PARTY_IN_PUBLIC_GROUP_MESSAGE = "This player is in another group in this instance."
 _G.UnitInRange = function(u)
     local x = U(u)
     if x and x.inRange ~= nil then return x.inRange, true end
@@ -5722,7 +5732,7 @@ function stub.UnwrapSecrets()
     end
 end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/zhTW.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Locales/ptBR.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "ShellGlow.lua", "Palette.lua", "Tips.lua", "ItemStats.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "PadInvite.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Specs.lua", "Interrupt.lua", "CastTarget.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "ResourceKinds.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "BarFxPlugin.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Groups.lua", "Options/Theme.lua",
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/zhTW.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Locales/ptBR.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "ShellGlow.lua", "Palette.lua", "Tips.lua", "ItemStats.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "PadInvite.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Specs.lua", "Interrupt.lua", "CastTarget.lua", "Defensives.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "ResourceKinds.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "BarFxPlugin.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Groups.lua", "Options/Theme.lua",
                     "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "Options/Home.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Special.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Side.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
 stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "DataRetail.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
                      "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderDataRetail.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderRetail.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
@@ -5750,7 +5760,7 @@ stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
 stub.MODULE_FILES = { "Skyriding.lua", "Defaults.lua", "UnitFrames.lua", "UnitSpec.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
-                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Stacks.lua", "Arena.lua", "ArenaParts.lua", "Boss.lua", "Vehicle.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Resources.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Ignite.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "SpecBoard.lua", "Options.lua", "ResourceOptions.lua", "Module.lua" }
+                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "TileInfo.lua", "HealerMana.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Stacks.lua", "Arena.lua", "ArenaParts.lua", "Boss.lua", "Vehicle.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Resources.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Ignite.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "SpecBoard.lua", "Options.lua", "ResourceOptions.lua", "Module.lua" }
 
 -- Each file is read and compiled once per run (false = not on disk). Every Load
 -- runs the compiled chunk again, which gives fresh locals as a reload does.
@@ -6091,7 +6101,7 @@ do
     for _, f in ipairs(list) do if f == stub.MODULE_FILES_RAID_PETS then have = true end end
     if not have then
         for i, f in ipairs(list) do
-            if f == "Raid.lua" then table.insert(list, i + 1, stub.MODULE_FILES_RAID_PETS); break end
+            if f == "HealerMana.lua" then table.insert(list, i + 1, stub.MODULE_FILES_RAID_PETS); break end
         end
     end
 end

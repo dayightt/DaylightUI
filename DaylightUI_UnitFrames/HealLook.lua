@@ -437,7 +437,7 @@ end
 
 -- A sample's heal, in plain numbers out of 100: missing health, your part of
 -- the heal, the whole heal.
-function HL.Sample(f, missing, mine, whole)
+function HL.Sample(f, missing, mine, whole, max)
     local k = f.healLook
     if k.style == "flow" then
         k.lineGate:SetValue(whole)
@@ -447,7 +447,7 @@ function HL.Sample(f, missing, mine, whole)
     local own = math.min(mine, fits)
     local over
     if f.overhealOn ~= false then over = whole > fits end
-    setGlow(f, k, 100, own, fits - own, whole, over)
+    setGlow(f, k, max or 100, own, fits - own, whole, over)
 end
 
 -- The look's own frames, for whatever moves or orders the health bar's parts.

@@ -1048,6 +1048,7 @@ function UF.OnEnter(self)
     GameTooltip_SetDefaultAnchor(GameTooltip, self)
     GameTooltip:SetUnit(unit)
     if ns.Happiness then ns.Happiness.AddTip(self) end
+    ns.TileInfo.AddTip(self)
     GameTooltip:Show()
 end
 
@@ -1177,6 +1178,7 @@ function UF.Build(f, spec)
         f.rezIcon = badges:CreateTexture(nil, "OVERLAY", nil, 3)
         f.rezIcon:SetTexture(DUI.MEDIA .. UF.REZ_FILE)
         f.rezIcon:Hide()
+        ns.TileInfo.Create(f, badges)
     end
     -- A tile has no portrait to hang the role icon from, so it gets its own
     -- badge in a free corner. A portrait frame's lives in the status set below,
@@ -2287,6 +2289,7 @@ function UF.Layout(f, cfg, text, keepSize)
     f.threatGlow, f.threatRingGlow = cfg.threatGlow == true, cfg.threatRingGlow == true
     f.threatKept = nil   -- a new layout or setting: the threat look is drawn again
     UF.LayoutPrediction(f)
+    ns.TileInfo.Layout(f, cfg)
 
     f.percentText:ClearAllPoints()
     f.bigNumber = cfg.bigNumber == true
@@ -4054,13 +4057,24 @@ function UF.LayChainUp(f, list)
     end
 end
 
+-- The overshield lies over the health bar, whose end moves in while some max
+-- health is lost (TileInfo.lua).
+function UF.ShiftOvershield(f)
+    local o = f.overshield
+    if not o then return end
+    local by, x, y = f.overshieldReverse and 0 or ns.TileInfo.Shift(f), 0, 0
+    if f.health:GetOrientation() == "VERTICAL" then y = -by else x = UF.FillLean(f) and by or -by end
+    o:ClearAllPoints()
+    o:SetPoint("TOPLEFT", f.health, "TOPLEFT", x, y)
+    o:SetPoint("BOTTOMRIGHT", f.health, "BOTTOMRIGHT", x, y)
+end
+
 local function layoutPredictionVertical(f)
     local h = f.health:GetHeight()
     UF.LayChainUp(f, chainOf(f))
     local o = f.overshield
     if o then
-        o:ClearAllPoints()
-        o:SetAllPoints(f.health)
+        UF.ShiftOvershield(f)
         o:SetOrientation("VERTICAL")
         -- From the top down, or reversed from the bottom up.
         local fromTop = not f.overshieldReverse
@@ -4374,8 +4388,7 @@ function UF.LayoutPrediction(f)
     -- grows from.
     local o = f.overshield
     if o then
-        o:ClearAllPoints()
-        o:SetAllPoints(f.health)
+        UF.ShiftOvershield(f)
         local fromEnd = not f.overshieldReverse
         o:SetReverseFill(growLeft ~= fromEnd)
         local free = (growLeft == fromEnd) and "RIGHT" or "LEFT"
@@ -4597,7 +4610,7 @@ function UF.UpdatePrediction(f, max)
     if f.predictHeals then heals, others, whole = UF.Heals(f, u, calc) end
     if f.predictAbsorbs then absorbs, over = UF.Absorbs(f, u, calc) end
     if f.healAbsorbsOn then healAbsorbs = UF.HealAbsorbs(calc) end
-    if type(max) == "nil" then max = UnitHealthMax(u) end
+    if type(max) == "nil" then max = ns.TileInfo.Range(f, UnitHealthMax(u)) end
     UF.SetPrediction(f, max, heals, absorbs, others, healAbsorbs)
     local look = f.healLook
     if look and look.style then ns.HealLook.Feed(f, u, max, heals, others, whole, type(calc) ~= "nil") end
@@ -6006,7 +6019,7 @@ function UF.UpdateHealth(f, instant, hit)
     local u = f.unitToken
     -- A new unit (a swap): the previous one's death fade must not carry over.
     if instant and f.moments then ns.Moments.Still(f) end
-    local max = UnitHealthMax(u)
+    local max = ns.TileInfo.Range(f, UnitHealthMax(u))
     Style.SetBarRange(f.health, 0, max)
     UF.GhostRange(f.health, max)
     local state, lifeless = UF.UnitState(u)
@@ -6376,6 +6389,7 @@ end
 -- or its reaction changed. Other frames always repaint (a mob being tagged).
 function UF.FlagsChanged(f)
     if f.spec and f.spec.group then
+        if f.phaseOn then ns.TileInfo.UpdatePhase(f) end   -- war mode is a flag
         local sig = UF.FlagSig(f.unitToken)
         if type(sig) == "number" and sig == f.flagSig then return end
     end
@@ -6900,19 +6914,27 @@ function paintAlpha(f)
     -- A piece reads its frame's range answer.
     local o = f.fadeOf or f
     local r = o.rangeRead
+    -- Another phase fades a tile too (TileInfo.lua). Out of range as well, the lower
+    -- of the two counts, not both.
+    local apart = o.phaseDim
     -- A secret answer can't tell when it dims, so it's on for as long as it's asked.
     if not f.fadeOf then DUI.Fade.Whole(f, "range", r == "read" and f.rangeFade == true and not f.test) end
     if r == "none" or not o.rangeFade or o.test then
-        setFaded(f, m)
+        setFaded(f, m * (apart or 1))
         return
     end
     if r == "unchecked" then
+        m = m * (apart or 1)
         f:SetAlpha(m)
         f.paintHow, f.paintA = "plain", m
         secretAlpha(f, nil, false)
         return
     end
     local inRange, dim = o.rangeIn, o.rangeAlpha
+    if apart then
+        dim = math.min(1, dim / apart)
+        m = m * apart
+    end
     if isSecret(inRange) then
         if f.SetAlphaFromBoolean then
             f:SetAlphaFromBoolean(inRange, m, m * dim)
@@ -6943,14 +6965,15 @@ function UF.SamplePrediction(f, s)
     local heals = f.predictHeals and (s.heals or 0) or 0
     local mine = heals
     if f.splitHeals then mine = heals / 2 end
-    UF.SetPrediction(f, 100, mine, f.predictAbsorbs and (s.absorbs or 0) or 0, heals - mine, s.healAbsorbs or 0)
+    local max = ns.TileInfo.Range(f, 100)
+    UF.SetPrediction(f, max, mine, f.predictAbsorbs and (s.absorbs or 0) or 0, heals - mine, s.healAbsorbs or 0)
     local look = f.healLook
-    if look and look.style then ns.HealLook.Sample(f, 100 - (s.health or 100), mine, heals) end
+    if look and look.style then ns.HealLook.Sample(f, 100 - (s.health or 100), mine, heals, max) end
     local o = f.overshield
     if not o then return end
     local over = f.predictAbsorbs and f.overshieldOn ~= false and type(s.overshield) == "number"
     if over then
-        o:SetMinMaxValues(0, 100)
+        o:SetMinMaxValues(0, max)
         o:SetValue(s.overshield)
     end
     o:SetAlpha(over and 1 or 0)
@@ -6967,9 +6990,10 @@ function UF.ShowSample(f)
     UF.PaintHealth(f, r, g, b, s.health)
     UF.ApplyHiddenClass(f)
     UF.PaintUnitGlow(f)
-    Style.SetBarRange(f.health, 0, 100)
+    ns.TileInfo.UpdateLost(f, true)
+    Style.SetBarRange(f.health, 0, ns.TileInfo.Range(f, 100))
     Style.SetBarValue(f.health, s.health, true)
-    UF.GhostSample(f.health, 100, s.health)
+    UF.GhostSample(f.health, ns.TileInfo.Range(f, 100), s.health)
     UF.SamplePrediction(f, s)
     UF.UpdateDots(f)
     if f.power then
@@ -7002,9 +7026,11 @@ function UF.ShowSample(f)
     UF.UpdateReady(f, s)
     UF.UpdateSummon(f, s)
     UF.UpdateRez(f, s)
+    ns.TileInfo.UpdatePhase(f, true)
     UF.UpdateRole(f, s)
     ns.Texts.ShowSample(f, s)
-    f:SetAlpha(1)
+    -- The page's one tile shows every piece at once, so it stays clear.
+    f:SetAlpha(not f.fullSample and f.phaseDim or 1)
     UF.Painted(f)
 end
 
@@ -7016,6 +7042,7 @@ function UF.UpdateAll(f, instant)
     end
     if not UnitExists(f.unitToken) then return end
     UF.UpdateIdentity(f)
+    ns.TileInfo.UpdateLost(f, instant)
     UF.UpdateHealth(f, instant)
     UF.UpdatePower(f, instant)
     UF.UpdateMarker(f)
@@ -7032,6 +7059,7 @@ function UF.UpdateAll(f, instant)
     UF.UpdateReady(f)
     UF.UpdateSummon(f)
     UF.UpdateRez(f)
+    ns.TileInfo.UpdatePhase(f, instant)
     UF.UpdateRole(f)
 end
 
@@ -7068,6 +7096,7 @@ function UF.RegisterUnitEvents(f)
     f:UnregisterAllEvents()
     if type(f.unitToken) ~= "string" then return end
     for event in pairs(UNIT_EVENTS) do DUI.SafeCall(f.RegisterUnitEvent, f, event, f.unitToken) end
+    ns.TileInfo.Register(f)
 end
 
 -- On this client power doesn't wait for a tick to move. The game's own frames
@@ -7205,7 +7234,7 @@ function UF.Wire(f)
     UF.RegisterUnitEvents(f)
     f:SetScript("OnEvent", function(self, event)
         if self.test then return end
-        local fn = UNIT_EVENTS[event]
+        local fn = UNIT_EVENTS[event] or ns.TileInfo.EVENTS[event]
         if fn then fn(self) end
         local wake = WAKES[event]
         if wake then

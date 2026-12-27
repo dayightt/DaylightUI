@@ -15,8 +15,8 @@ Looks.LABELS = { daylight = "Daylight UI", healer = "Healer", dps = "DPS / Tank"
 
 Looks.KEYS = { "namePos" }
 for _, def in ipairs(ns.AuraGroups.DEFS) do
-    for _, field in ipairs(ns.AuraGroups.FIELDS) do
-        Looks.KEYS[#Looks.KEYS + 1] = "auras." .. def.key .. "." .. field
+    for _, list in ipairs({ ns.AuraGroups.FIELDS, def.fields or {} }) do
+        for _, field in ipairs(list) do Looks.KEYS[#Looks.KEYS + 1] = "auras." .. def.key .. "." .. field end
     end
 end
 

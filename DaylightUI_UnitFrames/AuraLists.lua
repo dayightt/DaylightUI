@@ -34,7 +34,7 @@ AL.MODES = { hide = "Hide these", only = "Show only these" }
 
 -- Which container kinds may use a show-only list (spell ids are matched there),
 -- and which are debuff rows (boss only, longest shown).
-AL.ONLY_KINDS = { buff = true, selfbuff = true, tilebuff = true, debuff = true }
+AL.ONLY_KINDS = { buff = true, selfbuff = true, tilebuff = true, debuff = true, gbig = true }
 AL.DEBUFF_KINDS = { debuff = true, selfdebuff = true, gdebuff = true }
 
 local function lists()

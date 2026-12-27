@@ -390,7 +390,7 @@ local REACH = { playerCastbar = FRAMES, targetCastbar = FRAMES, focusCastbar = F
                 party = NO_RAID, partyText = NO_RAID, partyCastbar = NO_RAID, partyPet = NO_RAID, partyPetText = NO_RAID,
                 partyTarget = NO_RAID, partyTargetText = NO_RAID,
                 -- The leader drawer and pull timer redo themselves at the end of every refresh.
-                leader = ONE, pull = ONE }
+                leader = ONE, pull = ONE, healerMana = ONE }
 local UNIT_OF = {}
 for _, spec in ipairs(ns.SPECS) do
     UNIT_OF[spec.unit], UNIT_OF[spec.unit .. "Text"] = spec.unit, spec.unit
@@ -420,6 +420,7 @@ function ns.ApplyStrata(db)
         if h[1] then h[1]:SetFrameStrata(ns.StrataOf(h[2])) end
     end
     if ns.Personal.frame then ns.Personal.frame:SetFrameStrata(ns.StrataOf(db.personal, "LOW")) end
+    if ns.HealerMana.holder then ns.HealerMana.holder:SetFrameStrata(ns.StrataOf(db.healerMana)) end
     for _, p in ipairs(ns.PartyTargets.buttons) do p:SetFrameStrata(ns.StrataOf(db.partyTarget)) end
 end
 
@@ -510,6 +511,7 @@ function ns.Refresh(mod, path, hold)
         CB.Layout(ns.playerCastbar, db.playerCastbar)
         CB.PipsUp(ns.playerCastbar, ns.DruidBars.Room() > 0)
         ns.Swing.Layout(ns.swing, db.swing, ns.playerCastbar, db.playerCastbar)
+        ns.HealerMana.Layout(db.healerMana)
         ns.Personal.Dock()
         ns.Personal.PlaceAuras()
         Auras.Apply(ns.auras, db.targetAuras)
@@ -561,6 +563,7 @@ local function startRangeTicker()
             if b:IsShown() then
                 UF.UpdateRange(b)
                 ns.GroupParts.UpdateBuffsSeen(b)
+                ns.TileInfo.Tick(b)
             end
         end
     end)
@@ -1333,6 +1336,7 @@ function ns.Build(mod)
         local castList = { ns.playerCastbar }
         DUI.Fade.Register{ key = "PlayerCastbar", scope = "UnitFrames", path = "playerCastbar.fade", page = "UnitFrames.player",
             frames = function() return castList end, paint = CB.PaintFade, float = false }
+        ns.HealerMana.Create()
         -- The swing timers hang under the cast bar unless detached.
         ns.swing = ns.Swing.Create()
         if ns.swing then

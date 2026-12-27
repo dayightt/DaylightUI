@@ -30,7 +30,7 @@ RP.PREVIEW_MAX = 10   -- the most sample pets test mode shows
 -- What a pet tile leaves off, whatever the raid tiles show. The rest is the
 -- raid size's own setup.
 RP.OFF = { showPower = false, showMarker = false, showLeader = false, showRole = false, showReady = false,
-           showSummon = false, showRez = false, showDispel = false, dispelGlow = false, dispelHighlight = "none",
+           showSummon = false, showRez = false, showPhase = false, showDispel = false, dispelGlow = false, dispelHighlight = "none",
            privateAuras = false, sortBy = "index", nameTag = false }
 
 local EMPTY = {}

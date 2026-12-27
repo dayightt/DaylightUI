@@ -254,25 +254,32 @@ end
 -- Adds a group to one of the tile's own containers the first time it's needed.
 -- The client builds its buttons at that point, from b.dispelCfg. Returns true
 -- when the group exists.
-local function addGroup(c, key, filter, size, init)
+local function addGroup(c, key, filter, size, init, candidates)
     if c.dluiGroups[key] then return true end
     local ok = pcall(function()
         c:AddAuraGroup(key, filter, {
             sortMethod = AuraContainerSortMethod.ExpirationOnly,
             sortDirection = AuraContainerSortDirection.Normal,
-            maxFrameCount = 0, layout = dispelLayout(size), initializeFrame = init,
+            maxFrameCount = 0, layout = dispelLayout(size), initializeFrame = init, candidateFilters = candidates,
         })
     end)
     if ok then c.dluiGroups[key] = true end
     return ok
 end
 
--- The corner icon's container. Its groups (only mine, or any with a type) are
--- added by LayoutDispel when needed.
-function GP.CreateDispel(b)
+-- One of the tile's own containers, or nothing on a client without them.
+local function newBox(b)
     local ok, c = pcall(CreateFrame, "AuraContainer", nil, b, "CustomAuraContainerTemplate")
     if not ok or not c then return end
     c:EnableMouse(false)
+    return c
+end
+
+-- The corner icon's container. Its groups (only mine, or any with a type) are
+-- added by LayoutDispel when needed.
+function GP.CreateDispel(b)
+    local c = newBox(b)
+    if not c then return end
     c:SetFrameLevel(b:GetFrameLevel() + 8)
     c.dluiGroups = {}
     b.dispelBtns = {}
@@ -286,9 +293,8 @@ GP.TINT_GROUPS = { tint = { GP.DISPEL_FILTER, true }, tintAll = { GP.DISPEL_ALL_
 -- the health bar. The client ignores opacity on the texture it colors, so the
 -- strength comes from the container's own alpha.
 function GP.CreateTint(b)
-    local ok, c = pcall(CreateFrame, "AuraContainer", nil, b, "CustomAuraContainerTemplate")
-    if not ok or not c then return end
-    c:EnableMouse(false)
+    local c = newBox(b)
+    if not c then return end
     c:SetFrameLevel((b.health or b):GetFrameLevel() + 1)
     c:SetAlpha(0.3)
     -- The wash covers the health bar up to an angled end's cut
@@ -304,13 +310,105 @@ end
 -- icon's container they drew over the portrait.
 GP.GLOW_GROUPS = { glow = { GP.DISPEL_FILTER, true }, glowAll = { GP.DISPEL_ALL_FILTER, false } }
 function GP.CreateGlow(b)
-    local ok, c = pcall(CreateFrame, "AuraContainer", nil, b, "CustomAuraContainerTemplate")
-    if not ok or not c then return end
-    c:EnableMouse(false)
+    local c = newBox(b)
+    if not c then return end
     c:SetFrameLevel(b:GetFrameLevel() + 1)
     c.dluiGroups = {}
     b.glowBtns = {}
     b.glowBox = c
+end
+
+-- A big defensive's light: the tile's edge and a soft glow round it while one is
+-- on them (auras.defensives.edge). It has a container of its own, just above the
+-- tile like the dispel glow, and follows the icons' filter and aura lists, so both
+-- always show for the same buffs. Made the first time it's switched on.
+local DEF_LOOK = { dispelGlow = true }
+GP.DEF_GLOW = 0.42   -- the glow's strength, the line's is full
+-- A line one pixel thick, one in from the tile's own edge, along an angled end too.
+local function placeEdge(s, b)
+    local px = Pixel.Px(b, 1)
+    local sl, H = Style.GetSlant(b), b:GetHeight()
+    local cut = sl and type(H) == "number" and H > 0 and sl.cut or 0
+    local function lean(end_)
+        if cut <= 0 or (sl.side ~= end_ and sl.side ~= "both") then return 0, 0 end
+        if sl.under == end_ or sl.under == "both" then return cut, 0 end
+        return 0, cut
+    end
+    local lt, lb = lean("left")
+    local rt, rb = lean("right")
+    for _, t in ipairs(s) do t:ClearAllPoints(); t:Show() end
+    s[1]:SetPoint("TOPLEFT", b, "TOPLEFT", lt + px, -px); s[1]:SetPoint("TOPRIGHT", b, "TOPRIGHT", -rt - px, -px); s[1]:SetHeight(px)
+    s[2]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", lb + px, px); s[2]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -rb - px, px); s[2]:SetHeight(px)
+    for i, e in ipairs({ { "LEFT", lt, lb, 1 }, { "RIGHT", rt, rb, -1 } }) do
+        local t, P, atTop, atBottom, sign = s[i + 2], e[1], e[2], e[3], e[4]
+        t:SetPoint("TOP" .. P, b, "TOP" .. P, sign * px, -px)
+        t:SetPoint("BOTTOM" .. P, b, "BOTTOM" .. P, sign * px, px)
+        t:SetWidth(cut > 0 and px * math.sqrt(H * H + cut * cut) / H or px)
+        -- Vertices: 1 upper left, 2 lower left, 3 upper right, 4 lower right.
+        for v = 1, 4 do
+            local off = (v == 1 or v == 3) and atTop or atBottom
+            DUI.SafeCall(t.SetVertexOffset, t, v, sign * off, 0)
+        end
+    end
+end
+function GP.StyleDefensive(btn, b)
+    local color = b.defColor
+    GP.StyleGlow(btn.glow, b, DEF_LOOK)
+    placeEdge(btn.highlight.strips, b)
+    if not color then return end
+    for _, t in ipairs(btn.highlight.strips) do t:SetVertexColor(color[1], color[2], color[3], 1) end
+    for _, t in pairs(btn.glow) do t:SetVertexColor(color[1], color[2], color[3], GP.DEF_GLOW) end
+end
+
+function GP.LayoutDefensive(b, cfg)
+    local AG = ns.AuraGroups
+    local def = AG.BY_KEY.defensives
+    local g = type(cfg.auras) == "table" and cfg.auras.defensives
+    local on = type(g) == "table" and g.edge ~= false and AG.ActiveKey(def, cfg.auras) or nil
+    local c = b.defBox
+    if not c then
+        if not on or InCombatLockdown() then return end
+        c = newBox(b)
+        if not c then return end
+        c:SetFrameLevel(b:GetFrameLevel() + 1)
+        c:SetPoint("TOPLEFT", b, "TOPLEFT")
+        c:SetSize(8, 8)
+        c.dluiKind, c.dluiGroups, b.defBtns, b.defBox = def.kind, {}, {}, c
+        if type(b.unitToken) == "string" then ns.Auras.Point(c, b.unitToken) end
+    end
+    if type(g) == "table" and type(g.edgeColor) == "table" then b.defColor = g.edgeColor end
+    ns.AuraLists.Use(c, ns.AuraLists.FromGroup(type(g) == "table" and g or {}))
+    for _, kg in ipairs(ns.Auras.KINDS[def.kind].groups) do
+        local lit = on ~= nil and (kg.key == on or kg.with == on)
+        if lit then
+            addGroup(c, kg.key, kg.filter, 8, function(btn)
+                ns.Auras.TileMouse(btn, false)
+                btn:SetSize(8, 8)
+                btn.glow, btn.highlight = GP.MakeGlow(btn), GP.MakeHighlight(btn)
+                b.defBtns[#b.defBtns + 1] = btn
+                DUI.SafeCall(GP.StyleDefensive, btn, b)
+            end, ns.AuraLists.Filters(c, kg))
+        end
+        if c.dluiGroups[kg.key] then ns.Auras.SetGroupCount(c, kg.key, lit and 1 or 0, kg.filter) end
+    end
+    DUI.AfterRestrictions(function()
+        for _, btn in ipairs(b.defBtns) do DUI.SafeCall(GP.StyleDefensive, btn, b) end
+    end, "defensive:" .. tostring(b))
+end
+
+-- A sample tile's light, up while its sample defensive icon shows.
+function GP.ShowDefensiveSample(b, cfg)
+    local f = b.sampleDef
+    if not f then return end
+    local g = type(cfg.auras) == "table" and cfg.auras.defensives
+    local c = not b.noAuras and b.sampleSet and b.sampleSet.defensives
+    local icon = c and c.pool and c.pool[1]
+    local on = type(g) == "table" and g.edge ~= false and icon ~= nil and icon:IsShown() == true and c:IsShown() == true
+    if on then
+        b.defColor = g.edgeColor
+        GP.StyleDefensive(f, b)
+    end
+    f:SetShown(on)
 end
 
 -- One tint button (its group is added by LayoutDispel while the tint is on).
@@ -407,6 +505,7 @@ function GP.PointAuras(b)
     pointAt(b.dispel, b.unitToken)
     pointAt(b.tint, b.unitToken)
     pointAt(b.glowBox, b.unitToken)
+    pointAt(b.defBox, b.unitToken)
     ns.AuraGroups.SetUnit(b.auraSet, b.unitToken)
 end
 
@@ -424,6 +523,7 @@ function GP.UpdateBuffsSeen(b)
     ns.Auras.SetSeen(b.dispel, seen)
     ns.Auras.SetSeen(b.tint, seen)
     ns.Auras.SetSeen(b.glowBox, seen)
+    ns.Auras.SetSeen(b.defBox, seen)
 end
 
 -- Your target's tile: a thin ring just outside its border so it never covers
