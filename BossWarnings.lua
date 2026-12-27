@@ -157,10 +157,10 @@ local function targetName(info)
     if type(info.targetGUID) == "nil" or not wrap then return info.targetName end
     local ok, out = pcall(function()
         local _, class = GetPlayerInfoByGUID(info.targetGUID)
-        local color = type(class) ~= "nil" and C_ClassColor.GetClassColor(class)
-        return color and wrap(info.targetName, color)
+        return wrap(info.targetName, C_ClassColor.GetClassColor(class))
     end)
-    if ok and type(out) ~= "nil" and out ~= false then return out end
+    -- The name is secret: only its type may be asked, never what it is.
+    if ok and type(out) ~= "nil" then return out end
     return info.targetName
 end
 
