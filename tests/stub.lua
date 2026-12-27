@@ -5742,6 +5742,7 @@ stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Lookup.lua", "Names.lua", "Say.l
 stub.MAIL_FILES = { "Defaults.lua", "Ledger.lua", "Inbox.lua", "Send.lua", "LedgerPage.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.SOCIAL_FILES = { "Defaults.lua", "Data.lua", "Detail.lua", "Filter.lua", "Friends.lua", "Allies.lua", "Requests.lua", "Raid.lua", "QuickJoin.lua", "Recruit.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Menus.lua", "Card.lua", "Roster.lua", "Chat.lua", "Info.lua", "News.lua", "Options.lua", "Module.lua" }
+stub.ACHIEVEMENTS_FILES = { "Defaults.lua", "Data.lua", "Scan.lua", "Rows.lua", "Detail.lua", "Categories.lua", "Overview.lua", "View.lua", "Stats.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "DataRetail.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
@@ -5861,6 +5862,8 @@ function stub.Load(opts)
     stub.guild = DUI.Guild
     loadFiles("Legacy/", stub.LEGACY_FILES, "DaylightUI", DUI)   -- the Legacy window, part of the core
     stub.legacy = DUI.Legacy
+    loadFiles("Achievements/", stub.ACHIEVEMENTS_FILES, "DaylightUI", DUI)   -- retail's achievements window, part of the core
+    stub.achievements = DUI.Achievements
     stub.FireEvent("ADDON_LOADED", "DaylightUI")
     if opts.module then
         UF = {}

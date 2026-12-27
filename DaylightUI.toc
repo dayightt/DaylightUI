@@ -301,3 +301,15 @@ Legacy\Trees.lua
 Legacy\Window.lua
 Legacy\Options.lua
 Legacy\Module.lua
+Achievements\Defaults.lua
+Achievements\Data.lua
+Achievements\Scan.lua
+Achievements\Rows.lua
+Achievements\Detail.lua
+Achievements\Categories.lua
+Achievements\Overview.lua
+Achievements\View.lua
+Achievements\Stats.lua
+Achievements\Window.lua
+Achievements\Options.lua
+Achievements\Module.lua

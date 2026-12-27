@@ -260,6 +260,18 @@ T.test("retail tracker: recipes, collections, Traveler's Log and endeavors", fun
     clean()
 end)
 
+T.test("retail tracker: a collectable from an achievement opens the achievements window on it", function()
+    local _, ns = load({ appearances = { 60 } })
+    local _, c, cf = at(ns, "collect:0:60")
+    c.ach.target = Enum.ContentTrackingTargetType.Achievement
+    local show, asked = DaylightUI.ShowAchievement, nil
+    DaylightUI.ShowAchievement = function(id) asked = id end
+    cf:GetScript("OnClick")(cf, "LeftButton")
+    DaylightUI.ShowAchievement = show
+    T.eq(asked, 61)
+    clean()
+end)
+
 T.test("retail tracker: a pet battle clears it", function()
     load({ quests = { QW.quest(1, "Stew") } })
     stub.FireEvent("PET_BATTLE_OPENING_START"); for _ = 1, 60 do stub.RunTimers() end

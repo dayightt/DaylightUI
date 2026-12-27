@@ -33,7 +33,12 @@ Engine.Window({ key = "collections", pack = "collections", addon = "Blizzard_Col
     auto = { lines = true, each = function(f)
         if f.ForEachFrame and type(f.ScrollTarget) == "table" then ns.Kit.EachRow(f, journalRow, "journal") end
     end } })
-Engine.Window({ key = "achievements", pack = "collections", addon = "Blizzard_AchievementUI", frame = "AchievementFrame", watch = true })
+-- Never walked while Daylight UI's own achievements window covers it.
+local function covered()
+    local W = DaylightUI.Achievements and DaylightUI.Achievements.Window
+    return type(W) == "table" and type(W.Covers) == "function" and W.Covers() == true
+end
+Engine.Window({ key = "achievements", pack = "collections", addon = "Blizzard_AchievementUI", frame = "AchievementFrame", watch = true, skip = covered })
 -- The dungeon journal's pages are colored for parchment. Opening or closing a
 -- section header recolors it, so relight after.
 local headersHooked = false

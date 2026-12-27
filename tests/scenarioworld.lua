@@ -178,6 +178,10 @@ function SW.world(spec)
             OpenRecipe = function(id) record("recipe", id) end,
             SetRecipeTracked = function(id) record("untrackRecipe", id) end,
         }
+        -- Put back after, or the next test file finds every item named "Item 1".
+        local count, name = C_Item.GetItemCount, C_Item.GetItemNameByID
+        stub.onReset = stub.onReset or {}
+        table.insert(stub.onReset, function() C_Item.GetItemCount, C_Item.GetItemNameByID = count, name end)
         C_Item.GetItemCount = function(id) return (S().bags or {})[id] or 0 end
         C_Item.GetItemNameByID = function(id) return "Item " .. id end
         _G.C_PerksActivities = {

@@ -1775,6 +1775,50 @@ local RECIPES = {
         end
         return R.frame
     end },
+    achievements = { about = "retail: the achievements window [category|guild|stats|compare|versusstats|search|feats] (none: the first page)",
+      game = "retail", world = "achworld", without = { "module", "actionbars", "infopanel", "chat", "quests", "bags", "buffs", "auctionhouse" }, before = function(AW) AW.world(AW.Sample())() end, open = function(_, tab, AW)
+        local Win, ns = DaylightUI.Win, DaylightUI.Achievements
+        local function settle()
+            for _ = 1, 40 do
+                stub.RunTimers()
+                Win.Followers.Tick()
+                if ns.Scan.driver and ns.Scan.driver:IsShown() then stub.RunOnUpdate(ns.Scan.driver, 1 / 30) end
+                for _, d in ipairs({ Win.Feel.Driver() or false, DaylightUI.Motion.Driver() or false }) do
+                    if d then stub.RunOnUpdate(d, 1 / 30) end
+                end
+            end
+        end
+        if tab == "compare" or tab == "versusstats" then
+            stub.units.target = { name = "Thessaly", class = "MAGE", player = true, exists = true, level = 80 }
+            AW.Compare("target")
+            settle()
+            if tab == "compare" then ns.View.versus.Category(14922) else ns.Window.ShowTab("stats") end
+        elseif tab == "guild" then AW.Link(5362)
+        elseif tab == "stats" then AW.Stats()
+        else
+            AW.Key()
+            settle()
+            if tab == "category" then ns.View.mine.Go(4601)
+            elseif tab == "feats" then ns.View.mine.Category(81)
+            elseif tab == "search" then ns.View.mine.Typed("citadel") end
+        end
+        settle()
+        -- The fake game gives no size to a frame held by its corners: the client's sizes, then a repaint.
+        local f, V = ns.Window.frame, ns.Window.View()
+        local p, w, h = V.page, ns.Window.W, ns.Window.H - Win.HEADER - 1
+        p:SetSize(w, h)
+        p.cats.stack.scroll:SetSize(204, h - 22)
+        p.body:SetSize(w - ns.View.LEFT, h)
+        if p.first then p.first:SetSize(w - ns.View.LEFT - 32, h - 14) end
+        if p.list.view then p.list.view:SetSize(w - ns.View.LEFT - 32 - (p.detail and 312 or 0), h - 60) end
+        if p.detail then p.detail.stack.scroll:SetSize(282, h - 70) end
+        if V.first then V.first.days:SetSize(364, ns.Overview.DAYS_H) end
+        V.Render(true)
+        if tab == "category" then V.Go(4601) end
+        f:ClearAllPoints(); f:SetPoint("TOP", UIParent, "TOP", 0, -20)   -- the client keeps it on the screen
+        settle()
+        return f
+    end },
     socialretail = { about = "retail: the social window [game tab number: 1 friends, 6 allies, 3 quick join, 2 requests, 5 recruit, 4 raid | rewards | older | card | join | link | filter]",
       game = "retail", world = "socialworld", before = function()
         require("socialretail").world({ game = "retail" })()

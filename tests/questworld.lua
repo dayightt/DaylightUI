@@ -286,7 +286,6 @@ function QW.world(spec)
         _G.QuestLogPushQuest = function(i) record(InCombatLockdown() and "shareBlocked" or "share", i) end
         _G.ShowQuestComplete = function(id) record("complete", id) end
         _G.QuestMapQuestOptions_AbandonQuest = function(id) record("abandon", id) end
-        _G.OpenAchievementFrameToAchievement = function(id) record("achievement", id) end
         _G.PlaySound = function(id) record("sound", id) end
         _G.PlaySoundFile = function(file) record("soundFile", file) end
         _G.SOUNDKIT = { IG_QUEST_LIST_COMPLETE = 878, IG_QUEST_LOG_ABANDON_QUEST = 846, IG_QUEST_LOG_OPEN = 875 }

@@ -135,6 +135,7 @@ end
 
 -- Closing under the mouse: the hovered piece never gets OnLeave.
 local function shut(f)
+    if Legacy.escape then DUI.Motion.EscapeShown(Legacy.escape, false) end
     local tip = GameTooltip
     local owner = tip and tip:IsShown() and tip:GetOwner()
     while owner do
@@ -160,6 +161,21 @@ function Legacy.Close()
         return
     end
     Win.HideGame(g)
+end
+
+-- A challenge asked for by Daylight UI's own code (the quest tracker). The game's window
+-- may never have loaded, so Escape, which closes this one through it, is heard here.
+function Legacy.ShowChallenge(id)
+    local f = Legacy.frame
+    if not (f and Legacy.Ours()) then return false end
+    ns.Challenges.Want(id)
+    Legacy.Open("challenges")
+    local g = Legacy.Game()
+    if not (g and g:IsShown()) then
+        Legacy.escape = Legacy.escape or DUI.Motion.EscapeFor(function() if Win.IsOpen(f) then Legacy.Close() end end)
+        DUI.Motion.EscapeShown(Legacy.escape, true)
+    end
+    return true
 end
 
 -- Follower callback: the game's frame shown or hidden.

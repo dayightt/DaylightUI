@@ -141,6 +141,25 @@ T.test("mail: closing ours tells the client, so the next mailbox clicks", functi
     T.truthy(DaylightUI.Win.IsOpen(ns.Window.frame), "and ours opens again")
 end)
 
+T.test("mail: the game's labels lose their colon, ASCII or full-width, and nothing else", function()
+    local ns = load()
+    local function game(text)
+        _G.DUI_TEST_LABEL = text
+        local got = ns.Game("DUI_TEST_LABEL", "fallback")
+        _G.DUI_TEST_LABEL = nil
+        return got
+    end
+    T.eq(game("Subject:"), "Subject")
+    T.eq(game("Objet : "), "Objet")
+    T.eq(game("Send Mail"), "Send Mail")
+    T.eq(game(nil), "fallback")
+    T.eq(game("收件人："), "收件人")
+    T.eq(game("主題： "), "主題")
+    -- These end in a byte that is also part of the full-width colon.
+    T.eq(game("價格"), "價格")
+    T.eq(game("Письмом"), "Письмом")
+end)
+
 T.test("mail: walking away closes ours", function()
     local ns = load()
     MW.Open()
@@ -1151,6 +1170,31 @@ T.test("send: typing filters the chips by first or last name, with the client's 
     page.to:GetScript("OnTabPressed")(page.to)
     T.eq(page.to:GetText(), "Vaelith Dawnsong")
     _G.C_AutoComplete = nil
+end)
+
+T.test("send: a name typed in full stays, even with a longer one written to more recently", function()
+    local ns = load({ letters = {} })
+    ns.Send.Remember("Bob")
+    ns.Send.Remember("Bobby")
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    local function press(script) page.to:GetScript(script)(page.to) end
+    typeTo(page, "Bob")
+    T.eq(table.concat(chipNames(page), ","), "Bobby,Bob", "the longer name is first")
+    press("OnEnterPressed")
+    T.eq(page.to:GetText(), "Bob", "Enter")
+    typeTo(page, "Bob")
+    press("OnTabPressed")
+    T.eq(page.to:GetText(), "Bob", "Tab with the list open")
+    typeTo(page, "Bob")
+    page.complete:Close()
+    press("OnTabPressed")
+    T.eq(page.to:GetText(), "Bob", "Tab with the list closed")
+    typeTo(page, "Bo")
+    page.complete:Close()
+    press("OnTabPressed")
+    T.eq(page.to:GetText(), "Bobby", "part of a name still takes the first")
 end)
 
 T.test("ledger page: items show their icon and the game's tooltip, from the ID the ledger kept", function()

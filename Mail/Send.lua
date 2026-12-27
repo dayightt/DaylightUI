@@ -611,7 +611,10 @@ function Send.Keys(page)
         e:SetScript("OnTabPressed", function(self)
             if self == page.to and not (page.complete and page.complete:IsOpen()) then
                 local typed = trim(self:GetText())
-                if page.first and typed ~= "" and page.first ~= typed then Send.Pick(page.first) end
+                -- A name typed in full stays, even with a longer one before it.
+                local whole = false
+                for _, n in ipairs(Send.Names(typed)) do whole = whole or n:lower() == typed:lower() end
+                if page.first and typed ~= "" and not whole then Send.Pick(page.first) end
             end
             local back = type(IsShiftKeyDown) == "function" and IsShiftKeyDown()
             order[back and ((i - 2) % #order + 1) or (i % #order + 1)]:SetFocus()

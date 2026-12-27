@@ -347,10 +347,9 @@ end
 -- A collectable's click goes to where it comes from: an achievement, a recipe, or the map.
 local function toSource(a)
     local targets = api(Enum, "ContentTrackingTargetType") or {}
+    if a.target == targets.Achievement then return DUI.ShowAchievement(a.targetID) end
     if InCombatLockdown() then return DUI.ShowError(ns.Clicks.IN_COMBAT) end
-    if a.target == targets.Achievement then
-        if type(OpenAchievementFrameToAchievement) == "function" then DUI.SafeCall(OpenAchievementFrameToAchievement, a.targetID) end
-    elseif a.target == targets.Profession then
+    if a.target == targets.Profession then
         local open = api(ProfessionsUtil, "OpenProfessionFrameToRecipe")
         local shown
         if open then DUI.SafeCall(function() shown = open(a.targetID) end) end
