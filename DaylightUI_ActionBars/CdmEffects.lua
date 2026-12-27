@@ -190,7 +190,8 @@ end
 -- game's own proc glow (the looping spell alert every player knows), recolored to
 -- the option's color or the accent. The shapes (W.SIGNALS) and the lights are
 -- picks on top of it, drawn by the shared glow pieces (DUI.Widgets.GlowAround).
--- The game's alert manager is never touched. A glow fades in fast (fight info
+-- The game's alert manager is never touched, only its ring kept out of sight
+-- (showGameRing). A glow fades in fast (fight info
 -- never waits) and out gently. With motion off the fades snap and the shapes
 -- stand still, but the ring keeps turning: a stopped flipbook shows its whole sheet.
 
@@ -1139,6 +1140,17 @@ function Fx.ProcOnly(b) return type(b) == "table" and b.track == "proc" and b.hi
 
 -- When the game won't say (secret in combat), fade and gray keep the last state,
 -- and the ready glow turns off rather than stay on a spell that's on cooldown.
+
+-- showGameRing: the game puts its own gold ring on an icon that procs, right over
+-- Daylight UI's glow. It makes the ring at the first proc and reuses it, and its
+-- animation only fades the textures inside, so the frame's own alpha stays as set.
+local function showGameRing(item, on)
+    local ring = item.SpellActivationAlert
+    if type(ring) ~= "table" then return end
+    local a = on and 1 or 0
+    if ring:GetAlpha() ~= a then ring:SetAlpha(a) end
+end
+
 -- readAlert: the game's spell alert (its proc) on this item, asked of its alert
 -- manager. Never hooked: the game calls HideAlert from its action buttons'
 -- protected code, and with a hook on it every call failed ("attempt to call a nil
@@ -1156,6 +1168,7 @@ local function readAlert(item)
         if was ~= (up == true) then tell("CooldownProc", item, nil, not was) end
         return
     end
+    showGameRing(item, false)
     local m = _G.ActionButtonSpellAlertManager
     if type(m) ~= "table" or type(m.HasAlert) ~= "function" then return end
     local ok, up = pcall(m.HasAlert, m, item)
@@ -1605,6 +1618,7 @@ end
 
 -- The item is released: undo everything changed on it.
 function Fx.Clear(item)
+    if opts[item] then showGameRing(item, true) end
     if noSwipe[item] then
         noSwipe[item] = nil
         if type(item.Cooldown) == "table" then setSwipe(item.Cooldown, true) end

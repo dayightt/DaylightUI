@@ -842,3 +842,41 @@ for _, shape in ipairs({ "icon", "bar" }) do
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end)
 end
+
+-- The game makes its gold ring the first time an icon procs, and keeps it.
+local function gameRing(lit)
+    _G.ActionButtonSpellAlertManager = {
+        HasAlert = function(_, b) return lit[b] == true end,
+        ShowAlert = function(_, b)
+            b.SpellActivationAlert = b.SpellActivationAlert or CreateFrame("Frame", nil, b)
+            b.SpellActivationAlert:Show(); lit[b] = true
+            stub.FireEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", OBLIT); stub.RunTimers()
+        end,
+        HideAlert = function(_, b)
+            b.SpellActivationAlert:Hide(); lit[b] = nil
+            stub.FireEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", OBLIT); stub.RunTimers()
+        end,
+    }
+    return ActionButtonSpellAlertManager
+end
+
+T.test("retail cdm: only Daylight UI's glow shows on a proc, never the game's ring over it", function()
+    local DUI, AB, D, set = dk(false)
+    local id = CW.ID(OBLIT, ESSENTIAL)
+    D.AddPiece(set, id, "icon", 0, 0)
+    pass(AB)
+    local item, Fx, M = CW.Item(id), AB.CdmEffects, gameRing({})
+    stub.EnterCombat()
+    M:ShowAlert(item)
+    local ring = item.SpellActivationAlert
+    T.truthy(Fx.GlowShown(item), "Daylight UI's"); T.eq(ring:GetAlpha(), 0, "the game's")
+    M:HideAlert(item); M:ShowAlert(item)
+    T.eq(ring:GetAlpha(), 0, "the next proc too")
+    set.pieces[id].glow = false; Fx.Refresh(item)
+    T.falsy(Fx.GlowShown(item), "Glow on proc off"); T.eq(ring:GetAlpha(), 0, "off is off")
+    stub.LeaveCombat(); stub.RunTimers()
+    Fx.Clear(item)
+    T.eq(ring:GetAlpha(), 1, "let go: the game's is back")
+    _G.ActionButtonSpellAlertManager = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

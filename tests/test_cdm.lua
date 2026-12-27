@@ -2154,6 +2154,19 @@ T.test("cdm effects: Glow on proc lights a spell added by its ID, which Daylight
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("cdm effects: the game's proc ring never shows with Daylight UI's glow", function()
+    local DUI, AB, set, ess = fxWorld()
+    withCooldowns(ess)
+    pass(AB)
+    local ring = CreateFrame("Frame", nil, ess[1])
+    ess[1].SpellActivationAlert = ring
+    ActionButtonSpellAlertManager:ShowAlert(ess[1])
+    T.truthy(AB.CdmEffects.GlowShown(ess[1])); T.eq(ring:GetAlpha(), 0)
+    unplace(AB.CdmData, set, 11); pass(AB)
+    T.eq(ring:GetAlpha(), 1, "let go: the game's is back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("cdm effects: while ready fade or hide by alpha, back on cooldown; the global cooldown counts as ready", function()
     local DUI, AB, set, ess = fxWorld()
     local cds = withCooldowns(ess)
