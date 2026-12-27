@@ -521,6 +521,10 @@ end
 
 function CD.PaintKey(item, block, name, id)
     local text, t = CD.KeyText(block, name, id)
+    if item == ns.CdmAuras.Frame(id) and not item.face then
+        ns.CdmAuras.SetKey(item, not item.underOn and text or nil, t)
+        if not item.underOn then text = nil end
+    end
     if not text then
         -- Stay on the list: a spell off the bar for a moment (a form change) gets
         -- its key back on the next repaint.
@@ -613,20 +617,26 @@ function CD.RepaintUses()
 end
 
 local leaving = {}
-local function paintUses(items, blocks)
+local function paintUses(items, blocks, closed)
     wipe(leaving)
     for item, id in pairs(usedBy) do leaving[item] = id end
     for id, item in pairs(items) do
         if leaving[item] == id then leaving[item] = nil end
     end
+    for id, item in pairs(closed) do
+        if leaving[item] == id then leaving[item] = nil end
+    end
     for item, id in pairs(leaving) do CD.PaintUse(item, id, nil) end
     wipe(leaving)
     for id, item in pairs(items) do CD.PaintUse(item, id, ns.CdmOwn.UseIcon(id, blocks[id])) end
+    for id, item in pairs(closed) do CD.PaintUse(item, id, ns.CdmOwn.UseIcon(id, blocks[id])) end
 end
 
--- Each piece drawn this pass (id -> item). Labels on anything else are removed.
+-- Each piece drawn this pass (id -> item). Labels on anything else are removed. closed:
+-- the ones that gave up their spot. A buff comes up there in a fight, on a button
+-- that can't be dressed by then, so it wears its key and icon all along.
 local gone = {}
-function CD.PaintKeys(items, blocks)
+function CD.PaintKeys(items, blocks, closed)
     wipe(gone)
     for item in pairs(keyed) do gone[item] = true end
     for id, item in pairs(items) do
@@ -637,9 +647,15 @@ function CD.PaintKeys(items, blocks)
             CD.ClearKey(item)
         end
     end
+    for id, item in pairs(closed) do
+        if blocks[id].kind == "icon" and item == ns.CdmAuras.Frame(id) and not item.underOn then
+            gone[item] = nil
+            CD.PaintKey(item, blocks[id], (ns.CdmOwn.Look(id)), id)
+        end
+    end
     for item in pairs(gone) do CD.ClearKey(item) end
     wipe(gone)
-    paintUses(items, blocks)
+    paintUses(items, blocks, closed)
     ns.CdmOwn.OfferKeys(items)
 end
 

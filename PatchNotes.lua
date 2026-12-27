@@ -39,6 +39,7 @@ DUI.PatchNotes = {
         { "Cast bars", "With Interrupt colors on, a cast nobody can interrupt is just gray, without the little lock", "retail" },
         { "Bags", "New items have a light circling their border in their quality color, instead of a small dot, until you hover them or close your bags", "both" },
     }, fixed = {
+        { "Cooldown Manager", "Procs like Rime and Killing Machine glow in a fight, sit side by side when both are up, and stay in the middle with Grow from middle", "both" },
         { "Quest tracker", "Clicking a tracked achievement or challenge opens it, instead of doing nothing", "both" },
         { "Group finder", "When the server refuses a search for groups, Try again counts down until it can work, and coming right back to a page keeps the groups you just found", "retail" },
         { "Tooltips", "Simple and Very simple tooltips say when a creature is rare, elite or a boss, in silver, gold or red", "both" },

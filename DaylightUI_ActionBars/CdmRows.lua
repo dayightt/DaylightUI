@@ -1155,7 +1155,7 @@ local function drawOurs(id, p, block, f, always, aura, track)
     elseif aura then
         if not ns.CdmAuras then return nil end
         local text = CD.TextLook(block)
-        item = ns.CdmAuras.Acquire(id, f, always, block.size, text, Own.UseIcon(id, p))
+        item = ns.CdmAuras.Acquire(id, f, always, block.size, text, Own.UseIcon(id, p), block)
         ns.CdmAuras.Resize(item, block.size, text)
         ns.CdmAuras.SetAmount(item, shieldIcon(set, id), text)
         ns.CdmAuras.SetSwipe(item, Fx.Get(p, "noDurationSwipe"), Fx.Get(p, "reverse"))
@@ -1453,7 +1453,7 @@ function Rows.Update()
     end
 
     -- The keybind for each icon, whatever draws it.
-    DUI.SafeCall(CD.PaintKeys, items, blocks)
+    DUI.SafeCall(CD.PaintKeys, items, blocks, closed)
 
     -- Buff up or down: the missing and up glows and "Hide while active".
     wipe(told)

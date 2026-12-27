@@ -430,6 +430,14 @@ end
 -- The border sits on a separate box with its own size and one anchor, like CdmBars'
 -- iconBox. Anchoring a frame to the client's button by all points came out 0x0 in
 -- game, so the shell drew nothing.
+-- The keybind on the client's button (A.SetKey), so it comes and goes with the buff.
+local function placeKey(h, parts)
+    if not parts.top or (h.keyText == nil and not parts.key) then return end
+    if not parts.key then parts.key = parts.top:CreateFontString(nil, "OVERLAY") end
+    if h.keyText then ns.Cooldowns.StyleKey(parts.key, parts.top, h.keyLook) end
+    parts.key:SetText(h.keyText or "")
+end
+
 local function placeButton(h, btn)
     local parts = h.parts and h.parts[btn]
     if not parts then return end
@@ -511,6 +519,7 @@ local function initButton(h, btn)
         try(btn.SetApplicationCount, btn, count)
     end
     if parts.box then placeButton(h, btn) end
+    try(placeKey, h, parts)
     if btn.SetMouseMotionEnabled then try(btn.SetMouseMotionEnabled, btn, false) end
     ns.CdmEffects.MakeSlide(btn, h)
     -- Any holder may come to need its button's word (A.CanSay), so every one listens.
@@ -599,7 +608,7 @@ local function setup(h, id)
         return
     end
     local ids = A.SpellIDs(id)
-    h.ids, h.leftOut = ids, A.LeftOut(id)
+    h.ids, h.leftOut, h.alertFits = ids, A.LeftOut(id), nil
     -- An aura the game never hides can be read by its id, in a fight too.
     h.neverSecret = neverSecret(ids) or nil
     if custom and C.IsPet(id) then
@@ -776,15 +785,30 @@ function A.SetUse(h, id, tex)
     end, "cdm:auras:use:" .. tostring(h))
 end
 
+-- The keybind on the client's button, or nil for none. Used while the holder draws
+-- nothing without its buff: a label of the holder's own would stand there alone.
+function A.SetKey(h, text, look)
+    local sig = text and table.concat({ text, tostring(look and look.keySize), tostring(look and look.keySpot),
+        tostring(Skin.cdmGen), tostring(Style.FONT) }, ";") or nil
+    if h.keySig == sig then return end
+    h.keyText, h.keyLook, h.keySig = text, look, sig
+    DUI.AfterRestrictions(function()
+        for _, parts in pairs(h.parts or {}) do DUI.SafeCall(placeKey, h, parts) end
+    end, "cdm:auras:key:" .. tostring(h))
+end
+
 -- Holder for an aura piece. always = Show missing buffs: a dim icon shows while
 -- the aura is down. size and text: the look it's about to get (A.Resize). The
 -- client makes and lays out its buttons the moment the containers exist, and in a
 -- fight they can't be laid out again, so they're made at that size, not a guess.
-function A.Acquire(id, parent, always, size, text, useTex)
+function A.Acquire(id, parent, always, size, text, useTex, block)
     local h = holders[id]
     if not h then
         h = CreateFrame("Frame", nil, parent)
         h.size, h.text, h.useTex = size or 36, text, useTex
+        if block and not always then
+            h.keyText, h.keyLook = ns.Cooldowns.KeyText(block, (ns.CdmOwn.Look(id)), id)
+        end
         -- Grayed icon with the same border and shade as the live button.
         h.underBox = CreateFrame("Frame", nil, h)
         h.underBox:SetAllPoints(h)
@@ -1318,6 +1342,58 @@ local function readPlain(h)
     return h.up
 end
 
+-- The game's own spell alerts (the art beside you for Rime) tell addons plainly when a
+-- proc lands and when it's gone, in a fight too, whether or not the art is shown.
+-- [spell id] = its alert is up now; false once it has been and is gone.
+local alerts = {}
+
+local function spellName(sid)
+    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(sid)
+    return type(name) == "string" and not isSecret(name) and name or nil
+end
+
+-- Is this alert about the holder's buff? By id, or by name: a second charge of
+-- Killing Machine is an alert with an id of its own.
+local function alertFits(h, sid)
+    if h.ids[sid] then return true end
+    local fits = h.alertFits
+    if not fits then fits = {}; h.alertFits = fits end
+    if fits[sid] == nil then
+        local name = spellName(sid)
+        fits[sid] = false
+        for id in pairs(h.ids) do
+            if name and spellName(id) == name then fits[sid] = true; break end
+        end
+    end
+    return fits[sid]
+end
+
+-- What the alerts say about the holder's buff: up, gone, or nil when the game has
+-- shown none for it.
+local function alertWord(h)
+    local word
+    for sid, on in pairs(alerts) do
+        if type(h.ids) == "table" and alertFits(h, sid) then
+            if on then return true end
+            word = false
+        end
+    end
+    return word
+end
+
+local function onAlert(event, sid)
+    if event == "SPELL_ACTIVATION_OVERLAY_HIDE" and type(sid) == "nil" then
+        for id in pairs(alerts) do alerts[id] = false end
+    else
+        sid = plain(sid)
+        if not sid then return end
+        alerts[sid] = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
+    end
+    A.AuraChangedSoon()
+end
+DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW", onAlert)
+DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE", onAlert)
+
 -- Whether the holder's aura is up, for the holders that can say so themselves: the
 -- pet piece, a weapon enchant, the pieces counted from your own casts, an aura the
 -- game never hides (read by its id, in a fight too), a buff anyone's cast counts
@@ -1359,6 +1435,13 @@ function A.IsUp(h)
         -- Anyone's copy counts (or the one buff nothing else answers for). Where
         -- auras are plain, read it.
         if readable() then return readPlain(h) end
+        local told
+        if not h.anyCaster then told = alertWord(h) end
+        if told ~= nil then
+            h.up = told
+            if not told then h.carryEnds = nil end
+            return h.up
+        end
         -- In a fight, whether the client's button for it is up. Its shown animation
         -- is that word, but only once it has played since the last plain read: in
         -- game it stayed silent through a fight for a buff someone else cast before

@@ -599,3 +599,124 @@ T.test("retail cdm: the grayed stand-in while Rime is down wears the other icon,
     T.truthy(drawn() ~= HOWL, "off: its own again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Rime and Killing Machine with no icon of the game's, side by side from the middle.
+-- The client never runs an addon's script on its aura buttons (UntrustedScriptExecution
+-- in Blizzard_AuraButton.xml), so nothing here plays a button's animations: in a fight
+-- the game's own spell alert is all there is.
+local function procPair(before)
+    local DUI, AB, D, set = dk(true)
+    local rime, km = CW.ID(RIME, BUFFS), CW.ID(KM, BUFFS)
+    D.AddChain(set, { rime, km }, "icon", 0, 0)
+    for _, id in ipairs({ rime, km }) do set.pieces[id].upGlow = true end
+    set.chains[rime] = set.chains[rime] or {}
+    set.chains[rime].grow = "center"
+    onBar(AB, { [1] = { HOWL, "1" }, [2] = { OBLIT, "2" } })
+    set.pieces[rime].look, set.pieces[km].look = { keyShown = true }, { keyShown = true }
+    if before then before(set, rime, km) end
+    pass(AB)
+    local function x(id)
+        for i = 0, 9 do
+            local f = _G["DaylightUICdmPiece" .. i .. "_" .. id]
+            if f and f:IsShown() then return f.goalX end
+        end
+    end
+    local function lit(id) return AB.CdmEffects.GlowShown(AB.CdmAuras.Frame(id)) end
+    local function alert(on, spell)
+        if on then stub.FireEvent("SPELL_ACTIVATION_OVERLAY_SHOW", spell, 458740, 3, 1, 255, 255, 255)
+        else stub.FireEvent("SPELL_ACTIVATION_OVERLAY_HIDE", spell) end
+        stub.RunTimers(); stub.RunTimers()
+    end
+    return { AB = AB, D = D, set = set, rime = rime, km = km, x = x, lit = lit, alert = alert,
+             h = function(id) return AB.CdmAuras.Frame(id) end }
+end
+
+T.test("retail cdm: procs the game has no icon for glow, sit side by side and center in a fight", function()
+    local w = procPair()
+    T.eq(w.AB.CdmRows.DrawnBy(w.km), "aura icon")
+    stub.EnterCombat()
+    CW.Aura("player", 51124, { duration = 10 }); w.alert(true, 51124)
+    T.truthy(w.lit(w.km), "Killing Machine glows")
+    T.falsy(w.lit(w.rime), "Rime is down")
+    local alone = w.x(w.km)
+    CW.Aura("player", 59052, { duration = 15 }); w.alert(true, 59052)
+    T.truthy(w.lit(w.km)); T.truthy(w.lit(w.rime), "both glow")
+    T.truthy(w.x(w.km) - w.x(w.rime) >= w.D.Dims(w.set, w.km), "side by side: " .. tostring(w.x(w.rime)) .. ", " .. tostring(w.x(w.km)))
+    T.truthy(w.x(w.rime) < alone and alone < w.x(w.km), "one alone sits in the middle of where two sit")
+    -- A second Killing Machine is an alert of its own.
+    w.alert(true, 438833); w.alert(false, 438833)
+    T.truthy(w.lit(w.km), "one charge spent, one left")
+    CW.Unaura("player", 51124); w.alert(false, 51124)
+    T.falsy(w.lit(w.km), "spent"); T.truthy(w.lit(w.rime))
+    CW.Unaura("player", 59052); w.alert(false, nil)
+    T.falsy(w.lit(w.rime), "all alerts gone")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.falsy(w.lit(w.rime)); T.falsy(w.lit(w.km))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: a proc up at the pull and spent in the fight is down at once", function()
+    local w = procPair()
+    CW.Aura("player", 59052, { duration = 15 }); w.alert(true, 59052)
+    T.truthy(w.lit(w.rime), "read plainly in town")
+    stub.EnterCombat(); stub.RunTimers()
+    T.truthy(w.lit(w.rime), "still up")
+    CW.Unaura("player", 59052); w.alert(false, 59052)
+    T.falsy(w.lit(w.rime), "not up until its fifteen seconds are over")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: a proc's key never stands without its icon", function()
+    local w = procPair(function(set, rime) set.pieces[rime].collapse = false end)
+    local CD = w.AB.Cooldowns
+    local function alone(id)
+        local l = CD.KeyLabel(w.h(id))
+        return l ~= nil and l:IsShown()
+    end
+    local function onButton(id, key)
+        local n = 0
+        for _, parts in pairs(w.h(id).parts) do
+            n = n + 1
+            T.eq(parts.key and parts.key:GetText(), key, "on the client's button")
+        end
+        T.truthy(n > 0)
+    end
+    for _, id in ipairs({ w.rime, w.km }) do T.falsy(alone(id), "no key beside a proc that's down") end
+    onButton(w.rime, "1"); onButton(w.km, "2")
+    stub.EnterCombat()
+    w.alert(true, 59052)
+    T.falsy(alone(w.rime)); onButton(w.rime, "1")
+    stub.LeaveCombat(); stub.RunTimers()
+    -- Show when missing has a grayed icon for the key to sit on.
+    w.set.pieces[w.rime].missing = true; pass(w.AB)
+    T.truthy(alone(w.rime)); onButton(w.rime, "")
+    w.set.pieces[w.rime].missing = nil; w.set.pieces[w.rime].look.keyShown = false; pass(w.AB)
+    T.falsy(alone(w.rime)); onButton(w.rime, "")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: a proc that gave up its spot keeps its key and the other icon for when it lands", function()
+    local w = procPair(function(set, rime) set.pieces[rime].useIcon = true end)
+    pass(w.AB); pass(w.AB)
+    stub.EnterCombat()
+    for _, parts in pairs(w.h(w.rime).parts) do
+        T.eq(parts.use and parts.use:GetTexture(), HOWL); T.eq(parts.use:GetAlpha(), 1)
+        T.eq(parts.key and parts.key:GetText(), "1")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail cdm: buttons made in a fight have the key from the start", function()
+    local DUI, AB, D, set = dk(true)
+    local rime = CW.ID(RIME, BUFFS)
+    onBar(AB, { [1] = { HOWL, "1" } })
+    D.AddPiece(set, rime, "icon", 0, 0)
+    set.pieces[rime].look = { keyShown = true }
+    stub.combat = true
+    pass(AB)
+    local n = 0
+    for _, parts in pairs(AB.CdmAuras.Frame(rime).parts) do n = n + 1; T.eq(parts.key and parts.key:GetText(), "1") end
+    T.truthy(n > 0)
+    stub.combat = false
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
