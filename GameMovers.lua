@@ -413,7 +413,7 @@ function GM.PlaceSoon() soon() end
 -- never moves them because that would taint them. The handle records the
 -- spot, and when unlock mode ends it's written into this profile's Edit Mode
 -- layout (like the game's quest tracker) and a reload applies it. On a layout of
--- the player's own, only the pieces they just moved are written into it.
+-- the player's own, only pieces with a handle spot it doesn't have yet are written.
 -- size: for a piece the game scales itself (its Edit Mode Size), the game's
 -- value with Daylight UI's on top, reapplied every time the game sets it.
 
@@ -590,13 +590,25 @@ local function askEdit(texts)
     return #texts == 1 and texts[1] or L["DaylightUI saved these positions. Reload to put them in place?"]
 end
 
--- On an Edit Mode layout of the player's own only the pieces just moved are written.
-local function saveOwn(moved)
+-- Adds the pieces dragged earlier whose spot never reached the layout in use. One that
+-- isn't at the game's default was placed in the game's Edit Mode, and stays there.
+local function addOwed(moved)
+    local layout = DUI.EditMode.ActiveLayout()
+    if not layout then return end
+    for _, spec in ipairs(GM.EDIT_FRAMES) do
+        local entry = GM.Spot(spec.name) and editEntry(layout, spec)
+        if entry and entry.isInDefaultPosition and not isPlaced(layout, spec) then moved[spec.name] = spec end
+    end
+end
+
+-- On an Edit Mode layout of the player's own only these pieces are written. leaving: the
+-- session is ending, so nothing is said or asked.
+local function saveOwn(moved, leaving)
     local EM = DUI.EditMode
     local list, texts, layout = {}, {}, EM.ActiveLayout()
     for name, spec in pairs(moved) do
         if not (layout and editEntry(layout, spec)) or not (GM.Spot(name) or placed[name]) then
-            DUI.Print(spec.ownText())
+            if not leaving then DUI.Print(spec.ownText()) end
         elseif not isPlaced(layout, spec) then
             list[#list + 1], texts[#texts + 1] = spec, spec.savedText()
         end
@@ -605,6 +617,7 @@ local function saveOwn(moved)
     local ok = EM.WriteActive(function(l)
         for _, spec in ipairs(list) do fillPiece(l, spec) end
     end)
+    if leaving then return end
     if not ok then
         for _, spec in ipairs(list) do DUI.Print(spec.ownText()) end
         return
@@ -618,8 +631,9 @@ local function saveEdit()
     local moved = editMoved
     editMoved = {}
     if not EM.IsActive() then
+        addOwed(moved)
         saveOwn(moved)
-    elseif not EM.UpToDate() then
+    elseif next(moved) and not EM.UpToDate() then
         local texts = {}
         for _, spec in pairs(moved) do texts[#texts + 1] = spec.savedText() end
         EM.Save(askEdit(texts))
@@ -653,8 +667,19 @@ end)
 
 -- Unlock mode locks itself when a fight starts, so the write waits for the end.
 DUI.On("UnlockChanged", function(unlocked)
-    if unlocked or not next(editMoved) then return end
+    if unlocked then return end
     DUI.AfterCombat(saveEdit, "gamemovers:edit")
+end)
+
+-- A reload with unlock mode still open never locks it.
+DUI.RegisterEvent("PLAYER_LOGOUT", function()
+    if not next(editMoved) then return end
+    local EM = DUI.EditMode
+    if not EM.IsActive() then
+        saveOwn(editMoved, true)
+    elseif not EM.UpToDate() then
+        EM.Write()
+    end
 end)
 
 editSized = function(spec)

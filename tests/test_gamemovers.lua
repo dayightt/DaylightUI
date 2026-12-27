@@ -339,8 +339,6 @@ T.test("loot window: on an Edit Mode layout of the player's own, a move goes int
     local DUI, layouts = lootWorld({ layoutName = "My Layout" })
     -- A set-up character: no setup guide open to hold the reload question back.
     DUI.InstallerUI.IsShown = function() return false end
-    -- A spot from another layout, not moved now: it stays out of this one.
-    DUI.DB.Positions()["game.LossOfControlFrame"] = { 5, 5 }
     DUI.Movers.Unlock()
     DUI.Movers.Lock()
     T.isnil(layouts.saves, "nothing moved: nothing written")
@@ -361,6 +359,49 @@ T.test("loot window: on an Edit Mode layout of the player's own, a move goes int
     DUI.Movers.Reset("game.LootFrame")
     DUI.Movers.Lock()
     T.eq(lootEntry(layouts).isInDefaultPosition, true)
+end)
+
+T.test("loot window: a handle dragged before, that this layout never got, is written at the next lock", function()
+    local DUI, layouts = lootWorld({ layoutName = "My Layout" })
+    DUI.InstallerUI.IsShown = function() return false end
+    DUI.DB.Positions()["game.LootFrame"] = { -300, 120 }
+    DUI.Movers.Unlock()
+    DUI.Movers.Lock()
+    T.eq(layouts.saves, 1, "written without dragging it again")
+    T.eq(lootEntry(layouts).anchorInfo.offsetX, -300)
+    T.eq(ccEntry(layouts).isInDefaultPosition, true, "a piece with no saved spot stays")
+    T.eq(stub.Asked(), "reload")
+    DUI.Movers.Unlock()
+    DUI.Movers.Lock()
+    T.eq(layouts.saves, 1, "once is enough")
+end)
+
+T.test("loot window: a piece the player put somewhere in the game's Edit Mode isn't taken to an old handle spot", function()
+    local DUI, layouts = lootWorld({ layoutName = "My Layout", movedInEditMode = 400 })
+    DUI.DB.Positions()["game.LootFrame"] = { -300, 120 }
+    DUI.Movers.Unlock()
+    DUI.Movers.Lock()
+    T.isnil(layouts.saves)
+    T.eq(lootEntry(layouts).anchorInfo.offsetX, 400)
+end)
+
+for _, name in ipairs({ "My Layout", "DaylightUI - DPS/Tank" }) do
+    T.test("loot window: dragged, then a /reload with unlock mode still open, is written on the way out: " .. name, function()
+        local DUI, layouts = lootWorld({ layoutName = name })
+        DUI.Movers.Unlock()
+        DUI.DB.Positions()["game.LootFrame"] = { -300, 120 }
+        DUI.Movers.Get("game.LootFrame").onMoved("game.LootFrame")
+        stub.FireEvent("PLAYER_LOGOUT")
+        T.eq(layouts.saves, 1)
+        T.eq(lootEntry(layouts).anchorInfo.offsetX, -300)
+    end)
+end
+
+T.test("loot window: leaving the game with nothing dragged writes nothing", function()
+    local DUI, layouts = lootWorld({ layoutName = "My Layout" })
+    DUI.DB.Positions()["game.LootFrame"] = { -300, 120 }
+    stub.FireEvent("PLAYER_LOGOUT")
+    T.isnil(layouts.saves)
 end)
 
 T.test("loot window: a reset leaves a spot the player set in the game's Edit Mode on a layout of their own", function()
