@@ -225,7 +225,10 @@ local function followOwn(pos, room)
     if DUI.Movers.Valid(saved) and panel and panel:GetBottom() then
         local right, top = edges()
         local s = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
-        flush = lined(right) and math.abs(top - panel:GetBottom() * s) <= 1
+        local gap = top - panel:GetBottom() * s
+        -- With a box around the list it's the box's top that sits there.
+        local boxTop = DUI.QuestTrackerTop and DUI.QuestTrackerTop() or 0
+        flush = lined(right) and (math.abs(gap) <= 1 or math.abs(gap + boxTop) <= 1)
     end
     if not flush and not follows(Tracker.OWN_MOVER, saved, cx, cy) then return end
     local right, top = edges()

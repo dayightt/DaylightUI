@@ -689,6 +689,33 @@ T.test("magnet: a drop near another frame lands flush and level, exactly, off th
     T.near(savedPx(DUI)[2], DUI.Pixel.Snap(UIParent, 77), 1e-6, "level with it, not grid-rounded")
 end)
 
+-- The quest list's box reaches 8 past the list on each side. Snapped by the list, the
+-- box stuck out past the minimap's edge.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("magnet: a piece with a box around it lines up by its box, in " .. game, function()
+        local DUI = stub.Load({ game = game == "retail" and "retail" or nil })
+        DUI.DB.General().motion = false
+        local halfW, halfH = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+        local other = CreateFrame("Frame", "OtherFrame", UIParent)
+        other:SetSize(216, 40)
+        DUI.Movers.Register(other, "other", "Other", { "CENTER", nil, "CENTER", 0, 0 })
+        other.__center = { halfW + 153, halfH + 177 }
+        local list, box = CreateFrame("Frame", "ListFrame", UIParent), CreateFrame("Frame", "ListBox", UIParent)
+        list:SetSize(100, 40)
+        box:SetSize(116, 56)
+        DUI.Movers.Register(list, "list", "List", { "CENTER", nil, "CENTER", 0, 0 }, { seen = function() return box end })
+        -- The box is drawn around the list, wherever that is.
+        list.__center, box.__center = { halfW, halfH }, { halfW, halfH }
+        hooksecurefunc(list, "SetPoint", function() list.__center, box.__center = { halfW, halfH }, { halfW, halfH } end)
+        DUI.Movers.Unlock()
+        -- The box's right edge comes 3 short of the other's.
+        DUI.Movers.Handle("list"):SetSize(100, 40)   -- over its frame
+        dragHandle(DUI.Movers.Handle("list"), halfW + 200, halfH + 60)
+        local saved = DaylightUIDB.profileData[DUI.DB.DEFAULT].positions.list
+        T.near(saved[1], DUI.Pixel.Snap(UIParent, 203), 1e-6, "the box's right edge is on the other's")
+    end)
+end
+
 T.test("magnet: Shift or the setting off drops on the grid as before", function()
     local DUI = stub.Load()
     DUI.DB.General().motion = false
