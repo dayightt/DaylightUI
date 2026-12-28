@@ -18,6 +18,7 @@ DUI.PatchNotes = {
         { "Loot rolls", "A boss's bonus roll window shows again while Daylight UI's loot roll cards are on", "retail" },
         { "Loot rolls", "Clicks near your loot roll cards no longer get lost on an invisible box", "both" },
         { "Tooltips", "Moving the mouse from a player or creature onto a button no longer leaves their tooltip behind", "both" },
+        { "Tooltips", "Lines another addon adds to an item, like Pawn's upgrade scores, all look the same in the Rich tooltip. The first one no longer turns small and into capitals", "both" },
         { "Look", "The dots between words, like class and level in the spellbook, no longer show as empty boxes with the game's Russian font or the Orbitron font", "both" },
         { "Performance", "Switching targets costs less frame rate: the outline that draws around your new target's nameplate does far less work", "both" },
     } },

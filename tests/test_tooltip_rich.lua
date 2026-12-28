@@ -3813,6 +3813,37 @@ T.test("other addons: a title over its own lines is a heading, a rule between ad
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Pawn's rows: a colored name with its value on the same line, so the first one is
+-- no title over the rest.
+local PAWN = {
+    "|cffffffffProtection - General Tanking: |r|cff00ff00+32%|r",
+    "|cfff48cbaProtection - Raid Tanking: |r|cff00ff00+31%|r",
+    "|cfff48cbaRetribution - General DPS: |r|cff00ff00+56%|r",
+}
+T.test("other addons: the first of several name and value rows looks like the rest", function()
+    for first = 2, 3 do
+        foreignLogin()
+        local p = withAddon({ "Avenguard Helm" }, function(t)
+            for i = first, 3 do t:AddLine(PAWN[i]) end
+            t:AddLine(PAWN[1])
+        end)
+        local kinds = {}
+        for _, item in ipairs(afterRule(p)) do kinds[#kinds + 1] = item.kind end
+        for i, kind in ipairs(kinds) do T.eq(kind, kinds[#kinds], "row " .. i .. " looks like the last") end
+        T.eq(#kinds, 5 - first, "every row is there")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
+T.test("other addons: a name and value row is no heading on retail either", function()
+    stub.Load({ game = "retail", tooltip = true })
+    local lines = {}
+    for i, words in ipairs(PAWN) do lines[i] = { left = words } end
+    T.falsy(stub.tooltip.RichForeign.Heading(lines, 2, 3, {}, true), "a value on the line")
+    T.truthy(stub.tooltip.RichForeign.Heading({ { left = "|cffffd100Forever Leveling BiS|r" }, lines[2] }, 1, 2, {}, true),
+        "a title still is one")
+end)
+
 T.test("other addons: a white line or a label is never a heading", function()
     foreignLogin()
     local p = withAddon({ "Skinning Knife" }, function(t)
