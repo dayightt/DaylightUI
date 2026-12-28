@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", changed = {
+        { "Tooltips", "Item tooltips show the upgrade track, like Myth 6/6, at the top next to the item level, and the enchant below the equip effects", "retail" },
+    }, fixed = {
         { "Loot rolls", "A boss's bonus roll window shows again while Daylight UI's loot roll cards are on", "retail" },
         { "Loot rolls", "Clicks near your loot roll cards no longer get lost on an invisible box", "both" },
         { "Tooltips", "Moving the mouse from a player or creature onto a button no longer leaves their tooltip behind", "both" },

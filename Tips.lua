@@ -424,6 +424,22 @@ function Tips.OnFill(kind, fn, before)
     return true
 end
 
+-- The same for one kind of line in the game's data ("ItemLevel", "None" for a
+-- plain one): fn(tip, line) runs after the game draws it. With before = true it
+-- runs first, and returning true keeps the line off the tooltip.
+function Tips.OnLine(kind, fn, before)
+    local TDP = TooltipDataProcessor
+    local types = Enum and Enum.TooltipDataLineType
+    local key = type(types) == "table" and types[kind] or nil
+    if type(TDP) ~= "table" or key == nil then return false end
+    local add = before and TDP.AddLinePreCall or TDP.AddLinePostCall
+    if type(add) ~= "function" then return false end
+    add(key, function(tip, line)
+        if not Tips.Scanner(tip) then return fn(tip, line) end
+    end)
+    return true
+end
+
 -- Distances
 
 -- General `distance`: "yards", the game's own unit, or "meters". Every distance

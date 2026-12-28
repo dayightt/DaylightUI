@@ -174,7 +174,7 @@ end
 -- level, slot and kind words, icon. Empty for no link.
 function Items.Info(link)
     local Tip = ns.Tooltip
-    local info = {}
+    local info = { link = link }
     if type(link) ~= "string" then return info end
     info.quality = Tip.Quality(link)
     if info.quality and info.quality >= Items.MIN_QUALITY then
@@ -273,6 +273,22 @@ local function trigger(t)
         ITEM_SPELL_TRIGGER_ONPROC or "Chance on hit:" }) do
         if type(word) == "string" and t:sub(1, #word) == word then return word, (t:sub(#word + 1):gsub("^%s+", "")) end
     end
+end
+
+Items.Trigger = trigger
+
+-- Retail's "Upgrade Level: Myth 6/6" as its tag: the words "Myth 6/6" (the
+-- whole line when it names no track) and the track's color, the same one the
+-- character window gives it. Nil for any other line.
+Items.UPGRADE = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemUpgradeLevel or 32
+function Items.Upgrade(line, t, link)
+    if not DUI.IS_RETAIL or line.type ~= Items.UPGRADE then return nil end
+    t = t:gsub("|cn[^:]*:", "")
+    local track, level, most = t:match("^" .. DUI.GamePattern(ITEM_UPGRADE_TOOLTIP_FORMAT_STRING or "Upgrade Level: %s %d/%d") .. "$")
+    local info = type(link) == "string" and C_Item.GetItemUpgradeInfo and C_Item.GetItemUpgradeInfo(link) or nil
+    local id = type(info) == "table" and plain(info.trackStringID) or nil
+    local Row = DUI.Char and DUI.Char.GearRow
+    return track and (track .. " " .. level .. "/" .. most) or t, id and Row and Row.TRACKS[id] or nil
 end
 
 -- Every number on the card the way the game writes it, number first at the
@@ -434,6 +450,8 @@ local function sort(n, lines, own, info, groups, pieces)
             info.cantUse = (line.hasRC and isRed(line.rc)) or isRed(c) or nil
         elseif t:find(P.level) then
             -- Shown in the item level tag.
+        elseif not inMade and ns.RichPanel.Wants("tags.item.level") and Items.Upgrade(line, t) then
+            info.upgrade, info.upgradeColor = Items.Upgrade(line, t, info.link)
         elseif t:find(P.durability) and inMade then
             g.facts[#g.facts + 1] = function(p) ns.RichPanel.Text(p, t, Style.INK.LABEL, Style.SIZE.small) end
         elseif t:find(P.durability) then
@@ -575,6 +593,9 @@ function Items.Card(p, tip, data, n, lines, light, fade, compare)
     if info.level and Wants("tags.item.level") then
         tags[#tags + 1] = Items.Tag(string.format(L["ilvl %d"], math.floor(info.level + 0.5)),
             info.light or Style.INK.VALUE)
+    end
+    if info.upgrade then
+        tags[#tags + 1] = Items.Tag(info.upgrade, info.upgradeColor or info.light or Style.INK.VALUE)
     end
     if info.slot and not Wants("tags.item.slot") then
         -- Its slot and what it is (Plate, Sword) left off the card.

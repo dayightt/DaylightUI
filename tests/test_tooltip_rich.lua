@@ -5305,3 +5305,163 @@ end)
 T.test("retail rich tooltip: your own card names your spec", function()
     T.eq((retailPlayer({ unit = "player", lines = { "Tester", "Level 90 Human" } })), "RETRIBUTION")
 end)
+
+-- Retail's item tooltips, filled line by line the way the game does it
+-- (TooltipDataHandlerMixin:InternalProcessInfo and ProcessLineData): a line
+-- pre-call that answers true keeps its line off, a drawn line is stamped with
+-- the line it landed on, and only drawn lines get their post-calls.
+local LINE = { None = 0, SellPrice = 11, ItemEnchantmentPermanent = 15, ItemBinding = 20, EquipSlot = 21, ItemName = 22,
+    ItemLevel = 31, ItemUpgradeLevel = 32, FlavorText = 37, ItemSpellTriggerOnUse = 44, ItemSpellTriggerOnEquip = 45,
+    ItemSpellTriggerOnProc = 46 }
+local function itemWorld(game, style, without)
+    local pre, linePre, linePost = {}, {}, {}
+    local function into(list) return function(kind, fn) list[kind] = list[kind] or {}; table.insert(list[kind], fn) end end
+    stub.Load({ game = game, tooltip = true, before = function()
+        world()
+        if game == "retail" then require("retailworld").Player({ class = "DRUID", spec = 1 }) end
+        Enum.TooltipDataLineType = LINE
+        TooltipDataProcessor.AddTooltipPreCall = into(pre)
+        TooltipDataProcessor.AddLinePreCall, TooltipDataProcessor.AddLinePostCall = into(linePre), into(linePost)
+        _G.ITEM_UPGRADE_TOOLTIP_FORMAT_STRING = "Upgrade Level: %s %d/%d"
+        _G.INVTYPE_WEAPON = "One-Hand"
+        stub.SetItems({ dagger = { id = 1, quality = 4, kind = "Weapon", sub = "Dagger", equip = "INVTYPE_WEAPON",
+            icon = 1, class = 2, subClass = 15, level = 334 } })
+        C_Item.GetItemUpgradeInfo = function() return { trackString = "Myth", trackStringID = 978, currentLevel = 6, maxLevel = 6 } end
+        local tip = GameTooltip
+        function tip:GetProcessingTooltipInfo() return self.processingInfo end
+        function tip:AddLineDataText(line)
+            local c = line.leftColor or { r = 1, g = 0.82, b = 0 }
+            if line.rightText then self:AddDoubleLine(line.leftText, line.rightText, c.r, c.g, c.b)
+            elseif line.leftText then self:AddLine(line.leftText, c.r, c.g, c.b) end
+        end
+        _G.DaylightUIDB = { modules = { Tooltip = { style = style } } }
+    end })
+    for key, value in pairs(without or {}) do DaylightUI:Set("Tooltip", key, value) end
+    stub.Advance(0.1)
+    local function calls(list, kind, ...)
+        for _, key in ipairs({ "ALL", kind }) do
+            for _, fn in ipairs(list[key] or {}) do if fn(...) then return true end end
+        end
+    end
+    return function(lines, consumed)
+        local tip, data = GameTooltip, { type = 0, hyperlink = "dagger", lines = lines }
+        tip:SetOwner(UIParent, "ANCHOR_NONE")
+        tip.__link = "dagger"
+        tip.processingInfo = { tooltipData = data }
+        calls(pre, 0, tip, data)
+        for _, line in ipairs(lines) do
+            if line ~= consumed and not calls(linePre, line.type, tip, line) then
+                tip:AddLineDataText(line)
+                line.lineIndex = tip:NumLines()
+                for _, key in ipairs({ "ALL", line.type }) do
+                    for _, fn in ipairs(linePost[key] or {}) do fn(tip, line) end
+                end
+            end
+        end
+        for _, key in ipairs({ "ALL", 0 }) do for _, fn in ipairs(post[key] or {}) do fn(tip, data) end end
+        tip:Show()
+        update()
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        local out, at = {}, {}
+        for i = 1, tip:NumLines() do
+            local t = stub.Text(_G["GameTooltipTextLeft" .. i]) or ""
+            out[i] = t
+            for _, word in ipairs({ "Item Level", "Upgrade Level", "Soulbound", "Enchanted", "Equip", "Heroic", "Requires" }) do
+                if t:find(word, 1, true) then at[word] = i end
+            end
+        end
+        return at, out
+    end
+end
+
+local GREEN = { r = 0, g = 1, b = 0 }
+local function dagger(opts)
+    opts = opts or {}
+    local upgrade = { type = 32, leftText = "Upgrade Level: Myth 6/6" }
+    local lines = {
+        { type = 22, leftText = "Jan'thrazet, the Soul Fang" },
+        { type = 0, leftText = "|cnGREEN_FONT_COLOR:Heroic|r" },
+        { type = 31, leftText = "Item Level 334" },
+        { type = 20, leftText = "Soulbound" },
+        { type = 21, leftText = "One-Hand", rightText = "Dagger" },
+        { type = 0, leftText = "+549 Intellect" },
+        { type = 15, leftText = "Enchanted: Acuity of the Ren'dorei", leftColor = GREEN },
+        { type = opts.untyped and 0 or 45, leftText = "Equip: Your spells drain a nearby enemy's will.", leftColor = GREEN },
+        { type = opts.untyped and 0 or 45, leftText = "Equip: Your heals mend an ally.", leftColor = GREEN },
+        { type = 0, leftText = "Requires Level 90" },
+    }
+    table.insert(lines, opts.upgradeAt or 4, upgrade)
+    if opts.noEquip then table.remove(lines, 10); table.remove(lines, 9) end
+    return lines
+end
+
+for _, style in ipairs({ "rich", "simple", "verysimple" }) do
+    T.test("retail " .. style .. " tooltip: the enchant sits below the last equip effect, the upgrade track by the item level", function()
+        local show = itemWorld("retail", style)
+        for _, untyped in ipairs({ false, true }) do
+            local at, out = show(dagger({ untyped = untyped }))
+            T.eq(at.Enchanted, at.Equip + 1, "right after the last effect")
+            T.eq(at.Requires, at.Enchanted + 1, "the rest follows")
+            T.eq(at["Upgrade Level"], at["Item Level"] + 1)
+            T.eq(#out >= 11, true, "no line lost")
+            -- The game wrote the track further down: up it goes, once.
+            local n = #out
+            at, out = show(dagger({ untyped = untyped, upgradeAt = 7 }))
+            T.eq(at["Upgrade Level"], at["Item Level"] + 1, "moved up")
+            T.eq(#out, n, "not written twice")
+        end
+    end)
+
+    T.test("retail " .. style .. " tooltip: no effect, a line another addon took and a secret line lose nothing", function()
+        local show = itemWorld("retail", style)
+        local at = show(dagger({ noEquip = true }))
+        T.eq(at.Requires, at.Enchanted + 1, "nothing to sit under: where the game put it")
+        local lines = dagger()
+        at = show(lines, lines[10])
+        T.truthy(at.Enchanted, "the last effect was taken by another addon: the enchant still shows")
+        lines = dagger({ upgradeAt = 7 })
+        at = show(lines, lines[3])
+        T.truthy(at["Upgrade Level"], "the item level line was taken: the track still shows")
+        lines = dagger()
+        lines[7].type = stub.Secret(0)
+        at = show(lines)
+        T.truthy(at.Enchanted < at.Equip, "a secret line: the game's order is left alone")
+    end)
+end
+
+T.test("Forever tooltip: the enchant stays where the game put it", function()
+    for _, style in ipairs({ "rich", "simple", "verysimple" }) do
+        local at = itemWorld("forever", style)(dagger({ upgradeAt = 7 }))
+        T.eq(at.Equip, at.Enchanted + 2, style)
+        T.eq(at["Upgrade Level"], 7, style)
+    end
+end)
+
+T.test("retail rich tooltip: the upgrade track is a tag after the item level, the enchant drawn under the effects", function()
+    local function card()
+        local p = stub.tooltip.RichPanel.Get(GameTooltip)
+        local tags, texts = {}, {}
+        for i = 1, p.count do
+            local it = p.items[i]
+            for _, tag in ipairs(it.tags or {}) do tags[#tags + 1] = tag end
+            local words = it.fs and stub.Text(it.fs)
+            if words then texts[#texts + 1] = words end
+        end
+        return tags, texts, table.concat(texts, "\n")
+    end
+    local show = itemWorld("retail", "rich")
+    show(dagger())
+    local tags, _, all = card()
+    T.eq(stub.Text(tags[1].text), "ILVL 334")
+    T.eq(stub.Text(tags[2].text), "MYTH 6/6")
+    T.rgb({ tags[2].text:GetTextColor() }, DaylightUI.Char.GearRow.TRACKS[978], "the track's color, as on the character window")
+    T.isnil(all:find("Upgrade Level", 1, true), "not said twice")
+    local equip, enchant = all:find("Your heals mend", 1, true), all:find("Enchanted", 1, true)
+    T.truthy(equip and enchant and equip < enchant, "drawn below the effects")
+    -- With the item level tag off, the track stays with the small facts.
+    show = itemWorld("retail", "rich", { ["tags.item.level"] = false })
+    show(dagger())
+    tags, _, all = card()
+    T.truthy(all:find("Upgrade Level: Myth 6/6", 1, true), "still on the card")
+    for _, tag in ipairs(tags) do T.truthy(stub.Text(tag.text) ~= "MYTH 6/6") end
+end)

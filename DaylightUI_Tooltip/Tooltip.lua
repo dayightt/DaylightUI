@@ -983,6 +983,113 @@ function Tip.OnItem(tip, data)
 end
 
 -- ---------------------------------------------------------------------
+-- The order of an item's lines (retail)
+-- ---------------------------------------------------------------------
+
+-- Retail puts the enchant above the item's effects. It reads better under
+-- them, with the upgrade track up by the item level. The game lets a line be
+-- kept off as it comes and added at another moment, so its own data stays as
+-- it is and every style gets the same order.
+local moves = setmetatable({}, { __mode = "k" })   -- tooltip -> this fill's moves
+local EFFECTS = { "ItemSpellTriggerOnEquip", "ItemSpellTriggerOnUse", "ItemSpellTriggerOnProc" }
+
+local function isEffect(line, kinds)
+    for _, name in ipairs(EFFECTS) do
+        if kinds[name] ~= nil and line.type == kinds[name] then return true end
+    end
+    local text = line.leftText
+    if type(text) ~= "string" then return false end
+    text = text:gsub("^|cn[^:]*:", ""):gsub("^|c%x%x%x%x%x%x%x%x", "")
+    return ns.RichItems.Trigger(text) ~= nil
+end
+
+-- Before the game draws an item: which lines move, and the line each one
+-- comes after. Nothing moves when any of it is secret, or on a recipe, which
+-- holds a second item.
+function Tip.PlanLines(tip, data)
+    moves[tip] = nil
+    local kinds = Enum.TooltipDataLineType
+    if not skinned[tip] or type(tip.AddLineDataText) ~= "function" or type(data) ~= "table" then return end
+    local list = data.lines
+    if DUI.IsSecret(list) or type(list) ~= "table" then return end
+    local top, upgrade, effect
+    local enchants, names = {}, 0
+    for i, line in ipairs(list) do
+        if DUI.IsSecret(line) or DUI.IsSecret(line.type) or DUI.IsSecret(line.leftText) then return end
+        local kind = line.type
+        if kind == kinds.ItemName then
+            names = names + 1
+            if names > 1 then return end
+            top = top or i
+        elseif kind == kinds.ItemLevel then
+            top = i
+        elseif kind == kinds.ItemUpgradeLevel then
+            upgrade = upgrade or i
+        elseif kind == kinds.ItemEnchantmentPermanent then
+            enchants[#enchants + 1] = i
+        elseif isEffect(line, kinds) then
+            effect = i
+        end
+    end
+    local plan
+    local function move(from, to)
+        plan = plan or { held = {}, after = {}, drawn = {} }
+        local line, at = list[from], list[to]
+        plan.held[#plan.held + 1] = line
+        plan.held[line] = from > to and "up" or "down"
+        plan.after[at] = plan.after[at] or {}
+        table.insert(plan.after[at], line)
+    end
+    if upgrade and top and upgrade > top + 1 then move(upgrade, top) end
+    for _, i in ipairs(enchants) do
+        if effect and effect > i then move(i, effect) end
+    end
+    moves[tip] = plan
+end
+
+local function drawLine(tip, plan, line)
+    if plan.drawn[line] then return end
+    plan.drawn[line] = true
+    tip:AddLineDataText(line)
+    line.lineIndex = tip:NumLines()   -- as the game stamps the lines it draws
+end
+
+-- A line that moves up is only dropped from its old place once it's drawn.
+function Tip.HoldLine(tip, line)
+    local plan = moves[tip]
+    local way = plan and plan.held[line]
+    return way == "down" or (way == "up" and plan.drawn[line] == true)
+end
+
+function Tip.LineDrawn(tip, line)
+    local plan = moves[tip]
+    if not plan then return end
+    if plan.held[line] then plan.drawn[line] = true end
+    for _, moved in ipairs(plan.after[line] or {}) do drawLine(tip, plan, moved) end
+end
+
+-- Another addon can take the line a held one was waiting for.
+function Tip.FinishLines(tip)
+    local plan = moves[tip]
+    if not plan then return end
+    moves[tip] = nil
+    for _, line in ipairs(plan.held) do
+        if plan.held[line] == "down" then drawLine(tip, plan, line) end
+    end
+end
+
+function Tip.HookLines()
+    if not DUI.IS_RETAIL then return end
+    local Tips = DUI.Tips
+    Tips.OnFill("Item", function(tip, data) DUI.SafeCall(Tip.PlanLines, tip, data) end, true)
+    for _, kind in ipairs({ "ItemUpgradeLevel", "ItemEnchantmentPermanent" }) do Tips.OnLine(kind, Tip.HoldLine, true) end
+    local function drawn(tip, line)
+        if moves[tip] then DUI.SafeCall(Tip.LineDrawn, tip, line) end
+    end
+    for _, kind in ipairs({ "None", "ItemName", "ItemLevel", unpack(EFFECTS) }) do Tips.OnLine(kind, drawn) end
+end
+
+-- ---------------------------------------------------------------------
 -- Item level and IDs (both off by default)
 -- ---------------------------------------------------------------------
 
@@ -2587,7 +2694,9 @@ function Tip.Build(mod)
         local tinted = {}
         if types and types.Unit then tinted[types.Unit] = true end
         if types and types.Item then tinted[types.Item] = true end
+        Tip.HookLines()
         OnFill("All", function(tip, data)
+            DUI.SafeCall(Tip.FinishLines, tip)
             DUI.SafeCall(Tip.Skin, tip)
             DUI.SafeCall(Tip.OnData, tip, data)
             DUI.SafeCall(Tip.NoteQuests, tip, data)

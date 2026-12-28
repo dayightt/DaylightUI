@@ -84,7 +84,10 @@ local RULES = {
     -- A hook that rewrote every tooltip rewrote theirs too, and Pawn read no
     -- stats. Tips.OnFill hooks a data type and skips those scanners.
     { "tooltip-hook", "hook a tooltip's fill with DUI.Tips.OnFill: it leaves other addons' hidden scanning tooltips alone",
-      function(l) return l:find("AddTooltipPostCall", 1, true) or l:find("AddTooltipPreCall", 1, true) end },
+      function(l)
+          return l:find("AddTooltipPostCall", 1, true) or l:find("AddTooltipPreCall", 1, true)
+              or l:find("AddLinePostCall", 1, true) or l:find("AddLinePreCall", 1, true)
+      end },
     -- The player picks a class icon set in the unit frame settings. A window
     -- that asked the game for its own round icons ignored that pick, and new
     -- windows kept doing it (the guild roster).
