@@ -3818,6 +3818,43 @@ T.test("chat daylight: the spam note shows only on tabs that carry the hidden li
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The note is taken out and put back at the bottom as its count grows. The game
+-- moves a scrolled-up view along for a line added, not for one removed.
+for _, game in ipairs({ "forever", "retail" }) do
+T.test("chat daylight: the line you scrolled up to stays put while the spam note is redrawn (" .. game .. ")", function()
+    local Box, box = daylight(nil, game)
+    for i = 1, 20 do said(ChatFrame1, "line " .. i, "CHAT_MSG_GUILD", i) end
+    channelLine(ChatFrame1, "WTS Bloodfang Hood 40g", "Brann", 100)
+    channelLine(ChatFrame1, "WTS Bloodfang Hood 40g", "Brann", 101)
+    local function reading() return box.lines[#box.lines - box:GetScrollOffset()][1] end
+    local id = 200
+    local function moreSpam()
+        id = id + 1
+        channelLine(ChatFrame1, "WTS Bloodfang Hood 40g", "Brann", id)
+        stub.Advance(Box.NOTE_GAP + 0.1)
+        stub.RunTimers()
+    end
+    for _, up in ipairs({ 1, 3, box:GetMaxScrollRange() }) do
+        box:SetScrollOffset(up)
+        local at = reading()
+        for _ = 1, 3 do
+            moreSpam()
+            T.eq(reading(), at, "scrolled up by " .. up)
+        end
+    end
+    -- Newer lines under the view push the old note up among them.
+    box:SetScrollOffset(5)
+    local at = reading()
+    said(ChatFrame1, "a new line", "CHAT_MSG_GUILD", 300)
+    moreSpam()
+    T.eq(reading(), at, "with a new line in between")
+    box:ScrollToBottom()
+    moreSpam()
+    T.eq(box:GetScrollOffset(), 0, "at the bottom it stays at the bottom")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
 T.test("chat daylight: spam in public channels hidden (repeats, adverts) under one note; guild never", function()
     local _, box = daylight()
     channelLine(ChatFrame1, "WTS Bloodfang Hood 40g", "Brann", 1)

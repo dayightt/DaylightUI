@@ -293,8 +293,14 @@ Box.spam = 0
 local note -- the note's entry in the log
 local lastNote, noteDue = -math.huge, false
 
+local function isNote(_, _, _, _, tag) return tag == "note" end
+
+-- Takes the note out. The game moves a scrolled-up view along for a line added,
+-- not for one removed, so the lines being read are held in place here. Returns
+-- where each scrolled-up box reads now, for putNote.
 local function dropNote()
-    if not note then return end
+    local reading = {}
+    if not note then return reading end
     for i = #log, 1, -1 do
         if log[i] == note then table.remove(log, i); break end
     end
@@ -302,8 +308,21 @@ local function dropNote()
     -- The game passes each entry unpacked: message, r, g, b, then the extra values.
     -- The message can be secret, so only the tag is checked.
     for _, P in ipairs(panes) do
-        if P.frame then P.frame:RemoveMessagesByPredicate(function(_, _, _, _, tag) return tag == "note" end) end
+        local frame = P.frame
+        if frame then
+            local at, below = frame:GetScrollOffset(), 0
+            local n = frame:GetNumMessages()
+            for i = n, math.max(n - at + 1, 1), -1 do
+                if isNote(frame:GetMessageInfo(i)) then below = below + 1 end
+            end
+            frame:RemoveMessagesByPredicate(isNote)
+            if at > 0 then
+                reading[frame] = at - below
+                frame:SetScrollOffset(at - below)
+            end
+        end
     end
+    return reading
 end
 
 function noteText(n)
@@ -313,16 +332,21 @@ function noteText(n)
         .. DUI.Win.Parts.Hex({ Style.Accent() }) .. "|H" .. ns.Extras.LINK .. ":spam:all|h" .. L["show"] .. "|h|r"
 end
 
--- The note stays the newest line: remove the old one, add the new one.
+-- The note stays the newest line: remove the old one, add the new one. A view one
+-- line up is at the bottom once the note is out, where the game no longer moves it
+-- along for the new note, so its place is set again.
 local function putNote()
     noteDue = false
     if Box.spam == 0 then return end
     lastNote = GetTime()
-    dropNote()
+    local reading = dropNote()
     local counts = {}
     for k, c in pairs(spamKinds) do counts[k] = c end
     note = { noteText(Box.spam), nil, nil, nil, "*", note = true, counts = counts }
     Box.Push(note)
+    for frame, at in pairs(reading) do
+        if isNote(frame:GetMessageInfo(frame:GetNumMessages())) then frame:SetScrollOffset(at + 1) end
+    end
 end
 
 function Box.Spammed(e)
