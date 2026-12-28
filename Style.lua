@@ -4782,6 +4782,9 @@ end
 -- True for a font family Daylight UI made. The game lists them with its own
 -- font objects (GetFonts), and GameFonts leaves them alone.
 function Style.OwnFamily(obj) return ourFamily[obj] == true end
+function Style.EachFamily(fn)
+    for fam in pairs(ourFamily) do fn(fam) end
+end
 
 -- Gives a text (or a message frame) a font through its family, so names in
 -- other alphabets draw. Keeps the text's justification and color, which a

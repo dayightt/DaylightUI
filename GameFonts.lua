@@ -312,10 +312,21 @@ function GameFonts.ApplyGameText()
     end
     for obj in pairs(kept) do leaveWhole(obj, done) end
     -- Daylight UI's own families are named fonts too: each carries a face picked
-    -- for its own text (the chat's, for one) and keeps it.
-    local own = DUI.Style.OwnFamily
+    -- for its own text (the chat's, for one) and keeps it. So do its members, and a
+    -- font another addon pointed at the family, which draws through them.
+    local own, ours = DUI.Style.OwnFamily, {}
+    DUI.Style.EachFamily(function(fam)
+        leaveWhole(fam, done)
+        members(fam, function(_, member) ours[member] = true end)
+    end)
+    local function shares(obj)
+        if type(obj.GetFontObjectForAlphabet) ~= "function" then return false end
+        local hit = false
+        members(obj, function(_, member) hit = hit or ours[member] == true end)
+        return hit
+    end
     for _, obj in ipairs(fontObjects()) do
-        if not own(obj) and type(obj.SetFont) == "function" then putOn(obj, font, done) end
+        if not own(obj) and type(obj.SetFont) == "function" and not shares(obj) then putOn(obj, font, done) end
     end
 end
 

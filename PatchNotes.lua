@@ -21,6 +21,7 @@ DUI.PatchNotes = {
         { "Tooltips", "Lines another addon adds to an item, like Pawn's upgrade scores, all look the same in the Rich tooltip. The first one no longer turns small and into capitals", "both" },
         { "Chat", "Saving the combat log's settings no longer gives an error and breaks the log. The settings can't be opened during a fight anymore", "both" },
         { "Unlock mode", "The quest tracker's box now snaps by its own edges, so it lines up with the minimap and the screen's edge instead of sticking out a little", "both" },
+        { "Chat", "The chat font you picked no longer turns back into the Look page's font after a reload", "both" },
         { "Look", "The dots between words, like class and level in the spellbook, no longer show as empty boxes with the game's Russian font or the Orbitron font", "both" },
         { "Performance", "Switching targets costs less frame rate: the outline that draws around your new target's nameplate does far less work", "both" },
     } },
