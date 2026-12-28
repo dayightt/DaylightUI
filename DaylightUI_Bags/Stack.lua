@@ -21,6 +21,7 @@ local function maxStack(link)
     local ok, _, _, _, _, _, _, _, size = pcall(C_Item.GetItemInfo, link)
     return ok and type(size) == "number" and size or nil
 end
+Stack.MaxStack = maxStack
 
 local function infoAt(at) return ns.Items.InfoAt(at.bag, at.slot) end
 local cursorBusy = ns.Items.CursorBusy
@@ -31,6 +32,8 @@ local function blocked(force)
     if not force and ns.Setting("autoStack") == false then return true end
     if ns.Items.InCombat() then return true end
     if cursorBusy() then return true end
+    -- The bank's Add to existing stacks moves bag items too: never both at once.
+    if ns.BankStacks and ns.BankStacks.Running() then return true end
     return next(ns.Layout.apart) ~= nil
 end
 
@@ -69,32 +72,53 @@ local function finish()
     if fn then fn() end
 end
 
+-- One move, shared with BankStacks.lua: picks up from and drops on to; whatever
+-- didn't fit goes back where it came from. Returns the move to judge with Landed.
+function Stack.Send(from, to)
+    local info = infoAt(from)
+    local m = { from = from, to = to, link = info and info.hyperlink, count = info and info.stackCount }
+    C_Container.PickupContainerItem(from.bag, from.slot)
+    C_Container.PickupContainerItem(to.bag, to.slot)
+    if cursorBusy() and type(ClearCursor) == "function" then ClearCursor() end
+    return m
+end
+
+-- Until the server answers, both slots read as before, locked: nil while either
+-- is (unless giveUp). Then true if it moved, false if the source still holds the
+-- same stack (the game refused it).
+function Stack.Landed(m, giveUp)
+    local now, there = infoAt(m.from), infoAt(m.to)
+    if not giveUp and ((now and now.isLocked) or (there and there.isLocked)) then return nil end
+    return not (now and now.hyperlink == m.link and now.stackCount == m.count)
+end
+
 -- skip collects items the game wouldn't merge (nothing moved), left alone after.
 local function step(moves, skip)
     if blocked(forced) or moves >= Stack.MAX_MOVES then return finish() end
     local m = Stack.Next(nil, skip)
     if not m then return finish() end
-    local info = infoAt(m.from)
-    local link, before = info.hyperlink, info.stackCount
-    C_Container.PickupContainerItem(m.from.bag, m.from.slot)
-    C_Container.PickupContainerItem(m.to.bag, m.to.slot)
-    -- Whatever didn't fit goes back where it came from.
-    if cursorBusy() and type(ClearCursor) == "function" then ClearCursor() end
-    -- Until the server answers, both slots read as before, locked. Only an
-    -- unlocked slot that still holds the same stack was refused.
+    m = Stack.Send(m.from, m.to)
     local waited = 0
     local function landed()
-        local now, there = infoAt(m.from), infoAt(m.to)
-        local locked = (now and now.isLocked) or (there and there.isLocked)
-        if locked and waited < Stack.LAND_WAIT and not blocked(forced) then
+        local giveUp = waited >= Stack.LAND_WAIT or blocked(forced)
+        local moved = Stack.Landed(m, giveUp)
+        if moved == nil then
             waited = waited + Stack.POLL
             C_Timer.After(Stack.POLL, landed)
             return
         end
-        if now and now.hyperlink == link and now.stackCount == before then skip[link] = true end
+        if not moved then skip[m.link] = true end
         step(moves + 1, skip)
     end
     C_Timer.After(Stack.DELAY, landed)
+end
+
+function Stack.Running() return running end
+
+-- Calls done once no tidying run is going: at once, or when the run ends.
+-- Never starts one.
+function Stack.WhenIdle(done)
+    if running then Stack.Run(done) else done() end
 end
 
 -- Starts tidying (a run already going just continues). done is called when it

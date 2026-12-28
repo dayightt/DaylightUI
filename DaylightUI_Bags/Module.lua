@@ -7,7 +7,7 @@ DaylightUI:RegisterModule("Bags", {
     -- turns itself off with one line in chat (tests/test_guards.lua checks this list).
     ns = ns,
     parts = { "Items", "Search", "Plugins", "ItemTree", "Junk", "QuestNeed", "Repair", "Bags", "Layout", "Stack", "Keep", "Swap", "Window", "Move", "Disenchant", "Guard", "Prep",
-               "Slots", "Bank", "Saved", "Viewer", "Currency", "MoneyRoll", "Categories", "OpenClose" },
+               "Slots", "BankStacks", "Bank", "Saved", "Viewer", "Currency", "MoneyRoll", "Categories", "OpenClose" },
     label = "Bags",
     order = 125,
     defaults = ns.DEFAULTS,
