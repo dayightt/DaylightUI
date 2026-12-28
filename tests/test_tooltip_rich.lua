@@ -5277,6 +5277,39 @@ for _, game in ipairs({ "forever", "retail" }) do
         end
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end)
+
+    -- The client's Show stops the game's fade, so a line added late left the
+    -- tooltip up for good, behind whatever button the mouse went to.
+    T.test("rich tooltip: a player's tooltip never stays up once the mouse is on a button, in " .. game, function()
+        for _, fade in ipairs({ true, false }) do
+            onPlayer()
+            DaylightUI:Set("Tooltip", "fadeOut", fade)
+            DaylightUI:Set("general", "motion", false)
+            stub.RunTimers()
+            hover("mouseover", LINES)
+            for _ = 1, 40 do stub.Advance(0.1); update() end
+            T.eq(GameTooltip:GetAlpha(), 1, "up for as long as the mouse is on them")
+            stub.units.mouseover = nil
+            GameTooltip.__unitName, GameTooltip.__unit = nil, nil
+            GameTooltip:AddLine("Late line")
+            GameTooltip:Show()
+            for _ = 1, 25 do stub.Advance(0.1); update() end
+            T.eq(GameTooltip:GetAlpha(), 0, "gone, with the game's fade " .. (fade and "on" or "off"))
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end
+    end)
+
+    T.test("rich tooltip: a list's tooltip about someone not under the mouse stays, in " .. game, function()
+        onPlayer()
+        DaylightUI:Set("general", "motion", false)
+        stub.RunTimers()
+        stub.units.mouseover = nil
+        stub.units.party1 = { name = "Korgan", isPlayer = true, class = "PRIEST", level = 60, health = 80, maxHealth = 100 }
+        hover("party1", LINES)
+        for _ = 1, 40 do stub.Advance(0.1); update() end
+        T.eq(GameTooltip:GetAlpha(), 1, "still up")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
 end
 
 -- Retail writes a player's spec and class on a line of its own ("Arms

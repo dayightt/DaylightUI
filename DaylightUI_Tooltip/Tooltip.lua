@@ -735,7 +735,12 @@ end
 
 function Tip.OnUnit(tip)
     if not skinned[tip] then return end
-    if tip == GameTooltip then Tip.worldUnit = Tip.FromWorld(tip) end
+    if tip == GameTooltip then
+        Tip.worldUnit = Tip.FromWorld(tip)
+        -- A list's tooltip about someone else isn't the mouse's to end.
+        Tip.underMouse = Tip.worldUnit and plain(UnitExists("mouseover")) == true
+        Tip.leftAt = nil
+    end
     -- Still dressed, so pressing Shift shows it as it is.
     if Tip.HideNow(tip) then Tip.MuteUnit(tip) end
     local unit = ns.RichRead.Unit(tip)
@@ -2021,7 +2026,7 @@ function Tip.OnCleared(tip)
     end
     Tip.questLines = nil
     Tip.questData = nil
-    Tip.worldUnit = nil
+    Tip.worldUnit, Tip.underMouse, Tip.leftAt = nil, nil, nil
     -- Either can read back secret for a world tooltip in combat. Treat unknown
     -- (nil here) as unchanged, never as a different owner.
     local owner = tip.GetOwner and plain(tip:GetOwner())
@@ -2235,9 +2240,30 @@ function Tip.OnWorldCursor()
     if isSecret(owner) and not pill and not Tip.worldUnit and Tip.OverUI() then return end
     if pill then ns.RichPill.Leave() end
     if pill and cfg.fadeOut then return end
+    Tip.Leave(tip)
+end
+
+function Tip.Leave(tip)
     DUI.SafeCall(ns.TipGhost.Take, tip)
     Tip.Mute(tip, "gone")
     Tip.Park(tip)
+end
+
+-- The cursor event comes once, and a line added after it shows the tooltip
+-- again, which stops the game's fade for good. So a unit's tooltip that is
+-- still up a while after the mouse left the unit is ended here.
+Tip.STALE = 0.2      -- seconds, with the fade off
+Tip.STALE_FADE = 2   -- longer than the game's fade takes
+
+function Tip.EndStale(tip)
+    if tip ~= GameTooltip or not Tip.underMouse or muted[tip] then return end
+    if plain(UnitExists("mouseover")) ~= false then
+        Tip.leftAt = nil
+        return
+    end
+    local now = GetTime()
+    Tip.leftAt = Tip.leftAt or now
+    if now - Tip.leftAt >= (cfg.fadeOut and Tip.STALE_FADE or Tip.STALE) then Tip.Leave(tip) end
 end
 
 -- Keeps a muted tooltip at alpha 0, since the game restores the alpha itself.
@@ -2606,6 +2632,7 @@ function Tip.OnUpdate(tip)
     Tip.PaintQuestRows(tip)
     Tip.Settle(tip)
     Tip.HideArt(tip)
+    Tip.EndStale(tip)
     Tip.KeepMuted(tip)
     Tip.FadeStep(tip)
     Tip.Place(tip)
