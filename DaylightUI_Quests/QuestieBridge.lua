@@ -12,6 +12,9 @@
 --   questId, starterId, ... } }: quests it starts and the player can take, filled by Questie's
 --   available-quest pass (RegisterQuestStartTooltip, Tooltips/Tooltip.lua:78).
 --   An entry with `objective` is a quest target, not a start.
+-- - Questie.API.GetAvailableQuestsForNpc(id) / GetAvailableQuestsForObject(id) = the
+--   same quests as a sorted list of ids, nil until Questie is ready. Newer versions
+--   have these and keep the registry above to themselves.
 -- - Questie.API.GetQuestObjectiveIconForUnit(guid) = an icon file path for the
 --   first unfinished objective (Public/GetQuestObjectiveIconForUnit.lua,
 --   Modules/QuestieNameplate.lua:315; Questie.icons in Questie.lua:230).
@@ -188,6 +191,10 @@ end
 function Bridge.NpcQuests(id, object)
     if type(id) ~= "number" or not Bridge.Loaded() then return nil end
     return safe(function()
+        local a = api()
+        local ask = a and a[object and "GetAvailableQuestsForObject" or "GetAvailableQuestsForNpc"]
+        local ids = type(ask) == "function" and ask(id) or nil
+        if type(ids) == "table" then return ids end
         local m = module("QuestieTooltips")
         local byKey = m and m.lookupByKey
         if type(byKey) ~= "table" then return nil end

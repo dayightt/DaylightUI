@@ -117,6 +117,25 @@ T.test("NPC tooltip: Questie's quests you can take, with their level and kind", 
     T.truthy(find(lines, "Bears") < find(lines, "Again and again"), "lowest level first")
 end)
 
+-- Questie's public lookup, for when its tooltip registry can't be read any more.
+T.test("NPC tooltip: the quests to take come from Questie's public lookup when it has one", function()
+    load({ questie = true })
+    _G.QuestieLoader = { ImportModule = function() return nil end }
+    T.falsy(find(hover(GIVER), "Bears"), "no registry and no lookup: nothing to list")
+    local ready = true
+    _G.Questie.API = {
+        GetAvailableQuestsForNpc = function(id) if not ready then return nil end return id == 9 and { 200, 210 } or {} end,
+        GetAvailableQuestsForObject = function(id) if not ready then return nil end return id == POSTER and { 220 } or {} end,
+    }
+    local lines = hover(GIVER)
+    T.truthy(find(lines, "Bears"), "listed: " .. table.concat(lines, " / "))
+    T.truthy(find(lines, "Again and again"), "each of them")
+    T.eq(stub.quests.Bridge.NpcQuests(POSTER, true)[1], 220, "an object's too")
+    ready = false
+    T.falsy(stub.quests.Bridge.NpcQuests(9), "Questie still starting: no answer yet")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("NPC tooltip: a dungeon quest says so with a D before its level, so the name keeps its room", function()
     load({ questie = true })
     C_QuestLog.GetQuestTagInfo = function(id) if id == 211 then return { tagID = 81 } end end
@@ -242,6 +261,22 @@ T.test("NPC tooltip: Questie's own quest lines step aside while ours show, back 
     DaylightUI:Set("Quests", "mapQuests.tooltip", false)
     DaylightUI.QuestieAside.Run()
     T.eq(p.showQuestsInNpcTooltip, true, "ours off: Questie's back")
+end)
+
+T.test("NPC tooltip: Questie's own quest lines stay when its quests can't be read", function()
+    load({ questie = true })
+    local p = Questie.db.profile
+    p.showQuestsInNpcTooltip = true
+    DaylightUI.QuestieAside.Run()
+    T.eq(p.showQuestsInNpcTooltip, false, "readable: ours")
+    -- A Questie that keeps its registry private and has no lookup either.
+    _G.QuestieLoader = { ImportModule = function() return nil end }
+    DaylightUI.QuestieAside.Run()
+    T.eq(p.showQuestsInNpcTooltip, true, "back on, or nobody would list them")
+    Questie.API = { GetAvailableQuestsForNpc = function() end, GetAvailableQuestsForObject = function() end }
+    DaylightUI.QuestieAside.Run()
+    T.eq(p.showQuestsInNpcTooltip, false, "its public lookup is enough")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("Mob tooltip: the game's quest lines get the log's color, soft white and a popped count", function()

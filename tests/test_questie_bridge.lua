@@ -268,6 +268,9 @@ T.test("aside: Questie's settings ready late still get its NPC tooltip quests ou
     load(function()
         stub.loadedAddOns.Questie = true
         _G.Questie = {}     -- loaded, its AceDB profile not made yet
+        _G.QuestieLoader = { ImportModule = function(_, name)
+            return name == "QuestieTooltips" and { lookupByKey = {} } or {}
+        end }
     end)
     local profile = { showQuestsInNpcTooltip = true }
     Questie.db = { profile = profile }      -- made a while after our login

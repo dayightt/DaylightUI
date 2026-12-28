@@ -30,11 +30,31 @@ local function questsOn()
 end
 local function never() return false end
 
+local function module(name)
+    local L = _G.QuestieLoader
+    if not isTable(L) or type(L.ImportModule) ~= "function" then return nil end
+    local m = L:ImportModule(name)
+    return isTable(m) and m or nil
+end
+
+-- Whether the quests an NPC offers can be read from Questie, by its public lookup or
+-- its tooltip registry (the Quests module's Bridge.NpcQuests). If not, Questie's own
+-- tooltip lines are the only ones that can show them.
+local function offersReadable()
+    local a = isTable(_G.Questie) and _G.Questie.API
+    if isTable(a) and type(a.GetAvailableQuestsForNpc) == "function"
+        and type(a.GetAvailableQuestsForObject) == "function" then return true end
+    local m = module("QuestieTooltips")
+    return m ~= nil and isTable(m.lookupByKey)
+end
+
 QA.LIST = {
     -- Daylight UI's is shown unless the player picked Questie's (Quests `tracker`).
     { key = "trackerEnabled", ours = function() return DUI.questsOwnTracker == true and DUI:Get("Quests", "tracker") ~= false end },
     -- Daylight UI's quest lines in NPC tooltips (Quests GiverTips.lua, on unless turned off).
-    { key = "showQuestsInNpcTooltip", ours = function() return questsOn() and DUI:Get("Quests", "mapQuests.tooltip") ~= false end },
+    { key = "showQuestsInNpcTooltip", ours = function()
+        return questsOn() and DUI:Get("Quests", "mapQuests.tooltip") ~= false and offersReadable()
+    end },
     -- Untracked quests off the maps. Not with the "whole log" filter: it lists
     -- every quest without watching any, so Questie would hide them all. Turned
     -- on once (`once`): a player who turns it off again in Questie keeps it off.
@@ -65,13 +85,6 @@ end
 
 -- Questie hides and shows its drawn icons only when asked (its own option does
 -- the same), and draws an untracked quest's icons only once they may show.
-local function module(name)
-    local L = _G.QuestieLoader
-    if not isTable(L) or type(L.ImportModule) ~= "function" then return nil end
-    local m = L:ImportModule(name)
-    return isTable(m) and m or nil
-end
-
 function QA.RedrawIcons()
     local TL, QQ, AQ = module("ThreadLib"), module("QuestieQuest"), module("ActiveQuests")
     if not (TL and QQ and AQ) or type(TL.ThreadInstant) ~= "function" or type(AQ.Iterate) ~= "function"
