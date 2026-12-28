@@ -4929,21 +4929,53 @@ T.test("chat daylight: a combat log tab shows the game's combat log in the chat'
 end)
 
 -- The game's chat settings window (ChatConfigFrame.lua, the same in both games). It
--- shows the settings of the window in CURRENT_CHAT_FRAME_ID, which only a right-click
--- on a game tab sets, and its Combat page only when that's the combat log.
+-- shows the settings of the window in CURRENT_CHAT_FRAME_ID, and its Combat page only
+-- when that's the combat log. What it writes while opening carries the taint of
+-- whoever opened it, and its Okay button reads that before it hands the filters to
+-- the client, which refuses them from an addon (ClearEventFilters).
 local function chatConfig()
     _G.CHAT_CONFIGURATION = "Settings"
     _G.CURRENT_CHAT_FRAME_ID = nil
-    _G.UISpecialFrames = {}
-    _G.ShowUIPanel = function() error("opened through the game's panel manager") end
     local f = CreateFrame("Frame", "ChatConfigFrame", UIParent)
     f:Hide()
+    local function note() f.tainted = (stub.inSecure or 0) == 0 end
+    _G.ShowUIPanel = function(p) p:Show() end
     f.ChatTabManager = CreateFrame("Frame", nil, f)
+    local tabs = {}
     function f.ChatTabManager:UpdateSelection(id)
+        note()
         _G.CURRENT_CHAT_FRAME_ID = id
-        f.page = id == 2 and "combat" or "chat"
+        f.page = id == 2 and "combat" or id == 3 and "voice" or "chat"
     end
-    f:SetScript("OnShow", function(self) self.ChatTabManager:UpdateSelection(_G.CURRENT_CHAT_FRAME_ID) end)
+    f.ChatTabManager.tabPool = { EnumerateActive = function() return pairs(tabs) end }
+    -- The tabs are only made as the window opens (UpdateTabDisplay).
+    f:SetScript("OnShow", function(self)
+        note()
+        for id = 1, 2 do
+            local tab = CreateFrame("Button", nil, self.ChatTabManager)
+            tab:SetID(id)
+            tab:SetScript("OnClick", function(t) self.ChatTabManager:UpdateSelection(t:GetID()) end)
+            tabs[tab] = true
+        end
+        self.ChatTabManager:UpdateSelection(_G.CURRENT_CHAT_FRAME_ID)
+    end)
+    f:SetScript("OnHide", function() tabs = {} end)
+    function f.Okay()
+        f:Hide()
+        if f.tainted then error("ADDON_ACTION_FORBIDDEN: DaylightUI_Chat ClearEventFilters()", 0) end
+    end
+    -- ToggleTextToSpeechFrame (TextToSpeechFrame.lua): opens it on the voice page.
+    local voice = CreateFrame("Button", "TextToSpeechButton", UIParent)
+    voice:SetScript("OnClick", function()
+        if f:IsShown() then return f:Hide() end
+        ShowUIPanel(f)
+        f.ChatTabManager:UpdateSelection(3)
+    end)
+    _G.SlashCmdList.CLICK = function(name)
+        local b = _G[name]
+        if b.GetAttribute and b:GetAttribute("type") then stub.SecureClick(b, "LeftButton", false) else b:Click("LeftButton") end
+    end
+    _G.SLASH_CLICK1 = "/click"
     ChatFrame2:SetID(2)
 end
 
@@ -4952,7 +4984,9 @@ for _, game in ipairs({ "forever", "retail" }) do
         local Box = daylight(chatConfig, game == "retail" and "retail" or nil)
         local Tabs, W = stub.chatModule.Tabs, DaylightUI.Widgets
         local open, menu = W.OpenMenu, nil
-        W.OpenMenu = function(_, keys, values, _, onPick) menu = { keys = keys, values = values, onPick = onPick } end
+        W.OpenMenu = function(_, keys, values, _, onPick, _, opts)
+            menu = { keys = keys, values = values, onPick = onPick, opts = opts }
+        end
         Tabs.OpenMenu(UIParent, 1)
         T.falsy((" " .. table.concat(menu.keys, " ") .. " "):find(" log ", 1, true), "not on a chat tab")
         local i = Tabs.Add(true)
@@ -4961,31 +4995,36 @@ for _, game in ipairs({ "forever", "retail" }) do
         W.OpenMenu = open
         T.eq(menu.keys[1], "log", "first in the menu")
         T.eq(menu.values.log, "Settings", "the game's own word")
+        T.eq(menu.opts.cast, true, "a mouse click runs the row's secure action")
+        T.eq(menu.opts.secure("rename"), nil, "the other rows have none")
 
-        stub.combat = true   -- a fight doesn't stop it
-        menu.onPick("log")
-        T.truthy(ChatConfigFrame:IsShown(), "the window opens")
-        T.eq(ChatConfigFrame.page, "combat", "on the combat log's settings")
+        -- The menu lays a secure button with these over the row.
+        local function click()
+            local b = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+            b:SetAttribute("useOnKeyDown", false)
+            for k, v in pairs(menu.opts.secure("log")) do b:SetAttribute(k, v) end
+            stub.SecureClick(b, "LeftButton", false)
+            menu.onPick("log")
+        end
+        for _ = 1, 2 do
+            click()
+            T.truthy(ChatConfigFrame:IsShown(), "the window opens")
+            T.eq(ChatConfigFrame.page, "combat", "on the combat log's settings")
+            click()
+            T.truthy(ChatConfigFrame:IsShown(), "picked again, it stays open")
+            T.eq(ChatConfigFrame.page, "combat", "on the same page")
+            local ok, err = pcall(ChatConfigFrame.Okay)
+            T.truthy(ok, "Okay saves: " .. tostring(err))
+        end
 
-        -- Escape hides every shown frame on the game's list.
-        local function escape()
-            for _, name in ipairs(UISpecialFrames) do
-                if _G[name]:IsShown() then _G[name]:Hide() end
-            end
-        end
-        escape()
-        T.falsy(ChatConfigFrame:IsShown(), "Escape closes it")
+        -- The secure button can't be there in a fight, so it says why.
+        local said
+        _G.UIErrorsFrame = { AddExternalErrorMessage = function(_, text) said = text end }
+        stub.combat = true
         menu.onPick("log")
-        T.truthy(ChatConfigFrame:IsShown(), "and it opens again")
-        ChatConfigFrame:Hide()   -- its Okay button
-        for _, name in ipairs(UISpecialFrames) do
-            T.falsy(_G[name]:IsShown(), "closed: Escape is free for the next window")
-        end
-        local listed = #UISpecialFrames
-        menu.onPick("log")
-        menu.onPick("log")
-        T.eq(#UISpecialFrames, listed, "one stand-in, however often it opens")
         stub.combat = false
+        T.falsy(ChatConfigFrame:IsShown(), "never opened by addon code")
+        T.truthy(said, "told why")
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end)
 end

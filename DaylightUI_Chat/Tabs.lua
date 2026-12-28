@@ -360,23 +360,51 @@ function Tabs.CloseMenu(owner, i)
 end
 
 -- The game's own settings for the combat log: its filters, message types, colors
--- and formatting. The game opens that window from its tab's menu, which is out of
--- sight here. A plain Show, since ShowUIPanel refuses addon code in a fight and
--- leaves the game's panel manager tainted. That also keeps the window off the
--- game's Escape list, so it gets a stand-in there.
-local logEscape
-function Tabs.LogSettings()
-    local f, log = _G.ChatConfigFrame, _G.ChatFrame2
-    if type(f) ~= "table" or type(log) ~= "table" then return end
-    if not logEscape then
-        logEscape = DUI.Motion.EscapeFor(function() f:Hide() end)
-        f:HookScript("OnHide", function() DUI.Motion.EscapeShown(logEscape, false) end)
+-- and formatting. Everything that window writes as it opens is read again by its
+-- Okay button, which the client then refuses if addon code opened it. So a secure
+-- click has the game open it, in two steps: its Text to Speech button brings the
+-- window up on the voice page, then the window's own tab picks the combat log.
+Tabs.LOG_PAGE = "DaylightUIChatLogPage"
+Tabs.LOG_OPENER = "TextToSpeechButton"
+
+local function logPage()
+    local b = _G[Tabs.LOG_PAGE]
+    if b then return b end
+    b = CreateFrame("Button", Tabs.LOG_PAGE, UIParent, "SecureActionButtonTemplate")
+    b:RegisterForClicks("AnyUp")
+    b:SetAttribute("useOnKeyDown", false)
+    b:SetAttribute("type", "click")
+    b:Hide()
+    -- The window makes its tabs as it opens, so the right one is looked up here,
+    -- between the two steps.
+    b:SetScript("PreClick", function(self)
+        if InCombatLockdown() then return end
+        local found
+        for tab in _G.ChatConfigFrame.ChatTabManager.tabPool:EnumerateActive() do
+            if tab:GetID() == _G.ChatFrame2:GetID() then found = tab end
+        end
+        self:SetAttribute("clickbutton", found)
+    end)
+    return b
+end
+
+-- What the menu's Settings row runs, or nil when it can't.
+function Tabs.LogAction()
+    local f = _G.ChatConfigFrame
+    if InCombatLockdown() or type(f) ~= "table" or type(_G.ChatFrame2) ~= "table"
+        or type(_G[Tabs.LOG_OPENER]) ~= "table" then return nil end
+    logPage()
+    local text = "/click " .. Tabs.LOG_PAGE
+    -- The opener is a toggle: with the window already up it would close it.
+    if not f:IsShown() then text = "/click " .. Tabs.LOG_OPENER .. "\n" .. text end
+    return { type = "macro", macrotext = text }
+end
+
+-- Runs after the secure click too. In a fight there is none, so say why.
+function Tabs.LogRefused()
+    if InCombatLockdown() and UIErrorsFrame and UIErrorsFrame.AddExternalErrorMessage then
+        UIErrorsFrame:AddExternalErrorMessage(ERR_NOT_IN_COMBAT or L["Not in combat."])
     end
-    f:Show()
-    DUI.Motion.EscapeShown(logEscape, true)
-    -- The window shows one chat window's settings at a time; the combat ones only
-    -- come up for the combat log.
-    f.ChatTabManager:UpdateSelection(log:GetID())
 end
 
 function Tabs.OpenMenu(owner, i)
@@ -397,14 +425,15 @@ function Tabs.OpenMenu(owner, i)
     if #tabs > 1 and not lastMain(i) then add("remove", L["Remove tab"]) end
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
         if k == "show" then Tabs.ShowMenu(owner, i)
-        elseif k == "log" then Tabs.LogSettings()
+        elseif k == "log" then Tabs.LogRefused()
         elseif k == "size" then Tabs.SizeMenu(owner)
         elseif k == "rename" then DUI.Widgets.Prompt(L["Tab name"], tab.name or "", function(name) Tabs.Rename(i, name) end)
         elseif k == "new" then Tabs.New(owner, false, tab.side)
         elseif k == "combat" then Tabs.New(owner, true, tab.side)
         elseif k == "panel" then Tabs.SetSide(i, not tab.side)
         elseif k == "remove" then Tabs.Remove(i) end
-    end, 180, { atCursor = true, confirm = { remove = true }, more = { show = true, log = true, size = true } })
+    end, 180, { atCursor = true, confirm = { remove = true }, more = { show = true, log = true, size = true },
+        cast = tab.combat, secure = tab.combat and function(k) return k == "log" and Tabs.LogAction() or nil end or nil })
 end
 
 -- ---------------------------------------------------------------------
