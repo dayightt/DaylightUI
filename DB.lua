@@ -927,6 +927,33 @@ function DB.SocialOff(p)
     if p.modules.Social.enabled == nil then p.modules.Social.enabled = false end
 end
 
+-- The repair switches moved from the Bags module to the NPC window's settings. The
+-- old values move over, also for a shared profile or backup made before. Off when
+-- the profile has Bags off, since nothing was repaired then.
+function DB.MoveRepair(p)
+    local mods = type(p.modules) == "table" and p.modules or nil
+    local bags = mods and type(mods.Bags) == "table" and mods.Bags or nil
+    if not bags then return end
+    local auto, guild = bags.autoRepair, bags.repairGuild
+    bags.autoRepair, bags.repairGuild = nil, nil
+    if auto ~= nil and bags.enabled == false then auto = false end
+    if auto == nil and guild == nil then return end
+    if type(mods.NPC) ~= "table" then mods.NPC = {} end
+    if mods.NPC.autoRepair == nil then mods.NPC.autoRepair = auto end
+    if mods.NPC.repairGuild == nil then mods.NPC.repairGuild = guild end
+end
+
+-- A profile from before that move. Only changes are saved, so with Bags off its
+-- repairs are switched off here even when nothing was ever picked. Bags can also be
+-- off for one character alone: the mark has Npc/Repair.lua look at that at login.
+function DB.KeepRepair(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    local bags = p.modules.Bags
+    if type(bags) == "table" and bags.enabled == false then bags.autoRepair = false end
+    DB.MoveRepair(p)
+    p.repairWithBags = true
+end
+
 -- Bar ends became one setting per end. Where one switch covered both ends,
 -- the saved choice is split so each end looks as it did: the data bar's
 -- angled (now its left end) gives its right end the same, and the loot
@@ -1007,6 +1034,10 @@ function DB.UpgradeProfile(p)
     if type(p) == "table" and not p.classReminders1 then
         p.classReminders1 = true
         DB.ClassRemindersOff(p)
+    end
+    if type(p) == "table" and not p.repairMoved1 then
+        p.repairMoved1 = true
+        DB.KeepRepair(p)
     end
     if type(p) == "table" and not p.barEnds1 then
         p.barEnds1 = true
@@ -1145,7 +1176,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, socialRetail1 = true, ahDisenchant1 = true, classReminders1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, socialRetail1 = true, ahDisenchant1 = true, classReminders1 = true, repairMoved1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil
@@ -1267,6 +1298,7 @@ end
 -- The core's own, first, so a copied or imported profile's old name
 -- switches become styles before wrong kinds are dropped.
 DB.RegisterUpgrade(DB.NameStyles)
+DB.RegisterUpgrade(DB.MoveRepair)
 
 -- Takes the values that match the defaults out of a profile's tables.
 function DB.StripProfile(p)

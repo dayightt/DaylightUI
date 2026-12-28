@@ -23,7 +23,6 @@ ItemTree.lua
 Categories.lua
 Junk.lua
 QuestNeed.lua
-Repair.lua
 Bags.lua
 Layout.lua
 Stack.lua

@@ -168,6 +168,7 @@ Npc\Train.lua
 Npc\Window.lua
 Npc\Scene.lua
 Npc\Popups.lua
+Npc\Repair.lua
 Npc\Options.lua
 Npc\Module.lua
 Book\Defaults.lua

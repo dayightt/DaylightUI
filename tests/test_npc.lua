@@ -1528,6 +1528,7 @@ end)
 
 T.test("npc shop: Sell junk and Repair through the game; off when there's nothing", function()
     local N = load()
+    DaylightUI:Set("NPC", "autoRepair", false)   -- repaired by hand here
     NW.Merchant({ junk = 0, repair = 0 })
     frame()
     local foot = shop(N).foot
@@ -2315,6 +2316,7 @@ end
 -- MerchantRepairItemButton_OnClick: the repair cursor for one item, a second press puts it away.
 T.test("npc shop game: right-click Repair repairs one item; its hover says so", function()
     local N = load()
+    DaylightUI:Set("NPC", "autoRepair", false)   -- repaired by hand here
     NW.Merchant({ repair = 160 })
     frame(); settle()
     local b = footButton(N, "Repair")
@@ -2332,6 +2334,7 @@ end)
 -- MerchantGuildBankRepairButton: shown while the guild pays, RepairAllItems(true).
 T.test("npc shop game: Guild repair shows only when the guild pays, and repairs with its money", function()
     local N = load()
+    DaylightUI:Set("NPC", "autoRepair", false)   -- repaired by hand here
     NW.Merchant({ repair = 160 })
     frame(); settle()
     T.falsy(footButton(N, "Guild repair"), "no guild: no button")

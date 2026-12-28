@@ -1962,7 +1962,6 @@ function ns.Build(mod)
         ns.ItemTree.Register()
         ns.Move.Register()
         ns.Guard.Register()
-        ns.Repair.Register()
         ns.Layout.Register()
         ns.Keep.Register()
         -- This addon's search decides what dims; the game's own search stays empty.

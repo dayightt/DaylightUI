@@ -33,8 +33,6 @@ ns.DEFAULTS = {
     itemTreeKeep = true,    -- never sell what it says to keep
     -- Categories view (Categories.lua)
     sellJunk = true,        -- sell the Junk group when a vendor opens
-    autoRepair = true,      -- repair all when a repair vendor opens
-    repairGuild = false,    -- use guild funds first when the guild allows it
     view = "categories",    -- "categories", "grid" or "list"
     listSort = "shelf",     -- the list's column to sort by inside each group ("shelf" = the Shelf's order)
     listDesc = false,

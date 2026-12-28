@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Translations", "The chat and guild pages in Korean (thanks jSeunge)", "both" },
     }, changed = {
         { "Tooltips", "Item tooltips show the upgrade track, like Myth 6/6, at the top next to the item level, and the enchant below the equip effects", "retail" },
+        { "Vendors", "Repair automatically and Use guild money first moved from the Bags page to the NPC window page. They now work with the Bags module off too", "both" },
     }, fixed = {
         { "Quests", "The quest marker no longer jumps around the screen when you open a dungeon's map (thanks j-fulbright)", "forever" },
         { "Loot rolls", "A boss's bonus roll window shows again while Daylight UI's loot roll cards are on", "retail" },
