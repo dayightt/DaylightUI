@@ -5391,6 +5391,43 @@ T.test("skins: the crowd control alert lands again when a new effect takes over;
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The client can keep an effect in its list after its time ran out, and the game's
+-- frame stays up for as long as it does ("Banished 0.0").
+for _, which in ipairs({ "forever", "retail" }) do
+    T.test("skins: a crowd control alert whose time ran out leaves, in " .. which, function()
+        local LW, game = require("locworld"), nil
+        local Alert = login(function() game = LW.Install() end, nil, which).CcAlert
+        local h = Alert.frame
+        LW.Land(game, "Banished", 135860, "0.1", 2, { "d" })
+        LW.effect.data.timeRemaining = 0.1
+        stub.RunOnUpdate(h, 0.016)
+        T.eq(h:GetAlpha(), 1, "still going")
+        LW.effect.data.timeRemaining = 0
+        stub.RunOnUpdate(h, 0.016)
+        T.eq(h:GetAlpha(), 1, "the game gets a moment to take it down itself")
+        stub.RunOnUpdate(h, Alert.STALE)
+        T.eq(h:GetAlpha(), 0, "gone, though the game's frame is still up")
+        game.GetRect = function() return 800, 500, 256, 58 end
+        game:Hide()
+        T.falsy(Alert.ghost and Alert.ghost:IsShown(), "and it doesn't flash back as it closes")
+        LW.Land(game, "Stunned", 135860, "4.0", 2, { "d" })
+        T.eq(h:GetAlpha(), 1, "the next one shows at once")
+        LW.effect.data.timeRemaining = 0
+        stub.RunOnUpdate(h, Alert.STALE + 0.1)
+        T.eq(h:GetAlpha(), 0)
+        LW.effect.data.timeRemaining = 3
+        h:GetScript("OnEvent")(h, "LOSS_OF_CONTROL_UPDATE")
+        T.eq(h:GetAlpha(), 1, "and so does one that takes over while it's hidden")
+        LW.effect.data.timeRemaining = nil
+        stub.RunOnUpdate(h, Alert.STALE + 0.1)
+        T.eq(h:GetAlpha(), 1, "an effect with no time stays")
+        LW.effect.data.timeRemaining = stub.Secret(0)
+        stub.RunOnUpdate(h, Alert.STALE + 0.1)
+        T.eq(h:GetAlpha(), 1, "a hidden time is never read")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
 T.test("skins: the crowd control alert has a test mode sample on the game's spot", function()
     local Alert = ccLogin()
     DaylightUI.SetTestMode(true)
