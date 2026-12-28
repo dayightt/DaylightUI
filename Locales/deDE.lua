@@ -7479,4 +7479,7 @@ L["Show the cast bar"] = "Zauberleiste anzeigen"
 L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing), or only out of one (who's making a portal in town)."] = "Wann freundliche Namensplaketten ihre Zauberleiste zeigen: immer, nur während du im Kampf bist (wer gerade heilt) oder nur außerhalb des Kampfes (wer in der Stadt ein Portal öffnet)."
 L["Short buffs on enemy players"] = "Kurze Stärkungszauber auf feindlichen Spielern"
 L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "Stärkungszauber feindlicher Spieler von höchstens 20 Sekunden, die nicht gebannt werden können, wie Gottesschild und Entrinnen. Auch Sprinten und Ähnliches erscheint dort: Das Spiel verrät Addons nicht, welche davon defensiv sind. Wenn aus, erscheint ein großer Defensivzauber bei feindlichen Spielern nur selten."
+-- Combat text experience gains: machine-written, not checked by a native speaker.
+L["Experience gains"] = "Gewonnene Erfahrung"
+L["Experience you earn from kills, quests and exploring."] = "Erfahrung, die du durch besiegte Gegner, Quests und Erkundung erhältst."
 end)

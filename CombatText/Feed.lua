@@ -93,6 +93,9 @@ local function compose(mt, data, a3, a4, crit)
         if plain(data) and math.abs(tonumber(data) or 0) < 1 then return end
         return COMBAT_TEXT_HONOR_GAINED, data
     end
+    if mt == "XP_GAINED" then
+        return sign("+") .. "%s " .. (_G.XP or "XP"), amount(data)
+    end
     local text = word(mt)
     if text then return "%s", text end
 end
@@ -281,6 +284,27 @@ local function gameSwitchOn(counted)
     end, "combattext:switch")
 end
 
+-- The combat text events carry no experience, so a gain is the difference from
+-- the last reading. A level up changes the maximum: what was left of the old
+-- level plus what is in the new one.
+local lastXP, lastMax
+
+local function readXP()
+    if type(UnitXP) ~= "function" or type(UnitXPMax) ~= "function" then return end
+    local xp, max = UnitXP("player"), UnitXPMax("player")
+    if not (plain(xp) and plain(max)) or type(xp) ~= "number" or type(max) ~= "number" then
+        lastXP, lastMax = nil, nil
+        return
+    end
+    local gain
+    if lastXP and lastMax > 0 then
+        gain = xp - lastXP
+        if max ~= lastMax then gain = lastMax - lastXP + xp end
+    end
+    lastXP, lastMax = xp, max
+    return gain
+end
+
 local function onEvent(_, event, a1, a2, a3, a4, a5)
     if event == "COMBAT_TEXT_UPDATE" then
         if not plain(a1) or type(a1) ~= "string" then return end
@@ -296,6 +320,11 @@ local function onEvent(_, event, a1, a2, a3, a4, a5)
                 wait(waitingLines, GetTime(), line, nil)
             end
         end
+    elseif event == "PLAYER_XP_UPDATE" then
+        local gain = readXP()
+        if gain and gain > 0 then CT.Show(stage, "XP_GAINED", gain) end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        readXP()
     elseif event == "UNIT_COMBAT" then
         -- unit, action, flag, amount, school. Action and school stay plain.
         if a2 ~= "WOUND" or not plain(a5) or a5 == 1 then return end
@@ -337,6 +366,10 @@ local function listen()
         events:RegisterEvent("PLAYER_UNGHOST")
         events:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
         events:RegisterEvent("CVAR_UPDATE")
+        events:RegisterUnitEvent("PLAYER_XP_UPDATE", "player")
+        events:RegisterEvent("PLAYER_ENTERING_WORLD")
+        lastXP, lastMax = nil, nil
+        readXP()
         gameSwitchOn(false)
         setActiveUnit()
     else

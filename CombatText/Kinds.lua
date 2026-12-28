@@ -41,7 +41,7 @@ CT.NUMBER_ORDER = { "full", "short" }
 
 -- Message kinds, each with its own switch and color.
 CT.KIND_ORDER = { "hit", "spell", "avoid", "reduce", "heal", "hot", "shield", "power", "powerTick",
-    "buff", "debuff", "proc", "low", "combat", "rep", "honor", "other" }
+    "buff", "debuff", "proc", "low", "combat", "rep", "honor", "xp", "other" }
 CT.KINDS = {
     hit = { label = "Melee and ranged hits", desc = "Hits you take from weapons.", stream = "hits", ink = "DAMAGE", on = true },
     spell = { label = "Spell hits", desc = "Hits you take from spells.", stream = "hits", ink = "DAMAGE", on = true },
@@ -59,6 +59,7 @@ CT.KINDS = {
     combat = { label = "Entering and leaving combat", desc = "A word when a fight starts and ends.", stream = "notes", ink = "LABEL", on = false },
     rep = { label = "Reputation gains", desc = "Reputation you earn with a faction.", stream = "notes", ink = "LABEL", on = false },
     honor = { label = "Honor gains", desc = "Honor you earn in PvP.", stream = "notes", ink = "LABEL", on = false },
+    xp = { label = "Experience gains", desc = "Experience you earn from kills, quests and exploring.", stream = "notes", ink = "LABEL", on = false },
     other = { label = "Casts, interrupts and more", desc = "The game's other short messages: an interrupt, a dispel, an extra attack.", stream = "notes", ink = "TEXT", on = true },
 }
 
@@ -80,6 +81,7 @@ CT.MESSAGES = {
     SPELL_ACTIVE = "proc",
     ENTERING_COMBAT = "combat", LEAVING_COMBAT = "combat",
     FACTION = "rep", HONOR_GAINED = "honor",
+    XP_GAINED = "xp",   -- not a game message type: Feed.lua works it out from the XP bar
 }
 
 CT.CRIT_TYPES = { DAMAGE_CRIT = true, SPELL_DAMAGE_CRIT = true, HEAL_CRIT = true, HEAL_CRIT_ABSORB = true,

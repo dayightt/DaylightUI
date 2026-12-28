@@ -180,7 +180,7 @@ function CT.Page(Options)
             streamCard("heals"), streamCard("notes"),
             messageCard("Hits on you", "Messages", { "hit", "spell", "avoid", "reduce" }),
             messageCard("Healing and power", nil, { "heal", "hot", "shield", "power", "powerTick" }),
-            messageCard("Notices", nil, { "proc", "low", "buff", "debuff", "combat", "other", "rep", "honor" }, {
+            messageCard("Notices", nil, { "proc", "low", "buff", "debuff", "combat", "other", "rep", "honor", "xp" }, {
                 row({ type = "slider", key = "sct.warnAt", label = "Low health and mana warning at", min = 0.1, max = 0.6, step = 0.05, unit = "%",
                       desc = "How low your health or mana gets before the warning shows." }),
             }),

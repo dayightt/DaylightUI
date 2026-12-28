@@ -10836,4 +10836,7 @@ L["modules on"] = "módulos ligados"
 L["combat lockdown: %s. Called from:\n%s"] = "bloqueio de combate: %s. Chamado de:\n%s"
 L["Short buffs on enemy players"] = "Bônus curtos em jogadores inimigos"
 L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "Bônus de jogadores inimigos de 20 segundos ou menos que não podem ser dissipados, como Escudo Divino e Evasão. Disparada e outros parecidos também aparecem ali: o jogo não diz aos addons quais são defensivos. Quando desligado, uma grande defensiva raramente aparece em um jogador inimigo."
+-- Combat text experience gains: machine-written, not checked by a native speaker.
+L["Experience gains"] = "Ganhos de experiência"
+L["Experience you earn from kills, quests and exploring."] = "Experiência que você ganha com abates, missões e exploração."
 end)

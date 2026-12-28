@@ -6058,4 +6058,7 @@ L["Show the cast bar"] = "시전바 표시"
 L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing), or only out of one (who's making a portal in town)."] = "아군 이름표가 시전바를 보여주는 때: 항상, 내가 전투 중일 때만(누가 치유하는지), 또는 전투 밖일 때만(도시에서 누가 차원문을 여는지)."
 L["Short buffs on enemy players"] = "적 플레이어의 짧은 강화 효과"
 L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "천상의 보호막, 회피처럼 해제할 수 없는 20초 이하의 적 플레이어 강화 효과입니다. 전력 질주 같은 효과도 함께 표시됩니다. 게임이 어떤 효과가 방어 기술인지 애드온에 알려 주지 않기 때문입니다. 끄면 적 플레이어에게 주요 방어 기술이 거의 표시되지 않습니다."
+-- Combat text experience gains: machine-written, not checked by a native speaker.
+L["Experience gains"] = "경험치 획득"
+L["Experience you earn from kills, quests and exploring."] = "처치, 퀘스트, 탐험으로 얻는 경험치입니다."
 end)

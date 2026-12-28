@@ -5154,4 +5154,7 @@ L["Show the cast bar"] = "Показывать индикатор заклина
 L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing), or only out of one (who's making a portal in town)."] = "Когда дружественные индикаторы показывают индикатор заклинаний: всегда, только когда вы в бою (кто лечит) или только вне боя (кто открывает портал в городе)."
 L["Short buffs on enemy players"] = "Короткие эффекты вражеских игроков"
 L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "Положительные эффекты вражеских игроков длительностью до 20 секунд, которые нельзя рассеять, например «Божественный щит» и «Ускользание». «Спринт» и подобные эффекты тоже показываются: игра не сообщает аддонам, какие из них защитные. Если выключено, мощная защита редко видна на вражеском игроке."
+-- Combat text experience gains: machine-written, not checked by a native speaker.
+L["Experience gains"] = "Получение опыта"
+L["Experience you earn from kills, quests and exploring."] = "Опыт за убийства, задания и исследование."
 end)

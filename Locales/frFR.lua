@@ -5272,4 +5272,7 @@ L["Show the cast bar"] = "Afficher la barre de sorts"
 L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing), or only out of one (who's making a portal in town)."] = "Quand les barres de nom alliées affichent leur barre de sorts : toujours, seulement quand vous êtes en combat (qui soigne) ou seulement hors combat (qui ouvre un portail en ville)."
 L["Short buffs on enemy players"] = "Améliorations courtes des joueurs ennemis"
 L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "Les améliorations des joueurs ennemis de 20 secondes ou moins qui ne peuvent pas être dissipées, comme Bouclier divin et Évasion. Sprint et d'autres du même genre s'y affichent aussi : le jeu n'indique pas aux addons lesquelles sont défensives. Si l'option est désactivée, une grosse défense s'affiche rarement sur un joueur ennemi."
+-- Combat text experience gains: machine-written, not checked by a native speaker.
+L["Experience gains"] = "Gains d'expérience"
+L["Experience you earn from kills, quests and exploring."] = "Expérience gagnée en tuant, en accomplissant des quêtes et en explorant."
 end)

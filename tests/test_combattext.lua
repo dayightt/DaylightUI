@@ -518,3 +518,38 @@ T.test("combat text: a spell's school arriving without its line makes no garbage
     T.truthy(DUI.CombatText.Stage() ~= nil)
     done()
 end)
+
+local function xpWorld()
+    local DUI = load()
+    local xp, max = 100, 400
+    _G.UnitXP = function() return xp end
+    _G.UnitXPMax = function() return max end
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    local function to(newXP, newMax)
+        xp, max = newXP, newMax or max
+        stub.FireEvent("PLAYER_XP_UPDATE", "player")
+    end
+    local function shown()
+        local out = {}
+        for i, line in ipairs(live(DUI, "notes")) do out[i] = line.fs:GetText() end
+        return out
+    end
+    return DUI, to, shown
+end
+
+T.test("combat text: experience gains are off until turned on", function()
+    local _, to, shown = xpWorld()
+    to(150)
+    T.eq(#shown(), 0)
+    done()
+end)
+
+T.test("combat text: an experience gain shows what was earned, across a level up too", function()
+    local DUI, to, shown = xpWorld()
+    DUI.CombatText.Set("kinds.xp.on", true)
+    to(150)
+    to(30, 500)   -- 250 left of the old level, 30 into the new one
+    to(30)        -- nothing gained, nothing shown
+    T.deq(shown(), { "+50 XP", "+280 XP" })
+    done()
+end)

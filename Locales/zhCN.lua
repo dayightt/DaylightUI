@@ -10919,4 +10919,7 @@ L["Pointing at a flight point on the flight master's map shows how long the flig
 L["Português do Brasil"] = "巴西葡萄牙语"
 L["Tints the end of your cast bar by your delay to the server, so you know when you can move or start your next spell."] = "根据你与服务器之间的延迟为施法条末端着色，让你知道何时可以移动或施放下一个法术。"
 
+-- Combat text experience gains: machine-written, not checked by a native speaker.
+L["Experience gains"] = "经验获取"
+L["Experience you earn from kills, quests and exploring."] = "击杀、任务和探索获得的经验值。"
 end)

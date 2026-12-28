@@ -10954,4 +10954,7 @@ L["Your specialization now."] = "你目前的專精。"
 L["class points left"] = "剩餘職業點數"
 L["hero points left"] = "剩餘英雄點數"
 L["spec points left"] = "剩餘專精點數"
+-- Combat text experience gains: machine-written, not checked by a native speaker.
+L["Experience gains"] = "經驗取得"
+L["Experience you earn from kills, quests and exploring."] = "擊殺、任務和探索獲得的經驗值。"
 end)
