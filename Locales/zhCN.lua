@@ -10919,4 +10919,6 @@ L["Pointing at a flight point on the flight master's map shows how long the flig
 L["Português do Brasil"] = "巴西葡萄牙语"
 L["Tints the end of your cast bar by your delay to the server, so you know when you can move or start your next spell."] = "根据你与服务器之间的延迟为施法条末端着色，让你知道何时可以移动或施放下一个法术。"
 
+L["Fade the minimap and chat while fishing"] = "钓鱼时淡出小地图和聊天"
+L["Your minimap and chat fade away too, with the damage meter and data texts in the minimap's panel. Point at one to see it; the chat also shows while you type."] = "小地图和聊天也会淡出，小地图面板里的伤害统计和信息文字也一样。指向其中任何一个即可看到它；输入文字时聊天也会显示。"
 end)

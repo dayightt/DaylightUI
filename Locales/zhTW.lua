@@ -10954,4 +10954,6 @@ L["Your specialization now."] = "你目前的專精。"
 L["class points left"] = "剩餘職業點數"
 L["hero points left"] = "剩餘英雄點數"
 L["spec points left"] = "剩餘專精點數"
+L["Fade the minimap and chat while fishing"] = "釣魚時淡出小地圖和聊天"
+L["Your minimap and chat fade away too, with the damage meter and data texts in the minimap's panel. Point at one to see it; the chat also shows while you type."] = "小地圖和聊天也會淡出，小地圖面板裡的傷害統計和資訊文字也一樣。指向其中任何一個即可看到它；輸入文字時聊天也會顯示。"
 end)

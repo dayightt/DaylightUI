@@ -1517,6 +1517,59 @@ T.test("qol: fishing water: another channel, a fight or the switch off leaves it
     T.eq(Scene.state, "idle", "switched off")
 end)
 
+T.test("qol: fishing water: the minimap and chat fade too once asked, never while crafting", function()
+    local Scene, _, m = water(true)
+    local Fade = DaylightUI.Fade
+    local areas = {}
+    local keys = { "UnitFrames.t", "InfoPanel.panel", "Chat.chat", "InfoPanel.tracker" }
+    DaylightUI.DB.General().fishTestFade = { mode = "never" }
+    for _, key in ipairs(keys) do
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:Show()
+        function f:IsMouseOver() return false end
+        Fade.Register{ key = key, scope = "general", path = "fishTestFade", frames = function() return { f } end }
+        areas[key] = f
+    end
+    local function run(secs)
+        for _ = 1, math.floor(secs * 10 + 0.5) do
+            play(0.1)
+            Fade.Step()
+            stub.RunOnUpdate(Fade.driver, 0.1)
+        end
+    end
+    local function faded()
+        local out = {}
+        for _, key in ipairs(keys) do
+            if areas[key]:GetAlpha() < 0.01 then out[#out + 1] = key end
+        end
+        return table.concat(out, " ")
+    end
+    T.eq(m.db.fishSceneAll, false, "off until picked")
+    cast()
+    run(4)
+    T.eq(faded(), "UnitFrames.t", "off: only the bars and unit frames")
+    DaylightUI:Set("QoL", "fishSceneAll", true)
+    run(4)
+    T.eq(faded(), "UnitFrames.t InfoPanel.panel Chat.chat", "switched on with the line in")
+    stop()
+    run(Scene.LINGER - 1)
+    T.eq(faded(), "UnitFrames.t InfoPanel.panel Chat.chat", "still away while the next cast may come")
+    run(1.1)
+    stub.RunTimers()
+    run(1)
+    T.eq(faded(), "", "all back once the water goes")
+    cast()
+    run(4)
+    T.eq(faded(), "UnitFrames.t InfoPanel.panel Chat.chat", "away on the next cast")
+    stub.EnterCombat()
+    run(0.1)
+    T.eq(faded(), "", "a fight brings them back at once")
+    stub.LeaveCombat()
+    Scene.PreviewCraft("forge")
+    run(3)
+    T.eq(faded(), "UnitFrames.t", "a craft leaves the minimap and chat")
+end)
+
 T.test("qol: fishing water: a catch splashes, a line pulled in empty doesn't", function()
     local Scene, sounds = water(true)
     cast()

@@ -533,6 +533,9 @@ ns.OPTIONS = { pages = {
         { label = "Profession scenes", items = {
             { type = "toggle", key = "fishScene", since = "1.5.0.1", label = "Fishing water",
               desc = "While your line is in, calm water lies along the bottom of the screen with a little bobber on it, and your action bars and unit frames fade away. When a fish comes in the water splashes. Move, target or cast something else and everything comes back; a fight brings it back at once. The game doesn't tell addons when a fish bites, so the splash comes on the catch, not the bite." },
+            { type = "toggle", key = "fishSceneAll", since = "3.5", label = "Fade the minimap and chat while fishing",
+              desc = "Your minimap and chat fade away too, with the damage meter and data texts in the minimap's panel. Point at one to see it; the chat also shows while you type.",
+              disabled = function(get) return get("fishScene") ~= true end },
             { type = "button", label = "Preview the fishing water", text = "Preview",
               desc = "Plays it now; move to end it. Also /dui fishing.",
               func = function() if ns.Fishing then ns.Fishing.Scene.Preview() end end },
