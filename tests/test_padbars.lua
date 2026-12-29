@@ -584,6 +584,74 @@ T.test("padbars: a press shades the copy", function()
     T.falsy(stub.actionbars.Skin.GetParts(copy("right", 1)).keyDown, "only in the held set")
     Fake.Press(main, "leftBar", 1, false); look()
     T.falsy(parts.keyDown, "up")
+    -- A window has the D-pad: the press moves through it, the bars don't show one.
+    local m = _G.GamepadMode.FrameControlsManager
+    m.isUIFocused = true
+    Fake.Press(main, "leftBar", 1, true); look()
+    T.falsy(parts.keyDown, "a window's press")
+    Fake.Press(main, "leftBar", 1, false); look()
+    -- Pressed while the window had it, still held after it went: not shown.
+    Fake.Press(main, "leftBar", 1, true); look()
+    m.isUIFocused = false; look()
+    T.falsy(parts.keyDown, "the window's press, held on")
+    Fake.Press(main, "leftBar", 1, false); look()
+    Fake.Press(main, "leftBar", 1, true); look()
+    T.truthy(parts.keyDown, "a new press shows again")
+    Fake.Press(main, "leftBar", 1, false); look()
+    done()
+end)
+
+T.test("padbars: a press that closes one of the game's wheels shows on no picture until it's let go", function()
+    local _, main = setup()
+    local parts = stub.actionbars.Skin.GetParts(copy("left", 1))
+    Fake.Hold(main, true); look()
+    for _, name in ipairs(PB().WHEELS) do
+        -- The wheel is up: a press goes to it, and it closes on the press.
+        local wheel = CreateFrame("Frame", name, UIParent)
+        wheel:Show(); look()
+        Fake.Press(main, "leftBar", 1, true); look()
+        T.falsy(parts.keyDown, name .. ": the press went to the wheel")
+        wheel:Hide(); look()
+        T.falsy(parts.keyDown, name .. ": closed by it, the button still held")
+        Fake.Press(main, "leftBar", 1, false); look()
+        Fake.Press(main, "leftBar", 1, true); look()
+        T.truthy(parts.keyDown, name .. ": the next press shows")
+        Fake.Press(main, "leftBar", 1, false); look()
+        _G[name] = nil
+    end
+    T.deq(stub.errors, {})
+    done()
+end)
+
+T.test("padbars: a page change shows on the pictures at once, with the same set held", function()
+    local _, main = setup()
+    local unit = main.PageUnit
+    unit.PageTracker = unit.PageTracker or {}
+    unit.PageTracker.currentPage = 1
+    Fake.Hold(main, true); look()
+    local f = copy("left", 1)
+    local b = unit.actionBars.leftBar.actionButtons[1]
+    local first = f:GetAttribute("action")
+    T.eq(first, b:GetID(), "the game button's slot")
+    -- LB + RB with the D-pad: the game's buttons take the next page's slots.
+    local pageSlots = {}
+    for _, name in ipairs({ "topBar", "leftBar", "rightBar", "bottomBar" }) do
+        for i, gb in ipairs(unit.actionBars[name].actionButtons) do
+            local id = gb:GetID()
+            pageSlots[gb] = id
+            if id > 0 then gb:SetID(id + 100) end
+        end
+    end
+    unit.PageTracker.currentPage = 2
+    look()
+    T.eq(f:GetAttribute("action"), first + 100, "the next page's slot, the held set unchanged")
+    T.eq(copy("right", 1):GetAttribute("action"), unit.actionBars.rightBar.actionButtons[1]:GetID(), "every set's")
+    -- And back.
+    for gb, id in pairs(pageSlots) do gb:SetID(id) end
+    unit.PageTracker.currentPage = 1
+    look()
+    T.eq(f:GetAttribute("action"), first, "back on the first page")
+    T.deq(stub.errors, {})
     done()
 end)
 
