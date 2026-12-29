@@ -3728,7 +3728,8 @@ function W.FormatValue(item, v)
         local t = string.format("%.2f", v):gsub("%.?0+$", "")
         return t .. " s"
     end
-    if item.unit == "c" then return string.format("%d c", math.floor(v + 0.5)) end
+    -- The game's own letter for copper: a fixed "c" reads as silver in Russian.
+    if item.unit == "c" then return string.format("%d %s", math.floor(v + 0.5), COPPER_AMOUNT_SYMBOL or "c") end
     -- Stored in yards, the game's unit; shown in meters when the player picked them.
     if item.unit == "yd" then
         if DUI.Distance.Meters() then return DUI.Distance.Short(v, true) end

@@ -478,7 +478,14 @@ T.test("sliders snap, show units and take typed values", function()
     T.eq(W.FormatValue({ unit = "x" }, 1.25), "1.25x")
     T.eq(W.FormatValue({ unit = "s" }, 2.5), "2.5 s")
     T.eq(W.FormatValue({ unit = "s" }, 20), "20 s")
-    T.eq(W.FormatValue({ unit = "c" }, 5), "5 c")
+    local savedCopper = COPPER_AMOUNT_SYMBOL
+    COPPER_AMOUNT_SYMBOL = nil
+    local fallback = W.FormatValue({ unit = "c" }, 5)
+    COPPER_AMOUNT_SYMBOL = "\208\188"
+    local russian = W.FormatValue({ unit = "c" }, 5)
+    COPPER_AMOUNT_SYMBOL = savedCopper
+    T.eq(fallback, "5 c")
+    T.eq(russian, "5 \208\188", "copper in the client's own letter")
     T.eq(W.FormatValue({ unit = "x" }, 1), "1.00x")
     T.eq(W.FormatValue({ unit = "x" }, 0.71), "0.71x", "a saved 0.71 reads as it did")
     T.eq(W.FormatValue({ unit = "x" }, 0.7111), "0.7111x", "decimals show when the value has them")
