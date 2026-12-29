@@ -356,7 +356,7 @@ local function toSource(a)
         if not shown then
             DUI.ShowError(word("ADVENTURE_TRACKING_OPEN_PROFESSION_ERROR_TEXT", L["You don't know that profession."]))
         end
-    elseif a.map and C_Map and C_Map.OpenWorldMap then
+    elseif a.map and ns.Clicks.CanTurnMap() and C_Map and C_Map.OpenWorldMap then
         DUI.SafeCall(C_Map.OpenWorldMap, a.map)
     end
 end

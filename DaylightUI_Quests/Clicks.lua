@@ -59,12 +59,19 @@ function Clicks.Attach(f)
     end
 end
 
+-- Whether Daylight UI may open the map or turn it. Not in the game's controller
+-- mode: the map redoes its controller buttons whenever it turns, and once that
+-- ran from addon code the game refuses its own buttons until a reload.
+function Clicks.CanTurnMap()
+    return not DUI.Pad.On()
+end
+
 -- mapID: a specific map (the turn-in's), otherwise the quest's. The quest's pin
 -- isn't pinged: asked from an addon, the game builds its ping pin tainted and
 -- keeps it, and later map refreshes that reach it are blocked in a fight.
 function Clicks.OpenMap(questID, mapID)
     if InCombatLockdown() then refuse(Clicks.MAP_IN_COMBAT); return end
-    if not (C_Map and C_Map.OpenWorldMap) then return end
+    if not Clicks.CanTurnMap() or not (C_Map and C_Map.OpenWorldMap) then return end
     mapID = mapID or (type(GetQuestUiMapID) == "function" and GetQuestUiMapID(questID, true))
     DUI.SafeCall(C_Map.OpenWorldMap, (type(mapID) == "number" and mapID > 0) and mapID or nil)
 end
@@ -138,6 +145,7 @@ function Clicks.Hints()
     local out = { L["Click the icon: make it your priority"] }
     for _, b in ipairs(Clicks.BUTTONS) do
         local a = Clicks.Binding(b)
+        if a == "map" and not Clicks.CanTurnMap() then a = "details" end
         if a ~= "none" then out[#out + 1] = Clicks.BUTTON_HINT[b]:format(Clicks.ACTION_WORDS[a]) end
     end
     out[#out + 1] = L["Right-click: more"]
@@ -212,15 +220,15 @@ end
 function Clicks.MenuKeys(q)
     if q.task then
         -- A bonus objective is only where you stand: no map to open, nothing to untrack.
-        local keys = { "priority", "fold", "map" }
+        local keys = { "priority", "fold", Clicks.CanTurnMap() and "map" or nil }
         if q.task == "bonus" and not q.threat then keys = { "fold" } end
         if ns.Sections.CanGroup(q.id) then keys[#keys + 1] = "group" end
         keys[#keys + 1] = "wowhead"
         if q.watched then keys[#keys + 1] = "untrack" end
         return keys
     end
-    local keys = { "priority", "fold", "map" }
-    if q.state == "ready" and #ns.Spots.TurnIn(q.id) > 0 then keys[#keys + 1] = "turnin" end
+    local keys = { "priority", "fold", Clicks.CanTurnMap() and "map" or nil }
+    if Clicks.CanTurnMap() and q.state == "ready" and #ns.Spots.TurnIn(q.id) > 0 then keys[#keys + 1] = "turnin" end
     keys[#keys + 1] = "details"
     if ns.Journal.CanShare(q) then keys[#keys + 1] = "share" end
     if ns.Sections.CanGroup(q.id) then keys[#keys + 1] = "group" end
@@ -263,6 +271,7 @@ function Clicks.Do(k, q)
         if type(R) == "table" and R.QuestMenuClick then R.QuestMenuClick(k, q) end
         return
     end
+    if not q.task and (k == "map" or k == "turnin") and not Clicks.CanTurnMap() then k = "details" end
     if q.task and (k == "map" or k == "details") then
         -- The game opens a map for world quests and threats only.
         if q.task == "world" or q.threat then

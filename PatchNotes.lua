@@ -38,6 +38,7 @@ DUI.PatchNotes = {
         { "Performance", "Switching targets costs less frame rate: the outline that draws around your new target's nameplate does far less work", "both" },
         { "Performance", "Big raids no longer drop the frame rate so hard: with Fade when out of range on, 40 raid frames took one player's older PC down to 5 fps", "both" },
         { "Tooltips", "The word Non-combat Pet no longer sticks out of its box on a companion pet's tooltip", "both" },
+        { "Controller", "Closing the world map should no longer leave some buttons dead until a reload. For that, Daylight UI no longer opens or turns the map itself on a controller: clicking a tracked quest shows its details, and a quest's page has Focus where Show on map was", "forever" },
         { "Auction House", "Posting an item you right-clicked in your bags no longer gives an error", "both" },
     } },
     { version = "3.4", date = "2026-12-27", summary = "Retail gets its own achievements window, a boss timeline in Daylight UI's look, a bigger character window, and nameplates and group frames that show what needs you. Forever gets many of the same nameplate and group frame options, off until you turn them on. In both games, procs work better in the Cooldown Manager, and there's a round of fixes.", new = {

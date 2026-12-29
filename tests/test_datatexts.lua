@@ -833,6 +833,37 @@ T.test("data texts: character and bags open through the game's own buttons, a se
     clearGameWindows()
 end)
 
+-- A map opened from addon code redoes its controller buttons in that call, and the
+-- game refuses its own after it.
+T.test("data texts: on a controller the zone and coordinates open the map through the game's own button", function()
+    local DUI = login()
+    gameWindows()
+    local fromUs = 0
+    local maps = _G.C_Map
+    _G.C_Map = { OpenWorldMap = function() fromUs = fromUs + 1 end }
+    _G.QuestLogMicroButton = CreateFrame("Button")
+    QuestLogMicroButton:SetScript("OnClick", function() stub.opened[#stub.opened + 1] = "map" end)
+    DUI:Set("InfoPanel", "data.slot1", "location")
+    DUI:Set("InfoPanel", "data.slot2", "coords")
+    stub.RunTimers()
+    playerClick(1, "LeftButton")
+    T.eq(fromUs, 1, "with a mouse the text opens it, as before")
+    T.deq(stub.opened, {})
+    padUI(true)
+    playerClick(1, "LeftButton")
+    playerClick(2, "LeftButton")
+    T.eq(fromUs, 1, "never from addon code on a controller")
+    T.deq(stub.opened, { "map", "map" }, "the game's own button")
+    hover(1)
+    T.truthy(tipText():find("Click: world map", 1, true), tipText())
+    _G.QuestLogMicroButton = nil
+    hover(1)
+    T.falsy(tipText():find("Click: world map", 1, true), "no button, none offered")
+    _G.C_Map = maps
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    clearGameWindows()
+end)
+
 T.test("data texts: on a controller nothing opens a game window from addon code, in a fight either", function()
     local DUI = login()
     socialIn4(DUI)

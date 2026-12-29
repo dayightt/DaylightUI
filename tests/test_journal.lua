@@ -107,13 +107,12 @@ T.test("journal: nothing of Daylight UI's runs inside the world map; the journal
     QW.ShowLog(false)
     T.eq(f:IsVisible(), false, "closed with the map")
     T.eq(J.holder:IsShown(), false, "its holder hidden: nothing runs while the map is shut")
-    -- The controller's D-pad reaches only buttons inside the map it focuses, so
-    -- with the controller UI on the journal goes back inside the panel.
+    -- With the controller UI on it stays outside too.
     _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
     _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
     QW.ShowLog(true)
     stub.RunTimers()
-    T.eq(f:GetParent(), QuestMapFrame, "controller: inside the panel")
+    T.eq(f:GetParent(), J.holder, "controller: still outside the map")
     T.eq(f:IsVisible(), true)
     QW.ShowLog(false)
     _G.GamepadMode, _G.InputUtil = nil, nil
@@ -1241,6 +1240,123 @@ T.test("journal on a controller: X tracks or untracks the quest on the row or pa
     stub.RunTimers()
     T.eq(DaylightUI.Pad.taken, nil, "given back with the log")
     _G.GamepadMode, _G.InputUtil, _G.SmartNavigation = nil, nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Players' reports: after closing the map with a controller the game refused its
+-- own buttons (SetPreferredGamepadInteractTarget) until a reload. Two ways in: the
+-- journal's scripts ran inside the game's opening and closing of the map, and a map
+-- turned from addon code rebuilds the map's controller footer in that call.
+local Nav = require("fake_smartnav")
+local function padMap(spec)
+    local J, quests = load(spec, { before = function() Nav.Install(); Nav.Map(WorldMapFrame) end })
+    if _G.DaylightUIInstaller then _G.DaylightUIInstaller:Hide() end
+    WorldMapFrame:SetSize(1000, 600)
+    WorldMapFrame:SetPoint("CENTER", UIParent, "CENTER")
+    QuestMapFrame:SetPoint("RIGHT", WorldMapFrame, "RIGHT")
+    Nav.Wait(0.2)
+    Nav.OpenMap(WorldMapFrame, QuestMapFrame)
+    Nav.Wait(0.4)
+    return J, J.frame, quests
+end
+local function onQuest(id)
+    local at = Nav.Current()
+    return type(at) == "table" and at.quest and at.quest.id == id
+end
+local function walk(dir, id)
+    for _ = 1, 12 do
+        if onQuest(id) then return true end
+        Nav.Press(dir); Nav.Wait(0.2)
+    end
+    return onQuest(id)
+end
+
+T.test("controller: nothing of Daylight UI's runs inside the world map, and it never joins the game's window list", function()
+    local J, f = padMap()
+    T.eq(f:GetParent(), J.holder, "outside the map, as with a mouse")
+    T.eq(f:IsVisible(), true)
+    row(f, 1):Click(); Nav.Wait(0.3)
+    local inside = stub.AddonScriptsInside(WorldMapFrame, { "OnShow", "OnHide", "OnSizeChanged", "OnEnable", "OnDisable" })
+    T.eq(#inside, 0, "Daylight UI code inside the world map: " .. table.concat(inside, ", "))
+    for _, w in ipairs(Nav.manager.shown) do T.truthy(w ~= f, "never listed as a window of its own") end
+    Nav.CloseMap(WorldMapFrame); Nav.Wait(0.2)
+    T.eq(f:IsVisible(), false, "gone with the map")
+    T.eq(stub.overrides.PAD2, nil, "B is the game's again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("controller: the D-pad walks the whole journal, left is the map, right comes back to the same quest", function()
+    local J, f = padMap()
+    T.truthy(Nav.Current(), "the D-pad starts on the list")
+    T.truthy(walk("DOWN", 3), "down to the last quest")
+    T.truthy(walk("UP", 1) or walk("UP", 2), "and up again")
+    T.truthy(walk("UP", 1) or walk("DOWN", 1), "every quest is reached")
+    Nav.Press("LEFT"); Nav.Wait(0.4)
+    T.eq(WorldMapFrame:IsMapFocused(), true, "one press to the map")
+    T.isnil(Nav.Current(), "the list leaves the D-pad to the map")
+    Nav.Press("RIGHT"); Nav.Wait(0.4)
+    T.truthy(onQuest(1), "one press back, on the quest it left")
+    Nav.Press("A"); Nav.Wait(0.4)
+    T.eq(J.S.page, "quest", "A opens it")
+    local bs = f.quest.footer.buttons
+    for _ = 1, 15 do
+        if Nav.Current() == bs[1] or Nav.Current() == bs[2] or Nav.Current() == bs[3] or Nav.Current() == bs[4] then break end
+        Nav.Press("DOWN"); Nav.Wait(0.2)
+    end
+    T.truthy(f.quest.footer:Beside(Nav.Current(), 1) or f.quest.footer:Beside(Nav.Current(), -1), "down to its buttons")
+    for _ = 1, 4 do Nav.Press("RIGHT"); Nav.Wait(0.2) end
+    T.eq(Nav.Current(), bs[4], "right to the last one")
+    Nav.Press("B"); Nav.Wait(0.4)
+    T.eq(J.S.page, "list", "B goes back to the list")
+    T.truthy(Nav.Current() and Nav.Current():IsVisible(), "with the D-pad on it")
+    Nav.Press("B"); Nav.Wait(0.4)
+    T.eq(WorldMapFrame:IsShown(), false, "and B closes the map, by the game")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("controller: a long list scrolls along, and a scroll with the stick takes the D-pad with it", function()
+    local many = {}
+    for i = 1, 30 do many[i] = QW.quest(i, "Quest " .. i, { zone = "Elwynn Forest", level = 10 }) end
+    local _, f = padMap({ quests = many })
+    for _ = 1, 40 do Nav.Press("DOWN"); Nav.Wait(0.3); T.truthy(Nav.InView(Nav.Current()), "in view") end
+    T.truthy(f.list.stack:Scrolled() > 0, "scrolled down")
+    f.list.stack.scroll:SetVerticalScroll(0)
+    Nav.Wait(0.5)
+    T.truthy(Nav.InView(Nav.Current()), "still on a row in view")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("controller: Daylight UI never opens or turns the map; a tracked quest's click shows its details", function()
+    local J, f, quests = padMap()
+    row(f, 1):Click(); Nav.Wait(0.3)
+    J.ShowQuest(3); J.ShowList()
+    T.falsy(table.concat((J.MenuKeys(QUESTS[1])), " "):find("map", 1, true), "no Show on map in the journal's menu")
+    Nav.CloseMap(WorldMapFrame); Nav.Wait(0.3)
+    local q = J.Read and QUESTS[1]
+    quests.Clicks.Do("map", q)
+    Nav.Wait(0.3)
+    T.truthy(quests.Details.card and quests.Details.card:IsShown(), "the quest's details")
+    T.eq(quests.Details.card.questID, 1)
+    T.falsy(table.concat(quests.Clicks.MenuKeys(q), " "):find("map", 1, true), "no Show on map in the tracker's menu")
+    T.truthy(table.concat(quests.Clicks.Hints(), " "):find(quests.Clicks.ACTION_WORDS.details, 1, true), "the hint says so")
+    T.deq(QW.Calls("map"), {}, "the map was never turned from addon code")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game listens to the button the D-pad stands on: switching it on or off
+-- refreshes the map's controller footer inside addon code.
+T.test("controller: a footer button going off under the D-pad only looks off", function()
+    stub.SetGroup(true)
+    local J, f = padMap()
+    row(f, 3):Click(); Nav.Wait(0.3)
+    stub.SetGroup(false)
+    J.Refresh(false); Nav.Wait(0.2)
+    local share = f.quest.footer.buttons[3]
+    T.eq(share.off, true, "looks off")
+    T.eq(share:IsEnabled(), true, "never switched off for the game")
+    local n = #QW.Calls("share")
+    share:Click()
+    T.eq(#QW.Calls("share"), n, "and does nothing")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

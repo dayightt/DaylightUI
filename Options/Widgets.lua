@@ -579,7 +579,10 @@ function W.DressButton(b, text)
     -- Off: dimmed and ignores clicks.
     function b.SetOff(on)
         b.off = on and true or nil
-        b:SetEnabled(not on)
+        -- b.staysLive: the D-pad may stand on it from inside one of the game's
+        -- windows, and the game redoes that window's buttons in the same call
+        -- when it goes on or off. It looks off, and its click checks b.off.
+        b:SetEnabled(not on or (b.staysLive == true and DUI.Pad.On()))
         b.Paint()
         b.Light(not on and b:IsMouseOver() == true)
         if b.glowWant or b.glowDriver then b.RefreshGlow() end

@@ -761,9 +761,17 @@ function DT.ClockHint()
     hint(alarmRinging() and L["Click: turn the alarm off"] or L["Click: alarm and stopwatch"])
 end
 
+-- On a controller the map opens only through the game's own quest log button
+-- (DT.WindowOver): opened from here, the game refuses its own buttons after it.
 local function openMap()
-    if InCombatLockdown() then return end
+    if InCombatLockdown() or padUI() then return end
     call(api("C_Map", "OpenWorldMap"))
+end
+
+local function mapHint()
+    if padUI() and not DT.OpenClick("map") then return end
+    gap()
+    hint(InCombatLockdown() and L["Click: world map (after combat)"] or L["Click: world map"])
 end
 
 -- ---------------------------------------------------------------------
@@ -1138,9 +1146,11 @@ end
 -- A hidden button still takes the click (the chat hides the quick join one,
 -- which opens friends while it has no toast up).
 DT.OPENS = { character = "CharacterMicroButton", bags = "MainMenuBarBackpackButton", social = "QuickJoinToastButton",
-             clock = "TimeManagerClockButton" }
+             clock = "TimeManagerClockButton", map = "QuestLogMicroButton" }
 -- The /click for a window, or nil when the game didn't make its button.
 function DT.OpenClick(kind)
+    -- With a mouse the text opens the map by itself, on the zone you're in.
+    if kind == "map" and not (DUI.Pad and DUI.Pad.On()) then return nil end
     local name = DT.OPENS[kind]
     if not name or type(_G[name]) ~= "table" then return nil end
     return "/click " .. name
@@ -1621,10 +1631,9 @@ DT.TEXTS = {
             local zone, sub = call(_G.GetZoneText), call(_G.GetSubZoneText)
             tipTitle(type(zone) == "string" and zone ~= "" and zone or L["Location"])
             if type(sub) == "string" and sub ~= "" then hint(sub) end
-            gap()
-            hint(InCombatLockdown() and L["Click: world map (after combat)"] or L["Click: world map"])
+            mapHint()
         end,
-        click = openMap },
+        click = openMap, opens = "map" },
     coords = { name = "Coordinates", poll = true,
         text = function()
             local x, y = DT.ReadCoords()
@@ -1635,10 +1644,9 @@ DT.TEXTS = {
             tipTitle(L["Coordinates"])
             local zone = call(_G.GetMinimapZoneText)
             if type(zone) == "string" then hint(zone) end
-            gap()
-            hint(InCombatLockdown() and L["Click: world map (after combat)"] or L["Click: world map"])
+            mapHint()
         end,
-        click = openMap },
+        click = openMap, opens = "map" },
     combat = { name = "Combat", events = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }, onEvent = fightEvent,
         text = function()
             local s = DT.InFight() and value(L["In combat"], DT.BAD) or value(L["Out of combat"], DT.GOOD)

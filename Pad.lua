@@ -676,6 +676,7 @@ local function watchHints()
     end
     Pad.ShowHints(f)
     takenScroll()
+    Pad.TakenStop()
     C_Timer.After(Pad.HINT_EVERY, watchHints)
 end
 
@@ -1333,6 +1334,166 @@ takenScroll = function()
 end
 Pad.TakenScroll = takenScroll
 
+-- A taken box that lies over a game window without being part of it (f.padHost).
+-- The game only finds stops inside its own window, so Daylight UI wires the
+-- box's stops to each other with the game's jump targets and puts the D-pad on
+-- them. f.padHost() returns the game window while its D-pad belongs in the box,
+-- else nil; f.padReveal(stop) scrolls to a stop the D-pad lands on.
+
+local function takesPad(b)
+    if b.smartNavigationIgnoredContainerFrame then return false end
+    return b:IsObjectType("Button") or b:IsObjectType("EditBox") or b.smartNavigationCanFocus == true
+        or b:GetScript("OnMouseUp") ~= nil or b:GetScript("OnMouseDown") ~= nil
+end
+
+-- The box's stops: { frame, x, y, half its height, the scroll frame it's in }.
+local function boxStops(f)
+    local out = {}
+    local function walk(frame, scroll)
+        for _, c in ipairs({ frame:GetChildren() }) do
+            if c:IsVisible() and not c.smartNavigationIgnored and not c.smartNavigationIgnoredDontPropagate then
+                if takesPad(c) then
+                    local x, y = c:GetCenter()
+                    if x and y then out[#out + 1] = { b = c, x = x, y = y, half = (c:GetHeight() or 0) / 2, scroll = scroll } end
+                end
+                walk(c, c:IsObjectType("ScrollFrame") and c or scroll)
+            end
+        end
+    end
+    walk(f)
+    return out
+end
+
+local function inView(s)
+    if not s.scroll then return true end
+    local top, bottom = s.scroll:GetTop(), s.scroll:GetBottom()
+    return not (top and bottom) or (s.y < top and s.y > bottom)
+end
+
+-- The stop dir (1 up, -1 down) of s: the next row, nearest across. A list keeps
+-- to its own rows first; past its end come the pieces around it, and from those
+-- the list's near end, wherever it's scrolled to.
+Pad.SAME_ROW = 4
+local function rowBeside(stops, s, dir)
+    local best, by, bx
+    local function try(want, y)
+        for _, o in ipairs(stops) do
+            if o ~= s and want(o) then
+                local dy, dx = y(o), math.abs(o.x - s.x)
+                if dy > Pad.SAME_ROW and (not best or dy < by - Pad.SAME_ROW or (dy <= by + Pad.SAME_ROW and dx < bx)) then
+                    best, by, bx = o, dy, dx
+                end
+            end
+        end
+    end
+    try(function(o) return o.scroll == s.scroll end, function(o) return (o.y - s.y) * dir end)
+    if best then return best end
+    if s.scroll then
+        local _, middle = s.scroll:GetCenter()
+        if middle then try(function(o) return not o.scroll end, function(o) return (o.y - middle) * dir end) end
+        return best
+    end
+    local edge
+    for _, o in ipairs(stops) do
+        local _, middle
+        if o.scroll and o.scroll ~= s.scroll then _, middle = o.scroll:GetCenter() end
+        if middle and (middle - s.y) * dir > 0 and (not edge or (edge.y - o.y) * dir > 0) then edge = o end
+    end
+    return edge
+end
+
+local function stopRight(stops, s)
+    local best
+    for _, o in ipairs(stops) do
+        if o.scroll == s.scroll and o.x > s.x + 1 and math.abs(o.y - s.y) <= math.max(o.half, s.half)
+            and (not best or o.x < best.x) then best = o end
+    end
+    return best
+end
+
+local function jumpTo(b, name, dir, target)
+    b.padJumps = b.padJumps or {}
+    if b.padJumps[name] == target then return end
+    b.padJumps[name] = target
+    if target then SmartNavigation_AddJumpNavigationOverride(b, dir, target)
+    else SmartNavigation_ClearJumpNavigationOverridesInDirection(b, dir) end
+end
+
+-- The wires are set ahead for every stop, never as the D-pad moves: the game
+-- takes none in a fight, and these keep working through one.
+local function wireBox(f, stops)
+    local D = SMART_NAV_INPUT_DIRECTION
+    if type(D) ~= "table" or type(SmartNavigation_AddJumpNavigationOverride) ~= "function"
+        or type(SmartNavigation_ClearJumpNavigationOverridesInDirection) ~= "function" then return end
+    for _, s in ipairs(stops) do
+        local up, down, right = rowBeside(stops, s, 1), rowBeside(stops, s, -1), stopRight(stops, s)
+        jumpTo(s.b, "up", D.UP, up and up.b)
+        jumpTo(s.b, "down", D.DOWN, down and down.b)
+        jumpTo(s.b, "right", D.RIGHT, right and right.b)
+        if f.padReveal and not s.b.padReveals then
+            s.b.padReveals = true
+            local before = s.b.OnSmartNavSelect
+            s.b.OnSmartNavSelect = function(self)
+                if before then before(self) end
+                f.padReveal(self)
+            end
+        end
+    end
+end
+
+-- Keeps the D-pad on one of the box's stops while it belongs there. rewire: the
+-- box changed what it shows. aim: the stop to go to.
+local function takenStop(rewire, aim)
+    local t, nav = Pad.taken, _G.SmartNavigation
+    if not (t and t.padHost) or Pad.focused or Pad.prompt or fight or InCombatLockdown() or not t:IsVisible() then return end
+    if type(nav) ~= "table" or not (nav.SetTargetButtonForFrame and nav.GetActiveFrame) then return end
+    local at = stop()
+    local stops
+    if rewire then
+        stops = boxStops(t)
+        wireBox(t, stops)
+    end
+    local host = t.padHost()
+    if not host or nav.isCursorSuspended or nav:GetActiveFrame() ~= host then return end
+    if not aim and at and at == t.padLast and not rewire and at:IsVisible() then
+        local p = at:GetParent()
+        while p and p ~= t and not p:IsObjectType("ScrollFrame") do p = p:GetParent() end
+        local _, y = at:GetCenter()
+        if p == t or not (p and y) or inView({ scroll = p, y = y }) then return end
+    end
+    stops = stops or boxStops(t)
+    local pick, near
+    local _, wantY
+    if at and at:IsVisible() then _, wantY = at:GetCenter() end
+    for _, s in ipairs(stops) do
+        if s.b == aim then pick = s; break end
+    end
+    if not pick then
+        for _, want in ipairs({ at or false, t.padLast or false }) do
+            for _, s in ipairs(stops) do
+                if s.b == want and inView(s) then pick = pick or s end
+            end
+        end
+    end
+    if not pick then
+        -- The stop is gone or scrolled away: the nearest one in view, else the top one.
+        for _, s in ipairs(stops) do
+            if s.scroll and inView(s) then
+                local d = wantY and math.abs(s.y - wantY) or -s.y
+                if not pick or d < near then pick, near = s, d end
+            end
+        end
+        pick = pick or stops[1]
+    end
+    if not pick then return end
+    -- Told again though the D-pad is on it: the game comes back here from the
+    -- other half of its window.
+    if t.padLast ~= pick.b or at ~= pick.b then
+        t.padLast = pick.b
+        nav:SetTargetButtonForFrame(host, pick.b)
+    end
+end
+
 -- After a window shows another page, the stick follows its list.
 function Pad.Scrolls(f)
     if Pad.focused == f then f.padSearch, f.padFoot = Pad.FindParts(f) end
@@ -1355,6 +1516,8 @@ function Pad.FindParts(f)
     walk(f)
     return search, foot
 end
+
+Pad.TakenStop = takenStop
 
 local function focusGained(self)
     -- Back from the menu a prompt was picked in: the prompt keeps the keys
@@ -1395,11 +1558,13 @@ function Pad.Take(f)
     bind(f)
     Pad.ShowHints(f)
     takenScroll()
+    Pad.Settle()
 end
 
 function Pad.Release(f)
     if Pad.taken ~= f then return end
     Pad.taken = nil
+    f.padLast = nil
     if InCombatLockdown() then
         -- Bindings can't change until the fight ends, but the bar can go now.
         Pad.HideHints()
@@ -1853,7 +2018,12 @@ local settling, aimAt
 local function settle()
     settling = nil
     local nav, f = _G.SmartNavigation, Pad.focused
-    if not f then return end -- aimAt waits for focus
+    if not f then
+        if not (Pad.taken and Pad.taken.padHost) then return end -- aimAt waits for focus
+        local aim = aimAt
+        aimAt = nil
+        return takenStop(true, aim)
+    end
     local aim = aimAt
     aimAt = nil
     if fight or InCombatLockdown() or type(nav) ~= "table" or not nav.RefreshButtonGroups then return end
@@ -1894,6 +2064,10 @@ end
 function Pad.Settle(aim)
     if not manager() then return end
     aimAt = aim or aimAt
+    -- The game leaves its quest log when it finds the D-pad on a hidden button,
+    -- so a taken box that just hid it moves on at once.
+    local at = Pad.taken and not Pad.focused and stop()
+    if at and at == Pad.taken.padLast and not at:IsVisible() then takenStop(false, aimAt) end
     if settling then return end
     settling = true
     C_Timer.After(0, settle)
