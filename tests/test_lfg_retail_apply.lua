@@ -219,6 +219,15 @@ T.test("sign up: declined while the card is open", function()
     clean()
 end)
 
+T.test("sign up: the clock comes through though the client leaves out what's before it", function()
+    local _, _, DUI = open({ G(1, {}) }, { apps = { [1] = { "applied", nil, 125 } } })
+    -- Often enough for LuaJIT to compile it: it then counts a list with gaps another way.
+    local lost = 0
+    for _ = 1, 1000 do if select(4, DUI.Lfg.Data.Ask("GetApplicationInfo", 1)) ~= 125 then lost = lost + 1 end end
+    T.eq(lost, 0)
+    clean()
+end)
+
 T.test("sign up: two invites and a queue, each row says its own state", function()
     local R, page = open({ G(1, {}), G(2, {}), G(3, {}), G(4, {}) }, { queue = { queued = { [2747] = true }, since = 100 },
         apps = { [1] = { "invited", nil, 60 }, [2] = { "invited", nil, 50 }, [3] = { "applied", nil, 125 } } })
