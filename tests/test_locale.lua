@@ -36,6 +36,7 @@ T.test("a text with a context shows its own line, else the plain line, else the 
     -- A picked language is put on a table made anew (DUI.UseLanguage).
     DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "ruRU" } end }
     T.eq(DUI.L["Left@@no such context"], DUI.L["Left"])
+    T.truthy(DUI.L["Left@@time"] ~= DUI.L["Left"], "Russian has a line for the Auction House")
 end)
 
 T.test("the client's locale is read before Core.lua", function()
