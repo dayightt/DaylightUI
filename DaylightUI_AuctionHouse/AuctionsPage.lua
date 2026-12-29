@@ -69,10 +69,10 @@ A.COLS = {
     { id = "icon", text = "", width = A.ICON_W },
     { id = "name", text = L["Item"], fill = true, sort = true },
     { id = "qty", text = L["Qty"], width = 46, justify = "RIGHT", sort = true },
-    { id = "unit", text = L["Yours"], width = 100, justify = "RIGHT", sort = true },
+    { id = "unit", text = L["Yours@@price"], width = 100, justify = "RIGHT", sort = true },
     { id = "bid", text = L["Bid"], width = 92, justify = "RIGHT", sort = true },
     { id = "lowest", text = L["Lowest other"], width = 100, justify = "RIGHT", sort = true },
-    { id = "left", text = L["Left"], width = 44, justify = "RIGHT", sort = true },
+    { id = "left", text = L["Left@@time"], width = 44, justify = "RIGHT", sort = true },
     { id = "status", text = L["Status"], width = 170, sort = true },
 }
 A.FILTERS = {
@@ -720,7 +720,7 @@ function A.Paint()
     paintHead()
     paintChips()
     -- on Bids that column is the auction's buyout, not your price
-    page.table.head.cells.unit.text:SetText(A.filter == "bids" and L["Buyout"] or L["Yours"])
+    page.table.head.cells.unit.text:SetText(A.filter == "bids" and L["Buyout"] or L["Yours@@price"])
     if not busy and not rowOf(A.picked) then
         A.picked = nil
         for _, r in ipairs(rows) do

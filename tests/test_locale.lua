@@ -24,6 +24,21 @@ T.test("L falls back to the English text and stores nothing on a miss", function
     T.eq(DaylightUI.L, DUI.L, "modules read it as DaylightUI.L")
 end)
 
+T.test("a text with a context shows its own line, else the plain line, else the English", function()
+    local DUI = stub.Load{ login = false }
+    T.eq(DUI.L["Left@@time"], "Left", "English without the context")
+    T.eq(next(DUI.L), nil, "nothing written on a miss")
+    DUI = stub.Load{ login = false, locale = function(L) L["Left"] = "Links" end }
+    T.eq(DUI.L["Left@@time"], "Links", "the plain line")
+    DUI = stub.Load{ login = false, locale = function(L) L["Left"], L["Left@@time"] = "Links", "Rest" end }
+    T.eq(DUI.L["Left@@time"], "Rest", "its own line")
+    T.eq(DUI.L["Left"], "Links", "the plain text keeps its own")
+    -- A picked language is put on a table made anew (DUI.UseLanguage).
+    DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "ruRU" } end }
+    T.eq(DUI.L["Left@@no such context"], DUI.L["Left"])
+    T.truthy(DUI.L["Left@@time"] ~= DUI.L["Left"], "Russian has a line for the Auction House")
+end)
+
 T.test("the client's locale is read before Core.lua", function()
     withLocale("deDE", function()
         local DUI = stub.Load{ login = false }
@@ -355,6 +370,7 @@ T.test("the key scan joins split literals and reads escapes", function()
     local lits = K.Literals('x = L["a " .. "b"]\ny = L[\'it\\\'s\'] z = L[name] w = L["%d of %d"]')
     T.eq(#lits, 3)
     T.eq(lits[1].text, "a b"); T.eq(lits[2].text, "it's"); T.eq(lits[2].line, 2); T.eq(lits[3].text, "%d of %d")
+    T.eq(K.Plain("Left@@time"), "Left"); T.eq(K.Plain("Left"), nil)
     T.eq(K.Holes("%d of %s, %.1f%%"), "%d %s %.1f %%")
     T.eq(K.Holes("at 100% it turns, 5% of a level"), "", "a plain percent sign is no hole")
 end)
