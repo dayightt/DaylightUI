@@ -1457,7 +1457,7 @@ end
 function BP.RowMenu(d, owner)
     if type(d.itemID) ~= "number" then return end
     local on = BP.IsFavorite(d.itemID)
-    W.OpenMenu(owner, { "fav" }, { fav = on and L["Remove from favorites"] or L["Add to favorites"] }, nil, function()
+    W.OpenMenu(owner, { "fav" }, { fav = on and L["Remove from favorites@@item"] or L["Add to favorites@@item"] }, nil, function()
         BP.SetFavorite(d.itemID, not on, d.itemKey)
         BP.Tell(string.format(on and L["%s is off your favorites."] or L["%s is on your favorites now."], nameOf(d)), "LABEL")
         if Left.mode == "favorites" then Left.Fill(true) end
@@ -2120,7 +2120,7 @@ local function hideTip(b)
 end
 
 function Left.FavoriteMenu(id, owner)
-    W.OpenMenu(owner, { "off" }, { off = L["Remove from favorites"] }, nil, function()
+    W.OpenMenu(owner, { "off" }, { off = L["Remove from favorites@@item"] }, nil, function()
         BP.SetFavorite(id, false)
         Left.Fill(true)
     end, nil, { atCursor = true })
@@ -2495,7 +2495,7 @@ local function buildTools(right)
         })
     end)
     page.rarity:SetPoint("LEFT", page.to, "RIGHT", 12, 0)
-    page.usable = W.Chip(filterRow, L["Usable"])
+    page.usable = W.Chip(filterRow, L["Usable@@item"])
     page.usable.FitWidth()
     page.usable:SetScript("OnClick", function()
         S.filters.usable = not S.filters.usable

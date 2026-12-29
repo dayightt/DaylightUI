@@ -1487,6 +1487,22 @@ T.test("rich tooltip: a sell price line another addon rewrote keeps its coins", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Over a stack DaylightMogul prices all of it and says so on every line, the
+-- vendor's too ("Vendor price x20"). The foot kept the coins but not the count.
+T.test("rich tooltip: a rewritten sell price line keeps the count it is for", function()
+    local _, Panel = login("rich")
+    items()
+    local function foot(label)
+        fillItem(GameTooltip, "cloth", { "Firefin Snapper", "Crafting Reagent", { label, "1s" } }, nil, { [3] = 11 })
+        local rows = kinds(Panel.Get(GameTooltip), "row")
+        return rows[#rows]
+    end
+    T.eq(stub.Text(foot("Vendor price x20").label), "Vendor x20")
+    T.eq(stub.Text(foot("Vendor price x20").value), "1s", "the stack's coins")
+    T.eq(stub.Text(foot("Vendor price").label), "Vendor", "one item reads as before")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A player's report with TSM: its "Vendor Buy Price" and "Vendor Sell Price"
 -- rows start with the word the card used to find the game's sell price, so
 -- both went missing from TSM's block and TSM's sell price, in its own

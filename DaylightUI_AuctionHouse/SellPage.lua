@@ -419,7 +419,7 @@ function P.SubOf(r)
     if d.failed then return n .. SEP .. L["couldn't check the price"] end
     if d.unit then
         local s = format(L["%d \195\151 %s"], r.have, money(d.unit))
-        if d.saved then return s .. SEP .. format(L["%s ago"], d.saved) end
+        if d.saved then return s .. SEP .. format(L["%s ago@@age"], d.saved) end
         if d.none and d.fresh then s = s .. SEP .. L["no one else selling"] end
         return s
     end
@@ -1338,7 +1338,7 @@ local function buildBox(right)
     box:SetPoint("TOPRIGHT", right, "TOPRIGHT", -Parts.EDGE, -14)
     box:SetSize(P.BOX_W, P.BOX_H)
     Style.Shell(box, {})
-    box.deposit = boxLine(box, L["Deposit"], 14)
+    box.deposit = boxLine(box, L["Deposit@@auction"], 14)
     box.get = boxLine(box, L["You get when it sells"], 38, Style.SIZE.head, true)
     box.post = W.Button(box, L["Post"], 30)
     box.post:SetPoint("TOPLEFT", box, "TOPLEFT", 12, -76)
