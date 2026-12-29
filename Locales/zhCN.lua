@@ -10919,4 +10919,6 @@ L["Pointing at a flight point on the flight master's map shows how long the flig
 L["Português do Brasil"] = "巴西葡萄牙语"
 L["Tints the end of your cast bar by your delay to the server, so you know when you can move or start your next spell."] = "根据你与服务器之间的延迟为施法条末端着色，让你知道何时可以移动或施放下一个法术。"
 
+L["Immersive fishing"] = "沉浸式钓鱼"
+L["Your buffs, minimap and info panel, quest tracker and chat fade away too, so little but the water and the world is left. Your bags stay as they are. Point at any faded part to see it; the chat also shows while you type."] = "你的增益、小地图和信息面板、任务追踪器和聊天也会淡出，几乎只留下水面和世界。背包不受影响。指向任何淡出的部分即可看到它；输入文字时聊天也会显示。"
 end)

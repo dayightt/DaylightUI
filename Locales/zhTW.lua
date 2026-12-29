@@ -10954,4 +10954,6 @@ L["Your specialization now."] = "你目前的專精。"
 L["class points left"] = "剩餘職業點數"
 L["hero points left"] = "剩餘英雄點數"
 L["spec points left"] = "剩餘專精點數"
+L["Immersive fishing"] = "沉浸式釣魚"
+L["Your buffs, minimap and info panel, quest tracker and chat fade away too, so little but the water and the world is left. Your bags stay as they are. Point at any faded part to see it; the chat also shows while you type."] = "你的增益、小地圖和資訊面板、任務追蹤器和聊天也會淡出，幾乎只留下水面和世界。背包不受影響。指向任何淡出的部分即可看到它；輸入文字時聊天也會顯示。"
 end)
