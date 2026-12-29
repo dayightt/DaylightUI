@@ -93,7 +93,14 @@ function K.Literals(src)
     return out
 end
 
--- Every L["..."] literal in shipped files: { [text] = "file:line" }. The scan of
+-- The plain text of a key with a context ("Text@@meaning", Locales/Locales.lua).
+-- Nil for a key without one.
+function K.Plain(key)
+    return key:match("^(.-)@@")
+end
+
+-- Every L["..."] literal in shipped files: { [text] = "file:line" }, a text with a
+-- context under its plain text too, since languages fall back to that. The scan of
 -- every shipped file is kept for the run (a fresh copy each call, since callers
 -- add to it).
 local scanned
@@ -109,7 +116,10 @@ function K.Scan(files)
         local src = f:read("*a")
         f:close()
         for _, lit in ipairs(K.Literals(src)) do
-            keys[lit.text] = keys[lit.text] or (path .. ":" .. lit.line)
+            local at = path .. ":" .. lit.line
+            keys[lit.text] = keys[lit.text] or at
+            local plain = K.Plain(lit.text)
+            if plain then keys[plain] = keys[plain] or at end
         end
     end
     if not files then

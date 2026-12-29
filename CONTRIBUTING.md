@@ -81,6 +81,9 @@ this client it breaks the game's own protected calls. React to events instead.
 
 **Text.** Every string a player sees goes through the locale table: `L["Ready"]`, whole sentences
 with `%s` for the parts that change. Use `DUI.UnitName(unit, element)` for names, not `UnitName`.
+When a language needs another word for the same English text in one place, give that one call a context
+that says what the text means there (not where it shows), `L["Left@@time"]`, and add a line for it in that
+language only. The others keep their `L["Left"]` line.
 
 **Settings.** `DUI:Get(scope, "path")` and `DUI:Set(...)`. Never read settings when a file loads;
 they don't exist until login.
