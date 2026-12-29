@@ -6236,11 +6236,13 @@ end
 W.TAG_H, W.TAG_PAD, W.TAG_SLANT = 18, 9, 4
 W.TAG_LINE_GAP = 2 -- between the two lines of a tag too long for one
 W.TAG_FILL = { 1, 1, 1 }
+W.TAG_UNKNOWN = 60 -- room for a word that can't be measured, with no list of what it may be
 
 -- A tag: a short fact in small capitals inside a slanted outline, its text in
 -- the color of what it means (a class, a quality, a school; LABEL for a plain
--- fact). t.Set(text, color, edge) fills it and fits its width; edge tints its
--- outline (nil puts the plain one back, as tags are reused).
+-- fact). t.Set(text, color, edge, among) fills it and fits its width; edge tints
+-- its outline (nil puts the plain one back, as tags are reused). A secret word
+-- can't be measured: among lists the words it can be, and the box fits the widest.
 function W.Tag(parent, font)
     local t = CreateFrame("Frame", nil, parent)
     t:SetHeight(W.TAG_H)
@@ -6259,7 +6261,23 @@ function W.Tag(parent, font)
     -- it, so the text is measured loose and put back in the middle after.
     local function loose() t.text:ClearAllPoints() end
     local function seat() t.text:SetPoint("CENTER", t, "CENTER", 0, 0) end
-    function t.Set(text, color, edge)
+    local ruler
+    local function widest(words)
+        local best = 0
+        for _, word in ipairs(words or {}) do
+            if not ruler then
+                -- Hangs on nothing, so its width never turns secret.
+                ruler = Style.Text(t, SIZE.small, "CENTER", font)
+                ruler:Hide()
+            end
+            ruler:SetText(word)
+            local w = ruler:GetStringWidth()
+            if type(w) == "number" and not DUI.IsSecret(w) then best = math.max(best, w) end
+        end
+        return best > 0 and best or W.TAG_UNKNOWN
+    end
+    function t.Set(text, color, edge, among)
+        t.among = among
         -- Pooled on the tooltip card: a mob's secret creature type left the
         -- text unmeasurable, and every later tag came out the same width.
         -- Clearing it also drops the text's anchor: FitWidth puts it back.
@@ -6278,7 +6296,7 @@ function W.Tag(parent, font)
         t.text:SetWordWrap(false)
         t:SetHeight(W.TAG_H)
         local w = t.text:GetStringWidth()
-        if type(w) ~= "number" or DUI.IsSecret(w) then w = 60 end
+        if type(w) ~= "number" or DUI.IsSecret(w) then w = widest(t.among) end
         if max and w > max - 2 * W.TAG_PAD then
             w = math.max(1, max - 2 * W.TAG_PAD)
             t.text:SetWidth(w)

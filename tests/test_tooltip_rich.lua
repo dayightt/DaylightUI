@@ -2358,6 +2358,36 @@ T.test("rich tooltip: a mob in a restricted dungeon keeps its creature type tag"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("rich tooltip: a hidden creature type's box holds the longest name it can be", function()
+    local _, Panel = login("rich")
+    local W = DaylightUI.Widgets
+    local function kindTag(u)
+        stub.units.mouseover = u
+        local tip = hoverRestricted(u.name, "Level " .. u.level)
+        local tags = Panel.Get(tip).items[1].tags
+        return tags[#tags]
+    end
+    stub.SetRestriction("Map", true)
+    local ruler = CreateFrame("Frame"):CreateFontString()
+    local function need(tag, word)
+        ruler:SetFont(tag.text:GetFont())
+        ruler:SetText(word)
+        return ruler:GetStringWidth() + 2 * W.TAG_PAD - 1
+    end
+    local pet = kindTag({ name = "Musical Gustjumper", isPlayer = false, reaction = 5, level = 60, canAttack = false,
+        health = 1, maxHealth = 1, creatureType = "Non-combat Pet", creatureTypeID = 12,
+        identityHidden = true })
+    T.truthy(issecretvalue(pet.text.__text), "the kind is secret, not " .. tostring(stub.Text(pet.text)))
+    local petWidth = pet:GetWidth()
+    T.truthy(petWidth >= need(pet, "Non-combat Pet"), "the pet's words fit: " .. petWidth)
+    local mob = kindTag({ name = "Krol'dok Brute", isPlayer = false, reaction = 2, level = 41, canAttack = true,
+        health = 90, maxHealth = 100, creatureType = "Humanoid", creatureTypeID = 7 })
+    T.truthy(mob:GetWidth() >= need(mob, "Humanoid"), "a mob's too")
+    T.truthy(mob:GetWidth() < petWidth, "without room for a pet's longer name")
+    stub.SetRestriction("Map", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rich tooltip: a player in a restricted dungeon gets their whole card out of a fight", function()
     local _, Panel = login("rich")
     stub.units.mouseover = { name = "Saki", class = "MAGE", isPlayer = true, level = 44, health = 50, maxHealth = 100 }

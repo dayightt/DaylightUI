@@ -2783,6 +2783,18 @@ _G.UnitCreatureType = function(u)
     local x = U(u)
     if x then return x.creatureType, x.creatureTypeID end
 end
+-- Every kind of creature by id, plain at any time.
+local CREATURE_TYPES = { "Beast", "Dragonkin", "Demon", "Elemental", "Giant", "Undead", "Humanoid", "Critter",
+    "Mechanical", "Not specified", "Totem", "Non-combat Pet", "Gas Cloud" }
+_G.C_CreatureInfo = _G.C_CreatureInfo or {}
+_G.C_CreatureInfo.GetCreatureTypeIDs = function()
+    local ids = {}
+    for id in ipairs(CREATURE_TYPES) do ids[id] = id end
+    return ids
+end
+_G.C_CreatureInfo.GetCreatureTypeInfo = function(id)
+    return CREATURE_TYPES[id] and { creatureTypeID = id, name = CREATURE_TYPES[id] } or nil
+end
 -- A pet's family as the game names it, and its id (CreatureFamily: Imp 23,
 -- Voidwalker 16, Succubus 17, Felhunter 15). Refuses a missing unit.
 _G.UnitCreatureFamily = function(u)
@@ -5638,7 +5650,8 @@ local function secretWhen(when, unit, mob)
     if when == "identity" then
         if not (stub.restrictions[R.PvPMatch] or stub.restrictions[R.Map]) then return false end
         local u = type(unit) == "string" and stub.units[unit]
-        return type(u) == "table" and (u.enemy == true or (type(u.reaction) == "number" and u.reaction <= 3))
+        -- identityHidden: the client hides some friendly units too, like companion pets.
+        return type(u) == "table" and (u.enemy == true or u.identityHidden == true or (type(u.reaction) == "number" and u.reaction <= 3))
     end
     -- SecretWhenUnitSpellCastRestricted (game docs): only when the unit isn't
     -- the player or their pet.

@@ -424,7 +424,7 @@ end
 -- box in game, so no tag ever swaps between the two.
 local function tagOf(p, t)
     local r = take(p, isSecret(t[1]) and "secretTag" or "tag")
-    r.Set(t[1], t[2], t[3])
+    r.Set(t[1], t[2], t[3], t.among)
     return r
 end
 
