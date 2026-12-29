@@ -478,8 +478,27 @@ function Main.ClearOverlay(g)
     if type(g.SetDialogOverlayShown) == "function" then g:SetDialogOverlayShown(false) else over:Hide() end
 end
 
+-- The game's sell page asks for its item's level on every search result. Once
+-- this window has posted that item the page still points at the empty bag slot,
+-- and the game errors. So while the page is out of sight it doesn't hear the
+-- results. It listens again by itself each time it shows.
+local LIST_EVENTS = { "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED" }
+function Main.HearResults(g, on)
+    local page = type(g) == "table" and g.ItemSellFrame
+    if type(page) ~= "table" or type(page.UnregisterEvent) ~= "function" then return end
+    if on then
+        if not page:IsShown() then return end
+        local loc = page:GetItem()
+        if type(loc) == "table" and loc.IsValid and not loc:IsValid() then return end
+    end
+    for _, event in ipairs(LIST_EVENTS) do
+        if on then page:RegisterEvent(event) else page:UnregisterEvent(event) end
+    end
+end
+
 -- Follower callback: the game's frame was parked (parked true) or handed back.
 function Main.Parked(_, g, isParked)
+    Main.HearResults(g, not isParked)
     if not isParked then Main.ClearOverlay(g) end
 end
 
@@ -631,7 +650,10 @@ local function gameSellItem()
 end
 
 function Main.TakeGameSell(bag, slot)
-    if not (Main.IsOpen() and Main.Covers()) or type(slot) ~= "number" then return false end
+    if type(slot) ~= "number" then return false end
+    -- The item that just went in may have shown the page, which then listens.
+    Main.HearResults(Main.Game(), not Main.Covers())
+    if not (Main.IsOpen() and Main.Covers()) then return false end
     local loc = gameSellItem()
     if not loc or loc == takenLoc or not (loc.IsBagAndSlot and loc:IsBagAndSlot()) then return false end
     local b, s = loc:GetBagAndSlot()
