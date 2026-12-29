@@ -6911,8 +6911,26 @@ function secretAlpha(f, cap, whole)
     if not f.fadeOf then DUI.Fade.Whole(f, "full", whole == true) end
 end
 
+-- In a group bigger than this, tiles fade piece by piece. Drawn as one picture,
+-- each tile is a drawing target of its own, and forty took an older graphics
+-- card from 45 fps to 5.
+UF.ONE_PICTURE_MAX = 10
+local crowdGen, crowd
+local function crowded()
+    if crowdGen ~= UF.rosterGen then
+        crowdGen = UF.rosterGen
+        local n = GetNumGroupMembers()
+        crowd = type(n) == "number" and not isSecret(n) and n > UF.ONE_PICTURE_MAX
+    end
+    return crowd
+end
+
 function paintAlpha(f)
     local m = UF.CombatAlpha(f)
+    if f.group and not f.fadeOf and (f.inCrowd == true) ~= crowded() then
+        f.inCrowd = crowd
+        DUI.Fade.NotWhole(f, "crowd", crowd)
+    end
     -- A piece reads its frame's range answer.
     local o = f.fadeOf or f
     local r = o.rangeRead

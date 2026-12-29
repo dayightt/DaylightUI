@@ -31,6 +31,7 @@ DUI.PatchNotes = {
         { "Chat", "The chat font you picked no longer turns back into the Look page's font after a reload", "both" },
         { "Look", "The dots between words, like class and level in the spellbook, no longer show as empty boxes with the game's Russian font or the Orbitron font", "both" },
         { "Performance", "Switching targets costs less frame rate: the outline that draws around your new target's nameplate does far less work", "both" },
+        { "Performance", "Big raids no longer drop the frame rate so hard: with Fade when out of range on, 40 raid frames took one player's older PC down to 5 fps", "both" },
         { "Tooltips", "The word Non-combat Pet no longer sticks out of its box on a companion pet's tooltip", "both" },
         { "Auction house", "Posting an item you right-clicked in your bags no longer gives an error", "both" },
     } },

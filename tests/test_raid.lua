@@ -1559,6 +1559,43 @@ T.test("raid flags: a tile repaints only when tapped or the reaction changed", f
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Each tile drawn as one picture is its own drawing target: forty of them took
+-- an older graphics card to 5 fps.
+for _, game in ipairs({ "forever", "retail" }) do
+T.test("a big raid's tiles fade without a picture of their own each, a small group's keep it: " .. game, function()
+    local DUI, ns = stub.Load({ module = true, game = game == "retail" and game or nil })
+    stub.units.raid3 = { name = "Pal", isPlayer = true, class = "MAGE", friend = true, raid = true, inRange = false }
+    local function size(n)
+        stub.SetGroup(true, true, n)
+        stub.FireEvent("GROUP_ROSTER_UPDATE")
+        stub.RunTimers()
+    end
+    size(10)
+    local b = tile(ns, "raid3")
+    ns.UF.UpdateRange(b)
+    T.truthy(b.fadeWhole, "ten people: one picture")
+    size(40)
+    ns.UF.UpdateRange(b)
+    T.falsy(b.fadeWhole, "forty: none")
+    T.eq(stub.Plain(b:GetAlpha()), b.rangeAlpha, "and still faded out of range")
+    DUI:Set("UnitFrames", "raid.fade.mode", "mouseover")
+    stub.RunTimers()
+    for _ = 1, 20 do DUI.Fade.Animate(0.1) end
+    T.falsy(b.fadeWhole, "nor for the raid's own fade")
+    DUI:Set("UnitFrames", "raid.fade.mode", "always")
+    stub.EnterCombat()
+    size(10)
+    ns.UF.UpdateRange(b)
+    T.falsy(b.fadeWhole, "people leaving in a fight change nothing yet")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.truthy(b.fadeWhole, "back once the fight is over")
+    stub.units.raid3 = nil
+    stub.SetGroup(false, false, 0)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
 T.test("range ticker: a tile's group check is kept until the roster changes", function()
     local _, ns = login()
     local b = tile(ns, "raid3")
