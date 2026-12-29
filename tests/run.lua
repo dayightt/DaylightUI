@@ -62,7 +62,9 @@ end
 -- A file over this many CPU seconds fails a --par run. Split a big file, or move
 -- an every-combination sweep into SLOW: one file runs on one core, so the biggest
 -- file sets how long the whole run takes, and slow files crept in unseen before.
-local FILE_BUDGET = 60
+-- Cloud machines get twice that: the same file can take half as long again there
+-- from one run to the next.
+local FILE_BUDGET = WINDOWS and 60 or 120
 
 if arg and arg[1] == "--worker" then
     local base = arg[2]
