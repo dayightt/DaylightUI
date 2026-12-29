@@ -76,6 +76,28 @@ local function listen(w, e)
     if not b then b = { list = {}, set = {} }; byEvent[e] = b end
     if not b.set[w] then b.set[w] = true; b.list[#b.list + 1] = w; b.dirty = true end
 end
+-- Every widget that was ever given an OnUpdate, in the order the widgets were
+-- made. Only a few of the tens of thousands have one.
+local updaters, isUpdater = {}, {}
+local function noteUpdater(w, script)
+    local at = frameIndex[w]
+    if script ~= "OnUpdate" or isUpdater[w] or not at then return end
+    isUpdater[w] = true
+    local i = #updaters
+    while i > 0 and frameIndex[updaters[i]] > at do i = i - 1 end
+    table.insert(updaters, i + 1, w)
+end
+-- The first one made after w (the first of all without w), so a walk also meets
+-- the frames made on the way.
+function stub.NextUpdater(w)
+    local at = w and frameIndex[w] or 0
+    local lo, hi = 1, #updaters + 1
+    while lo < hi do
+        local mid = math.floor((lo + hi) / 2)
+        if frameIndex[updaters[mid]] > at then hi = mid else lo = mid + 1 end
+    end
+    return updaters[lo]
+end
 local Widget = {}
 -- For local tools that add to the fake game (the mouse, the keyboard).
 stub.Widget = Widget
@@ -172,11 +194,18 @@ for _, k in ipairs({ "GetHighlightTexture", "GetNormalTexture", "GetPushedTextur
 local WidgetMT = {
     __index = function(t, k)
         local cap = CAPITAL[k]
-        if cap and k ~= "IsForbidden" and isLocked(t) and fromAddon(2) then
+        -- isLocked's own first checks, repeated here to save the call: nearly every
+        -- widget has none of the three.
+        if cap and (rawget(t, "__inAura") or rawget(t, "__forbidden") or rawget(t, "__handed"))
+            and k ~= "IsForbidden" and isLocked(t) and fromAddon(2) then
             return badSelf(k)
         end
         local m = Widget[k]
-        if m ~= nil then return method(k, m) end
+        if m ~= nil then
+            local refuses = stub.refusesSecrets
+            if refuses and refuses[k] then return guardSecrets(k, m) end
+            return m
+        end
         if cap then
             if BUTTON_ONLY[k] and rawget(t, "__type") == "Frame" then return nil end
             local real = stub.realMethods
@@ -629,6 +658,7 @@ function Widget:SetScript(h, fn)
     local w = h == "OnDragStop" and rawget(self, "__dragStop")
     if w and fn == w.call then fn = w.fn end
     self.__scripts[h] = fn
+    if fn then noteUpdater(self, h) end
     -- A hover script turns a frame's clicks back on (seen in game on the map pins),
     -- so SetMouseClickEnabled(false) has to come after it.
     if fn and (h == "OnEnter" or h == "OnLeave") and self.__clicks == false then self.__clicks = true end
@@ -652,6 +682,7 @@ function Widget:HookScript(h, fn)
     rawset(self, "__hookParts", parts)
     parts[both] = { prev, fn }
     self.__scripts[h] = both
+    noteUpdater(self, h)
 end
 -- The client errors on an event it doesn't have ("Attempt to register unknown
 -- event"), and a loop over a list then stops there, leaving the rest unregistered.
@@ -828,6 +859,23 @@ function Widget:GetSize()
     return self.__w or 0, self.__h or 0
 end
 function Widget:ClearAllPoints() guard(self, "ClearAllPoints"); self.__points, self.__anchoredSecret = {}, nil end
+-- Whether r is target or hangs off it, however far down the chain. It runs on every
+-- SetPoint, so it makes no garbage: a region already looked at in this walk is
+-- marked with the walk's number instead of going in a table of its own.
+local walkOf, walkNumber = setmetatable({}, { __mode = "k" }), 0
+local function hangsOff(r, target, walk)
+    if r == target then return true end
+    if walkOf[r] == walk then return false end
+    walkOf[r] = walk
+    local points = rawget(r, "__points")
+    if points then
+        for i = 1, #points do
+            local to = points[i][2]
+            if type(to) == "table" and hangsOff(to, target, walk) then return true end
+        end
+    end
+    return false
+end
 -- The client refuses to anchor a frame to an aura container that has aura
 -- groups, unless the frame opts out of untrusted layout scripts (or is such
 -- a container itself, already carrying the same aspect).
@@ -839,17 +887,8 @@ local function checkAnchor(self, rel)
     -- Nothing may hang off itself, or off something that already hangs off it, however
     -- far down the chain (seen in game).
     if type(rel) == "table" then
-        local seen = {}
-        local function hangs(r)
-            if r == self then return true end
-            if type(r) ~= "table" or seen[r] then return false end
-            seen[r] = true
-            for _, pt in ipairs(rawget(r, "__points") or {}) do
-                if type(pt[2]) == "table" and hangs(pt[2]) then return true end
-            end
-            return false
-        end
-        if hangs(rel) then
+        walkNumber = walkNumber + 1
+        if hangsOff(rel, self, walkNumber) then
             error("Action[SetPoint] failed because[Cannot anchor to " .. (rel == self and "itself" or "a region dependent on it")
                 .. "]: attempted from: " .. tostring(self.__name or self.__type) .. ":SetPoint.", 3)
         end
@@ -874,24 +913,24 @@ local function checkAnchor(self, rel)
         walk(rel)
     end
 end
-function Widget:SetPoint(...)
+function Widget:SetPoint(point, rel, ...)
     guard(self, "SetPoint")
     -- As in game: the point itself is required.
-    if type((...)) ~= "string" then
+    if type(point) ~= "string" then
         error('Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]', 2)
     end
-    checkAnchor(self, select(2, ...))
-    local rel = select(2, ...)
     if type(rel) == "table" then
-        hangers[rel] = hangers[rel] or setmetatable({}, { __mode = "k" })
-        hangers[rel][self] = true
+        checkAnchor(self, rel)
+        local hung = hangers[rel]
+        if not hung then hung = setmetatable({}, { __mode = "k" }); hangers[rel] = hung end
+        hung[self] = true
     end
     -- As in game: setting a point the frame already has replaces it in place.
-    local point = ...
-    for i, p in ipairs(self.__points) do
-        if p[1] == point then self.__points[i] = { ... }; return end
+    local points = self.__points
+    for i = 1, #points do
+        if points[i][1] == point then points[i] = { point, rel, ... }; return end
     end
-    self.__points[#self.__points + 1] = { ... }
+    points[#points + 1] = { point, rel, ... }
 end
 function Widget:SetAllPoints(rel)
     guard(self, "SetAllPoints")
@@ -988,10 +1027,11 @@ end
 -- (whose frame levels stop at 10000).
 function Widget:Raise()
     local strata, top = self:GetFrameStrata(), 0
-    for _, w in ipairs(frames) do
-        if w ~= self and type(w.__level) == "number" and w.GetFrameStrata and w:GetFrameStrata() == strata then
-            top = math.max(top, w.__level)
-        end
+    for i = 1, #frames do
+        local w = frames[i]
+        local level = rawget(w, "__level")
+        -- The strata is the slow part, so only a higher frame is asked for it.
+        if type(level) == "number" and level > top and w ~= self and w:GetFrameStrata() == strata then top = level end
     end
     local was = self.__level or 0
     self.__level = math.min(10000, math.max(was, top + 1))
@@ -3962,6 +4002,7 @@ _G.SecureHandlerWrapScript = function(frame, script, header, preBody, postBody)
             end)
         end
     end
+    noteUpdater(frame, script)
     frame.__scripts[script] = function(self, ...)
         -- Wrapped_Drag: false stops there, "action" and a slot picks that slot up
         -- (or puts down what's on the mouse) from the game's own code.
@@ -5168,6 +5209,7 @@ function stub.Reset()
     for _, n in ipairs(named) do _G[n] = nil end
     for i = #frames, 1, -1 do frames[i] = nil end
     kids, byEvent = {}, {}
+    updaters, isUpdater = {}, {}
     for i = #named, 1, -1 do named[i] = nil end
     for i = #timers, 1, -1 do timers[i] = nil end
     stub.tickers = {}

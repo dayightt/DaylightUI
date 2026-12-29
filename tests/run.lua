@@ -3,6 +3,7 @@
 --   luajit tests/run.lua style    run only test files whose name contains "style"
 --   luajit tests/run.lua --par    every file at once in its own process, minus the slow sweeps
 --   luajit tests/run.lua --par --all   the same with the sweeps, before a release
+--                                 (about 18 minutes on 4 cores: past a 10-minute command limit, so run it in the background)
 --   luajit tests/run.lua --par style   the files whose name contains "style", sweeps included
 --   luajit tests/run.lua --par --only test_a test_b   exactly these files (tools/affected.py picks them)
 
@@ -20,7 +21,14 @@ local WINDOWS = package.config:sub(1, 1) == "\\"
 -- Three slots per eight logical cores: 6 on a 16-thread PC. One per physical core
 -- swamped the PC with the game open; full runs queue (see --par below), so these
 -- slots are shared by one full run and the small runs of other sessions at most.
+-- Off Windows (GitHub, cloud machines) nobody is playing on it: every core works.
 local function slotCount()
+    if not WINDOWS then
+        local h = io.popen("nproc 2>/dev/null")
+        local cores = h and tonumber(h:read("*l") or "")
+        if h then h:close() end
+        return math.max(2, cores or 2)
+    end
     local cores = tonumber(os.getenv("NUMBER_OF_PROCESSORS") or "") or 4
     return math.max(2, math.floor(cores * 3 / 8))
 end
@@ -186,6 +194,17 @@ if T.docs then TEST_FILES[#TEST_FILES + 1] = "test_docs" end
 local SLOW = { test_group = true, test_group_sweep = true, test_hostile_bg = true, test_hostile_fight = true,
                test_hostile_party = true, test_hostile_testmode = true, test_ribbon_sweep = true }
 
+-- Each test loads the whole addon again, which is far more code than LuaJIT's
+-- default cache for compiled code holds: it kept throwing the cache away and
+-- compiling the same code again, about 40% of a file's time. The sweeps run the
+-- same code long enough to gain from compiling, so they get a cache that holds it
+-- all. The other files are quicker, and take less memory, with the compiler off.
+local function tuneCompiler(file)
+    if not jit then return end
+    jit.opt.start("maxtrace=10000", "maxrecord=8000", "maxside=200", "sizemcode=256", "maxmcode=65536")
+    if SLOW[file] then jit.on() else jit.off() end
+end
+
 local filter, all, par, one, only
 for _, a in ipairs(arg or {}) do
     if a == "--all" then all = true
@@ -228,6 +247,10 @@ if par then
             skippedSlow[#skippedSlow + 1] = file
         end
     end
+    -- The sweeps go first: one started last would run on alone after the rest.
+    local queue = {}
+    for _, job in ipairs(jobs) do if SLOW[job.file] then queue[#queue + 1] = job end end
+    for _, job in ipairs(jobs) do if not SLOW[job.file] then queue[#queue + 1] = job end end
     local windows = WINDOWS
     local pool = slotCount()
     if windows and not filter and not only then
@@ -249,7 +272,7 @@ if par then
         fh:close()
     end
     local names = {}
-    for i, job in ipairs(jobs) do
+    for i, job in ipairs(queue) do
         names[i] = job.file
         put(base .. "." .. job.file, "")
     end
@@ -329,6 +352,7 @@ local skipped = {}
 for _, file in ipairs(TEST_FILES) do
     if wanted(file) then
         restoreGlobals()
+        tuneCompiler(file)
         tests = {}
         local path = "tests/" .. file .. ".lua"
         local chunk, err = loadfile(path)
