@@ -14,12 +14,17 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Controller", "Extra buttons: press the left or right stick in for two more buttons on every set. Off until you turn it on under Controller > Action Bars (thanks lethevimlet)", "forever" },
-        { "Translations", "The chat and guild pages in Korean (thanks jSeunge)", "both" },
+        { "Fishing", "Immersive fishing: your buffs, minimap, info panel, quest tracker and chat fade away too while your line is in the water. Off until you turn it on under Automations > Scenes (thanks johannjahng)", "both" },
+        { "Translations", "The chat, guild and tooltip pages in Korean (thanks jSeunge)", "both" },
+        { "Translations", "The Auction House window in Russian (thanks thorgnir)", "both" },
+        { "Translations", "Nearly everything that was still in English in Simplified Chinese (thanks Levis)", "both" },
     }, changed = {
         { "Tooltips", "Item tooltips show the upgrade track, like Myth 6/6, at the top next to the item level, and the enchant below the equip effects", "retail" },
         { "Vendors", "Repair automatically and Use guild money first moved from the Bags page to the NPC window page. They now work with the Bags module off too", "both" },
     }, fixed = {
         { "Quests", "The quest marker no longer jumps around the screen when you open a dungeon's map (thanks j-fulbright)", "forever" },
+        { "Group finder", "The time left on a group you signed up for no longer goes missing (thanks johannjahng)", "retail" },
+        { "Tooltips", "The Rich item card says how many items the vendor price is for when DaylightMogul prices the whole stack, like Vendor x20 (thanks johannjahng)", "both" },
         { "Loot rolls", "A boss's bonus roll window shows again while Daylight UI's loot roll cards are on", "retail" },
         { "Loot rolls", "Clicks near your loot roll cards no longer get lost on an invisible box", "both" },
         { "Tooltips", "Moving the mouse from a player or creature onto a button no longer leaves their tooltip behind", "both" },
