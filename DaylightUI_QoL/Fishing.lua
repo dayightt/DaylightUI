@@ -280,8 +280,8 @@ end
 
 local Scene = {
     HUSH = { "ActionBars.", "UnitFrames." },
-    -- "Fade the minimap and chat while fishing" (fishSceneAll).
-    HUSH_ALL = { "ActionBars.", "UnitFrames.", "InfoPanel.panel", "Chat." },
+    -- "Immersive fishing" (fishSceneAll): every module's areas, as at the campfire.
+    HUSH_ALL = { "ActionBars.", "UnitFrames.", "Buffs.", "InfoPanel.", "Quests.", "Chat." },
     LINGER = 5,         -- s the water waits for the next cast
     CRAFT_LINGER = 2.5, -- s a craft's scene waits for the next craft
     BUBBLE_LIFE = 2.4,  -- s a bubble lives
@@ -824,7 +824,7 @@ local function channelTimes(id)
     return from, to
 end
 
--- What the scene fades: the bars and unit frames, for the water the minimap and chat too.
+-- What the scene fades: the bars and unit frames, for the water the rest too once asked.
 local function hush()
     local all = theme == Scene.THEMES.water and mod.db.fishSceneAll == true
     DUI.Fade.Hush("work", all and Scene.HUSH_ALL or Scene.HUSH)
