@@ -249,12 +249,14 @@ function Search.Tip(tip)
     Tips.Clear()
     Tips.Title(SEARCH or L["Search"])
     Tips.Sub(L["Type a name or a keyword. You can combine several."])
-    row(TYPE or L["Type"], list(W.gear, W.weapon, W.armor, W.consumable, W.food, W.drink, W.potion, W.reagent,
+    -- Not the game's TYPE: in Russian it is the verb "to type".
+    row(L["Type"], list(W.gear, W.weapon, W.armor, W.consumable, W.food, W.drink, W.potion, W.reagent,
         W.tradegoods, W.recipe, W.key, W.container, W.quest, W.junk, L["open"]))
     row(L["Kind or slot"], L["the game's own name for it, like herb, cloth, trinket or shield"])
     row(L["Binding"], string.format(L["boe (binds on equip), bou (binds on use), %s"], W.soulbound))
     row(L["Equipment set"], string.format(L["%s, or the set's name"], W.set))
-    row(LOCKED or L["Locked"], W.locked)
+    -- Not the game's LOCKED: in Russian it means shut, as a chest is.
+    row(L["Locked"], W.locked)
     row(L["Quest items no quest needs"], L["done"])
     row(QUALITY or L["Quality"], list(W.poor, W.common, W.uncommon, W.rare, W.epic, W.legendary))
     row(L["Compare"], list("q>" .. W.rare, "q>=" .. W.uncommon, "q<" .. W.epic))

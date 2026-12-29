@@ -3822,7 +3822,7 @@ T.test("bags: the search tooltip lists what to type, one labeled row each, with 
     local function plain(i) return (lines[i].text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
     T.eq(lines[1].text, (_G.SEARCH or "Search"), "the title")
     T.eq(plain(2), "Type a name or a keyword. You can combine several.", "what to do first")
-    T.eq(plain(3):match("^[^:]+"), (_G.TYPE or "Type"), "the game's own word for Type")
+    T.eq(plain(3):match("^[^:]+"), "Type", "the item types")
     T.truthy(plain(3):find("gear, weapon, armor", 1, true))
     T.truthy(plain(3):find("junk, open", 1, true))
     T.eq(plain(4), "Kind or slot: the game's own name for it, like herb, cloth, trinket or shield")
