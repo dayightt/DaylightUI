@@ -492,6 +492,120 @@ T.test("npc immersive: the dressing room shows while the UI is away", function()
     T.eq(d:IsIgnoringParentAlpha(), false, "its own flag given back")
 end)
 
+-- B opens the bags mid-talk: they have to show, in front of the card they sit under
+-- by default (bottom right, MEDIUM; the card is HIGH).
+T.test("npc immersive: the bags and their split box show in front of the card while the UI is away", function()
+    local N, ns = load()
+    ns.module.db.look = "immersive"
+    local bags = {}
+    for _, name in ipairs({ "DaylightUIBag", "DaylightUIBagViewer", "ContainerFrameCombinedBags", "ContainerFrame1", "ContainerFrame7" }) do
+        local b = CreateFrame("Frame", name, UIParent)
+        b:SetFrameStrata("MEDIUM")
+        b:Hide()
+        bags[#bags + 1] = b
+    end
+    local split = CreateFrame("Frame", "StackSplitFrame", UIParent)
+    split:SetFrameStrata("HIGH")
+    NW.Quest("COMPLETE", NW.Candles())
+    frame(); settle()
+    T.eq(UIParent:GetAlpha(), 0)
+    T.eq(N.OnKey("B"), false, "the bag key goes on to the game")
+    for _, b in ipairs(bags) do
+        b:Show()
+        T.eq(b:IsIgnoringParentAlpha(), true, b:GetName())
+        T.eq(stub.DrawnOver(b, N.scene), true, b:GetName() .. " in front of the card")
+        T.eq(stub.DrawnOver(split, b), true, "the split box in front of " .. b:GetName())
+    end
+    T.eq(split:IsIgnoringParentAlpha(), true)
+    bags[1]:Hide()   -- closed and opened again mid-talk
+    bags[1]:Show()
+    T.eq(stub.DrawnOver(bags[1], N.scene), true)
+    N.Goodbye()
+    settle()
+    for _, b in ipairs(bags) do
+        T.eq(b:IsIgnoringParentAlpha(), false, b:GetName() .. ": its own flag given back")
+        T.eq(b:GetFrameStrata(), "MEDIUM", b:GetName() .. ": and its strata")
+    end
+    T.eq(split:IsIgnoringParentAlpha(), false)
+    T.eq(split:GetFrameStrata(), "HIGH")
+end)
+
+T.test("npc immersive: a fight mid-talk puts the bags back as they were at once", function()
+    local N, ns = load()
+    ns.module.db.look = "immersive"
+    local b = CreateFrame("Frame", "DaylightUIBag", UIParent)
+    b:SetFrameStrata("MEDIUM")
+    NW.Quest("COMPLETE", NW.Candles())
+    frame(); settle()
+    T.eq(b:GetFrameStrata(), "DIALOG")
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    T.eq(UIParent:GetAlpha(), 1)
+    T.eq(b:IsIgnoringParentAlpha(), false)
+    T.eq(b:GetFrameStrata(), "MEDIUM")
+end)
+
+T.test("npc immersive: a talk begun in a fight leaves a protected bag's strata alone", function()
+    local N, ns = load()
+    ns.module.db.look = "immersive"
+    local b = CreateFrame("Frame", "DaylightUIBag", UIParent)
+    b:SetFrameStrata("MEDIUM")
+    b.IsProtected = function() return true end
+    local was = InCombatLockdown
+    _G.InCombatLockdown = function() return true end
+    ns.Scene.Entered()
+    settle()
+    T.eq(b:GetFrameStrata(), "MEDIUM")
+    ns.Scene.Left(true)
+    _G.InCombatLockdown = was
+end)
+
+-- The client hands a frame's new strata down to its children, so putting the bag
+-- back alone would leave the free slots number on the bag's own strata.
+T.test("npc immersive: the free slots number stays above the game's combined bag, then goes back", function()
+    local N, ns = load()
+    ns.module.db.look = "immersive"
+    local b = CreateFrame("Frame", "ContainerFrameCombinedBags", UIParent)
+    b.CountContainer = CreateFrame("Frame", nil, b)
+    b:SetFrameStrata("MEDIUM")
+    b.CountContainer:SetFrameStrata("HIGH")
+    local set = b.SetFrameStrata
+    b.SetFrameStrata = function(self, s) set(self, s); self.CountContainer:SetFrameStrata(s) end
+    NW.Quest("COMPLETE", NW.Candles())
+    frame(); settle()
+    T.eq(b:GetFrameStrata(), "DIALOG")
+    T.eq(b.CountContainer:GetFrameStrata(), "FULLSCREEN")
+    N.Goodbye()
+    settle()
+    T.eq(b:GetFrameStrata(), "MEDIUM")
+    T.eq(b.CountContainer:GetFrameStrata(), "HIGH")
+end)
+
+-- An item's Alt-right-click menu fills the screen to catch clicks: unseen, it would
+-- only swallow them.
+T.test("npc immersive: a menu or question opened while the UI is away shows", function()
+    local N, ns = load()
+    ns.module.db.look = "immersive"
+    local W = DaylightUI.Widgets
+    local owner = CreateFrame("Button", nil, UIParent)
+    owner:SetSize(100, 20)
+    owner:SetPoint("CENTER")
+    NW.Quest("COMPLETE", NW.Candles())
+    frame(); settle()
+    W.OpenMenu(owner, { "a" }, { a = "Lock" }, nil, function() end)
+    local catcher = W.MenuRow(1)
+    while catcher:GetParent() ~= UIParent do catcher = catcher:GetParent() end
+    T.eq(catcher:IsIgnoringParentAlpha(), true)
+    W.CloseMenu()
+    W.Ask({ key = "test", text = "Pick up how much?" })
+    T.eq(DaylightUIAsk:IsIgnoringParentAlpha(), true, "a question too")
+    W.Answer(false)
+    N.Goodbye()
+    settle()
+    W.OpenMenu(owner, { "a" }, { a = "Lock" }, nil, function() end)
+    T.eq(catcher:IsIgnoringParentAlpha(), false, "with the UI again after the talk")
+    W.CloseMenu()
+end)
+
 T.test("npc immersive: the card drags by its header and keeps its own spot; a right-click puts it back", function()
     local N, ns = load()
     ns.module.db.look = "immersive"

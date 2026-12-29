@@ -4137,6 +4137,10 @@ local function pickAndClose(pick, key)
     if open.serial == serial then W.CloseMenu() end
 end
 
+-- A menu or question opened from what still shows while the whole UI is faded out
+-- (the bags in an immersive talk) shows too.
+local function showWhileFaded(f) f:SetIgnoreParentAlpha(UIParent:GetAlpha() < 1) end
+
 local function buildMenu()
     catcher = CreateFrame("Button", nil, UIParent)
     catcher:SetAllPoints(UIParent)
@@ -4599,6 +4603,7 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
     -- Opened from a pick, the old menu is still up until the pick ends: it
     -- counts as fresh, as it did when the old one closed first.
     local fresh = open.picking or not catcher:IsShown() or W.menuOwner ~= owner
+    showWhileFaded(catcher)
     catcher:Show()
     DUI.Win.KeysOn(catcher, true)
     DUI.Motion.EscapeShown(catcher.escape, true)
@@ -7294,6 +7299,7 @@ askShow = function(spec)
     local Win = DUI.Win
     askBox = askBox or askBuild()
     local f = askBox
+    showWhileFaded(f)
     f.spec = spec
     -- A question taking over the box lifts its words through the last one's.
     DUI.Motion.Swap(f.title, spec.title or "Daylight UI")

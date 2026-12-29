@@ -56,6 +56,11 @@ Scene.WARNING = "EXPERIMENTAL_CVAR_CONFIRMATION_NEEDED"
 -- reward opens).
 Scene.KEEP = { "GameTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "ItemRefTooltip", "UIErrorsFrame",
     "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4", "DressUpFrame" }
+-- The bags stay visible too, ours and the game's. They open where the card sits, so
+-- each gets a strata above it for the talk (the split box one above the bags).
+Scene.BAGS = { DaylightUIBag = "DIALOG", DaylightUIBagViewer = "DIALOG", ContainerFrameCombinedBags = "DIALOG",
+    StackSplitFrame = "FULLSCREEN" }
+for i = 1, 13 do Scene.BAGS["ContainerFrame" .. i] = "DIALOG" end
 
 local Win = DUI.Win
 local Motion = DUI.Motion
@@ -278,6 +283,28 @@ end
 -- UI fade. UIParent's alpha can change in combat since nothing protected moves.
 
 local ownIgnore = {}   -- frame -> its original ignore-parent-alpha while the UI is faded
+local ownStrata = {}   -- { frame, its original strata } for each bag brought forward, in order
+
+local function stayVisible(f)
+    if type(f) ~= "table" or not f.SetIgnoreParentAlpha or ownIgnore[f] ~= nil then return false end
+    ownIgnore[f] = f:IsIgnoringParentAlpha() == true
+    f:SetIgnoreParentAlpha(true)
+    return true
+end
+
+local function bringForward(f, strata)
+    if Win.Held(f) then return end
+    -- The free slots number on the game's combined bag has its own strata, above the
+    -- bag's. Children follow a new strata, so it's read first and given back last.
+    local count = f.CountContainer
+    local countStrata = type(count) == "table" and count:GetFrameStrata()
+    ownStrata[#ownStrata + 1] = { f, f:GetFrameStrata() }
+    f:SetFrameStrata(strata)
+    if countStrata then
+        ownStrata[#ownStrata + 1] = { count, countStrata }
+        count:SetFrameStrata("FULLSCREEN")
+    end
+end
 
 local function paintUI(p)
     Scene.uiAt = p
@@ -287,12 +314,9 @@ local function paintUI(p)
 end
 
 local function uiAway()
-    for _, name in ipairs(Scene.KEEP) do
-        local f = _G[name]
-        if type(f) == "table" and f.SetIgnoreParentAlpha and ownIgnore[f] == nil then
-            ownIgnore[f] = f:IsIgnoringParentAlpha() == true
-            f:SetIgnoreParentAlpha(true)
-        end
+    for _, name in ipairs(Scene.KEEP) do stayVisible(_G[name]) end
+    for name, strata in pairs(Scene.BAGS) do
+        if stayVisible(_G[name]) then bringForward(_G[name], strata) end
     end
     Motion.Tween("npc:ui", Scene.uiAt or 0, 1, Motion.SLOW, paintUI)
 end
@@ -307,6 +331,10 @@ local function uiBack(snap)
         for f, own in pairs(ownIgnore) do
             f:SetIgnoreParentAlpha(own)
             ownIgnore[f] = nil
+        end
+        for i, was in ipairs(ownStrata) do
+            was[1]:SetFrameStrata(was[2])
+            ownStrata[i] = nil
         end
     end)
 end
