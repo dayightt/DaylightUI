@@ -1,3 +1,54 @@
+# DaylightUI 3.5
+
+Fishing can fade the rest of your screen away, controllers get two more buttons on every set, and big raids and switching targets are easier on your frame rate. Plus a lot more in Korean, Russian and Simplified Chinese, and a big round of fixes for tooltips, chat and loot rolls.
+
+## Retail only
+
+### Changed
+- Tooltips: Item tooltips show the upgrade track, like Myth 6/6, at the top next to the item level, and the enchant below the equip effects
+
+### Fixed
+- Loot rolls: A boss's bonus roll window shows again while Daylight UI's loot roll cards are on
+- Group finder: The time left on a group you signed up for no longer goes missing (thanks johannjahng)
+
+## Forever only
+
+### New
+- Controller: Extra buttons: press the left or right stick in for two more buttons on every set. Off until you turn it on under Controller > Action Bars (thanks lethevimlet)
+
+### Changed
+- Controller: Clicking a tracked quest shows its details instead of the map, and a quest's page has Focus where Show on map was. This should stop buttons going dead after you close the world map
+
+### Fixed
+- Quests: The quest marker no longer jumps around the screen when you open a dungeon's map (thanks j-fulbright)
+
+## Both games
+
+### New
+- Fishing: Immersive fishing: your buffs, minimap, info panel, quest tracker and chat fade away too while your line is in the water. Off until you turn it on under Automations > Scenes (thanks johannjahng)
+- Translations: The chat, guild and tooltip options in Korean (thanks jSeunge)
+- Translations: The Auction House window in Russian (thanks thorgnir)
+- Translations: More Simplified Chinese: nearly everything that was still in English (thanks Levis)
+
+### Changed
+- Vendors: Repair automatically and Use guild money first are now on the NPC window page, and work with the Bags module off too. If you play with Bags off, turn repairing on there
+
+### Fixed
+- Performance: Raids with more than 10 players no longer drop the frame rate so hard when raid frames fade out of range, most of all on older graphics cards
+- Performance: Switching targets costs less frame rate
+- Loot rolls: Clicks near your loot roll cards no longer get lost on an invisible box
+- Auction House: Posting an item you right-clicked in your bags no longer gives an error
+- Chat: Saving the combat log's settings no longer gives an error and breaks the log. The settings can't be opened during a fight anymore
+- Chat: When you scroll up to read, the chat stays still while spam is being hidden
+- Chat: The chat font you picked stays after a reload
+- Tooltips: Moving the mouse from a player or creature onto a button no longer leaves their tooltip behind
+- Tooltips: In the Rich look, lines from other addons, like Pawn's upgrade scores, all look the same. The first one no longer turns into a small heading
+- Tooltips: In the Rich look with DaylightMogul, the vendor price says how many items it's for, like Vendor x20 (thanks johannjahng)
+- Tooltips: In the Rich look, long creature types like Non-combat Pet no longer stick out of their box
+- Game windows: The crowd control alert ("Banished", "Stunned") no longer stays on screen at 0.0 after the effect has run out
+- Unlock mode: The quest tracker lines up with the minimap and the screen's edge when it snaps, instead of sticking out a little
+- Look: The dots between words, like class and level in the spellbook, no longer show as empty boxes with the game's Russian font or the Orbitron font
+
 # DaylightUI 3.4
 
 Retail gets its own achievements window, a boss timeline in Daylight UI's look, a bigger character window, and nameplates and group frames that show what needs you. Forever gets many of the same nameplate and group frame options, off until you turn them on. In both games, procs work better in the Cooldown Manager, and there's a round of fixes.
