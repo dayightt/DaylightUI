@@ -37,6 +37,7 @@ PadWheel.PILL = DUI.MEDIA .. "ui-pill.png"
 PadWheel.GLOW = DUI.MEDIA .. "glow.png"
 PadWheel.CURRENT_PAGE = "gamepad-radialgamemenu-cursorbg-neutral"
 PadWheel.FLYOUTS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
+PadWheel.EMPTY = 0.35       -- an empty place's alpha on a spell, pet or own wheel (padHud.wheelEmpty)
 -- Daylight UI's own picture for each of the game's entries, by the game's atlas
 -- (its pressed and disabled ones end in -down and -disabled) or icon file.
 -- An entry without one, like the game menu's download status, keeps the game's.
@@ -670,6 +671,20 @@ local function flyButtons(f)
     return type(f.buttons) == "table" and f.buttons or {}
 end
 
+-- How much an empty place shows (0 = not at all).
+function PadWheel.EmptyAlpha()
+    local v = tonumber(DUI:Get("ActionBars", "padHud.wheelEmpty"))
+    if not v then return PadWheel.EMPTY end
+    return math.max(0, math.min(1, v))
+end
+
+-- The game marks each empty place of a spell or pet wheel with a backdrop circle
+-- (shown where no button stands). Daylight UI hides those and puts an empty button
+-- of its own look on each, as on the player's own wheels.
+local function flySlots(f)
+    return type(f.SlotBackdrops) == "table" and f.SlotBackdrops or {}
+end
+
 -- The icon inside the border again, after the game put it back in the middle at
 -- its own size. Textures only, so it runs in a fight.
 local function placeIcon(b)
@@ -725,13 +740,15 @@ local paintBack   -- below
 local function fitBack(m, f)
     local cx, cy = f:GetCenter()
     local reach = 0
-    for _, b in ipairs(flyButtons(f)) do
+    local function reachOf(b)
         local bx, by = b:GetCenter()
         if cx and bx and b:IsShown() then
             local d = math.sqrt((bx - cx) ^ 2 + (by - cy) ^ 2) + (b:GetWidth() or 0) / 2
             if d > reach then reach = d end
         end
     end
+    for _, b in ipairs(flyButtons(f)) do reachOf(b) end
+    for _, c in ipairs(m.slots or {}) do reachOf(c) end
     if reach == 0 then reach = math.max(f:GetWidth() or 0, f:GetHeight() or 0) / 2 end
     local s = styleShell()
     local T = Style.ShellSweeps(s) > 0 and Pixel.Px(m.back, Style.BorderPx(styleFrame)) or 0
@@ -757,9 +774,26 @@ local function fitBack(m, f)
     m.back.disc:SetPoint("BOTTOMRIGHT", m.back, "BOTTOMRIGHT", -T, T)
 end
 
+-- The empty buttons follow the game's circles (shown where a place is empty),
+-- as big as the wheel's buttons. Our own frames, so this runs in a fight too.
+local function syncSlots(m, f)
+    if not m.slots or #m.slots == 0 then return end
+    local a = PadWheel.EmptyAlpha()
+    local first = flyButtons(f)[1]
+    local w = first and first:GetWidth() or 0
+    for i, c in ipairs(m.slots) do
+        local bd = flySlots(f)[i]
+        local want = a > 0 and bd ~= nil and bd:IsShown() and ns.Skin.IsSkinned(c)
+        if w > 0 and c:GetWidth() ~= w then c:SetSize(w, w) end
+        if c:GetAlpha() ~= a then c:SetAlpha(a) end
+        if c:IsShown() ~= want then c:SetShown(want) end
+    end
+end
+
 local function flyLook(h)
     local m = h.fly
     local f = m.flyout
+    syncSlots(m, f)
     fitBack(m, f)
     local sel = f.selection
     if type(sel) ~= "table" or sel.isSelected ~= true then sel = nil end
@@ -831,6 +865,8 @@ local function flyLookSafe(self) DUI.SafeCall(flyLook, self) end
 function PadWheel.FlyHolder(f) return fly[f] and fly[f].holder end
 -- The panel behind it.
 function PadWheel.FlyBack(f) return fly[f] and fly[f].back end
+-- The empty buttons over its empty places.
+function PadWheel.FlySlots(f) return fly[f] and fly[f].slots or {} end
 
 local function flyHolder(f)
     local m = fly[f]
@@ -875,6 +911,22 @@ local function flyHolder(f)
     back.disc:SetTexture(PadWheel.FLY_BACK.art)
     back:Hide()
     m.back = back
+    -- An empty button over each of the game's empty-place circles: our own frames,
+    -- anchored to the circles, so the game's layout places them.
+    m.slots = {}
+    for i, bd in ipairs(flySlots(f)) do
+        local c = CreateFrame("Button", nil, h)
+        c:SetSize(36, 36)
+        c:SetPoint("CENTER", bd, "CENTER", 0, 0)
+        c:EnableMouse(false)
+        c.icon = c:CreateTexture(nil, "ARTWORK")
+        c.icon:SetAllPoints()
+        c.icon:Hide()
+        c.cooldown = CreateFrame("Cooldown", nil, c, "CooldownFrameTemplate")
+        c.cooldown:SetAllPoints(c.icon)
+        c:Hide()
+        m.slots[i] = c
+    end
     h:SetScript("OnUpdate", flyLookSafe)
     fly[f] = m
     return m
@@ -935,6 +987,12 @@ end
 
 -- The switch turned: a wheel open now follows at once.
 DUI.On("SettingChanged", function(scope, path)
+    if scope == "ActionBars" and path == "padHud.wheelEmpty" then
+        for f, m in pairs(fly) do
+            if m.holder:IsShown() then DUI.SafeCall(syncSlots, m, f); m.backSize = nil end
+        end
+        return
+    end
     if scope ~= "ActionBars" or (path ~= "padHud.panels" and path ~= "padHud.enabled") then return end
     for f, m in pairs(fly) do
         if m.back and m.holder:IsShown() then DUI.SafeCall(showBack, m, f) end
@@ -952,6 +1010,8 @@ function PadWheel.DressFlyout(f)
     end
     for _, b in ipairs(flyButtons(f)) do dressButton(b) end
     local m = flyHolder(f)
+    for _, c in ipairs(m.slots) do dressButton(c) end
+    syncSlots(m, f)
     m.holder:Show()
     showBack(m, f)
     m.dirty = true
@@ -974,6 +1034,7 @@ local function undressFlyout(f, m)
     end
     m.holder:Hide()
     m.back:Hide()
+    for _, c in ipairs(m.slots or {}) do c:Hide() end
     Motion.Tween(m.haloKey, 0, 0, 0)
     m.halo:SetVertexColor(1, 1, 1, 0)
     for b in pairs(m.alpha) do

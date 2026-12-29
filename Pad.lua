@@ -788,6 +788,12 @@ local page = 1
 -- button pressed (the face buttons and the D-pad all stand for buttons there).
 local clearing = false
 function Pad.Clearing() return clearing end
+-- An extra button holding one of the player's wheels is held: the wheel is up
+-- over it, the right stick points at a place, and letting go of the button puts
+-- the action there (or, clearing, empties it), as using the wheel does.
+local wheelFill, wheelKey
+local putWheel   -- below
+function Pad.WheelFill() return wheelFill end
 
 -- The trigger keys the game reads as its bar modifiers (GamepadMode.IsLeftModifierDown).
 local function modKey(side)
@@ -988,6 +994,9 @@ local function paintMode()
     if clearing then
         p.text:SetText(L["Press the button to empty it. Hold a trigger for its bar."])
         DUI.Style.InkText(p.text, "WARN")
+    elseif wheelFill then
+        p.text:SetText(L["Point the right stick at a place on the wheel and let it go back, or let go of the button."])
+        DUI.Style.InkText(p.text, "VALUE")
     elseif wanted and wanted.action then
         p.text:SetText(L["Now press an extra button: L3, R3, or LB or RB with a trigger."])
         DUI.Style.InkText(p.text, "VALUE")
@@ -1022,6 +1031,7 @@ end
 local function pressBar(i)
     local p = Pad.prompt
     if not p then return end
+    if wheelFill then return end   -- the wheel is up: the stick picks
     local slot = Pad.SlotOf(page, barOf(), i)
     if not slot then
         if barKey(i) == key("GAMEPAD_FACE_RIGHT", "PAD2") then Pad.EndBind() end   -- B on the top bar holds nothing: cancel
@@ -1042,6 +1052,21 @@ local function pressExtra(which)
     if not (Pad.prompt and wanted and extraOn()) or InCombatLockdown() then return false end
     local set = Pad.EXTRA_SETS[barOf()]
     if not Pad.Extra.Has(set, which) then return false end
+    if wheelFill then return true end
+    -- One of the player's wheels there: up over it, a place picked with the
+    -- right stick while the button is held (pressExtraUp puts it on).
+    local wheel = not wanted.action and Pad.Extra.WheelOn and Pad.Extra.WheelOn(set, which, page)
+    if wheel then
+        if not Pad.Extra.WheelOpen(wheel, set, which, function(place)
+            if wheelFill == wheel then
+                Pad.Extra.WheelClose()
+                putWheel(place)
+            end
+        end) then return true end
+        wheelFill, wheelKey = wheel, which
+        paintMode()
+        return true
+    end
     local placed
     if clearing then
         placed = Pad.Extra.Clear(set, which, page) == true
@@ -1059,6 +1084,29 @@ local function pressExtra(which)
     end
     Pad.EndBind(placed)
     return true
+end
+
+-- An extra button let go: a wheel up from it puts the action on the place the
+-- right stick points at; with the stick in the middle the prompt waits again.
+putWheel = function(place)
+    local id = wheelFill
+    wheelFill, wheelKey = nil, nil
+    local placed = false
+    if place and clearing then
+        placed = Pad.Extra.ClearWheel(id, place) == true
+    elseif place and wanted.pickup then
+        ClearCursor()
+        wanted.pickup()
+        placed = GetCursorInfo() ~= nil and Pad.Extra.PutWheel(id, place) == true
+        ClearCursor()
+    end
+    Pad.EndBind(placed)
+end
+local function pressExtraUp(which)
+    if not (Pad.prompt and wheelFill and which == wheelKey) then return end
+    -- Nothing pointed at: the wheel stays up (a tilt let go picks).
+    local place = Pad.Extra.WheelClose(true)
+    if place then putWheel(place) end
 end
 
 local function buildBind()
@@ -1093,13 +1141,17 @@ local function buildBind()
     end)
     for _, which in ipairs({ "L3", "R3" }) do
         local b = CreateFrame("Button", Pad.BIND_BUTTON .. which, UIParent)
-        b:RegisterForClicks("AnyDown")
-        b:SetScript("OnClick", function() pressExtra(which) end)
+        b:RegisterForClicks("AnyDown", "AnyUp")
+        b:SetScript("OnClick", function(_, _, down)
+            if down then pressExtra(which) else pressExtraUp(which) end
+        end)
     end
     for name, dir in pairs({ PREV = -1, NEXT = 1 }) do
         local b = CreateFrame("Button", Pad.BIND_BUTTON .. name, UIParent)
-        b:RegisterForClicks("AnyDown")
-        b:SetScript("OnClick", function()
+        b:RegisterForClicks("AnyDown", "AnyUp")
+        b:SetScript("OnClick", function(_, _, down)
+            local which = dir < 0 and "LB" or "RB"
+            if not down then return pressExtraUp(which) end
             -- With the extra buttons on LB and RB are extras (with a trigger held)
             -- and never turn the page.
             if extraOn() then
@@ -1153,7 +1205,7 @@ function Pad.BindAction(spec)
     p.name:SetText(spec.name or "")
     DUI.Style.InkText(p.name, "VALUE")
     Pad.prompt = p
-    clearing = false
+    clearing, wheelFill, wheelKey = false, nil, nil
     paintMode()
     p.gone = nil
     local M = DUI.Motion
@@ -1309,7 +1361,8 @@ DUI.On("Login", function() DUI.SafeCall(buildCollections) end)
 function Pad.EndBind(placed)
     local p = Pad.prompt
     if not p then return end
-    Pad.prompt, wanted, promptOwner, clearing = nil, nil, nil, false
+    if wheelFill and Pad.Extra and Pad.Extra.WheelClose then Pad.Extra.WheelClose() end
+    Pad.prompt, wanted, promptOwner, clearing, wheelFill, wheelKey = nil, nil, nil, false, nil, nil
     if bindOwner and not InCombatLockdown() then ClearOverrideBindings(bindOwner) end
     if extraOn() and Pad.Extra.Rebind then DUI.SafeCall(Pad.Extra.Rebind) end   -- L3 and R3 back on theirs
     if DUI.Sound then DUI.Sound.Play(placed and "snap" or "close") end

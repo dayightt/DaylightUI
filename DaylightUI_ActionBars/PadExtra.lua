@@ -129,9 +129,104 @@ PadExtra.EMPTY = 0.35       -- an empty spot's alpha
 PadExtra.EMULATE = { "GamePadEmulateShift", "GamePadEmulateCtrl", "GamePadEmulateAlt" }
 PadExtra.STORE_V = 1
 
+-- The game sends the sticks' tilts as keys (PADRSTICKUP...) only with this on.
+-- A wheel needs them: a tilt let go, back in the middle, uses the place last
+-- pointed at, as the game's own wheels do, and only a key can do that in a fight.
+PadExtra.AXIS_CVAR = "GamePadStickAxisButtons"
+PadExtra.WHEEL_DIRS = { "UP", "RIGHT", "DOWN", "LEFT" }
+PadExtra.WHEEL_DIR_BUTTON = "DaylightUIPadWheelDir"
+
+-- Snippet pieces: the place the right stick points at (i, or nil in the middle)
+-- and a place's action onto self.
+local PICK = [[
+        local i
+        local st = pad and pad.sticks and pad.sticks[owner:GetAttribute("rstick") or 2]
+        local x, y = st and st.x or 0, st and st.y or 0
+        if x * x + y * y >= (owner:GetAttribute("dead") or 0.25) then
+            local a = math.atan2(x, y)
+            if a < 0 then a = a + 2 * math.pi end
+            i = math.floor(a / (math.pi / 4) + 0.5) % 8 + 1
+        end
+]]
+local USE = [[
+        local pre = i and ("wheel-" .. open .. "-" .. i) or nil
+        local kind = pre and owner:GetAttribute(pre .. "-type") or nil
+        local value = pre and owner:GetAttribute(pre .. "-value") or nil
+        local text = pre and owner:GetAttribute(pre .. "-text") or nil
+        self:SetAttribute("type", kind)
+        self:SetAttribute("spell", kind == "spell" and value or nil)
+        self:SetAttribute("item", kind == "item" and value or nil)
+        self:SetAttribute("toy", kind == "toy" and value or nil)
+        self:SetAttribute("macro", kind == "macro" and value or nil)
+        self:SetAttribute("macrotext", kind == "macro" and text or nil)
+]]
+
+-- The header's: a wheel put away (used, or pressed again).
+PadExtra.WHEEL_CLOSE = [[
+    local key = self:GetAttribute("wkey")
+    self:SetAttribute("wopen", nil)
+    self:SetAttribute("wkey", nil)
+    self:SetAttribute("wpick", nil)
+    self:SetAttribute("wheld-UP", nil)
+    self:SetAttribute("wheld-RIGHT", nil)
+    self:SetAttribute("wheld-DOWN", nil)
+    self:SetAttribute("wheld-LEFT", nil)
+    self:ClearBindings()
+    local w = self:GetFrameRef("wheel")
+    if w then w:Hide() end
+    local trig = self:GetFrameRef("trig")
+    if trig then trig:SetAttribute("state-wheel", "") end
+    local r = key and self:GetFrameRef("router-" .. key)
+    if r then r:SetAttribute("dui-open", nil) end
+]]
+
+-- A right stick tilt while a wheel is up: the place it points at is kept; once
+-- every tilt is let go (the stick back in the middle) that place is used.
+PadExtra.WHEEL_DIR_CLICK = [[
+    self:SetAttribute("type", nil)
+    local open = owner:GetAttribute("wopen")
+    if not open then return end
+    local pad = GetGamePadState()
+]] .. PICK .. [[
+    if i then owner:SetAttribute("wpick", i) end
+    local dir = self:GetAttribute("dui-dir")
+    owner:SetAttribute("wheld-" .. dir, down and true or nil)
+    if down then return end
+    if owner:GetAttribute("wheld-UP") or owner:GetAttribute("wheld-RIGHT")
+        or owner:GetAttribute("wheld-DOWN") or owner:GetAttribute("wheld-LEFT") then return end
+    i = owner:GetAttribute("wpick")
+    if not i then return end
+]] .. USE .. [[
+    owner:RunAttribute("_wclose")
+]]
+
 -- The router's press: which set the triggers pick, and that set's action.
 PadExtra.ON_CLICK = [[
     local pad = GetGamePadState()
+    -- A wheel up: an extra button pressed puts it away, and does nothing else.
+    if down and owner:GetAttribute("wopen") then
+        owner:RunAttribute("_wclose")
+        self:SetAttribute("type", nil)
+        self:SetAttribute("dui-swallow", true)
+        return
+    end
+    if not down and self:GetAttribute("dui-swallow") then
+        self:SetAttribute("dui-swallow", nil)
+        self:SetAttribute("type", nil)
+        return
+    end
+    local open = self:GetAttribute("dui-open")
+    if open and not down then
+        -- The wheel's button let go: the place the right stick points at, or,
+        -- with the stick in the middle, the wheel stays up (a tilt let go uses it).
+        self:SetAttribute("dui-open", nil)
+        self:SetAttribute("type", nil)
+]] .. PICK .. [[
+        if not i then return end
+]] .. USE .. [[
+        owner:RunAttribute("_wclose")
+        return
+    end
     local b = pad and pad.buttons
     local lt = b and b[self:GetAttribute("dui-lt") or 0] and true or false
     local rt = b and b[self:GetAttribute("dui-rt") or 0] and true or false
@@ -139,6 +234,36 @@ PadExtra.ON_CLICK = [[
     local kind = self:GetAttribute("dui-" .. set .. "-type")
     local value = self:GetAttribute("dui-" .. set .. "-value")
     local text = self:GetAttribute("dui-" .. set .. "-text")
+    if kind == "wheel" then
+        if not down then return end
+        -- A wheel up: until a place is used or the button is pressed again.
+        self:SetAttribute("dui-open", value)
+        owner:SetAttribute("wopen", value)
+        owner:SetAttribute("wkey", self:GetAttribute("dui-key"))
+        owner:SetAttribute("wpick", nil)
+        owner:SetBindingClick(true, "PADRSTICKUP", "DaylightUIPadWheelDirUP")
+        owner:SetBindingClick(true, "PADRSTICKRIGHT", "DaylightUIPadWheelDirRIGHT")
+        owner:SetBindingClick(true, "PADRSTICKDOWN", "DaylightUIPadWheelDirDOWN")
+        owner:SetBindingClick(true, "PADRSTICKLEFT", "DaylightUIPadWheelDirLEFT")
+        self:SetAttribute("useOnKeyDown", false)
+        self:SetAttribute("type", nil)
+        local w = owner:GetFrameRef("wheel")
+        if w then
+            local key = self:GetAttribute("dui-key")
+            local x, y = owner:GetAttribute("wx-" .. set .. "-" .. key), owner:GetAttribute("wy-" .. set .. "-" .. key)
+            if x and y then
+                w:ClearAllPoints()
+                w:SetPoint("CENTER", "$screen", "BOTTOMLEFT", x, y)
+            end
+            w:SetAttribute("wheel", value)
+            w:Show()
+        end
+        -- The triggers may be let go first: the button stays this router's.
+        local trig = owner:GetFrameRef("trig")
+        if trig then trig:SetAttribute("state-wheel", self:GetAttribute("dui-key")) end
+        return
+    end
+    if down then self:SetAttribute("useOnKeyDown", true) end
     self:SetAttribute("type", kind)
     self:SetAttribute("spell", kind == "spell" and value or nil)
     self:SetAttribute("item", kind == "item" and value or nil)
@@ -190,6 +315,7 @@ local function valid(a)
     if a.kind == "text" and type(a.text) == "string" and a.text ~= "" then return a end
     if a.kind == "game" and type(a.name) == "string" then return a end   -- a default only
     if a.kind == "bind" and PadExtra.COMMANDS[a.command] then return a end
+    if a.kind == "wheel" and PadExtra.Wheel(a.id) then return a end
     return nil
 end
 
@@ -281,6 +407,201 @@ function PadExtra.PutCursor(set, key, page)
     return PadExtra.Put(set, key, action, page)
 end
 
+-- ---------------------------------------------------------------- the wheels
+
+-- Wheels of the player's own: eight places each, opened by holding the extra
+-- button the wheel is put on; the right stick points at a place and letting go
+-- of the button uses it (with the stick in the middle, nothing). Per character
+-- and talent set: { list = { { id =, slots = { [1-8] = action } } }, next = id }.
+-- Places go round from the top, clockwise.
+PadExtra.WHEEL_SLOTS = 8
+PadExtra.WHEEL_ICON = "Interface\\Icons\\INV_Misc_Gear_01"
+PadExtra.WHEEL_DEAD = 0.5     -- how far the stick must point to pick a place (0-1)
+-- The game's own spell wheels' layout (FlyoutRadial.lua): places 60 px out,
+-- their icons 36 px.
+PadExtra.WHEEL_RADIUS = 60
+PadExtra.WHEEL_CELL = 40
+PadExtra.WHEEL_EMPTY = 0.35   -- an empty place's alpha without PadWheel (padHud.wheelEmpty)
+-- Pictures a wheel can show instead of its first place's (Wheels page).
+PadExtra.WHEEL_ICONS = {
+    { key = "gear", icon = "Interface\\Icons\\INV_Misc_Gear_01", name = "Gear" },
+    { key = "book", icon = "Interface\\Icons\\INV_Misc_Book_09", name = "Book" },
+    { key = "orb", icon = "Interface\\Icons\\INV_Misc_Orb_01", name = "Orb" },
+    { key = "shield", icon = "Interface\\Icons\\INV_Shield_06", name = "Shield" },
+    { key = "sword", icon = "Interface\\Icons\\INV_Sword_04", name = "Sword" },
+    { key = "star", icon = "Interface\\Icons\\Spell_Holy_SealOfMight", name = "Star" },
+    { key = "bag", icon = "Interface\\Icons\\INV_Misc_Bag_08", name = "Bag" },
+    { key = "food", icon = "Interface\\Icons\\INV_Misc_Food_14", name = "Food" },
+    { key = "potion", icon = "Interface\\Icons\\INV_Potion_51", name = "Potion" },
+    { key = "rune", icon = "Interface\\Icons\\INV_Misc_Rune_01", name = "Rune" },
+    { key = "speed", icon = "Interface\\Icons\\Spell_Nature_Swiftness", name = "Speed" },
+    { key = "horse", icon = "Interface\\Icons\\Ability_Mount_RidingHorse", name = "Mount" },
+    { key = "key", icon = "Interface\\Icons\\INV_Misc_Key_03", name = "Key" },
+    { key = "map", icon = "Interface\\Icons\\INV_Misc_Map_01", name = "Map" },
+    { key = "heal", icon = "Interface\\Icons\\Spell_Holy_Heal", name = "Heal" },
+    { key = "fire", icon = "Interface\\Icons\\Spell_Fire_Fire", name = "Fire" },
+    { key = "frost", icon = "Interface\\Icons\\Spell_Frost_FrostBolt02", name = "Frost" },
+    { key = "shadow", icon = "Interface\\Icons\\Spell_Shadow_ShadowBolt", name = "Shadow" },
+    { key = "nature", icon = "Interface\\Icons\\Spell_Nature_Lightning", name = "Lightning" },
+    { key = "holy", icon = "Interface\\Icons\\Spell_Holy_HolyBolt", name = "Light" },
+    { key = "shout", icon = "Interface\\Icons\\Ability_Warrior_BattleShout", name = "Shout" },
+    { key = "stealth", icon = "Interface\\Icons\\Ability_Stealth", name = "Stealth" },
+    { key = "dragon", icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01", name = "Dragon" },
+    { key = "gem", icon = "Interface\\Icons\\INV_Misc_Gem_Ruby_01", name = "Gem" },
+    { key = "ring", icon = "Interface\\Icons\\INV_Jewelry_Ring_03", name = "Ring" },
+    { key = "coin", icon = "Interface\\Icons\\INV_Misc_Coin_01", name = "Coin" },
+    { key = "herb", icon = "Interface\\Icons\\INV_Misc_Herb_10", name = "Herb" },
+    { key = "pick", icon = "Interface\\Icons\\INV_Pick_02", name = "Pick" },
+    { key = "chicken", icon = "Interface\\Icons\\Spell_Magic_PolymorphChicken", name = "Chicken" },
+    { key = "question", icon = "Interface\\Icons\\INV_Misc_QuestionMark", name = "Question mark" },
+    { key = "bow", icon = "Interface\\Icons\\INV_Weapon_Bow_07", name = "Bow" },
+    { key = "staff", icon = "Interface\\Icons\\INV_Staff_08", name = "Staff" },
+    { key = "axe", icon = "Interface\\Icons\\INV_Axe_04", name = "Axe" },
+    { key = "mace", icon = "Interface\\Icons\\INV_Mace_01", name = "Mace" },
+    { key = "helm", icon = "Interface\\Icons\\INV_Helmet_03", name = "Helm" },
+    { key = "fish", icon = "Interface\\Icons\\INV_Misc_Fish_02", name = "Fish" },
+    { key = "bandage", icon = "Interface\\Icons\\INV_Misc_Bandage_15", name = "Bandage" },
+    { key = "scroll", icon = "Interface\\Icons\\INV_Scroll_03", name = "Scroll" },
+    { key = "skull", icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", name = "Skull" },
+}
+local function wheelStore(make)
+    local DB = DUI.DB
+    local c = DB and DB.Character and DB.Character()
+    if type(c) ~= "table" then return nil end
+    if type(c.padWheels) ~= "table" then
+        if not make then return nil end
+        c.padWheels = {}
+    end
+    local group = DB.SpecGroup and DB.SpecGroup() or 1
+    local w = c.padWheels[group]
+    if type(w) ~= "table" or type(w.list) ~= "table" then
+        if not make then return nil end
+        w = { list = {}, next = 1 }
+        c.padWheels[group] = w
+    end
+    return w
+end
+function PadExtra.Wheels()
+    local w = wheelStore(false)
+    return w and w.list or {}
+end
+function PadExtra.Wheel(id)
+    if type(id) ~= "number" then return nil end
+    for _, wheel in ipairs(PadExtra.Wheels()) do
+        if wheel.id == id then return wheel end
+    end
+    return nil
+end
+PadExtra.WHEEL_MAX = 12
+-- Named by their place in the list: Wheel 1, Wheel 2...
+function PadExtra.WheelName(id)
+    for i, wheel in ipairs(PadExtra.Wheels()) do
+        if wheel.id == id then return string.format(L["Wheel %d"], i) end
+    end
+    return L["Wheel"]
+end
+-- The extra button a wheel is on ("LT + LB"), or nil.
+PadExtra.SET_PRESS = { top = "", left = "LT + ", right = "RT + ", bottom = "LT + RT + " }
+function PadExtra.WheelPlace(id)
+    local t = store(false)
+    if not t then return nil end
+    local best
+    for k, a in pairs(t) do
+        if type(a) == "table" and a.kind == "wheel" and a.id == id then
+            local set, key, page = string.match(k, "^(%a+)%.(%w+)@?(%d*)$")
+            if set and PadExtra.SET_PRESS[set] and PadExtra.Has(set, key) then
+                local text = PadExtra.SET_PRESS[set] .. key
+                if page ~= "" then text = text .. " " .. string.format(L["(page %s)"], page) end
+                if not best or text < best then best = text end
+            end
+        end
+    end
+    return best
+end
+function PadExtra.NewWheel()
+    local w = wheelStore(true)
+    if not w or #w.list >= PadExtra.WHEEL_MAX then return nil end
+    local id = type(w.next) == "number" and w.next or (#w.list + 1)
+    w.next = id + 1
+    w.list[#w.list + 1] = { id = id, slots = {} }
+    applySoon()
+    return id
+end
+-- Gone from every extra button holding it too.
+function PadExtra.RemoveWheel(id)
+    local w = wheelStore(false)
+    if not w then return false end
+    for i, wheel in ipairs(w.list) do
+        if wheel.id == id then
+            table.remove(w.list, i)
+            local t = store(false)
+            for k, a in pairs(t or {}) do
+                if type(a) == "table" and a.kind == "wheel" and a.id == id then t[k] = nil end
+            end
+            applySoon()
+            return true
+        end
+    end
+    return false
+end
+-- The action that puts a wheel on an extra button.
+function PadExtra.WheelAction(id)
+    if not PadExtra.Wheel(id) then return nil end
+    return { kind = "wheel", id = id }
+end
+-- A wheel's picture: one picked on the Wheels page (a place's, or one of
+-- WHEEL_ICONS), else its first filled place's.
+function PadExtra.WheelIcon(id)
+    local wheel = PadExtra.Wheel(id)
+    if not wheel then return nil end
+    local pick = wheel.icon
+    local place = type(pick) == "string" and tonumber(string.match(pick, "^p(%d)$"))
+    if place then
+        local tex = PadExtra.Look(PadExtra.WheelSlot(id, place))
+        if tex then return tex end
+    end
+    for _, c in ipairs(PadExtra.WHEEL_ICONS) do
+        if c.key == pick then return c.icon end
+    end
+    for i = 1, PadExtra.WHEEL_SLOTS do
+        local tex = PadExtra.Look(PadExtra.WheelSlot(id, i))
+        if tex then return tex end
+    end
+    return PadExtra.WHEEL_ICON
+end
+function PadExtra.SetWheelIcon(id, key)
+    local wheel = PadExtra.Wheel(id)
+    if not wheel then return false end
+    wheel.icon = (key ~= "first") and key or nil
+    applySoon()
+    return true
+end
+function PadExtra.WheelSlot(id, i)
+    local wheel = PadExtra.Wheel(id)
+    return wheel and type(wheel.slots) == "table" and valid(wheel.slots[i]) or nil
+end
+-- What's on the cursor onto a place (nil: emptied).
+function PadExtra.PutWheel(id, i, action)
+    local wheel = PadExtra.Wheel(id)
+    if not wheel or type(i) ~= "number" or i < 1 or i > PadExtra.WHEEL_SLOTS then return false end
+    action = valid(action)
+    if action and action.kind == "wheel" then return false end
+    if type(wheel.slots) ~= "table" then wheel.slots = {} end
+    local copy = nil
+    if action then
+        copy = {}
+        for k, v in pairs(action) do copy[k] = v end
+    end
+    wheel.slots[i] = copy
+    applySoon()
+    return true
+end
+function PadExtra.PutWheelCursor(id, i)
+    local action = PadExtra.FromCursor()
+    if not action then return false end
+    return PadExtra.PutWheel(id, i, action)
+end
+
 -- Every key of this talent set, on every page, back to how it starts.
 function PadExtra.Reset()
     local t = store(false)
@@ -296,20 +617,27 @@ function PadExtra.RankUp(newID)
     local RU = ns.RankUp
     local DB = DUI.DB
     local c = DB and DB.Character and DB.Character()
-    if not RU or type(c) ~= "table" or type(c.padExtra) ~= "table" then return 0 end
+    if not RU or type(c) ~= "table" or (type(c.padExtra) ~= "table" and type(c.padWheels) ~= "table") then return 0 end
     local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(newID)
     local r = RU.RankOf(newID)
     if type(name) ~= "string" or not r or r < 2 then return 0 end
     local n = 0
-    for group, t in pairs(c.padExtra) do
+    local function up(a)
+        if type(a) == "table" and a.kind == "spell" and type(a.id) == "number" and a.id ~= newID
+            and C_Spell.GetSpellName(a.id) == name and RU.RankOf(a.id) == r - 1 then
+            a.id = newID
+            n = n + 1
+        end
+    end
+    for group, t in pairs(type(c.padExtra) == "table" and c.padExtra or {}) do
         if group ~= "v" and type(t) == "table" then
-            for _, a in pairs(t) do
-                if type(a) == "table" and a.kind == "spell" and type(a.id) == "number" and a.id ~= newID
-                    and C_Spell.GetSpellName(a.id) == name and RU.RankOf(a.id) == r - 1 then
-                    a.id = newID
-                    n = n + 1
-                end
-            end
+            for _, a in pairs(t) do up(a) end
+        end
+    end
+    -- The player's wheels' places too.
+    for _, w in pairs(type(c.padWheels) == "table" and c.padWheels or {}) do
+        for _, wheel in ipairs(type(w) == "table" and type(w.list) == "table" and w.list or {}) do
+            for _, a in pairs(type(wheel.slots) == "table" and wheel.slots or {}) do up(a) end
         end
     end
     if n > 0 then applySoon() end
@@ -329,6 +657,8 @@ function PadExtra.Look(a)
     elseif a.kind == "macro" then
         local _, tex = GetMacroInfo(a.name)
         return tex
+    elseif a.kind == "wheel" then
+        return PadExtra.WheelIcon(a.id)
     end
     return a.icon
 end
@@ -425,6 +755,7 @@ local function secure(a)
     if a.kind == "toy" then return "toy", a.id end
     if a.kind == "macro" then return "macro", a.name end
     if a.kind == "game" or a.kind == "bind" then return nil end   -- a binding does it
+    if a.kind == "wheel" then return "wheel", a.id end
     return "macro", nil, a.text
 end
 
@@ -446,6 +777,8 @@ local followAll, tintAll     -- below
 -- stops): the triggers, the page, the held set, the pictures' sizes, and every
 -- PadExtra.TINT_EVERY range and power.
 local waited, tinted = 0, 0
+local placed = 0
+local wheelsSet = {}   -- the wheel ids whose places are on the header now
 local function tick(_, dt)
     dt = dt or 0
     waited, tinted = waited + dt, tinted + dt
@@ -461,6 +794,11 @@ local function tick(_, dt)
         DUI.SafeCall(PadExtra.PaintGlyphs)
     end
     DUI.SafeCall(followAll)
+    placed = placed + PadExtra.POLL
+    if placed >= PadExtra.WHEEL_PLACE_EVERY and not InCombatLockdown() and next(wheelsSet) then
+        placed = 0
+        DUI.SafeCall(PadExtra.PlaceWheels)
+    end
     if tinted >= PadExtra.TINT_EVERY then
         tinted = 0
         DUI.SafeCall(tintAll)
@@ -480,9 +818,21 @@ local function build()
         local r = CreateFrame("Button", PadExtra.ROUTER .. key, UIParent, "SecureActionButtonTemplate")
         r:RegisterForClicks("AnyDown", "AnyUp")
         r:SetAttribute("useOnKeyDown", true)
+        r:SetAttribute("dui-key", key)
         SecureHandlerWrapScript(r, "OnClick", header, PadExtra.ON_CLICK)
+        SecureHandlerSetFrameRef(header, "router-" .. key, r)
         routers[key] = r
     end
+    header:SetAttribute("_wclose", PadExtra.WHEEL_CLOSE)
+    for _, d in ipairs(PadExtra.WHEEL_DIRS) do
+        local b = CreateFrame("Button", PadExtra.WHEEL_DIR_BUTTON .. d, UIParent, "SecureActionButtonTemplate")
+        b:RegisterForClicks("AnyDown", "AnyUp")
+        b:SetAttribute("useOnKeyDown", false)
+        b:SetAttribute("dui-dir", d)
+        SecureHandlerWrapScript(b, "OnClick", header, PadExtra.WHEEL_DIR_CLICK)
+    end
+    SecureHandlerSetFrameRef(header, "wheel", PadExtra.BuildWheel())
+    header:SetAttribute("dead", PadExtra.WHEEL_DEAD * PadExtra.WHEEL_DEAD)
 end
 
 -- Every set's action onto the routers. Out of a fight only.
@@ -490,6 +840,7 @@ apply = function()
     if not header then return end
     if InCombatLockdown() then return DUI.AfterCombat(apply, "padextra:apply") end
     local on = PadExtra.On()
+    PadExtra.SyncAxis()
     applied = PadExtra.Page()
     local lt, rt = padIndex(Pad.TriggerKey("LT")), padIndex(Pad.TriggerKey("RT"))
     for key, r in pairs(routers) do
@@ -504,11 +855,37 @@ apply = function()
             r:SetAttribute("dui-" .. set .. "-text", text)
         end
     end
+    -- Every wheel's places, read by the router holding one when it's let go.
+    header:SetAttribute("rstick", PadExtra.RightStick())
+    for _, id in ipairs(wheelsSet) do
+        for i = 1, PadExtra.WHEEL_SLOTS do
+            for _, part in ipairs({ "type", "value", "text" }) do
+                header:SetAttribute("wheel-" .. id .. "-" .. i .. "-" .. part, nil)
+            end
+        end
+    end
+    wheelsSet = {}
+    for _, wheel in ipairs(on and PadExtra.Wheels() or {}) do
+        wheelsSet[#wheelsSet + 1] = wheel.id
+        for i = 1, PadExtra.WHEEL_SLOTS do
+            local a = PadExtra.WheelSlot(wheel.id, i)
+            local kind, value, text
+            if a then kind, value, text = secure(a) end
+            local pre = "wheel-" .. wheel.id .. "-" .. i .. "-"
+            header:SetAttribute(pre .. "type", kind)
+            header:SetAttribute(pre .. "value", value)
+            header:SetAttribute(pre .. "text", text)
+        end
+    end
     if trig then
         trigMine()
         trig:Execute([[ self:RunAttribute("_apply") ]])
     end
     PadExtra.Paint()
+    PadExtra.PaintWheel()
+    -- The Wheels page says where each wheel is.
+    local P = DUI.OptionsPanel
+    if P and P.IsShown and P.IsShown() and P.Refresh then DUI.SafeCall(P.Refresh) end
 end
 applySoon = DUI.Soon(function() DUI.SafeCall(apply) end)
 PadExtra.Apply = apply
@@ -549,12 +926,35 @@ local function emulate(on)
         local saved, root = emulateStore(false)
         if not saved then return end
         for cvar, v in pairs(saved) do
-            if GetCVar(cvar) == "none" then SetCVar(cvar, v) end
+            local mine = cvar == PadExtra.AXIS_CVAR and "1" or "none"
+            if GetCVar(cvar) == mine then SetCVar(cvar, v) end
         end
         root.padExtraEmulate = nil
     end
 end
 PadExtra.GiveBack = function() emulate(false) end
+
+-- The sticks' tilts as keys, only while the player has a wheel (with the extras
+-- on): what it was is kept with the others above and given back the same way.
+local function axis(want)
+    if type(GetCVar) ~= "function" or type(SetCVar) ~= "function" then return end
+    local cvar = PadExtra.AXIS_CVAR
+    if want then
+        local v = GetCVar(cvar)
+        if v == nil or v == "1" then return end
+        local saved = emulateStore(true)
+        if not saved then return end
+        saved[cvar] = v
+        SetCVar(cvar, "1")
+    else
+        local saved, root = emulateStore(false)
+        if not (saved and saved[cvar] ~= nil) then return end
+        if GetCVar(cvar) == "1" then SetCVar(cvar, saved[cvar]) end
+        saved[cvar] = nil
+        if not next(saved) then root.padExtraEmulate = nil end
+    end
+end
+function PadExtra.SyncAxis() axis(PadExtra.On() and #PadExtra.Wheels() > 0) end
 
 -- On or off, from the setting, the controller mode and Daylight UI's bars.
 -- Which keys are on the routers ("router") and which are left to the game's own
@@ -684,6 +1084,8 @@ PadExtra.TRIG_APPLY = [[
     elseif self:GetAttribute("mine-" .. set .. "-RB") then
         self:SetBindingClick(true, self:GetAttribute("stick-RB"), self:GetAttribute("router-RB"))
     end
+    local wk = self:GetAttribute("state-wheel")
+    if wk and wk ~= "" then self:SetBindingClick(true, self:GetAttribute("stick-" .. wk), self:GetAttribute("router-" .. wk)) end
     local n = self:GetAttribute("face") or 0
     self:SetAttribute("set", set)
     if self:GetAttribute("uifocus") then return end
@@ -815,6 +1217,10 @@ local function buildTriggers()
         t:SetAttribute("pass-" .. i, p:GetName())
     end
     t:SetAttribute("_apply", PadExtra.TRIG_APPLY)
+    -- A wheel held (state-wheel = its key) keeps that key on its router whatever
+    -- the triggers do, so letting go of it reaches the wheel.
+    t:SetAttribute("_onstate-wheel", [[ self:RunAttribute("_apply") ]])
+    SecureHandlerSetFrameRef(header, "trig", t)
     t:SetAttribute("_onstate-vehicle", [[
         if newstate == "1" then self:SetAttribute("gamekeys", 1) end
         self:RunAttribute("_apply")
@@ -1181,6 +1587,7 @@ end
 function PadExtra.Paint()
     local on = PadExtra.On()
     if on then buildRows() end
+    if on then DUI.SafeCall(PadExtra.PlaceWheels) end
     for _, row in pairs(rows) do
         row:SetShown(on)
         if on then
@@ -1207,6 +1614,209 @@ function PadExtra.Paint()
 end
 local paintSoon = DUI.Soon(function() DUI.SafeCall(PadExtra.Paint) end)
 
+-- ---------------------------------------------------------------- a wheel on screen
+
+-- The wheel held up: laid out as the game's spell wheels (eight places round a
+-- middle) and dressed as Daylight UI dresses those (PadWheel.DressFlyout), over
+-- the button it is on. Shown and hidden by the routers (secure, so in a fight
+-- too); its pictures and the place the right stick points at are drawn here.
+-- While it is up the right stick picks, it doesn't turn the camera.
+local wheelFrame
+
+-- The place a stick at x, y points at (1 at the top, clockwise), or nil.
+function PadExtra.WheelPick(x, y)
+    if type(x) ~= "number" or type(y) ~= "number" then return nil end
+    if x * x + y * y < PadExtra.WHEEL_DEAD * PadExtra.WHEEL_DEAD then return nil end
+    local a = math.atan2(x, y)
+    if a < 0 then a = a + 2 * math.pi end
+    return math.floor(a / (math.pi / 4) + 0.5) % 8 + 1
+end
+
+local function dressed() return ns.PadWheel and ns.PadWheel.FlyBack and ns.PadWheel.FlyBack(wheelFrame) end
+
+local function paintWheelPick(f, i)
+    f.pick = i
+    for n, c in ipairs(f.cells) do c.isSelected = n == i end
+    f.selection = i and f.cells[i] or nil
+    if dressed() then return end   -- the themed look lights it (PadWheel's flyout look)
+    for n, c in ipairs(f.cells) do
+        c:SetScale(n == i and 1.2 or 1)
+    end
+end
+
+local function paintWheel(f)
+    local id = tonumber(f:GetAttribute("wheel"))
+    for i, c in ipairs(f.cells) do
+        local a = id and PadExtra.WheelSlot(id, i) or nil
+        local tex = PadExtra.Look(a)
+        c.icon:SetTexture(tex)
+        c.icon:SetShown(tex ~= nil)
+        local empty = ns.PadWheel and ns.PadWheel.EmptyAlpha and ns.PadWheel.EmptyAlpha() or PadExtra.WHEEL_EMPTY
+        c:SetAlpha(tex and 1 or empty)
+        c:SetShown(tex ~= nil or empty > 0)
+        DUI.SafeCall(PadExtra.Sweep, c.cooldown, a)
+    end
+    paintWheelPick(f, nil)
+    if ns.PadWheel and ns.PadWheel.DressFlyout then DUI.SafeCall(ns.PadWheel.DressFlyout, f) end
+    f.disc:SetShown(not dressed())
+end
+PadExtra.PaintWheel = function() if wheelFrame and wheelFrame:IsShown() then paintWheel(wheelFrame) end end
+
+function PadExtra.BuildWheel()
+    if wheelFrame then return wheelFrame end
+    local Style = DUI.Style
+    local r, cell = PadExtra.WHEEL_RADIUS, PadExtra.WHEEL_CELL
+    local size = 2 * r + cell
+    local f = CreateFrame("Frame", "DaylightUIPadCustomWheel", UIParent, "SecureHandlerBaseTemplate")
+    f:SetFrameStrata("DIALOG")
+    f:SetSize(size, size)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    f:Hide()
+    -- Only while the themed look is off: a plain disc.
+    f.disc = f:CreateTexture(nil, "BACKGROUND")
+    f.disc:SetPoint("CENTER")
+    f.disc:SetSize(size + 16, size + 16)
+    f.disc:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    local fill = Style.BackColor(nil)
+    f.disc:SetVertexColor(fill[1], fill[2], fill[3], Style.BackAlpha(nil))
+    f.cells, f.buttons = {}, {}
+    for i = 1, PadExtra.WHEEL_SLOTS do
+        local c = CreateFrame("Button", nil, f)
+        c:SetSize(cell, cell)
+        local a = (i - 1) * math.pi / 4
+        c:SetPoint("CENTER", f, "CENTER", math.floor(r * math.sin(a) + 0.5), math.floor(r * math.cos(a) + 0.5))
+        c:EnableMouse(false)
+        c.icon = c:CreateTexture(nil, "ARTWORK")
+        c.icon:SetAllPoints()
+        c.cooldown = CreateFrame("Cooldown", nil, c, "CooldownFrameTemplate")
+        c.cooldown:SetAllPoints(c.icon)
+        f.cells[i] = c
+        f.buttons[i] = c
+    end
+    -- The right stick: shows the place it points at, and turns no camera meanwhile.
+    -- It keeps the stick (never passes it on): its own frame, apart from the one
+    -- below, which passes every button on.
+    local listen = CreateFrame("Frame", nil, f)
+    listen:SetAllPoints()
+    if listen.EnableGamePadStick then listen:EnableGamePadStick(true) end
+    if listen.SetPropagateKeyboardInput then listen:SetPropagateKeyboardInput(false) end
+    listen:SetScript("OnGamePadStick", function(_, stick, x, y)
+        if stick == "Camera" then
+            local i = PadExtra.WheelPick(x, y)
+            local was = f.pick
+            if i ~= was then paintWheelPick(f, i) end
+            -- The bind prompt's wheel: a tilt let go puts it on, as using does.
+            if was and not i and f.onFlick then DUI.SafeCall(f.onFlick, was) end
+            return false
+        end
+        return true
+    end)
+    -- Any other button puts a wheel away, as the game's do (out of a fight: in
+    -- one only its own button and the stick do).
+    local buttons = CreateFrame("Frame", nil, f)
+    buttons:SetAllPoints()
+    buttons:EnableGamePadButton(true)
+    if buttons.SetPropagateKeyboardInput then buttons:SetPropagateKeyboardInput(true) end
+    buttons:SetScript("OnGamePadButtonDown", function(self, k)
+        if f.onFlick or InCombatLockdown() or not header then return end
+        local key = header:GetAttribute("wkey")
+        if not key or k == PadExtra.KEYS[key] or string.find(k, "STICK", 1, true) then return end
+        SecureHandlerExecute(header, [[ self:RunAttribute("_wclose") ]])
+    end)
+    f:HookScript("OnShow", function(self)
+        DUI.SafeCall(paintWheel, self)
+        if DUI.Sound then DUI.Sound.Play("open") end
+    end)
+    f:HookScript("OnAttributeChanged", function(self, name)
+        if name == "wheel" and self:IsShown() then DUI.SafeCall(paintWheel, self) end
+    end)
+    wheelFrame = f
+    -- Dressed now, out of a fight: a button first dressed in one waits for its end.
+    if ns.PadWheel and ns.PadWheel.DressFlyout then DUI.SafeCall(ns.PadWheel.DressFlyout, f) end
+    return f
+end
+
+-- Where a set's key's wheel opens: over its picture, kept on the screen. In the
+-- wheel's own units, from the screen's bottom left. Out of a fight only.
+function PadExtra.WheelSpot(set, key)
+    local f = PadExtra.BuildWheel()
+    local row = rows[set]
+    local spot = row and row.byKey and row.byKey[key]
+    local fs = f:GetEffectiveScale()
+    local W, H = UIParent:GetWidth() * UIParent:GetEffectiveScale() / fs, UIParent:GetHeight() * UIParent:GetEffectiveScale() / fs
+    local x, y
+    if spot and spot.GetCenter then
+        local cx, cy = spot:GetCenter()
+        if cx and cy then
+            local ss = spot:GetEffectiveScale()
+            x, y = cx * ss / fs, cy * ss / fs
+        end
+    end
+    x, y = x or W / 2, y or H / 2
+    local half = (f:GetWidth() or 0) / 2 + 12
+    x = math.max(half, math.min(W - half, x))
+    y = math.max(half, math.min(H - half, y))
+    return math.floor(x + 0.5), math.floor(y + 0.5)
+end
+
+-- Every set's key's spot onto the header, read by the router opening a wheel.
+-- A wheel opens while its set is held up (bigger, moved), so a set's spots are
+-- taken while it is held; until it has been, at rest. Kept up to date (tick),
+-- and once more as a fight starts, when nothing may change any more.
+local wheelSpots = {}   -- set -> true once taken while held
+local function placeWheels()
+    if not header or InCombatLockdown() then return end
+    local held = ns.PadBars.Held and ns.PadBars.Held()
+    for _, set in ipairs(PadExtra.SETS) do
+        local now = set == held
+        if now or not wheelSpots[set] then
+            if now then wheelSpots[set] = true end
+            for key in pairs(PadExtra.KEYS) do
+                local x, y = PadExtra.WheelSpot(set, key)
+                local ax, ay = "wx-" .. set .. "-" .. key, "wy-" .. set .. "-" .. key
+                if header:GetAttribute(ax) ~= x then header:SetAttribute(ax, x) end
+                if header:GetAttribute(ay) ~= y then header:SetAttribute(ay, y) end
+            end
+        end
+    end
+end
+PadExtra.PlaceWheels = placeWheels
+PadExtra.WHEEL_PLACE_EVERY = 0.25   -- seconds between two looks at the spots
+
+-- The bind prompt's wheel: put up over its button, the right stick picking; let
+-- go, the place picked (nil: none). Out of a fight only.
+function PadExtra.WheelOpen(id, set, key, onFlick)
+    if InCombatLockdown() or not PadExtra.Wheel(id) then return false end
+    local f = PadExtra.BuildWheel()
+    f.onFlick = onFlick
+    local x, y = PadExtra.WheelSpot(set, key)
+    f:ClearAllPoints()
+    f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+    f:SetAttribute("wheel", id)
+    f:Show()
+    return true
+end
+-- The place pointed at now; put away unless keep (and nothing is pointed at).
+function PadExtra.WheelClose(keep)
+    if not wheelFrame then return nil end
+    local i = wheelFrame.pick
+    if keep and not i then return nil end
+    wheelFrame.onFlick = nil
+    if not InCombatLockdown() then wheelFrame:Hide() end
+    return i
+end
+
+-- The right stick's place in the game's stick list (GetGamePadState().sticks).
+function PadExtra.RightStick()
+    local G = C_GamePad
+    if type(G) == "table" and type(G.StickIndexToConfigName) == "function" then
+        for i = 0, 3 do
+            if G.StickIndexToConfigName(i) == "Camera" then return i + 1 end
+        end
+    end
+    return 2
+end
+
 -- ---------------------------------------------------------------- the bind prompt
 
 -- Pad.BindAction's prompt: L3 / R3 put the action on the set the triggers pick.
@@ -1219,6 +1829,15 @@ Pad.Extra = {
     -- Emptied from the prompt's clear mode: really empty, not the game's own.
     Clear = function(set, key, page) return PadExtra.Put(set, key, nil, page) end,
     Rebind = function() refresh() end,
+    -- The wheel on a set's key, if one is: the prompt then fills its places.
+    WheelOn = function(set, key, page)
+        local a = PadExtra.Get(set, key, page)
+        return a and a.kind == "wheel" and a.id or nil
+    end,
+    WheelOpen = function(id, set, key, onFlick) return PadExtra.WheelOpen(id, set, key, onFlick) end,
+    WheelClose = function(keep) return PadExtra.WheelClose(keep) end,
+    PutWheel = function(id, i) return PadExtra.PutWheelCursor(id, i) end,
+    ClearWheel = function(id, i) return PadExtra.PutWheel(id, i, nil) end,
     -- The picture of what's on a set's key, or nil.
     Look = function(set, key, page)
         local a = PadExtra.Get(set, key, page)
@@ -1239,10 +1858,13 @@ for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "GAME_PAD_CONFIGS_CHANGED", "G
 end
 -- The game's Shift, Ctrl and Alt settings go back at every logout and reload
 -- (the next login takes them again while this is on).
-DUI.RegisterEvent("PLAYER_LOGOUT", function() DUI.SafeCall(emulate, false) end)
+DUI.RegisterEvent("PLAYER_LOGOUT", function()
+    DUI.SafeCall(emulate, false)
+end)
 -- A fight starts: the sticks go where they stay for it while that is still
 -- allowed (each to its router unless this page has nothing put on it).
 DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    DUI.SafeCall(PadExtra.PlaceWheels)
     fighting = true
     DUI.SafeCall(sync, false, true)
 end)

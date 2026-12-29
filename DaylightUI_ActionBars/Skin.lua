@@ -377,10 +377,18 @@ function Skin.LookFor(key)
             shape = Skin.ShapeOf(shared) or (key ~= "pad" and "circle" or nil)
         end
         L = shared
-        if shape and shared.shape ~= shape then
+        -- The wheels' own changes (Controller › Wheels, barLooks.padWheel) on top,
+        -- their shape included.
+        local db2 = key == "padWheel" and ns.Settings()
+        local over = db2 and type(db2.barLooks) == "table" and db2.barLooks.padWheel
+        if type(over) ~= "table" or next(over) == nil then over = nil end
+        if (shape and shared.shape ~= shape) or over then
             L = {}
             for k, v in pairs(shared) do L[k] = v end
-            L.shape = shape
+            if shape then L.shape = shape end
+            for k, v in pairs(over or {}) do
+                if shared[k] ~= nil and type(v) == type(shared[k]) then L[k] = v end
+            end
         end
         looks[key] = L
         return L

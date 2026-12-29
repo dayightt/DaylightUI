@@ -3950,11 +3950,48 @@ end
 -- A key press by the player. Its override binding goes first, as in the client
 -- (a click binding clicks the named button as a hardware event, with its secure
 -- part untainted). Otherwise the command's own function from stub.commands runs.
+-- A key pressed and let go. A button bound to it that takes both its down and
+-- up clicks ("AnyDown", "AnyUp") gets both, as the game sends them.
+local function bothWays(b)
+    local down, up = false, false
+    for _, t in ipairs(b.__clickTypes or {}) do
+        if t == "AnyDown" then down = true elseif t == "AnyUp" then up = true end
+    end
+    return down and up
+end
+function stub.KeyClick(b, button, down)
+    stub.hardware = (stub.hardware or 0) + 1
+    for _, name in ipairs({ "PreClick", "OnClick", "PostClick" }) do
+        local fn = b.__scripts[name]
+        if fn then
+            local ok, err = pcall(fn, b, button or "LeftButton", down)
+            if not ok then stub.hardware = stub.hardware - 1; error(err, 0) end
+        end
+    end
+    stub.hardware = stub.hardware - 1
+end
+-- Only the press, or only the release, of a key with a button bound to it.
+function stub.KeyDown(key)
+    local o = assert(stub.overrides[key] and stub.overrides[key].click, "nothing clicked by " .. key)
+    stub.KeyClick(_G[o], stub.overrides[key].button, true)
+end
+function stub.KeyUp(key)
+    local o = assert(stub.overrides[key] and stub.overrides[key].click, "nothing clicked by " .. key)
+    stub.KeyClick(_G[o], stub.overrides[key].button, false)
+end
 function stub.PressKey(key)
     local o = stub.overrides[key]
     if o and o.click then
         local b = _G[o.click]
         assert(type(b) == "table", "no button " .. tostring(o.click))
+        if bothWays(b) and not b.__protected then
+            stub.KeyClick(b, o.button, true)
+            -- The release goes to what the key is bound to by then.
+            local now = stub.overrides[key]
+            local after = now and now.click and _G[now.click]
+            if after and after == b then stub.KeyClick(b, o.button, false) end
+            return
+        end
         b:Click(o.button or "LeftButton")
         return
     end

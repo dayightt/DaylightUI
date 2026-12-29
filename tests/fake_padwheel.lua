@@ -586,6 +586,8 @@ function F.OpenFlyout(f, n)
             bd:SetPoint("CENTER", x, y)
             bd:SetAtlas(CIRCLE.backdropAtlas, true)
         end
+        -- LayoutChildren: every circle shown, then hidden under each button.
+        for _, bd in ipairs(f.SlotBackdrops) do bd:Show() end
         for i, b in ipairs(list) do
             set(b, "style", CIRCLE)
             updateButtonArt(b)
@@ -593,6 +595,7 @@ function F.OpenFlyout(f, n)
             local x, y = segmentOffset(CIRCLE.offsetRadius, i)
             b:ClearAllPoints()
             b:SetPoint("CENTER", f, "CENTER", x, y)
+            if f.SlotBackdrops[i] then f.SlotBackdrops[i]:Hide() end
         end
         f:SetFrameStrata("DIALOG")
         f.Background:SetAtlas(CIRCLE.backgroundAtlas, true)

@@ -811,6 +811,54 @@ T.test("padwheel: the spell wheel's own art and pointer are unseen", function()
     done()
 end)
 
+T.test("padwheel: a spell wheel's empty places get an empty button in the look", function()
+    local DUI, g = setup()
+    local f = g.spell
+    WF.OpenFlyout(f, 3)
+    flyLook(f)
+    local slots = PW().FlySlots(f)
+    T.eq(#slots, 8)
+    for i = 1, 8 do
+        local empty = i > 3
+        T.eq(slots[i]:IsShown(), empty, "place " .. i)
+        if empty then
+            T.truthy(Skin().IsSkinned(slots[i]), "dressed like the wheel's buttons")
+            T.near(slots[i]:GetAlpha(), 0.35, 1e-6)
+            local point, rel = slots[i]:GetPoint(1)
+            T.eq(point, "CENTER"); T.eq(rel, f.SlotBackdrops[i], "on the game's circle")
+            T.near(slots[i]:GetWidth(), f.buttons[1]:GetWidth(), 0.5)
+        end
+    end
+    -- More spells next time: the places they fill lose their empty button.
+    WF.CloseFlyout(f)
+    WF.OpenFlyout(f, 5)
+    flyLook(f)
+    T.falsy(slots[4]:IsShown()); T.falsy(slots[5]:IsShown()); T.truthy(slots[6]:IsShown())
+    -- Empty places at 0: none shown.
+    DUI:Set("ActionBars", "padHud.wheelEmpty", 0)
+    flyLook(f)
+    for i = 1, 8 do T.falsy(slots[i]:IsShown(), "hidden " .. i) end
+    DUI:Set("ActionBars", "padHud.wheelEmpty", 0.6)
+    flyLook(f)
+    T.near(slots[8]:GetAlpha(), 0.6, 1e-6)
+    WF.CloseFlyout(f)
+    flyLook(f)
+    done()
+end)
+
+T.test("padwheel: the wheels' own look goes on top of All bars, round by default", function()
+    local DUI = setup()
+    DUI:Set("ActionBars", "look.shape", "square")
+    stub.RunTimers()
+    T.eq(Skin().LookFor("padWheel").shape, "circle", "round while the bars are square")
+    DUI:Set("ActionBars", "barLooks.padWheel", { shape = "hexagon", border = 4 })
+    stub.RunTimers()
+    local L = Skin().LookFor("padWheel")
+    T.eq(L.shape, "hexagon"); T.eq(L.border, 4)
+    T.eq(Skin().LookFor(nil).shape, "square", "the bars keep theirs")
+    done()
+end)
+
 T.test("padwheel: a button first seen in a fight is dressed after it", function()
     local _, g = setup()
     local f = g.spell
