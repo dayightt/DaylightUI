@@ -422,6 +422,8 @@ local function sort(n, lines, own, info, groups, pieces)
             if not mine then g.taken[i] = true end
             if right then
                 foot.money = right
+                -- "Vendor price x20": the coins are the stack's, so its count stays too.
+                foot.count = tonumber(t:match(" x(%d+)$"))
             elseif at then
                 foot.money = (left:sub(at + #word):gsub("^%s*:%s*", ""))
             end
@@ -652,7 +654,8 @@ function Items.Card(p, tip, data, n, lines, light, fade, compare)
     pieces.addons = Foreign.Part(p, "item", taken)
     -- A sell price alone (a quest reward has no durability) says what it is.
     pieces.foot = { has = (foot.durability or foot.money) ~= nil, draw = function()
-        Panel.Row(p, foot.durability or L["Vendor"], foot.money, Style.INK.VALUE, Style.INK.LABEL, Style.SIZE.small, Style.SIZE.body)
+        local vendor = foot.count and string.format(L["%s x%d"], L["Vendor"], foot.count) or L["Vendor"]
+        Panel.Row(p, foot.durability or vendor, foot.money, Style.INK.VALUE, Style.INK.LABEL, Style.SIZE.small, Style.SIZE.body)
     end }
     local any = ns.RichLayout.Run(p, "item", pieces)
     -- A compare's chips: what changes if you swap, last. They sit on the
