@@ -366,11 +366,13 @@ end
 function F.Step(dt)
     stub.RunTimers()
     stub.Advance(dt)
-    local f = EnumerateFrames()
+    -- Only the widgets with an OnUpdate: looking through all of them took most of
+    -- the controller tests' time.
+    local f = stub.NextUpdater()
     while f do
-        local fn = rawget(f, "__scripts") and f.__scripts.OnUpdate
+        local fn = f.__scripts.OnUpdate
         if fn and shown(f) then fn(f, dt) end
-        f = EnumerateFrames(f)
+        f = stub.NextUpdater(f)
     end
     stub.RunTimers()
 end
