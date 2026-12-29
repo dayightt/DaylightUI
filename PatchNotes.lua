@@ -12,7 +12,12 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", changed = {
+        { "Tooltips", "In the Rich look, item tooltips are much tidier at the top: the item level is one big number on the right, and slot, armor type, binding and Unique are one quiet line under the name instead of a pile of tags. On retail the upgrade track, like Myth 6/6, sits under the number", "both" },
+        { "Tooltips", "In the Rich look, toys say Toy and whether you have them already, and their cooldown gets its own line", "both" },
+    }, fixed = {
+        { "Tooltips", "In the Rich look, a socketed gem shows as a gem, with its picture and name, instead of looking like one of the item's own stats. An empty socket stands out, with how to fill it", "both" },
+    } },
     { version = "3.5", date = "2026-12-29", summary = "Fishing can fade the rest of your screen away, controllers get two more buttons on every set, and big raids and switching targets are easier on your frame rate. Plus a lot more in Korean, Russian and Simplified Chinese, and a big round of fixes for tooltips, chat and loot rolls.", new = {
         { "Fishing", "Immersive fishing: your buffs, minimap, info panel, quest tracker and chat fade away too while your line is in the water. Off until you turn it on under Automations > Scenes (thanks johannjahng)", "both" },
         { "Controller", "Extra buttons: press the left or right stick in for two more buttons on every set. Off until you turn it on under Controller > Action Bars (thanks lethevimlet)", "forever" },

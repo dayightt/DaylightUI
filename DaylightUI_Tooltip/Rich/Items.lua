@@ -1,5 +1,5 @@
 -- The rich card for an item: its icon in a quality outline and glow, the name
--- in its quality color with item level and slot tags, the base rows (armor,
+-- in its quality color with its level big beside it, the base rows (armor,
 -- damage), its stats one to a line, effects as sentences, its set, anything
 -- else the game says, then durability and sell price at the foot and the keys
 -- that do something for it. A compare tooltip gets a small card instead: what
@@ -21,7 +21,7 @@ ns.RichItems = Items
 Items.ICON = 44
 Items.PAD_TOP = 16
 Items.AFTER_HEADER = 10
-Items.TAG_GAP = 6       -- between the title and its tags
+Items.TAG_GAP = 6       -- between the header's words and another addon's tags
 Items.ROW_GAP = 5       -- one rhythm for every row
 Items.RULE_GAP = 8      -- each side of a rule
 Items.EPIC = 4          -- the quality light sweeps from here up
@@ -59,34 +59,9 @@ Items.ARMOR_COLORS = {
     [4] = { 1.00, 0.85, 0.50 }, -- plate, gold
 }
 
--- Every other tag reads its color from what it says, by the item's class
--- and subclass ids (every language): a recipe in its profession's color, a
--- weapon's type apart from an armor's, the slot by where it goes.
-Items.WEAPON_CLASS = Enum and Enum.ItemClass and Enum.ItemClass.Weapon or 2
+-- A recipe's profession in a color of its own, by its subclass.
 Items.RECIPE_CLASS = Enum and Enum.ItemClass and Enum.ItemClass.Recipe or 9
 Items.QUEST_CLASS = Enum and Enum.ItemClass and Enum.ItemClass.Questitem or 12
-Items.WEAPON_COLOR = { 1.00, 0.62, 0.50 }
-Items.CLASS_COLORS = {
-    [0] = { 0.58, 0.90, 0.58 },  -- consumable, green
-    [1] = { 0.86, 0.70, 0.52 },  -- container, leather brown
-    [2] = Items.WEAPON_COLOR,
-    [3] = { 0.98, 0.62, 0.86 },  -- gem, pink
-    [4] = { 1.00, 0.72, 0.68 },  -- armor, rose
-    [5] = { 0.78, 0.72, 1.00 },  -- reagent, lavender
-    [6] = { 0.92, 0.80, 0.60 },  -- projectile, sand
-    [7] = { 0.54, 0.80, 1.00 },  -- trade goods, sky
-    [8] = { 0.56, 0.94, 0.86 },  -- enhancement, mint
-    [9] = { 1.00, 0.84, 0.56 },  -- recipe, parchment
-    [11] = { 0.86, 0.70, 0.52 }, -- quiver, as a container
-    [12] = { 1.00, 0.82, 0.30 }, -- quest, the quest gold
-    [13] = { 0.96, 0.80, 0.42 }, -- key, brass
-    [15] = { 0.88, 0.80, 0.96 }, -- miscellaneous, lilac
-    [16] = { 0.62, 0.74, 1.00 }, -- glyph, ink blue
-    [17] = { 0.80, 0.92, 0.62 }, -- battle pet, leaf
-    [19] = { 0.98, 0.78, 0.36 }, -- profession tool, brass
-    [20] = { 0.96, 0.74, 0.56 }, -- housing, terracotta
-}
--- A recipe's profession.
 Items.RECIPE_COLORS = {
     [1] = { 0.96, 0.68, 0.42 },  -- leatherworking
     [2] = { 0.94, 0.64, 0.88 },  -- tailoring
@@ -100,30 +75,14 @@ Items.RECIPE_COLORS = {
     [10] = { 0.52, 0.92, 0.94 }, -- jewelcrafting
     [11] = { 0.62, 0.74, 1.00 }, -- inscription
 }
--- Where it goes: weapons, jewelry, worn armor, anything else.
-Items.SLOT_WEAPON = { 0.66, 0.80, 1.00 }
-Items.SLOT_JEWELRY = { 0.98, 0.62, 0.86 }
-Items.SLOT_ARMOR = { 1.00, 0.72, 0.68 }
-Items.SLOT_OTHER = { 0.92, 0.84, 0.66 }
-Items.SLOT_COLORS = {
-    INVTYPE_WEAPON = Items.SLOT_WEAPON, INVTYPE_2HWEAPON = Items.SLOT_WEAPON,
-    INVTYPE_WEAPONMAINHAND = Items.SLOT_WEAPON, INVTYPE_WEAPONOFFHAND = Items.SLOT_WEAPON,
-    INVTYPE_RANGED = Items.SLOT_WEAPON, INVTYPE_RANGEDRIGHT = Items.SLOT_WEAPON,
-    INVTYPE_THROWN = Items.SLOT_WEAPON, INVTYPE_SHIELD = Items.SLOT_WEAPON, INVTYPE_HOLDABLE = Items.SLOT_WEAPON,
-    INVTYPE_NECK = Items.SLOT_JEWELRY, INVTYPE_FINGER = Items.SLOT_JEWELRY, INVTYPE_TRINKET = Items.SLOT_JEWELRY,
-    INVTYPE_HEAD = Items.SLOT_ARMOR, INVTYPE_SHOULDER = Items.SLOT_ARMOR, INVTYPE_CHEST = Items.SLOT_ARMOR,
-    INVTYPE_ROBE = Items.SLOT_ARMOR, INVTYPE_WAIST = Items.SLOT_ARMOR, INVTYPE_LEGS = Items.SLOT_ARMOR,
-    INVTYPE_FEET = Items.SLOT_ARMOR, INVTYPE_WRIST = Items.SLOT_ARMOR, INVTYPE_HAND = Items.SLOT_ARMOR,
-    INVTYPE_CLOAK = Items.SLOT_ARMOR,
-}
-
--- Binding and Unique tags: bound to you, binds as you pick it up, free to
+-- What a recipe's crafted item binds as: bound to you, binds as you pick it up, free to
 -- trade until worn or used, shared across the account, one of a kind.
 Items.BIND_YOURS = { 0.72, 0.74, 1.00 }
 Items.BIND_PICKUP = { 1.00, 0.64, 0.58 }
 Items.BIND_TRADE = { 0.58, 0.92, 0.62 }
 Items.BIND_USE = { 0.98, 0.84, 0.50 }
 Items.BIND_ACCOUNT = { 0.50, 0.86, 1.00 }
+Items.BIND_QUEST = { 1.00, 0.82, 0.30 }
 local badgeInk
 function Items.BadgeColor(t)
     if not badgeInk then
@@ -133,7 +92,7 @@ function Items.BadgeColor(t)
         put(ITEM_BIND_ON_PICKUP or "Binds when picked up", Items.BIND_PICKUP)
         put(ITEM_BIND_ON_EQUIP or "Binds when equipped", Items.BIND_TRADE)
         put(ITEM_BIND_ON_USE or "Binds when used", Items.BIND_USE)
-        put(ITEM_BIND_QUEST or "Quest Item", Items.CLASS_COLORS[12])
+        put(ITEM_BIND_QUEST or "Quest Item", Items.BIND_QUEST)
         put(ITEM_ACCOUNTBOUND, Items.BIND_ACCOUNT)
         put(ITEM_BNETACCOUNTBOUND, Items.BIND_ACCOUNT)
         put(ITEM_BIND_TO_ACCOUNT, Items.BIND_ACCOUNT)
@@ -170,6 +129,13 @@ function Items.Lift(c)
     return { math.min(1, c[1] * 1.15 + 0.1), math.min(1, c[2] * 1.15 + 0.1), math.min(1, c[3] * 1.15 + 0.1) }
 end
 
+-- Whether an item is a toy, and whether it's in your Toy Box.
+function Items.Toy(id)
+    if type(id) ~= "number" or not (C_ToyBox and C_ToyBox.GetToyInfo) then return nil end
+    if plain(C_ToyBox.GetToyInfo(id)) == nil then return nil end
+    return true, PlayerHasToy ~= nil and plain(PlayerHasToy(id)) == true
+end
+
 -- What the card needs from the item itself: quality and its colors, item
 -- level, slot and kind words, icon. Empty for no link.
 function Items.Info(link)
@@ -186,7 +152,8 @@ function Items.Info(link)
     end
     info.level = Tip.ItemLevel(link)
     if C_Item and type(C_Item.GetItemInfoInstant) == "function" then
-        local _, kind, sub, equip, icon, class, subClass = C_Item.GetItemInfoInstant(link)
+        local id, kind, sub, equip, icon, class, subClass = C_Item.GetItemInfoInstant(link)
+        info.toy, info.have = Items.Toy(plain(id))
         kind, sub, equip, icon = plain(kind), plain(sub), plain(equip), plain(icon)
         if type(kind) == "string" and kind ~= "" then info.kind = kind end
         if type(sub) == "string" and sub ~= "" then info.sub = sub end
@@ -196,13 +163,9 @@ function Items.Info(link)
         if class == Items.ARMOR_CLASS and equip ~= "INVTYPE_CLOAK" then
             info.armor = Items.ARMOR_COLORS[subClass]
         end
-        info.kindColor = Items.CLASS_COLORS[class] or Style.INK.VALUE
-        if class == Items.RECIPE_CLASS then
-            info.subColor = Items.RECIPE_COLORS[subClass]
-        elseif class == Items.WEAPON_CLASS then
-            info.subColor = Items.WEAPON_COLOR
-        end
-        info.slotColor = type(equip) == "string" and Items.SLOT_COLORS[equip] or Items.SLOT_OTHER
+        -- "Miscellaneous": all the game has to say of a ring, neck or trinket.
+        info.misc = class == Items.ARMOR_CLASS and subClass == 0
+        if class == Items.RECIPE_CLASS then info.subColor = Items.RECIPE_COLORS[subClass] end
         if type(equip) == "string" and equip ~= "" and not DUI.NO_LEVEL[equip] then
             info.equip = equip
             local slot = _G[equip]
@@ -253,7 +216,7 @@ end
 -- A line's words alone: no color codes or inline icons, trimmed. A leading
 -- minus stays (Rich.Bare drops a quest objective's dash).
 function Items.Words(t)
-    t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
+    t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]*:", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
     return (t:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
@@ -291,6 +254,75 @@ function Items.Upgrade(line, t, link)
     return track and (track .. " " .. level .. "/" .. most) or t, id and Row and Row.TRACKS[id] or nil
 end
 
+-- ---------------------------------------------------------------------
+-- Sockets
+-- ---------------------------------------------------------------------
+
+Items.GEM = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.GemSocket or 3
+Items.GEM_ENCHANT = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.GemSocketEnchantment or 30
+Items.EMPTY_SOCKET = "Interface\\ItemSocketingFrame\\UI-EmptySocket-%s"
+Items.GEM_TRIES = 10
+
+-- The gem in a socket by name, or nil. The client may still have to load it:
+-- info.waiting asks for the card to be built again, a few times at most.
+local function gemName(p, info, i)
+    if type(info.link) ~= "string" or not (C_Item and C_Item.GetItemGem) then return nil end
+    local tries = p.gemTries
+    if not tries or tries.link ~= info.link then
+        tries = { link = info.link }
+        p.gemTries = tries
+    end
+    if (tries[i] or 0) >= Items.GEM_TRIES then return nil end
+    local name = plain((C_Item.GetItemGem(info.link, i)))
+    if type(name) == "string" and name ~= "" then return name end
+    tries[i] = (tries[i] or 0) + 1
+    info.waiting = tries[i] < Items.GEM_TRIES or nil
+end
+
+-- "Prismatic Socket" with nothing in it. English writes it as one phrase;
+-- other languages keep the game's words as they are.
+local function emptyWords(t)
+    local locale = GetLocale and GetLocale() or "enUS"
+    if locale == "enUS" or locale == "enGB" then t = t:lower() end
+    return string.format(L["Empty %s"], t)
+end
+
+-- Draws an item's sockets, one row each: a gem's picture, stats and name, or
+-- the empty socket. The game's "Shift Right Click to Socket" sits on the first
+-- empty one, else on the last gem.
+local function drawSockets(p, info, sockets, hint)
+    local Panel, INK = ns.RichPanel, Style.INK
+    local at = #sockets
+    for i = #sockets, 1, -1 do if sockets[i].socket and not sockets[i].gem then at = i end end
+    for i, s in ipairs(sockets) do
+        local small = {}
+        local words, color, icon = s.text, s.off and INK.OFF or INK.TEXT, s.gem
+        if s.gem then
+            local name = s.effect and s.text or gemName(p, info, i)
+            words = s.effect or words
+            if name and name ~= words then small[1] = name end
+            if not s.off then words = DUI.Tips.Numbers(words) end
+        elseif s.socket then
+            words, color = emptyWords(words), INK.WARN
+            icon = string.format(Items.EMPTY_SOCKET, s.socket)
+        end
+        if hint and i == at then small[#small + 1] = hint end
+        Panel.Socket(p, icon, words, color, table.concat(small, "\n"), color == INK.WARN and color or Items.TagEdge(INK.LABEL))
+    end
+end
+
+-- A toy's "(30 Min Cooldown)" taken off the end of what it does: the sentence
+-- and the words inside the brackets.
+local function cooldownOf(t)
+    local rest, words = t:match("^(.-)%s*%(([^%(%)]+)%)$")
+    if not rest then return t end
+    for _, fmt in ipairs({ ITEM_COOLDOWN_TOTAL or "(%s Cooldown)", ITEM_COOLDOWN_TOTAL_MIN or "(%d Min Cooldown)",
+        ITEM_COOLDOWN_TOTAL_SEC or "(%d Sec Cooldown)" }) do
+        if ("(" .. words .. ")"):find("^" .. DUI.GamePattern(fmt) .. "$") then return rest, words end
+    end
+    return t
+end
+
 -- Every number on the card the way the game writes it, number first at the
 -- left edge ("1,287 Armor", "+8 Stamina"): one column the eye runs down. The
 -- number in the accent, or a stat's in its color, so it stands out from the
@@ -317,7 +349,7 @@ local function pairLine(p, a, b)
 end
 
 -- The game's binding lines and Unique: facts about the item itself, shown
--- as tags under its name (where the game puts them too).
+-- under its name (where the game puts them too).
 local uniqueCounts
 local function isBadge(line, t)
     if line.type == (Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemBinding or 20) then return true end
@@ -382,6 +414,7 @@ local function sort(n, lines, own, info, groups, pieces)
     local P, Tip, Tips = Items.Patterns(), ns.Tooltip, DUI.Tips
     local foot = {}
     local inSet = false
+    local effect = LT and LT.ItemEnchantmentPermanent or 15
     local made = Items.Made(lines, own, lines[1] and lines[1].left)
     groups.madeAt = made
     local madeGroups = { numbers = groups.made, stats = groups.made, effects = groups.made, set = groups.made,
@@ -438,6 +471,27 @@ local function sort(n, lines, own, info, groups, pieces)
             -- What the crafted item binds as: with it, never among the recipe's own tags.
             local badge = Items.BadgeColor(t)
             g.facts[#g.facts + 1] = function(p) ns.RichPanel.Text(p, Style.Upper(t), badge, Style.SIZE.small) end
+        elseif not inMade and line.type == Items.GEM then
+            groups.sockets[#groups.sockets + 1] = { text = t, gem = line.gem, socket = line.socket,
+                off = c and DUI.Tips.GameColor(c[1], c[2], c[3]) == "gray" }
+        elseif not inMade and line.type == Items.GEM_ENCHANT and #groups.sockets > 0 then
+            -- What the gem on the line above does.
+            groups.sockets[#groups.sockets].effect = t
+        elseif #groups.sockets > 0 and t == (ITEM_SOCKETABLE or "<Shift Right Click to Socket>") then
+            groups.socketHint = t:gsub("^<", ""):gsub(">$", "")
+        elseif info.toy and (t == TOY or (info.have and (t == ITEM_SPELL_KNOWN or t == ITEM_TOY_ONUSE))) then
+            -- The header says it's a toy and that you have it.
+            if t == ITEM_TOY_ONUSE then info.useLeft = true end
+        elseif info.toy and (isGreen(c) or trigger(t)) then
+            local word, rest = trigger(t)
+            -- The line dropped above it held the "Use:" for both.
+            if not word and info.useLeft then word = ITEM_SPELL_TRIGGER_ONUSE or "Use:" end
+            info.useLeft = nil
+            local does, wait = cooldownOf(rest or t)
+            g.effects[#g.effects + 1] = function(p)
+                ns.RichPanel.Text(p, (word and hex(Style.INK.GOOD) .. word .. "|r " or "") .. Tips.Numbers(does), Style.INK.TEXT)
+                if wait then ns.RichPanel.Text(p, Tips.Numbers(wait), Style.INK.LABEL, Style.SIZE.small) end
+            end
         elseif isBadge(line, t) then
             info.badges[#info.badges + 1] = t
         elseif inMade and (t:find(P.level) or line.type == Items.EQUIP_SLOT
@@ -446,12 +500,12 @@ local function sort(n, lines, own, info, groups, pieces)
             local words = right and (t .. "  " .. Items.Words(right)) or t
             g.facts[#g.facts + 1] = function(p) ns.RichPanel.Text(p, words, Style.INK.LABEL, Style.SIZE.small) end
         elseif info.slot and t == info.slot then
-            -- Shown in the slot tag. The game paints the armor or weapon type
-            -- red when your class can't use it, so the tag goes red too.
+            -- Said in the header. The game paints the armor or weapon type red
+            -- when your class can't use it, so it goes red there too.
             info.slotWord = right and Items.Words(right) or nil
             info.cantUse = (line.hasRC and isRed(line.rc)) or isRed(c) or nil
         elseif t:find(P.level) then
-            -- Shown in the item level tag.
+            -- The header's number.
         elseif not inMade and ns.RichPanel.Wants("tags.item.level") and Items.Upgrade(line, t) then
             info.upgrade, info.upgradeColor = Items.Upgrade(line, t, info.link)
         elseif t:find(P.durability) and inMade then
@@ -506,6 +560,9 @@ local function sort(n, lines, own, info, groups, pieces)
             g.set[#g.set + 1] = function(p) ns.RichPanel.Text(p, words, Style.INK.GOOD, Style.SIZE.small) end
         elseif inSet then
             -- One of the set's pieces: the count says how many you have.
+        elseif isGreen(c) and line.type ~= effect and not trigger(t) and select(3, Items.Stat(t)) then
+            -- A green stat (retail's Haste, "of the Bear" on Forever): with the white ones.
+            g.stats[#g.stats + 1] = function(p) ns.RichPanel.Text(p, Tips.Numbers(t), Style.INK.GOOD) end
         elseif isGreen(c) or trigger(t) then
             local word, rest = trigger(t)
             local short = word == (ITEM_SPELL_TRIGGER_ONEQUIP or "Equip:") and Tip.ShortText(rest) or nil
@@ -546,12 +603,60 @@ local function sort(n, lines, own, info, groups, pieces)
         else
             -- Requirements, classes, anything else the game says: small, tan,
             -- a requirement you don't meet in red.
-            local color = isRed(c) and Style.INK.BAD or Style.INK.LABEL
+            local color = isRed(c) and Style.INK.BAD or left:find("|cnGREEN_FONT_COLOR", 1, true) and Style.INK.GOOD
+                or Style.INK.LABEL
             local words = right and (t .. "  " .. Items.Words(right)) or t
             g.facts[#g.facts + 1] = function(p) ns.RichPanel.Text(p, words, color, Style.SIZE.small) end
         end
     end
     return foot
+end
+
+-- The header's number, the words under it and their color: the item level over
+-- its upgrade track, or a toy's check mark.
+Items.CHECK = "|T" .. DUI.MEDIA .. "ui-check.png:22:22:0:0:64:64:0:64:0:64:%d:%d:%d|t"
+function Items.Number(info)
+    local INK = Style.INK
+    if info.toy then
+        if not info.have then return nil, NOT_COLLECTED or L["Not collected"], INK.WARN end
+        local c = INK.GOOD
+        return Items.CHECK:format(c[1] * 255, c[2] * 255, c[3] * 255), COLLECTED or L["Collected"], c
+    end
+    local level = info.level and ns.RichPanel.Wants("tags.item.level") and tostring(math.floor(info.level + 0.5)) or nil
+    if info.upgrade then return level, info.upgrade, info.upgradeColor or info.light or INK.LABEL end
+    if level then return level, L["Item level"], INK.LABEL end
+end
+
+-- The quiet line under the name: where it goes and what it is, then its
+-- binding, then Unique. Only a word worth a glance has a color: the armor
+-- type, a recipe's profession, red for what your class can't use.
+function Items.Facts(info)
+    local Wants, out = ns.RichPanel.Wants, {}
+    local function put(word, color) out[#out + 1] = { word, color } end
+    if not Wants("tags.item.slot") then
+        -- Its slot and what it is left off the card.
+    elseif info.toy then
+        put(TOY or L["Toy"])
+    elseif info.slot then
+        put(info.slot)
+        local word = info.slotWord or info.sub
+        if word and word ~= info.slot and (info.cantUse or not info.misc) then
+            put(word, info.cantUse and Style.INK.BAD or info.armor)
+        end
+    elseif info.kind and not (info.class == Items.QUEST_CLASS and Items.HasBadge(info, ITEM_BIND_QUEST or "Quest Item")) then
+        -- A quest item's "Quest Item" already says what it is.
+        put(info.kind)
+        if info.sub and info.sub ~= info.kind then put(info.sub, info.subColor) end
+    end
+    if Wants("tags.item.bind") then
+        local unique = ITEM_UNIQUE or "Unique"
+        for pass = 1, 2 do
+            for _, badge in ipairs(info.badges or {}) do
+                if (badge:sub(1, #unique) == unique) == (pass == 2) then put(badge) end
+            end
+        end
+    end
+    return out
 end
 
 -- The item card. compare (a compare tooltip's): { label, chips, skip }: the
@@ -566,10 +671,17 @@ function Items.Card(p, tip, data, n, lines, light, fade, compare)
     p.washDown = true
     local first = lines[1]
     local own = ns.Rich.Own(data, n)
-    local groups = { numbers = {}, stats = {}, effects = {}, set = {}, facts = {}, quote = {}, made = {}, taken = {} }
+    local groups = { numbers = {}, stats = {}, effects = {}, set = {}, facts = {}, quote = {}, made = {}, taken = {}, sockets = {} }
     info.badges = {}
     local foot = sort(n, lines, own, info, groups, p.foreign and p.foreign.pieces)
-    -- A recipe: the card's tags are the recipe's own. The link may name the
+    if #groups.sockets > 0 then
+        -- Above the effects, or with the stats when the player hid those.
+        local list = ns.RichLayout.Shown("item", "effects") and groups.effects or groups.stats
+        table.insert(list, list == groups.effects and 1 or #list + 1, function(q)
+            drawSockets(q, info, groups.sockets, groups.socketHint)
+        end)
+    end
+    -- A recipe: the card's header is the recipe's own. The link may name the
     -- item it makes, so the recipe is read by the data's id then.
     if groups.madeAt and info.class ~= Items.RECIPE_CLASS then
         local id = type(data) == "table" and plain(data.id) or nil
@@ -590,40 +702,7 @@ function Items.Card(p, tip, data, n, lines, light, fade, compare)
         local kind = DUI.Tips.GameColor(c[1], c[2], c[3])
         if kind ~= "white" and kind ~= "yellow" then titleColor = { c[1], c[2], c[3] } end
     end
-    local tags = {}
-    local Wants = Panel.Wants
-    if info.level and Wants("tags.item.level") then
-        tags[#tags + 1] = Items.Tag(string.format(L["ilvl %d"], math.floor(info.level + 0.5)),
-            info.light or Style.INK.VALUE)
-    end
-    if info.upgrade then
-        tags[#tags + 1] = Items.Tag(info.upgrade, info.upgradeColor or info.light or Style.INK.VALUE)
-    end
-    if info.slot and not Wants("tags.item.slot") then
-        -- Its slot and what it is (Plate, Sword) left off the card.
-    elseif info.slot then
-        -- The slot, then what it is (Plate, Sword) in a tag of its own color.
-        tags[#tags + 1] = Items.Tag(info.slot, info.slotColor)
-        local word = info.slotWord or info.sub
-        if word and word ~= info.slot then
-            tags[#tags + 1] = Items.Tag(word, info.cantUse and Style.INK.BAD
-                or info.armor or info.subColor or info.kindColor)
-        end
-    elseif info.kind and not (info.class == Items.QUEST_CLASS and Items.HasBadge(info, ITEM_BIND_QUEST or "Quest Item")) then
-        -- A quest item's "Quest Item" tag already says what it is.
-        if info.sub and info.sub ~= info.kind and info.subColor then
-            -- "Recipe" and "Blacksmithing" apart, the profession in its color.
-            tags[#tags + 1] = Items.Tag(info.kind, info.kindColor)
-            tags[#tags + 1] = Items.Tag(info.sub, info.subColor)
-        else
-            local what = info.sub and info.sub ~= info.kind and string.format(L["%s · %s"], info.kind, info.sub)
-                or info.kind
-            tags[#tags + 1] = Items.Tag(what, info.kindColor)
-        end
-    end
-    if Wants("tags.item.bind") then
-        for _, badge in ipairs(info.badges) do tags[#tags + 1] = Items.Tag(badge, Items.BadgeColor(badge)) end
-    end
+    local number, cap, capColor = Items.Number(info)
     -- How many fit in one bag slot, with the small facts (the stack size switch).
     local stack = (Tip.Config() or {}).stackSize == true and Tip.StackSize(link) or nil
     if stack then
@@ -631,7 +710,8 @@ function Items.Card(p, tip, data, n, lines, light, fade, compare)
         groups.facts[#groups.facts + 1] = function() Panel.Text(p, words, Style.INK.LABEL, Style.SIZE.small) end
     end
     Panel.Header(p, { icon = info.icon, iconSize = Items.ICON, iconEdge = info.color,
-        title = first and first.left or "", titleColor = titleColor, tags = tags, tagGap = Items.TAG_GAP,
+        title = first and first.left or "", titleColor = titleColor, facts = Items.Facts(info), tagGap = Items.TAG_GAP,
+        number = number, cap = cap, capColor = capColor,
         wash = info.color })
     Panel.Gap(p, Items.AFTER_HEADER)
     -- The card's pieces in the player's order (Rich/Layout.lua). By default:

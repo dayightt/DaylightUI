@@ -18,6 +18,7 @@ local _, ns = ...
 local DUI = DaylightUI
 local Style = DUI.Style
 local isSecret = DUI.IsSecret
+local L = DUI.L
 
 local Panel = {}
 ns.RichPanel = Panel
@@ -229,8 +230,8 @@ function Panel.For(tip)
         t:SetTexture("Interface\\Buttons\\WHITE8X8")
         t:Hide()
     end
-    p.pool = { text = {}, tex = {}, bar = {}, timer = {}, tag = {}, secretTag = {}, tile = {}, icon = {}, buff = {} }
-    p.used = { text = 0, tex = 0, bar = 0, timer = 0, tag = 0, secretTag = 0, tile = 0, icon = 0, buff = 0 }
+    p.pool = { text = {}, tex = {}, bar = {}, timer = {}, tag = {}, secretTag = {}, tile = {}, icon = {}, socket = {}, buff = {} }
+    p.used = { text = 0, tex = 0, bar = 0, timer = 0, tag = 0, secretTag = 0, tile = 0, icon = 0, socket = 0, buff = 0 }
     -- The quality light's sweep: a short bright band along the top light, soft
     -- at both ends, run once as the card shows.
     p.track = CreateFrame("Frame", nil, p)
@@ -307,6 +308,20 @@ local makers = {
         f.glow:SetTexture(DUI.MEDIA .. "glow.png")
         f.glow:SetBlendMode("ADD")
         Style.CutCorner(f, Panel.ICON_CUT, f.art, f.tile)
+        return f
+    end,
+    -- A gem or an empty socket: the picture inside a one pixel outline.
+    socket = function(p)
+        local f = CreateFrame("Frame", nil, p)
+        f:EnableMouse(false)
+        f.edge = f:CreateTexture(nil, "BACKGROUND")
+        f.edge:SetTexture("Interface\\Buttons\\WHITE8X8")
+        f.edge:SetAllPoints(f)
+        -- An empty socket's art has see-through parts: dark behind them.
+        f.back = f:CreateTexture(nil, "BORDER")
+        DUI.Palette.Paint(f.back, "SetColorTexture", Style.BACKGROUND, 1)
+        f.art = f:CreateTexture(nil, "ARTWORK")
+        f.back:SetAllPoints(f.art)
         return f
     end,
     -- A buff: the icon inside a black edge and a thin warm ring.
@@ -532,7 +547,10 @@ end
 -- (the art this far inside the tile), iconEdge ({ r, g, b }: an outline and glow),
 -- iconGap (between the icon and the words, 12), title, titleColor, titleSize,
 -- right, rightColor, rightSize (body), tags = { { text, color, edge? } }, sub (a line under the title),
--- wash ({ r, g, b }: the banner's light).
+-- wash ({ r, g, b }: the banner's light), number (big, at the top right) over
+-- cap (small, in capColor), facts ({ { text, color? }, ... }: one quiet line
+-- under the title, broken only between two facts).
+Panel.NUMBER, Panel.NUMBER_GAP = 24, 8
 function Panel.Header(p, spec)
     local item = add(p, { kind = "header", spec = spec })
     if spec.icon or spec.portrait then
@@ -575,6 +593,19 @@ function Panel.Header(p, spec)
     if spec.sub then
         item.sub = text(p, Style.SIZE.small, Style.INK.LABEL)
         item.sub:SetText(spec.sub)
+    elseif spec.facts and #spec.facts > 0 then
+        item.sub = text(p, Style.SIZE.small, Style.INK.LABEL, true)
+        item.facts = spec.facts
+    end
+    if spec.number then
+        item.number = text(p, Panel.NUMBER, Style.INK.VALUE)
+        item.number:SetText(spec.number)
+        item.number:SetJustifyH("RIGHT")
+    end
+    if spec.cap then
+        item.cap = text(p, Style.SIZE.small, spec.capColor or Style.INK.LABEL)
+        item.cap:SetText(spec.cap)
+        item.cap:SetJustifyH("RIGHT")
     end
     -- A Daylight UI plugin's tags (lines.Tag) after the card's own.
     local extra = p.extraTags
@@ -715,6 +746,23 @@ function Panel.Tiles(p, tiles)
     end
 end
 
+-- A socket: its picture, what's in it, and small lines under that (the gem's
+-- name, the game's hint). edge: the picture's outline.
+Panel.SOCKET, Panel.SOCKET_GAP = 26, 8
+function Panel.Socket(p, icon, words, color, sub, edge)
+    local item = add(p, { kind = "socket" })
+    local ic = take(p, "socket")
+    ic.art:SetTexture(icon)
+    DUI.Palette.Paint(ic.edge, "SetVertexColor", edge, 1)
+    item.icon = ic
+    item.fs = text(p, Style.SIZE.body, color or Style.INK.TEXT, true)
+    item.fs:SetText(words or "")
+    if sub and sub ~= "" then
+        item.sub = text(p, Style.SIZE.small, Style.INK.LABEL, true)
+        item.sub:SetText(sub)
+    end
+end
+
 -- tags: { { text, color }, ... } in a row that wraps (compare's change chips).
 function Panel.Tags(p, tags)
     local item = add(p, { kind = "tags", list = {} })
@@ -742,11 +790,22 @@ local function tileWidth(t)
     return math.max(widthOf(t.value), widthOf(t.caption)) + 2 * W().TILE_PAD
 end
 
+-- What a header's number and the words under it need across.
+local function numberWidth(item)
+    if not (item.number or item.cap) then return 0 end
+    return math.max(item.number and widthOf(item.number) or 0, item.cap and widthOf(item.cap) or 0)
+end
+
 local function natural(item)
     local k = item.kind
+    if k == "socket" then
+        return Panel.SOCKET + Panel.SOCKET_GAP + math.max(widthOf(item.fs), item.sub and widthOf(item.sub) or 0)
+    end
     if k == "header" then
         local w = widthOf(item.title) + (item.right and (12 + widthOf(item.right)) or 0)
-        if item.sub then w = math.max(w, widthOf(item.sub)) end
+        local num = numberWidth(item)
+        if num > 0 then w = w + Panel.NUMBER_GAP + num end
+        if item.sub and not item.facts then w = math.max(w, widthOf(item.sub)) end
         if item.tags then w = math.max(w, tagsWidth(item.tags)) end
         local icon = item.icon and ((item.spec.iconSize or 36) + (item.spec.iconGap or 12)) or 0
         return icon + w
@@ -853,7 +912,7 @@ end
 -- How many lines a text takes wrapped at room, word by word as the client
 -- wraps it, measured on the fs itself (its text put back after). At least 2:
 -- it's only asked once the text is already too wide for one.
-Panel.TITLE_LINES = 3
+Panel.TITLE_LINES = 4
 local function wrappedLines(fs, text, room)
     if type(text) ~= "string" then return 2 end
     local lines, row = 1, ""
@@ -868,6 +927,35 @@ local function wrappedLines(fs, text, room)
     end
     fs:SetText(text)
     return math.max(2, lines)
+end
+
+-- A header's facts written into fs with a dot between them, a new line only
+-- between two facts (never a dot left at a line's end). Returns its lines.
+local function layFacts(fs, facts, room)
+    fs:SetWidth(0)
+    local rows, row, lines = {}, nil, 0
+    local function close()
+        rows[#rows + 1] = row
+        fs:SetText(row)
+        -- A single fact wider than the room wraps its own words.
+        lines = lines + (widthOf(fs) > room + 1 and wrappedLines(fs, row, room) or 1)
+    end
+    for _, fact in ipairs(facts) do
+        local word = fact[2] and (DUI.Win.Parts.Hex(fact[2]) .. fact[1] .. "|r") or fact[1]
+        local try = row and string.format(L["%s · %s"], row, word) or word
+        fs:SetText(try)
+        if row and widthOf(fs) > room + 1 then
+            close()
+            row = word
+        else
+            row = try
+        end
+    end
+    close()
+    fs:SetText(table.concat(rows, "\n"))
+    fs:SetWidth(room)
+    fs:SetMaxLines(lines)
+    return lines
 end
 
 function place.header(p, item, y, inner)
@@ -895,7 +983,19 @@ function place.header(p, item, y, inner)
     local room = inner + padX(p) - x - (item.right and (12 + widthOf(item.right)) or 0)
     -- A clicked item's popup has the game's X in its top right corner.
     local close = p.tip and p.tip.CloseButton
-    if type(close) == "table" and close:IsShown() then room = room - 18 end
+    local xRoom = type(close) == "table" and close:IsShown() and 18 or 0
+    room = room - xRoom
+    -- The big number at the top right, its words under it.
+    local num, numH = numberWidth(item), 0
+    if num > 0 then
+        room = room - num - Panel.NUMBER_GAP
+        for _, fs in ipairs({ item.number or false, item.cap or false }) do
+            if fs then
+                fs:SetPoint("TOPRIGHT", p, "TOPRIGHT", -padX(p) - xRoom, -(y + numH))
+                numH = numH + lineHeight(fs.size, fs.slot)
+            end
+        end
+    end
     if isSecret(item.spec.title) then
         -- A secret name can't be measured: it gets the whole room, cut there.
         item.title:SetWidth(room)
@@ -930,7 +1030,11 @@ function place.header(p, item, y, inner)
         -- line rather than running to the card's edge.
         local sh = lineHeight(item.sub.size, item.sub.slot)
         subH = sh
-        if isSecret(item.spec.sub) then
+        if item.facts then
+            -- Beside the number, or the whole width once they start under it.
+            local lines = layFacts(item.sub, item.facts, th + 2 >= numH and wide or room)
+            subH = lines * sh + (lines - 1) * Panel.LINE_SPACING
+        elseif isSecret(item.spec.sub) then
             item.sub:SetWidth(wide)
         elseif widthOf(item.sub) > wide + 1 then
             item.sub:SetWidth(wide)
@@ -975,12 +1079,13 @@ function place.header(p, item, y, inner)
     if beside then col = col + tagGap + rowsH end
     -- Shorter than the icon, the words sit in the middle of its height; taller
     -- (a wrapped name), the icon sits in the middle of theirs.
-    local block = math.max(h, col)
-    local top = y + (block - col) / 2
+    local block = math.max(h, col, numH)
+    -- Beside a number the name starts level with it.
+    local top = num > 0 and y or y + (block - col) / 2
     if item.icon then
-        -- With tags beside it the icon keeps the top; without, it sits in the
-        -- middle of a taller (wrapped) name.
-        local drop = beside and 0 or (block - h) / 2
+        -- With tags or a number beside it the icon keeps the top; without, it
+        -- sits in the middle of a taller (wrapped) name.
+        local drop = (beside or num > 0) and 0 or (block - h) / 2
         item.icon:SetPoint("TOPLEFT", p, "TOPLEFT", padX(p), -(y + drop))
     end
     item.title:SetPoint("TOPLEFT", p, "TOPLEFT", x, -top)
@@ -1054,6 +1159,30 @@ function place.text(p, item, y, inner)
     -- No metrics (the tests): as many lines as the width needs.
     local lines = math.max(1, math.ceil(widthOf(fs) / math.max(1, inner)))
     return lines * (fs.size + Panel.LINE_EXTRA) + (lines - 1) * Panel.LINE_SPACING
+end
+
+function place.socket(p, item, y, inner)
+    local s, ic = Panel.SOCKET, item.icon
+    local x, room = padX(p) + s + Panel.SOCKET_GAP, inner - s - Panel.SOCKET_GAP
+    local function lines(fs)
+        fs:SetWidth(room)
+        local h = fs:GetStringHeight()
+        if type(h) == "number" and not isSecret(h) and h > 0 then return h end
+        local _, breaks = (fs:GetText() or ""):gsub("\n", "")
+        return (breaks + 1) * lineHeight(fs.size, fs.slot)
+    end
+    local top = lines(item.fs)
+    local tall = top + (item.sub and (2 + lines(item.sub)) or 0)
+    local h = math.max(s, tall)
+    local one = DUI.Pixel.Px(ic, 1)
+    ic:SetSize(s, s)
+    ic:SetPoint("TOPLEFT", p, "TOPLEFT", padX(p), -(y + (h - s) / 2))
+    ic.art:SetPoint("TOPLEFT", ic, "TOPLEFT", one, -one)
+    ic.art:SetPoint("BOTTOMRIGHT", ic, "BOTTOMRIGHT", -one, one)
+    local at = y + (h - tall) / 2
+    item.fs:SetPoint("TOPLEFT", p, "TOPLEFT", x, -at)
+    if item.sub then item.sub:SetPoint("TOPLEFT", p, "TOPLEFT", x, -(at + top + 2)) end
+    return h
 end
 
 function place.section(p, item, y, inner)

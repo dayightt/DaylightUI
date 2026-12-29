@@ -71,7 +71,7 @@ local function pieceChoices()
     return out
 end
 
--- The tags under each card's name.
+-- The tags under each card's name; an item's are its level and the line under its name.
 local TAGS = {
     { id = "player", label = "Player", tags = {
         { "class", "Class tag on player cards", "Their spec, or their class until the game knows it, in their class color." },
@@ -82,9 +82,9 @@ local TAGS = {
         { "type", "Creature type tag on creature cards", "What it is: Beast, Humanoid, Undead and so on." },
     } },
     { id = "item", label = "Item", tags = {
-        { "level", "Item level tag on item cards", "The item's level." },
-        { "slot", "Slot tags on item cards", "Where it's worn and what it is (Legs, Plate)." },
-        { "bind", "Binding tags on item cards", "Binds when picked up or equipped, Unique and the like." },
+        { "level", "Item level on item cards", "The item's level, big at the top right." },
+        { "slot", "Slot and type on item cards", "Where it's worn and what it is (Legs, Plate)." },
+        { "bind", "Binding on item cards", "Binds when picked up or equipped, Unique and the like." },
     } },
     { id = "spell", label = "Spell", tags = {
         { "school", "School tag on spell cards", "The spell's school (Frost, Fire), in its color." },

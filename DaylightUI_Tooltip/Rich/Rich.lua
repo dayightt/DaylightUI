@@ -923,6 +923,8 @@ function Rich.Build(tip, final)
             frameOnly(tip, s, p)
         else
             if item then Rich.Sweep(tip, s, p, item) end
+            -- A gem's name still loading: the next refill builds the card again.
+            if item and item.waiting then s.seen.n = nil end
             if fresh then Panel.FadeBody(p) end
             Rich.Painted(tip, s, p)
         end
