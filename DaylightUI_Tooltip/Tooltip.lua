@@ -996,6 +996,9 @@ end
 -- kept off as it comes and added at another moment, so its own data stays as
 -- it is and every style gets the same order.
 local moves = setmetatable({}, { __mode = "k" })   -- tooltip -> this fill's moves
+local plans = setmetatable({}, { __mode = "k" })   -- tooltip -> its plan's tables, used again each fill
+local effectMemo = newMemo()
+local enchantAt = {}
 local EFFECTS = { "ItemSpellTriggerOnEquip", "ItemSpellTriggerOnUse", "ItemSpellTriggerOnProc" }
 
 local function isEffect(line, kinds)
@@ -1004,8 +1007,11 @@ local function isEffect(line, kinds)
     end
     local text = line.leftText
     if type(text) ~= "string" then return false end
-    text = text:gsub("^|cn[^:]*:", ""):gsub("^|c%x%x%x%x%x%x%x%x", "")
-    return ns.RichItems.Trigger(text) ~= nil
+    -- The same lines come back with every refill of a shown item.
+    local known = memoGet(effectMemo, text)
+    if known ~= nil then return known end
+    local bare = text:gsub("^|cn[^:]*:", ""):gsub("^|c%x%x%x%x%x%x%x%x", "")
+    return memoSet(effectMemo, text, ns.RichItems.Trigger(bare) ~= nil)
 end
 
 -- Before the game draws an item: which lines move, and the line each one
@@ -1018,7 +1024,8 @@ function Tip.PlanLines(tip, data)
     local list = data.lines
     if DUI.IsSecret(list) or type(list) ~= "table" then return end
     local top, upgrade, effect
-    local enchants, names = {}, 0
+    wipe(enchantAt)
+    local enchants, names = enchantAt, 0
     for i, line in ipairs(list) do
         if DUI.IsSecret(line) or DUI.IsSecret(line.type) or DUI.IsSecret(line.leftText) then return end
         local kind = line.type
@@ -1038,7 +1045,15 @@ function Tip.PlanLines(tip, data)
     end
     local plan
     local function move(from, to)
-        plan = plan or { held = {}, after = {}, drawn = {} }
+        if not plan then
+            plan = plans[tip]
+            if plan then
+                wipe(plan.held); wipe(plan.after); wipe(plan.drawn)
+            else
+                plan = { held = {}, after = {}, drawn = {} }
+                plans[tip] = plan
+            end
+        end
         local line, at = list[from], list[to]
         plan.held[#plan.held + 1] = line
         plan.held[line] = from > to and "up" or "down"
@@ -2675,6 +2690,11 @@ end
 
 local hooked = false
 
+local function skinTip(f)
+    local ok, what = pcall(f.GetObjectType, f)
+    if ok and what == "GameTooltip" then DUI.SafeCall(Tip.Skin, f) end
+end
+
 -- Skins every tooltip that exists now. Asks every frame what it is, the client's
 -- locked aura buttons included, so in combat or under restrictions it waits
 -- (DUI.AfterRestrictions). Frames the client still won't let addons touch are skipped.
@@ -2686,10 +2706,40 @@ function Tip.SkinAll()
     end
     local f = EnumerateFrames()
     while f do
-        local ok, what = pcall(f.GetObjectType, f)
-        if ok and what == "GameTooltip" then DUI.SafeCall(Tip.Skin, f) end
+        skinTip(f)
         f = EnumerateFrames(f)
     end
+end
+
+-- The same, a part each frame: there can be tens of thousands of frames, and one
+-- pass over them right after a loading screen is a visible hitch. A fight or a
+-- restriction starting midway holds the rest until it ends.
+Tip.WALK = 400
+local walkAt, walking = nil, false
+local function walk()
+    if DUI.Restricted() then
+        DUI.AfterRestrictions(walk, "Tooltip.SkinSoon")
+        return
+    end
+    walking = false   -- set again below, so an error here never blocks the next walk
+    if type(EnumerateFrames) ~= "function" then return end
+    for _ = 1, Tip.WALK do
+        local f
+        if walkAt then f = EnumerateFrames(walkAt) else f = EnumerateFrames() end
+        walkAt = f
+        if not f then return end
+        skinTip(f)
+    end
+    walking = true
+    C_Timer.After(0, walk)
+end
+
+-- Asked again during a walk, it starts over from the first frame.
+function Tip.SkinSoon()
+    walkAt = nil
+    if walking then return end
+    walking = true
+    walk()
 end
 
 function Tip.Build(mod)
@@ -2709,7 +2759,7 @@ function Tip.Build(mod)
     DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function()
         if not loaded then return end
         loaded = false
-        DUI.SafeCall(Tip.SkinAll)
+        DUI.SafeCall(Tip.SkinSoon)
     end)
     if not hooked then
         hooked = true

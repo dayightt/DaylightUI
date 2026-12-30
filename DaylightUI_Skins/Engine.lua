@@ -224,7 +224,11 @@ function Engine.Window(def)
         -- same frame and are never seen undressed. Not in combat (unless the
         -- skin says combat), at most once per frame. A second request in the same frame (e.g. the
         -- spellbook filling its pages right after opening) schedules one more
-        -- pass next frame, but only if Kit.Shape says something changed.
+        -- pass next frame, but only if Kit.Shape says something changed. A window
+        -- with no automatic walk has only named pieces to dress, which costs less
+        -- than reading its shape twice (the world map's holds every pin), so its
+        -- second pass just runs.
+        local shaped = def.auto ~= false or def.light
         local ranThisFrame, askedAgain, shape = false, false, nil
         local again
         -- Opened in a fight: dressed when it ends if it's still open, or it would
@@ -268,7 +272,7 @@ function Engine.Window(def)
             -- now and next frame, since the game updates tabs after the page.
             Kit.RepaintSoon()
             -- A walk spread over several frames isn't finished, so no shape yet.
-            shape = not Kit.Walking(f) and Kit.Shape(f) or nil
+            shape = shaped and not Kit.Walking(f) and Kit.Shape(f) or nil
             if t0 then Kit.Spent("window " .. def.key, debugprofilestop() - t0) end
         end
         def.again, reg.again = again, again

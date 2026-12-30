@@ -92,6 +92,9 @@ end
 function Scale.Apply(name)
     local f, own = hooked[name], Scale.Of(name)
     if not f or InCombatLockdown() then return end
+    -- Nothing to set, whoever sizes it. Asked first: the game lays out its panels
+    -- on every open and close, and the lists behind handled() are long.
+    if not (own or applied[name]) and math.abs(DUI.Movers.Scale() - 1) < 0.001 then return end
     if not own and handled(name) then return end
     local master = masterFor(name)
     if not (own or applied[name]) and math.abs(master - 1) < 0.001 then return end
@@ -150,7 +153,7 @@ function Scale.Start(c)
     cfg = c
     if not started then
         started = true
-        DUI.RegisterEvent("ADDON_LOADED", function() C_Timer.After(0, Scale.Scan) end)
+        DUI.RegisterEvent("ADDON_LOADED", DUI.Soon(Scale.Scan))
         if type(_G.UpdateUIPanelPositions) == "function" then
             hooksecurefunc("UpdateUIPanelPositions", Scale.ApplyAll)
         end

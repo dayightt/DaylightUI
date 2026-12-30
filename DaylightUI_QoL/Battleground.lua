@@ -159,8 +159,10 @@ local function sideName(side)
     return FACTION_HORDE or L["Horde"]
 end
 
+local function whole(secs) return math.max(0, math.ceil(secs - 0.001)) end
+
 local function clock(secs)
-    secs = math.max(0, math.ceil(secs - 0.001))
+    secs = whole(secs)
     return string.format("%d:%02d", math.floor(secs / 60), secs % 60)
 end
 
@@ -358,18 +360,19 @@ local function readScore()
     score = { max = max, [ALLY] = a, [HORDE] = h, at = GetTime() }
 end
 
+local function timeToWin(side, now)
+    local rate = Bg.AB_RATE[held(side) + 1] or 0
+    if rate <= 0 then return math.huge end
+    return (score.max - score[side]) / rate - (now - score.at)
+end
+
 -- Arathi Basin: the side that reaches the score first at the bases held now,
 -- and the seconds until then. nil for a tie or when nothing can be read.
 function Bg.Win(now)
     if sample then return sample.win, sample.winLeft end
     if not score then return nil end
     now = now or GetTime()
-    local function time(side)
-        local rate = Bg.AB_RATE[held(side) + 1] or 0
-        if rate <= 0 then return math.huge end
-        return (score.max - score[side]) / rate - (now - score.at)
-    end
-    local a, h = time(ALLY), time(HORDE)
+    local a, h = timeToWin(ALLY, now), timeToWin(HORDE, now)
     if a == h or (a == math.huge and h == math.huge) then return nil end
     if a < h then return ALLY, math.max(0, a) end
     return HORDE, math.max(0, h)
@@ -882,11 +885,11 @@ local function tick()
     if side then
         if secs > 0 and not sample then counting = true end
         local _, hi = DUI.Gradients.RGB(KEY[side])
-        local text = string.format(L["%s wins in %s"], sideName(side),
-            DUI.Win.Parts.Hex(hi) .. clock(secs) .. "|r")
-        if holder.win.shownText ~= text then
-            holder.win.shownText = text
-            holder.win:SetText(text)
+        -- This runs every frame, and the words change once a second.
+        local line, s = holder.win, whole(secs)
+        if line.side ~= side or line.secs ~= s or line.r ~= hi[1] or line.g ~= hi[2] or line.b ~= hi[3] then
+            line.side, line.secs, line.r, line.g, line.b = side, s, hi[1], hi[2], hi[3]
+            line:SetText(string.format(L["%s wins in %s"], sideName(side), DUI.Win.Parts.Hex(hi) .. clock(secs) .. "|r"))
         end
     end
     refreshTip()
