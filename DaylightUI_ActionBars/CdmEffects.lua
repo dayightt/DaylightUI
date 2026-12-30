@@ -151,6 +151,7 @@ local swipeHooked = setmetatable({}, weak) -- cooldown frame -> true
 local cdState = setmetatable({}, weak)     -- item -> true on cooldown, false ready (last known)
 local cdFresh = setmetatable({}, weak)     -- item -> true when cdState was read this time (not secret)
 local readyKept = setmetatable({}, weak)   -- item -> the spell its last cooldown read said plainly was ready
+local settled = setmetatable({}, weak)     -- item -> the spell whose cooldown its last read could tell
 local greyHooked = setmetatable({}, weak)  -- icon texture -> true
 local greyed = setmetatable({}, weak)      -- item -> true while the gray is Daylight UI's
 local greyAs = setmetatable({}, weak)      -- icon texture -> the gray last set on it
@@ -841,6 +842,38 @@ local function moment(item, was, now, quiet)
     end
 end
 
+-- Reads ----------------------------------------------------------------
+-- One pass asks for the same spell's cooldown several times (its state, its swipe,
+-- its bar), and the client hands out a new table each time. During a pass each
+-- answer is kept, and dropped when the pass ends. Outside one it's asked directly.
+
+local NONE = {}
+local keptCool, keptCharges, reading = {}, {}, 0
+function Fx.BeginReads()
+    if reading == 0 then wipe(keptCool); wipe(keptCharges) end
+    reading = reading + 1
+end
+function Fx.EndReads()
+    reading = math.max(0, reading - 1)
+    if reading == 0 then wipe(keptCool); wipe(keptCharges) end
+end
+
+local function read(name, keep, sid)
+    local get = type(C_Spell) == "table" and C_Spell[name]
+    if type(get) ~= "function" then return false end
+    if reading == 0 or type(sid) ~= "number" or secret(sid) then return pcall(get, sid) end
+    local v = keep[sid]
+    if v == NONE then return true, nil end
+    if v then return true, v end
+    local ok
+    ok, v = pcall(get, sid)
+    if ok and not secret(v) then keep[sid] = type(v) == "table" and v or NONE end
+    return ok, v
+end
+-- Whether the client answered, and its answer. Read only: the tables are shared.
+function Fx.CooldownOf(sid) return read("GetSpellCooldown", keptCool, sid) end
+function Fx.ChargesOf(sid) return read("GetSpellCharges", keptCharges, sid) end
+
 -- Swipe ----------------------------------------------------------------
 
 local function setSwipe(cd, on)
@@ -855,8 +888,8 @@ local function onGcd(item)
     -- An item added by ID: its cooldown read already excludes the global one.
     if ns.CdmCustom and ns.CdmCustom.ItemOf(item.cooldownID) then return false end
     local sid = Fx.SpellOf(item)
-    if not sid or type(C_Spell) ~= "table" or type(C_Spell.GetSpellCooldown) ~= "function" then return false end
-    local ok, info = pcall(C_Spell.GetSpellCooldown, sid)
+    if not sid then return false end
+    local ok, info = Fx.CooldownOf(sid)
     local gcd = ok and type(info) == "table" and info.isOnGCD
     if secret(gcd) then return false end
     return gcd == true
@@ -990,8 +1023,8 @@ end
 -- The item's cooldown can't be told apart from a wand shot's lockout right now.
 local function blindShot(item)
     local sid = Fx.SpellOf(item)
-    if not sid or not ns.Ping or type(C_Spell) ~= "table" or type(C_Spell.GetSpellCooldown) ~= "function" then return false end
-    local ok, info = pcall(C_Spell.GetSpellCooldown, sid)
+    if not sid or not ns.Ping then return false end
+    local ok, info = Fx.CooldownOf(sid)
     return ok and ns.Ping.ShotBlind(info)
 end
 
@@ -1095,7 +1128,7 @@ function Fx.OnCooldown(item, ending)
     local sid = Fx.SpellOf(item)
     if not sid or type(C_Spell) ~= "table" then return nil end
     if type(C_Spell.GetSpellCharges) == "function" then
-        local ok, ch = pcall(C_Spell.GetSpellCharges, sid)
+        local ok, ch = Fx.ChargesOf(sid)
         if ok and type(ch) == "table" then
             local cur, mx = ch.currentCharges, ch.maxCharges
             if secret(mx) then return nil end
@@ -1111,7 +1144,7 @@ function Fx.OnCooldown(item, ending)
         end
     end
     if type(C_Spell.GetSpellCooldown) ~= "function" then return nil end
-    local ok, info = pcall(C_Spell.GetSpellCooldown, sid)
+    local ok, info = Fx.CooldownOf(sid)
     if not ok or type(info) ~= "table" then return nil end
     local d, gcd, active = info.duration, info.isOnGCD, info.isActive
     if secret(gcd) then gcd = nil end
@@ -1254,7 +1287,10 @@ local function updateState(item, usableOnly)
     cdFresh[item] = on ~= nil
     if on ~= nil then cdState[item] = on end
     -- An element piece's slot can change with no cooldown event; it's always read.
-    readyKept[item] = (on == false and not item.totem) and Fx.SpellOf(item) or nil
+    -- Under a wand shot's lockout "ready" is only a guess, so it's read again.
+    local sure = GetTime() >= ns.Ping.lockUntil
+    readyKept[item] = (sure and on == false and not item.totem) and Fx.SpellOf(item) or nil
+    settled[item] = (sure and (on ~= nil or buffOnly[item])) and Fx.SpellOf(item) or nil
     -- A wand shot puts every spell on a fake cooldown (Ping.Shot).
     if on == true and (GetTime() >= ns.Ping.lockUntil or castSinceShot(item)) then realCool[item] = true end
 end
@@ -1577,7 +1613,7 @@ function Fx.Apply(item, button, kind, isOwn, onlyBuff)
             if not opts[item] or buffOnly[item] then return end
             local was = cdState[item]
             -- Set here without a full read, so the next usable change reads it all.
-            readyKept[item] = nil
+            readyKept[item], settled[item] = nil, nil
             if not otherEnd(item) then endedAt[item] = GetTime() end
             -- On the game's icons the frame also counts a buff's time.
             local still = Fx.OnCooldown(item, true) == true
@@ -1656,7 +1692,7 @@ function Fx.Clear(item)
     end
     if mouseOff[item] then mouseOff[item] = nil; Fx.GameMouse(item) end
     cdState[item], away[item], usable[item], castable[item], down[item] = nil, nil, nil, nil, nil
-    readyKept[item] = nil
+    readyKept[item], settled[item] = nil, nil
     short[item] = nil
     buffOnly[item] = nil
     wasUsable[item], realCool[item], armed[item], castAt[item], endedAt[item] = nil, nil, nil, nil, nil
@@ -1675,10 +1711,77 @@ function Fx.UpdateUsable()
     for item in pairs(opts) do refresh(item, "usable") end
 end
 
+-- What the cooldown events since the last pass were about: the spells they named,
+-- whether a global cooldown started, whether charges moved.
+local ids, names = {}, {}
+local gcdOn, chargesMoved = false, false
+
+local function spellName(sid)
+    local get = type(C_Spell) == "table" and C_Spell.GetSpellName
+    if type(get) ~= "function" then return nil end
+    local ok, name = pcall(get, sid)
+    if ok and type(name) == "string" and not secret(name) then return name end
+end
+
+local ID_KEYS = { "spellID", "overrideSpellID", "previousOverrideSpellID", "overrideTooltipSpellID" }
+local function infoNamed(info)
+    for _, k in ipairs(ID_KEYS) do
+        local v = info[k]
+        if type(v) ~= "nil" and (secret(v) or ids[v]) then return true end
+    end
+    local links = info.linkedSpellIDs
+    if secret(links) then return true end
+    for _, v in ipairs(type(links) == "table" and links or {}) do
+        if secret(v) or ids[v] then return true end
+    end
+    return false
+end
+
+-- Whether those events can be about this item. True whenever it can't be told: a
+-- secret id, a totem, an item, a spell whose cooldown is shared by a category. The
+-- game's own items compare the same ids (NeedsCooldownUpdate); the name also counts
+-- because an event names the rank cast, which may not be the one the item names.
+local function about(item)
+    local sid, id = Fx.SpellOf(item), item.cooldownID
+    if not sid or item.totem or type(id) == "nil" or secret(id) then return true end
+    if chargesMoved then
+        local ok, ch = Fx.ChargesOf(sid)
+        if not ok then return true end
+        local most = type(ch) == "table" and ch.maxCharges
+        if secret(most) or (type(most) == "number" and most > 1) then return true end
+    end
+    if next(ids) == nil then return false end
+    local C = ns.CdmCustom
+    if C and C.Is(id) then
+        -- Which spell overrides one of these isn't known on retail.
+        if DUI.IS_RETAIL or C.ItemOf(id) then return true end
+    else
+        local info = ns.CdmData.Info(id)
+        if type(info) ~= "table" or type(info.equipSlot) ~= "nil" or type(info.spellCategoryID) ~= "nil" then return true end
+        if infoNamed(info) then return true end
+    end
+    if ids[sid] or (type(item.cooldownInfo) == "table" and infoNamed(item.cooldownInfo)) then return true end
+    local name = spellName(sid)
+    return name == nil or names[name] == true
+end
+
+-- Only the items those events were about. One whose last read couldn't tell, or whose
+-- cooldown frame just ended, is read too. A global cooldown can cover any spell, so
+-- it reads everything not known to be ready.
+function Fx.UpdateNamed(usableToo)
+    for item in pairs(opts) do
+        if about(item) or settled[item] ~= Fx.SpellOf(item) or (gcdOn and endedAt[item]) then
+            refresh(item, true)
+        elseif gcdOn or usableToo then
+            refresh(item, "usable")
+        end
+    end
+end
+
 -- Entering a fight or a restriction can turn the cooldown reads secret, which turns
 -- the ready glow off (Fx.OnCooldown answers nil), so the next usable change reads
 -- every spell in full again, as it did before.
-local function forgetReady() for item in pairs(readyKept) do readyKept[item] = nil end end
+local function forgetReady() wipe(readyKept); wipe(settled) end
 DUI.RegisterEvent("PLAYER_REGEN_DISABLED", forgetReady)
 DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", forgetReady)
 
@@ -1701,7 +1804,10 @@ end
 
 local casts = CreateFrame("Frame")
 casts:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-casts:SetScript("OnEvent", function(_, _, _, _, sid)
+casts:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
+casts:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
+casts:SetScript("OnEvent", function(_, event, _, _, sid)
+    if event ~= "UNIT_SPELLCAST_SUCCEEDED" then Fx.Cancelled(event, sid); return end
     if type(sid) ~= "number" or secret(sid) then return end
     if Fx.OVERPOWER[sid] and dodgedAt then dodgedAt = nil; Fx.Soon(false) end
     DUI.SafeCall(Fx.Armed, sid)
@@ -1714,10 +1820,26 @@ end)
 local wantFx, wantUsable, wantOwn, queued = false, false, false, false
 local function flush()
     queued = false
+    local named = gcdOn or chargesMoved or next(ids) ~= nil
+    -- A wand shot puts every spell on a cooldown, whatever the event named.
+    if named and GetTime() < ns.Ping.lockUntil then wantFx, wantOwn = true, true end
+    for id in pairs(ids) do
+        local name = spellName(id)
+        if name then names[name] = true else wantFx, wantOwn = true, true end
+    end
     local fx, onlyUsable, own = wantFx, wantUsable, wantOwn
     wantFx, wantUsable, wantOwn = false, false, false
-    if fx then DUI.SafeCall(Fx.UpdateAll) elseif onlyUsable then DUI.SafeCall(Fx.UpdateUsable) end
-    if own and ns.CdmOwn then DUI.SafeCall(ns.CdmOwn.UpdateAll) end
+    Fx.BeginReads()
+    if fx then DUI.SafeCall(Fx.UpdateAll)
+    elseif named then DUI.SafeCall(Fx.UpdateNamed, onlyUsable)
+    elseif onlyUsable then DUI.SafeCall(Fx.UpdateUsable) end
+    if ns.CdmOwn then
+        if own then DUI.SafeCall(ns.CdmOwn.UpdateAll)
+        elseif named then DUI.SafeCall(ns.CdmOwn.UpdateAll, about, gcdOn) end
+    end
+    Fx.EndReads()
+    wipe(ids); wipe(names)
+    gcdOn, chargesMoved = false, false
 end
 local function queue()
     if queued then return end
@@ -1731,8 +1853,45 @@ function Fx.Soon(own)
 end
 local function procSoon() Fx.Soon(false) end
 local function cooldownSoon() Fx.Soon(true) end
+
+-- A cast that fails or is interrupted takes its global cooldown back, which every
+-- icon was showing, and the event for that may name only the one spell.
+local CANCEL = 0.5   -- seconds the two events may be apart
+local GCD_MAX = 2    -- no global cooldown is longer
+local gcdBy, gcdAt, cancelledAt
+function Fx.Cancelled(event, sid)
+    if event ~= "UNIT_SPELLCAST_INTERRUPTED" and (type(sid) ~= "number" or secret(sid) or sid ~= gcdBy) then return end
+    local now = GetTime()
+    cancelledAt = now
+    if gcdAt and now - gcdAt < GCD_MAX then
+        gcdAt = nil
+        cooldownSoon()
+    end
+end
+
+-- Notes what a cooldown event names. False = it could be about anything.
+local function noteEvent(spellID, baseSpellID, category, startCategory, itemID)
+    if type(spellID) ~= "number" or secret(spellID) or secret(baseSpellID) then return false end
+    if secret(category) or secret(startCategory) or secret(itemID) then return false end
+    if (category or 0) ~= 0 or (itemID or 0) ~= 0 then return false end
+    if cancelledAt and GetTime() - cancelledAt < CANCEL then return false end
+    if (startCategory or 0) ~= 0 then
+        local consts = type(_G.Constants) == "table" and _G.Constants.SpellCooldownConsts
+        if type(consts) ~= "table" or startCategory ~= consts.GLOBAL_RECOVERY_CATEGORY then return false end
+        gcdOn, gcdBy, gcdAt = true, spellID, GetTime()
+    end
+    ids[spellID] = true
+    if type(baseSpellID) == "number" and baseSpellID ~= 0 then ids[baseSpellID] = true end
+    return true
+end
+local function chargesSoon()
+    chargesMoved = true
+    queue()
+end
+
 -- An event naming a spell is news about its cooldown, so it's read as the game says.
-local function spellCooldown(_, spellID, baseSpellID)
+local function spellCooldown(_, spellID, baseSpellID, ...)
+    local known = noteEvent(spellID, baseSpellID, ...)
     if next(endedAt) ~= nil then
         spellID, baseSpellID = clean(spellID), clean(baseSpellID)
         for item in pairs(endedAt) do
@@ -1740,7 +1899,7 @@ local function spellCooldown(_, spellID, baseSpellID)
             if sid ~= nil and (sid == spellID or sid == baseSpellID) then endedAt[item] = nil end
         end
     end
-    cooldownSoon()
+    if known then queue() else cooldownSoon() end
 end
 local function usableSoon()
     wantUsable = true
@@ -1753,7 +1912,8 @@ DUI.RegisterEvent("SPELL_UPDATE_USABLE", usableSoon)
 DUI.RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED", procSoon)
 
 DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", spellCooldown)
-DUI.RegisterEvent("SPELL_UPDATE_CHARGES", cooldownSoon)
+-- Names no spell; only one with charges can have moved (about).
+DUI.RegisterEvent("SPELL_UPDATE_CHARGES", chargesSoon)
 -- A totem going down or up: the game's icon times it (Fx.OnCooldown).
 DUI.RegisterEvent("PLAYER_TOTEM_UPDATE", cooldownSoon)
 -- Items added by ID (CdmCustom): their cooldown and their bag count, which shows on

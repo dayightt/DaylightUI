@@ -73,6 +73,51 @@ end
 -- { [spellID] = true } for the spell and every rank of it (by name), learned or not,
 -- and the auras seen from its casts, but for the one a piece leaves out.
 local allIDs
+
+-- The game's rows by their spell's name. Finding every rank of a spell walks every
+-- row of every category, and a rebuild asks for each watched piece, so the walk is
+-- kept until the rows change. A row with no info or name yet is asked again.
+local rowsBy, unnamed, rowsFor
+local function forgetRows() rowsBy = nil end
+DUI.RegisterEvent("COOLDOWN_VIEWER_DATA_LOADED", forgetRows)
+local function eachNamed(name, fn)
+    local CV, gen = _G.C_CooldownViewer, ns.CdmData.InfoGen()
+    local getSet, getInfo, getName = CV and CV.GetCooldownViewerCategorySet, CV and CV.GetCooldownViewerCooldownInfo, C_Spell.GetSpellName
+    if not (rowsBy and rowsFor[1] == gen and rowsFor[2] == getSet and rowsFor[3] == getInfo and rowsFor[4] == getName) then
+        local cats = ns.CdmData.Categories()
+        if not cats then return end
+        local seen, whole = {}, true
+        rowsBy, unnamed, rowsFor = {}, {}, {}
+        for _, cat in pairs(cats) do
+            local list = getSet(cat, true)
+            if isSecret(list) then whole = false end
+            for _, cid in ipairs(type(list) == "table" and not isSecret(list) and list or {}) do
+                if not plain(cid) then
+                    whole = false
+                elseif not seen[cid] then
+                    seen[cid] = true
+                    local info = infoOf(cid)
+                    if info and isSecret(info.spellID) then whole = false end
+                    local n = info and nameOf(plain(info.spellID))
+                    if n then
+                        rowsBy[n] = rowsBy[n] or {}
+                        table.insert(rowsBy[n], info)
+                    else
+                        unnamed[#unnamed + 1] = cid
+                    end
+                end
+            end
+        end
+        -- An empty or partly secret walk is made again next time.
+        if whole and next(seen) ~= nil then rowsFor = { gen, getSet, getInfo, getName } end
+    end
+    for _, info in ipairs(rowsBy[name] or {}) do fn(info) end
+    for _, cid in ipairs(unnamed) do
+        local info = infoOf(cid)
+        if info and nameOf(plain(info.spellID)) == name then fn(info) end
+    end
+end
+
 function A.SpellIDs(id)
     local ids, long = allIDs(id), A.LeftOut(id)
     if long then ids[long] = nil end
@@ -99,18 +144,7 @@ allIDs = function(id)
     if key then
         for s in pairs(C.Ranks(key)) do ids[s] = true end
     end
-    local cats = name and ns.CdmData.Categories()
-    if cats then
-        local CV, seen = _G.C_CooldownViewer, {}
-        for _, cat in pairs(cats) do
-            local list = CV.GetCooldownViewerCategorySet(cat, true)
-            for _, cid in ipairs(type(list) == "table" and list or {}) do
-                local info = not seen[cid] and plain(cid) and infoOf(cid)
-                seen[cid] = true
-                if info and nameOf(plain(info.spellID)) == name then add(info) end
-            end
-        end
-    end
+    if name then eachNamed(name, add) end
     -- The aura's own ids from the game's data, when the cast's id isn't the aura's
     -- (Bloodrage, Prayer of Mending).
     local more
@@ -313,7 +347,9 @@ function A.LumpWord(cid, ids)
     return false
 end
 
+local follows, followsOwn = {}, {}   -- cooldown id -> A.Follows' answer, for each kind of asking
 local function forgetShort()
+    wipe(follows); wipe(followsOwn)
     for k in pairs(short) do short[k] = nil end
     for k in pairs(lumped) do lumped[k] = nil end
 end
@@ -390,6 +426,16 @@ local function linkedAura(info)
     return false
 end
 
+-- Whether part of what A.Follows reads was hidden.
+local function anySecret(info)
+    local links = info.linkedSpellIDs
+    if isSecret(info.flags) or isSecret(info.hasAura) or isSecret(info.spellID) or isSecret(links) then return true end
+    for _, sid in ipairs(type(links) == "table" and links or {}) do
+        if isSecret(sid) then return true end
+    end
+    return false
+end
+
 -- Cooldowns the game shows by their aura while it's up (Rend, Death Wish,
 -- Bloodrage). The game's icon takes any aura of yours whose spell is the row's
 -- own or one of its linked spells (CooldownViewerItemDataMixin's
@@ -401,12 +447,20 @@ function A.Follows(id, own)
     if ns.CdmCustom and ns.CdmCustom.Is(id) then return false end   -- custom pieces follow their track
     local info = infoOf(id)
     if not info then return false end
+    -- Asked for each piece on every pass, and the answer comes from the row's own data
+    -- alone, so it's kept for as long as that same data is.
+    local keep, facts = own == true and followsOwn or follows, ns.CdmSpells and ns.CdmSpells.FACTS
+    local k = keep[id]
+    if k and k.info == info and k.facts == facts then return k.yes end
     local flags = plain(info.flags)
     local F = type(_G.Enum) == "table" and _G.Enum.CooldownSetSpellFlags
     local hide = type(F) == "table" and plain(F.HideAura) or 1
-    if flags and math.floor(flags / hide) % 2 == 1 then return false end
-    if not isSecret(info.hasAura) and info.hasAura == true then return true end
-    return own ~= true and linkedAura(info)
+    local yes
+    if flags and math.floor(flags / hide) % 2 == 1 then yes = false
+    elseif not isSecret(info.hasAura) and info.hasAura == true then yes = true
+    else yes = own ~= true and linkedAura(info) end
+    if not anySecret(info) then keep[id] = { info = info, facts = facts, yes = yes } end
+    return yes
 end
 
 -- Every one of these spells' auras is never secret (C_Secrets), so a lookup by id
@@ -1490,6 +1544,7 @@ end
 -- A buff changed. Holders that care whether they're up (h.wantsUp, set by CdmRows)
 -- check again, and any change runs the layout pass.
 function A.AuraChanged()
+    A.Settle()
     local moved = false
     each(function(h)
         if h.face and h:IsShown() then
@@ -1870,7 +1925,15 @@ local function reread(h)
         end
     end
 end
-function A.Rebuild() each(reread) end
+local rereadDue = false
+function A.Rebuild()
+    rereadDue = false
+    each(reread)
+end
+-- SPELLS_CHANGED can come many times in one frame, so the ids are read again once:
+-- before the next layout pass or aura look, else on the next frame.
+function A.Settle() if rereadDue then A.Rebuild() end end
+local settleSoon = DUI.Soon(function() DUI.SafeCall(A.Settle) end)
 
 -- What a piece leaves out follows its What it shows, so a new pick reads its ids again.
 function A.Refit(h)
@@ -1945,7 +2008,9 @@ end)
 DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() A.Retarget(); A.AuraChanged() end)
 -- Out of combat, lookups are readable again.
 DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() A.AuraChanged() end)
-DUI.RegisterEvent("SPELLS_CHANGED", function() A.Rebuild() end)
+DUI.RegisterEvent("SPELLS_CHANGED", function() rereadDue = true; settleSoon() end)
+-- The client's filters can't be changed once the fight starts.
+DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() A.Settle() end)
 -- Shield absorbs changed: update the amounts. A shield only shows on you or a
 -- friendly target (A.ShieldUnit), so the client drops every other unit's change.
 DUI.RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", function()

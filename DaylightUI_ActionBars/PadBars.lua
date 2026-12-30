@@ -1160,10 +1160,46 @@ DUI.On("ActionButtonLookChanged", restyleSoon)
 DUI.On("StyleChanged", function() if PadBars.On() then PadBars.Place(false) end end)
 -- A portrait on a targeting bar is drawn again when its unit changes.
 local portraitsSoon = DUI.Soon(function() if PadBars.On() then DUI.SafeCall(PadBars.Sync, true) end end)
-for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "UNIT_TARGET", "UNIT_PORTRAIT_UPDATE", "GROUP_ROSTER_UPDATE", "UNIT_PET",
-                         "PLAYER_FOCUS_CHANGED" }) do
+for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "GROUP_ROSTER_UPDATE", "UNIT_PET", "PLAYER_FOCUS_CHANGED" }) do
     DUI.RegisterEvent(event, portraitsSoon)
 end
+-- These two come for everyone around you, many times a second in a raid. They're
+-- skipped only when it's certain no shown portrait moved.
+local FACES = { player = true, target = true, focus = true, pet = true }
+local function fixedUnit(u)
+    return FACES[u] or string.find(u, "^party%d+$") ~= nil or string.find(u, "^raid%d+$") ~= nil
+        or string.find(u, "^boss%d+$") ~= nil
+end
+local function surelyOther(a, b)
+    if a == b then return false end
+    local ok, same = pcall(UnitIsUnit, a, b)
+    return ok and not DUI.IsSecret(same) and same == false
+end
+local function facesStay(event, unit)
+    if type(unit) ~= "string" or DUI.IsSecret(unit) then return false end
+    for _, set in ipairs(PadBars.SETS) do
+        for _, f in ipairs(copies[set] or {}) do
+            local key = f.specialKey
+            if DUI.IsSecret(key) then return false end
+            local shown = type(key) == "string" and string.match(key, "^unit:(.*)$")
+            if shown then
+                -- A unit's target moves another unit's face ("targettarget"), or yours.
+                if not fixedUnit(shown) then return false end
+                if event == "UNIT_TARGET" then
+                    if shown == "target" and not surelyOther(unit, "player") then return false end
+                elseif not surelyOther(shown, unit) then
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+local function facesMoved(event, unit)
+    if PadBars.On() and not facesStay(event, unit) then portraitsSoon() end
+end
+DUI.RegisterEvent("UNIT_TARGET", facesMoved)
+DUI.RegisterEvent("UNIT_PORTRAIT_UPDATE", facesMoved)
 -- The game puts its class buttons back when it sets up its bars and when Edit Mode
 -- changes them; a hand-moved set moves them along.
 local classSoon = DUI.Soon(function() DUI.SafeCall(PadBars.PlaceClass) end)

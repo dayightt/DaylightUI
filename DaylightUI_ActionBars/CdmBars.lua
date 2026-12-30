@@ -221,16 +221,19 @@ function B.UpdateCooldown(f)
     if not sid then return end
     local d, active, count = nil, false, ""
     local item = C and C.ItemOf(f.cooldownID)
-    local charges = not item and not f.totem and spellAPI("GetSpellCharges")
+    local Fx = ns.CdmEffects
     local totem = f.totem and phase ~= "cooldown"
     local okC, ch = false, nil
-    if charges then okC, ch = pcall(charges, sid) end
+    if not item and not f.totem then okC, ch = Fx.ChargesOf(sid) end
     local most = okC and type(ch) == "table" and plainNum(ch.maxCharges)
+    -- Whether the game said plainly if its cooldown runs.
+    local told = false
     if totem and C then   -- a totem: its time while it stands
         if element then d = slotDur else d = C.TotemUp(sid) end
         active = type(d) ~= "nil"
     elseif most and most > 1 then
         active = plainBool(ch.isActive) == true
+        told = plainBool(ch.isActive) ~= nil
         -- currentCharges may be secret, so it only goes to SetText.
         if type(ch.currentCharges) ~= "nil" then count = ch.currentCharges end
         local get = active and spellAPI("GetSpellChargeDuration")
@@ -243,10 +246,9 @@ function B.UpdateCooldown(f)
         local n = C.ItemCount(f.cooldownID)
         if n then count = tostring(n) end
     else
-        local cd = spellAPI("GetSpellCooldown")
-        local ok, info = false, nil
-        if cd then ok, info = pcall(cd, sid) end
+        local ok, info = Fx.CooldownOf(sid)
         if ok and type(info) == "table" then
+            told = plainBool(info.isActive) ~= nil
             active = plainBool(info.isActive) == true and plainBool(info.isOnGCD) ~= true
                 and not shotLockout(f, info)
         end
@@ -256,6 +258,9 @@ function B.UpdateCooldown(f)
             if ok2 then d = x end
         end
     end
+    -- What the cooldown events go by (B.UpdateAll). Under a wand shot's lockout there's
+    -- no telling.
+    if not told or (ns.Ping and GetTime() < ns.Ping.lockUntil) then f.cdRuns = nil else f.cdRuns = active end
     f.ChargeCount.Current:SetText(count)
     if most and most > 1 and f.ownBar == "cooldown" and ns.CdmEffects.Get(f.button, "chargeLines") ~= false
         and type(ch.currentCharges) ~= "nil" then
@@ -289,6 +294,9 @@ end
 local function dressTimer(f, block)
     local Look = ns.CdmData.Look
     local t, time = CD.BarText(block), not block or Look(block, "time") ~= false
+    -- CD.BarText keeps one table per block, so the same table is the same look.
+    if f.timerText == t and f.timerShown == time and f.timerGen == gen then return end
+    f.timerText, f.timerShown, f.timerGen = t, time, gen
     local c = t.timeColor
     local key = table.concat({ t.timeSize, tostring(time), c[1], c[2], c[3], gen }, "|")
     if f.timerAs == key then return end
@@ -381,12 +389,18 @@ function B.PaintSample(f, block, button, w, h, texture, name)
     f.Bar.Duration:SetAlpha(ns.CdmData.Look(block, "time") ~= false and 1 or 0)
 end
 
-function B.UpdateAll()
+-- about: only the bars it says yes to (CdmEffects), nil = all. One the game gave no
+-- plain answer for is always read. A bar leaves the global cooldown out, so one
+-- starting (gcd) changes nothing on a bar at rest.
+local function wants(f, about, gcd)
+    return not about or f.cdRuns == nil or (gcd and f.cdRuns) or about(f)
+end
+function B.UpdateAll(about, gcd)
     for _, f in pairs(cooldowns) do
-        if f:IsShown() then DUI.SafeCall(B.UpdateCooldown, f) end
+        if f:IsShown() and wants(f, about, gcd) then DUI.SafeCall(B.UpdateCooldown, f) end
     end
     for _, h in pairs(auras) do
-        if h.cooldownUnder and h:IsShown() then DUI.SafeCall(B.UpdateCooldown, h) end
+        if h.cooldownUnder and h:IsShown() and wants(h, about, gcd) then DUI.SafeCall(B.UpdateCooldown, h) end
     end
 end
 
@@ -920,6 +934,19 @@ end
 local function fitAura(h, w, hh, block, button)
     h.w, h.h, h.button = w, hh, button
     if h.Timer then dressTimer(h, block) end
+    -- Everything the key is made from, compared before it's built: every write to a
+    -- piece or a group counts Data.version up.
+    local name = h.Bar.Name:GetText()
+    local was = h.fitFor
+    if not was then was = {}; h.fitFor = was end
+    if not secret(name) then
+        if was.version == ns.CdmData.version and was.look == Skin.version and was.gen == gen
+            and was.block == block and was.button == button and was.w == w and was.h == hh and was.name == name
+            and was.under == h.cooldownUnder and was.bare == h.wantBare and was.shield == h.isShield then return end
+        was.version, was.look, was.gen, was.block, was.button = ns.CdmData.version, Skin.version, gen, block, button
+        was.w, was.h, was.name = w, hh, name
+        was.under, was.bare, was.shield = h.cooldownUnder, h.wantBare, h.isShield
+    end
     local key = shapeKey(h, block, button)
     if key == h.fitAs then return end
     h.fitAs = key

@@ -329,10 +329,20 @@ local function localRules()
     return rules
 end
 
+-- Every key label is shortened on every layout pass, by some forty patterns, so each
+-- answer is kept for as long as the rules are.
+local shortened, shortenedBy = {}, nil
 function Skin.Shorten(text)
     if type(text) ~= "string" or isSecret(text) then return text end
-    for _, pair in ipairs(localRules()) do text = string.gsub(text, pair[1], pair[2]) end
+    local rules, whole = localRules(), text
+    if rules ~= shortenedBy then
+        wipe(shortened)
+        shortenedBy = rules
+    end
+    if shortened[whole] then return shortened[whole] end
+    for _, pair in ipairs(rules) do text = string.gsub(text, pair[1], pair[2]) end
     for _, pair in ipairs(Skin.SHORT_KEYS) do text = string.gsub(text, pair[1], pair[2]) end
+    shortened[whole] = text
     return text
 end
 
