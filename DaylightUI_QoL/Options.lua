@@ -418,7 +418,7 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Borders and background", items = lootLook },
       } },
-    { id = "flight", label = "Flight timer", hidden = onRetail,
+    { id = "flight", label = "Flight timer",
       desc = "Where you're going and the time left while on a flight path, and a welcome when you land.",
       groups = {
         { switch = "flightTimer", label = "Flight timer", items = {

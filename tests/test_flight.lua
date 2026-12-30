@@ -913,3 +913,227 @@ T.test("flight map: its option has a card of its own, open with the flight timer
     T.falsy(item.disabled, "never greyed out with the timer off")
     T.eq(item.since, "3.0.4", "marked new")
 end)
+
+-- ---------------------------------------------------------------------
+-- Retail: its own path times, and a flight map made of pins
+-- ---------------------------------------------------------------------
+
+-- Retail's flight map as the game builds it: a map of pins that each run their
+-- own hover script, made again (and more of them) when the map shown changes.
+local pins, shownMap
+local function pinMap(mapID)
+    shownMap = mapID
+    local lists = { [1978] = mapNodes }
+    pins = pins or {}
+    for i, info in ipairs(lists[mapID] or C_TaxiMap.GetAllTaxiNodes(mapID)) do
+        local p = pins[i]
+        if not p then
+            p = CreateFrame("Button", nil, _G.FlightMapFrame)
+            p:SetScript("OnEnter", function(self)
+                GameTooltip.rows, GameTooltip.colors = { self.taxiNodeData.name }, {}
+                GameTooltip:Show()
+            end)
+            pins[i] = p
+        end
+        p.taxiNodeData = info
+    end
+end
+
+local otherMap   -- the points of a second map the flight map can switch to
+local function retail(before)
+    pins, shownMap, otherMap = nil, nil, nil
+    _G.FlightMapFrame, _G.TaxiNodeOnButtonEnter, _G.GetAchievementInfo = nil, nil, nil
+    stub.Load({ game = "retail", qol = true, before = function()
+        world()
+        _G.TaxiNodeOnButtonEnter = nil
+        _G.GetTaxiMapID = function() return 1978 end
+        _G.C_TaxiMap = { GetAllTaxiNodes = function(id) return id == 1978 and mapNodes or otherMap or {} end }
+        if before then before() end
+    end })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    mapTip()
+    return stub.qol.Flight
+end
+
+-- The game's own answer to the flight master: its flight map loads and shows.
+local function openPins()
+    stub.FireEvent("TAXIMAP_OPENED", 1)
+    if not _G.FlightMapFrame then
+        local f = CreateFrame("Frame", "FlightMapFrame", UIParent)
+        function f:GetMapID() return shownMap end
+        function f:EnumeratePinsByTemplate(name)
+            T.eq(name, "FlightMap_FlightPointPinTemplate", "the flight points' pins")
+            local i = 0
+            return function() i = i + 1 return pins[i] end
+        end
+    end
+    pinMap(1978)
+    _G.FlightMapFrame:Show()
+    stub.RunTimers()
+    stub.RunOnUpdate(_G.FlightMapFrame, 0.01)
+end
+
+local function point(i)
+    pins[i]:GetScript("OnEnter")(pins[i])
+    return GameTooltip.rows
+end
+
+T.test("flight retail: the timer runs from the pick to the landing, over retail's own path times", function()
+    local F = retail()
+    T.truthy(DaylightUI.Options.GetPage("QoL.flight"), "its options page")
+    T.eq(stub.qol.FlightPaths["3120>3121"], 34, "retail's table, not WoW: Forever's")
+    fly(F)
+    settle()
+    T.truthy(shown(), "the banner is up")
+    T.eq(bar().f.name:GetText(), "Ironforge")
+    T.eq(bar().f.time:GetText(), F.FormatTime(stub.qol.FlightPaths["2>6"]), "counts down from the first flight on")
+    local took = stub.qol.FlightPaths["2>6"] + 3
+    stub.Advance(took)
+    land(F)
+    T.eq(F.Routes()["2>6"], took, "and learns your own time")
+    T.truthy(welcomed(), "with the welcome on landing")
+    leave()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("flight retail: every new zone's flights have a time", function()
+    retail()
+    local P = stub.qol.FlightPaths
+    for key, where in pairs({ ["3131>3132"] = false, ["3127>3128"] = "Zul'Aman", ["3119>3123"] = "Voidstorm",
+        ["3192>3193"] = "Harandar", ["3029>3030"] = "K'aresh", ["2928>2962"] = "Khaz Algar" }) do
+        if where then T.truthy(P[key], where) end
+    end
+end)
+
+T.test("flight retail: a slow start counts once a flight, not once a stop", function()
+    local F = retail()
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["6>7"] = 34 }
+    stub.qol.FlightTakeOff = { [2] = 6, [6] = 6 }
+    fly(F, 3)
+    T.eq(bar().f.time:GetText(), "1:40")
+    T.near(select(4, bar().f.stops[1]:GetPoint(1)), 0.66 * F.WIDTH, 0.01, "the stop sits after the slow start")
+end)
+
+T.test("flight retail: Khaz Algar flies slower until its flight master achievement is done", function()
+    local done = false
+    local F = retail(function()
+        _G.GetAchievementInfo = function(id) return id, "Khaz Algar Flight Master", 10, id == 40430 and done end
+    end)
+    mapNodes[1].nodeID, mapNodes[2].nodeID = 2928, 2962
+    stub.qol.FlightPaths = { ["2928>2962"] = 80 }
+    stub.FireEvent("TAXIMAP_OPENED", 1)
+    T.near(F.TimeTo(2), 100, 0.01)
+    done = true
+    T.near(F.TimeTo(2), 80, 0.01)
+    _G.GetAchievementInfo = nil
+end)
+
+T.test("flight retail: pointing at a flight map pin says how long the flight takes", function()
+    retail()
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["7>6"] = 40 }
+    openPins()
+    T.eq(point(2)[1], "Ironforge, Dun Morogh", "the game's own line first")
+    T.eq(point(2)[2], "Flight time: 1:00")
+    T.eq(point(3)[2], "Flight time: 1:40")
+    T.eq(#point(1), 1, "nothing where you are")
+    mapNodes[3].state = 2
+    T.eq(#point(3), 1, "nor where you can't fly")
+    openPins()
+    T.eq(#point(2), 2, "one line, however often the map was opened")
+    DaylightUI:Set("QoL", "flightMapTime", false)
+    T.eq(#point(2), 1, "switched off")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("flight retail: a flight to a point on the flight map's other map is known too", function()
+    local F = retail()
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["6>2863"] = 30 }
+    otherMap = {
+        { slotIndex = 4, nodeID = 2863, name = "Loamm, Zaralek Cavern", state = 1 },
+        { slotIndex = 5, nodeID = 2864, name = "Obsidian Rest, Zaralek Cavern", state = 2 },
+        { slotIndex = 6, nodeID = 2865, name = "Dragonscale Camp, Zaralek Cavern", state = 2 },
+        { slotIndex = 7, nodeID = 2867, name = "Obsidian Observatory, Zaralek Cavern", state = 1 },
+    }
+    hops[4], hops[7] = { { 1, 2 }, { 2, 4 } }, { { 1, 2 }, { 2, 7 } }
+    stub.qol.FlightPaths["6>2867"] = 40
+    openPins()
+    pinMap(2133)
+    stub.RunOnUpdate(_G.FlightMapFrame, 0.01)
+    T.eq(point(1)[2], "Flight time: 1:30")
+    T.eq(point(4)[2], "Flight time: 1:40", "a pin made for the second map too")
+    TakeTaxiNode(4)
+    onTaxi = true
+    F.Tick()
+    T.eq(bar().f.name:GetText(), "Loamm")
+    T.eq(bar().f.from:GetText(), "Stormwind")
+    T.eq(bar().f.time:GetText(), "1:30")
+end)
+
+T.test("flight retail: the old flight map's buttons say it as well", function()
+    retail()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    _G.NUM_TAXI_BUTTONS = 0
+    stub.FireEvent("TAXIMAP_OPENED", 0)
+    for i = 1, 3 do
+        local b = CreateFrame("Button", "TaxiButton" .. i, UIParent)
+        b:SetID(i)
+        b:SetScript("OnEnter", gameEnter)
+    end
+    _G.NUM_TAXI_BUTTONS = 3
+    stub.RunTimers()
+    local b = _G.TaxiButton2
+    b:GetScript("OnEnter")(b)
+    T.eq(GameTooltip.rows[2], "Flight time: 1:00")
+    stub.FireEvent("TAXIMAP_OPENED", 0)
+    stub.RunTimers()
+    b:GetScript("OnEnter")(b)
+    T.eq(#GameTooltip.rows, 2, "once")
+    for i = 1, 3 do _G["TaxiButton" .. i] = nil end
+    _G.NUM_TAXI_BUTTONS = nil
+end)
+
+T.test("flight retail: a loading screen on the way isn't a landing", function()
+    local F = retail()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    fly(F)
+    stub.Advance(20)
+    onTaxi = false
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+    F.Tick()
+    T.falsy(welcomed(), "no welcome over the middle of nowhere")
+    T.eq(bar().f.name:GetText(), "Ironforge")
+    stub.Advance(1)
+    onTaxi = true
+    F.Tick()
+    stub.Advance(37)
+    F.Tick()
+    T.eq(bar().f.time:GetText(), "0:02", "still counting")
+    land(F)
+    T.truthy(welcomed(), "the real landing")
+    T.eq(F.Routes()["2>6"], 58)
+    leave()
+    -- Taken off the flight by the loading screen: over, with nothing learned.
+    fly(F)
+    stub.Advance(10)
+    onTaxi = false
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+    stub.Advance(F.RESUME_WAIT + 1)
+    F.Tick()
+    settle()
+    T.falsy(shown(), "the banner goes")
+    T.falsy(welcomed(), "no welcome")
+    T.eq(F.Routes()["2>6"], 58)
+end)
+
+T.test("flight retail: the druid flight from Nighthaven shows the timer", function()
+    local F = retail()
+    mapHere = 80
+    local was = _G.UnitFactionGroup
+    _G.UnitFactionGroup = function() return "Horde" end
+    stub.FireEvent("GOSSIP_CLOSED")
+    onTaxi = true
+    F.Tick()
+    T.eq(bar().f.name:GetText(), "Thunder Bluff")
+    T.eq(bar().f.time:GetText(), F.FormatTime(stub.qol.FlightPaths["63>22"]))
+    _G.UnitFactionGroup = was
+end)

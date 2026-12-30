@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", changed = {
+    { version = "Unreleased", new = {
+        { "Flight timer", "The flight timer now works on retail: where you're going, the route and the time left while on a flight path, a welcome when you land, and each flight's time when you point at it on the flight map. Minimap and info > Flight timer", "retail" },
+    }, changed = {
         { "Tooltips", "In the Rich look, item tooltips are much tidier at the top: the item level is one big number on the right, and slot, armor type, binding and Unique are one quiet line under the name instead of a pile of tags. On retail the upgrade track, like Myth 6/6, sits under the number", "both" },
         { "Tooltips", "In the Rich look, toys say Toy and whether you have them already, and their cooldown gets its own line", "both" },
     }, fixed = {

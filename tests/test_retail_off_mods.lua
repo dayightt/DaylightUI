@@ -169,32 +169,6 @@ T.test("retail off: the campfire and the sleeping bag timer never start", functi
     end
 end)
 
-T.test("retail off: the flight timer never starts and its page is left off", function()
-    for _, game in ipairs(GAMES) do
-        local retail = game == "retail"
-        local own = function() end
-        stub.Load({ game = game, qol = true, before = function() _G.TakeTaxiNode = own end })
-        local F = stub.qol.Flight
-        T.eq(_G.TakeTaxiNode == own, retail, game .. ": the game's TakeTaxiNode left alone")
-        T.eq(_G.DaylightUIFlightTimer ~= nil, not retail, game .. ": its frame")
-        T.eq(DaylightUI.HasCommand("landing"), not retail, game .. ": /dui landing")
-        T.eq(hasTestPart(F.TEST_PART), not retail, game .. ": its test part")
-        T.eq(DaylightUI.Options.GetPage("QoL.flight") ~= nil, not retail, game .. ": its page")
-        T.eq(DaylightUI.Gradients.Has(F.GRADIENT), not retail, game .. ": its colors on the Gradients page")
-        -- What the level-up, the zone title and the reputation banner ask of it.
-        T.eq(F.Welcoming(), false, game .. ": no welcome up")
-        F.StopWelcome()
-        stub.qol.LevelUp.Play(11)
-        stub.FireEvent("PLAYER_ENTERING_WORLD", true, false)
-        set("QoL", "flightTimer", false)
-        set("QoL", "flightTimer", true)
-        set("general", "accent", "class")
-        T.eq(_G.DaylightUIFlightTimer ~= nil, not retail, game .. ": its frame after its settings changed")
-        clean(game)
-    end
-    _G.TakeTaxiNode = nil
-end)
-
 T.test("retail off: battleground timers never start, so the game's own countdown stays", function()
     for _, game in ipairs(GAMES) do
         local retail = game == "retail"

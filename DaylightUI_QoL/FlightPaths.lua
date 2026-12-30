@@ -3,6 +3,7 @@
 -- speed of 30 yards a second. Keys are the two flight points' node ids.
 
 local _, ns = ...
+if DaylightUI.IS_RETAIL then return end   -- FlightPathsRetail.lua
 
 ns.FlightPaths = {
     ["2>4"] = 78,
