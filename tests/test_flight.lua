@@ -1137,3 +1137,24 @@ T.test("flight retail: the druid flight from Nighthaven shows the timer", functi
     T.eq(bar().f.time:GetText(), F.FormatTime(stub.qol.FlightPaths["63>22"]))
     _G.UnitFactionGroup = was
 end)
+
+T.test("flight retail: a flight players have timed counts down from their time", function()
+    local F = retail()
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["6>7"] = 40 }
+    stub.qol.FlightMeasured = { [2] = { [6] = 66, [7] = 110 } }
+    stub.FireEvent("TAXIMAP_OPENED", 1)
+    T.eq(F.TimeTo(2), 66)
+    T.eq(F.TimeTo(3), 110, "over stops too, for the whole flight")
+    F.Routes()["2>6"] = 63
+    T.eq(F.TimeTo(2), 63, "your own flight still wins")
+    -- Not every point known, so the game flies another way than those players did.
+    stub.qol.FlightMeasured[2][7] = 160
+    T.eq(F.TimeTo(3), 100, "not when the route is another one")
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    T.eq(F.TimeTo(3), 160, "and it's all there is when a leg's length isn't known")
+end)
+
+T.test("flight retail: Shadowlands flights through Oribos aren't timed by their length", function()
+    retail()
+    T.eq(stub.qol.FlightPaths["2395>2519"], 59)
+end)

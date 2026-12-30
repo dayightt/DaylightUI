@@ -182,6 +182,18 @@ function Flight.Hops(slot)
     return hops
 end
 
+-- The time players measured for this whole flight (retail), or nil. The game can
+-- fly another way than theirs when you know fewer points, so it has to be close
+-- to the path length when there is one.
+local function near(a, b) return math.abs(a - b) <= b * Flight.TRUST end
+local function measured(from, to, length)
+    local row = ns.FlightMeasured and ns.FlightMeasured[from]
+    local s = row and row[to]
+    if not s then return nil end
+    s = s * pace(from)
+    if not length or near(s, length) then return s end
+end
+
 -- The quickest way from one point to another over the game's paths, in
 -- seconds, or nil when no paths join them. The game flies over the points you
 -- know, so a real flight can take longer, never much less.
@@ -227,22 +239,28 @@ end
 function Flight.Guess(from, to, hops)
     if not hops then
         if not (from and to and from.id and to.id) then return nil end
-        local direct = leg(from.id, to.id)
-        if direct then return direct + slowStart(from.id), {}, false end
-        local s = shortest(from.id, to.id)
-        if s and s > 0 then return s * pace(from.id) + slowStart(from.id), {}, false end
+        local s = leg(from.id, to.id)
+        if not s then
+            s = shortest(from.id, to.id)
+            s = s and s > 0 and s * pace(from.id) or nil
+        end
+        s = s and s + slowStart(from.id)
+        s = measured(from.id, to.id, s) or s
+        if s then return s, {}, false end
         return nil
     end
+    local first, last = hops[1] and hops[1][1], hops[#hops] and hops[#hops][2]
     local total, at = hops[1] and slowStart(hops[1][1]) or 0, {}
     for i, h in ipairs(hops) do
         local s = leg(h[1], h[2])
-        if not s then return nil end
+        -- A leg without a length: where the stops fall isn't known either.
+        if not s then return measured(first, last), nil, false end
         total = total + s
         if i < #hops then at[i] = total end
     end
     if total <= 0 then return nil end
     for i = 1, #at do at[i] = at[i] / total end
-    return total, at, true
+    return measured(first, last, total) or total, at, true
 end
 
 -- Each stop's name along the way, in order (the last hop's end is the
@@ -788,8 +806,6 @@ local function moveLine()
 end
 
 local function stopDriver() if driver then driver:Hide() end end
-
-local function near(a, b) return math.abs(a - b) <= b * Flight.TRUST end
 
 -- Whether a flown time fits the game's own path length for the route. A
 -- flight far shorter was cut short some way the timer didn't see. Against
