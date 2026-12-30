@@ -1,4 +1,4 @@
-# DaylightUI 3.5.1
+# DaylightUI 3.5.2
 
 Retail gets the flight timer, tidier item tooltips and can show the parts of the map you haven't explored yet. In both games, poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.
 
