@@ -663,6 +663,12 @@ function PadExtra.Look(a)
     return a.icon
 end
 
+-- A count as a picture shows it: more than one, else nothing.
+function PadExtra.CountText(count)
+    if type(count) ~= "number" or DUI.IsSecret(count) or count <= 1 then return "" end
+    return tostring(count)
+end
+
 -- The spell an action casts, for its cooldown, range and power: the spell, or
 -- the one a macro shows.
 local function spellOf(a)
@@ -697,9 +703,10 @@ function PadExtra.Sweep(cd, a)
         end
         return
     end
-    if a and (a.kind == "item" or a.kind == "toy") and C_Container and C_Container.GetItemCooldown then
-        local start, duration, enable = C_Container.GetItemCooldown(a.id)
-        if plain(start) and plain(duration) and duration > 0 and enable ~= 0 then
+    local itemCooldown = (C_Container and C_Container.GetItemCooldown) or (C_Item and C_Item.GetItemCooldown)
+    if a and (a.kind == "item" or a.kind == "toy") and itemCooldown then
+        local start, duration, enable = itemCooldown(a.id)
+        if plain(start) and plain(duration) and duration > 0 and enable ~= 0 and enable ~= false then
             cd:SetCooldown(DUI.CooldownStart(start), duration)
             return
         end
@@ -1598,7 +1605,7 @@ function PadExtra.Paint()
                 f.icon:SetTexture(tex)
                 f.icon:SetShown(tex ~= nil)
                 f:SetAlpha(a and 1 or PadExtra.EMPTY)
-                f.count:SetText((type(count) == "number" and not DUI.IsSecret(count) and count > 1) and count or "")
+                f.count:SetText(PadExtra.CountText(count))
                 DUI.SafeCall(PadExtra.Sweep, f.cd, a)
                 if a then tint(f, a) end
             end
@@ -1644,23 +1651,32 @@ local function paintWheelPick(f, i)
     end
 end
 
-local function paintWheel(f)
+-- Each place's picture, item count and cooldown, as the extra buttons show theirs.
+local function paintCells(f)
     local id = tonumber(f:GetAttribute("wheel"))
     for i, c in ipairs(f.cells) do
         local a = id and PadExtra.WheelSlot(id, i) or nil
-        local tex = PadExtra.Look(a)
+        local tex, count = PadExtra.Look(a)
         c.icon:SetTexture(tex)
         c.icon:SetShown(tex ~= nil)
         local empty = ns.PadWheel and ns.PadWheel.EmptyAlpha and ns.PadWheel.EmptyAlpha() or PadExtra.WHEEL_EMPTY
         c:SetAlpha(tex and 1 or empty)
         c:SetShown(tex ~= nil or empty > 0)
+        c.Count:SetText(PadExtra.CountText(count))
         DUI.SafeCall(PadExtra.Sweep, c.cooldown, a)
     end
+end
+
+local function paintWheel(f)
+    paintCells(f)
     paintWheelPick(f, nil)
     if ns.PadWheel and ns.PadWheel.DressFlyout then DUI.SafeCall(ns.PadWheel.DressFlyout, f) end
     f.disc:SetShown(not dressed())
 end
 PadExtra.PaintWheel = function() if wheelFrame and wheelFrame:IsShown() then paintWheel(wheelFrame) end end
+-- A cooldown starting or the bags changing while a wheel is up: its places
+-- follow, the place pointed at stays.
+PadExtra.RefreshWheel = function() if wheelFrame and wheelFrame:IsShown() then paintCells(wheelFrame) end end
 
 function PadExtra.BuildWheel()
     if wheelFrame then return wheelFrame end
@@ -1690,6 +1706,13 @@ function PadExtra.BuildWheel()
         c.icon:SetAllPoints()
         c.cooldown = CreateFrame("Cooldown", nil, c, "CooldownFrameTemplate")
         c.cooldown:SetAllPoints(c.icon)
+        -- How many of an item are in the bags (water, potions), over the sweep:
+        -- the wheels' look sizes, colors and places it as the bars' counts.
+        c.top = CreateFrame("Frame", nil, c)
+        c.top:SetAllPoints()
+        c.top:SetFrameLevel(c.cooldown:GetFrameLevel() + 2)
+        c.Count = Style.Text(c.top, Style.SIZE.small, "RIGHT")
+        c.Count:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -2, 2)
         f.cells[i] = c
         f.buttons[i] = c
     end
@@ -1880,7 +1903,11 @@ for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "UPDATE_MACROS", "UPDATE
     DUI.RegisterEvent(event, applySoon)
 end
 for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "SPELLS_CHANGED" }) do
-    DUI.RegisterEvent(event, function() if PadExtra.On() then paintSoon() end end)
+    DUI.RegisterEvent(event, function()
+        if not PadExtra.On() then return end
+        paintSoon()
+        DUI.SafeCall(PadExtra.RefreshWheel)
+    end)
 end
 for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "SPELL_UPDATE_USABLE" }) do
     DUI.RegisterEvent(event, function() if PadExtra.On() then DUI.SafeCall(tintAll) end end)

@@ -90,7 +90,8 @@ local function keysOff(get) return get("look.keybind") ~= true end
 -- The rows the wheels take: their buttons carry no keybind, count or proc glow.
 local WHEEL_FIELDS = { shape = true, borderStyle = true, border = true, corners = true, shadow = true,
     borderColor = true, borderCustom = true, zoom = true, swipeColor = true, cooldownAlpha = true,
-    edge = true, edgeColor = true, cooldownNumbers = true, cooldownSize = true, cooldownTextColor = true }
+    edge = true, edgeColor = true, cooldownNumbers = true, cooldownSize = true, cooldownTextColor = true,
+    countSize = true, countColor = true }
 -- fixed: the one target these rows set ("cdm", "padWheel"), else the page's Settings for pick.
 -- With a fixed target only its look rows (cdm = true) are kept, keyed by its own setting
 -- so a search finds them on its page.

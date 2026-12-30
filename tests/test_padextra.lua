@@ -1047,6 +1047,46 @@ T.test("padextra: the Wheels page makes wheels, each with its own button to put 
     done()
 end)
 
+T.test("padextra: a wheel's places show how many of an item are in the bags and their cooldowns, kept up to date while it is up", function()
+    setup()
+    stub.SpellReads()
+    stub.BagReads()
+    stub.bagItems[5350] = 12      -- Conjured Water
+    stub.bagItems[118] = 1        -- one potion: no number, as on the bars
+    stub.spellCooldowns[100] = true
+    local w = PE().NewWheel()
+    PE().PutWheel(w, 1, { kind = "item", id = 5350 })
+    PE().PutWheel(w, 2, { kind = "item", id = 118 })
+    PE().PutWheel(w, 3, { kind = "spell", id = 100 })
+    stub.RunTimers()
+    T.truthy(PE().WheelOpen(w, "top", "L3"))
+    local wheel = _G.DaylightUIPadCustomWheel
+    local cells = wheel.cells
+    T.eq(cells[1].Count:GetText(), "12", "the water's count")
+    T.eq(cells[2].Count:GetText(), "", "one potion: no number")
+    T.eq(cells[4].Count:GetText(), "", "an empty place: none")
+    T.truthy(cells[3].cooldown.__cooldown, "the spell's cooldown")
+    T.falsy(cells[1].cooldown.__cooldown, "the water ready")
+    -- Drinking one: the potion's cooldown starts and the count drops, the place
+    -- pointed at stays.
+    for _, c in ipairs({ wheel:GetChildren() }) do
+        local fn = c.GetScript and c:GetScript("OnGamePadStick")
+        if fn then fn(c, "Camera", 1, 0) end
+    end
+    T.eq(wheel.pick, 3)
+    stub.bagItems[5350] = 11
+    stub.itemCooldowns[5350] = { GetTime(), 30 }
+    stub.FireEvent("BAG_UPDATE_DELAYED")
+    stub.FireEvent("BAG_UPDATE_COOLDOWN")
+    T.eq(cells[1].Count:GetText(), "11")
+    T.truthy(cells[1].cooldown.__cooldown, "the water's cooldown")
+    T.eq(cells[1].cooldown.__cooldown[2], 30)
+    T.eq(wheel.pick, 3, "still pointed at")
+    T.eq(#stub.errors, 0)
+    PE().WheelClose()
+    done()
+end)
+
 T.test("padextra: the Wheels page has the wheels' look, which changes only the wheels", function()
     local DUI = setup()
     local page
@@ -1058,6 +1098,7 @@ T.test("padextra: the Wheels page has the wheels' look, which changes only the w
     for _, it in ipairs(card.items) do rows[it.label] = it end
     T.truthy(rows["Empty places"] and rows["Button shape"] and rows["Border thickness"], "its rows")
     T.falsy(rows["Keybind color"], "no keybind rows: wheel buttons have none")
+    T.truthy(rows["Stack count size"] and rows["Stack count color"], "the item counts' rows")
     DUI:Set("ActionBars", "look.shape", "square")
     T.eq(rows["Button shape"].get(), "circle", "round until changed")
     rows["Button shape"].set("diamond")
