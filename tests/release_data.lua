@@ -1859,7 +1859,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "3.5",
+    ["notesSeen"] = "3.5.1",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -2993,6 +2993,7 @@ return {
     ["ActionBars.microMenuFade.targetEnemy"] = false,
     ["ActionBars.microOpenMark"] = "border",
     ["ActionBars.microRestAlpha"] = 1,
+    ["ActionBars.padBars.classButtons"] = true,
     ["ActionBars.padBars.enabled"] = true,
     ["ActionBars.padBars.extra"] = false,
     ["ActionBars.padBars.flash"] = true,
@@ -12133,5 +12134,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "3.5",
+  ["version"] = "3.5.1",
 }

@@ -28,6 +28,7 @@ return {
     ["infopanel.threat"] = "TOPRIGHT DaylightUIInfoPanel TOPLEFT -30.0 0.0",
     ["infopanel.xp"] = "BOTTOM UIParent BOTTOM 0.0 6.0",
     ["qol.afk"] = "LEFT UIParent CENTER 15.4 0.0",
+    ["qol.flight"] = "TOP UIParent TOP 0.0 -88.0",
     ["qol.lastlight"] = "CENTER UIParent CENTER 0.0 92.2",
     ["qol.levelup"] = "CENTER UIParent TOP 0.0 -170.0",
     ["qol.loot"] = "BOTTOMRIGHT UIParent BOTTOMRIGHT -40.0 200.0",
@@ -1847,7 +1848,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "3.5",
+    ["notesSeen"] = "3.5.1",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -3111,6 +3112,7 @@ return {
     ["ActionBars.microMenuFade.targetEnemy"] = false,
     ["ActionBars.microOpenMark"] = "border",
     ["ActionBars.microRestAlpha"] = 1,
+    ["ActionBars.padBars.classButtons"] = true,
     ["ActionBars.padBars.enabled"] = true,
     ["ActionBars.padBars.extra"] = false,
     ["ActionBars.padBars.flash"] = true,
@@ -14138,5 +14140,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "3.5",
+  ["version"] = "3.5.1",
 }
