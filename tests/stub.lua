@@ -3422,6 +3422,10 @@ handle = function(f)
         assert(type(target) == "string", "restricted: Invalid click target name")
         SetOverrideBindingClick(handleFrame(f), priority, key, target, button)
     end
+    h.SetBinding = function(_, priority, key, command)
+        assert(type(command) == "string", "restricted: Invalid binding command")
+        SetOverrideBinding(handleFrame(f), priority, key, command)
+    end
     h.ClearBinding = function(_, key) SetOverrideBinding(handleFrame(f), true, key, nil) end
     h.ClearBindings = function() ClearOverrideBindings(handleFrame(f)) end
     -- The frame's own snippet (an attribute), run in its own environment.

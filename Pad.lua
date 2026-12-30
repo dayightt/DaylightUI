@@ -836,9 +836,13 @@ local function bindHints()
     local out = {
         { { key("GAMEPAD_TRIGGER_LEFT", "PADLTRIGGER"), key("GAMEPAD_TRIGGER_RIGHT", "PADRTRIGGER") }, L["Other bars"] },
     }
-    if extraOn() then out[#out + 1] = { { "PADLSTICK", "PADRSTICK" }, L["Extra buttons"] } end
-    out[#out + 1] = { { key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER") },
-                      string.format(L["Page %d"], page) }
+    if extraOn() then
+        -- LB and RB are extra buttons too (with a trigger): the page stays the one up.
+        out[#out + 1] = { { "PADLSTICK", "PADRSTICK" }, L["Extra buttons"] }
+    else
+        out[#out + 1] = { { key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER") },
+                          string.format(L["Page %d"], page) }
+    end
     out[#out + 1] = { { keyOf("MENU_LEFT") }, clearing and L["Put on"] or L["Clear a button"] }
     out[#out + 1] = { { key("GAMEPAD_FACE_RIGHT", "PAD2") }, CANCEL or L["Cancel"] }
     return out
@@ -847,9 +851,12 @@ end
 -- Where each button sits on its cross, in cells from the cross's middle:
 -- the D-pad's four on the left cross, the face buttons on the right.
 Pad.CROSS = { { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 } }
--- With Daylight UI's extra buttons on, L3 left of the D-pad's up and R3 right of
--- the face buttons' up, as on the bars: { cross (1 left, 2 right), cell }.
-Pad.EXTRA_CELLS = { L3 = { 1, { -1, 1 }, "PADLSTICK" }, R3 = { 2, { 1, 1 }, "PADRSTICK" } }
+-- With Daylight UI's extra buttons on, as on the bars: LB left of the D-pad's up
+-- and RB right of the face buttons' up (with a trigger held), L3 left of the
+-- D-pad's down and R3 right of the face buttons' down: { cross (1 left, 2
+-- right), cell, key }.
+Pad.EXTRA_CELLS = { LB = { 1, { -1, 1 }, "PADLSHOULDER" }, RB = { 2, { 1, 1 }, "PADRSHOULDER" },
+                    L3 = { 1, { -1, -1 }, "PADLSTICK" }, R3 = { 2, { 1, -1 }, "PADRSTICK" } }
 Pad.CELL, Pad.CELL_GAP, Pad.CROSS_GAP = 30, 4, 48
 Pad.PROMPT_HOLD = 0.6 -- s the placed spell stays in view before the prompt goes
 
@@ -881,7 +888,8 @@ local function prompt()
     local cross = 3 * Pad.CELL + 2 * Pad.CELL_GAP
     local barW, barH = 2 * cross + Pad.CROSS_GAP, Pad.HINT_ICON + 4 + cross
     local p = CreateFrame("Frame", nil, UIParent)
-    p:SetFrameStrata("DIALOG")
+    -- Above the window it came from, the options window too (DIALOG, raised).
+    p:SetFrameStrata("FULLSCREEN_DIALOG")
     p:SetSize(Pad.PROMPT_W, pad + Pad.PROMPT_ICON + pad + barH + pad)
     p:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     Style.Shell(p, { bgAlpha = 1 })   -- solid: it sits over the window it came from
@@ -946,14 +954,17 @@ local function paintBar(moved)
         local tex = slot and GetActionTexture(slot) or nil
         c.icon:SetTexture(tex)
         c.icon:SetShown(tex ~= nil)
-        c:SetAlpha(slot and 1 or 0.3)   -- the top bar's face buttons hold nothing
+        -- The top bar's face buttons hold nothing; a game command (Autorun,
+        -- Ping) goes on an extra button only.
+        c:SetAlpha(slot and not (wanted and wanted.action) and 1 or 0.3)
         if c.glyph.SetInputKey then c.glyph:SetInputKey(barKey(i)) end
     end
     -- The extra buttons of the set the triggers pick.
     local extra = extraOn()
     for which, c in pairs(p.extras) do
-        c:SetShown(extra)
-        if extra then
+        local has = extra and Pad.Extra.Has(Pad.EXTRA_SETS[bar], which)
+        c:SetShown(has == true)
+        if has then
             local tex = Pad.Extra.Look(Pad.EXTRA_SETS[bar], which, page)
             c.icon:SetTexture(tex)
             c.icon:SetShown(tex ~= nil)
@@ -977,6 +988,9 @@ local function paintMode()
     if clearing then
         p.text:SetText(L["Press the button to empty it. Hold a trigger for its bar."])
         DUI.Style.InkText(p.text, "WARN")
+    elseif wanted and wanted.action then
+        p.text:SetText(L["Now press an extra button: L3, R3, or LB or RB with a trigger."])
+        DUI.Style.InkText(p.text, "VALUE")
     else
         p.text:SetText(L["Press the button to put it on. Hold a trigger for its bar."])
         DUI.Style.InkText(p.text, "TEXT")
@@ -996,7 +1010,7 @@ local function clearSlot(slot)
 end
 
 local function placeOn(slot)
-    if InCombatLockdown() then return false end
+    if InCombatLockdown() or not wanted.pickup then return false end   -- a game command: extras only
     ClearCursor()
     wanted.pickup()
     if not GetCursorInfo() then return false end
@@ -1031,6 +1045,8 @@ local function pressExtra(which)
     local placed
     if clearing then
         placed = Pad.Extra.Clear(set, which, page) == true
+    elseif wanted.action then
+        placed = Pad.Extra.PutAction(set, which, wanted.action, page) == true
     else
         ClearCursor()
         wanted.pickup()
@@ -1084,6 +1100,12 @@ local function buildBind()
         local b = CreateFrame("Button", Pad.BIND_BUTTON .. name, UIParent)
         b:RegisterForClicks("AnyDown")
         b:SetScript("OnClick", function()
+            -- With the extra buttons on LB and RB are extras (with a trigger held)
+            -- and never turn the page.
+            if extraOn() then
+                if barOf() ~= 0 then pressExtra(dir < 0 and "LB" or "RB") end
+                return
+            end
             page = (page - 1 + dir) % Pad.BAR_PAGES + 1
             paintBar(true)
             if Pad.prompt then Pad.ShowHints(Pad.prompt) end
@@ -1109,7 +1131,10 @@ function Pad.PromptKeys()
 end
 
 function Pad.BindAction(spec)
-    if not manager() or fight or InCombatLockdown() or type(spec) ~= "table" or type(spec.pickup) ~= "function" then return false end
+    if not manager() or fight or InCombatLockdown() or type(spec) ~= "table" then return false end
+    -- What to put: picked up onto the cursor, or (spec.action) one of the game's
+    -- commands, which only an extra button can take.
+    if type(spec.pickup) ~= "function" and type(spec.action) ~= "table" then return false end
     if not Pad.SlotOf(1, 1, 1) then return false end
     buildBind()
     wanted, page = spec, barPage()

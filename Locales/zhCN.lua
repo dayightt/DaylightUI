@@ -11960,4 +11960,7 @@ L["the backup is damaged"] = "备份已损坏"
 L["worth %d%%"] = "价值 %d%%"
 L["your best key"] = "你的最佳钥石"
 
+L["Collected"] = "已收集"
+L["Not collected"] = "未收集"
+
 end)
