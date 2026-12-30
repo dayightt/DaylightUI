@@ -10,6 +10,7 @@ Retail gets the flight timer and can show the parts of the map you haven't explo
 
 ### Fixed
 - Action bars: The scroll wheel turns things again while you edit your house, if you had it bound to a pop-up of spells on your bars
+- Tooltips: In the Rich look, a gem in an item shows with its picture and name instead of looking like one of the item's own stats, and empty sockets stand out
 
 ## Forever only
 
@@ -33,7 +34,6 @@ Retail gets the flight timer and can show the parts of the map you haven't explo
 ### Fixed
 - Action bars: Spells you pick from a pop-up on your bars, like poisons and portals, cast again instead of being blocked. The pop-up now has Daylight UI's look
 - Mail: Searching your mail finds an item anywhere in a letter, not only the first one
-- Tooltips: In the Rich look, a gem in an item shows with its picture and name instead of looking like one of the item's own stats, and empty sockets stand out
 
 # DaylightUI 3.5
 

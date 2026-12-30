@@ -26,7 +26,7 @@ DUI.PatchNotes = {
         { "Action bars", "The scroll wheel turns things again while you edit your house, if you had it bound to a pop-up of spells on your bars", "retail" },
         { "Mail", "Searching your mail finds an item anywhere in a letter, not only the first one", "both" },
         { "Unit frames", "Druids outside cat form no longer have an empty gap between the target and its buffs", "forever" },
-        { "Tooltips", "In the Rich look, a gem in an item shows with its picture and name instead of looking like one of the item's own stats, and empty sockets stand out", "both" },
+        { "Tooltips", "In the Rich look, a gem in an item shows with its picture and name instead of looking like one of the item's own stats, and empty sockets stand out", "retail" },
         { "Controller", "With Extra buttons on, pressing the left stick autoruns in a fight too (thanks lethevimlet)", "forever" },
         { "Controller", "The controller bars show the new page as soon as you change it, and a button no longer lights up when your press went to a window or a spell wheel (thanks lethevimlet)", "forever" },
     } },
