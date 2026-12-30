@@ -519,7 +519,15 @@ function ns.Refresh(mod, path, hold)
         -- under it, or the rows above it when the pips sit above. A cast bar
         -- above or below the frame pushes that side's rows out too.
         if ns.auras then
-            ns.auras.aboveLift, ns.auras.buffDrop = ns.TargetAuraRoom(db)
+            local pips
+            ns.auras.aboveLift, ns.auras.buffDrop, pips = ns.TargetAuraRoom(db)
+            -- A druid's points only show in cat form: the rows close up without them.
+            local cc = db.combo
+            local side, room
+            if ns.combo and ns.combo.class == "DRUID" and cc.enabled and cc.anchor == "target" then
+                if cc.side == "above" then side, room = "above", ns.Combo.Lift(cc) else side, room = "below", pips end
+            end
+            Auras.SlideRoom(ns.auras, ns.frames.target, side, room)
         end
         Auras.Place(ns.auras, ns.frames.target, db.target)
         ns.PlacePlayerAuras(db)

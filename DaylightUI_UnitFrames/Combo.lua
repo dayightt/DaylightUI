@@ -203,19 +203,20 @@ function Combo.SetCount(c, n)
     end
 end
 
--- The target's cast bar under the frame only clears the pips while they show.
--- The personal display's row isn't under the target.
-local function tellCastBar(c)
-    if c == ns.combo and ns.targetCastbarFree then
-        ns.CastBar.PipsUp(ns.targetCastbarFree, c:IsShown() and c.at == "target")
-    end
+-- The target's cast bar under the frame and its aura rows only clear the pips
+-- while they show. The personal display's row isn't under the target.
+local function tellNeighbors(c)
+    if c ~= ns.combo then return end
+    local up = c:IsShown() and c.at == "target"
+    if ns.targetCastbarFree then ns.CastBar.PipsUp(ns.targetCastbarFree, up) end
+    ns.Auras.SlideTo(ns.auras, up)
 end
 
 -- Test mode: show n points regardless of class or form.
 function Combo.ShowSample(c, n)
     c.test = true
     c:SetShown(c.enabled and true or false)
-    tellCastBar(c)
+    tellNeighbors(c)
     Combo.SetCount(c, n)
 end
 
@@ -238,7 +239,7 @@ function Combo.Update(c, newTarget)
         show = isSecret(token) or token == "ENERGY"
     end
     c:SetShown(show and true or false)
-    tellCastBar(c)
+    tellNeighbors(c)
     if not show then return end
     -- Don't truth-test the count, it may be secret.
     local n = 0

@@ -1160,6 +1160,41 @@ local function sideOf(spot)
     if spot == "below" or spot:find("^outbottom") then return "below" end
 end
 
+-- What the rows hang from when something beside them comes and goes in a fight
+-- (a druid's combo points): a plain frame over f that slides, since the rows
+-- themselves can't be moved then. room: how far they close up while it's gone.
+local function slidePoints(sl)
+    local a = sl.anchor
+    local y = sl.room * (1 - sl.p)
+    a:ClearAllPoints()
+    a:SetPoint("TOPLEFT", a.over, "TOPLEFT", 0, y)
+    a:SetPoint("BOTTOMRIGHT", a.over, "BOTTOMRIGHT", 0, y)
+end
+
+-- side: "above", "below", or nil when nothing there comes and goes.
+function Auras.SlideRoom(set, f, side, room)
+    if not set or not (set.slide or side) then return end
+    local sl = set.slide
+    if not sl then
+        local a = CreateFrame("Frame", nil, f)
+        a.over = f
+        sl = DUI.Motion.Slider(slidePoints, { p = 1, parent = a })
+        sl.anchor = a
+        set.slide = sl
+    end
+    sl.side = side
+    sl.room = side == "above" and -room or side and room or 0
+    slidePoints(sl)
+end
+
+-- It appeared or went away. Glides while you can see it.
+function Auras.SlideTo(set, up)
+    local sl = set and set.slide
+    if not sl then return end
+    local want = up and 1 or 0
+    if sl.anchor:IsVisible() then sl:To(want) elseif sl.p ~= want or sl:Moving() then sl:Jump(want) end
+end
+
 -- Puts the rows where the settings say. frameCfg: the frame's own settings
 -- (its power bar, for the inside spots; kept for the next call). Returns how
 -- far they reach above their anchor (the name tab's top when shown, else the
@@ -1223,7 +1258,8 @@ function Auras.Place(set, frame, frameCfg)
             Auras.Limit(set)
             Auras.SetFlow(c, L.flowAnchor, L.hDir, L.vDir, line)
             clear(c)
-            put(c, L.point, frame, L.relPoint, L.x, L.y)
+            local slide = side and set.slide
+            put(c, L.point, slide and slide.side == side and slide.anchor or frame, L.relPoint, L.x, L.y)
             size(c, line, rowDims(set, kind)[2])
             set.flow[kind] = L
             if paired then

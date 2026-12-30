@@ -70,6 +70,47 @@ T.test("druids only see pips in cat form", function()
     T.truthy(ns.combo:IsShown())
 end)
 
+-- How far below the target the buffs start, through whatever they hang from.
+local function buffsY(ns)
+    local _, rel, _, _, y = ns.auras.buffs:GetPoint(1)
+    if rel == ns.frames.target then return y end
+    local _, over, _, _, dy = rel:GetPoint(1)
+    T.eq(over, ns.frames.target)
+    return y + dy
+end
+
+T.test("a druid's target buffs close up out of cat form and make room in it, in a fight too", function()
+    local DUI, ns = login("DRUID", "MANA")
+    stub.secure = true
+    DUI:Set("General", "motion", false)
+    DUI:Set("UnitFrames", "targetAuras.buffSpot", "below")
+    stub.RunTimers()
+    ns.Combo.Update(ns.combo)
+    local closed = buffsY(ns)
+    local room = ns.Combo.Height(DUI:Get("UnitFrames", "combo")) + 4
+    stub.combat = true
+    stub.units.player.powerToken = "ENERGY"
+    ns.Combo.Update(ns.combo)
+    T.near(buffsY(ns), closed - room, 1e-6, "past the points in cat form")
+    stub.units.player.powerToken = "RAGE"
+    ns.Combo.Update(ns.combo)
+    T.near(buffsY(ns), closed, 1e-6, "back up as a bear")
+    stub.combat = false
+    DUI:Set("UnitFrames", "combo.enabled", false)
+    stub.RunTimers()
+    T.near(buffsY(ns), closed, 1e-6, "the same spot as with the points off")
+end)
+
+T.test("a rogue's target buffs always clear the points", function()
+    local DUI, ns = login("ROGUE")
+    DUI:Set("UnitFrames", "targetAuras.buffSpot", "below")
+    stub.RunTimers()
+    local on = buffsY(ns)
+    DUI:Set("UnitFrames", "combo.enabled", false)
+    stub.RunTimers()
+    T.near(buffsY(ns) - on, ns.Combo.Height(DUI:Get("UnitFrames", "combo")) + 4, 1e-6)
+end)
+
 T.test("turning combo points off hides them", function()
     local DUI, ns = login("ROGUE")
     DUI:Set("UnitFrames", "combo.enabled", false)
