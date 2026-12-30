@@ -874,8 +874,6 @@ function Roster.Build(page)
     local foot = function() if page:IsVisible() then Roster.Footer() end end
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", foot)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", foot)
-    -- The roster as it is now becomes "last looked" when the window closes.
-    DUI.On("GuildClosed", Roster.Remember)
     return page
 end
 

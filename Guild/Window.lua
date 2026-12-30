@@ -607,7 +607,9 @@ function Window.Covers()
 end
 
 local function apply(ours)
-    if ours and not Window.frame then Window.Build(ns.module) end
+    if ours then
+        if Window.frame then ns.Data.Listen() else Window.Build(ns.module) end
+    end
     if ours then Window.TakeBack() else Window.GiveAway() end
 end
 
@@ -705,9 +707,13 @@ function Window.Build(mod)
     if ns.Clubs and ns.Clubs.Build then ns.Clubs.Build(f) end
     for _, id in ipairs(Window.PAGES) do
         local P = pageOf(id)
+        -- Built the first time its tab shows (Win.ShowPage).
         Win.AddPage(f, id, { Build = P.Build or function() end, Fill = P.Fill, pieces = P.Pieces, w = width(id), h = Window.H })
-        Win.Build(f, id)
     end
+    -- The roster as it is when the window closes becomes "last looked", whichever
+    -- tabs were opened.
+    DUI.On("GuildClosed", ns.Roster.Remember)
+    ns.Data.Listen()
     if Window.swap then
         Window.swap.Icon(f)   -- left of the X: the game's own window instead
         Window.Handing(f.swap, function() Window.swap.Use(false) end,

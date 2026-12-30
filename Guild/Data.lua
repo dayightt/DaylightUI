@@ -38,7 +38,7 @@ local function presenceOf(v)
     return presenceWord[num(v)] or "unknown"
 end
 
-local state = { rows = {}, ready = false, started = false }
+local state = { rows = {}, named = {}, ready = false, started = false }
 
 -- Whether the client has loaded the clubs: C_Club answers nothing before.
 function Data.Ready() return state.ready end
@@ -79,16 +79,29 @@ local function hoursSince(info)
     return (y or 0) * 8760 + (m or 0) * 730 + (d or 0) * 24 + (h or 0)
 end
 
+-- Class and race names never change, and a roster asks for the same dozen on
+-- every member, so each is kept once the client has answered.
+local classes, races = {}, {}
 local function classOf(id)
-    local CI = type(C_CreatureInfo) == "table" and C_CreatureInfo or nil
-    local info = id and CI and type(CI.GetClassInfo) == "function" and CI.GetClassInfo(id) or nil
-    return type(info) == "table" and str(info.classFile) or nil, type(info) == "table" and str(info.className) or nil
+    if not id then return nil end
+    local known = classes[id]
+    if not known then
+        local CI = type(C_CreatureInfo) == "table" and C_CreatureInfo or nil
+        local info = CI and type(CI.GetClassInfo) == "function" and CI.GetClassInfo(id) or nil
+        if type(info) ~= "table" then return nil end
+        known = { str(info.classFile), str(info.className) }
+        if known[1] and known[2] then classes[id] = known end
+    end
+    return known[1], known[2]
 end
 
 local function raceOf(id)
+    if not id then return nil end
+    if races[id] then return races[id] end
     local CI = type(C_CreatureInfo) == "table" and C_CreatureInfo or nil
-    local info = id and CI and type(CI.GetRaceInfo) == "function" and CI.GetRaceInfo(id) or nil
-    return type(info) == "table" and str(info.raceName) or nil
+    local info = CI and type(CI.GetRaceInfo) == "function" and CI.GetRaceInfo(id) or nil
+    races[id] = type(info) == "table" and str(info.raceName) or nil
+    return races[id]
 end
 
 -- One member as a plain row; nil when the client handed back secrets.
@@ -126,34 +139,90 @@ local function compareDefault(a, b)
 end
 Data.CompareDefault = compareDefault
 
-local function read()
+-- The member ids to read, or nil when there is nothing to (the list is then empty).
+local function memberIds()
     local id = Data.ClubId()
     if not id or not yes(IsInGuild) then
         state.rows, state.lockedRead = {}, false
-        return
+        return nil
     end
     local ids = club().GetClubMembers(id)
-    if type(ids) ~= "table" then state.rows = {}; return end
-    local rows = {}
-    for i, memberId in ipairs(ids) do
-        -- A secret id means chat lockdown the client didn't report: keep the last read.
-        if secret(memberId) then state.lockedRead = true; return end
-        local r = row(club().GetMemberInfo(id, memberId), i)
-        if not r then state.lockedRead = true; return end
-        rows[#rows + 1] = r
-    end
+    if type(ids) ~= "table" then state.rows = {}; return nil end
+    return ids, id
+end
+
+-- Reads one member into rows. A secret means chat lockdown the client didn't
+-- report: false, and the last read stays.
+local function take(rows, id, memberId, i)
+    local r = not secret(memberId) and row(club().GetMemberInfo(id, memberId), i) or nil
+    if not r then state.lockedRead = true; return false end
+    rows[#rows + 1] = r
+    return true
+end
+
+local function finish(rows)
     state.lockedRead = false
     table.sort(rows, compareDefault)
+    state.rows, state.hasRead = rows, true
+end
+
+local function read()
+    local ids, id = memberIds()
+    if not ids then return end
+    local rows = {}
+    for i, memberId in ipairs(ids) do
+        if not take(rows, id, memberId, i) then return end
+    end
+    finish(rows)
+end
+
+-- Reads again only the members the client named. Each gets a new row in a new
+-- list, so a row someone still holds never changes under them. A member not on
+-- the list yet, or more than NAMED_MOST of them, means the whole list.
+Data.NAMED_MOST = 20
+local function readNamed()
+    local names, count = state.named, 0
+    state.named = {}
+    for _ in pairs(names) do count = count + 1 end
+    local id = Data.ClubId()
+    if count > Data.NAMED_MOST or not id or not yes(IsInGuild) then return read() end
+    local rows, fresh = {}, {}
+    for _, was in ipairs(state.rows) do
+        if was.id ~= nil and names[was.id] then
+            local info = club().GetMemberInfo(id, was.id)
+            if type(info) ~= "table" then return read() end
+            local r = row(info, was.order)
+            if not r then state.lockedRead = true; return end
+            fresh[#fresh + 1] = r
+        else
+            rows[#rows + 1] = was
+        end
+    end
+    if #fresh ~= count then return read() end
+    for _, r in ipairs(fresh) do
+        local at = #rows + 1
+        for i = 1, #rows do
+            if compareDefault(r, rows[i]) then at = i; break end
+        end
+        table.insert(rows, at, r)
+    end
     state.rows = rows
 end
 
 -- The members as plain rows, in the game's default order. During chat lockdown
 -- the last read (or none) stays. A lockdown the client didn't report is tried
--- again on the next change: the first secret id ends that try at once.
+-- again on the next change: the first secret id ends that try at once. A read
+-- still running in the background is dropped for a whole one now.
 function Data.Members()
-    if state.dirty and state.ready and not chatLocked() then
-        state.dirty = false
-        read()
+    if state.ready and not chatLocked() then
+        if state.dirty or state.job then
+            -- With no roster events heard yet, nothing would say the list is old.
+            state.dirty = not state.listening
+            state.job, state.named = nil, {}
+            read()
+        elseif next(state.named) ~= nil then
+            readNamed()
+        end
     end
     return state.rows
 end
@@ -271,8 +340,56 @@ function Data.Watch(on) state.watching = on and true or nil end
 -- The roster is also read while the window is closed, so a battleground or boss
 -- fight that starts before it was ever opened still has a list to show. A big
 -- guild's presence changes come often, so that read waits until READ_EVERY
--- seconds have passed since the last one.
+-- seconds have passed since the last one, and for the end of a fight once there
+-- is a list at all. It takes SLICE members a frame, and the new list replaces
+-- the old one when it's whole.
 Data.READ_EVERY = 30
+Data.SLICE = 50
+
+local function waiting() return state.dirty or next(state.named) ~= nil end
+local function inUse() return ns.Window ~= nil and ns.Window.Ours() end
+local function fighting() return state.hasRead and InCombatLockdown() end
+
+local background
+local function slice(job)
+    if state.job ~= job then return end
+    local held = fighting()
+    if held or chatLocked() or Data.ClubId() ~= job.club then
+        state.job, state.dirty = nil, true
+        if held then DUI.AfterCombat(background, "guildRoster") end
+        return
+    end
+    for _ = 1, Data.SLICE do
+        local i = job.at + 1
+        local memberId = job.ids[i]
+        if type(memberId) == "nil" then
+            state.job = nil
+            return finish(job.rows)
+        end
+        if not take(job.rows, job.club, memberId, i) then state.job = nil; return end
+        job.at = i
+    end
+    C_Timer.After(0, job.step)
+end
+
+function background()
+    if not waiting() or state.job or not state.ready or chatLocked() or not inUse() then return end
+    -- The open window reads as it draws, in a fight too.
+    if fighting() and not state.watching then
+        DUI.AfterCombat(background, "guildRoster")
+        return
+    end
+    state.readAt = GetTime()
+    if state.watching or not state.dirty then Data.Members(); return end
+    state.dirty, state.named = false, {}
+    local ids, id = memberIds()
+    if not ids then return end
+    local job = { ids = ids, club = id, rows = {}, at = 0 }
+    job.step = function() slice(job) end
+    state.job = job
+    slice(job)
+end
+
 local function readLater()
     if state.readPending then return end
     local now = GetTime()
@@ -280,29 +397,86 @@ local function readLater()
     state.readPending = true
     C_Timer.After(wait, function()
         state.readPending = nil
-        if not state.dirty then return end
-        state.readAt = GetTime()
-        Data.Members()
+        background()
     end)
 end
 
+-- What the events since the last frame asked for: the whole list, or only the
+-- members they named.
+local heard = { names = {} }
 local changed = DUI.Soon(function()
-    state.dirty = true
+    local locked = chatLocked()
+    -- A chat lockdown that began or ended, or a read one cut short, leaves the
+    -- whole list in doubt.
+    if heard.all or state.lockedRead or locked ~= state.wasLocked then
+        state.dirty = true
+    else
+        for id in pairs(heard.names) do state.named[id] = true end
+    end
+    heard.all, heard.names, state.wasLocked = nil, {}, locked
     DUI.Fire("GuildRoster")
-    if state.ready and not chatLocked() then readLater() end
+    if state.ready and not locked and waiting() then readLater() end
 end)
 
-local EVENTS = { "PLAYER_GUILD_UPDATE", "GUILD_RANKS_UPDATE", "CLUB_MEMBER_UPDATED", "CLUB_MEMBER_PRESENCE_UPDATED",
-    "CLUB_MEMBERS_UPDATED", "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED", "CLUB_MEMBER_ROLE_UPDATED", "CLUB_UPDATED",
-    "CLUB_ADDED", "CLUB_REMOVED", "CLUB_SELF_MEMBER_ROLE_UPDATED", "ADDON_RESTRICTION_STATE_CHANGED" }
+-- The whole list may have changed. With the game's own window picked it's only
+-- marked old, and read when Daylight UI's is picked again.
+local function changedAll()
+    if not inUse() then state.dirty = true; return end
+    heard.all = true
+    changed()
+end
 
+local EVENTS = { "PLAYER_GUILD_UPDATE", "GUILD_RANKS_UPDATE" }
+-- Sent for every community the player is in, the club's id first.
+local CLUB_EVENTS = { "CLUB_MEMBERS_UPDATED", "CLUB_MEMBER_ADDED", "CLUB_MEMBER_REMOVED", "CLUB_UPDATED",
+    "CLUB_ADDED", "CLUB_REMOVED", "CLUB_SELF_MEMBER_ROLE_UPDATED" }
+-- These name the one member that changed, after the club.
+local MEMBER_EVENTS = { "CLUB_MEMBER_UPDATED", "CLUB_MEMBER_PRESENCE_UPDATED", "CLUB_MEMBER_ROLE_UPDATED" }
+
+-- Surely another community's: an id that can't be read counts as the guild's.
+local function otherClub(id)
+    if secret(id) or type(id) == "nil" then return false end
+    local mine = Data.ClubId()
+    return mine ~= nil and id ~= mine
+end
+
+local function memberChanged(_, clubId, memberId)
+    if otherClub(clubId) then return end
+    local id = num(memberId)
+    if not id or not inUse() then return changedAll() end
+    heard.names[id] = true
+    changed()
+end
+
+-- Hears the roster's own events: called when Daylight UI's guild window becomes
+-- the one in use, at login or when it's switched on later.
+function Data.Listen()
+    if not state.listening then
+        state.listening = true
+        DUI.RegisterEvent("GUILD_ROSTER_UPDATE", function(_, canRequest)
+            if canRequest == true and state.watching then Data.Request() end
+            changedAll()
+        end)
+        for _, e in ipairs(EVENTS) do DUI.RegisterEvent(e, changedAll) end
+        for _, e in ipairs(CLUB_EVENTS) do
+            DUI.RegisterEvent(e, function(_, clubId) if not otherClub(clubId) then changedAll() end end)
+        end
+        for _, e in ipairs(MEMBER_EVENTS) do DUI.RegisterEvent(e, memberChanged) end
+        -- Comes for fights and matches too: "changed" sees whether chat was among them.
+        DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", function() if inUse() then changed() end end)
+    end
+    if state.ready then changedAll() end
+end
+
+-- Whether the clubs are loaded, and the message of the day, are kept whichever
+-- window is in use: the client sends both once, near login.
 function Data.Start()
     if state.started then return end
     state.started = true
     state.dirty = true
     DUI.RegisterEvent("INITIAL_CLUBS_LOADED", function()
         state.ready = true
-        changed()
+        if state.listening then changedAll() end
     end)
     -- After a /reload the clubs may already be loaded without the event coming
     -- again (a guess, not seen in game yet): C_Club answering at all says so.
@@ -310,13 +484,8 @@ function Data.Start()
         local C = club()
         if not state.ready and C and type(C.IsEnabled) == "function" and C.IsEnabled() ~= nil then
             state.ready = true
-            changed()
+            if state.listening then changedAll() end
         end
     end)
-    DUI.RegisterEvent("GUILD_ROSTER_UPDATE", function(_, canRequest)
-        if canRequest == true and state.watching then Data.Request() end
-        changed()
-    end)
-    for _, e in ipairs(EVENTS) do DUI.RegisterEvent(e, function() changed() end) end
     DUI.RegisterEvent("GUILD_MOTD", function(_, text) Data.SetMotd(text) end)
 end
