@@ -106,10 +106,8 @@ Design.SAMPLES.item = function(p)
     Panel.Begin(p, "item", { Items.Lift(c), c }, true)
     p.padTop, p.rowGap, p.ruleGap = Items.PAD_TOP, Items.ROW_GAP, Items.RULE_GAP
     p.washDown = true
-    Panel.Header(p, { icon = item.icon, iconSize = Items.ICON, iconEdge = c, title = L[item.name], titleColor = c,
-        tagGap = Items.TAG_GAP, wash = c, facts = {
-            { INVTYPE_ROBE or L["Chest"] }, { L["Cloth"], Items.ARMOR_COLORS[1] } },
-        number = tostring(item.level), cap = L["Item level"] })
+    Panel.Header(p, Items.SampleHeader({ icon = item.icon, iconSize = Items.ICON, iconEdge = c, title = L[item.name],
+        titleColor = c, tagGap = Items.TAG_GAP, wash = c }, item, c))
     Panel.Gap(p, Items.AFTER_HEADER)
     local function stat(n, word)
         local sc = Tip.StatColor(word) or pop()

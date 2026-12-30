@@ -1,12 +1,16 @@
 # DaylightUI 3.5.1
 
-Retail gets the flight timer and can show the parts of the map you haven't explored yet. In both games, item tooltips are tidier at the top, and poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.
+Retail gets the flight timer, tidier item tooltips and can show the parts of the map you haven't explored yet. In both games, poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.
 
 ## Retail only
 
 ### New
 - Flight timer: The flight timer now works on retail: where you're going and the time left while you fly, and how long a flight takes when you point at it on the flight map. Many times come from players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer
 - World map: Show unexplored areas now works on retail: the parts of a zone you haven't been to yet show dimmed. Off until you turn it on under Window Skins > World map
+
+### Changed
+- Tooltips: In the Rich look, item tooltips are tidier at the top: a big item level on the right, and one quiet line under the name instead of a pile of tags. The upgrade track, like Myth 6/6, sits under the item level
+- Tooltips: In the Rich look, toys say whether you have them already
 
 ### Fixed
 - Action bars: The scroll wheel turns things again while you edit your house, if you had it bound to a pop-up of spells on your bars
@@ -26,10 +30,6 @@ Retail gets the flight timer and can show the parts of the map you haven't explo
 
 ### New
 - Translations: Everything that was still in English in Traditional Chinese (thanks johannjahng), the action bar options in Korean (thanks jSeunge) and the latest texts in Simplified Chinese (thanks Levis)
-
-### Changed
-- Tooltips: In the Rich look, item tooltips are tidier at the top: a big item level on the right, and one quiet line under the name instead of a pile of tags. On retail the upgrade track, like Myth 6/6, sits under the item level
-- Tooltips: In the Rich look, toys say whether you have them already
 
 ### Fixed
 - Action bars: Spells you pick from a pop-up on your bars, like poisons and portals, cast again instead of being blocked. The pop-up now has Daylight UI's look

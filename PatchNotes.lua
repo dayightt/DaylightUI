@@ -13,14 +13,14 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
-    { version = "3.5.1", date = "2026-12-30", summary = "Retail gets the flight timer and can show the parts of the map you haven't explored yet. In both games, item tooltips are tidier at the top, and poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.", new = {
+    { version = "3.5.1", date = "2026-12-30", summary = "Retail gets the flight timer, tidier item tooltips and can show the parts of the map you haven't explored yet. In both games, poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.", new = {
         { "Flight timer", "The flight timer now works on retail: where you're going and the time left while you fly, and how long a flight takes when you point at it on the flight map. Many times come from players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer", "retail" },
         { "World map", "Show unexplored areas now works on retail: the parts of a zone you haven't been to yet show dimmed. Off until you turn it on under Window Skins > World map", "retail" },
         { "Controller", "With Extra buttons on, LB and RB with a trigger held are extra buttons too, six more in all. You can put Autorun and Ping on any extra button, and hide the game's round class buttons. Controller > Action Bars (thanks lethevimlet)", "forever" },
         { "Translations", "Everything that was still in English in Traditional Chinese (thanks johannjahng), the action bar options in Korean (thanks jSeunge) and the latest texts in Simplified Chinese (thanks Levis)", "both" },
     }, changed = {
-        { "Tooltips", "In the Rich look, item tooltips are tidier at the top: a big item level on the right, and one quiet line under the name instead of a pile of tags. On retail the upgrade track, like Myth 6/6, sits under the item level", "both" },
-        { "Tooltips", "In the Rich look, toys say whether you have them already", "both" },
+        { "Tooltips", "In the Rich look, item tooltips are tidier at the top: a big item level on the right, and one quiet line under the name instead of a pile of tags. The upgrade track, like Myth 6/6, sits under the item level", "retail" },
+        { "Tooltips", "In the Rich look, toys say whether you have them already", "retail" },
     }, fixed = {
         { "Action bars", "Spells you pick from a pop-up on your bars, like poisons and portals, cast again instead of being blocked. The pop-up now has Daylight UI's look", "both" },
         { "Action bars", "The scroll wheel turns things again while you edit your house, if you had it bound to a pop-up of spells on your bars", "retail" },

@@ -912,7 +912,7 @@ end
 -- How many lines a text takes wrapped at room, word by word as the client
 -- wraps it, measured on the fs itself (its text put back after). At least 2:
 -- it's only asked once the text is already too wide for one.
-Panel.TITLE_LINES = 4
+Panel.TITLE_LINES = DUI.ForGame(3, 4)
 local function wrappedLines(fs, text, room)
     if type(text) ~= "string" then return 2 end
     local lines, row = 1, ""
