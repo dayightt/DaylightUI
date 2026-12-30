@@ -83,11 +83,14 @@ local function read(id, section, prev)
 end
 
 -- prev: the list's last saved copy, matched container by container in order.
-local function readList(list, prev)
+-- only: the container ids to read, the rest keep their saved copy (nil = all).
+local function readList(list, prev, only)
     local out = {}
     prev = type(prev) == "table" and prev or nil
     for _, b in ipairs(list) do
-        local c = read(b.id, b.section, prev and prev[#out + 1])
+        local was = prev and prev[#out + 1]
+        local c = was
+        if not (only and was and not only[b.id]) then c = read(b.id, b.section, was) end
         if c then out[#out + 1] = c end
     end
     return out
@@ -101,12 +104,44 @@ local function noBag(kind, i)
     return call(C_Container.HasContainerItem, idx.Characterbanktab, i) ~= true
 end
 
+-- What each bank's last whole read saved this visit ({ out, ids }), and the
+-- containers with an item whose link or level hadn't loaded yet.
+local whole, loading = {}, {}
+function Saved.ForgetWhole() wipe(whole); wipe(loading) end
+
+-- Whether a changed tab can be read alone: the saved copy is the one the last
+-- read left, with the same tabs at the same sizes.
+local function sameTabs(w, list, saved)
+    if not w or w.out ~= saved or #w.ids ~= #list then return false end
+    for i, b in ipairs(list) do
+        if w.ids[i] ~= b.id or saved[i].size ~= ns.Bags.NumSlots(b.id) then return false end
+    end
+    return true
+end
+
+-- An item still loading gives no link, or on retail no level, and no bag event
+-- comes when it does. Its tab is read again with the next save.
+local function stillLoading(c)
+    for _, rec in pairs(c.items) do
+        local link = rec[1]
+        if type(link) ~= "string" then return true end
+        if DUI.IS_RETAIL and rec[6] == nil and C_Item.GetItemInfoInstant then
+            local _, _, _, equip, _, class = C_Item.GetItemInfoInstant(link)
+            if DUI.LEVEL_CLASSES[class] and equip and not DUI.NO_LEVEL[equip] then return true end
+        end
+    end
+    return false
+end
+
 -- A bank's tabs. nil if they can't be read now or haven't all arrived yet:
 -- right after BANKFRAME_OPENED the tabs and their slots come in one by one
 -- (Bank.Reread). saved is the previous copy. Bought tabs never go away, so a
 -- tab list shorter than it is still arriving and never replaces it.
-local function readBank(kind, saved)
+-- changed: the containers that changed since the last read (nil = maybe all).
+local function readBank(kind, saved, changed)
     local t = bankType(kind)
+    local before = whole[kind]
+    whole[kind] = nil      -- set again once this read is whole
     if t == nil or call(C_Bank and C_Bank.CanViewBank, t) ~= true then return nil end
     local tabs = call(C_Bank.FetchPurchasedBankTabData, t)
     tabs = type(tabs) == "table" and tabs or {}
@@ -116,9 +151,20 @@ local function readBank(kind, saved)
         local skip = not (type(size) == "number" and size > 0) and noBag(kind, i)
         if type(tab.ID) == "number" and not skip then list[#list + 1] = { id = tab.ID, section = "bank" } end
     end
-    local out = readList(list, saved)
+    local only
+    if changed and sameTabs(before, list, saved) then
+        only = {}
+        for _, b in ipairs(list) do only[b.id] = changed[b.id] or loading[b.id] or nil end
+    end
+    local out = readList(list, saved, only)
     if #out == 0 or #out < #list then return nil end         -- a tab still reports 0 slots
     if type(saved) == "table" and #tabs < #saved then return nil end -- tab list not all here
+    local ids = {}
+    for i, b in ipairs(list) do
+        ids[i] = b.id
+        if not only or only[b.id] then loading[b.id] = stillLoading(out[i]) or nil end
+    end
+    whole[kind] = { out = out, ids = ids }
     return out
 end
 
@@ -177,13 +223,14 @@ function Saved.SaveBagsSoon()
 end
 
 -- Saves whichever banks are visible now (only while one is open).
-function Saved.SaveBank()
+-- changed: the container ids that changed (nil = read every tab).
+function Saved.SaveBank(changed)
     if not DUI.DB.CharKey() then return end
     local inv = mine()
     local now = time()
-    local bank = readBank("Character", inv.bank)
+    local bank = readBank("Character", inv.bank, changed)
     if bank then inv.bank, inv.bankTime = bank, now end
-    local account = readBank("Account", Saved.Account() and Saved.Account().tabs)
+    local account = readBank("Account", Saved.Account() and Saved.Account().tabs, changed)
     if account then
         DUI.DB.Root().accountBank = { tabs = account, time = now,
             money = call(C_Bank.FetchDepositedMoney, bankType("Account")) }
@@ -192,19 +239,34 @@ function Saved.SaveBank()
 end
 
 -- Once on the next frame, however many times it's asked (a deposit is a burst).
-local armed = false
+-- changed: the container ids that changed. Asked once without it, every tab is read.
+local armed, all = false, false
+local named = {}
 local function saveBankNow()
     armed = false
-    if ns.Bank and ns.Bank.open and ns.Viewer.On() then Saved.SaveBank() end
+    local changed = not all and named or nil
+    all = false
+    if ns.Bank and ns.Bank.open and ns.Viewer.On() then
+        Saved.SaveBank(changed)
+    else
+        Saved.ForgetWhole()
+    end
+    wipe(named)
 end
-function Saved.SaveBankSoon()
+function Saved.SaveBankSoon(changed)
+    if changed then
+        for id in pairs(changed) do named[id] = true end
+    else
+        all = true
+    end
     if armed then return end
     armed = true
     C_Timer.After(0, saveBankNow)
 end
 
 function Saved.Start()
-    DUI.On("BagsSaved", Saved.ForgetCounts)
+    DUI.On("BagsSaved", Saved.ForgetBanks)
+    DUI.On("CharacterForgotten", Saved.ForgetCounts)
     if not tipHooked then
         tipHooked = DUI.Tips.OnFill("Item", function(tip, data) DUI.SafeCall(Saved.OnTip, tip, data) end)
     end
@@ -214,12 +276,27 @@ function Saved.Start()
         Saved.SaveBags()
         if ns.Bank and ns.Bank.open then Saved.SaveBank() end
     end)
+    -- Each visit to the bank starts with a whole read: anything can have changed
+    -- since the last one.
+    DUI.RegisterEvent("BANKFRAME_OPENED", Saved.ForgetWhole)
+    -- The containers named in this burst. A negative id holds the bank's bags
+    -- themselves, so their tabs can all be different.
+    local bags, tabsToo = {}, false
+    DUI.RegisterEvent("BAG_UPDATE", function(_, bag)
+        if type(bag) ~= "number" or bag < 0 then tabsToo = true else bags[bag] = true end
+    end)
     -- Items moving in or out of the bags, or the bank while it's open.
     DUI.RegisterEvent("BAG_UPDATE_DELAYED", function()
         Saved.ForgetBags()
-        if not ns.Viewer.On() then return end
-        Saved.SaveBagsSoon()
-        if ns.Bank and ns.Bank.open then Saved.SaveBankSoon() end
+        local changed = not tabsToo and next(bags) and bags or nil
+        if ns.Viewer.On() then
+            Saved.SaveBagsSoon()
+            if ns.Bank and ns.Bank.open then Saved.SaveBankSoon(changed) end
+        else
+            Saved.ForgetWhole()
+        end
+        wipe(bags)
+        tabsToo = false
     end)
     DUI.RegisterEvent("PLAYER_MONEY", function()
         if ns.Viewer.On() then Saved.SaveBagsSoon() end
@@ -246,13 +323,30 @@ local function tally(list, into, field)
 end
 
 -- The saved counts are made once and again after each save; this character's
--- bags are counted from the bags themselves, again after each change.
-local saved, bagCounts
-function Saved.ForgetCounts() saved = nil end
+-- bags are counted from the bags themselves, again after each change. A bank
+-- saved here leaves the other characters' counts as they were.
+local saved, bagCounts, others
+function Saved.ForgetCounts() saved, others = nil, nil end
+function Saved.ForgetBanks() saved = nil end
 function Saved.ForgetBags() bagCounts = nil end
+
+-- Everyone else's counts hold while it's the same saved file, character and
+-- ruleset (the game can say the ruleset late, and it decides who is listed).
+local function othersHold()
+    return others and others.chars == DUI.DB.Root().characters and others.own == DUI.DB.CharKey()
+        and others.mine == DUI.Alts.Mine()
+end
 
 local function savedCounts()
     if saved then return saved end
+    if othersHold() then
+        saved = { others = others.list, bank = {}, account = {} }
+        local inv = others.own and Saved.Of(others.own)
+        tally(inv and inv.bank, saved.bank, "n")
+        local a = Saved.Account()
+        if a then tally(a.tabs, saved.account, "n") end
+        return saved
+    end
     saved = { others = {}, bank = {}, account = {} }
     for _, c in ipairs(Saved.Characters()) do
         if c.own then
@@ -264,6 +358,7 @@ local function savedCounts()
             saved.others[#saved.others + 1] = { name = c.name, class = c.class, counts = t }
         end
     end
+    others = { list = saved.others, chars = DUI.DB.Root().characters, own = DUI.DB.CharKey(), mine = DUI.Alts.Mine() }
     local a = Saved.Account()
     if a then tally(a.tabs, saved.account, "n") end
     return saved
@@ -287,8 +382,7 @@ end
 
 -- "Bags 12 · Bank 40", the words in the label color and the numbers left to
 -- the row's own color.
-local function where(bags, bank)
-    local lab = DUI.Win.Parts.Hex(DUI.Style.INK.LABEL)
+local function where(bags, bank, lab)
     local parts = {}
     if bags > 0 then parts[#parts + 1] = { L["Bags"], bags } end
     if bank > 0 then parts[#parts + 1] = { L["Bank"], bank } end
@@ -325,19 +419,11 @@ local function countRules(viewer)
 end
 Saved.CountRules = countRules
 
--- How many of an item each character has, under its tooltip: this character's
--- bags and bank, the account bank and every other character, with a total.
--- With "This character's bags" on "With other counts", the bags alone add
--- nothing, since the item is right there in them.
-function Saved.OnTip(tip, data)
-    if tip ~= GameTooltip or type(data) ~= "table" then return end
-    local viewer = ns.Setting("viewer")
-    if type(viewer) == "table" and viewer.tipCounts == false then return end
-    local id = data.id
-    if type(id) ~= "number" or (issecretvalue and issecretvalue(id)) then return end
-    if NO_COUNTS[id] then return end
+-- The lines for one item: { name, text, class } for a character, or a color
+-- in place of the class. Empty when there's nothing to say.
+local function countLines(id, viewer, s, own, lab)
+    local lines = {}
     local rules = countRules(viewer)
-    local s = savedCounts()
     local bank = rules.bank and s.bank[id] and s.bank[id].n or 0
     local account = rules.account and s.account[id] and s.account[id].n or 0
     local altBags = rules.alts == "both" or rules.alts == "bags"
@@ -351,24 +437,68 @@ function Saved.OnTip(tip, data)
     end
     local bags = rules.bags ~= "off" and bagCount(id) or 0
     local any = bank > 0 or account > 0 or #alts > 0 or (rules.bags == "always" and bags > 0)
-    if not any then return end
-    local Tips, Style = DUI.Tips, DUI.Style
-    local own = DUI.DB.CharKey()
-    local _, class = UnitClass("player")
+    if not any then return lines end
+    local Tips = DUI.Tips
     local total = bags + bank
-    Tips.Gap()
     if total > 0 then
-        Tips.Person(own and own:match("^(.-)%-") or own, where(bags, bank), { Style.ClassTextColor(class) })
+        local _, class = UnitClass("player")
+        lines[1] = { name = own and own:match("^(.-)%-") or own, text = where(bags, bank, lab), class = class }
     end
     for _, a in ipairs(alts) do
-        Tips.Person(a.c.name, where(a.bags, a.bank), { Style.ClassTextColor(a.c.class) })
+        lines[#lines + 1] = { name = a.c.name, text = where(a.bags, a.bank, lab), class = a.c.class }
         total = total + a.bags + a.bank
     end
     if account > 0 then
-        Tips.Person(L["Account"], tostring(account), Tips.TEXT)
+        lines[#lines + 1] = { name = L["Account"], text = tostring(account), color = Tips.TEXT }
         total = total + account
     end
-    if rules.total then Tips.Person(L["Total"], tostring(total), Tips.LABEL) end
+    if rules.total then lines[#lines + 1] = { name = L["Total"], text = tostring(total), color = Tips.LABEL } end
+    return lines
+end
+
+-- The last item's lines. The game fills a shown tooltip again five times a
+-- second, and they stay the same until a count, a choice or the label color changes.
+local last = {}
+local function linesFor(id, viewer, s)
+    local v = type(viewer) == "table" and viewer or {}
+    local own = DUI.DB.CharKey()
+    local lab = DUI.Win.Parts.Hex(DUI.Style.INK.LABEL)
+    if last.lines and last.id == id and last.saved == s and last.counts == bagCounts and last.own == own and last.lab == lab
+        and last.bags == v.tipBags and last.bank == v.tipBank and last.account == v.tipAccount
+        and last.alts == v.tipAlts and last.total == v.tipTotal then
+        return last.lines
+    end
+    last.lines = countLines(id, viewer, s, own, lab)
+    last.id, last.saved, last.counts, last.own, last.lab = id, s, bagCounts, own, lab
+    last.bags, last.bank, last.account, last.alts, last.total = v.tipBags, v.tipBank, v.tipAccount, v.tipAlts, v.tipTotal
+    return last.lines
+end
+
+-- How many of an item each character has, under its tooltip: this character's
+-- bags and bank, the account bank and every other character, with a total.
+-- With "This character's bags" on "With other counts", the bags alone add
+-- nothing, since the item is right there in them.
+function Saved.OnTip(tip, data)
+    if tip ~= GameTooltip or type(data) ~= "table" then return end
+    local viewer = ns.Setting("viewer")
+    if type(viewer) == "table" and viewer.tipCounts == false then return end
+    local id = data.id
+    if type(id) ~= "number" or (issecretvalue and issecretvalue(id)) then return end
+    if NO_COUNTS[id] then return end
+    local lines = linesFor(id, viewer, savedCounts())
+    if #lines == 0 then return end
+    local Tips, Style = DUI.Tips, DUI.Style
+    Tips.Gap()
+    for _, line in ipairs(lines) do
+        local color = line.color
+        if not color then
+            -- Read each time, so a changed class color shows on the next fill.
+            color = line.shade or {}
+            line.shade = color
+            color[1], color[2], color[3] = Style.ClassTextColor(line.class)
+        end
+        Tips.Person(line.name, line.text, color)
+    end
     -- No Show here: this runs as one of the item's post-calls, and the game's
     -- ProcessInfo shows the tooltip after all of them. A Show from here built
     -- the rich card in the middle of a refill, before the Tooltip module's

@@ -1,5 +1,5 @@
 -- Footer gold counts from the old amount to the new one. Runs after
--- Window.UpdateFooter has already printed the new amount, puts the old number
+-- Window.UpdateFooter or UpdateMoney has already printed the new amount, puts the old number
 -- back and tweens it. A hidden window and the bank's deposit figure just set it.
 
 local _, ns = ...
@@ -55,4 +55,7 @@ function MoneyRoll.Step(f)
         function() untint(f) end)
 end
 
-if ns.Window then hooksecurefunc(ns.Window, "UpdateFooter", MoneyRoll.Step) end
+if ns.Window then
+    hooksecurefunc(ns.Window, "UpdateFooter", MoneyRoll.Step)
+    hooksecurefunc(ns.Window, "UpdateMoney", MoneyRoll.Step)
+end
