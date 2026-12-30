@@ -434,8 +434,9 @@ local function trayButton(t, i)
     return b
 end
 
--- Lays the i-th group's tray out for row `r`, and returns what a click on the row does.
-local function layTray(i, r, view)
+-- Lays the i-th group's tray out for row `r` (`me`: the self-cast prefix), and
+-- returns what a click on the row does.
+local function layTray(i, r, view, me)
     local G = ns.Groups
     local t = trayFor(i)
     t.row = r.row
@@ -455,7 +456,7 @@ local function layTray(i, r, view)
             b:SetPoint("TOPLEFT", t, "TOPLEFT", tx, -ty)
         end
         -- Another spec's spell keeps its button, which casts nothing.
-        local attrs = ns.Cast.Attributes(cell) or {}
+        local attrs = ns.Cast.Attributes(cell, me) or {}
         if not sameCast(b.castAttrs, attrs) then Win.SetCast(b, attrs) end
         if not b:IsShown() then b:Show() end
     end
@@ -484,13 +485,14 @@ local function layList(f)
     list:ClearAllPoints()
     list:SetPoint("TOPLEFT", h.anchor, "TOP", -w / 2 + side, -(Win.HEADER + 1) - S.TOP)
     list:SetSize(w - 2 * side, view)
-    local rows = S.Rows(page)
+    local me = ns.Cast.SelfPrefix() or false
+    local rows = S.Rows(page, me)
     local changed = false
     local groups = 0
     for i, r in ipairs(rows) do
         if r.group then
             groups = groups + 1
-            r.attrs = layTray(groups, r, view)
+            r.attrs = layTray(groups, r, view, me)
         end
         local made = Fight.casts[i] == nil
         local b = castButton(i)
@@ -521,16 +523,23 @@ local function layList(f)
     -- Nothing moved since the last layout: the buttons already sit where it put them.
     if changed then SecureHandlerExecute(list, [[ self:RunAttribute("lay") ]]) end
     layChips(page, w, max)
+    Fight.laid = S.renders
     return true
 end
 
 -- Spell changes while the book is shut (a form, a pet, a new rank, a setting)
 -- would leave the whole list to be read and every cast button rewritten on the
 -- first frame of the next fight. So a moment later, out of combat, the list is
--- laid out ahead, and the pull only checks that nothing changed.
+-- laid out ahead, and the pull only checks that nothing changed. The moment
+-- starts over with each change, so shifting back and forth is one layout.
 Fight.PRELAY = 1
 
 local function prelay()
+    if Fight.prelayAgain then
+        Fight.prelayAgain = nil
+        C_Timer.After(math.max(0.01, Fight.prelayAt - GetTime()), prelay)
+        return
+    end
     Fight.prelaying = nil
     if Fight.armed or not Fight.On() then return end
     if InCombatLockdown() then return DUI.AfterCombat(Fight.PrelaySoon, "book:prelay") end
@@ -538,11 +547,13 @@ local function prelay()
     local S = ns.Spells
     if not (f and S and S.dirty) then return end
     S.Prepare(f)
-    layList(f)
+    if Fight.laid ~= S.renders then layList(f) end
 end
 
 function Fight.PrelaySoon()
-    if Fight.prelaying or not Fight.On() then return end
+    if not Fight.On() then return end
+    Fight.prelayAt = GetTime() + Fight.PRELAY
+    if Fight.prelaying then Fight.prelayAgain = true; return end
     Fight.prelaying = true
     C_Timer.After(Fight.PRELAY, prelay)
 end

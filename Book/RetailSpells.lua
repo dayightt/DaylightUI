@@ -267,13 +267,22 @@ function RS.Locked(cell)
     return type(cell.spellID) == "number" and call(api("C_LevelLink", "IsSpellLocked"), cell.spellID) == true
 end
 
+local function glyphed(cell)
+    return cell.slot and cell.baseID and not cell.offSpec and not cell.future and call(HasAttachedGlyph, cell.baseID) and true or false
+end
+
+-- Whether the glyph or the lock a row shows is no longer what the game says.
+function RS.MarksMoved(b)
+    local glyph = b.glyph ~= nil and b.glyph:IsShown()
+    local lock = b.lock ~= nil and b.lock:IsShown()
+    return glyph ~= glyphed(b.cell) or lock ~= RS.Locked(b.cell)
+end
+
 function RS.Paint(b)
     local cell = b.cell
     if b.glyph then b.glyph:Hide() end
     if b.lock then b.lock:Hide() end
-    if cell.slot and cell.baseID and not cell.offSpec and not cell.future and call(HasAttachedGlyph, cell.baseID) then
-        mark(b, "glyph", "GlyphIcon-Spellbook", "TOPRIGHT", 5, 4)
-    end
+    if glyphed(cell) then mark(b, "glyph", "GlyphIcon-Spellbook", "TOPRIGHT", 5, 4) end
     if RS.Locked(cell) then mark(b, "lock", "QuestSharing-Padlock", "CENTER", 0, 0) end
     RS.PaintAssist(b)
     ns.Groups.PaintArrow(b)

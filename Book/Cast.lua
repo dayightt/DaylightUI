@@ -26,9 +26,11 @@ end
 -- Player spells cast by id, so lower ranks work too. Pet spells go through
 -- /cast, and right click toggles autocast. "type1" alone is an unmodified
 -- left click only, so a Shift-click links (Spells.Modified) without casting.
-function Cast.Attributes(cell)
+-- `me` is the self-cast prefix (false for none), for a caller going through a
+-- whole list; left out, it's read here.
+function Cast.Attributes(cell, me)
     if cell.future or cell.passive or cell.offSpec or cell.flyout or cell.assist then return nil end
-    local me = Cast.SelfPrefix()
+    if me == nil then me = Cast.SelfPrefix() end
     if cell.pet then
         local a = { type1 = "macro", macrotext1 = "/cast " .. cell.name }
         if cell.autocast then a.type2, a.macrotext2 = "macro", "/petautocasttoggle " .. cell.name end
