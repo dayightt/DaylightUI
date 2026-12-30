@@ -1323,7 +1323,7 @@ end
 function Spells.PadKeys(on)
     local page = function() return Spells.page end
     return {
-        { key = "A", label = CONTEXT_ACTION_LABEL_CAST or L["Cast"], when = on, secure = Spells.PadCast },
+        { key = "A", label = CONTEXT_ACTION_LABEL_CAST or L["Cast@@action"], when = on, secure = Spells.PadCast },
         { key = "X", label = CONTEXT_ACTION_LABEL_BIND_TO_GAMEPAD_ACTION_BAR or L["Bind"],
           when = function(b) return on() and Spells.CanBind(b) end, run = Spells.Bind },
         { key = "MENU_RIGHT", label = L["Hide lower ranks"],

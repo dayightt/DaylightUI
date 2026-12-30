@@ -598,7 +598,7 @@ local function drawDungeons(body, f, refill)
         Filter.Save(f)
     end
     body:Section((DUNGEONS or L["Dungeons"]) .. "  " .. on .. " / " .. #list,
-        { value = L["your best key"], action = { text = every and L["None"] or ALL or L["All"], onClick = flip } })
+        { value = L["your best key"], action = { text = every and L["None@@clear all"] or ALL or L["All"], onClick = flip } })
     local w = wide(2)
     local p = body:Piece("art", makeArt, math.ceil(#list / 2) * (Filter.TILE + Filter.GAP) - Filter.GAP, 7, "art")
     p.refill = refill

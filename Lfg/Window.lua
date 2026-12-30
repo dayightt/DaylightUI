@@ -459,7 +459,7 @@ function Lfg.Build(mod)
     Win.Build(f, "find")
     f.gear = Win.HeaderIcon(f, Lfg.OPTIONS_ICON, OPTIONS or L["Options"], Lfg.OptionsMenu, "options")
     if Lfg.swap then Lfg.swap.Icon(f) end   -- left of the gear: the game's own window instead
-    Win.Tabs(f, { { id = "list", text = L["List yourself"] }, { id = "find", text = L["Find a group"] },
+    Win.Tabs(f, { { id = "list", text = L["List yourself"] }, { id = "find", text = L["Find a group@@action"] },
         { id = "who", text = WHO or L["Who"] }, { id = "whispers", text = L["Whispers"] } },
         function(id) Lfg.ShowTab(id, true) end)
     Lfg.PadKeys(f)

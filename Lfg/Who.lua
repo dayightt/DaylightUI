@@ -200,7 +200,7 @@ function Who.Render(page)
     end
     page.note:SetShown(count == 0 and not Who.searching)
     page.note:SetText(Who.asked and L["No one matches."] or L["Search for a name, zone, class, guild or level."])
-    page.sort.text:SetText(string.format(L["Sort: %s"], Who.SortWord()))
+    page.sort.text:SetText(string.format(L["Sort: %s@@short"], Who.SortWord()))
     page.sort.FitWidth(0)
     Who.PaintDetail()
 end

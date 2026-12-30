@@ -1099,7 +1099,7 @@ end
 function S.OnClick(f, button)
     local sc = f.block.scen
     if button ~= "RightButton" or not (sc and sc.group) then return end
-    DUI.Widgets.OpenMenu(f, { "group" }, { group = L["Find a group"] }, nil, function()
+    DUI.Widgets.OpenMenu(f, { "group" }, { group = L["Find a group@@action"] }, nil, function()
         if InCombatLockdown() then return DUI.ShowError(ns.Clicks.IN_COMBAT) end
         if type(LFGListUtil_FindScenarioGroup) == "function" then DUI.Lfg.Retail.FindFor("scenario", sc.group) end
     end)

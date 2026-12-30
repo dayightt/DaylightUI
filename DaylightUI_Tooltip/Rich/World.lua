@@ -65,9 +65,9 @@ function World.Words()
         -- A lock you can open says only its skill's name; one you can't asks for it.
         needs = "^" .. DUI.GamePattern(word(LOCKED_WITH_SPELL, "Requires %s")) .. "$",
         needsRank = "^" .. DUI.GamePattern(word(ITEM_MIN_SKILL, "Requires %s (%d)")) .. "$",
-        hostile = word(FACTION_STANDING_LABEL2, L["Hostile"]),
-        neutral = word(FACTION_STANDING_LABEL4, L["Neutral"]),
-        friendly = word(FACTION_STANDING_LABEL5, L["Friendly"]),
+        hostile = word(FACTION_STANDING_LABEL2, L["Hostile@@one creature"]),
+        neutral = word(FACTION_STANDING_LABEL4, L["Neutral@@one creature"]),
+        friendly = word(FACTION_STANDING_LABEL5, L["Friendly@@one creature"]),
         elite = word(ELITE, L["Elite"]),
         rare = word(ITEM_QUALITY3_DESC, L["Rare"]),
         rareelite = word(MAP_LEGEND_RAREELITE, L["Rare elite"]),

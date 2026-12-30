@@ -372,7 +372,7 @@ function P.Headings()
     for _, r in ipairs(rows) do
         local c = r.classID
         local id, name, at = "c:" .. tostring(c or "?"), (c and ns.Items.ClassName(c)) or L["Other"], c and (rank[c] or 100 + c) or 100000
-        if P.IsHidden(r.key) then id, name, at = "hidden", L["Hidden"], math.huge
+        if P.IsHidden(r.key) then id, name, at = "hidden", L["Hidden@@items"], math.huge
         elseif P.IsPinned(r.key) then id, name, at = "pinned", L["Pinned"], -1 end
         local h = byId[id]
         if not h then

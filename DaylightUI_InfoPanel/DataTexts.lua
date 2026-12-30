@@ -1388,7 +1388,7 @@ local function setsTip()
     end
     local Sets = DUI.Char and DUI.Char.Sets
     for _, s in ipairs(sets) do
-        local name, status, c = DT.SetIcon(s.icon) .. s.name, L["Ready"], nil
+        local name, status, c = DT.SetIcon(s.icon) .. s.name, L["Ready@@set"], nil
         if s.worn then
             name, status, c = DT.SetIcon(s.icon) .. colored(s.name, { Style.Accent() }), L["Wearing it"], DT.GOOD
         elseif s.id == DT.setWaiting then
@@ -1443,7 +1443,7 @@ DT.TEXTS = {
         text = function(n)
             local low = n or DT.ReadDurability()
             local v = low and value(low .. "%", gearColor(low)) or value("-")
-            return word(L["Gear"] .. " ") .. v, v
+            return word(L["Gear@@durability"] .. " ") .. v, v
         end,
         tip = durabilityTip, click = openCharacter, opens = "character" },
     bags = { name = "Bag space", events = { "BAG_UPDATE_DELAYED" },
@@ -1740,7 +1740,7 @@ DT.TEXTS = {
         tip = function()
             local g = DT.CritGroup()
             local rows = { { L["Attack"], "attack", "crit" }, { L["Ranged"], "ranged", "rcrit" },
-                { L["Spell"], "spell", "scrit" } }
+                { L["Spell@@stats"], "spell", "scrit" } }
             for _, r in ipairs(rows) do
                 if r[2] == g then r[1] = colored(r[1], { Style.Accent() }) end
             end
@@ -1753,7 +1753,7 @@ DT.TEXTS = {
             local db = ns.module and ns.module.db
             local picked = db and db.data and db.data.critKind or "auto"
             DUI.Widgets.OpenMenu(slot, DT.CRIT_KINDS, { auto = L["For your class"], attack = L["Attack"],
-                ranged = L["Ranged"], spell = L["Spell"] }, picked, function(key)
+                ranged = L["Ranged"], spell = L["Spell@@stats"] }, picked, function(key)
                 DUI:Set("InfoPanel", "data.critKind", key)
                 DT.Redraw("crit")
             end)
@@ -1873,7 +1873,7 @@ DT.TEXTS = {
         tip = function()
             local home, left, have = DT.ReadHearth()
             tipTitle(L["Hearthstone"])
-            line(L["Home"], home or "-")
+            line(L["Home@@hearthstone"], home or "-")
             line(L["Cooldown"], left > 0 and DT.Duration(left) or L["Ready"], left > 0 and DT.WARN or DT.GOOD)
             gap()
             if DT.HearthMenu() then hint(L["Click: every way to travel"]) return end

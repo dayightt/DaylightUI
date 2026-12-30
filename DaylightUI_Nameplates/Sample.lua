@@ -61,7 +61,7 @@ Sample.ENEMY_KINDS = {
 
 Sample.kickView = "wait" -- Cast Bar page chips while Interrupt colors is on: which of its colors to show
 Sample.KICK_VIEWS = {
-    { key = "kicklocked", label = "Locked", look = "locked", retail = true },
+    { key = "kicklocked", label = "Locked@@cast", look = "locked", retail = true },
     { key = "kickwait", label = "On cooldown", look = "wait" },
     { key = "kickready", label = "Ready", look = "ready" },
 }

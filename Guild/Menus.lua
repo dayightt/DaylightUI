@@ -158,7 +158,7 @@ function Menus.Member(r, owner, extra)
     title("other", UNIT_FRAME_DROPDOWN_SUBSECTION_TITLE_OTHER or L["Other"])
     if extra and extra.delete then add("delete", COMMUNITY_MESSAGE_DROP_DOWN_DELETE or L["Delete message"]) end
     if r.isSelf then add("leave", GUILD_LEAVE or L["Leave guild"]) end
-    if S and S.CanReport and S.CanReport(r.guid) then add("report", REPORT_CLUB_MEMBER or L["Report"]) end
+    if S and S.CanReport and S.CanReport(r.guid) then add("report", REPORT_CLUB_MEMBER or L["Report@@player"]) end
     if not r.isSelf then add("copy", COPY_CHARACTER_NAME or L["Copy character name"]) end
     -- A title with nothing under it goes (Interact for yourself, say).
     local kept, kv = {}, {}

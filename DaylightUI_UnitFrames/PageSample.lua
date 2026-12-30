@@ -873,8 +873,8 @@ end
 -- frame and its bar; the Cast Bars page has one chip per kind of bar.
 
 PageSample.CAST_KINDS = { "player", "target", "focus", "party" }
-PageSample.CAST_LABELS = { player = "Your cast bar", target = "Target cast bar", focus = "Focus cast bar", party = "Party cast bars",
-                           boss = "Boss cast bars", arena = "Arena cast bars" }
+PageSample.CAST_LABELS = { player = "Your cast bar@@whose", target = "Target cast bar@@whose", focus = "Focus cast bar@@whose",
+                           party = "Party cast bars@@whose", boss = "Boss cast bars@@whose", arena = "Arena cast bars@@whose" }
 if DUI.IS_RETAIL then
     for _, kind in ipairs({ "boss", "arena" }) do PageSample.CAST_KINDS[#PageSample.CAST_KINDS + 1] = kind end
 end

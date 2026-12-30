@@ -277,7 +277,7 @@ UF.RING_LIT_FILE = DUI.MEDIA .. "portrait-band-lit.png"
 -- (red band, sweep, pulse, arrival light) uses the same file, so each fits
 -- whichever ring is picked.
 UF.RING_WIDTHS = { thin = 0.85, normal = 0.772, thick = 0.68 }
-UF.RING_WIDTH_NAMES = { none = "None", hairline = "Hairline", thin = "Thin", normal = "Normal", thick = "Thick" }
+UF.RING_WIDTH_NAMES = { none = "None", hairline = "Hairline", thin = "Thin@@thickness", normal = "Normal@@thickness", thick = "Thick@@thickness" }
 UF.RING_WIDTH_ORDER = { "none", "hairline", "thin", "normal", "thick" }
 -- Hairline and None have no art: the ring is a solid shape in the ring's color
 -- under the picture, one screen pixel of it showing round the edge (none for
@@ -649,7 +649,7 @@ UF.ICON_SPECS = {
     [253] = { 8, DUI.L["Beast Mastery"], "HUNTER" }, [254] = { 9, DUI.L["Marksmanship"], "HUNTER" }, [255] = { 10, DUI.L["Survival"], "HUNTER" },
     [62] = { 11, DUI.L["Arcane"], "MAGE" }, [63] = { 12, DUI.L["Fire"], "MAGE" }, [64] = { 13, DUI.L["Frost"], "MAGE" },
     [65] = { 17, DUI.L["Holy"], "PALADIN" }, [66] = { 18, DUI.L["Protection"], "PALADIN" }, [70] = { 19, DUI.L["Retribution"], "PALADIN" },
-    [256] = { 20, DUI.L["Discipline"], "PRIEST" }, [257] = { 21, DUI.L["Holy"], "PRIEST" }, [258] = { 22, DUI.L["Shadow"], "PRIEST" },
+    [256] = { 20, DUI.L["Discipline"], "PRIEST" }, [257] = { 21, DUI.L["Holy"], "PRIEST" }, [258] = { 22, DUI.L["Shadow@@specialization"], "PRIEST" },
     [259] = { 23, DUI.L["Assassination"], "ROGUE" }, [260] = { 24, DUI.L["Outlaw"], "ROGUE" }, [261] = { 25, DUI.L["Subtlety"], "ROGUE" },
     [262] = { 26, DUI.L["Elemental"], "SHAMAN" }, [263] = { 27, DUI.L["Enhancement"], "SHAMAN" }, [264] = { 28, DUI.L["Restoration"], "SHAMAN" },
     [265] = { 29, DUI.L["Affliction"], "WARLOCK" }, [266] = { 30, DUI.L["Demonology"], "WARLOCK" }, [267] = { 31, DUI.L["Destruction"], "WARLOCK" },

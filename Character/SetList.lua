@@ -70,7 +70,7 @@ function SetList.State(id)
             if e.where == "bank" then return L["In the bank"], Style.INK.WARN end
         end
     end
-    return L["Ready"], Style.INK.LABEL
+    return L["Ready@@set"], Style.INK.LABEL
 end
 
 function SetList.Menu(owner, id)

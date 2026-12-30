@@ -622,7 +622,7 @@ local function build()
     tab:SetFrameRef("card", card)
     SecureHandlerWrapScript(tab, "OnClick", tab, Leader.TOGGLE)
 
-    local ready = newSection(L["Ready"])
+    local ready = newSection(L["Ready@@readiness"])
     Leader.readyButtons = {
         { text = READY_CHECK or L["Ready check"], icons = { { Leader.READY_ICON, accent = true } },
           click = function() Leader.ReadyCheck() end,

@@ -371,7 +371,7 @@ function Data.NewProfile(name, class, set, g)
     root.cdmNextProfile = n
     local id = "p" .. n
     name = trim(name)
-    if name == "" then name = DUI.L["Layout"] end
+    if name == "" then name = DUI.L["Layout@@saved layout"] end
     local spec = DUI.IS_RETAIL and g or nil
     list[id] = { name = Data.FreeName(name, class, nil, spec), class = class, spec = spec,
         set = type(set) == "table" and set or emptySet() }

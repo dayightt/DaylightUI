@@ -250,7 +250,7 @@ local function randomRows(page)
         local d = r.info
         local row = { kind = "random", id = r.id, text = d.name, dim = r.locked, frozen = Queue.Mode(page.cat) ~= nil }
         if r.locked then
-            row.sub, row.state, row.ink = select(2, Queue.Why(r.id)), L["Locked"], "DAMAGE"
+            row.sub, row.state, row.ink = select(2, Queue.Why(r.id)), L["Locked@@not available"], "DAMAGE"
         else
             local bosses = bossText(r.id)
             row.sub = Queue.Kind(d) .. (bosses and "  ·  " .. bosses or "")

@@ -395,7 +395,7 @@ end
 local function procOnly(_, _, p) return ns.CdmEffects.ProcOnly(p) end
 local function hasStates(...) return isCooldown(...) and not procOnly(...) end
 local OWN_TRACK = { type = "dropdown", key = "cdm.card.ownTrack", label = "What it shows",
-    values = { both = "Both", cooldown = "Cooldown", aura = "Buff only", proc = "Proc only" }, order = { "both", "cooldown", "aura", "proc" },
+    values = { both = "Both@@cooldown and buff", cooldown = "Cooldown", aura = "Buff only", proc = "Proc only" }, order = { "both", "cooldown", "aura", "proc" },
     desc = "Both keeps it in its spot: the buff's time while it's up, then the cooldown. Buff only shows it just while the buff is up. Proc only shows it just while the game lights the spell up for a proc.",
     get = function()
         local set, id = picked()
@@ -438,7 +438,7 @@ end
 local function trackChoices()
     local _, id = picked()
     local e = id and ns.CdmOwn.Entry(id)
-    local values, order = { both = "Both", cooldown = "Cooldown", buff = "Buff only" }, { "both", "cooldown", "buff" }
+    local values, order = { both = "Both@@cooldown and buff", cooldown = "Cooldown", buff = "Buff only" }, { "both", "cooldown", "buff" }
     if e and not e.aura then values.proc = "Proc only"; order[4] = "proc" end
     return values, order
 end
@@ -559,8 +559,8 @@ local function panelRows()
         return math.max(1, math.min(12, math.floor(px + 0.5)))
     end
     -- A glow style brings its own size and strength, as on the options pages.
-    local glow = chain("panelGlow", { type = "dropdown", label = "Border glow",
-        values = { general = "Same as General", off = "Off", soft = "Soft", neon = "Neon" },
+    local glow = chain("panelGlow", { type = "dropdown", label = "Border glow@@group background",
+        values = { general = "Same as General", off = "Off", soft = "Soft@@glow", neon = "Neon" },
         order = { "general", "off", "soft", "neon" },
         desc = "Same as General follows Look › Appearance · Border glow, and Off keeps it plain. Soft or Neon gives the panel a glow of its own, with its own color, size and strength in the rows below." })
     local pickGlow = glow.set
@@ -575,7 +575,7 @@ local function panelRows()
     end
     return {
         { head = L["Group background"], show = always },
-        { show = always, item = chain("panel", { type = "toggle", label = "Show",
+        { show = always, item = chain("panel", { type = "toggle", label = "Show@@setting",
             desc = "A panel behind the whole group, so its spells sit on one strip." }) },
         { show = panelOn, item = chainColor("panelColor", { type = "color", alpha = true, label = "Color",
             desc = "Color and opacity of the panel behind the group." }) },
@@ -585,7 +585,7 @@ local function panelRows()
         { show = panelOn, item = style },
         { show = panelBordered, item = thick },
         { show = panelOn, item = chain("panelCorners", { type = "dropdown", label = "Corners",
-            values = { round = "Rounded", square = "Square" }, order = { "round", "square" },
+            values = { round = "Rounded", square = "Square@@corners" }, order = { "round", "square" },
             desc = "Rounded follows the corner size on Look › Appearance." }) },
         { show = panelBordered, item = chain("panelShadow", { type = "toggle", label = "Shadow",
             desc = "A soft shadow round the panel." }) },
@@ -716,7 +716,7 @@ Card.ROWS = {
         { show = both(isIcon, hasBuff), item = spell("noDurationSwipe", { type = "toggle", label = "Hide while buff is up",
             desc = "No sweep counting the buff down while it's up. Its time stays." }) },
         { head = L["Cooldown numbers"], show = isIcon },
-        { show = isIcon, item = look("cdNumbers", { type = "toggle", label = "Show" }) },
+        { show = isIcon, item = look("cdNumbers", { type = "toggle", label = "Show@@setting" }) },
         { show = function(...) return isIcon(...) and lookOf("cdNumbers") ~= false end,
           item = look("cdSize", { type = "slider", label = "Size", min = 8, max = 24, step = 1 }) },
         { show = function(...) return isIcon(...) and lookOf("cdNumbers") ~= false end,
@@ -736,7 +736,7 @@ Card.ROWS = {
             values = { br = "Bottom right", tr = "Top right", tl = "Top left", center = "Middle", bottom = "Bottom" },
             order = { "br", "tr", "tl", "center", "bottom" } }) },
         { head = L["Keybind"], show = isIcon },
-        { show = isIcon, item = look("keyShown", { type = "toggle", label = "Show",
+        { show = isIcon, item = look("keyShown", { type = "toggle", label = "Show@@setting",
             desc = "The key that casts this spell, read from your action bars." }) },
         { show = function(...) return isIcon(...) and lookOf("keyShown") == true end,
           item = look("keySize", { type = "slider", label = "Size", min = 8, max = 20, step = 1 }) },
@@ -768,8 +768,8 @@ Card.ROWS = {
           item = spell("backColor", { type = "color", alpha = true, label = "Background color" }) },
         { show = function(...) return isBar(...) and opt("backMode") == "gradient" end,
           item = spell("backGradient", { type = "gradient", label = "Background" }) },
-        { head = L["Name"], show = isBar },
-        { show = isBar, item = spell("showName", { type = "toggle", label = "Show" }) },
+        { head = L["Name@@thing"], show = isBar },
+        { show = isBar, item = spell("showName", { type = "toggle", label = "Show@@setting" }) },
         { show = function(...) return isBar(...) and opt("showName") ~= false end,
           item = spell("nameAlign", { type = "dropdown", label = "Position",
             values = { left = "Left", center = "Center" }, order = { "left", "center" } }) },
@@ -779,7 +779,7 @@ Card.ROWS = {
         { show = function(...) return isBar(...) and opt("showName") ~= false end,
           item = look("nameColor", { type = "color", label = "Color" }) },
         { head = L["Time"], show = isBar },
-        { show = isBar, item = look("time", { type = "toggle", label = "Show" }) },
+        { show = isBar, item = look("time", { type = "toggle", label = "Show@@setting" }) },
         { show = function(...) return isBar(...) and lookOf("time") ~= false end,
           item = look("timeSize", { type = "slider", label = "Size", min = 8, max = 20, step = 1 }) },
         { show = function(...) return isBar(...) and lookOf("time") ~= false end,
@@ -788,7 +788,7 @@ Card.ROWS = {
         { show = isBar, item = fx("fxStyle", { type = "dropdown", label = "Style", fallback = "none",
             choices = function()
                 local values, order = DUI.BarFx.Choices(false)
-                values.group = L["All bars"]
+                values.group = L["All bars@@cooldown bars"]
                 table.insert(order, 1, "group")
                 return values, order
             end,
@@ -798,7 +798,7 @@ Card.ROWS = {
         { show = fxOn, item = fx("fxStrength", { type = "slider", label = "Strength", min = 0.1, max = 1, step = 0.05, unit = "%",
             desc = "How strongly the animation shows over the bar's own fill." }) },
         { show = fxOn, item = fx("fxColors", { type = "dropdown", label = "Colors",
-            values = { group = "All bars", bar = "The bar's own", accent = "Accent color", class = "Class colors", custom = "Custom colors" },
+            values = { group = "All bars@@cooldown bars", bar = "The bar's own", accent = "Accent color", class = "Class colors", custom = "Custom colors" },
             order = { "group", "bar", "accent", "class", "custom" },
             desc = "The colors the animation moves: the bar's own, your accent, your class's pair, or two of your own." }) },
         { show = function(...) return fxOn(...) and fxOf("colors") == "custom" end,
@@ -830,7 +830,7 @@ Card.ROWS = {
     },
     show = {
         { show = gameSpell, item = track({ type = "dropdown", label = "What it shows",
-            values = { both = "Both", cooldown = "Cooldown", buff = "Buff only", proc = "Proc only" },
+            values = { both = "Both@@cooldown and buff", cooldown = "Cooldown", buff = "Buff only", proc = "Proc only" },
             order = { "both", "cooldown", "buff", "proc" },
             choices = trackChoices,
             desc = "Both keeps it in its spot: the buff's time while it's up, then the cooldown. Buff only shows it just while the buff is up. Proc only shows it just while the game lights the spell up for a proc." }) },
@@ -839,16 +839,16 @@ Card.ROWS = {
         { show = canTrack, item = OWN_TRACK },
         { head = L["When ready"], show = hasStates },
         { show = hasStates, item = spell("onReady", { type = "dropdown", label = "Visibility",
-            values = { show = "Show", fade = "Fade", hide = "Hide" }, order = { "show", "fade", "hide" },
+            values = { show = "Show", fade = "Fade@@value", hide = "Hide" }, order = { "show", "fade", "hide" },
             desc = "Hide shows the spell only while it's on cooldown. It keeps its gap: the other spells don't move." }) },
         { show = hasStates, item = spell("readyGlow", { type = "toggle", label = "Glow",
             desc = "Glows while the spell is off cooldown." }) },
         glowColorRows("readyGlow", "Glow color", function(...) return hasStates(...) and opt("readyGlow") == true end),
         { show = hasStates, item = soundRow("readySound", "Sound",
             "Plays once as the spell comes off cooldown, never on the global cooldown.") },
-        { head = L["On cooldown"], show = isCooldown },
+        { head = L["On cooldown@@condition"], show = isCooldown },
         { show = hasStates, item = spell("onCd", { type = "dropdown", label = "Visibility",
-            values = { show = "Show", fade = "Fade", hide = "Hide" }, order = { "show", "fade", "hide" },
+            values = { show = "Show", fade = "Fade@@value", hide = "Hide" }, order = { "show", "fade", "hide" },
             desc = "Hide keeps its gap: the other spells don't move." }) },
         { show = function(set, id, p)
               return isCooldown(set, id, p)
@@ -857,14 +857,14 @@ Card.ROWS = {
           item = spell("cdAlpha", { type = "slider", label = "Fade to", min = 0, max = 1, step = 0.05, unit = "%",
             desc = "How see-through a spell set to Fade gets." }) },
         { show = both(isIcon, isCooldown), item = spell("desat", { type = "dropdown", label = "Gray out",
-            values = { game = "Default", grey = "Gray", color = "Stay colored" }, order = { "game", "grey", "color" } }) },
+            values = { game = "Default@@as in the game", grey = "Gray", color = "Stay colored" }, order = { "game", "grey", "color" } }) },
         -- Usable applies to cooldowns only; Buff only has nothing to be usable.
         { head = L["Usable"], show = isCooldown },
         { show = isCooldown, item = spell("onUnusable", { type = "dropdown", label = "Not usable",
-            values = { show = "Show", fade = "Fade", hide = "Hide" }, order = { "show", "fade", "hide" },
+            values = { show = "Show", fade = "Fade@@value", hide = "Hide" }, order = { "show", "fade", "hide" },
             desc = "While it's off cooldown but you can't cast it: Overpower before a dodge, Riposte before a parry, Execute on a healthy target. Show leaves it dimmed. Hide keeps its gap: the other spells don't move." }) },
         { show = isCooldown, item = spell("onShort", { type = "dropdown", label = "Short of power",
-            values = { show = "Show", fade = "Fade", hide = "Hide" }, order = { "show", "fade", "hide" },
+            values = { show = "Show", fade = "Fade@@value", hide = "Hide" }, order = { "show", "fade", "hide" },
             desc = "While it's off cooldown but you lack the energy, rage or mana for it: Kick shows only once you can afford it. Show tints it blue. Hide keeps its gap: the other spells don't move." }) },
         { show = isCooldown, item = spell("usableGlow", { type = "toggle", label = "Glow when usable",
             desc = "Glows while you can cast it and it's off cooldown: Revenge after a block, dodge or parry, Overpower after a dodge, Execute on a low target." }) },
@@ -991,7 +991,7 @@ local function addStops(rows, after, prefix, read, write, shown)
         t[k] = v
         write(t)
     end
-    local new = { { show = shown, item = { type = "slider", key = prefix .. ".count", label = "Gradient colors",
+    local new = { { show = shown, item = { type = "slider", key = prefix .. ".count", label = "Gradient colors@@how many",
         min = 2, max = DUI.Style.CUSTOM_STOPS_MAX, step = 1, since = "2.2",
         desc = "How many colors the custom gradient runs through, left to right.",
         get = function() return cur().count end, set = function(v) put("count", v) end } } }
@@ -1083,10 +1083,10 @@ local function buildPosition(f, inner)
         b:SetScript("OnClick", function() Ed().Nudge(dx, dy) end)
         return b
     end
-    box.left = nudge(L["Left"], -1, 0, 1)
+    box.left = nudge(L["Left@@move"], -1, 0, 1)
     box.up = nudge(L["Up"], 0, 1, 2)
     box.down = nudge(L["Down"], 0, -1, 3)
-    box.right = nudge(L["Right"], 1, 0, 4)
+    box.right = nudge(L["Right@@move"], 1, 0, 4)
 
     local function typed()
         local x, y = tonumber(box.x:GetText()), tonumber(box.y:GetText())

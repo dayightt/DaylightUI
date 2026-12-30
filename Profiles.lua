@@ -2637,7 +2637,7 @@ local profilesPage = DUI.Options.RegisterPage({
             { "Immersive Preset", "DPS/Tank made calm for questing: your action bars and your own frame fade a while after a fight (back under the mouse, in a fight or when you're hurt), the damage meter starts folded (one click on the panel's tab brings it out), the minimap is a little smaller and the XP bar shows its percent. Nothing fades in dungeons, raids, battlegrounds or arenas (Look › Fade, Fade only in the open world). Choose it above to use it. "
                   .. "If the profile you're on has moved action bars, it offers to bring them along." },
         }) },
-        { label = "Share", desc = "Settings, frame positions and the Edit Mode layout; not what's learned as you play.", items = {
+        { label = "Share@@profiles", desc = "Settings, frame positions and the Edit Mode layout; not what's learned as you play.", items = {
             { type = "button", label = "Export", text = "Export",
               desc = "The profile in use as text to copy and share.", func = function() Profiles.ShowExport() end },
             { type = "button", label = "Import", text = "Import",

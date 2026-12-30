@@ -159,7 +159,7 @@ local function random(m, info, enlisted)
     m.dim = not m.open
     if m.dim then
         if m.level and lowest() < m.level then m.sub = levelText(m.level) end
-        m.state, m.ink = L["Locked"], "OFF"
+        m.state, m.ink = L["Locked@@not available"], "OFF"
     elseif info.hasRandomWinToday then m.state, m.ink = L["Done today"], "LABEL"
     else m.state, m.ink = L["First win waiting"], "GOOD" end
     m.bonus = Pvp.Bonus(m.rewards, enlisted)
@@ -181,7 +181,7 @@ local function brawl(m, info, enlisted, level, seen)
         end
         if m.dim then
             if lowest() < (level or 0) then m.sub = levelText(level) end
-            m.state, m.ink = L["Locked"], "OFF"
+            m.state, m.ink = L["Locked@@not available"], "OFF"
         elseif tutorial(seen) then m.state, m.ink, m.seen = NEW or L["New"], "pop", seen end
     else
         local left = info and info.timeLeftUntilNextChange or 0

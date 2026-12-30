@@ -555,7 +555,7 @@ function Roster.Changes()
 end
 
 Roster.SINCE = {
-    { "joined", "%s joined", "GOOD" }, { "up", "%s leveled up" }, { "promoted", "%s promoted" }, { "left", "%s left", "BAD" },
+    { "joined", "%s joined", "GOOD" }, { "up", "%s leveled up" }, { "promoted", "%s promoted" }, { "left", "%s left@@guild", "BAD" },
 }
 
 local function makeSince(page)

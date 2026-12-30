@@ -117,7 +117,7 @@ end
 -- The shield texture picks (Look page): stripes, plain, then every shared
 -- bar texture. The overshield's list starts with "Same as shields".
 local function shieldTextures(withShield)
-    local values, order = { stripes = "Stripes", plain = "Plain" }, { "stripes", "plain" }
+    local values, order = { stripes = "Stripes", plain = "Plain@@texture" }, { "stripes", "plain" }
     if withShield then
         values.shield = "Same as shields"
         table.insert(order, 1, "shield")
@@ -982,7 +982,7 @@ end
 -- direction, growUp and growLeft (Group.Corner), covering all eight ways.
 -- keyOf(field) is that setting's path, rowKey(field) the row's key as its page
 -- names it (a raid page maps it to its size), lines is what a line is called.
-local GROW_WAYS = { down = "Down", up = "Up", right = "Right", left = "Left" }
+local GROW_WAYS = { down = "Down", up = "Up", right = "Right@@move", left = "Left@@move" }
 local function growRows(keyOf, lines, gate, rowKey)
     rowKey = rowKey or keyOf
     local function read(f) return DaylightUI:Get("UnitFrames", keyOf(f)) end
@@ -1006,7 +1006,7 @@ local function growRows(keyOf, lines, gate, rowKey)
           desc = "Where the next line of frames goes once one is full.",
           choices = function()
               if across() then return { down = "Down", up = "Up" }, { "down", "up" } end
-              return { right = "Right", left = "Left" }, { "right", "left" }
+              return { right = "Right@@move", left = "Left@@move" }, { "right", "left" }
           end,
           get = function()
               if across() then return read("growUp") == true and "up" or "down" end
@@ -1390,7 +1390,7 @@ local function swingBarCard()
         pickDesc = "Which bar the rows below set.", disabled = off("swing.enabled"),
         choices = choices,
         copy = { label = "Copy from", desc = "Another swing bar whose look to copy onto the one picked in Settings for.",
-                 button = "Copy the bar", buttonDesc = "Replaces the picked bar's size, text and look with the one above's. Whether it's detached and where it sits stay.",
+                 button = "Copy the bar@@swing bar", buttonDesc = "Replaces the picked bar's size, text and look with the one above's. Whether it's detached and where it sits stay.",
                  fn = function(from, to)
                      for _, f in ipairs(SWING_BAR_FIELDS) do
                          local v = DaylightUI:Get("UnitFrames", "swing.bars." .. from .. "." .. f)
@@ -2650,7 +2650,7 @@ local function framePage(id, label, desc, opts)
             growRows(k, "Lines", shown)[3],
             { type = "slider", key = k("perLine"), label = "Frames per line", min = 1, max = 5, step = 1,
               desc = "At 5 the party is one line. Fewer makes a grid.", disabled = shown },
-            { type = "slider", key = k("groupSpacing"), label = "Line spacing", min = 0, max = 80, step = 1,
+            { type = "slider", key = k("groupSpacing"), label = "Line spacing@@frames", min = 0, max = 80, step = 1,
               desc = "The gap between lines, when there's more than one.", disabled = shown },
             { type = "dropdown", key = k("sortBy"), label = "Sort frames by", values = SORT_VALUES, order = SORT_ORDER,
               desc = "Group keeps the party's own order.", disabled = shown },
@@ -2977,7 +2977,7 @@ local function raidPage(size)
         backColorRows("raid", "Health", off("raid.enabled"))[4],
         { type = "slider", key = "raid.spacing", label = "Frame spacing", min = 0, max = 20, step = 1,
           desc = "The gap between one raid tile and the next in a line.", disabled = off("raid.enabled") },
-        { type = "slider", key = "raid.groupSpacing", label = "Line spacing", min = 0, max = 30, step = 1,
+        { type = "slider", key = "raid.groupSpacing", label = "Line spacing@@frames", min = 0, max = 30, step = 1,
           desc = "The gap between lines of tiles, like one raid group and the next.", disabled = off("raid.enabled") },
         { type = "slider", key = "raid.perLine", label = "Frames per line", min = 1, max = 40, step = 1,
           desc = "At 5, each group gets its own line. Any other number lists everyone in order and wraps, up to 40 in one line.",

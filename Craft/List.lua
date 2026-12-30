@@ -553,7 +553,7 @@ function List.Build(pane)
     box:SetPoint("TOPLEFT", pane, "TOPLEFT", List.EDGE, -List.SEARCH_Y)
     box:SetPoint("RIGHT", pane.rarity, "LEFT", -DUI.Widgets.CHIP_GAP, 0)
     pane.search = box
-    pane.skill = chip(pane, "skill", L["Skill-ups"])
+    pane.skill = chip(pane, "skill", L["Skill-ups@@filter"])
     pane.mats = chip(pane, "mats", L["Have materials"])
     pane.profit = chip(pane, "profit", L["Profit"])
     pane.profit:HookScript("OnEnter", function(self)

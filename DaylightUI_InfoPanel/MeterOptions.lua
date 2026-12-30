@@ -184,7 +184,7 @@ local function buildLine(list)
             Windows().Rename(line.id, text)
         end)
     end)
-    line.name:HookScript("OnEnter", function(self) W.Tooltip(self, L["Name"], L["Click to rename."]) end)
+    line.name:HookScript("OnEnter", function(self) W.Tooltip(self, L["Name@@thing"], L["Click to rename."]) end)
     line.name:HookScript("OnLeave", W.HideTooltip)
     line.sub = Style.Text(line, Style.SIZE.small, "LEFT")
     line.sub:SetPoint("LEFT", line.icon, "RIGHT", 10, -7)
@@ -198,7 +198,7 @@ local function buildLine(list)
     local token = 0
     function del.Arm(on)
         del.armed = on
-        del.text:SetText(on and L["Click again"] or "")
+        del.text:SetText(on and L["Click again@@short"] or "")
     end
     del:SetScript("OnClick", function()
         if not del.armed then
@@ -343,7 +343,7 @@ end
 -- The page
 -- ---------------------------------------------------------------------
 
-local KEEP = { nothing = "Keep old fights", ask = "Ask to reset", reset = "Reset" }
+local KEEP = { nothing = "Keep old fights", ask = "Ask to reset", reset = "Reset@@each time" }
 local KEEP_ORDER = { "nothing", "ask", "reset" }
 
 local function barColorChoices()
@@ -373,7 +373,7 @@ function MO.Page()
         win({ type = "dropdown", key = "win.mode", label = "Meter mode", kinds = METER, choices = modeChoices, disabled = off,
               desc = "What this meter lists: damage, DPS, healing, absorbs, damage taken, interrupts, dispels, deaths and more. The button in its header changes it too." }),
         win({ type = "dropdown", key = "win.session", label = "Meter fight", kinds = LISTS, disabled = off,
-              values = { current = "This fight", overall = "Overall" }, order = { "current", "overall" },
+              values = { current = "This fight", overall = "Overall@@fights" }, order = { "current", "overall" },
               desc = "Whether this window counts the fight you're in or every fight since the last reset." }),
         win({ type = "toggle", key = "win.inGroup", label = "Show only in a group", kinds = LISTS, disabled = off,
               desc = "The window hides while you play solo." }),

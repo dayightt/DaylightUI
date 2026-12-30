@@ -574,7 +574,7 @@ local function show(name, from, elapsed, total, stops, landAt, canLeave, names)
     if total and total > 0 then
         p = math.min(1, elapsed / total)
         local left = (landAt or 1) * total - elapsed
-        setText(f.time, left > 0 and Flight.FormatTime(left) or L["Almost there"])
+        setText(f.time, left > 0 and Flight.FormatTime(left) or L["Almost there@@landing"])
         tone(f.time, (left > 0 and left < Flight.SOON) and "WARN" or "pop")
         f.spark:SetShown(holder.lineOn == true)
         f.head:SetShown(holder.lineOn == true)

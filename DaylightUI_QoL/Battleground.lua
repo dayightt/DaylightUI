@@ -687,7 +687,7 @@ end
 
 -- What a breakdown row's state says, and its color.
 local STATE_TEXT = {
-    standing = { L["Standing"], "VALUE" },
+    standing = { L["Standing@@tower"], "VALUE" },
     held = { L["Held"], "VALUE" },
     attack = { L["Under attack %s"], "WARN" },
     taking = { L["Taking it %s"], "GOOD" },
