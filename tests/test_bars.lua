@@ -2441,44 +2441,6 @@ T.test("keys: a flyout slot's keys click our button; the rest stay the game's", 
     T.isnil(stub.overrides["4"], "not a flyout any more")
 end)
 
--- A click on a flyout slot runs the game's SpellFlyout:Toggle, which opens only on
--- a button whose popup is set (FlyoutButtonMixin:TogglePopup). The game's buttons
--- set it in UpdateAction on a slot change; ours get no slot events, so a flyout
--- dragged onto a bar clicked with only the press animation.
-T.test("bars: a flyout dragged onto a bar opens when clicked", function()
-    login({ bindings = BINDINGS })
-    local b = btn("main", 4)
-    T.falsy(b:HasPopup(), "a plain slot has no popup")
-    stub.slots[4] = { texture = "summon", flyout = 10 }
-    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
-    stub.RunTimers()
-    T.truthy(b:HasPopup(), "the dragged flyout can open")
-    b:TogglePopup()
-    T.truthy(b:IsPopupOpen(), "SpellFlyout opens on the button")
-    b:ClosePopup()
-    stub.slots[4] = { texture = "frostbolt", spellID = 4 }
-    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
-    stub.RunTimers()
-    T.falsy(b:HasPopup(), "a spell again: no popup")
-    noBlocked()
-end)
-
--- Opened on a button, the tray takes that button's strata, so another bar's
--- buttons on the same layer took its clicks (Greater Blessings over a macro on
--- the next bar). It stays on the dialog layer, above every bar.
-T.test("bars: a flyout tray stays above every bar once it opens on a button", function()
-    login({ bindings = BINDINGS })
-    local b = btn("main", 4)
-    stub.slots[4] = { texture = "blessings", flyout = 10 }
-    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
-    stub.RunTimers()
-    b:TogglePopup()
-    T.truthy(b:IsPopupOpen(), "the tray opens on the button")
-    T.eq(b:GetPopup():GetFrameStrata(), "DIALOG", "the tray sits above every bar")
-    b:ClosePopup()
-    noBlocked()
-end)
-
 T.test("keys: flyout keys change after combat, never in it", function()
     login({ bindings = BINDINGS })
     stub.EnterCombat()

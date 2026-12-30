@@ -156,6 +156,7 @@ function Buttons.Make(def, holder)
         -- client's secret combat times in tainted code (seen on a hover after
         -- leaving stealth). Buttons.Paint draws it instead.
         btn.Update = function(self) Buttons.Queue(self) end
+        ns.Flyouts.Take(btn)
         btn:SetID(0)
         btn:SetAttribute("dui-index", i)
         btn:SetAttribute("action", Buttons.Slot(def.page, i))

@@ -3155,6 +3155,7 @@ end
 -- fails the test.
 stub.RESTRICTED_GLOBALS = { tonumber = tonumber, tostring = tostring, type = type, math = math,
                             string = string, format = string.format, select = select }
+stub.RESTRICTED_GLOBALS.GetActionInfo = function(slot) return GetActionInfo(slot) end
 stub.RESTRICTED_GLOBALS.IsModifiedClick = function(action) return IsModifiedClick(action) end
 -- RestrictedEnvironment.lua: the controller's buttons down now (C_GamePad.GetDeviceMappedState).
 stub.RESTRICTED_GLOBALS.GetGamePadState = function()
@@ -3240,7 +3241,14 @@ function stub.SecureClick(b, button, down)
     if pre then pre(b, button, down) end
     -- The template's own OnClick does the secure part, so a snippet wrapped round
     -- it (Wrapped_Click) runs first and can still change the attributes.
-    for _, run in ipairs(b.__wrappedClick or {}) do run(b, button, down) end
+    -- A snippet returning false stops the click there; PostClick still comes.
+    for _, run in ipairs(b.__wrappedClick or {}) do
+        if run(b, button, down) == false then
+            local post = b:GetScript("PostClick")
+            if post then post(b, button, down) end
+            return
+        end
+    end
     local keyDown = b:GetAttribute("useOnKeyDown")
     if keyDown == nil then keyDown = stub.keyDownCVar ~= false end
     local acts = (down and keyDown) or (not down and not keyDown)
@@ -3324,6 +3332,19 @@ function stub.SecureClick(b, button, down)
             if hood and house and plot then C_Housing.TeleportHome(hood, house, plot) end
         end
         if acts and attr("type") == "returnhome" then C_Housing.ReturnAfterVisitingHouse() end
+        -- SECURE_ACTIONS.action reads the button's "popup" before anything else. An
+        -- addon's button only has one an addon wrote, so all the click does from
+        -- there is tainted: the tray's casts, and UseAction in a fight, are refused.
+        if acts and attr("type") == "action" and stub.slots then
+            local action = b:CalculateAction()
+            local kind = GetActionInfo(action)
+            local bad = rawget(b, "popup") ~= nil and not b.__game
+            if kind == "flyout" then
+                if bad then stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: CastSpellByID() from the flyout tray" end
+            elseif bad and stub.combat then
+                stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: UseAction()"
+            end
+        end
         -- Type "spell": a test world that cares what a cast does sets stub.CastSpell.
         -- SECURE_ACTIONS.spell casts on the click's modified "unit" (nil = the target).
         if acts and attr("type") == "spell" and stub.CastSpell then stub.CastSpell(attr("spell"), attr("unit")) end
@@ -3356,7 +3377,7 @@ end
 local SNIPPET_ARGS = { self = true, newstate = true, stateid = true, message = true, scriptid = true, name = true, value = true,
                        delta = true, button = true, down = true, owner = true }
 local HANDLE_METHODS = { "SetAttribute", "GetAttribute", "Show", "Hide", "IsShown", "GetID", "GetName", "EnableMouse",
-                         "ClearAllPoints", "SetWidth", "SetHeight" }
+                         "ClearAllPoints", "SetWidth", "SetHeight", "GetWidth", "GetHeight", "SetScale", "GetScale" }
 local handle
 -- As in RestrictedFrames.lua, a handle only reaches protected frames in a fight
 -- (GetHandleFrame: "Invalid frame handle"), so a snippet can't read or change an
@@ -3387,6 +3408,10 @@ handle = function(f)
     local h = { __frame = f }
     for _, m in ipairs(HANDLE_METHODS) do h[m] = function(_, ...) local fr = handleFrame(f); return fr[m](fr, ...) end end
     h.SetPoint = function(_, ...) handlePoint(handleFrame(f), ...) end
+    h.SetParent = function(_, to)
+        assert(type(to) == "table" and rawget(to, "__frame"), "restricted: Invalid frame handle for SetParent")
+        handleFrame(f):SetParent(handleFrame(to.__frame))
+    end
     h.GetFrameRef = function(_, label)
         local ref = f.__attrs["frameref-" .. label]
         return ref and handle(ref)
@@ -3596,6 +3621,16 @@ local BASE_TEMPLATES = {
         f.__scripts.OnMouseWheel = function(self, delta)
             local code = self.__attrs._onmousewheel
             if type(code) == "string" then stub.RunSnippet(self, code, { delta = delta }) end
+        end
+    end,
+    -- OnShow and OnHide run "_onshow" and "_onhide".
+    SecureHandlerShowHideTemplate = function(f)
+        f.__protected = true
+        for script, attr in pairs({ OnShow = "_onshow", OnHide = "_onhide" }) do
+            f.__scripts[script] = function(self)
+                local code = self.__attrs[attr]
+                if type(code) == "string" then stub.RunSnippet(self, code) end
+            end
         end
     end,
     SecureHandlerStateTemplate = function(f)
@@ -3990,8 +4025,9 @@ _G.SecureHandlerWrapScript = function(frame, script, header, preBody, postBody)
         table.insert(frame.__wrappedClick, 1, function(self, button, down)
             message = nil
             if not stub.combat or self.__protected then
-                local _, m = stub.RunSnippet(self, preBody, { owner = handle(header), button = button, down = down })
+                local new, m = stub.RunSnippet(self, preBody, { owner = handle(header), button = button, down = down })
                 message = m
+                return new
             end
         end)
         if type(postBody) == "string" then
@@ -5835,7 +5871,7 @@ stub.ACHIEVEMENTS_FILES = { "Defaults.lua", "Data.lua", "Scan.lua", "Rows.lua", 
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "DataRetail.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
-stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadExtra.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
+stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Flyouts.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadExtra.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
 stub.MODULE_FILES = { "Skyriding.lua", "Defaults.lua", "UnitFrames.lua", "UnitSpec.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
@@ -6007,7 +6043,7 @@ function stub.Load(opts)
     end
     if opts.qol then
         local Q = {}
-        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Battleground.lua", "CombatLog.lua", "TalkingHead.lua", "Keystone.lua", "BattleRes.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
+        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "FlightPathsRetail.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Battleground.lua", "CombatLog.lua", "TalkingHead.lua", "Keystone.lua", "BattleRes.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_QoL")
         stub.qol = Q
     end

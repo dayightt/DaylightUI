@@ -13,11 +13,15 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
-        { "Flight timer", "The flight timer now works on retail: where you're going, the route and the time left while on a flight path, a welcome when you land, and each flight's time when you point at it on the flight map. Minimap and info > Flight timer", "retail" },
+        { "Flight timer", "The flight timer now works on retail: where you're going, the route and the time left while on a flight path, a welcome when you land, and each flight's time when you point at it on the flight map, with thousands of flights timed by players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer", "retail" },
     }, changed = {
         { "Tooltips", "In the Rich look, item tooltips are much tidier at the top: the item level is one big number on the right, and slot, armor type, binding and Unique are one quiet line under the name instead of a pile of tags. On retail the upgrade track, like Myth 6/6, sits under the number", "both" },
         { "Tooltips", "In the Rich look, toys say Toy and whether you have them already, and their cooldown gets its own line", "both" },
     }, fixed = {
+        { "Action bars", "Spells you pick from a pop-up on your bars, like poisons, portals and blessings, cast again instead of being blocked. The pop-up now has Daylight UI's look", "both" },
+        { "Action bars", "A pop-up like that bound to the scroll wheel no longer takes the wheel away while you edit your house", "retail" },
+        { "Mail", "Searching your mail finds an item anywhere in a letter, not only the first one", "both" },
+        { "Unit frames", "Druids outside cat form no longer have an empty gap between the target and its buffs", "forever" },
         { "Tooltips", "In the Rich look, a socketed gem shows as a gem, with its picture and name, instead of looking like one of the item's own stats. An empty socket stands out, with how to fill it", "both" },
     } },
     { version = "3.5", date = "2026-12-29", summary = "Fishing can fade the rest of your screen away, controllers get two more buttons on every set, and big raids and switching targets are easier on your frame rate. Plus a lot more in Korean, Russian and Simplified Chinese, and a big round of fixes for tooltips, chat and loot rolls.", new = {

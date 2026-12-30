@@ -203,9 +203,7 @@ end
 -- The bars, bag bar, micro menu and totem timers all fade through the fade engine.
 local function wanted(frame)
     if GetCursorInfo() then return true end   -- dragging a spell needs somewhere to drop it
-    local flyout = SpellFlyout
-    return flyout ~= nil and flyout:IsShown() and flyout:GetParent() ~= nil
-        and flyout:GetParent():GetParent() == frame
+    return ns.Flyouts.OpenIn(frame)
 end
 
 -- Each area's frame list is one reused table, since the fade engine asks often.
