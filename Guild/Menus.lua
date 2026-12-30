@@ -141,7 +141,8 @@ function Menus.Member(r, owner, extra)
     local function title(key, text) add(key, text); titles[key] = true end
     title("title", r.name or "")
     local isFriend = S and S.IsFriendName and S.IsFriendName(r.name)
-    if not r.isSelf and not isFriend then add("friend", ADD_FRIEND or L["Add friend"]) end
+    -- Not the game's ADD_FRIEND: in Russian it says only "Add".
+    if not r.isSelf and not isFriend then add("friend", L["Add friend"]) end
     title("interact", UNIT_FRAME_DROPDOWN_SUBSECTION_TITLE_INTERACT or L["Interact"])
     local inGroup = S and S.InGroup and S.InGroup(r.name)
     if Menus.Reachable(r) and not inGroup then

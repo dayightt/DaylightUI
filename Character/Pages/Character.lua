@@ -638,7 +638,8 @@ function CharacterPage.PadSetup(f)
     f.padKeys = {
         { key = "A", label = function(b) return CharacterPage.PadSelect(f, b) or ACTION_LABEL_SELECT or L["Select"] end,
           secure = function(b) return CharacterPage.PadApply(f, b) end },
-        { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
+        -- Not the game's CONTEXT_ACTION_LABEL_MORE_ACTIONS: in Russian it says "Of details".
+        { key = "Y", label = L["More"],
           when = function(b) return f.current == "character" and slotItem(b) ~= nil end,
           run = function(b) CharacterPage.More(b) end },
     }

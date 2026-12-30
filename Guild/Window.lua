@@ -157,7 +157,8 @@ function Window.ChatTab()
             -- The unread count beside the word, in the accent. The chat page
             -- reads them as they come, so it has none while it shows.
             local n = (why or f.current == "chat") and 0 or ns.Chat.Unread()
-            local word = CHAT or L["Chat"]
+            -- Not the game's CHAT: in Russian it says "Channels".
+            local word = L["Chat"]
             local text = n > 0 and (word .. " " .. pop(n >= ns.Chat.PAGE and (ns.Chat.PAGE - 1) .. "+" or n)) or word
             if b.text:GetText() ~= text then
                 b.text:SetText(text)
@@ -719,8 +720,9 @@ function Window.Build(mod)
     -- The headset only shows with voice chat on; its room stays either way.
     f.voice = Win.HeaderIcon(f, Window.VOICE_ICON, voiceTip, function() Window.VoiceClick() end, "voice",
         { wanted = function() return f.voiceShown == true end, keep = true })
-    Win.Tabs(f, { { id = "roster", text = L["Roster"] }, { id = "chat", text = CHAT or L["Chat"] },
-        { id = "news", text = L["News"] }, { id = "info", text = INFO or L["Info"] } },
+    -- Not the game's CHAT and INFO: in Russian they say "Channels" and "Help".
+    Win.Tabs(f, { { id = "roster", text = L["Roster"] }, { id = "chat", text = L["Chat"] },
+        { id = "news", text = L["News"] }, { id = "info", text = L["Info"] } },
         function(id) Window.ShowTab(id, true) end)
     Win.Drag(f, { save = Window.SaveSpot, reset = Window.ResetSpot })
     Win.WheelScale(f, function() return ns.Setting("scale") end, function(v) DUI:Set("Guild", "scale", v) end)

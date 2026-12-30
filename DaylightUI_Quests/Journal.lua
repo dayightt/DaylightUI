@@ -1212,7 +1212,8 @@ function Journal.PadSetup()
         -- On a zone's heading too: left to the game's own Y, the map opened its
         -- header menu on Daylight UI's heading, which it can't read a zone from,
         -- so Track all and Untrack all did nothing.
-        { key = "Y", follow = true, label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
+        -- Not the game's CONTEXT_ACTION_LABEL_MORE_ACTIONS: in Russian it says "Of details".
+        { key = "Y", follow = true, label = L["More"],
           when = function(at) return padQuest(at) ~= nil or padZone(at) ~= nil end,
           run = function(at)
               local q, row = padQuest(at)

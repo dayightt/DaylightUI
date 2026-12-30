@@ -741,7 +741,8 @@ function Window.PadSetup(f)
         { key = "X", label = function(b) return Window.PadUseLabel(f, b) end, button = "RightButton",
           secure = function(slotButton) return Window.PadUseSecure(f, slotButton) end,
           after = Window.PadUsed },
-        { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
+        -- Not the game's CONTEXT_ACTION_LABEL_MORE_ACTIONS: in Russian it says "Of details".
+        { key = "Y", label = L["More"],
           when = function(b) return padItem(b) ~= nil end, run = Window.PadMore },
         -- An item held: B puts it back before it closes anything, as the game's bag.
         { key = "B", follow = true, label = FRAME_ACTION_BACK or BACK or L["Back"],
