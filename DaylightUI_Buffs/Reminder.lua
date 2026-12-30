@@ -210,6 +210,7 @@ end
 -- Your own aura of a spell id: the aura, false when none, nil when the client
 -- won't say.
 local function playerAura(id)
+    Reminder.readAuras = true
     local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
     if type(get) ~= "function" then return nil end
     local ok, aura = read(get, id)
@@ -220,6 +221,7 @@ end
 
 -- A buff on you by its name: the aura, false, or nil when the client won't say.
 local function auraByName(unit, name)
+    Reminder.readAuras = true
     local get = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
     if type(get) ~= "function" or type(name) ~= "string" then return nil end
     local ok, aura = read(get, unit, name, "HELPFUL")
@@ -300,6 +302,7 @@ end
 -- The aura of a family on a unit, false while none is up, nil while the
 -- client won't say (or a name hasn't loaded: the buff could be up under it).
 function Reminder.FamilyAura(unit, fam)
+    Reminder.readAuras = true
     local get = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
     if type(get) ~= "function" then return nil end
     local names = familyNames(fam)
@@ -562,9 +565,12 @@ local function raidEntries(state, out, mine, grouped)
     for _, fam in ipairs(Data.FAMILIES) do
         if not fam.blessing and familyOn(r, fam) then
             local mineToGive = iCast(fam, mine)
-            if mineToGive then state.giving = true end
             if mineToGive then
-                if famReadable(state, fam) and (not fam.seen or worn(fam)) then
+                -- A buff that reads secret now can't change the answer, so nobody's
+                -- auras are watched for it.
+                local readable = famReadable(state, fam)
+                if readable then state.giving = true end
+                if readable and (not fam.seen or worn(fam)) then
                     local missing, have, total, first, lacking
                     if grouped and others then
                         have, total, first, lacking = coverage(fam)
@@ -623,6 +629,7 @@ local function pluginEntries(state, out)
     for _, p in ipairs(list or {}) do
         local wanted = true
         if p.when then
+            Reminder.readAuras = true -- a plugin's own question can turn on anything
             local ok, yes = DUI.SafeReturn(p.when)
             wanted = ok and yes == true
         end
@@ -663,7 +670,7 @@ Reminder.NewState = newState
 -- "give"|"get"|"self"|"weapon"|"item"|"plugin"|"track", family, have, total,
 -- unit, spell, item, macro, expireAt, icon, short, count }. Also sets
 -- Reminder.nextLook (the next Show Below crossing), Reminder.giving (you give
--- the group a buff, so its auras are watched) and, in a fight, Reminder.unread (the
+-- the group a buff that can be read, so its auras are watched) and, in a fight, Reminder.unread (the
 -- raid buffs the client won't let be read: their icons hold as they were).
 --
 -- In a fight only raid buffs are read, as EllesmereUI does, and only the one
@@ -675,6 +682,7 @@ function Reminder.Collect()
     hasLast, hasNow = hasNow, hasLast
     wipe(hasNow)
     Reminder.nextLook, Reminder.giving, Reminder.unread = nil, false, {}
+    Reminder.readAuras, Reminder.aurasIdle = false, false
     if not Reminder.Enabled() then return out end
     local away = Reminder.Away()
     local fighting = Reminder.Fighting()
@@ -734,6 +742,11 @@ function Reminder.Collect()
     Reminder.nextLook = state.nextLook
     -- A buff you keep on someone else is read from the group's auras too.
     if state.watch and grouped then Reminder.giving = true end
+    -- With auras secret and none of them read, no aura change can alter the row
+    -- (Reminder.AuraChanged). Taking off on a mount has no event of its own, so
+    -- in the saddle every change still looks.
+    Reminder.aurasIdle = state.secret and not Reminder.readAuras and not state.watch
+        and call(IsMounted) ~= true
     -- Middle-clicked away until the next loading screen.
     for i = #out, 1, -1 do
         if Reminder.hidden[out[i].key] then table.remove(out, i) end
@@ -854,6 +867,7 @@ function Reminder.RefreshSoon()
     lookSoon()
 end
 function Reminder.AuraChanged(unit)
+    if Reminder.aurasIdle then return end
     if DUI.IsSecret(unit) or type(unit) ~= "string" then
         fullLook = true
     else
@@ -945,6 +959,7 @@ end
 
 -- Registers what the row needs now, and nothing when it's off.
 local watchUnits = {}
+local watching = false -- the group's auras are watched since the last full look
 function Reminder.Watch()
     local on = Reminder.Enabled()
     registerAll(on)
@@ -958,9 +973,13 @@ function Reminder.Watch()
         if S and S.Watch then S.Watch(want) end
         if I and I.Watch then I.Watch(want) end
     end
+    -- Who is in the group only changes with a full look (GROUP_ROSTER_UPDATE).
+    local giving = on and Reminder.giving == true
+    if reuse and giving == watching then return end
+    watching = giving
     local units = watchUnits
     wipe(units)
-    if on and Reminder.giving and IsInGroup() then
+    if giving and IsInGroup() then
         if IsInRaid() then
             for i = 1, 40 do
                 local u = "raid" .. i

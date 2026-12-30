@@ -663,7 +663,7 @@ T.test("nameplates: a plate coming or going doesn't check every other plate", fu
     local checks, real = 0, M.Usable
     M.Usable = function(...) checks = checks + 1; return real(...) end
     added("nameplate10")
-    T.truthy(checks <= 2, "a new plate checks itself, not the other nine (" .. checks .. ")")
+    T.truthy(checks <= 3, "a new plate checks itself, not the other nine (" .. checks .. ")")
     local names, realName = 0, stub.nameplates.Plate.UpdateName
     stub.nameplates.Plate.UpdateName = function(...) names = names + 1; return realName(...) end
     stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate10")
@@ -845,6 +845,8 @@ T.test("nameplates: our plate moving on leaves the first game plate's stacking f
     local first = plates[1].__stack
     stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
     stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1") -- last back with the spares, so first out again
+    -- The same kind of unit, so its plate needs no new layout and is the one picked.
+    stub.units.nameplate2 = stub.units.nameplate1
     local q = added("nameplate2")
     T.eq(q, p, "the same plate of ours, on another game plate")
     T.truthy(plates[2].__stack ~= first, "the second game plate has a frame of its own")

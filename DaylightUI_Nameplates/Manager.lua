@@ -24,8 +24,10 @@ local byUnit = {} -- unit -> its Daylight UI plate
 local spare = {} -- plates not on any game plate
 Manager.byUnit = byUnit
 -- Plates are built at login, out of combat, enough for most places, so a crowd
--- rarely needs one built later (Manager.Take).
+-- rarely needs one built later (Manager.Take). A first few at once, the rest over
+-- the next frames (Manager.PreparePool).
 Manager.PREPARE = 40
+Manager.PREPARE_FIRST = 12
 -- The client numbers its plates nameplate1 to nameplate150 (its unit tokens), so
 -- a packed city can have more than PREPARE up at once.
 Manager.TOKENS = 150
@@ -40,12 +42,61 @@ end
 
 function Manager.Spares() return #spare end
 
+local owed = 0 -- plates of the login set still to build
+
+-- The rest of the login set right now: a fight is starting and may need them all.
+function Manager.FinishPool()
+    local n = owed
+    owed = 0
+    if n > 0 then Manager.Prepare(n) end
+end
+
+local function buildOwed()
+    local n = math.min(owed, Manager.FRESH_PER_FRAME)
+    if n == 0 then return end
+    owed = owed - n
+    Manager.Prepare(n)
+    if owed > 0 then C_Timer.After(0, buildOwed) end
+end
+
+-- The login set. Loading in during a fight builds it whole.
+function Manager.PreparePool()
+    owed = Manager.PREPARE
+    if InCombatLockdown() or ns.Plate.Plain(UnitAffectingCombat, "player") == true then return Manager.FinishPool() end
+    owed = owed - Manager.PREPARE_FIRST
+    Manager.Prepare(Manager.PREPARE_FIRST)
+    if owed > 0 then C_Timer.After(0, buildOwed) end
+end
+
+-- A bigger crowd than the login set covers: once few spares are left, more are
+-- built a couple a frame, before a group coming into view needs them all at once.
+Manager.LOW = 6
+Manager.TOP_UP = 2
+local toppingUp = false
+local queueTopUp
+local function topUp()
+    toppingUp = false
+    if Manager.fixPaused or owed > 0 then return end
+    local up = 0
+    for _ in pairs(byUnit) do up = up + 1 end
+    local n = math.min(Manager.TOP_UP, Manager.LOW - #spare, Manager.TOKENS - up - #spare)
+    if n <= 0 then return end
+    Manager.Prepare(n)
+    queueTopUp()
+end
+queueTopUp = function()
+    if toppingUp or owed > 0 or #spare >= Manager.LOW then return end
+    toppingUp = true
+    C_Timer.After(0, topUp)
+end
+
 -- Sets the spare plates aside for good and builds a new set, for /dui platefix.
 -- The old ones stay hidden where they are and are never put on a plate again.
 -- A few are built each frame: all 40 in one frame froze the game for a moment.
 -- done runs once the last one is built.
 Manager.FRESH_PER_FRAME = 4
 function Manager.FreshPool(done)
+    owed = 0
     for i = #spare, 1, -1 do spare[i] = nil end
     local left = Manager.PREPARE
     local function step()
@@ -67,12 +118,26 @@ local function forbidden(frame)
 end
 
 -- A spare plate (dropping any that became forbidden), or a new one built under
--- the home frame.
-function Manager.Take()
-    while #spare > 0 do
-        local p = table.remove(spare)
-        if not forbidden(p) then return p end
+-- the home frame. For a unit, one already laid out the way its plate will be comes
+-- first: laying a friendly player's plate out again as an enemy's is the slow part.
+function Manager.Take(unit)
+    local at
+    if unit and #spare > 1 then
+        local shape = ns.Plate.ShapeFor(unit)
+        for i = #spare, 1, -1 do
+            if ns.Plate.HasShape(spare[i], shape) then at = i break end
+        end
     end
+    while #spare > 0 do
+        local p = table.remove(spare, at)
+        at = nil
+        if not forbidden(p) then
+            queueTopUp()
+            return p
+        end
+    end
+    if owed > 0 then owed = owed - 1 end -- this one counts for the login set
+    queueTopUp()
     return ns.Plate.Create(home)
 end
 
@@ -345,7 +410,7 @@ function Manager.Added(unit)
         if q.nameplate == nameplate then Manager.Removed(other) end
     end
     refused[nameplate] = nil
-    local p = Manager.Take()
+    local p = Manager.Take(unit)
     -- Some plates don't report forbidden but make anything put on them forbidden.
     -- Check the new one is still usable there before hiding the game's. If not (or
     -- anything here errors), it comes off (or is dropped) and the game keeps drawing
@@ -635,6 +700,12 @@ local function questsWanted()
 end
 local function updateQuests()
     questsDue = false
+    -- No plate up: the log isn't walked. A new plate reads its own mark, and the
+    -- next change with plates up checks them all.
+    if next(byUnit) == nil then
+        questsAll, questCount, questSig = false, false, false
+        return
+    end
     local n, sig = ns.Plate.QuestCount(), ns.Plate.QuestSig()
     local all = questsAll or n ~= questCount or sig ~= questSig
     questsAll, questCount, questSig = false, n, sig
@@ -1007,7 +1078,7 @@ end
 function Manager.Start()
     Manager.startedAt = type(GetTime) == "function" and GetTime() or nil -- for a report: time into the session
     Manager.styleSig = Manager.StyleSig() -- plates are laid out for this look as they come up
-    Manager.Prepare(Manager.PREPARE)
+    Manager.PreparePool()
     Manager.PrepareClicks(Manager.PREPARE)
     Manager.PrepareStacks(Manager.PREPARE)
     Manager.WantDots()
@@ -1154,6 +1225,7 @@ function Manager.Start()
     -- Friendly bars that wait for a fight (friendly.barWhen).
     ns.Plate.inFight = plain(UnitAffectingCombat, "player") == true
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() ns.Plate.FightChanged(true) end)
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", Manager.FinishPool)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() ns.Plate.FightChanged(false) end)
     -- Someone joined or left: friendly names in the group color update
     -- (Plate.InGroupName), only on plates whose answer changed.

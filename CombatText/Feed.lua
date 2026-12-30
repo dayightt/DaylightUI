@@ -207,24 +207,30 @@ local function warnOn()
     return CT.Live() and type(k) == "table" and k.on ~= false
 end
 
-local function paintWarn()
+local function usesMana()
+    local _, token = UnitPowerType("player")
+    return token == "MANA" and type(UnitPowerPercent) == "function"
+end
+
+-- only: "health" or "mana" when just that one changed. Both are painted anyway
+-- as the warnings come back.
+local function paintWarn(only)
     if not warn.health then return end
     local on = warnOn()
-    warn.health:SetShown(on)
-    warn.mana:SetShown(on)
-    if not on then return end
-    if not warn.curve then warn.curve = curve() end
-    if not warn.curve then
-        warn.health:Hide()
-        warn.mana:Hide()
-        return
+    if on and not warn.curve then warn.curve = curve() end
+    on = on and warn.curve ~= nil
+    if on ~= warn.on then
+        warn.on, only = on, nil
+        warn.health:SetShown(on)
+        warn.mana:SetShown(on)
     end
-    if type(UnitHealthPercent) == "function" then
+    if not on then return end
+    if only ~= "mana" and type(UnitHealthPercent) == "function" then
         local ok, a = pcall(UnitHealthPercent, "player", true, warn.curve)
         if ok then warn.health:SetAlpha(a) end
     end
-    local _, token = UnitPowerType("player")
-    if token ~= "MANA" or type(UnitPowerPercent) ~= "function" then
+    if only == "health" then return end
+    if not usesMana() then
         warn.mana:SetAlpha(0)
     else
         local ok, a = pcall(UnitPowerPercent, "player", Enum.PowerType.Mana, false, warn.curve)
@@ -311,8 +317,14 @@ local function onEvent(_, event, a1, a2, a3, a4, a5)
         CT.Show(stage, "ENTERING_COMBAT")
     elseif event == "PLAYER_REGEN_ENABLED" then
         CT.Show(stage, "LEAVING_COMBAT")
-    elseif event == "UNIT_HEALTH" or event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXHEALTH"
-        or event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+        paintWarn("health")
+    elseif event == "UNIT_POWER_UPDATE" then
+        -- Rage and energy tick all fight and have no warning.
+        if usesMana() then paintWarn("mana") end
+    elseif event == "UNIT_DISPLAYPOWER" or event == "UNIT_MAXPOWER" then
+        paintWarn("mana")
+    elseif event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
         paintWarn()
     elseif event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITING_VEHICLE" then
         if a1 == "player" then setActiveUnit() end
@@ -332,10 +344,13 @@ local function listen()
         events:RegisterUnitEvent("UNIT_ENTERED_VEHICLE", "player")
         events:RegisterUnitEvent("UNIT_EXITING_VEHICLE", "player")
         events:RegisterUnitEvent("UNIT_HEALTH", "player")
+        events:RegisterUnitEvent("UNIT_MAXHEALTH", "player")
         events:RegisterEvent("PLAYER_DEAD")
         events:RegisterEvent("PLAYER_ALIVE")
         events:RegisterEvent("PLAYER_UNGHOST")
         events:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+        events:RegisterUnitEvent("UNIT_MAXPOWER", "player")
+        events:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player") -- a druid leaving or taking a form
         events:RegisterEvent("CVAR_UPDATE")
         gameSwitchOn(false)
         setActiveUnit()

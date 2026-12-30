@@ -59,6 +59,7 @@ local holders = {} -- [key] = the guid of the one who last had it
 
 -- Your own copy of a buff on a unit: true, false, or nil when the client won't say.
 local function mineOn(unit, name)
+    BL.Reminder.readAuras = true
     local ok, aura = H().read(C_UnitAuras.GetAuraDataBySpellName, unit, name, "HELPFUL|PLAYER")
     if not ok or DUI.IsSecret(aura) then return nil end
     return aura ~= nil
