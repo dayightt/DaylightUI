@@ -14,6 +14,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Flight timer", "The flight timer now works on retail: where you're going, the route and the time left while on a flight path, a welcome when you land, and each flight's time when you point at it on the flight map, with thousands of flights timed by players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer", "retail" },
+        { "World map", "Show unexplored areas works on retail too: the parts of a zone you haven't been to yet show dimmed on the map. Off until you turn it on. Window Skins > World map", "retail" },
         { "Controller", "Extra buttons: LB and RB with a trigger held are now extra buttons too, six more in all, and you can put Autorun and Ping on any of them. Find it under Controller > Action Bars (thanks lethevimlet)", "forever" },
         { "Translations", "Everything that was still in English in Traditional Chinese (thanks johannjahng)", "both" },
         { "Translations", "The action bar options in Korean (thanks jSeunge)", "both" },
