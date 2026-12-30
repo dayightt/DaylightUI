@@ -1,3 +1,40 @@
+# DaylightUI 3.5.1
+
+Retail gets the flight timer and can show the parts of the map you haven't explored yet. In both games, item tooltips are tidier at the top, and poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.
+
+## Retail only
+
+### New
+- Flight timer: The flight timer now works on retail: where you're going and the time left while you fly, and how long a flight takes when you point at it on the flight map. Many times come from players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer
+- World map: Show unexplored areas now works on retail: the parts of a zone you haven't been to yet show dimmed. Off until you turn it on under Window Skins > World map
+
+### Fixed
+- Action bars: The scroll wheel turns things again while you edit your house, if you had it bound to a pop-up of spells on your bars
+
+## Forever only
+
+### New
+- Controller: With Extra buttons on, LB and RB with a trigger held are extra buttons too, six more in all. You can put Autorun and Ping on any extra button, and hide the game's round class buttons. Controller > Action Bars (thanks lethevimlet)
+
+### Fixed
+- Unit frames: Druids outside cat form no longer have an empty gap between the target and its buffs
+- Controller: With Extra buttons on, pressing the left stick autoruns in a fight too (thanks lethevimlet)
+- Controller: The controller bars show the new page as soon as you change it, and a button no longer lights up when your press went to a window or a spell wheel (thanks lethevimlet)
+
+## Both games
+
+### New
+- Translations: Everything that was still in English in Traditional Chinese (thanks johannjahng), the action bar options in Korean (thanks jSeunge) and the latest texts in Simplified Chinese (thanks Levis)
+
+### Changed
+- Tooltips: In the Rich look, item tooltips are tidier at the top: a big item level on the right, and one quiet line under the name instead of a pile of tags. On retail the upgrade track, like Myth 6/6, sits under the item level
+- Tooltips: In the Rich look, toys say whether you have them already
+
+### Fixed
+- Action bars: Spells you pick from a pop-up on your bars, like poisons and portals, cast again instead of being blocked. The pop-up now has Daylight UI's look
+- Mail: Searching your mail finds an item anywhere in a letter, not only the first one
+- Tooltips: In the Rich look, a gem in an item shows with its picture and name instead of looking like one of the item's own stats, and empty sockets stand out
+
 # DaylightUI 3.5
 
 Fishing can fade the rest of your screen away, controllers get two more buttons on every set, and big raids and switching targets are easier on your frame rate. Plus a lot more in Korean, Russian and Simplified Chinese, and a big round of fixes for tooltips, chat and loot rolls.

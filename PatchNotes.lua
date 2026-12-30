@@ -12,24 +12,23 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
-        { "Flight timer", "The flight timer now works on retail: where you're going, the route and the time left while on a flight path, a welcome when you land, and each flight's time when you point at it on the flight map, with thousands of flights timed by players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer", "retail" },
-        { "World map", "Show unexplored areas works on retail too: the parts of a zone you haven't been to yet show dimmed on the map. Off until you turn it on. Window Skins > World map", "retail" },
-        { "Controller", "Extra buttons: LB and RB with a trigger held are now extra buttons too, six more in all, and you can put Autorun and Ping on any of them. Find it under Controller > Action Bars (thanks lethevimlet)", "forever" },
-        { "Translations", "Everything that was still in English in Traditional Chinese (thanks johannjahng)", "both" },
-        { "Translations", "The action bar options in Korean (thanks jSeunge)", "both" },
-        { "Translations", "The latest texts in Simplified Chinese (thanks Levis)", "both" },
+    { version = "Unreleased" },
+    { version = "3.5.1", date = "2026-12-30", summary = "Retail gets the flight timer and can show the parts of the map you haven't explored yet. In both games, item tooltips are tidier at the top, and poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.", new = {
+        { "Flight timer", "The flight timer now works on retail: where you're going and the time left while you fly, and how long a flight takes when you point at it on the flight map. Many times come from players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer", "retail" },
+        { "World map", "Show unexplored areas now works on retail: the parts of a zone you haven't been to yet show dimmed. Off until you turn it on under Window Skins > World map", "retail" },
+        { "Controller", "With Extra buttons on, LB and RB with a trigger held are extra buttons too, six more in all. You can put Autorun and Ping on any extra button, and hide the game's round class buttons. Controller > Action Bars (thanks lethevimlet)", "forever" },
+        { "Translations", "Everything that was still in English in Traditional Chinese (thanks johannjahng), the action bar options in Korean (thanks jSeunge) and the latest texts in Simplified Chinese (thanks Levis)", "both" },
     }, changed = {
-        { "Tooltips", "In the Rich look, item tooltips are much tidier at the top: the item level is one big number on the right, and slot, armor type, binding and Unique are one quiet line under the name instead of a pile of tags. On retail the upgrade track, like Myth 6/6, sits under the number", "both" },
-        { "Tooltips", "In the Rich look, toys say Toy and whether you have them already, and their cooldown gets its own line", "both" },
+        { "Tooltips", "In the Rich look, item tooltips are tidier at the top: a big item level on the right, and one quiet line under the name instead of a pile of tags. On retail the upgrade track, like Myth 6/6, sits under the item level", "both" },
+        { "Tooltips", "In the Rich look, toys say whether you have them already", "both" },
     }, fixed = {
-        { "Action bars", "Spells you pick from a pop-up on your bars, like poisons, portals and blessings, cast again instead of being blocked. The pop-up now has Daylight UI's look", "both" },
-        { "Action bars", "A pop-up like that bound to the scroll wheel no longer takes the wheel away while you edit your house", "retail" },
+        { "Action bars", "Spells you pick from a pop-up on your bars, like poisons and portals, cast again instead of being blocked. The pop-up now has Daylight UI's look", "both" },
+        { "Action bars", "The scroll wheel turns things again while you edit your house, if you had it bound to a pop-up of spells on your bars", "retail" },
         { "Mail", "Searching your mail finds an item anywhere in a letter, not only the first one", "both" },
         { "Unit frames", "Druids outside cat form no longer have an empty gap between the target and its buffs", "forever" },
-        { "Tooltips", "In the Rich look, a socketed gem shows as a gem, with its picture and name, instead of looking like one of the item's own stats. An empty socket stands out, with how to fill it", "both" },
+        { "Tooltips", "In the Rich look, a gem in an item shows with its picture and name instead of looking like one of the item's own stats, and empty sockets stand out", "both" },
         { "Controller", "With Extra buttons on, pressing the left stick autoruns in a fight too (thanks lethevimlet)", "forever" },
-        { "Controller", "The controller bars show the new page as soon as you change it, and no longer light up a button when your press went to a window or a spell wheel (thanks lethevimlet)", "forever" },
+        { "Controller", "The controller bars show the new page as soon as you change it, and a button no longer lights up when your press went to a window or a spell wheel (thanks lethevimlet)", "forever" },
     } },
     { version = "3.5", date = "2026-12-29", summary = "Fishing can fade the rest of your screen away, controllers get two more buttons on every set, and big raids and switching targets are easier on your frame rate. Plus a lot more in Korean, Russian and Simplified Chinese, and a big round of fixes for tooltips, chat and loot rolls.", new = {
         { "Fishing", "Immersive fishing: your buffs, minimap, info panel, quest tracker and chat fade away too while your line is in the water. Off until you turn it on under Automations > Scenes (thanks johannjahng)", "both" },
