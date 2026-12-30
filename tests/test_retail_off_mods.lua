@@ -204,7 +204,7 @@ end)
 -- The world map
 -- ---------------------------------------------------------------------
 
-T.test("retail off: map pins, zone levels and unexplored areas stay off the map; the quest area still fades with it", function()
+T.test("retail off: map pins and zone levels stay off the map, unexplored areas work on it; the quest area still fades with it", function()
     for _, game in ipairs(GAMES) do
         local retail = game == "retail"
         local label, blob, fill
@@ -233,7 +233,9 @@ T.test("retail off: map pins, zone levels and unexplored areas stay off the map;
         stub.RunTimers()
         local ns = stub.skins
         T.eq(ns.MapPins.frame ~= nil, not retail, game .. ": pins")
-        T.eq(ns.MapReveal.frame ~= nil, not retail, game .. ": unexplored areas")
+        T.truthy(ns.MapReveal.frame, game .. ": unexplored areas")
+        T.eq(ns.MapRevealArt ~= nil, retail, game .. ": retail's pieces")
+        T.eq(ns.MapRevealData ~= nil, not retail, game .. ": Forever's pieces")
         T.eq(label:GetScript("OnUpdate") ~= nil, not retail, game .. ": zone levels")
         WorldMapFrame:SetAlpha(0.5)
         blob:GetScript("OnUpdate")(blob, 0.016)
@@ -244,13 +246,88 @@ T.test("retail off: map pins, zone levels and unexplored areas stay off the map;
         end
         T.eq(ns.MapPins.frame ~= nil, not retail, game .. ": pins after their settings changed")
         T.eq(ns.MapPins.On(), not retail, game .. ": pins on")
-        T.eq(ns.MapReveal.On(), not retail, game .. ": unexplored areas on")
+        T.eq(ns.MapReveal.On(), true, game .. ": unexplored areas on")
         T.eq(ns.MapLevels.On(), not retail, game .. ": zone levels on")
-        expectRows("Skins.skins", { "mapReveal", "mapRevealDim", "mapLevels", "mapDungeons", "mapFlights", "mapTravel",
+        expectRows("Skins.skins", { "mapLevels", "mapDungeons", "mapFlights", "mapTravel",
             "mapFlightsAll", "mapPinScale", "mapPinAlpha" }, retail, game)
-        expectRows("Skins.skins", { "mapLogBeside" }, false, game)
+        expectRows("Skins.skins", { "mapLogBeside", "mapReveal", "mapRevealDim" }, false, game)
         clean(game)
     end
+end)
+
+-- Retail's maps change their art with the story, one map id with several arts, so
+-- its pieces are kept by art.
+T.test("retail: unexplored areas are drawn from the art the map wears now, less what you've explored", function()
+    local f, set2, art, explored = nil, nil, 62, {}
+    stub.Load({ game = "retail", skins = true, before = function()
+        _G.EventRegistry = _G.EventRegistry or {}
+        local was = EventRegistry.RegisterCallback
+        EventRegistry.RegisterCallback = function(self, event, fn, owner, ...)
+            if event == "MapCanvas.MapSet" and owner == stub.skins.MapReveal then set2 = function(id) fn(owner, id) end end
+            if was then return was(self, event, fn, owner, ...) end
+        end
+        f = CreateFrame("Frame", "WorldMapFrame", UIParent)
+        f:SetSize(1002, 668)
+        f.ScrollContainer = CreateFrame("ScrollFrame", nil, f)
+        f.ScrollContainer.Child = CreateFrame("Frame", nil, f.ScrollContainer)
+        f.mapID = 62
+        f:Hide()
+        _G.C_Map = _G.C_Map or {}
+        C_Map.GetMapArtID = function() return art end
+        C_Map.GetMapArtLayers = function() return { { tileWidth = 256, tileHeight = 256 } } end
+        _G.C_MapExplorationInfo = { GetExploredMapTextures = function() return explored end }
+    end })
+    stub.RunTimers()
+    local R = stub.skins.MapReveal
+    stub.skins.MapRevealArt = {
+        [62] = { "256:256:10:20:101", "300:100:0:0:102,103", "128:128:5:5:104t" },
+        [63] = { "256:256:10:20:201" },
+    }
+    local function shown()
+        local n = {}
+        for _, r in ipairs({ R.frame:GetRegions() }) do
+            if r:IsShown() then n[#n + 1] = r end
+        end
+        return n
+    end
+    f:Show()
+    T.eq(#shown(), 0, "off by default")
+    set("Skins", "mapReveal", true)
+    stub.RunTimers()
+    T.eq(#shown(), 4)
+    local top = 0
+    for _, r in ipairs(shown()) do
+        local _, sub = r:GetDrawLayer()
+        if sub == 1 then top = top + 1; T.eq(r:GetTexture(), 104) end
+    end
+    T.eq(top, 1, "a piece the game keeps on top is over the others")
+    explored = { { textureWidth = 128, textureHeight = 128, offsetX = 5, offsetY = 5 } }
+    stub.FireEvent("MAP_EXPLORATION_UPDATED")
+    T.eq(#shown(), 3, "one explored")
+    -- The same map in another phase of the story.
+    art = 63
+    set2(62)
+    T.eq(#shown(), 1, "the new art's pieces")
+    art = nil
+    set2(62)
+    T.eq(#shown(), 0, "no art, nothing drawn")
+    clean("retail")
+end)
+
+T.test("retail: every piece in the unexplored list is whole", function()
+    stub.Load({ game = "retail", skins = true })
+    local arts, bad = 0, {}
+    for id, list in pairs(stub.skins.MapRevealArt) do
+        arts = arts + 1
+        for _, piece in ipairs(list) do
+            local w, h, files = piece:match("^(%d+):(%d+):%d+:%d+:([%d,]+)t?$")
+            local n = 0
+            for _ in (files or ""):gmatch("%d+") do n = n + 1 end
+            if not w or n ~= math.ceil(w / 256) * math.ceil(h / 256) then bad[#bad + 1] = id .. ": " .. piece end
+        end
+    end
+    T.eq(bad[1], nil)
+    T.truthy(arts > 200, arts .. " arts")
 end)
 
 -- ---------------------------------------------------------------------
