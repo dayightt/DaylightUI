@@ -4733,6 +4733,7 @@ T.test("info panel: the drawer doesn't lay out again when the map's children cha
     T.eq(layouts, 0, "nothing new in the drawer: no layout")
     local btn = CreateFrame("Button", "LibDBIcon10_Speed", Minimap)
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
+    stub.Advance(D.RESCAN)
     D.Watch()
     T.eq(btn:GetParent(), D.CellOf(btn), "a new addon button is still taken")
     T.truthy(layouts >= 1, "and laid out")

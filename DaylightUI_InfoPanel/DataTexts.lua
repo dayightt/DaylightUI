@@ -1188,7 +1188,8 @@ end
 -- ---------------------------------------------------------------------
 
 DT.statLast = {}
-local STAT_EVENTS = { "UNIT_STATS", "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER", "COMBAT_RATING_UPDATE",
+local STAT_UNIT_EVENTS = { "UNIT_STATS", "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER" }   -- the player's only
+local STAT_EVENTS = { "COMBAT_RATING_UPDATE",
     "SPELL_POWER_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_LEVEL_UP" }
 
 -- The class's main stat group (attack, ranged or spell), as the sheet picks it.
@@ -1732,7 +1733,7 @@ DT.TEXTS = {
             end
         end,
         click = professionsClick },
-    crit = { name = "Critical strike", events = STAT_EVENTS,
+    crit = { name = "Critical strike", events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
         text = function()
             local g = DT.CritGroup()
             return statText(L["Crit"], DT.ReadStat(g, CRIT[g]))
@@ -1758,7 +1759,7 @@ DT.TEXTS = {
                 DT.Redraw("crit")
             end)
         end },
-    ap = { name = "Attack power", events = STAT_EVENTS,
+    ap = { name = "Attack power", events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
         text = function()
             local g = DT.APGroup()
             return statText(L["AP"], DT.ReadStat(g, AP[g]))
@@ -1783,13 +1784,13 @@ DT.TEXTS = {
                 DT.Redraw("ap")
             end)
         end },
-    sp = { name = "Spell power", events = STAT_EVENTS,
+    sp = { name = "Spell power", events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
         text = function() return statText(L["SP"], DT.ReadStat("spell", "sp")) end,
         tip = function()
             statTip(L["Spell power"], { { L["Spell power"], "spell", "sp" }, { L["Healing"], "spell", "heal" } })
         end,
         click = openCharacter, opens = "character" },
-    hit = { name = "Chance to hit", events = STAT_EVENTS,
+    hit = { name = "Chance to hit", events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
         text = function() return statText(L["Hit"], DT.ReadStat("attack", "hit")) end,
         tip = function() statTip(L["Chance to hit"], { { L["Chance to hit"], "attack", "hit" } }) end,
         click = openCharacter, opens = "character" },
@@ -1905,7 +1906,7 @@ DT.TEXTS = {
 -- Retail's stats: the character sheet's second group. The classic ones aren't there.
 if DUI.IS_RETAIL then
     local function stat(name, id)
-        return { name = name, events = STAT_EVENTS,
+        return { name = name, events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
             text = function() return statText(name, DT.ReadStat("enhancements", id)) end,
             tip = function() statTip(name, { { name, "enhancements", id } }) end,
             click = openCharacter, opens = "character" }

@@ -22,6 +22,7 @@ Drawer.DOT = 4               -- corner button dot size
 Drawer.DOT_GAP = 2
 Drawer.LATE = 3              -- seconds after login for a second scan
 Drawer.WATCH = 0.1           -- mouse check interval
+Drawer.RESCAN = 1            -- seconds between scans while the map's children keep changing
 Drawer.LINGER = 1            -- seconds it stays open after the mouse leaves the map
 -- Icon ripple: LEAD delay after the strip starts, STAGGER between icons
 -- (compressed so the whole row fits in RIPPLE), RISE pixels of lift.
@@ -753,6 +754,19 @@ end
 
 function Drawer.IsOpen() return Drawer.open == true end
 
+-- Map pins being made change the child count for seconds on end, and each scan
+-- reads every child. The first change is scanned at once, later ones once a second;
+-- a change seen in between is remembered, even if the count goes back.
+local rescanDue, rescanAt = false, 0
+local function rescan()
+    if changed() then rescanDue = true end
+    if not rescanDue then return end
+    local now = GetTime()
+    if now < rescanAt then return end
+    rescanDue, rescanAt = false, now + Drawer.RESCAN
+    Drawer.Collect(true)
+end
+
 -- Runs every WATCH seconds. Shows the corner button while the mouse is over
 -- the map or the drawer is open, and closes the drawer LINGER seconds after
 -- the mouse leaves. The controller's D-pad in the panel (Panel.padFocus)
@@ -760,7 +774,7 @@ function Drawer.IsOpen() return Drawer.open == true end
 function Drawer.Watch()
     local g, P = Drawer.glyph, ns.Panel
     if not (g and Drawer.on) then return end
-    if changed() then Drawer.Collect(true) end
+    rescan()
     local over = P.mapArea:IsMouseOver() == true or P.padFocus == true
     -- At rest (the mouse away, the drawer shut, its corner button gone and unlit):
     -- nothing more to look at. The corner button sits inside the map's area.

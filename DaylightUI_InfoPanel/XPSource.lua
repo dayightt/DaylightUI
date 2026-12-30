@@ -39,6 +39,18 @@ XPSource.plates = plates
 
 local function now() return GetTime() end
 
+-- Only the XP orbs use any of this. With them off, or at the level cap, nothing is
+-- followed, and what was gathered before goes, so no old spot is used later.
+local wasOn = false
+local function on()
+    local live = ns.XPOrbs.On() and not ns.XP.AtCap()
+    if wasOn and not live then
+        for _, list in ipairs({ samples, deaths, lines, hints, plates }) do wipe(list) end
+    end
+    wasOn = live
+    return live
+end
+
 local function plain(v) return v ~= nil and not secret(v) end
 
 -- A format string from the client turned into an anchored pattern. order[i] is
@@ -179,11 +191,11 @@ end
 -- moving; the poll stops as soon as there is none.
 local polling = false
 local function poll()
-    if not XPSource.Sample("mouseover") then polling = false; return end
+    if not on() or not XPSource.Sample("mouseover") then polling = false; return end
     C_Timer.After(XPSource.POLL, poll)
 end
 local function startPoll()
-    if XPSource.Sample("mouseover") and not polling then
+    if on() and XPSource.Sample("mouseover") and not polling then
         polling = true
         C_Timer.After(XPSource.POLL, poll)
     end
@@ -432,18 +444,19 @@ function XPSource.Build()
     XPSource.built = true
     buildLines()
     DUI.RegisterEvent("UPDATE_MOUSEOVER_UNIT", startPoll)
-    DUI.RegisterEvent("NAME_PLATE_UNIT_ADDED", function(_, unit) plateAdded(unit) end)
-    DUI.RegisterEvent("NAME_PLATE_UNIT_REMOVED", function(_, unit) plateRemoved(unit) end)
+    DUI.RegisterEvent("NAME_PLATE_UNIT_ADDED", function(_, unit) if on() then plateAdded(unit) end end)
+    DUI.RegisterEvent("NAME_PLATE_UNIT_REMOVED", function(_, unit) if on() then plateRemoved(unit) end end)
     DUI.RegisterEvent("UNIT_DIED", function(_, guid)
-        -- Prune here too: at max level no XP comes in to run Match, so the list would grow all session.
+        if not on() then return end
+        -- Prune here too: with no XP coming in nothing runs Match, so the list would grow all session.
         fresh(deaths, XPSource.DEATH_KEEP)
         deaths[#deaths + 1] = { guid = plain(guid) and guid or nil, t = now() }
     end)
-    DUI.RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN", function(_, text) onLine(text) end)
-    DUI.RegisterEvent("CHAT_MSG_SYSTEM", function(_, text) onSystem(text) end)
+    DUI.RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN", function(_, text) if on() then onLine(text) end end)
+    DUI.RegisterEvent("CHAT_MSG_SYSTEM", function(_, text) if on() then onSystem(text) end end)
     DUI.On("QuestTurnIn", function() XPSource.QuestSpot() end)
     DUI.RegisterEvent("QUEST_TURNED_IN", function(_, _, xp)
-        if not (plain(xp) and type(xp) == "number" and xp > 0) then return end
+        if not on() or not (plain(xp) and type(xp) == "number" and xp > 0) then return end
         local x, y = XPSource.QuestSpot()
         hints[#hints + 1] = { kind = "quest", amount = xp, x = x, y = y, t = now() }
         XPSource.Match()

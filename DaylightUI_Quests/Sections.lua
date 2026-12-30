@@ -137,6 +137,20 @@ end
 
 X.missing = false   -- a material's name hasn't loaded yet
 
+-- Recipes, the Traveler's Log and endeavors are kept between looks and read again
+-- after their own events (X.DROPS), as the game's tracker does. A list with
+-- something the client couldn't tell yet isn't kept: it's read on every look.
+-- Collections aren't kept at all: their lines change with where the player stands,
+-- and no event says so.
+local kept, whole = {}, true
+local function keep(id, read)
+    if kept[id] then return kept[id] end
+    whole = true
+    local out = read()
+    if X.listening and whole then kept[id] = out end
+    return out
+end
+
 local function owned(reagent)
     if num(reagent.itemID) then
         local count = api(ItemUtil, "GetCraftingReagentCount")
@@ -165,13 +179,14 @@ end
 local function recipe(id, recraft)
     local s = call(api(C_TradeSkillUI, "GetRecipeSchematic"), id, recraft)
     local name = type(s) == "table" and str(s.name)
-    if not name then return nil end
+    if not name then whole = false; return nil end
     if recraft then name = word("PROFESSIONS_CRAFTING_FORM_RECRAFTING_HEADER", L["Recrafting: %s"]):format(name) end
     local a = { id = (recraft and "r" or "") .. id, track = "recipe", what = id, recraft = recraft or nil, title = name, objs = {} }
     local modifying = api(api(Enum, "CraftingReagentType"), "Modifying")
     for i, slot in ipairs(list(s.reagentSlotSchematics)) do
         local first = list(slot.reagents)[1]
         local text = slot.required == true and type(first) == "table" and reagentName(slot, first)
+        if slot.required == true and not text then whole = false end
         if text then
             local have = 0
             for _, r in ipairs(slot.reagents) do have = have + owned(r) end
@@ -245,13 +260,16 @@ end
 -- Traveler's Log activities and endeavor tasks have the same shape.
 local function chores(track, ids, info, nameKey)
     local out = {}
+    if type(ids) ~= "table" then whole = false end
     for _, id in ipairs(list(ids)) do
         local t = num(id) and call(info, id)
         local name = type(t) == "table" and t.completed ~= true and str(t[nameKey])
+        if not name and not (type(t) == "table" and t.completed == true) then whole = false end
         if name then
             local a = { id = id, track = track, what = id, title = name, objs = {} }
             for i, r in ipairs(list(t.requirementsList)) do
                 local text = r.completed ~= true and str(r.requirementText)
+                if r.completed ~= true and not text then whole = false end
                 if text then a.objs[#a.objs + 1] = { index = i, kind = "text", text = (text:gsub(" / ", "/")) } end
             end
             out[#out + 1] = a
@@ -286,12 +304,12 @@ function X.Read(campaign, focus)
     add("world", word("TRACKER_HEADER_WORLD_QUESTS", L["World Quests"]), "quests", world)
     local bonus, label = X.Bonus(focus)
     add("bonus", label, "quests", bonus)
-    local recipes = X.Recipes()
+    local recipes = keep("recipes", X.Recipes)
     X.recipes = #recipes > 0
     add("recipes", word("PROFESSIONS_TRACKER_HEADER_PROFESSION", L["Professions"]), "tracked", recipes)
     add("collections", word("ADVENTURE_TRACKING_MODULE_HEADER_TEXT", L["Collections"]), "tracked", X.Collections())
-    add("activities", word("TRACKER_HEADER_MONTHLY_ACTIVITIES", L["Traveler's Log"]), "tracked", X.Activities())
-    add("endeavors", word("TRACKER_HEADER_INITIATIVE_TASKS", L["Endeavors"]), "tracked", X.Endeavors())
+    add("activities", word("TRACKER_HEADER_MONTHLY_ACTIVITIES", L["Traveler's Log"]), "tracked", keep("activities", X.Activities))
+    add("endeavors", word("TRACKER_HEADER_INITIATIVE_TASKS", L["Endeavors"]), "tracked", keep("endeavors", X.Endeavors))
     return out
 end
 
@@ -472,7 +490,19 @@ X.EVENTS = { TRACKED_RECIPE_UPDATE = true, CONTENT_TRACKING_UPDATE = true, PERKS
     NEIGHBORHOOD_INITIATIVE_UPDATED = true, TRACKING_TARGET_INFO_UPDATE = false, TRACKABLE_INFO_UPDATE = false,
     BAG_UPDATE_DELAYED = false, CURRENCY_DISPLAY_UPDATE = false, GET_ITEM_INFO_RECEIVED = false,
     PERKS_ACTIVITY_COMPLETED = true, TRANSMOG_COLLECTION_SOURCE_ADDED = true, HOUSE_DECOR_ADDED_TO_CHEST = true,
-    QUEST_ACCEPTED = false, QUEST_TURNED_IN = false, PLAYER_ENTERING_WORLD = false, ZONE_CHANGED_NEW_AREA = false }
+    QUEST_ACCEPTED = false, QUEST_TURNED_IN = false, PLAYER_ENTERING_WORLD = false, ZONE_CHANGED_NEW_AREA = false,
+    PERKS_ACTIVITIES_UPDATED = false, INITIATIVE_TASK_COMPLETED = false, INITIATIVE_COMPLETED = false }
+
+-- Which kept lists an event makes old. The game's tracker redraws each of its
+-- modules on the same ones, plus a new month's activities and a finished endeavor.
+X.DROPS = {
+    TRACKED_RECIPE_UPDATE = { "recipes" }, BAG_UPDATE_DELAYED = { "recipes" }, CURRENCY_DISPLAY_UPDATE = { "recipes" },
+    PERKS_ACTIVITIES_TRACKED_UPDATED = { "activities" }, PERKS_ACTIVITIES_TRACKED_LIST_CHANGED = { "activities" },
+    PERKS_ACTIVITY_COMPLETED = { "activities" }, PERKS_ACTIVITIES_UPDATED = { "activities" },
+    INITIATIVE_TASKS_TRACKED_UPDATED = { "endeavors" }, INITIATIVE_TASKS_TRACKED_LIST_CHANGED = { "endeavors" },
+    NEIGHBORHOOD_INITIATIVE_UPDATED = { "endeavors" }, INITIATIVE_TASK_COMPLETED = { "endeavors" }, INITIATIVE_COMPLETED = { "endeavors" },
+    PLAYER_ENTERING_WORLD = { "recipes", "activities", "endeavors" }, ZONE_CHANGED_NEW_AREA = { "recipes", "activities", "endeavors" },
+}
 
 local function sound(name)
     local id = api(SOUNDKIT, name)
@@ -493,6 +523,7 @@ local function collected(name, id)
 end
 
 function X.OnEvent(event, a, b)
+    for _, id in ipairs(X.DROPS[event] or {}) do kept[id] = nil end
     if event == "BAG_UPDATE_DELAYED" or event == "CURRENCY_DISPLAY_UPDATE" then
         if not X.recipes then return end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
@@ -534,5 +565,6 @@ end
 
 function X.Enable()
     if not X.ON then return end
+    X.listening = true
     for e in pairs(X.EVENTS) do DUI.RegisterEvent(e, function(event, ...) X.OnEvent(event, ...) end) end
 end
