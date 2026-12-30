@@ -36,6 +36,7 @@ return {
         ["Motion.lua|frame|SetShown"] = "ours: Motion.Window is only called on our own windows (all 9 callers checked)",
         ["InstallerUI.lua|frame|Show"] = "ours: the setup guide's own frame",
         ["DaylightUI_Bags/MoneyRoll.lua|ns.Window|UpdateFooter"] = "ours: the Bags module's own Window table (not a game object)",
+        ["DaylightUI_Bags/MoneyRoll.lua|ns.Window|UpdateMoney"] = "ours: the Bags module's own Window table (not a game object)",
         ["DaylightUI_InfoPanel/Panel.lua|Panel.holder|SetAlpha"] = "ours: the info panel's holder frame (its callback also Hide/Shows the game's Minimap)",
 
         -- Other addons' own code (the addon skins, Packs/Addons), never the game's
@@ -137,14 +138,16 @@ return {
         ["DaylightUI_ActionBars/BuffBars.lua"] = 9,
         ["DaylightUI_ActionBars/Buttons.lua"] = 1,
         ["DaylightUI_ActionBars/CdmAuras.lua"] = 11,
-        ["DaylightUI_ActionBars/CdmBars.lua"] = 10,
+        ["DaylightUI_ActionBars/CdmBars.lua"] = 8,
         ["DaylightUI_ActionBars/CdmCustom.lua"] = 17,
         ["DaylightUI_ActionBars/CdmData.lua"] = 1,
         ["DaylightUI_ActionBars/CdmEditor.lua"] = 2,
-        ["DaylightUI_ActionBars/CdmEffects.lua"] = 14,
+        ["DaylightUI_ActionBars/CdmEffects.lua"] = 13,
         ["DaylightUI_ActionBars/CdmImport.lua"] = 10,
         ["DaylightUI_ActionBars/CdmOwn.lua"] = 11,
         ["DaylightUI_ActionBars/CdmRows.lua"] = 2,
+        -- Whether two units are the same one, which the client may refuse to say.
+        ["DaylightUI_ActionBars/PadBars.lua"] = 1,
         -- A group's lead can be a plugin's frame, and some refuse a read on purpose (a
         -- nameplate's anchoring is restricted at login), so CdmTether's one read stays a pcall.
         ["DaylightUI_ActionBars/CdmTether.lua"] = 1,
