@@ -847,6 +847,7 @@ apply = function()
     if not header then return end
     if InCombatLockdown() then return DUI.AfterCombat(apply, "padextra:apply") end
     local on = PadExtra.On()
+    PadExtra.HookGameWheels()
     PadExtra.SyncAxis()
     applied = PadExtra.Page()
     local lt, rt = padIndex(Pad.TriggerKey("LT")), padIndex(Pad.TriggerKey("RT"))
@@ -961,7 +962,43 @@ local function axis(want)
         if not next(saved) then root.padExtraEmulate = nil end
     end
 end
-function PadExtra.SyncAxis() axis(PadExtra.On() and #PadExtra.Wheels() > 0) end
+-- The game's own wheels (class and pet pop-ups: blessings, auras, pet orders)
+-- close at any button press, and with the tilts as keys a tilt is one, so the
+-- tilts go back to the stick while one of them is up.
+PadExtra.GAME_WHEELS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
+local function gameWheelUp()
+    for _, name in ipairs(PadExtra.GAME_WHEELS) do
+        local f = _G[name]
+        if type(f) == "table" and f.IsShown and f:IsShown() then return true end
+    end
+    return false
+end
+
+-- In a fight only while the game lets an addon change it then.
+local function axisSettable()
+    if not InCombatLockdown() then return true end
+    local info = C_CVar and C_CVar.GetCVarInfo
+    if type(info) ~= "function" then return false end
+    return select(6, info(PadExtra.AXIS_CVAR)) == false
+end
+
+function PadExtra.SyncAxis()
+    if not axisSettable() then return end
+    axis(PadExtra.On() and #PadExtra.Wheels() > 0 and not gameWheelUp())
+end
+
+local gameWheelsHooked = {}
+function PadExtra.HookGameWheels()
+    for _, name in ipairs(PadExtra.GAME_WHEELS) do
+        local f = _G[name]
+        if type(f) == "table" and f.HookScript and not gameWheelsHooked[f] then
+            gameWheelsHooked[f] = true
+            local sync = function() DUI.SafeCall(PadExtra.SyncAxis) end
+            f:HookScript("OnShow", sync)
+            f:HookScript("OnHide", sync)
+        end
+    end
+end
 
 -- On or off, from the setting, the controller mode and Daylight UI's bars.
 -- Which keys are on the routers ("router") and which are left to the game's own

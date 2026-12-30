@@ -992,6 +992,35 @@ T.test("padextra: the sticks' tilts are keys only while the player has a wheel, 
     done()
 end)
 
+T.test("padextra: the game's own wheels (blessings) keep the stick's tilts while they are up, so a tilt doesn't close them", function()
+    setup()
+    PE().NewWheel(); stub.RunTimers()
+    T.eq(cvars.GamePadStickAxisButtons, "1", "a wheel of the player's: the tilts are keys")
+    GamepadSpellFlyout:Show()
+    T.eq(cvars.GamePadStickAxisButtons, "0", "the game's wheel up: a tilt is no press that closes it")
+    GamepadSpellFlyout:Hide()
+    T.eq(cvars.GamePadStickAxisButtons, "1", "closed: the tilts are keys again")
+    -- In a fight only when the game lets it change then. The game itself shows
+    -- its wheel there (inSecure: as from the game's own code).
+    stub.combat = true
+    stub.inSecure = (stub.inSecure or 0) + 1
+    local savedCVar = _G.C_CVar
+    _G.C_CVar = { GetCVarInfo = function() return "1", "0", false, false, false, true end }
+    GamepadSpellFlyout:Show()
+    T.eq(cvars.GamePadStickAxisButtons, "1", "locked in a fight: left alone")
+    GamepadSpellFlyout:Hide()
+    _G.C_CVar = { GetCVarInfo = function() return "1", "0", false, false, false, false end }
+    GamepadSpellFlyout:Show()
+    T.eq(cvars.GamePadStickAxisButtons, "0", "free in a fight: changed there too")
+    GamepadSpellFlyout:Hide()
+    T.eq(cvars.GamePadStickAxisButtons, "1")
+    stub.inSecure = stub.inSecure - 1
+    _G.C_CVar = savedCVar
+    stub.combat = false
+    T.deq(stub.errors, {})
+    done()
+end)
+
 T.test("padextra: the Wheels page makes wheels, each with its own button to put it on an extra button", function()
     local DUI = setup()
     _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
