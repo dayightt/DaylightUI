@@ -468,11 +468,16 @@ end
 -- only horizontal gradients mirror.
 function Gradients.Paint(bar, key, paintBack, mirror)
     Style.ClearBarStops(bar)
-    ;(paintBack or Style.SetBarColor)(bar, Gradients.Mid(key))
-    bar:SetStatusBarColor(1, 1, 1, 1)
     local tex = bar:GetStatusBarTexture()
     local lo, hi = Gradients.Colors(key, mirror and Gradients.Orientation() == "HORIZONTAL")
-    if type(tex) == "table" and tex.SetGradient and lo then
+    local pair = type(tex) == "table" and tex.SetGradient and lo
+    if pair then
+        Style.PaintUnder(bar, paintBack, Gradients.Mid(key))
+    else
+        (paintBack or Style.SetBarColor)(bar, Gradients.Mid(key))
+    end
+    bar:SetStatusBarColor(1, 1, 1, 1)
+    if pair then
         tex:SetGradient(Gradients.Orientation(), lo, hi)
         Style.NoteFill(tex, lo, hi)
     end
@@ -580,9 +585,14 @@ end
 -- paintBack as in Gradients.Paint.
 function Gradients.PaintFrom(bar, rgb, paintBack)
     local lo, hi = Gradients.PairFrom(rgb)
-    ;(paintBack or Style.SetBarColor)(bar, Gradients.MidOf(lo, hi))
+    local tex = bar:GetStatusBarTexture()
+    if type(tex) == "table" and tex.SetGradient and CreateColor then
+        Style.PaintUnder(bar, paintBack, Gradients.MidOf(lo, hi))
+    else
+        (paintBack or Style.SetBarColor)(bar, Gradients.MidOf(lo, hi))
+    end
     bar:SetStatusBarColor(1, 1, 1, 1)
-    Gradients.PaintPair(bar:GetStatusBarTexture(), lo, hi)
+    Gradients.PaintPair(tex, lo, hi)
 end
 
 -- Combo points (the unit frames' and nameplates' pips). Each pip's color

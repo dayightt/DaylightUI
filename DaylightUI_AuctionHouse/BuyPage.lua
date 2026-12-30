@@ -1181,7 +1181,7 @@ function BP.Rebuild(keep)
     S.closeDone = nil
     local t = page.table
     t:SetRows(rowsNow(), keep)
-    if not keep and animated(t.view) then Motion.Fade(t.view, 0, 1, Motion.FAST) end
+    if not keep and animated(t.view) then Motion.FadeList(t.view, Motion.FAST) end
     BP.PaintPick()
 end
 
@@ -2180,7 +2180,7 @@ function Left.Fill(keep)
         stack:ScrollTo(at)
         stack:Ease(spots)
     elseif animated(pane) then
-        Motion.Fade(stack.scroll, 0, 1, Motion.FAST)
+        Motion.FadeList(stack.scroll, Motion.FAST)
     end
     for id, chip in pairs(pane.chips) do chip.SetOn(id == Left.mode) end
 end

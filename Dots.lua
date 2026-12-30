@@ -54,6 +54,9 @@ local SENT_SECONDS = 10
 local SAME_SLOT = 0.2 -- two hits in one tick slot: the one closer in size was the tick
 local COMBO_CAP = 5
 local TICK_EVERY = 0.1
+-- Between casts in a fight the hits stay heard this long after the last one
+-- mattered: letting go and asking again on each builder switched every frame twice.
+local HEAR_ON = 5
 
 -- Description patterns. English here, other languages in Dots.LOCALES below
 -- (a key a language leaves out uses the English one).
@@ -441,6 +444,7 @@ local tally = { keys = {}, untracked = {}, readable = {} }
 local spentCheck              -- { cast, dot, replaced }: a finisher dropped for an avoid, until its points say
 local ticker
 local events = CreateFrame("Frame")
+local idleSince -- when hits stopped mattering, while still heard
 local hearing = false -- UNIT_COMBAT is registered only while a cast or DoT needs the hits
 
 -- Whether any hit on a mob can matter now: a DoT running, a cast sent, or one
@@ -541,7 +545,7 @@ end
 
 local function stopTicker()
     if ticker then ticker:Cancel() end
-    ticker = nil
+    ticker, idleSince = nil, nil
     hear(false)
 end
 
@@ -793,11 +797,17 @@ local function upkeep()
     if pendingBuilder and now - pendingBuilder.at > OUTCOME_WINDOW then pendingBuilder = nil end
     if spentCheck and now - spentCheck.cast.at > SPENT_WINDOW then spentCheck = nil end
     if pendingCast and now - pendingCast.at > OUTCOME_WINDOW then pendingCast = nil end
-    if not needHits() then stopTicker() end
+    if needHits() then
+        idleSince = nil
+    else
+        idleSince = idleSince or now
+        if not InCombatLockdown() or now - idleSince >= HEAR_ON then stopTicker() end
+    end
     if dropped then changed() end
 end
 
 local function startTicker()
+    idleSince = nil
     hear(true)
     if not ticker then ticker = C_Timer.NewTicker(TICK_EVERY, upkeep) end
 end

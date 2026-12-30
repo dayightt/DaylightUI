@@ -163,7 +163,7 @@ Style.DISPEL_KEYS = { "None", "Magic", "Curse", "Disease", "Poison", "Bleed", "E
 -- source is colorOf(key) or a table of colors (a key without one is left
 -- out). like is the key that None uses instead (the halo uses Magic). A shared
 -- set is never modified; other colors (a softness change) make a new one.
-local dispelSets, softened = {}, {}
+local dispelSets, wanted = { made = 0 }, {}
 Style.DISPEL_SETS = 32 -- how many recent sets are kept; older ones are dropped when a look changes this often
 local function sameCoords(a, b)
     if a == b then return true end
@@ -178,35 +178,50 @@ local function dispelSet(source, asset, coords, like)
         if type(source) == "function" then c = source(key) else c = source[key] end
         local base = (i - 1) * 3
         if c then
-            softened[base + 1], softened[base + 2], softened[base + 3] = Style.Soften(c[1], c[2], c[3])
+            wanted[base + 1], wanted[base + 2], wanted[base + 3] = c[1], c[2], c[3]
         else
-            softened[base + 1] = false
+            wanted[base + 1], wanted[base + 2], wanted[base + 3] = false, false, false
         end
         n = base + 3
     end
+    -- Compared before softening, which every button of a raid would pay for. The two
+    -- General settings it depends on are part of what has to match.
+    local gen, defaults = DUI.DB.General(), DUI.DB.GENERAL_DEFAULTS
+    local soft, bright = gen.softness or defaults.softness, gen.brightness or defaults.brightness
     for _, set in ipairs(dispelSets) do
-        if set.asset == asset and set.like == like and sameCoords(set.coords, coords) then
+        if set.asset == asset and set.like == like and set.soft == soft and set.bright == bright
+            and sameCoords(set.coords, coords) then
             local same = true
             for i = 1, n do
-                if set.rgb[i] ~= softened[i] then same = false break end
+                if set.rgb[i] ~= wanted[i] then same = false break end
             end
-            if same then return set.assets, set.colors end
+            if same then return set.assets, set.colors, set.id end
         end
     end
+    dispelSets.made = dispelSets.made + 1
     local set = { asset = asset, like = like, rgb = {}, assets = {}, colors = {},
+        soft = soft, bright = bright, id = dispelSets.made,
         coords = coords and { left = coords.left, right = coords.right, top = coords.top, bottom = coords.bottom } }
-    for i = 1, n do set.rgb[i] = softened[i] end
+    for i = 1, n do set.rgb[i] = wanted[i] end
     for i, key in ipairs(keys) do
         local base = (i - 1) * 3
-        if softened[base + 1] then
+        if wanted[base + 1] then
             set.assets[key] = { asset = asset, texCoords = set.coords }
-            set.colors[key] = CreateColor(softened[base + 1], softened[base + 2], softened[base + 3], 1)
+            local r, g, b = Style.Soften(wanted[base + 1], wanted[base + 2], wanted[base + 3])
+            set.colors[key] = CreateColor(r, g, b, 1)
         end
     end
     if like then set.assets.None, set.colors.None = set.assets[like], set.colors[like] end
     table.insert(dispelSets, 1, set)
     dispelSets[Style.DISPEL_SETS + 1] = nil
-    return set.assets, set.colors
+    return set.assets, set.colors, set.id
+end
+
+-- A number that changes whenever the dispel colors a button would get do: a
+-- color, the softness or the brightness.
+function Style.DispelStamp(colorOf)
+    local _, _, id = dispelSet(colorOf, WHITE)
+    return id
 end
 
 function Style.DispelEdge(btn, tex, colorOf, opts)
@@ -3852,13 +3867,13 @@ local isSecret = DUI.IsSecret
 -- keeps the whole list, so Flow can roll every one of them.
 local fillStops = setmetatable({}, { __mode = "k" })
 local stopsBar = setmetatable({}, { __mode = "k" }) -- fill -> its bar, once it has worn pieces (Style.PaintBarStops)
-local stopsPainting -- the bar Style.PaintBarStops is painting the back of
+local stopsPainting -- the bar Style.PaintBarStops, or the fill Style.PaintUnder, is painting the back of
 local function noteRGB(tex, r1, g1, b1, r2, g2, b2, stops)
     if type(tex) ~= "table" then return end
     -- Any other paint takes a many-color fill's pieces off. Its own back,
     -- painted flat at the middle color, isn't what the fill shows.
     local owner = stopsBar[tex]
-    if owner and owner == stopsPainting then return end
+    if stopsPainting and (owner == stopsPainting or tex == stopsPainting) then return end
     if owner then Style.DropBarStops(owner, stops) end
     local kept = fillColors[tex]
     -- The ends may match while the colors between them changed.
@@ -4394,6 +4409,15 @@ function Style.SetBarColor(bar, r, g, b)
     end
 end
 
+-- Colors a bar flat just before a gradient goes over it. The flat color isn't noted:
+-- a bar painted again in the colors it has would count as two changes, and its
+-- animated style would be rebuilt for each.
+function Style.PaintUnder(bar, paint, r, g, b)
+    stopsPainting = bar:GetStatusBarTexture()
+    DUI.SafeCall(paint or Style.SetBarColor, bar, r, g, b)
+    stopsPainting = nil
+end
+
 -- A bar filled in the accent: the Daylight sweep's image, the class pair across
 -- the fill (as Gradients.Paint lays a pair), or the single color, with the
 -- empty part in the accent's middle. Returns whether it's a gradient.
@@ -4414,10 +4438,13 @@ function Style.PaintAccentBar(bar, paintBack)
     if stops then return Style.PaintBarStops(bar, stops, paintBack, "HORIZONTAL") end
     Style.ClearBarStops(bar)
     local paint = paintBack or Style.SetBarColor
-    paint(bar, Style.Accent())
     local lo, hi = Style.AccentPair()
     local tex = lo and CreateColor and bar:GetStatusBarTexture()
-    if type(tex) ~= "table" or not tex.SetGradient then return false end
+    if type(tex) ~= "table" or not tex.SetGradient then
+        paint(bar, Style.Accent())
+        return false
+    end
+    Style.PaintUnder(bar, paint, Style.Accent())
     bar:SetStatusBarColor(1, 1, 1, 1)
     Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
     Style.NoteFill(tex, lo, hi)
@@ -4584,7 +4611,7 @@ function Style.PaintBarStops(bar, stops, paintBack, orientation, mirror)
     if mirror then first, last = last, first end
     if n == 2 then
         Style.ClearBarStops(bar)
-        paint(bar, mr, mg, mb)
+        Style.PaintUnder(bar, paint, mr, mg, mb)
         bar:SetStatusBarColor(1, 1, 1, 1)
         Style.Gradient(tex, orientation or "HORIZONTAL", first[1], first[2], first[3], 1, last[1], last[2], last[3], 1)
         Style.NoteFill(tex, first, last)

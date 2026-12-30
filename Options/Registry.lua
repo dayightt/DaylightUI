@@ -271,7 +271,11 @@ local function addPage(page, owner)
     if owner then page.section = Options.PluginSection(owner).id end
     assert(not pages[page.id], "options page already registered: " .. tostring(page.id))
     local section = assert(sections[page.section], "unknown options section: " .. tostring(page.section))
-    for _, e in ipairs(Options.ValidatePage(page)) do DUI.Print(string.format(L["Options (%s): %s"], page.id, e)) end
+    -- An addon's page is checked for mistakes. The pages shipped here are checked by the
+    -- tests, not at every login.
+    if owner then
+        for _, e in ipairs(Options.ValidatePage(page)) do DUI.Print(string.format(L["Options (%s): %s"], page.id, e)) end
+    end
     page.order = page.order or (#section.pages + 1) * 10
     pages[page.id] = page
     section.pages[#section.pages + 1] = page

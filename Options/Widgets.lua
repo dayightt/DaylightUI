@@ -3442,6 +3442,7 @@ function W.Scroll(sf, opts)
         if M then M.Fade(bar, from, to, to > from and M.FAST or M.SLOW) else bar:SetAlpha(to) end
     end
 
+    local thumbAt, thumbY   -- the thumb's height and spot as last placed
     function bar.Update()
         local at, max, view = read()
         bar.max = max
@@ -3456,9 +3457,13 @@ function W.Scroll(sf, opts)
         local h = bar:GetHeight()
         if type(h) ~= "number" or h <= 0 then return end
         local thumbH = math.min(h, math.max(S.minThumb, h * view / (max + view)))
+        local y = -(at / max) * (h - thumbH)
+        -- Asked every poll while the list is on screen, mostly with nothing moved.
+        if thumbH == thumbAt and y == thumbY then return end
+        thumbAt, thumbY = thumbH, y
         bar.thumb:SetHeight(thumbH)
         bar.thumb:ClearAllPoints()
-        bar.thumb:SetPoint("TOP", bar, "TOP", 0, -(at / max) * (h - thumbH))
+        bar.thumb:SetPoint("TOP", bar, "TOP", 0, y)
     end
 
     function bar.Wake()
@@ -4605,7 +4610,7 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
     catcher:Show()
     DUI.Win.KeysOn(catcher, true)
     DUI.Motion.EscapeShown(catcher.escape, true)
-    if fresh then DUI.Motion.SlideIn(menu, 0, up and -W.MENU_DROP or W.MENU_DROP, DUI.Motion.FAST) end
+    if fresh then DUI.Motion.SlideListIn(menu, 0, up and -W.MENU_DROP or W.MENU_DROP, DUI.Motion.FAST) end
     W.menuOwner = owner
 end
 
@@ -7599,7 +7604,7 @@ local function iconKind(f, kind)
     for _, chip in ipairs(f.chips) do chip.SetOn(chip.kind == kind) end
     iconDraw(f)
     f.bar.Update()
-    if DUI.Motion then DUI.Motion.Fade(f.grid, 0, 1, DUI.Motion.FAST) end
+    if DUI.Motion then DUI.Motion.FadeList(f.grid, DUI.Motion.FAST) end
 end
 
 local function iconBuild()

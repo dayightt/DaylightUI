@@ -160,6 +160,17 @@ end
 
 -- Set as early as the saved value exists, then again at login.
 local loggedIn = false
+local moved = false   -- Settle changed the scale and the areas haven't heard yet
+-- Puts the saved scale on just before the modules are built. False in a fight,
+-- when it can't be: the login then repaints once the fight is over, as before.
+function Pixel.Settle()
+    if InCombatLockdown() then return false end
+    local before = UIParent:GetScale()
+    applyScale(false)
+    moved = UIParent:GetScale() ~= before
+    Pixel.settled = true
+    return true
+end
 DUI.RegisterEvent("ADDON_LOADED", function(_, name)
     if name == ADDON_NAME then applySoon(false) end
 end)
@@ -168,6 +179,12 @@ end)
 -- own changes are left to this.
 DUI.RegisterEvent("PLAYER_LOGIN", function()
     loggedIn = true
+    if moved then
+        moved = false
+        telling = true
+        DUI.RunEvent("UI_SCALE_CHANGED")
+        telling = false
+    end
     applySoon(true)
 end)
 -- Loading screens don't set the scale (the client tells through

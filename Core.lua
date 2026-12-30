@@ -1102,6 +1102,7 @@ end
 -- once a frame, since dragging a slider changes the style on every step and
 -- each repaint touches every frame.
 local stylePending = false
+local styleAsk = 0
 -- A General setting repaints every window, frame and panel: tens of milliseconds a time. While a
 -- slider is held down it waits, once, for the slider to be let go (FlushHeldStyle).
 local styleHeld = false
@@ -1112,10 +1113,19 @@ function DUI.NotifyStyleChanged()
     end
     if stylePending then return end
     stylePending = true
+    styleAsk = styleAsk + 1
+    local ask = styleAsk
     C_Timer.After(0, function()
+        if ask ~= styleAsk then return end
         stylePending = false
         DUI.RepaintStyle()
     end)
+end
+
+-- Forgets a repaint still waiting for the next frame.
+local function dropRepaint()
+    stylePending = false
+    styleAsk = styleAsk + 1
 end
 
 function DUI.RepaintStyle()
@@ -1305,6 +1315,13 @@ DUI.RegisterEvent("PLAYER_LOGIN", function()
     DUI.loggedIn = true
     if DUI.APIReport and DUI.APIReport.ModuleUp then DUI.SafeCall(DUI.APIReport.ModuleUp, "general") end
     if DUI.Plugins then DUI.SafeCall(DUI.Plugins.MoveFormerSpots) end
+    -- The saved UI scale goes on and the core is painted before anything is built, so
+    -- the modules are laid out once. A scale asked for while loading used to repaint
+    -- everything a second time right after login.
+    if DUI.Pixel and DUI.Pixel.Settle() then
+        DUI.Fire("RepaintCore")
+        dropRepaint()
+    end
     -- Each separately, so one failing can't keep the rest from starting.
     for _, mod in DUI.Modules() do DUI.SafeCall(DUI.EnableModule, mod) end
     DUI.Fire("Login")

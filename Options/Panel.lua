@@ -1473,7 +1473,7 @@ function Panel.Search(text)
         Panel.Refresh()
         -- Animate in once; more letters only refill it.
         if was == "" then
-            DUI.Motion.SlideIn(results, 0, -Panel.SLIDE)
+            DUI.Motion.SlideListIn(results, 0, -Panel.SLIDE)
             fadeInWords()
             fadeInExtras()
         end

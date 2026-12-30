@@ -156,10 +156,31 @@ local function stopSteps(frame)
     if k and Feel then Feel.Cancel(k, "appear") end
 end
 
+-- A long list or a big panel fading in from clear, stepped like a window's fade
+-- and for the same reason: Motion.Fade and Motion.SlideIn start an alpha
+-- animation, which walks every row under it at once.
+local function endListFade(frame)
+    local k, Feel = fadeKeys[frame], feel()
+    if not (k and k.list and Feel) then return end
+    k.list = nil
+    Feel.Cancel(k, "list")
+    frame:SetAlpha(1)
+end
+
+function Motion.FadeList(frame, dur)
+    local Feel = feel()
+    if not Feel then frame:SetAlpha(1); return end
+    local k = fadeKey(frame)
+    k.list = true
+    Feel.Run(k, "list", 0, 1, dur or Motion.NORMAL, "sine", function(a) frame:SetAlpha(a) end,
+        function() k.list = nil end)
+end
+
 -- An alpha fade that holds its end value. One group per region, reused (a new
 -- one per call piled up on lines that fade often). A fade still playing stops.
 function Motion.Fade(region, from, to, dur, delay)
     stopSteps(region)
+    endListFade(region)
     if not Motion.On() then region:SetAlpha(to); return end
     local g = group(region, "fade")
     local a = g.__alpha
@@ -784,6 +805,7 @@ end
 -- Stops a Pop or SlideIn still playing on a region: each ends by lighting it,
 -- which would undo a fade out started meanwhile.
 function Motion.StopEntrance(region)
+    endListFade(region)
     if region.__duiPop then region.__duiPop:Stop() end
     local m = region.__duiMotion
     if m and m.slideIn then m.slideIn:Stop() end
@@ -1044,6 +1066,30 @@ function Motion.SlideIn(frame, dx, dy, dur, delay)
     g:Play()
 end
 
+-- Motion.SlideIn for a long list or a big panel: the same glide, with the fade
+-- stepped (Motion.FadeList). A frame uses one of the two, never both.
+function Motion.SlideListIn(frame, dx, dy, dur)
+    -- Switched off halfway through the last one: it must not stay faint.
+    if not Motion.On() then endListFade(frame); return end
+    dur = dur or Motion.NORMAL
+    local g = group(frame, "slideIn")
+    if not g.__built then
+        g.jump = g:CreateAnimation("Translation")
+        g.jump:SetDuration(0)
+        g.jump:SetOrder(1)
+        g.move = g:CreateAnimation("Translation")
+        g.move:SetOrder(2)
+        g.move:SetSmoothing("OUT")
+        g.__built = true
+    end
+    g.dx, g.dy = dx, dy
+    g.jump:SetOffset(dx, dy)
+    g.move:SetOffset(-dx, -dy)
+    g.move:SetDuration(dur)
+    g:Play()
+    Motion.FadeList(frame, dur)
+end
+
 -- Something already shown moving to a new spot: drawn dx, dy px away (where
 -- it was), gliding back to rest, alpha untouched. Visual only.
 function Motion.Glide(frame, dx, dy, dur)
@@ -1067,6 +1113,7 @@ end
 
 -- Back at rest at once. Stops a SlideIn or Glide still playing.
 function Motion.Settle(frame)
+    endListFade(frame)
     local m = frame.__duiMotion
     if not m then return end
     if m.slideIn then m.slideIn:Stop() end
