@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Performance", "Less work for your computer in fights: Cooldown Manager icons, nameplates in big pulls, buff reminders and the boss timeline only update what changed", "both" },
         { "Bags", "Fewer little hitches while you sell, loot or put things in the bank, even with many bank tabs and characters", "both" },
         { "Guild", "A big guild no longer slows the game down while its window is closed", "both" },
+        { "Auction House", "The prices it remembers take about half the memory. Your saved prices come along by themselves", "both" },
         { "Quests", "Fewer little hitches while you quest in a group, loot or gain reputation", "both" },
     } },
     { version = "3.5.2", date = "2026-12-30", summary = "Retail gets the flight timer, tidier item tooltips and can show the parts of the map you haven't explored yet. In both games, poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.", new = {

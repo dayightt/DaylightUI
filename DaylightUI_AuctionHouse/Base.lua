@@ -32,7 +32,7 @@ end
 
 -- The prices live in their own saved table, account-wide: every character on
 -- one ruleset shops on the same Auction House.
---   DaylightUIAuctionDB = { rulesets = { [key] = { items, full, asked, offered, n, last } },
+--   DaylightUIAuctionDB = { rulesets = { [key] = { packed, full, asked, offered, n, last } },
 --                           suffixes = { [number] = "of the Bear" },
 --                           vendor = { [itemID] = copper } }
 local DB = {}

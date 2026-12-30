@@ -388,12 +388,7 @@ local function ensureIndex(rkey)
     if build then return end
     local n = ns.Store.Count(rkey)
     if rkey == index.rkey and n == index.n then return end
-    local keys = {}
-    local items = ns.Store.Items(rkey)
-    for key in pairs(items or {}) do
-        if not string.find(key, ":", 1, true) then keys[#keys + 1] = key end
-    end
-    local job = { rkey = rkey, keys = keys, pos = 1, runs = {}, missing = {}, late = {}, n = n }
+    local job = { rkey = rkey, keys = ns.Store.Keys(rkey), pos = 1, runs = {}, missing = {}, late = {}, n = n }
     build = job
     C_Timer.After(0, function() buildStep(job) end)
 end

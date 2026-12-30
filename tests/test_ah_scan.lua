@@ -56,7 +56,7 @@ end
 
 local function items(M)
     local data = DaylightUIAuctionDB.rulesets and DaylightUIAuctionDB.rulesets[RKEY]
-    return data and data.items
+    return data and data.packed
 end
 
 -- ---------------------------------------------------------------------
@@ -699,14 +699,14 @@ T.test("ruleset_changed_mid_scan", function()
     AHW.Settle()
     T.eq(said("Full scan stopped: the ruleset changed."), 1)
     T.isnil(items(M), "nothing under the old ruleset")
-    T.isnil(DaylightUIAuctionDB.rulesets["US-PvP"] and DaylightUIAuctionDB.rulesets["US-PvP"].items,
+    T.isnil(DaylightUIAuctionDB.rulesets["US-PvP"] and DaylightUIAuctionDB.rulesets["US-PvP"].packed,
         "nor under the new one")
     T.isnil(M.Store.FullScanAt(RKEY))
     T.eq(#changes, 0)
     T.falsy(M.Scan.Running())
     T.eq(M.Scan.Full(), true, "a scan for the new ruleset may start")
     AHW.Settle()
-    T.eq(T.count(DaylightUIAuctionDB.rulesets["US-PvP"].items), 10)
+    T.eq(T.count(DaylightUIAuctionDB.rulesets["US-PvP"].packed), 10)
 end)
 
 -- ---------------------------------------------------------------------
