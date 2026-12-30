@@ -4983,13 +4983,16 @@ function UF.UpdateThreat(f)
     if isSecret(status) or isSecret(tanking) then
     -- A boss: the numbers are secret, but the state can stay plain.
         local level = DUI.Threat.Level("player", f.unitToken)
-        if level == "aggro" or (level == "warn" and grouped) then
-            UF.ApplyThreat(f, level)
-        elseif isSecret(tanking) and level == nil then
+        if isSecret(tanking) and level == nil then
             -- Only the "is tanking" answer is usable, straight into the setters.
+            -- It can't be compared, so it is handed over every time.
             UF.ApplyThreat(f, nil, tanking)
         else
-            UF.ApplyThreat(f, nil)
+            local lit = (level == "aggro" or (level == "warn" and grouped)) and level or nil
+            if not sameThreat(f, lit, "secret") then
+                UF.ApplyThreat(f, lit)
+                keepThreat(f, lit, "secret")
+            end
         end
         UF.ShowThreatTag(f, grouped and scaled or nil)
         return

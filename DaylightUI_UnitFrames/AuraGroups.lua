@@ -486,7 +486,8 @@ end
 do
     local probe = CreateFrame("Frame")
     probe:Hide()
+    local function bare(c) c.dluiProbe = true end
     for _, def in ipairs(AuraGroups.DEFS) do
-        if def.kind ~= "tilebuff" then ns.Auras.NewContainer(probe, def.kind, "right", "player", false) end
+        if def.kind ~= "tilebuff" then ns.Auras.NewContainer(probe, def.kind, "right", "player", false, bare) end
     end
 end

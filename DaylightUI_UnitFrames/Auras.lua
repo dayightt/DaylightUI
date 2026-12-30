@@ -252,12 +252,15 @@ Auras.DISPEL_KEYS = Style.DISPEL_KEYS
 -- returns which method worked. withoutType false: nothing shows for an aura
 -- without a dispel type. asset: a texture to use instead of the plain square.
 -- plainNone: a debuff without a type takes the plain border color, not wine.
+local edgeOpts = {}   -- one table for every call: a raid registers thousands
+function Auras.DispelColor(key) return Auras.DISPEL_COLORS[key] or Auras.DEBUFF_BORDER end
+local function dispelColorPlain(key)
+    if key == "None" then return Style.BORDER end
+    return Auras.DispelColor(key)
+end
 function Auras.RegisterDispelEdge(btn, edge, withoutType, asset, coords, plainNone)
-    local colorOf = plainNone and function(key)
-        if key == "None" then return Style.BORDER end
-        return Auras.DISPEL_COLORS[key] or Auras.DEBUFF_BORDER
-    end or function(key) return Auras.DISPEL_COLORS[key] or Auras.DEBUFF_BORDER end
-    return Style.DispelEdge(btn, edge, colorOf, { withoutType = withoutType, asset = asset, coords = coords })
+    edgeOpts.withoutType, edgeOpts.asset, edgeOpts.coords = withoutType, asset, coords
+    return Style.DispelEdge(btn, edge, plainNone and dispelColorPlain or Auras.DispelColor, edgeOpts)
 end
 
 -- Icon borders, set on each frame (iconBorder in a frame's aura settings):
@@ -510,6 +513,7 @@ end
 -- here and runs InitButton on each. In a PvP match that's the only moment they
 -- can be styled, so the container's settings (size, timers, swipe) are applied
 -- before its groups. Returns true when the group exists.
+local function leaveBare() end
 function Auras.AddGroup(c, key)
     if not c or plain[c] or not c.dluiGroups then return false end
     if c.dluiGroups[key] then return true end
@@ -525,7 +529,8 @@ function Auras.AddGroup(c, key)
             maxFrameCount = 0,
             candidateFilters = ns.AuraLists.Filters(c, g),
             layout = groupLayout(kind, g.index, c),
-            initializeFrame = function(btn) Auras.InitButton(btn, kind, c, g.halo) end,
+            -- A container only asking which filters the client takes leaves its buttons bare.
+            initializeFrame = c.dluiProbe and leaveBare or function(btn) Auras.InitButton(btn, kind, c, g.halo) end,
         })
     end)
     if ok then
