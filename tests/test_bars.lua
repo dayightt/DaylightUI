@@ -747,6 +747,9 @@ end)
 
 T.test("paging: the rule asks the game for the special pages, in the game's order", function()
     login()
+    for _, key in ipairs({ "bar2", "left", "right", "bar5" }) do
+        DaylightUI:Set("ActionBars", "bars." .. key .. ".visible", "hidden")   -- no page is taken
+    end
     T.eq(AB().Paging.Rule(), "[overridebar] 33; [vehicleui] 31; [possessbar] 31; [shapeshift] 32; "
         .. "[bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; "
         .. "[bonusbar:1] 7; [bonusbar:2] 8; [bonusbar:3] 9; [bonusbar:4] 10; [bonusbar:5] 11; 1")
@@ -777,7 +780,7 @@ end)
 
 -- Conditions, and the page bar 1 must show.
 local PAGES = {
-    { {}, 1 }, { { ["bar:2"] = true }, 2 }, { { ["bar:6"] = true }, 6 },
+    { {}, 1 }, { { ["bar:2"] = true }, 2 }, { { ["bar:6"] = true }, 1 },   -- 6 is Action Bar 2's, which is up
     { { ["bonusbar:1"] = true }, 7 }, { { ["bonusbar:3"] = true }, 9 }, { { ["bonusbar:5"] = true }, 11 },
     { { ["bar:2"] = true, ["bonusbar:1"] = true }, 2 },   -- a page picked by hand beats a form, as in the game
     { { vehicleui = true }, 31 }, { { overridebar = true }, 33 }, { { possessbar = true }, 31 },
@@ -3493,3 +3496,36 @@ T.test("macro names and keybinds: switched off, a palette change keeps them off"
     T.eq(key:GetAlpha(), 0, "keybind still hidden after a palette change")
     stub.AlphaRule = nil
 end)
+
+-- The game's page keys (Shift+wheel, Shift+5) can leave bar 1 on page 5, which is
+-- Action Bar 3's page. A page picked by hand beats Stealth, so a rogue saw Action Bar 3
+-- twice and never the Stealth bar, with nothing on screen to say why. The game's own
+-- Shift+wheel skips the pages of bars that are up, but it goes by the game's bar
+-- switches, not Daylight UI's bars. So a page one of Daylight UI's bars already shows
+-- is never bar 1's.
+for _, game in ipairs({ "forever", "retail" }) do
+T.test("paging: a page another bar already shows never takes bar 1 (" .. game .. ")", function()
+    stub.Load({ game = game, actionbars = true, before = function()
+        ABW.newWorld({ class = "ROGUE", formSpells = { 1784 } })
+        stub.units = stub.units or {}
+        stub.units.player = { class = "ROGUE" }
+    end })
+    local h = holder("main")
+    local function at(conds, page, what)
+        stub.SetConditions(conds)
+        T.eq(h:GetAttribute("actionpage"), page, what)
+        T.eq(btn("main", 1):GetAttribute("action"), (page - 1) * 12 + 1, what)
+        T.eq(pageOf(ActionButton1), page, what .. ": the key casts it")
+    end
+    at({ ["bar:5"] = true }, 1, "Action Bar 3 is up: bar 1 keeps its own buttons")
+    at({ ["bar:5"] = true, ["form:1"] = true, ["bonusbar:1"] = true, stealth = true }, 7, "and its Stealth buttons in Stealth")
+    at({ ["bar:2"] = true, ["form:1"] = true, ["bonusbar:1"] = true, stealth = true }, 2, "a page no bar shows still works")
+    DaylightUI:Set("ActionBars", "bars.left.visible", "hidden")
+    at({ ["bar:5"] = true }, 5, "Action Bar 3 switched off: its page is free again")
+    DaylightUI:Set("ActionBars", "bars.left.visible", "always")
+    at({ ["bar:5"] = true }, 1, "back on")
+    stub.SetConditions({})
+    noBlocked()
+end)
+end
+

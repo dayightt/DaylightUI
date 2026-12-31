@@ -28,6 +28,7 @@ DUI.PatchNotes = {
         { "Group finder", "The Dungeons page opens again on a character with no random dungeon to queue for, instead of an error (thanks sam-coodu)", "retail" },
         { "Housing", "The scroll wheel turns decor and your house again while you edit your house. The last version only fixed this for some players", "retail" },
         { "Bags", "Items you have to use for a quest no longer fade with a check mark as if no quest needs them", "both" },
+        { "Action bars", "Action Bar 1 no longer turns into a copy of another bar that's already up, which kept rogues from seeing their Stealth buttons", "both" },
         { "Click-casting", "A spell on an Alt click goes to the party or raid member you click, not to yourself", "both" },
         { "Chat", "Pressing Up in the chat box no longer brings back /outfit and /ginvite, which the game then blocked when you sent them", "both" },
         { "Chat", "The name of the game's own chat tab no longer shows over Daylight UI's tabs", "both" },
