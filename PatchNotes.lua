@@ -17,6 +17,7 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Social", "The Social window opens even when the game uses its old friends window, which had no button to switch", "retail" },
         { "Window skins", "The scroll wheel turns decor and your house again while you edit your house, for everyone this time", "retail" },
+        { "Bags", "Quest items you still have to use for a quest no longer fade with a check that says no quest needs them", "both" },
     } },
     { version = "3.5.3", date = "2026-12-30", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds.", changed = {
         { "Performance", "Logging in and reloading take less time, and there is less of a hitch after a loading screen", "both" },

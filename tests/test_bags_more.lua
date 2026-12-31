@@ -202,9 +202,20 @@ end
 local function carryOn() DaylightUI.DB.Fill(DaylightUI.DB.Active()) end
 
 local function login(opts)
-    stub.Load({ bags = true, before = function()
+    stub.Load({ bags = true, game = opts and opts.game, before = function()
         if opts and opts.screen then stub.SetScreen(opts.screen[1], opts.screen[2], 0.63) end
         setup(opts)
+        if opts and opts.game == "retail" then
+            -- Retail's bags ask about each slot's item by its place.
+            local was = { ItemLocation, C_Item.DoesItemExist, C_Item.IsBoundToAccountUntilEquip }
+            _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+            C_Item.DoesItemExist = function(at) return (world.items[at.bag] or {})[at.slot] ~= nil end
+            C_Item.IsBoundToAccountUntilEquip = function() return false end
+            stub.onReset = stub.onReset or {}
+            table.insert(stub.onReset, function()
+                _G.ItemLocation, C_Item.DoesItemExist, C_Item.IsBoundToAccountUntilEquip = was[1], was[2], was[3]
+            end)
+        end
     end })
     stub.RunTimers()
     DaylightUI:Set("Bags", "view", opts and opts.view or "grid")
@@ -4629,26 +4640,59 @@ end)
 -- Quest items no quest still needs (QuestNeed.lua). A fake quest log with the
 -- game's own rules: SetAbandonQuest picks the selected quest, and
 -- GetAbandonQuestItems lists what abandoning that quest would destroy
--- (QuestMapQuestOptions_AbandonQuest). quests: { id, items, objectives }.
+-- (QuestMapQuestOptions_AbandonQuest). quests: { id, items, objectives }, and when
+-- a test needs them: use (the item ID of the tracker's item button), story and
+-- goal (the quest's own text), loading (its data isn't here yet) and hidden (the
+-- game's own bookkeeping). log.repeatable holds quests that can be taken again,
+-- log.uncounted is how many more quests the log counts than it lists, and
+-- log.reads counts how often a quest was asked for its items.
 local function questLog(quests, done)
     local log = { selected = 0, abandon = 0, quests = quests, done = done or {} }
     local QL = _G.C_QuestLog or {}
     _G.C_QuestLog = QL
     local function find(id) for _, q in ipairs(log.quests) do if q.id == id then return q end end end
-    QL.GetNumQuestLogEntries = function() return #log.quests, #log.quests end
-    QL.GetInfo = function(i) local q = log.quests[i]; return q and { questID = q.id, isHeader = false } or nil end
+    log.reads = 0
+    QL.GetNumQuestLogEntries = function() return #log.quests, #log.quests + (log.uncounted or 0) end
+    QL.GetInfo = function(i)
+        local q = log.quests[i]
+        return q and { questID = q.id, questLogIndex = i, isHeader = false, isHidden = q.hidden == true } or nil
+    end
+    local was = { HaveQuestData, GetQuestLogSpecialItemInfo, GetQuestLogQuestText, QL.IsComplete, QL.ReadyForTurnIn, QL.IsRepeatableQuest }
+    stub.onReset = stub.onReset or {}
+    table.insert(stub.onReset, function()
+        _G.HaveQuestData, _G.GetQuestLogSpecialItemInfo, _G.GetQuestLogQuestText = was[1], was[2], was[3]
+        QL.IsComplete, QL.ReadyForTurnIn, QL.IsRepeatableQuest = was[4], was[5], was[6]
+    end)
+    QL.IsRepeatableQuest = function(id) return log.repeatable ~= nil and log.repeatable[id] == true end
+    _G.HaveQuestData = function(id) local q = find(id); return q ~= nil and not q.loading end
+    _G.GetQuestLogSpecialItemInfo = function(i)
+        local q = log.quests[i]
+        if q and q.use and not q.loading then return "|Hitem:" .. q.use .. "|h", 1, 0, false end
+    end
+    _G.GetQuestLogQuestText = function(i)
+        local q = log.quests[i]
+        if q and not q.loading then return q.story or "", q.goal or "" end
+    end
     QL.GetQuestObjectives = function(id)
         local out, q = {}, find(id)
+        if q and q.loading then return out end
         for i, text in ipairs(q and q.objectives or {}) do
             out[i] = { text = text, type = "item", finished = false, numFulfilled = 0, numRequired = 1 }
         end
         return out
     end
     QL.GetSelectedQuest = function() return log.selected end
-    QL.SetSelectedQuest = function(id) log.selected = id end
+    QL.SetSelectedQuest = function(id)
+        log.selected = id
+        if log.onSelect then log.onSelect() end
+    end
     QL.SetAbandonQuest = function() log.abandon = log.selected end
     QL.GetAbandonQuest = function() return log.abandon end
-    QL.GetAbandonQuestItems = function() local q = find(log.abandon); return q and q.items or {} end
+    QL.GetAbandonQuestItems = function()
+        local q = find(log.abandon)
+        log.reads = log.reads + 1
+        return q and not q.loading and q.items or {}
+    end
     QL.IsQuestFlaggedCompleted = function(id) return log.done[id] == true end
     return log
 end
@@ -4823,6 +4867,177 @@ T.test("bags: with the done quest mark off, nothing fades, the tooltip is quiet 
     T.eq(totem.dluiQuestDone, 704, "switched back on, it marks again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- What ties an item to a quest isn't always its objective: an item handed over to
+-- be used is tied only by the tracker's item button, or by the quest's own words.
+for _, game in ipairs({ "forever", "retail" }) do
+    local function start(quests, done)
+        local ns = login({ game = game == "retail" and "retail" or nil })
+        local log = questLog(quests, done)
+        questItems(ns)
+        local f = open(ns)
+        ns.FillAll()
+        return ns, log, f
+    end
+    local function markOf(f, id) return buttonOf(f, "|Hitem:" .. id .. "|h").dluiQuestDone end
+
+    T.test("bags: an item you use for a quest is needed, though no objective names it (" .. game .. ")", function()
+        local ns, _, f = start({ { id = 20, items = {}, use = 704, objectives = { "Screecher Spirits collected: 0/3" } } })
+        T.isnil(markOf(f, 704), "the quest's own use item")
+        T.falsy(faded(buttonOf(f, "|Hitem:704|h")))
+        T.falsy(ns.Search.Matches(0, 10, world.items[0][10], ns.Search.Parse("done")), "'done' doesn't find it either")
+        T.eq(markOf(f, 702), 702, "a real leftover still gets the check")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+
+    T.test("bags: an item only the quest's own text names is needed (" .. game .. ")", function()
+        local _, _, f = start({
+            { id = 21, items = {}, objectives = { "Spirits freed: 0/3" }, goal = "Use the Strange Totem on three corpses." },
+            { id = 22, items = {}, objectives = {}, story = "Take this gnoll paw to Grek." },
+        })
+        T.isnil(markOf(f, 704), "named in what to do")
+        T.isnil(markOf(f, 702), "named in the story, without its capitals")
+        T.eq(markOf(f, 701), 701, "a real leftover still gets the check")
+    end)
+
+    T.test("bags: a quest ready to hand in still needs its items (" .. game .. ")", function()
+        local ns = login({ game = game == "retail" and "retail" or nil })
+        questLog({ { id = 23, items = {}, use = 704, objectives = { "Screecher Spirits collected: 3/3" } } })
+        C_QuestLog.IsComplete = function(id) return id == 23 end
+        C_QuestLog.ReadyForTurnIn = C_QuestLog.IsComplete
+        questItems(ns)
+        local f = open(ns)
+        ns.FillAll()
+        T.isnil(markOf(f, 704))
+    end)
+
+    T.test("bags: nothing is called a leftover while a quest's data is loading (" .. game .. ")", function()
+        local _, log, f = start({ { id = 24, items = {}, use = 704, objectives = {}, loading = true } })
+        T.isnil(markOf(f, 704), "not known yet")
+        T.isnil(markOf(f, 702), "nor anything else")
+        log.quests[1].loading = nil
+        stub.FireEvent("QUEST_LOG_UPDATE")
+        stub.RunTimers()
+        T.isnil(markOf(f, 704), "the quest came: it's needed")
+        T.eq(markOf(f, 702), 702, "and what it doesn't need gets its check")
+    end)
+
+    T.test("bags: a quest count the log never lists in full doesn't stop leftovers being marked (" .. game .. ")", function()
+        local ns, log, f = start({ { id = 25, items = { 701 }, objectives = {} },
+                                   { id = 26, items = {}, objectives = {}, hidden = true, loading = true } })
+        log.uncounted = 3
+        ns.QuestNeed.Forget()
+        ns.FillAll()
+        T.isnil(markOf(f, 701))
+        T.eq(markOf(f, 704), 704, "nor does a hidden quest that never loads")
+    end)
+
+    -- Picking a quest to read its items may itself fire QUEST_LOG_UPDATE, at once or a
+    -- frame later. Neither may keep the log being read over and over.
+    for _, late in ipairs({ false, true }) do
+        T.test("bags: reading the log never sets off another read of it, " .. (late and "a frame later" or "at once") .. " (" .. game .. ")", function()
+            local ns, log = start({ { id = 30, items = { 701 }, objectives = {} }, { id = 31, items = {}, objectives = {}, loading = true } })
+            local due = false
+            log.onSelect = function()
+                if late then due = true else stub.FireEvent("QUEST_LOG_UPDATE") end
+            end
+            log.quests[2].loading = nil
+            log.quests[3] = { id = 32, items = {}, objectives = {} }
+            log.reads = 0
+            stub.FireEvent("QUEST_ACCEPTED", 32)
+            for _ = 1, 20 do
+                stub.RunTimers()
+                if due then due = false; stub.FireEvent("QUEST_LOG_UPDATE") end
+            end
+            stub.RunTimers()
+            T.truthy(log.reads > 0, "it was read")
+            T.truthy(log.reads <= 3 * (1 + ns.QuestNeed.SETTLE), "it stopped: " .. log.reads .. " quest reads")
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end)
+    end
+
+    T.test("bags: a full bag of leftovers reads the log once, and not again while nothing changes (" .. game .. ")", function()
+        local ns = login({ game = game == "retail" and "retail" or nil })
+        local log = questLog({ { id = 33, items = {}, objectives = {} }, { id = 34, items = {}, objectives = {} } })
+        questItems(ns)
+        local plain = C_Item.GetItemInfo
+        C_Item.GetItemInfo = function(link)
+            local id = tonumber(string.match(tostring(link), "item:(%d+)"))
+            if id and id >= 800 then return "Leftover " .. id, link, 1, 10, 1, "Quest", "Quest", 20, "", 1, 0, 12, 0, 4 end
+            return plain(link)
+        end
+        for slot = 1, 16 do
+            world.items[0][slot] = { iconFileID = 200 + slot, stackCount = 1, quality = 1, hyperlink = "|Hitem:" .. (800 + slot) .. "|h", itemID = 800 + slot, isBound = true }
+            world.quest["0:" .. slot] = { isQuestItem = true, isActive = false }
+        end
+        local f = open(ns)
+        stub.RunTimers()
+        log.reads = 0
+        ns.QuestNeed.Forget()
+        ns.FillAll()
+        T.eq(markOf(f, 816), 816, "they are leftovers")
+        T.eq(log.reads, #log.quests, "each quest asked once for the whole bag")
+        stub.RunTimers()
+        log.reads = 0
+        for _ = 1, 5 do
+            stub.FireEvent("QUEST_LOG_UPDATE")
+            stub.RunTimers()
+            ns.FillAll()
+        end
+        T.eq(log.reads, 0, "nothing changed, nothing read")
+    end)
+
+    T.test("bags: a quest's item that lands after the quest was read is needed (" .. game .. ")", function()
+        local ns, log, f = start({ { id = 27, items = {}, objectives = {} } })
+        T.eq(markOf(f, 702), 702)
+        -- A later step of the same quest hands over an item: no quest event, only the bag.
+        world.items[0][11] = { iconFileID = 111, stackCount = 1, quality = 1, hyperlink = "|Hitem:705|h", itemID = 705, isBound = true }
+        world.quest["0:11"] = { isQuestItem = true, isActive = false }
+        local plain = C_Item.GetItemInfo
+        C_Item.GetItemInfo = function(link)
+            if link == "|Hitem:705|h" then return "Spirit Lure", link, 1, 10, 1, "Quest", "Quest", 20, "", 1, 0, 12, 0, 4 end
+            return plain(link)
+        end
+        log.quests[1].items = { 705 }
+        stub.FireEvent("BAG_UPDATE", 0)
+        stub.FireEvent("BAG_UPDATE_DELAYED")
+        stub.RunTimers()
+        ns.FillAll()
+        T.isnil(markOf(f, 705), "the new item is the quest's")
+        T.eq(markOf(f, 702), 702, "the leftover keeps its check")
+    end)
+
+    T.test("bags: only an item bound to a quest can be a leftover (" .. game .. ")", function()
+        local ns = login({ game = game == "retail" and "retail" or nil })
+        questLog({})
+        questItems(ns)
+        -- Tokens, idols and marks sit in the game's Quest item class, so its slot
+        -- says "quest item", but they bind like anything else or not at all.
+        local plain, bind = C_Item.GetItemInfo, { ["|Hitem:701|h"] = 0, ["|Hitem:702|h"] = 1 }
+        C_Item.GetItemInfo = function(link)
+            if bind[link] then return "Token", link, 1, 10, 1, "Quest", "Quest", 20, "", 1, 0, 12, 0, bind[link] end
+            return plain(link)
+        end
+        local f = open(ns)
+        ns.FillAll()
+        T.isnil(markOf(f, 701), "one that never binds")
+        T.isnil(markOf(f, 702), "one bound to you, not to a quest")
+        T.eq(markOf(f, 704), 704, "a quest-bound one with no quest is a leftover")
+    end)
+
+    T.test("bags: a done quest's starter is kept when it can be done again or another quest wants it (" .. game .. ")", function()
+        local ns, log, f = start({}, { [900] = true })
+        T.eq(markOf(f, 703), 703, "done for good")
+        log.repeatable = { [900] = true }
+        ns.FillAll()
+        T.isnil(markOf(f, 703), "its quest can be taken again")
+        log.repeatable = nil
+        log.quests[1] = { id = 28, items = { 703 }, objectives = {} }
+        stub.FireEvent("QUEST_ACCEPTED", 28)
+        stub.RunTimers()
+        T.isnil(markOf(f, 703), "another quest asks for it")
+    end)
+end
 
 -- Every relayout used to place each slot's pieces again (a dozen anchors, fonts
 -- and colors per slot): after loot that was most of a closed relayout's work, a
