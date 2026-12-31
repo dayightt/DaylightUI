@@ -7059,6 +7059,7 @@ end
 
 -- instant snaps the bars instead of gliding (the unit itself changed).
 function UF.UpdateAll(f, instant)
+    f.paintedWho = nil
     if f.test then
         UF.ShowSample(f)
         return
@@ -7084,6 +7085,39 @@ function UF.UpdateAll(f, instant)
     UF.UpdateRez(f)
     ns.TileInfo.UpdatePhase(f, instant)
     UF.UpdateRole(f)
+end
+
+-- A target picked with none before it comes in twice at one moment: its event,
+-- then the unit watch showing the frame. The event's handler notes who it just
+-- painted, and the show skips its own pass when that is still who's there. Used
+-- once. A hidden GUID can't be compared, so it is never noted. Whatever would have
+-- redrawn part of the frame but passes hidden ones by clears paintedWho instead.
+function UF.NotePaint(f)
+    f.paintedWho = nil
+    local u = f.unitToken
+    if f.test or type(u) ~= "string" or not UnitExists(u) then return end
+    local who = UnitGUID(u)
+    if isSecret(who) or type(who) ~= "string" then return end
+    f.paintedWho, f.paintedUnit, f.paintedAt = who, u, GetTime()
+end
+
+-- A model given its unit while hidden may not draw once shown, so a frame with one
+-- is always painted again.
+local function wearsModel(f)
+    local p, b = f.portrait, f.backdrop
+    if p and p:IsShown() and p.model and p.model:IsShown() then return true end
+    if type(b) ~= "table" or not f.backdropMode or not b:IsShown() then return false end
+    return type(b.model) == "table" and b.model:IsShown()
+end
+
+function UF.PaintShown(f)
+    local who, u = f.paintedWho, f.unitToken
+    f.paintedWho = nil
+    if who and not f.test and f.paintedUnit == u and f.paintedAt == GetTime() and not wearsModel(f) then
+        local now = UnitGUID(u)
+        if not isSecret(now) and now == who then return end
+    end
+    UF.UpdateAll(f, true)
 end
 
 local UNIT_EVENTS = {
@@ -7273,7 +7307,7 @@ function UF.Wire(f)
     -- Shown means a unit appeared where there was none (a target swap keeps it shown).
     f:HookScript("OnShow", function(self)
         if self.group and self.group.making then return end   -- Group:MakeAhead
-        UF.UpdateAll(self, true)
+        UF.PaintShown(self)
         if self.spec.arrive then ns.Arrive.Start(self) end
     end)
     if f.spec.arrive then

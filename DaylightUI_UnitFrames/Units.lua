@@ -163,7 +163,7 @@ end
 -- unit that wants(f) says yes to.
 function ns.RedrawPortraits(wants)
     local function one(f)
-        if not f:IsShown() then return end
+        if not f:IsShown() then f.paintedWho = nil return end
         local real = not f.test and type(f.unitToken) == "string" and UnitExists(f.unitToken)
         if wants then
             if real and wants(f) then UF.UpdatePortrait(f) end
@@ -636,6 +636,7 @@ local function registerEvents()
     -- and tile with a unit redraws its name.
     DUI.On("NamesChanged", function()
         local function one(f)
+            f.paintedWho = nil
             if f:IsShown() and type(f.unitToken) == "string" and UnitExists(f.unitToken) then UF.UpdateIdentity(f) end
         end
         for _, f in pairs(ns.frames) do one(f) end
@@ -652,6 +653,8 @@ local function registerEvents()
     DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
         UF.UpdateAll(ns.frames.target, true)
         UF.UpdateAll(ns.frames.targettarget, true)
+        UF.NotePaint(ns.frames.target)
+        UF.NotePaint(ns.frames.targettarget)
         occupant("target")
         occupant("targettarget")
         CB.Refresh(ns.targetCastbar)
@@ -665,7 +668,10 @@ local function registerEvents()
     -- another mob (every nameplate's) leaves the frame alone.
     DUI.On("DotsChanged", function(key)
         local f = ns.frames.target
-        if not (f and f:IsShown()) then return end
+        if not (f and f:IsShown()) then
+            if f then f.paintedWho = nil end
+            return
+        end
         if key ~= nil and key ~= DUI.Dots.KeyOf("target") then return end
         UF.UpdateDots(f)
     end)
@@ -729,6 +735,7 @@ local function registerEvents()
     for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
         DUI.RegisterEvent(e, function()
             UF.fighting = e == "PLAYER_REGEN_DISABLED"
+            for _, f in pairs(ns.frames) do f.paintedWho = nil end   -- a crown can hide in a fight
             UF.UpdateCombat(ns.frames.player)
             -- The combat icon: at once when a fight starts, easing out (and the
             -- Zzz back in) when it ends. Test mode keeps its sample.

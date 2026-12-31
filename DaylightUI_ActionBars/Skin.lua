@@ -1564,6 +1564,18 @@ local function redo(btn)
     Skin.UpdateEmpty(btn)
     Skin.UpdateState(btn)
 end
+-- The same usable answer as last time leaves the button's state as it is. The
+-- game may still have redrawn its art and key and tinted the icon, so those are
+-- put back every time (UpdateEmpty puts the tint back).
+local function redoUsable(btn)
+    local a = actionOf(btn)
+    local usable, noMana = call(IsUsableAction, a)
+    if noMana == nil and a and C_ActionBar then usable, noMana = call(C_ActionBar.IsUsableAction, a) end
+    if not Skin.SameUsable(btn, a, usable, noMana) then return redo(btn) end
+    Skin.Hide(btn)
+    Skin.UpdateKey(btn)
+    Skin.UpdateEmpty(btn)
+end
 local function refreshAfter()
     local full, usable, procs = want.full, want.usable, want.procs
     want.full, want.usable, want.procs = false, false, false
@@ -1582,7 +1594,7 @@ local function refreshAfter()
     elseif usable then
         -- Runs on every cast and power tick; a hidden one is redone when it shows.
         for _, btn in ipairs(others) do
-            if btn:IsVisible() then redo(btn) else skinned[btn].redoStale = true end
+            if btn:IsVisible() then redoUsable(btn) else skinned[btn].redoStale = true end
         end
     end
     if full or procs then refreshProcs() end

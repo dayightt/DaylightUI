@@ -14,6 +14,8 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", changed = {
         { "Social", "Daylight UI's Social window is now on for everyone. Before, only new profiles had it. If you like the game's own better, the button at the top of the window switches back", "retail" },
+        { "Performance", "Picking a new target takes less work, so there's less of a hitch when you do it quickly in a fight", "both" },
+        { "Performance", "Shaman totems and the totem bar take less work in a fight", "forever" },
     }, fixed = {
         { "Social", "The Social window opens even when the game uses its old friends window, which had no button to switch", "retail" },
         { "Window skins", "The scroll wheel turns decor and your house again while you edit your house, for everyone this time", "retail" },
