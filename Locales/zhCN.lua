@@ -11967,4 +11967,9 @@ L["your best key"] = "你的最佳钥石"
 L["Collected"] = "已收集"
 L["Not collected"] = "未收集"
 
+L["Now press an extra button: L3, R3, or LB or RB with a trigger."] = "现在按下组合键：L3、R3，或配合扳机键按下 LB 或 RB。"
+L["Opens the game's ping wheel."] = "打开游戏的标记轮盘。"
+L["Until a spell or item is put here."] = "在将法术或物品放在这里之前。"
+L["Until a spell or item is put here. Opens the game's ping wheel."] = "在将法术或物品放在这里之前。打开游戏的标记轮盘。"
+
 end)
