@@ -69,8 +69,9 @@ local function chatWindow(i, docked)
     return cf
 end
 
-local function login(style, before)
-    local DUI = stub.Load({ chat = true, before = function()
+-- game: "retail", or WoW: Forever without it.
+local function login(style, before, game)
+    local DUI = stub.Load({ chat = true, game = game, before = function()
         _G.CHAT_FRAMES = {}
         _G.CHAT_FRAME_TEXTURES = CHAT_FRAME_TEXTURES_LIST
         _G.GeneralDockManager = CreateFrame("Frame", "GeneralDockManager", UIParent)
@@ -585,3 +586,97 @@ T.test("chat reports: Classic tabs are as wide as their names after a login and 
     T.eq(resized, n, "nothing is sized again while nothing changed")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The game's chat box and the taint of its text: a line an addon put there makes
+-- Enter run tainted, and SendText then runs the command that way (ChatFrameEditBox.lua,
+-- ParseText). /outfit is not one of the game's secure commands (SlashCommands.lua adds
+-- it with CheckAddSlashCommand), so IsSecureCmd says no to it, yet what it calls,
+-- C_TransmogOutfitInfo.ChangeToOutfit, is refused from tainted code. /cast is a
+-- secure command and is refused the same way.
+local function commandBox(eb)
+    local box = { ran = {}, refused = {} }
+    local put, wroteBy = eb.SetText, nil
+    function eb:SetText(text) wroteBy = stub.AddonOnStack(); return put(self, text) end
+    local function press(k) eb:GetScript("OnKeyDown")(eb, k) end
+    box.press = press
+    function box.Type(text) put(eb, (eb:GetText() or "") .. text) end
+    function box.Enter()
+        press("ENTER")
+        local text = eb:GetText() or ""
+        local into = wroteBy and box.refused or box.ran
+        into[#into + 1] = text
+        wroteBy = nil
+        put(eb, "")
+    end
+    return box
+end
+
+for _, game in ipairs({ "forever", "retail" }) do
+    local function boxed()
+        local _, CH = login("daylight", function()
+            _G.SLASH_TRANSMOG_OUTFIT1, _G.SLASH_TRANSMOG_OUTFIT2 = "/outfit", "/tenue"
+            _G.SLASH_GUILD_INVITE1, _G.SLASH_GUILD_INVITE2 = "/guildinvite", "/ginvite"
+            _G.IsSecureCmd = function(c) return string.lower(c) == "/cast" end
+        end, game)
+        stub.onReset = stub.onReset or {}
+        stub.onReset[#stub.onReset + 1] = function()
+            _G.SLASH_TRANSMOG_OUTFIT1, _G.SLASH_TRANSMOG_OUTFIT2, _G.IsSecureCmd = nil, nil, nil
+            _G.SLASH_GUILD_INVITE1, _G.SLASH_GUILD_INVITE2 = nil, nil
+        end
+        return commandBox(ChatFrame1EditBox), CH, ChatFrame1EditBox
+    end
+
+    -- Ticket: "the game blocked ChangeToOutfit()", after using /outfit a second time.
+    T.test("chat reports: Up never brings back /outfit, which the game would refuse (" .. game .. ")", function()
+        for _, line in ipairs({ "/outfit 2", "/OUTFIT !2", "/tenue 2", "/outfit", "  /outfit 2", "/ginvite Ann" }) do
+            local box, CH, eb = boxed()
+            box.Type("hello"); box.Enter()
+            CH.Recall.Keep("hello")
+            box.Type(line); box.Enter()
+            T.eq(box.ran[#box.ran], line, "typed by hand it runs")
+            box.press("UP")
+            T.eq(eb:GetText(), "hello", "Up skips it for the line before")
+            box.Enter()
+            for _, text in ipairs(box.refused) do T.truthy(text ~= line, "the game refused " .. text) end
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end
+    end)
+
+    -- Up and then Down put the draft back, which is addon text too.
+    T.test("chat reports: Up and Down leave a half-typed /cast or /outfit alone (" .. game .. ")", function()
+        for _, line in ipairs({ "/cast Fireball", "/outfit 2" }) do
+            local box, CH, eb = boxed()
+            CH.Recall.Keep("hello")
+            box.Type(line)
+            box.press("UP"); box.press("DOWN")
+            T.eq(eb:GetText(), line, "still what was typed")
+            box.Enter()
+            T.eq(#box.refused, 0, "the game refused " .. tostring(box.refused[1]))
+            T.eq(box.ran[1], line, "and it runs")
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end
+    end)
+
+    -- Ticket: "sometimes the original wow chat tab header is displayed, too." With the
+    -- mouse over a window pulled out of the dock the game fades its tab in over 0.15 s,
+    -- and out again over 2 s (FCF_FadeInChatFrame, FCF_FadeOutChatFrame), setting the
+    -- tab's alpha every frame, so between two looks its name stood over Daylight UI's.
+    T.test("chat reports: the game fading its own tab in never shows its name over the box (" .. game .. ")", function()
+        local DUI = login("daylight", function()
+            chatWindow(3, false)
+            ChatFrame3Tab.Text:SetText("Loot / Trade")
+        end, game)
+        local function seen(tab) return tab:GetAlpha() * tab.Text:GetAlpha() end
+        for _, tab in ipairs({ ChatFrame3Tab, ChatFrame1Tab }) do
+            T.eq(seen(tab), 0, "out of sight at rest")
+            for i = 1, 4 do
+                tab:SetAlpha(i / 4)
+                T.eq(seen(tab), 0, tab:GetName() .. " faded in to " .. i / 4)
+            end
+        end
+        DUI:Set("Chat", "style", "classic")
+        stub.RunTimers()
+        T.eq(seen(ChatFrame3Tab), 1, "the classic style shows the pulled-out window's name")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end

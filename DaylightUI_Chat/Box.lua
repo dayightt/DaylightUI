@@ -650,16 +650,28 @@ local function lineAlpha(f, a)
     if type(lines) == "table" and lines:GetAlpha() ~= a then lines:SetAlpha(a) end
 end
 
-local function park(f)
+-- With the mouse near a window the game fades its tab in and slowly out again,
+-- writing the tab's alpha every frame, so the tab's name showed over the box's own
+-- tabs. The name and the whisper icon keep an alpha of their own the game never sets.
+local function wordsAlpha(tab, a)
+    local text = tab.Text or (tab.GetFontString and tab:GetFontString())
+    if type(text) == "table" and text:GetAlpha() ~= a then text:SetAlpha(a) end
+    local icon = tab.conversationIcon
+    if type(icon) == "table" and icon:GetAlpha() ~= a then icon:SetAlpha(a) end
+end
+
+local function park(f, isTab)
     if type(f) ~= "table" or type(f.SetAlpha) ~= "function" then return end
     if f == _G.ChatFrame2 and ns.Tabs.combatShown then return end -- shown in a combat log tab
     if not parked[f] then
         parked[f] = { mouse = f.IsMouseEnabled and f:IsMouseEnabled(),
                       wheel = f.IsMouseWheelEnabled and f:IsMouseWheelEnabled(),
-                      links = f.GetHyperlinksEnabled and f:GetHyperlinksEnabled() }
+                      links = f.GetHyperlinksEnabled and f:GetHyperlinksEnabled(),
+                      tab = isTab }
     end
     if f:GetAlpha() ~= 0 then f:SetAlpha(0) end
     lineAlpha(f, 0)
+    if isTab then wordsAlpha(f, 0) end
     if f.IsMouseEnabled and f:IsMouseEnabled() then f:EnableMouse(false) end
     if f.IsMouseWheelEnabled and f:IsMouseWheelEnabled() then f:EnableMouseWheel(false) end
     -- A window's links still catch clicks with its mouse off: under the box, its long
@@ -670,6 +682,7 @@ end
 local function give(f, was)
     f:SetAlpha(1)
     lineAlpha(f, 1)
+    if was.tab then wordsAlpha(f, 1) end
     if was.mouse and f.EnableMouse then f:EnableMouse(true) end
     if was.wheel and f.EnableMouseWheel then f:EnableMouseWheel(true) end
     if was.links and f.SetHyperlinksEnabled then f:SetHyperlinksEnabled(true) end
@@ -1778,7 +1791,7 @@ local function passOne(cf)
         park(cf)
         local name = cf:GetName()
         if type(name) == "string" then
-            park(_G[name .. "Tab"])
+            park(_G[name .. "Tab"], true)
             ownAlpha(_G[name .. "EditBox"] or cf.editBox)
             -- In the IM chat style this invisible button covers the window and a click
             -- on it makes the window's own box the one you type in. Parked windows

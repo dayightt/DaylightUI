@@ -19,6 +19,8 @@ DUI.PatchNotes = {
         { "Window skins", "The scroll wheel turns decor and your house again while you edit your house, for everyone this time", "retail" },
         { "Bags", "Quest items you still have to use for a quest no longer fade with a check that says no quest needs them", "both" },
         { "Click-casting", "A spell on an Alt click goes to the party or raid member you click, not to yourself", "both" },
+        { "Chat", "Pressing Up in the chat box no longer brings back /outfit and /ginvite, which the game then blocked when you sent them", "both" },
+        { "Chat", "The name of the game's own chat tab no longer shows over Daylight UI's tabs", "both" },
     } },
     { version = "3.5.3", date = "2026-12-30", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds.", changed = {
         { "Performance", "Logging in and reloading take less time, and there is less of a hitch after a loading screen", "both" },
