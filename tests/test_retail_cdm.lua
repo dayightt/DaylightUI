@@ -950,3 +950,35 @@ T.test("retail cdm bars: Smooth bars glides: fine steps and a soft end, aura and
     DUI.DB.General().smoothBars = nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Dark Transformation's row links an aura on you that the game keeps off the buff
+-- frames. The game's item asks for those too (INCLUDE_NAME_PLATE_ONLY), so a bar of
+-- Daylight UI's own must.
+T.test("retail cdm bars: a buff on you kept off the buff frames still fills its bar", function()
+    local shows = require("aura_rules")
+    local DARK, TIMER, TRACKED_BARS = 1233448, 1235391, 3
+    stub.neverSecretAuras = {}
+    local DUI = stub.Load({ game = "retail", actionbars = true, before = function()
+        RW.Player({ class = "DEATHKNIGHT", spec = 3 })
+        stub.SetUnits({ player = stub.units.player, target = { name = "Boar", reaction = 2 } })
+        CW.Install({ with = DARK, known = { DARK }, showAll = true })
+    end })
+    stub.RunTimers()
+    DUI.DB.General().motion = false
+    local AB = stub.actionbars
+    local D = AB.CdmData
+    local id = CW.ID(DARK, 0) or CW.ID(DARK, TRACKED_BARS)
+    local set = D.Ensure(D.CurrentIndex())
+    D.AddPiece(set, id, "bar", 0, 0)
+    set.pieces[id].track = "buff"
+    pass(AB)
+    local h = AB.CdmBars.AuraFrame(id)
+    T.truthy(h, "Daylight UI's bar draws it")
+    local timer = { spellId = TIMER, mine = true, fromPlayer = true, duration = 15, nameplateOnly = true }
+    local seen = false
+    for _, k in ipairs(h.containers) do
+        if k.unit == "player" and shows(k.c.__groups.a, { canAssist = true, groupMember = true }, timer) then seen = true end
+    end
+    T.truthy(seen, "the bar takes the aura on you, as the game's item does")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

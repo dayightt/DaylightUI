@@ -23,6 +23,7 @@ DUI.PatchNotes = {
         { "Click-casting", "A spell on an Alt click goes to the party or raid member you click, not to yourself", "both" },
         { "Chat", "Pressing Up in the chat box no longer brings back /outfit and /ginvite, which the game then blocked when you sent them", "both" },
         { "Chat", "The name of the game's own chat tab no longer shows over Daylight UI's tabs", "both" },
+        { "Cooldown Manager", "Polymorph, Sap and spells like them show their time as a bar even when the enemy isn't your target", "both" },
         { "Controller", "Closing the world map with the controller no longer makes the game block its own buttons", "forever" },
     } },
     { version = "3.5.3", date = "2026-12-30", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds.", changed = {

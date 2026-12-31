@@ -3850,7 +3850,7 @@ T.test("cdm auras: a placed aura spell gets a holder watching you, then your tar
     T.eq(h:GetParent(), frameOf(41), "inside its piece frame")
     T.eq(#h.containers, 2)
     T.eq(h.containers[1].unit, "player", "you first (Battle Shout)")
-    T.eq(h.containers[1].c.__groups.a.filter, "HELPFUL")
+    T.eq(h.containers[1].c.__groups.a.filter, "HELPFUL|INCLUDE_NAME_PLATE_ONLY")
     local k = h.containers[2]
     T.eq(k.unit, "target"); T.eq(k.c.__unit, "target")
     local g = k.c.__groups.a
@@ -3959,7 +3959,7 @@ T.test("cdm auras: a self aura watches the player's buffs", function()
     local h = AB.CdmAuras.Frame(41)
     T.eq(#h.containers, 1)
     T.eq(h.containers[1].unit, "player")
-    T.eq(h.containers[1].c.__groups.a.filter, "HELPFUL")
+    T.eq(h.containers[1].c.__groups.a.filter, "HELPFUL|INCLUDE_NAME_PLATE_ONLY")
     noCategories()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
