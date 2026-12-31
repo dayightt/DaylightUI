@@ -12,11 +12,14 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", changed = {
+    { version = "Unreleased", new = {
+        { "Translations", "The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)", "both" },
+    }, changed = {
         { "Social", "Daylight UI's Social window is now on for everyone. Before, only new profiles had it. If you like the game's own better, the button at the top of the window switches back", "retail" },
         { "Performance", "Picking a new target takes less work, so there's less of a hitch when you do it quickly in a fight", "both" },
         { "Performance", "Shaman totems and the totem bar take less work in a fight", "forever" },
     }, fixed = {
+        { "Group finder", "The Dungeons page opens again on a character with no random dungeon to queue for, instead of an error (thanks sam-coodu)", "retail" },
         { "Social", "The Social window opens even when the game uses its old friends window, which had no button to switch", "retail" },
         { "Window skins", "The scroll wheel turns decor and your house again while you edit your house, for everyone this time", "retail" },
         { "Bags", "Quest items you still have to use for a quest no longer fade with a check that says no quest needs them", "both" },
