@@ -12,7 +12,10 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", changed = {
+        { "Social", "Daylight UI's Social window is now on for everyone. Before, only new profiles had it. If you like the game's own better, the button at the top of the window switches back", "retail" },
+    }, fixed = {
+        { "Social", "The Social window opens even when the game uses its old friends window, which had no button to switch", "retail" },
         { "Window skins", "The scroll wheel turns decor and your house again while you edit your house, for everyone this time", "retail" },
     } },
     { version = "3.5.3", date = "2026-12-30", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds.", changed = {

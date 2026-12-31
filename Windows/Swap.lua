@@ -6,6 +6,7 @@
 --   local swap = Win.Swap({
 --       scope = "Professions",                 -- settings scope; its "enabled" is the pick
 --       game = function() return ProfessionsFrame end,  -- the game's window the link rides on
+--                                              -- (it may change: call swap.Link() then)
 --       addon = "Blizzard_Professions",        -- optional: the load-on-demand addon that makes it
 --       blocked = function() return false end, -- optional: true leaves the game's window to someone else
 --       lent = function() return false end,    -- optional: the game's is shown for a while anyway
@@ -142,8 +143,15 @@ function Win.Swap(spec)
     -- Quiet words beside the game's X, as its child so it shows and moves with it.
     function s.Link()
         local g = game()
-        if s.link or not g or blocked() then return end
+        if not g or s.on == g or blocked() then return end
         if g.IsForbidden and g:IsForbidden() then return end
+        s.on = g
+        -- The game opens another window of its own now: the link moves over.
+        if s.link then
+            s.link:SetParent(g)
+            s.Watch(g)
+            return s.Paint()
+        end
         local b = DUI.Widgets.Link(g, DUI.Style.SIZE.small)
         b.SetLabel(L["Daylight UI window"])
         b:SetScript("OnClick", function() s.Use(true) end)
@@ -155,6 +163,15 @@ function Win.Swap(spec)
         if b.glyph.SetInputKey then b.glyph:SetInputKey(Win.SWAP_KEY) end
         b.glyph:Hide()
         s.link = b
+        s.Watch(g)
+        s.Paint()
+    end
+
+    -- The link follows its window opening and closing. Once a window.
+    local watched = {}
+    function s.Watch(g)
+        if watched[g] then return end
+        watched[g] = true
         g:HookScript("OnShow", s.Paint)
         g:HookScript("OnHide", function() s.Key() end)
         local mm = maxMin(g)
@@ -162,7 +179,6 @@ function Win.Swap(spec)
             mm:HookScript("OnShow", s.Place)
             mm:HookScript("OnHide", s.Place)
         end
-        s.Paint()
     end
 
     -- The header's swap icon, left of the X (or of an icon already there).

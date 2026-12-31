@@ -286,6 +286,70 @@ local function install()
     end
 end
 
+-- The window from before Blizzard_SocialUI (Mainline/FriendsFrame.lua). While the social
+-- system is off (spec.system = false) every way in opens it: O, ToggleRaidFrame, the
+-- Quick Join toast. While it's on only a /who answer does. As the game has it:
+--   * a tab is asked for with PanelTemplates_SetTab before the window shows
+--   * Recent allies and Recruit are tabs inside its first one (ToggleFriendsSubPanel)
+--   * its Ignore list is a child that a plain Hide of the window leaves marked shown
+--   * the battle.net and raid lists' own switches belong to the new window and can be off
+local function oldWindow()
+    local was = {}
+    local NAMES = { "FriendsFrame", "PanelTemplates_SetTab", "ToggleFriendsFrame", "ToggleRaidFrame", "ToggleFriendsSubPanel",
+        "ToggleIgnorePanel", "ShowWhoPanel", "FriendsTabHeader" }
+    for _, k in ipairs(NAMES) do was[k] = rawget(_G, k) or false end
+    stub.onReset[#stub.onReset + 1] = function() for _, k in ipairs(NAMES) do _G[k] = was[k] or nil end end
+    local f = CreateFrame("Frame", "FriendsFrame", UIParent)
+    _G.FriendsFrame = f
+    f:Hide()
+    f:SetSize(385, 424)
+    f.selectedTab = 1
+    f.IgnoreListWindow = CreateFrame("Frame", nil, f)
+    f.IgnoreListWindow:Hide()
+    f:SetScript("OnShow", function() record("OldOnShow") end)
+    f:SetScript("OnHide", function(self) self.IgnoreListWindow:Hide() end)
+    _G.FriendsTabHeader = { friendsTabID = 1, recentAlliesTabID = 2, recruitAFriendTabID = 3 }
+    _G.PanelTemplates_SetTab = function(frame, id) frame.selectedTab = id end
+    local function on() return C_SocialUI.IsSystemEnabled() end
+    local NEW = { [1] = 1, [3] = 4, [4] = 3 }
+    _G.ToggleFriendsFrame = function(tab)
+        if on() then return SW.Toggle(tab and NEW[tab]) end
+        if not tab then return ToggleUIPanel(f) end
+        if tab == f.selectedTab and f:IsShown() then return HideUIPanel(f) end
+        PanelTemplates_SetTab(f, tab)
+        if not f:IsShown() then ShowUIPanel(f) end
+    end
+    _G.ToggleRaidFrame = function() ToggleFriendsFrame(3) end
+    _G.ToggleFriendsSubPanel = function(sub)
+        PanelTemplates_SetTab(f, 1)
+        ShowUIPanel(f)
+    end
+    _G.ShowWhoPanel = function()
+        PanelTemplates_SetTab(f, 2)
+        if not f:IsShown() then ShowUIPanel(f) end
+    end
+    _G.ToggleIgnorePanel = function()
+        if on() then return SW.ToggleIgnore() end
+        local shown = f:IsShown()
+        if shown and not f.IgnoreListWindow:IsShown() then return f.IgnoreListWindow:Show() end
+        if shown then HideUIPanel(f) else ShowUIPanel(f) end
+        f.IgnoreListWindow:SetShown(f:IsShown())
+    end
+end
+
+-- The game's own call, untainted, as a key or its button runs it.
+function SR.Game(name, ...)
+    local args = { ... }
+    SW.AsGame(function() _G[name](unpack(args)) end)
+end
+
+-- Blizzard switches the whole social system on or off while playing (at login too).
+function SR.Social(on)
+    S().enabled = on
+    if not on and SocialUIFrame:IsShown() then SocialUIFrame:Hide() end
+    stub.FireEvent("SOCIAL_UI_SYSTEM_STATUS_UPDATED")
+end
+
 function SR.world(spec)
     spec = spec or {}
     local base = SW.world(spec)
@@ -301,6 +365,7 @@ function SR.world(spec)
         stub.onReset = stub.onReset or {}
         stub.onReset[#stub.onReset + 1] = function() SW.ORDER = { 1, 6, 2, 4 } end
         install()
+        oldWindow()
     end
 end
 

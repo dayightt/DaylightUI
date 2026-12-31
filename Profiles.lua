@@ -877,7 +877,7 @@ function Profiles.Build(shared, from, keep)
     p.bgTimersOff1 = true  -- and with the battleground timers on, never asked about them
     p.xpEmpty1 = true      -- and with an empty experience bar stepping aside
     p.inspectStats1 = true -- and with the inspect window's stats panel on
-    p.socialRetail1 = true -- and with Daylight UI's social window on retail
+    p.socialRetail2 = true -- and with Daylight UI's social window on retail
     p.ahDisenchant1 = true -- and with the tooltip's disenchant value on
     p.classReminders1 = true -- and with retail's class reminders on
     p.repairMoved1 = true -- and repairing at vendors

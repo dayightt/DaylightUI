@@ -918,13 +918,12 @@ function DB.ClassRemindersOff(p)
     for _, k in ipairs(CLASS_REMINDERS) do if t[k] == nil then t[k] = false end end
 end
 
--- Retail's social window came after these profiles were made: theirs keeps opening the
--- game's until the player switches it, from either window.
-function DB.SocialOff(p)
+-- An earlier version switched retail's new social window off for profiles that were
+-- already there, so most players never saw it. It goes back on once; a pick after that stays.
+function DB.SocialOn(p)
     if not DUI.IS_RETAIL then return end
-    if type(p.modules) ~= "table" then p.modules = {} end
-    if type(p.modules.Social) ~= "table" then p.modules.Social = {} end
-    if p.modules.Social.enabled == nil then p.modules.Social.enabled = false end
+    local s = type(p.modules) == "table" and p.modules.Social
+    if type(s) == "table" and s.enabled == false then s.enabled = nil end
 end
 
 -- The repair switches moved from the Bags module to the NPC window's settings. The
@@ -1023,9 +1022,9 @@ function DB.UpgradeProfile(p)
         p.inspectStats1 = true
         DB.InspectStatsOff(p)
     end
-    if type(p) == "table" and not p.socialRetail1 then
-        p.socialRetail1 = true
-        DB.SocialOff(p)
+    if type(p) == "table" and not p.socialRetail2 then
+        p.socialRetail2 = true
+        DB.SocialOn(p)
     end
     if type(p) == "table" and not p.ahDisenchant1 then
         p.ahDisenchant1 = true
@@ -1176,7 +1175,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, socialRetail1 = true, ahDisenchant1 = true, classReminders1 = true, repairMoved1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, socialRetail2 = true, ahDisenchant1 = true, classReminders1 = true, repairMoved1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil
