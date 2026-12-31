@@ -1859,7 +1859,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "3.5.2",
+    ["notesSeen"] = "3.5.3",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -2447,7 +2447,7 @@ return {
         ["procsOff1"] = true,
         ["questDone1"] = true,
         ["repairMoved1"] = true,
-        ["socialRetail1"] = true,
+        ["socialRetail2"] = true,
         ["tagLetters1"] = true,
         ["tipStyle1"] = true,
         ["xpEmpty1"] = true,
@@ -12134,5 +12134,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "3.5.2",
+  ["version"] = "3.5.3",
 }
