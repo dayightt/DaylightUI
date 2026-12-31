@@ -2632,9 +2632,12 @@ T.test("skins: the game menu's controller focus glow has no header piece and kee
     local r, g, b = glow.GlowTexture:GetVertexColor()
     T.eq(r, 0.3); T.eq(g, 0.5); T.eq(b, 1, "the saved Focus Color (blue), from the start")
     opacity = "0.6"
+    local registry = _G.CVarCallbackRegistry
+    _G.CVarCallbackRegistry = { GetCallbacksByEvent = function() return { [glow] = function() end } end }
     GameMenuFrame:Show(); glow:Show()
-    T.eq(glow:GetAlpha(), 0.6, "read again as it shows")
-    _G.GetCVar = getCVar
+    stub.skins.Kit.FitFocusGlows()   -- the game says the controller's focus moved
+    T.eq(glow:GetAlpha(), 0.6, "read again as the focus moves to it")
+    _G.GetCVar, _G.CVarCallbackRegistry = getCVar, registry
 end)
 
 -- The world map keeps its focus glow on its BorderFrame (FocusFrameParent in

@@ -700,9 +700,11 @@ if R then
 end
 
 -- The controller's focus glow (FrameGlowMixin). Its header piece outlines the
--- game's dialog header, which our windows don't have. The game applies Focus
+-- game's dialog header, which these windows don't have. The game applies Focus
 -- Opacity and Focus Color only when they change, so both are read again each
--- time the glow shows.
+-- time the controller's focus moves (Kit.WatchFocusGlows). Never from the glow's
+-- own OnShow: the world map shows its glow in the middle of its own code, and a
+-- script there left the rest tainted, so closing the map was blocked.
 local function focusCVar(name)
     local get = (type(C_CVar) == "table" and C_CVar.GetCVar) or GetCVar
     if type(get) ~= "function" then return nil end
@@ -739,7 +741,6 @@ function Kit.FocusGlow(frame)
     if not isTable(glow) or not glow.SetAlpha or not once("focusGlow", glow) then return end
     Kit.Hide(glow.HeaderGlowTexture)
     fitFocusGlow(glow)
-    if glow.HookScript then glow:HookScript("OnShow", fitFocusGlow) end
 end
 
 -- Every glow, skinned window or not (the menus too): each one registers with
