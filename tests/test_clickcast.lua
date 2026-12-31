@@ -603,3 +603,83 @@ T.test("plugin click-cast: with Clique loaded the plugin's button goes to Clique
     T.truthy(ClickCastFrames[b], "in Clique's list")
     _G.ClickCastFrames = nil
 end)
+
+-- Who a click-cast lands on. While the self-cast key is held (Alt unless the
+-- player changed it) the client casts a "spell" click on you, whatever unit
+-- the frame names. A macro that names its own unit keeps it. The mouse is on
+-- the frame that was clicked, so "mouseover" is that frame's unit.
+local MOD_KEY = { ALT = "alt", CTRL = "ctrl", SHIFT = "shift" }
+local function landsOn(f, button, mods)
+    local prefix = mods ~= "" and (mods .. "-") or ""
+    local function attr(name)
+        local v = f:GetAttribute(prefix, name, SUFFIX[button])
+        if v == "" then return nil end
+        return v
+    end
+    local key = MOD_KEY[GetModifiedClick("SELFCAST")]
+    local selfCast = key ~= nil and ("-" .. mods .. "-"):find("-" .. key .. "-", 1, true) ~= nil
+    local kind = attr("type")
+    if kind == "spell" then
+        return selfCast and "player" or f:GetAttribute("unit"), attr("spell")
+    elseif kind == "macro" then
+        local at, spell = tostring(attr("macrotext")):match("^/cast %[@(%w+)[^%]]*%] (.+)$")
+        if at == "mouseover" then at = f:GetAttribute("unit") end
+        return at, spell
+    end
+    return nil, kind
+end
+
+for _, game in ipairs({ "forever", "retail" }) do
+    local function start(key)
+        spellWorld()
+        local _, ns = stub.Load({ module = true, game = game == "retail" and "retail" or nil, before = function()
+            spellWorld()
+            DaylightUIDB = nil
+            stub.modifiedClicks.SELFCAST = key
+            _G.GetModifiedClick = function(action) return stub.modifiedClicks[action] or "NONE" end
+        end })
+        spellWorld()
+        stub.modifiedClicks.SELFCAST = key
+        -- A test above may have left its own version behind.
+        _G.GetModifiedClick = function(action) return stub.modifiedClicks[action] or "NONE" end
+        return ns, ns.ClickCast
+    end
+
+    T.test("self-cast key: a spell on Alt + click lands on the player clicked, not on you (" .. game .. ")", function()
+        local ns, CC = start("ALT")
+        T.truthy(CC.Bind("alt", "LeftButton", 2061, "Flash Heal"))
+        T.truthy(CC.Bind("alt-shift", "Button5", 9472, "Flash Heal", "Rank 2"))
+        T.truthy(CC.Bind("shift", "RightButton", 139, "Renew"))
+        stub.RunTimers()
+        local raid = headerButton(ns.Raid.header, "DaylightUIRaidHeaderUnitButton1", "raid3")
+        for _, f in ipairs({ raid, ns.frames.target }) do
+            local unit = f:GetAttribute("unit")
+            local at, spell = landsOn(f, "LeftButton", "alt")
+            T.eq(at, unit, "Alt + Left click"); T.eq(spell, "Flash Heal")
+            at, spell = landsOn(f, "Button5", "alt-shift")
+            T.eq(at, unit, "Alt + Shift + Button 5"); T.eq(spell, "Flash Heal(Rank 2)", "still its own rank")
+            at, spell = landsOn(f, "RightButton", "shift")
+            T.eq(at, unit, "Shift + Right click"); T.eq(spell, "Renew")
+        end
+        T.eq(clickOn(raid, "RightButton", "shift"), "spell", "a click without the self-cast key stays a plain spell click")
+    end)
+
+    T.test("self-cast key: click-casts follow when the key is changed in the game's options (" .. game .. ")", function()
+        local ns, CC = start("ALT")
+        CC.Bind("alt", "LeftButton", 2061, "Flash Heal")
+        CC.Bind("shift", "RightButton", 139, "Renew")
+        stub.RunTimers()
+        stub.modifiedClicks.SELFCAST = "SHIFT"
+        stub.FireEvent("UPDATE_BINDINGS")
+        stub.RunTimers()
+        local f = ns.frames.target
+        T.eq((landsOn(f, "RightButton", "shift")), "target", "Shift is the self-cast key now")
+        T.eq((landsOn(f, "LeftButton", "alt")), "target")
+        T.eq(clickOn(f, "LeftButton", "alt"), "spell", "Alt is a plain spell click again")
+        T.isnil(f:GetAttribute("alt-macrotext1"), "nothing left behind")
+        stub.modifiedClicks.SELFCAST = "NONE"
+        stub.FireEvent("UPDATE_BINDINGS")
+        stub.RunTimers()
+        T.eq(clickOn(f, "RightButton", "shift"), "spell", "no self-cast key: every one is a plain spell click")
+    end)
+end
