@@ -442,3 +442,26 @@ T.test("retail data: right-click fishing is left out, since the pole is always w
     end
     T.truthy(row == nil or row.hidden(), "no dead switch")
 end)
+
+-- Retail ticket: a level 2 warrior on the Daylight Special profile (Rage color by
+-- stance on) got a half built player frame, no target frame and the game's own
+-- frames. Without a stance GetShapeshiftForm says 0, and asking about form 0 errors.
+T.test("retail data: a warrior with no stance yet still gets every unit frame", function()
+    local form, info = GetShapeshiftForm, GetShapeshiftFormInfo
+    local DUI, ns = stub.Load({ game = "retail", module = true, before = function()
+        RW.Player({ class = "WARRIOR", spec = 1 })
+        stub.units.player.powerToken, stub.units.player.power, stub.units.player.maxPower = "RAGE", 0, 100
+        _G.DaylightUIDB = { modules = { UnitFrames = { colors = { rageStance = true } } } }
+        _G.GetShapeshiftForm = function() return 0 end
+        _G.GetShapeshiftFormInfo = function(i)
+            if i < 1 then error("bad argument #1 to 'GetShapeshiftFormInfo' (outside of expected range)") end
+        end
+    end })
+    T.eq(DUI:Get("UnitFrames", "colors.rageStance"), true, "the switch is on")
+    for _, unit in ipairs({ "player", "target", "focus", "pet" }) do T.truthy(ns.frames[unit], unit) end
+    ns.UF.UpdateAll(ns.frames.player, true)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    stub.RunTimers()
+    _G.GetShapeshiftForm, _G.GetShapeshiftFormInfo = form, info
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
