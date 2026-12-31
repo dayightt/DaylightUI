@@ -1426,12 +1426,14 @@ end
 -- Each text is made lowercase once: a search goes through thousands of them on
 -- every letter typed.
 local low = {}
+-- The English without a context ("Move up@@distance"): players never see that part.
+local function english(text) return (string.gsub(text, "@@.*$", "")) end
 local function both(text)
     local s = low[text]
     if not s then
-        local shown = L[text]
-        s = string.lower(text)
-        if shown ~= text then s = s .. "\n" .. string.lower(shown) end
+        local plain, shown = english(text), L[text]
+        s = string.lower(plain)
+        if shown ~= plain then s = s .. "\n" .. string.lower(shown) end
         low[text] = s
     end
     return s
@@ -1465,7 +1467,7 @@ function Options.MatchesPick(item, query)
     local was = picked[item]
     if not was or was.pick ~= pick or was.label ~= label then
         was = { pick = pick, label = label,
-            low = string.lower(pick .. " " .. label .. "\n" .. L[pick] .. " " .. L[label]) }
+            low = string.lower(english(pick) .. " " .. english(label) .. "\n" .. L[pick] .. " " .. L[label]) }
         picked[item] = was
     end
     return string.find(was.low, query, 1, true) ~= nil
@@ -1669,7 +1671,7 @@ local function fit(item, q)
     local best = 4
     local label = type(item.label) == "string" and item.label or nil
     if not label then return best end
-    for _, name in ipairs({ label, L[label] }) do
+    for _, name in ipairs({ english(label), L[label] }) do
         local low = string.lower(name)
         local at = string.find(low, q, 1, true)
         if at == 1 then return 1 end
