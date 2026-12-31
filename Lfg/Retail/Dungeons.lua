@@ -353,7 +353,7 @@ local function held(page)
     if Queue.Leaving(page.cat) then return nil end
     local other = false
     for _, r in ipairs(page.randoms) do other = other or (not r.locked and free(r.info)) end
-    return Moment.Held({ random = page.view == "random", free = free(Queue.Info(page.pick)), other = other })
+    return Moment.Held({ random = page.view == "random", free = free(page.pick and Queue.Info(page.pick)), other = other })
 end
 
 -- The card -----------------------------------------------------------------------------
