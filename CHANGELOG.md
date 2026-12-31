@@ -1,17 +1,41 @@
 # DaylightUI 3.5.3
 
-A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds.
+A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds. Retail players all get Daylight UI's Social window now, and there's a round of fixes for both games.
+
+## Retail only
+
+### Changed
+- Social: Daylight UI's Social window is now on for everyone. Before, only new profiles had it, and for some players it never opened. If you like the game's own better, the button at the top of the window switches back
+
+### Fixed
+- Group finder: The Dungeons page opens again on a character with no random dungeon to queue for, instead of an error (thanks sam-coodu)
+- Housing: The scroll wheel turns decor and your house again while you edit your house. The last version only fixed this for some players
+
+## Forever only
+
+### Fixed
+- Controller: Closing the world map with the controller no longer gives an error about a blocked action
 
 ## Both games
 
+### New
+- Translations: The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)
+
 ### Changed
 - Performance: Logging in and reloading take less time, and there is less of a hitch after a loading screen
-- Performance: Less work for your computer in fights: Cooldown Manager icons, nameplates in big pulls, buff reminders and the boss timeline only update what changed
+- Performance: Less work for your computer in fights: picking a new target, Cooldown Manager icons, nameplates in big pulls, buff reminders, totems and the boss timeline only update what changed
 - Bags: Fewer little hitches while you sell, loot or put things in the bank, even with many bank tabs and characters
 - Guild: A big guild no longer slows the game down while its window is closed
 - Auction House: The prices it remembers take about half the memory. Your saved prices come along by themselves
 - Quests: Fewer little hitches while you quest in a group, loot or gain reputation
 - Spellbook and professions: Fewer little hitches when you change forms or level a profession
+
+### Fixed
+- Bags: Items you have to use for a quest no longer fade with a check mark as if no quest needs them
+- Click-casting: A spell on an Alt click goes to the party or raid member you click, not to yourself
+- Chat: Pressing Up in the chat box no longer brings back /outfit and /ginvite, which the game then blocked when you sent them
+- Chat: The name of the game's own chat tab no longer shows over Daylight UI's tabs
+- Cooldown Manager: Polymorph, Sap and spells like them show their time as a bar even when the enemy isn't your target
 
 # DaylightUI 3.5.2
 
