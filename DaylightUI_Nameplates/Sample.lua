@@ -101,6 +101,11 @@ Sample.ENEMY = {
         { icon = I .. "Spell_Shadow_CurseOfSargeras", time = "22s", left = 0.8, dispel = "Curse" },
         { icon = I .. "Ability_Gouge", time = "3s", left = 0.12, count = 3, dispel = "Bleed", refresh = true },
     },
+    otherDebuffs = {
+        { icon = I .. "Ability_Warrior_Sunder", time = "21s", left = 0.7, count = 5 },
+        { icon = I .. "Spell_Fire_Immolation", time = "9s", left = 0.6, dispel = "Magic" },
+        { icon = I .. "Spell_Shadow_AbominationExplosion", time = "15s", left = 0.8, dispel = "Magic" },
+    },
     cc = { { icon = I .. "Spell_Nature_Polymorph", time = "6s", dispel = "Magic" } },
     defensives = { { icon = I .. "Spell_Holy_DivineIntervention", time = "11s", dispel = "Magic" } },
     buffs = { { icon = I .. "Spell_Holy_PowerWordShield", time = "19s", dispel = "Magic" } },
@@ -250,7 +255,7 @@ Sample.PARTS = {
       move = { spot = { "comboPosition" }, only = { above = true, below = true } },
       size = { h = { "comboHeight" } } },
     { label = "Your debuffs", at = rowIcons("debuffs"),
-      keys = { "debuffs", "debuffSize", "maxDebuffs", "refreshGlow", "refreshColor", "debuffSwipe", "debuffSpot", "debuffGrow", "debuffX", "debuffY" },
+      keys = { "debuffs", "debuffSize", "debuffFilter", "maxDebuffs", "maxOtherDebuffs", "refreshGlow", "refreshColor", "debuffSwipe", "debuffSpot", "debuffGrow", "debuffX", "debuffY" },
       move = { spot = DEBUFF("Spot"), x = DEBUFF("X"), y = DEBUFF("Y"), outside = true }, size = { s = { "debuffSize" } } },
     { label = "Crowd control", at = rowIcons("cc"), keys = { "cc", "ccSize", "ccSpot", "ccX", "ccY" },
       move = { spot = CC("Spot"), x = CC("X"), y = CC("Y"), outside = true }, size = { s = { "ccSize" } } },
@@ -687,7 +692,11 @@ local function refresh(s, width, maxH)
     end
     Cast.ShowSample(p, Cast.Wanted(p) and not p.idle and u.cast or nil)
     if not friendly then Plate.Dim(p, true) end
-    Auras.ShowSample(p, "debuffs", (not friendly and c.debuffs) and first(u.debuffs, c.maxDebuffs) or NONE)
+    local debuffs = (not friendly and c.debuffs) and first(u.debuffs, c.maxDebuffs) or NONE
+    if debuffs ~= NONE and c.debuffFilter == "all" then
+        for _, aura in ipairs(first(u.otherDebuffs, c.maxOtherDebuffs)) do debuffs[#debuffs + 1] = aura end
+    end
+    Auras.ShowSample(p, "debuffs", debuffs)
     Auras.ShowSample(p, "cc", (not friendly and c.cc) and u.cc or NONE)
     Auras.ShowSample(p, "defensives", (not friendly and c.defensives) and u.defensives or NONE)
     Auras.ShowSample(p, "buffs", (not friendly and c.buffs) and first(u.buffs, c.maxBuffs) or NONE)

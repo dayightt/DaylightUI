@@ -1,7 +1,8 @@
 -- A plate's auras through the client's aura containers. Nothing reads aura data,
 -- so they stay current in combat. Placement is a setting (Plate.PlaceSpots); by
 -- default:
--- * your debuffs in a row centered above the name, growing both ways;
+-- * your debuffs in a row centered above the name, growing both ways, then other
+--   players' when picked (debuffFilter);
 -- * crowd control on the unit as one larger icon beside the bar's right end;
 -- * a big defensive (Divine Shield, Ice Block...) as one larger icon past it;
 -- * buffs you can purge or steal in a row above your debuffs, from the right end,
@@ -73,7 +74,8 @@ local DEFENSIVES = DUI.ForGame(
     { key = "big", filter = "HELPFUL|BIG_DEFENSIVE" })
 
 Auras.KINDS = {
-    debuffs = { key = "mine", filter = "HARMFUL|PLAYER|!CROWD_CONTROL" },
+    debuffs = { key = "mine", filter = "HARMFUL|PLAYER|!CROWD_CONTROL",
+        others = { key = "others", filter = "HARMFUL|!PLAYER|!CROWD_CONTROL" } },
     cc = { key = "cc", filter = "HARMFUL|CROWD_CONTROL" },
     defensives = DEFENSIVES,
     -- The client picks these from what you (and your group) can remove, so no spell
@@ -183,9 +185,10 @@ end
 
 -- The light on your debuffs once refreshing them loses no time (refreshGlow), as
 -- one string: a button is fitted again when it changes.
-local function refreshOf(what)
+-- Only on yours: nobody can refresh someone else's.
+local function refreshOf(what, others)
     local c = ns.cfg
-    if what ~= "debuffs" or c.refreshGlow ~= true then return nil end
+    if what ~= "debuffs" or others or c.refreshGlow ~= true then return nil end
     local k = c.refreshColor
     return string.format("%.3f %.3f %.3f", k[1], k[2], k[3])
 end
@@ -209,7 +212,7 @@ end
 -- The client works out the moment from the debuff itself and shows and hides the
 -- light, so nothing here ever reads it.
 local function fitRefresh(btn, b, size)
-    local want = refreshOf(b.what)
+    local want = refreshOf(b.what, b.others)
     if want and not b.light and btn.AddPandemicRegion then b.light = newLight(btn) end
     if b.light then
         if want and not b.refresh then
@@ -227,7 +230,8 @@ end
 
 -- Whether a button still has to be fitted to its size, border, sweep or light.
 local function stale(b, size, T)
-    return b.size ~= size or b.T ~= T or (b.cd ~= nil and b.swipe ~= swipeOf(b.what)) or b.refresh ~= refreshOf(b.what)
+    return b.size ~= size or b.T ~= T or (b.cd ~= nil and b.swipe ~= swipeOf(b.what))
+        or b.refresh ~= refreshOf(b.what, b.others)
 end
 
 local function sizeOf(what)
@@ -323,33 +327,57 @@ function Auras.Fit(p)
     end
 end
 
-local function groupLayout(what)
+local function groupLayout(what, index)
     local s = sizeOf(what)
-    return { layoutIndex = 1, elementWidth = s, elementHeight = heightOf(s), elementSpacing = Auras.GAP,
+    return { layoutIndex = index or 1, elementWidth = s, elementHeight = heightOf(s), elementSpacing = Auras.GAP,
              lineSpacing = Auras.GAP + math.ceil(timeSize(s) / 2) }
+end
+
+-- Adds group k to container c. The client makes its buttons right here, the only
+-- moment they can be styled in a battleground. Returns true once it's there.
+local function addGroup(p, c, k, index)
+    local what = c.kind
+    local ok, err = pcall(c.AddAuraGroup, c, k.key, k.filter, {
+        candidateFilters = k.candidateFilters,
+        sortMethod = AuraContainerSortMethod.ExpirationOnly,
+        sortDirection = AuraContainerSortDirection.Normal,
+        maxFrameCount = 0,
+        layout = groupLayout(what, index),
+        initializeFrame = function(btn)
+            initSquare(btn, what).others = index ~= nil
+            pcall(btn.SetTooltipAnchorPoint, btn, "ANCHOR_TOP")
+            c.buttons[#c.buttons + 1] = btn
+            fit(btn, sizeOf(what), p)
+        end,
+    })
+    if not ok then DUI.Print(string.format(DUI.L["Nameplate auras (%s): %s"], what, tostring(err))) end
+    return ok
+end
+
+-- How many debuffs from other players a plate shows.
+local function othersMax()
+    local c = ns.cfg
+    return c.debuffs and c.debuffFilter == "all" and c.maxOtherDebuffs or 0
+end
+
+-- Other players' debuffs come after yours in the same row. Their group is made only
+-- once they're wanted, so nobody else pays for ten more icons on every plate. One
+-- the client refused isn't asked for again.
+local function wantOthers(p, c)
+    if c.others == nil and othersMax() > 0 then
+        c.others = addGroup(p, c, Auras.KINDS.debuffs.others, 2)
+    end
+    return c.others == true
 end
 
 local function newContainer(p, what)
     local ok, c = pcall(CreateFrame, "AuraContainer", nil, p, "CustomAuraContainerTemplate")
     if not ok or not c then return nil end
     c:EnableMouse(false)
-    local k = Auras.KINDS[what]
     c.kind = what
     c.buttons = {}
-    local ok2, err = pcall(c.AddAuraGroup, c, k.key, k.filter, {
-        candidateFilters = k.candidateFilters,
-        sortMethod = AuraContainerSortMethod.ExpirationOnly,
-        sortDirection = AuraContainerSortDirection.Normal,
-        maxFrameCount = 0,
-        layout = groupLayout(what),
-        initializeFrame = function(btn)
-            initSquare(btn, what)
-            pcall(btn.SetTooltipAnchorPoint, btn, "ANCHOR_TOP")
-            c.buttons[#c.buttons + 1] = btn
-            fit(btn, sizeOf(what), p)
-        end,
-    })
-    if not ok2 then DUI.Print(string.format(DUI.L["Nameplate auras (%s): %s"], what, tostring(err))) end
+    addGroup(p, c, Auras.KINDS[what])
+    if what == "debuffs" then wantOthers(p, c) end
     return c
 end
 
@@ -390,9 +418,16 @@ function Auras.Place(f, what, at, p)
     flow(f, L.flowAnchor, L.hDir, L.vDir, L.line)
 end
 
+-- How many icons fit on one line of a row.
+local function perLine(size, line)
+    return math.max(1, math.floor((line + Auras.GAP) / (size + Auras.GAP)))
+end
+
 -- A row's footprint: across, every icon it can show; up, an icon with its time
--- above it (crowd control: just the icon).
-function Auras.Room(what)
+-- above it (crowd control: just the icon). With other players' debuffs the row
+-- often fills a second line, so every line it can take is counted, each at most
+-- `line` wide.
+function Auras.Room(what, line)
     local c = ns.cfg
     local s = sizeOf(what)
     local n = 1
@@ -402,6 +437,13 @@ function Auras.Room(what)
     n = math.max(1, tonumber(n) or 1)
     local single = what == "cc" or what == "defensives"
     local up = heightOf(s) + (single and 0 or math.ceil(timeSize(s) / 2))
+    local others = what == "debuffs" and othersMax() or 0
+    if others > 0 and line then
+        n = n + others
+        local per = perLine(s, line)
+        up = up + (math.ceil(n / per) - 1) * (heightOf(s) + groupLayout(what).lineSpacing)
+        n = math.min(n, per)
+    end
     return n * s + (n - 1) * Auras.GAP, up
 end
 
@@ -413,6 +455,10 @@ function Auras.Layout(p)
     if d then
         call(d, "SetAuraGroupLayout", "mine", groupLayout("debuffs"))
         call(d, "SetAuraGroupMaxFrameCount", "mine", cfg.debuffs and cfg.maxDebuffs or 0)
+        if wantOthers(p, d) then
+            call(d, "SetAuraGroupLayout", "others", groupLayout("debuffs", 2))
+            call(d, "SetAuraGroupMaxFrameCount", "others", othersMax())
+        end
     end
     local cc = a.cc
     if cc then
@@ -509,20 +555,22 @@ function Auras.ShowSample(p, what, list)
     -- and filled from the end it grows away from.
     local at = p.spotAt and p.spotAt[what]
     if at then Auras.Place(row, what, at, p) end
-    row:SetSize(n * size + (n - 1) * gap, h)
     local fromRight = at ~= nil and at.L.hDir == "Left"
+    local down = at ~= nil and at.L.vDir == "Down"
+    local per = at and at.L.line and perLine(size, at.L.line) or n
+    local step = h + groupLayout(what).lineSpacing
+    local across = math.min(n, per)
+    row:SetSize(across * size + (across - 1) * gap, h + (math.ceil(n / per) - 1) * step)
+    local corner = (down and "TOP" or "BOTTOM") .. (fromRight and "RIGHT" or "LEFT")
     for i, aura in ipairs(list) do
         local btn = row.icons[i] or newSample(row, what)
         row.icons[i] = btn
         local b = buttons[btn]
         fitNow(btn, size, p)
         btn:ClearAllPoints()
-        local x = (i - 1) * (size + gap)
-        if fromRight then
-            btn:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -x, 0)
-        else
-            btn:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", x, 0)
-        end
+        local x = (i - 1) % per * (size + gap)
+        local y = math.floor((i - 1) / per) * step
+        btn:SetPoint(corner, row, corner, fromRight and -x or x, down and -y or y)
         local col = Auras.DispelColor(aura.dispel or "None") or Auras.NO_DISPEL
         b.edge:SetVertexColor(Style.Soften(col[1], col[2], col[3]))
         if b.halo then

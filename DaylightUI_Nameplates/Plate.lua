@@ -2860,7 +2860,7 @@ local function room(p, piece, c, w, h)
         on = not p.friendly and all[piece] == true
     end
     if not on then return false end
-    return true, ns.Auras.Room(piece)
+    return true, ns.Auras.Room(piece, w)
 end
 
 -- The side of a spot's anchor point ("LEFT", "RIGHT" or "" for centered).

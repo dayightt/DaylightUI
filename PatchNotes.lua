@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", new = {
+        { "Nameplates", "Nameplates can show other players' debuffs too, after your own. Off until you set Debuff filter to Mine first, then others under Nameplates > Auras", "both" },
+    }, fixed = {
         { "Action bars", "Action Bar 1 no longer turns into a copy of another bar that's already up, which kept rogues from seeing their Stealth buttons", "both" },
         { "Unit frames", "A new warrior without a stance yet gets Daylight UI's player and target frames again with Rage color by stance on (the Daylight Special profile). Before, they were left half built with the game's own frames on top", "retail" },
         { "NPC window", "A quest shows its level the first time you see it, not only after you close it and talk to the NPC again", "both" },
