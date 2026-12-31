@@ -12,13 +12,15 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", changed = {
+    { version = "Unreleased" },
+    { version = "3.5.3", date = "2026-12-30", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds.", changed = {
         { "Performance", "Logging in and reloading take less time, and there is less of a hitch after a loading screen", "both" },
         { "Performance", "Less work for your computer in fights: Cooldown Manager icons, nameplates in big pulls, buff reminders and the boss timeline only update what changed", "both" },
         { "Bags", "Fewer little hitches while you sell, loot or put things in the bank, even with many bank tabs and characters", "both" },
         { "Guild", "A big guild no longer slows the game down while its window is closed", "both" },
         { "Auction House", "The prices it remembers take about half the memory. Your saved prices come along by themselves", "both" },
         { "Quests", "Fewer little hitches while you quest in a group, loot or gain reputation", "both" },
+        { "Spellbook and professions", "Fewer little hitches when you change forms or level a profession", "both" },
     } },
     { version = "3.5.2", date = "2026-12-30", summary = "Retail gets the flight timer, tidier item tooltips and can show the parts of the map you haven't explored yet. In both games, poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.", new = {
         { "Flight timer", "The flight timer now works on retail: where you're going and the time left while you fly, and how long a flight takes when you point at it on the flight map. Many times come from players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer", "retail" },
