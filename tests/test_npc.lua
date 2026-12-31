@@ -3104,3 +3104,37 @@ for _, game in ipairs({ "forever", "retail" }) do
         for i = 2, #hits do T.falsy(hits[i]:IsShown(), "spot " .. i .. " is away") end
     end)
 end
+
+-- Forever ticket: a quest met for the first time showed no level until the page was
+-- closed and opened again. The client answers level 0 for a quest it hasn't loaded.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("npc: a quest seen for the first time gets its level once the game has loaded it (" .. game .. ")", function()
+        stub.Load({ before = NW.world({}), game = game ~= "forever" and game or nil })
+        local N = stub.npc.Window
+        local quest = NW.Candles({ questID = 4321 })
+        NW.Quest("DETAIL", quest)
+        frame()
+        local function title() return N.frame.pages.talk.pieces[1].text:GetText() end
+        T.eq(title(), "Kobold Candles", "not loaded yet")
+        T.deq(NW.Calls("RequestLoadQuestByID"), { { 4321 } }, "the game is asked for it")
+        stub.FireEvent("QUEST_DATA_LOAD_RESULT", 999, true)
+        frame()
+        T.eq(title(), "Kobold Candles", "another quest's answer changes nothing")
+        quest.level = 13
+        stub.FireEvent("QUEST_DATA_LOAD_RESULT", 4321, true)
+        frame()
+        T.truthy(title():find("|c%x+13|r$"), "the level is there: " .. title())
+        for _ = 1, 5 do stub.FireEvent("QUEST_DATA_LOAD_RESULT", 4321, true); frame() end
+        T.eq(#NW.Calls("RequestLoadQuestByID"), 1, "asked once")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+T.test("npc: a quest the game never has a level for is asked for once and keeps its page", function()
+    local N = load()
+    NW.Quest("DETAIL", NW.Candles({ questID = 4321 }))
+    frame()
+    for _ = 1, 5 do stub.FireEvent("QUEST_DATA_LOAD_RESULT", 4321, false); frame() end
+    T.eq(#NW.Calls("RequestLoadQuestByID"), 1)
+    T.eq(N.frame.pages.talk.pieces[1].text:GetText(), "Kobold Candles")
+end)
