@@ -3962,6 +3962,20 @@ function stub.PressKey(key)
     local fn = stub.commands and stub.commands[cmd]
     if fn then stub.Key(fn) end
 end
+-- A notch of the wheel with the mouse over a frame. The nearest frame from there
+-- up that takes the wheel keeps it, whether or not its script does anything with
+-- it, and only a wheel nobody took runs its key binding.
+function stub.WheelOver(frame, delta)
+    while frame do
+        if frame:IsMouseWheelEnabled() then
+            local fn = frame:GetScript("OnMouseWheel")
+            if fn then fn(frame, delta) end
+            return
+        end
+        frame = frame:GetParent()
+    end
+    stub.PressKey(delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN")
+end
 _G.ClearOverrideBindings = function(owner)
     blockedInCombat("ClearOverrideBindings")
     for k, v in pairs(stub.overrides) do if v.owner == owner then stub.overrides[k] = nil end end

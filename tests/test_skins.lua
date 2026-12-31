@@ -4436,6 +4436,42 @@ T.test("window scale: Ctrl + wheel sizes a game window, kept and put back, never
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The house editor is a see-through panel over the whole screen (area "full",
+-- Blizzard_HouseEditorRegistration.lua), and the game turns a piece of decor or
+-- the house through the wheel's key binding (HOUSING_BASICDECOR_ROTATELEFT). Once
+-- the panel itself took the wheel, for Ctrl + wheel sizing, that binding never ran.
+T.test("window scale: the wheel still turns things in the house editor", function()
+    stub.Load({ game = "retail", skins = true, before = function() stub.PanelManager({}) end })
+    local turned = 0
+    stub.bindings.HOUSING_BASICDECOR_ROTATELEFT = { "MOUSEWHEELUP" }
+    stub.bindings.HOUSING_BASICDECOR_ROTATERIGHT = { "MOUSEWHEELDOWN" }
+    stub.commands = {
+        HOUSING_BASICDECOR_ROTATELEFT = function() turned = turned + 1 end,
+        HOUSING_BASICDECOR_ROTATERIGHT = function() turned = turned - 1 end,
+    }
+    local editor = CreateFrame("Frame", "HouseEditorFrame", UIParent)
+    editor:SetAllPoints(UIParent)
+    editor:Hide()
+    local overlay = CreateFrame("Frame", nil, editor) -- the game's own, under the mouse while a piece is held
+    overlay:SetAllPoints(editor)
+    UIPanelWindows.HouseEditorFrame = { area = "full", pushable = 0 }
+    local side = CreateFrame("Frame", "DemoGamePanel", UIParent)
+    UIPanelWindows.DemoGamePanel = { area = "left" }
+    stub.FireEvent("ADDON_LOADED", "Blizzard_HouseEditor")
+    stub.RunTimers()
+    ShowUIPanel(editor)
+    stub.RunTimers()
+    stub.WheelOver(overlay, 1)
+    T.eq(turned, 1, "wheel up turns it left")
+    stub.WheelOver(overlay, -1)
+    stub.WheelOver(overlay, -1)
+    T.eq(turned, -1, "wheel down turns it right")
+    T.truthy(side:IsMouseWheelEnabled(), "an ordinary window is still sized with Ctrl + wheel")
+    stub.commands = nil
+    UIPanelWindows.HouseEditorFrame, UIPanelWindows.DemoGamePanel = nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- When the UI scale changes (the client puts its own on just after login), the
 -- game sets every open panel back to scale 1 through its panel delegate, which
 -- calls no UpdateUIPanelPositions. The Escape menu opened then grew to the

@@ -19,6 +19,10 @@ ns.WindowScale = Scale
 Scale.STEP, Scale.MIN, Scale.MAX = 0.05, 0.5, 1.5
 -- The world map has its own corner grip.
 Scale.SKIP = { WorldMapFrame = true }
+-- The house editor covers the whole screen, and the game turns decor and the
+-- house with the wheel's key binding. A frame that takes the wheel keeps it from
+-- every binding, so this one never does.
+Scale.NO_WHEEL = { HouseEditorFrame = true }
 
 local cfg
 local hooked = {}   -- [name] = frame
@@ -127,10 +131,12 @@ local function hook(name, f)
     if hooked[name] or Scale.SKIP[name] then return end
     if type(f) ~= "table" or type(f.EnableMouseWheel) ~= "function" or type(f.HookScript) ~= "function" then return end
     hooked[name] = f
-    f:EnableMouseWheel(true)
-    f:HookScript("OnMouseWheel", function(_, delta)
-        if IsControlKeyDown and IsControlKeyDown() then Scale.Wheel(name, delta) end
-    end)
+    if not Scale.NO_WHEEL[name] then
+        f:EnableMouseWheel(true)
+        f:HookScript("OnMouseWheel", function(_, delta)
+            if IsControlKeyDown and IsControlKeyDown() then Scale.Wheel(name, delta) end
+        end)
+    end
     f:HookScript("OnShow", function() Scale.Apply(name) end)
     Scale.Apply(name)
 end

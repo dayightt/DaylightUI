@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Window skins", "The scroll wheel turns decor and your house again while you edit your house, for everyone this time", "retail" },
+    } },
     { version = "3.5.3", date = "2026-12-30", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds.", changed = {
         { "Performance", "Logging in and reloading take less time, and there is less of a hitch after a loading screen", "both" },
         { "Performance", "Less work for your computer in fights: Cooldown Manager icons, nameplates in big pulls, buff reminders and the boss timeline only update what changed", "both" },
