@@ -132,6 +132,7 @@ Donators.LIST = {
     "Smaptastic",
     "Kevin",
     "Jeremiah",
+    "Ridu",
     "Hugo",
     "Patrick",
     "sam",
