@@ -22,7 +22,7 @@ List.EDGE = 12
 List.TOP = 76         -- height of search and chips
 List.SEARCH_Y = 10    -- search row (Rarity colors beside it)
 List.CHIPS_Y = 46     -- chip row (a second row below when Slot doesn't fit)
-List.EVENTS = { "TRADE_SKILL_LIST_UPDATE", "BAG_UPDATE_DELAYED", "NEW_RECIPE_LEARNED", "GET_ITEM_INFO_RECEIVED",
+List.EVENTS = { "TRADE_SKILL_LIST_UPDATE", "BAG_UPDATE_DELAYED", "NEW_RECIPE_LEARNED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
     "TRADE_SKILL_FAVORITES_CHANGED", "TRACKED_RECIPE_UPDATE", "PLAYER_TALENT_UPDATE", "SKILL_LINES_CHANGED" }
 List.ITEM_WAIT = 0.2  -- s to let item info settle before re-reading the list
 
@@ -581,7 +581,7 @@ end
 -- recipes changed. A skill point reads their colors again (Data.Reskill), and
 -- anything else only the counts (Data.Same).
 function List.OnEvent(event, itemID, success)
-    if event == "GET_ITEM_INFO_RECEIVED" then
+    if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
         local pane = List.pane
         if pane and pane:IsVisible() and ns.Data.Arrived(itemID, success) then List.Soon(List.ITEM_WAIT) end
     elseif event == "BAG_UPDATE_DELAYED" then

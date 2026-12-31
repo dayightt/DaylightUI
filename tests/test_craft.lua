@@ -2734,3 +2734,46 @@ T.test("craft on a controller: A on a tab, LB and RB cast the profession's spell
     frame(20)
     T.eq(f.title:GetText(), "Herbalism", "LB goes back")
 end)
+
+-- Forever ticket: Lesser Mana Oil showed Purple Lotus with no name, even with the
+-- mouse on it. A big list asks for many items at once; one the game turned down was
+-- never waited for again.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("craft: a material the game turned down at first gets its name when it loads later (" .. game .. ")", function()
+        stub.Load({ before = PW.world(), game = game ~= "forever" and game or nil })
+        local ns = stub.craft
+        local missing, real, request = true, C_Item.GetItemNameByID, C_Item.RequestLoadItemDataByID
+        local asked = 0
+        C_Item.GetItemNameByID = function(id, ...)
+            if missing and id == 2589 then return nil end
+            return real(id, ...)
+        end
+        C_Item.RequestLoadItemDataByID = function(id) if id == 2589 then asked = asked + 1 end end
+        open(ns)
+        local function named() return (ns.List.lines[104].sub:GetText() or ""):find("Linen Cloth", 1, true) ~= nil end
+        T.falsy(named(), "not loaded")
+        stub.FireEvent("GET_ITEM_INFO_RECEIVED", 2589, false)
+        stub.FireEvent("ITEM_DATA_LOAD_RESULT", 2589, false)
+        frame(3)
+        T.eq(asked, 1, "asked for again")
+        missing = false
+        stub.FireEvent("ITEM_DATA_LOAD_RESULT", 2589, true)
+        frame(3)
+        T.truthy(named(), "its name is there")
+        for _ = 1, 20 do stub.FireEvent("GET_ITEM_INFO_RECEIVED", 2589, false); frame(2) end
+        T.eq(asked, 1, "loaded: never asked for again")
+        C_Item.GetItemNameByID, C_Item.RequestLoadItemDataByID = real, request
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+T.test("craft: an item the game never has is asked for a few times, then left alone", function()
+    local ns = load()
+    local real, request, asked = C_Item.GetItemNameByID, C_Item.RequestLoadItemDataByID, 0
+    C_Item.GetItemNameByID = function(id, ...) if id ~= 2589 then return real(id, ...) end end
+    C_Item.RequestLoadItemDataByID = function(id) if id == 2589 then asked = asked + 1 end end
+    open(ns)
+    for _ = 1, 20 do stub.FireEvent("GET_ITEM_INFO_RECEIVED", 2589, false); frame(2) end
+    C_Item.GetItemNameByID, C_Item.RequestLoadItemDataByID = real, request
+    T.eq(asked, ns.Data.ITEM_TRIES)
+end)

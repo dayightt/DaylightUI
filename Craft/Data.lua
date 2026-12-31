@@ -262,10 +262,28 @@ end
 -- few times per item: an item the server never sends (or sends without a name)
 -- would otherwise read the whole list again every time it answers, and asking
 -- for its name again makes it answer again.
+-- A big list asks for many items at once and the game can turn some down. Such an
+-- item is asked for again a little later, and still waited for: it may load for
+-- another reason, like the mouse on it.
+Data.ASK_AGAIN = 2   -- seconds
+local asked, asking = {}, {}   -- itemID -> times asked again; -> true while one is due
+local function askAgain(itemID)
+    local load = C_Item and C_Item.RequestLoadItemDataByID
+    if type(load) ~= "function" or asking[itemID] or (asked[itemID] or 0) >= Data.ITEM_TRIES then return end
+    asking[itemID], asked[itemID] = true, (asked[itemID] or 0) + 1
+    C_Timer.After(Data.ASK_AGAIN, function()
+        asking[itemID] = nil
+        if Data.waits[itemID] then load(itemID) end
+    end)
+end
+
 function Data.Arrived(itemID, success)
     if type(itemID) ~= "number" or DUI.IsSecret(itemID) or not Data.waits[itemID] then return false end
+    if success == false then
+        askAgain(itemID)
+        return false
+    end
     Data.waits[itemID] = nil
-    if success == false then return false end
     local n = (Data.tries[itemID] or 0) + 1
     Data.tries[itemID] = n
     return n <= Data.ITEM_TRIES
