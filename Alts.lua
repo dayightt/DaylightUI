@@ -4,9 +4,9 @@ local L = DUI.L
 -- Other characters on this account: their gold (gold data text), their bags
 -- and bank (the bag viewer) and their names for the mail window. A deleted,
 -- renamed or moved character would linger in those lists forever, so the gold
--- text and the bag chest both open Alts.Menu to remove one. Its gold, bags and
--- mail name go, and it's marked `forgotten` so the lists that only know it by
--- its profile choice (the profiles page, the setup guide) leave it out too. A
+-- text and the bag chest both open Alts.Menu to remove one, and the mail window
+-- removes the name you right-click. Its gold, bags and mail name go, and it's
+-- marked `forgotten` so the lists that only know it by its profile choice (the profiles page, the setup guide) leave it out too. A
 -- character who still exists keeps their profile and setup, and is added back
 -- on their next login.
 local Alts = {}
@@ -114,25 +114,39 @@ function Alts.List()
     return out
 end
 
+-- Is `who`, a name as written in a letter's To box, the saved character `key`?
+-- Retail takes the name alone for someone on the writer's own realm (`realm`),
+-- and Name-Realm for anyone, with the realm's spaces and hyphens left out.
+function Alts.Named(key, who, realm)
+    local chars = DUI.DB.Root().characters
+    local c = type(chars) == "table" and chars[key]
+    if type(c) ~= "table" or type(key) ~= "string" or type(who) ~= "string" then return false end
+    who = who:lower()
+    if type(c.mailName) == "string" and c.mailName:lower() == who then return true end
+    local name, home = key:match("^(.-)%-(.*)$")
+    if not name then return false end
+    if not DUI.IS_RETAIL then return name:lower() == who end
+    if name:lower() == who then return home == realm end
+    return (name .. "-" .. home:gsub("[%s%-]", "")):lower() == who
+end
+
 -- Never yourself, since you'd be re-added right away. Its name also leaves
 -- every character's recent mail names. Fires CharacterForgotten.
 function Alts.Forget(key)
     local chars = DUI.DB.Root().characters
     local c = type(chars) == "table" and chars[key]
     if key == DUI.DB.CharKey() or type(c) ~= "table" then return false end
-    local mailName = c.mailName
-    c.money, c.inventory, c.mailName = nil, nil, nil
-    c.forgotten = true
-    if type(mailName) == "string" then
-        for _, other in pairs(chars) do
-            local recent = type(other) == "table" and other.mailRecent
-            if type(recent) == "table" then
-                for i = #recent, 1, -1 do
-                    if recent[i] == mailName then table.remove(recent, i) end
-                end
+    for otherKey, other in pairs(chars) do
+        local recent = type(other) == "table" and other.mailRecent
+        if type(recent) == "table" then
+            local realm = type(otherKey) == "string" and otherKey:match("%-(.*)$") or nil
+            for i = #recent, 1, -1 do
+                if Alts.Named(key, recent[i], realm) then table.remove(recent, i) end
             end
         end
     end
+    c.money, c.inventory, c.mailName = nil, nil, nil
+    c.forgotten = true
     DUI.Fire("CharacterForgotten", key)
     return true
 end

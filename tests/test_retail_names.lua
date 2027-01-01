@@ -105,6 +105,26 @@ T.test("retail mail: a one-word name and Name-Realm are sent, and your own name 
     T.eq(#MW.Calls("SendMail"), 2, "an empty name is still refused")
 end)
 
+T.test("retail mail: removing a character takes its short name too, but not a namesake on another realm", function()
+    retail(MW.world({ letters = {}, money = 10000 }))
+    local ns = stub.mail
+    local DUI = DaylightUI
+    local chars = DUI.DB.Root().characters
+    local realm = DUI.DB.CharKey():match("%-(.*)$")
+    local key = "Beorn-" .. realm
+    chars[key] = { mailName = "Beorn-" .. realm, money = 5 }
+    chars["Far-Argent Dawn"] = { mailName = "Far-ArgentDawn", mailRecent = { "Beorn", "Beorn-" .. realm } }
+    for _, n in ipairs({ "Beorn-Proudmoore", "beorn", "Beorn" }) do ns.Send.Remember(n) end
+    T.eq(ns.Send.AltKey("Beorn"), key, "the short name is that character")
+    T.isnil(ns.Send.AltKey("Beorn-Proudmoore"))
+    T.truthy(DUI.Alts.Forget(key))
+    T.deq(ns.Send.Recent(), { "Beorn-Proudmoore" })
+    T.deq(chars["Far-Argent Dawn"].mailRecent, { "Beorn" }, "written from another realm, it's someone else")
+    _G.C_AutoComplete = { GetAutoCompleteResults = function() return { { name = "Beorn", priority = 4 }, { name = "Beornik", priority = 4 } } end }
+    T.deq(ns.Send.Names("beo"), { "Beorn-Proudmoore", "Beornik" }, "the game can't suggest it back")
+    _G.C_AutoComplete = nil
+end)
+
 T.test("forever names: first and last as before, and one word in To is still refused", function()
     local DUI = stub.Load({ before = function()
         stub.units.target = { name = "Jaina", lastName = "Proudmoore", isPlayer = true, class = "MAGE" }

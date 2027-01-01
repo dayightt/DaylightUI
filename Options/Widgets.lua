@@ -4646,7 +4646,8 @@ end
 
 -- Autocomplete list under a W.Input, in the menu's look. Never takes the
 -- box's focus and has no catcher, so clicks elsewhere still work.
--- suggest(text, cursor) -> nil | { { insert, from, to, label, note } }.
+-- suggest(text, cursor) -> nil | { { insert, from, to, label, note, onRight } }.
+-- onRight() runs on a right-click, after the list closes.
 -- insert replaces text:sub(from, to) (1-based, inclusive). label is drawn
 -- with the typed part in the accent, note small on the right.
 -- Up/Down move, Tab or Enter fill, Esc closes. Enter with nothing open runs
@@ -4707,8 +4708,15 @@ function W.Complete(input, suggest)
         r:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -(4 + (i - 1) * MENU_ROW))
         r:SetPoint("TOPRIGHT", c, "TOPRIGHT", 0, -(4 + (i - 1) * MENU_ROW))
         -- On mouse down, not up: otherwise the box loses focus on the same press.
-        r:RegisterForClicks("LeftButtonDown")
-        r:SetScript("OnClick", function()
+        r:RegisterForClicks("LeftButtonDown", "RightButtonDown")
+        r:SetScript("OnClick", function(_, button)
+            if button == "RightButton" then
+                local s = c.list[i]
+                if not (isOpen and s and s.onRight) then return end
+                DUI.Sound.Play("click")
+                c:Close()
+                return s.onRight()
+            end
             DUI.Sound.Play("click")
             fill(i)
             if input.SetFocus then input:SetFocus() end

@@ -86,6 +86,55 @@ function Send.Alts()
     return out
 end
 
+-- The first other character that goes by this name and passes `want`, by its key.
+local function characterNamed(name, want)
+    local own = DUI.DB.CharKey()
+    local realm = own and own:match("%-(.*)$")
+    local chars = DUI.DB.Root().characters
+    for key, c in pairs(type(chars) == "table" and chars or {}) do
+        if key ~= own and type(c) == "table" and want(c) and DUI.Alts.Named(key, name, realm) then return key end
+    end
+end
+
+-- The player's own character behind a name, or nil.
+function Send.AltKey(name)
+    return characterNamed(name, function(c) return not DUI.Alts.Forgotten(c) end)
+end
+
+-- Can this name be removed? Only the recent names and the player's own characters
+-- are kept here. The client's suggestions come from the game's own memory.
+function Send.Removable(name)
+    for _, n in ipairs(Send.Recent()) do if n == name then return true end end
+    return Send.AltKey(name) ~= nil
+end
+
+-- Takes a name off the list. One of the player's own characters leaves the gold and
+-- bags lists too, as removing it there does.
+function Send.Remove(name)
+    local key = Send.AltKey(name)
+    if key then DUI.Alts.Forget(key) end   -- its CharacterForgotten lays the chips out again
+    local list = Send.Recent()
+    for i = #list, 1, -1 do if list[i] == name then table.remove(list, i) end end
+    Send.Chips()
+end
+
+-- A right-click on a name.
+function Send.NameMenu(owner, name)
+    if not Send.Removable(name) then return end
+    W().HideTooltip()
+    local keys = { "title" }
+    local values = { title = name, remove = REMOVE or L["Remove"] }
+    local alt = Send.AltKey(name) ~= nil
+    if alt then
+        keys[2], keys[3] = "lists", "back"
+        values.lists = L["Leaves your gold and bags lists too."]
+        values.back = L["They come back if you log in on them."]
+    end
+    keys[#keys + 1] = "remove"
+    W().OpenMenu(owner, keys, values, nil, function(k) if k == "remove" then Send.Remove(name) end end, nil,
+        { titles = { title = true }, hints = { lists = true, back = true }, confirm = alt and { remove = true } or nil })
+end
+
 -- The form
 
 local function copper(page)
@@ -422,7 +471,10 @@ function Send.Names(text)
     end
     for _, n in ipairs(Send.Recent()) do add(n) end
     for _, n in ipairs(Send.Alts()) do add(n) end
-    for _, n in ipairs(Send.Suggested(text)) do add(n) end
+    -- The game still knows a character removed by hand.
+    for _, n in ipairs(Send.Suggested(text)) do
+        if not seen[n] and matches(n, typed) and not characterNamed(n, DUI.Alts.Forgotten) then add(n) end
+    end
     return names
 end
 
@@ -446,10 +498,20 @@ function Send.Chips(page)
         local b = page.chips[i]
         if not b then
             b = W().Chip(page, n)
-            b:SetScript("OnClick", function(self) Send.Pick(self.name) end)
+            b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            b:SetScript("OnClick", function(self, button)
+                if button == "RightButton" then return Send.NameMenu(self, self.name) end
+                Send.Pick(self.name)
+            end)
+            b:HookScript("OnEnter", function(self)
+                if Send.Removable(self.name) and not DUI.Pad.On() then
+                    W().Tooltip(self, self.name, L["Right-click to remove"])
+                end
+            end)
+            b:HookScript("OnLeave", function() W().HideTooltip() end)
             page.chips[i] = b
         end
-        b.name = n
+        b.name, b.mailName = n, n
         b.text:SetText(n)
         b.FitWidth()
         if x + b:GetWidth() > room then b:Hide(); break end   -- a new chip starts shown
@@ -560,6 +622,7 @@ function Send.Build(page)
     page:SetScript("OnShow", function() call(SetSendMailShowing, true) end)
     page:SetScript("OnHide", function() call(SetSendMailShowing, false) end)
     DUI.On("PadChanged", function() if page:IsVisible() then Send.Render(page) end end)
+    DUI.On("CharacterForgotten", function() if page:IsVisible() then Send.Chips(page) end end)
     DUI.RegisterEvent("MAIL_SEND_INFO_UPDATE", function() if page:IsVisible() then Send.Render(page) end end)
     DUI.RegisterEvent("MAIL_SEND_SUCCESS", sent)
     DUI.RegisterEvent("MAIL_FAILED", refused)
@@ -624,7 +687,10 @@ function Send.Keys(page)
     page.subject:SetScript("OnEnterPressed", function() page.body:SetFocus() end)
     page.complete = W().Complete(page.to, function(text)
         local out = {}
-        for _, n in ipairs(Send.Names(text)) do out[#out + 1] = { insert = n, from = 1, to = #text, label = n } end
+        for _, n in ipairs(Send.Names(text)) do
+            out[#out + 1] = { insert = n, from = 1, to = #text, label = n,
+                onRight = Send.Removable(n) and function() Send.NameMenu(page.to, n) end or nil }
+        end
         return out
     end)
 end

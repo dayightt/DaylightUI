@@ -1189,6 +1189,110 @@ T.test("send: typing filters the chips by first or last name, with the client's 
     _G.C_AutoComplete = nil
 end)
 
+-- The menus a right-click on a name opens, caught instead of drawn.
+local function catchMenu(fn)
+    local menu
+    local was = DaylightUI.Widgets.OpenMenu
+    DaylightUI.Widgets.OpenMenu = function(owner, keys, values, _, onPick, _, opts)
+        menu = { owner = owner, keys = keys, values = values, pick = onPick, opts = opts or {} }
+    end
+    fn()
+    DaylightUI.Widgets.OpenMenu = was
+    return menu
+end
+local function chipOf(page, name)
+    for _, b in ipairs(page.chips) do if b:IsShown() and b.name == name then return b end end
+end
+
+T.test("send: a right-click on an old character's name removes it, and the game can't suggest it back", function()
+    local ns = load({ letters = {} })
+    local chars = DaylightUI.DB.Root().characters
+    local realm = (DaylightUI.DB.CharKey() or ""):match("%-(.*)$") or ""
+    local key = "Mybank Vaultkeeper-" .. realm
+    chars[key] = { mailName = "Mybank Vaultkeeper", money = 5, install = "installed" }
+    chars["Other Alt-" .. realm] = { mailName = "Other Alt", mailRecent = { "Mybank Vaultkeeper", "Brannoc Ironhide" } }
+    ns.Send.Remember("Mybank Vaultkeeper")
+    _G.C_AutoComplete = { GetAutoCompleteResults = function(text)
+        if ("mybank"):sub(1, #text) == text:lower() then return { { name = "Mybank Vaultkeeper", priority = 4 } } end
+        return {}
+    end }
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    local chip = chipOf(page, "Mybank Vaultkeeper")
+    T.truthy(chip, "there to start with")
+    local menu = catchMenu(function() chip:GetScript("OnClick")(chip, "RightButton") end)
+    T.eq(page.to:GetText() or "", "", "a right-click doesn't fill To")
+    T.truthy(menu, "it opens a menu")
+    T.truthy(menu.opts.confirm.remove, "asks first")
+    menu.pick("remove")
+    frame(5)
+    T.eq(table.concat(chipNames(page), ","), "Other Alt", "gone from the names at once")
+    T.isnil(chars[key].mailName)
+    T.eq(chars[key].install, "installed", "its setup stays")
+    T.deq(chars["Other Alt-" .. realm].mailRecent, { "Brannoc Ironhide" }, "and from the others' recent names")
+    typeTo(page, "my")
+    T.eq(table.concat(chipNames(page), ","), "", "typing doesn't bring it back")
+    T.falsy(page.complete:IsOpen(), "nor the list under To")
+    ns.Send.Remember("Mybank Vaultkeeper")
+    typeTo(page, "my")
+    T.eq(table.concat(chipNames(page), ","), "Mybank Vaultkeeper", "until you write to it again")
+    _G.C_AutoComplete = nil
+end)
+
+T.test("send: a right-click removes a recent name, and does nothing on the game's own suggestion", function()
+    local ns = load({ letters = {} })
+    ns.Send.Remember("Brannoc Ironhide")
+    ns.Send.Remember("Ysella Brightwind")
+    _G.C_AutoComplete = { GetAutoCompleteResults = function() return { { name = "Bri Oak", priority = 4 } } end }
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    typeTo(page, "br")
+    local theirs = chipOf(page, "Bri Oak")
+    T.truthy(theirs)
+    T.isnil(catchMenu(function() theirs:GetScript("OnClick")(theirs, "RightButton") end), "nothing saved to remove")
+    T.eq(page.to:GetText(), "br")
+    local mine = chipOf(page, "Brannoc Ironhide")
+    catchMenu(function() mine:GetScript("OnClick")(mine, "RightButton") end).pick("remove")
+    T.deq(ns.Send.Recent(), { "Ysella Brightwind" })
+    T.isnil(chipOf(page, "Brannoc Ironhide"))
+    _G.C_AutoComplete = nil
+end)
+
+T.test("send: the list under To removes a name with a right-click too, and a left-click still fills", function()
+    local ns = load({ letters = {} })
+    ns.Send.Remember("Brannoc Ironhide")
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    typeTo(page, "bra")
+    local row = page.complete.rows[1]
+    local menu = catchMenu(function() row:GetScript("OnClick")(row, "RightButton") end)
+    T.truthy(menu, "a menu")
+    T.eq(page.to:GetText(), "bra", "not filled in")
+    T.falsy(page.complete:IsOpen(), "the list makes way for it")
+    T.truthy(menu.owner:IsVisible(), "opened at something that stays")
+    typeTo(page, "bran")
+    row:GetScript("OnClick")(row, "LeftButton")
+    T.eq(page.to:GetText(), "Brannoc Ironhide")
+    menu.pick("remove")
+    T.eq(#ns.Send.Recent(), 0)
+end)
+
+T.test("send: on a controller Y removes the name pointed at", function()
+    local ns = load({ letters = {} })
+    ns.Send.Remember("Brannoc Ironhide")
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    local chip = chipOf(page, "Brannoc Ironhide")
+    local run
+    for _, e in ipairs(ns.Window.frame.padKeys) do if e.key == "Y" and e.when(chip) then run = e.run end end
+    T.truthy(run, "Y does something on a name")
+    T.truthy(catchMenu(function() run(chip) end))
+end)
+
 T.test("send: a name typed in full stays, even with a longer one written to more recently", function()
     local ns = load({ letters = {} })
     ns.Send.Remember("Bob")
