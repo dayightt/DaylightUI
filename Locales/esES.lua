@@ -10369,6 +10369,9 @@ L["Show the cast bar"] = "Mostrar la barra de lanzamiento"
 L["When friendly plates show their cast bar: always, only while you're in a fight (who's healing), or only out of one (who's making a portal in town)."] = "Cuándo muestran las placas de nombre aliadas su barra de lanzamiento: siempre, solo mientras estás en combate (quién está curando) o solo fuera de combate (quién abre un portal en la ciudad)."
 L["Short buffs on enemy players"] = "Beneficios cortos en jugadores enemigos"
 L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "Beneficios de jugadores enemigos de 20 segundos o menos que no se pueden disipar, como Escudo divino y Evasión. Sprint y otros parecidos también aparecen ahí: el juego no dice a los addons cuáles son defensivos. Si está desactivado, un defensivo grande rara vez aparece en un jugador enemigo."
+-- Combat text experience gains: machine-written, not checked by a native speaker.
+L["Experience gains"] = "Ganancias de experiencia"
+L["Experience you earn from kills, quests and exploring."] = "Experiencia que ganas al matar, completar misiones y explorar."
 L["Immersive fishing"] = "Pesca inmersiva"
 L["Your buffs, minimap and info panel, quest tracker and chat fade away too, so little but the water and the world is left. Your bags stay as they are. Point at any faded part to see it; the chat also shows while you type."] = "Tus beneficios, el minimapa, el panel de información, el seguimiento de misiones y el chat también se desvanecen, de modo que apenas quedan el agua y el mundo. Tus bolsas siguen como están. Pasa el ratón sobre cualquier parte desvanecida para verla; el chat también se muestra mientras escribes."
 end)

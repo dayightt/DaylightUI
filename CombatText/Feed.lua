@@ -93,6 +93,9 @@ local function compose(mt, data, a3, a4, crit)
         if plain(data) and math.abs(tonumber(data) or 0) < 1 then return end
         return COMBAT_TEXT_HONOR_GAINED, data
     end
+    if mt == "XP_GAINED" then
+        return sign("+") .. "%s " .. (_G.XP or "XP"), amount(data)
+    end
     local text = word(mt)
     if text then return "%s", text end
 end
@@ -287,6 +290,74 @@ local function gameSwitchOn(counted)
     end, "combattext:switch")
 end
 
+-- The combat text events carry no experience, so a gain is worked out from one
+-- reading to the next. It is counted as DT.XPSeen counts it (InfoPanel, which
+-- may be off): the level, the XP and the max don't change at the same moment.
+local seen   -- the last reading, and what a level up still has to settle
+
+local function owe(levels, fromMax)
+    if levels <= 0 then return end
+    if seen.owed then seen.owed = seen.owed + levels
+    else seen.owed, seen.fromMax = levels, fromMax end
+end
+
+-- Skipped levels, each an even step between the level before and the one after.
+local function payOwed(max)
+    if not seen.owed or max <= seen.fromMax then return 0 end
+    local step, sum = (max - seen.fromMax) / (seen.owed + 1), 0
+    for i = 1, seen.owed do sum = sum + math.floor(seen.fromMax + step * i + 0.5) end
+    seen.owed, seen.fromMax = nil, nil
+    return sum
+end
+
+local function readXP()
+    if type(UnitXP) ~= "function" or type(UnitXPMax) ~= "function" then return end
+    local cur, max = UnitXP("player"), UnitXPMax("player")
+    if not (plain(cur) and plain(max)) or type(cur) ~= "number" or type(max) ~= "number" or max <= 0 then return end
+    local level
+    if type(UnitLevel) == "function" then level = UnitLevel("player") end
+    if not plain(level) or type(level) ~= "number" then level = nil end
+    if not seen then
+        seen = { cur = cur, max = max, level = level }
+        return
+    end
+    local gain = 0
+    local up = (level and seen.level) and level - seen.level or 0
+    if seen.behind and up >= 0 then -- the level caught up with the XP
+        owe(up, seen.behind)
+        seen.behind, seen.level, up = nil, level, 0
+    end
+    if up < 0 then up = 0 end
+    if seen.oldXP then
+        if cur == seen.oldXP and up == 0 then return end -- still the old level's XP
+        seen.oldXP = nil
+    end
+    if cur < seen.cur then
+        gain = math.max(0, seen.max - seen.cur) + cur
+        if up > 0 then
+            owe(up - 1, seen.max)
+            seen.level = level
+        elseif seen.level then
+            seen.behind, seen.level = seen.max, seen.level + 1
+        end
+        seen.max = max
+    elseif up > 0 and cur == seen.cur then
+        gain = math.max(0, seen.max - seen.cur)
+        owe(up - 1, seen.max)
+        seen.oldXP, seen.max, seen.level = cur, max, level
+        cur = 0
+    elseif up > 0 then
+        gain = math.max(0, seen.max - seen.cur) + cur
+        owe(up - 1, seen.max)
+        seen.max, seen.level = max, level
+    else
+        if cur > seen.cur then seen.max = max end
+        gain = cur - seen.cur
+    end
+    seen.cur = cur
+    return math.max(0, gain) + payOwed(max)
+end
+
 local function onEvent(_, event, a1, a2, a3, a4, a5)
     if event == "COMBAT_TEXT_UPDATE" then
         if not plain(a1) or type(a1) ~= "string" then return end
@@ -302,6 +373,11 @@ local function onEvent(_, event, a1, a2, a3, a4, a5)
                 wait(waitingLines, GetTime(), line, nil)
             end
         end
+    elseif event == "PLAYER_XP_UPDATE" then
+        local gain = readXP()
+        if gain and gain > 0 then CT.Show(stage, "XP_GAINED", gain) end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        readXP()
     elseif event == "UNIT_COMBAT" then
         -- unit, action, flag, amount, school. Action and school stay plain.
         if a2 ~= "WOUND" or not plain(a5) or a5 == 1 then return end
@@ -352,6 +428,10 @@ local function listen()
         events:RegisterUnitEvent("UNIT_MAXPOWER", "player")
         events:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player") -- a druid leaving or taking a form
         events:RegisterEvent("CVAR_UPDATE")
+        events:RegisterUnitEvent("PLAYER_XP_UPDATE", "player")
+        events:RegisterEvent("PLAYER_ENTERING_WORLD")
+        seen = nil
+        readXP()
         gameSwitchOn(false)
         setActiveUnit()
     else

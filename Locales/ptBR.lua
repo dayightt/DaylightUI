@@ -10841,6 +10841,9 @@ L["modules on"] = "módulos ligados"
 L["combat lockdown: %s. Called from:\n%s"] = "bloqueio de combate: %s. Chamado de:\n%s"
 L["Short buffs on enemy players"] = "Bônus curtos em jogadores inimigos"
 L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divine Shield and Evasion. Sprint and similar buffs show there as well: the game doesn't tell addons which ones are defensives. When off, a big defensive rarely shows on an enemy player."] = "Bônus de jogadores inimigos de 20 segundos ou menos que não podem ser dissipados, como Escudo Divino e Evasão. Disparada e outros parecidos também aparecem ali: o jogo não diz aos addons quais são defensivos. Quando desligado, uma grande defensiva raramente aparece em um jogador inimigo."
+-- Combat text experience gains: machine-written, not checked by a native speaker.
+L["Experience gains"] = "Ganhos de experiência"
+L["Experience you earn from kills, quests and exploring."] = "Experiência que você ganha com abates, missões e exploração."
 L["Immersive fishing"] = "Pesca imersiva"
 L["Your buffs, minimap and info panel, quest tracker and chat fade away too, so little but the water and the world is left. Your bags stay as they are. Point at any faded part to see it; the chat also shows while you type."] = "Seus bônus, o minimapa e o painel de informações, o rastreador de missões e o bate-papo também somem, restando pouco além da água e do mundo. Suas bolsas ficam como estão. Passe o mouse sobre qualquer parte oculta para vê-la; o bate-papo também aparece enquanto você digita."
 end)

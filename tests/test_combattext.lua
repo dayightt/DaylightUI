@@ -518,3 +518,71 @@ T.test("combat text: a spell's school arriving without its line makes no garbage
     T.truthy(DUI.CombatText.Stage() ~= nil)
     done()
 end)
+
+local function xpWorld()
+    local DUI = load()
+    local xp, max, level = 100, 400, 10
+    _G.UnitXP = function() return xp end
+    _G.UnitXPMax = function() return max end
+    _G.UnitLevel = function() return level end
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    local function to(newXP, newMax, newLevel)
+        xp, max, level = newXP, newMax or max, newLevel or level
+        stub.FireEvent("PLAYER_XP_UPDATE", "player")
+    end
+    local function shown()
+        local out = {}
+        for i, line in ipairs(live(DUI, "notes")) do out[i] = line.fs:GetText() end
+        return out
+    end
+    return DUI, to, shown
+end
+
+T.test("combat text: experience gains are off until turned on", function()
+    local _, to, shown = xpWorld()
+    to(150)
+    T.eq(#shown(), 0)
+    done()
+end)
+
+-- From 100 of 400 to 30 of 500 in the next level is 330, however the game's
+-- level, XP and max come in.
+local LEVEL_UPS = {
+    { "all at once", { { 30, 500, 11 } } },
+    { "the XP before the level", { { 30, 400, 10 }, { 30, 500, 11 } } },
+    { "the max before the XP", { { 100, 500, 10 }, { 30, 500, 11 } } },
+    { "the level before the XP", { { 100, 500, 11 }, { 30, 500, 11 } } },
+}
+
+for _, case in ipairs(LEVEL_UPS) do
+    T.test("combat text: a level up counts right with " .. case[1], function()
+        local DUI, to, shown = xpWorld()
+        DUI.CombatText.Set("kinds.xp.on", true)
+        for _, step in ipairs(case[2]) do to(step[1], step[2], step[3]) end
+        local total = 0
+        for _, text in ipairs(shown()) do total = total + tonumber(text:match("%d+")) end
+        T.eq(total, 330)
+        to(80)
+        T.eq(shown()[#shown()], "+50 XP", "the next gain counts from the new level")
+        done()
+    end)
+end
+
+T.test("combat text: an experience gain shows what was earned", function()
+    local DUI, to, shown = xpWorld()
+    DUI.CombatText.Set("kinds.xp.on", true)
+    to(150)
+    to(150)   -- nothing gained, nothing shown
+    T.deq(shown(), { "+50 XP" })
+    done()
+end)
+
+T.test("combat text: a turn-in over two levels counts the skipped one", function()
+    local DUI, to, shown = xpWorld()
+    DUI.CombatText.Set("kinds.xp.on", true)
+    to(30, 600, 12)   -- 300 left, a level of about 500, 30 more
+    local total = 0
+    for _, text in ipairs(shown()) do total = total + tonumber(text:match("%d+")) end
+    T.eq(total, 830)
+    done()
+end)
