@@ -12,25 +12,26 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
-        { "Look", "Classic theme: one switch under Look > Appearance turns Daylight UI's frames and windows into painted bronze on plain dark brown, with rubies on the portrait rings. Your sizes, shapes and other settings stay as they are, and turning it off brings your own colors back. Daylight UI asks once if you want to try it, and the setup guide starts with Modern or Classic, a picture of each", "both" },
-        { "Nameplates", "Nameplates can show other players' debuffs too, after your own. Off until you set Debuff filter to Mine first, then others under Nameplates > Auras", "both" },
-        { "Mail", "Right-click a name under To when you send mail to remove it, like an old character you deleted", "both" },
-        { "Translations", "Nearly all of Daylight UI in Russian (thanks thorgnir), and the nameplate health, threat and cast bar options in Korean (thanks jSeunge)", "both" },
+    { version = "Unreleased" },
+    { version = "3.6", date = "2027-01-01", summary = "Meet the Classic theme: one switch turns Daylight UI into painted bronze on dark brown, in both games. Nameplates can show other players' debuffs, nearly everything is now in Russian, and there's a round of fixes for both games.", new = {
+        { "Look", "Classic theme: painted bronze frames on dark brown, with rubies on the portrait rings. Turn it on under Look > Appearance; your sizes, shapes and settings stay", "both" },
+        { "Nameplates", "Show other players' debuffs too, after your own. Off until you pick it under Nameplates > Auras", "both" },
+        { "Auras", "Buffs and debuffs at an outside corner of a frame or nameplate can grow back over it, or from the middle", "both" },
+        { "Mail", "Right-click a name under To to remove it, like an old character you deleted", "both" },
+        { "Translations", "Nearly all of Daylight UI in Russian (thanks thorgnir), and more nameplate options in Korean (thanks jSeunge)", "both" },
     }, fixed = {
-        { "Action bars", "Action Bar 1 no longer turns into a copy of another bar that's already up, which kept rogues from seeing their Stealth buttons", "both" },
-        { "Unit frames", "A new warrior without a stance yet gets Daylight UI's player and target frames again with Rage color by stance on (the Daylight Special profile). Before, they were left half built with the game's own frames on top", "retail" },
-        { "NPC window", "A quest shows its level the first time you see it, not only after you close it and talk to the NPC again", "both" },
+        { "Action bars", "Action Bar 1 no longer turns into a copy of another bar, which kept rogues from seeing their Stealth buttons", "both" },
+        { "Chat", "Loot, money, reputation, experience and similar messages no longer go missing when they're off in the game's own chat settings", "both" },
+        { "Buffs", "A 90 minute Well Rested says 90m instead of 1h", "both" },
+        { "Proc Alerts", "Alerts no longer sit too far out because of a talent you don't have", "both" },
+        { "NPC window", "A quest shows its level the first time you see it", "both" },
         { "Professions", "A material no longer stays without its name when the game is slow to load it", "both" },
-        { "Action bars", "The One-Button Assistant no longer gives an error about a blocked action on your bars", "retail" },
-        { "Group finder", "Dungeons you tick on the Dungeons page stay ticked, so you can queue for the ones you picked", "retail" },
-        { "Proc Alerts", "Alerts no longer sit too far out because of a talent you don't have, and trying one out in the options no longer moves another", "both" },
-        { "Chat", "Loot, money, currency, skill-ups, reputation, experience, honor, crafting, achievements and battleground messages now follow the switches in Daylight UI's chat. Before, one that was off in the game's own chat settings never showed, which left some retail players with an empty Loot tab", "both" },
-        { "Buffs", "A time between one and two hours shows in minutes, so a 90 minute Well Rested says 90m instead of 1h", "both" },
-        { "Profiles", "Adding a ready-made profile like DPS/Tank gives it to you just as it comes. Before, it could bring along the action bar, bag bar and micro menu spots of the profile you were on", "both" },
-        { "Auras", "Buffs and debuffs at an outside corner of a frame or nameplate can now grow back over it or from the middle. Their grow direction did nothing there before. Yours stay where they are until you change it", "both" },
-        { "Tooltips", "In the Rich look, a creature that is only unfriendly to you says Unfriendly instead of Hostile (thanks doc-miasma)", "both" },
+        { "Profiles", "Adding a ready-made profile no longer brings along bar spots from the one you were on", "both" },
+        { "Tooltips", "In the Rich look, an unfriendly creature says Unfriendly instead of Hostile (thanks doc-miasma)", "both" },
         { "Battlegrounds", "A hit on an enemy's pet no longer gives an error (thanks Rumurs)", "both" },
+        { "Group finder", "Dungeons you tick on the Dungeons page stay ticked", "retail" },
+        { "Action bars", "The One-Button Assistant no longer gives an error about a blocked action", "retail" },
+        { "Unit frames", "A new warrior without a stance gets Daylight UI's player and target frames again with Rage color by stance on", "retail" },
     } },
     { version = "3.5.3", date = "2026-12-31", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds. Retail players all get Daylight UI's Social window now, and there's a round of fixes for both games.", new = {
         { "Translations", "The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)", "both" },
