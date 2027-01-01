@@ -203,11 +203,32 @@ local function listed(d, lock)
     return mine or not hide
 end
 
+-- What is ticked and which groups are folded away. The client saves both for the next
+-- login, but its answer can still be the login's after a change (the game's own page asks
+-- once and keeps a list of its own), so what you changed since is kept here on top.
+local ticks, folds = {}, {}
+local function with(changes, name)
+    local out = {}
+    for id, on in pairs(global(name, {}) or {}) do out[id] = on == true end
+    for id, on in pairs(changes) do out[id] = on end
+    return out
+end
+function Queue.Ticked() return with(ticks, "GetLFDChoiceEnabledState") end
+function Queue.SetTicked(id, on)
+    ticks[id] = on == true
+    SetLFGDungeonEnabled(id, on == true)
+end
+function Queue.Folded() return with(folds, "GetLFDChoiceCollapseState") end
+function Queue.Fold(id, on)
+    folds[id] = on == true
+    SetLFGHeaderCollapsed(id, on == true)
+end
+
 -- The dungeons to tick, in the game's groups. While queued the ticks are the queue's.
 function Queue.Groups(follower, category)
     local locks = Queue.Locks()
-    local ticked = Queue.Ticks(category) or global("GetLFDChoiceEnabledState", {}) or {}
-    local closed = global("GetLFDChoiceCollapseState", {}) or {}
+    local ticked = Queue.Ticks(category) or Queue.Ticked()
+    local closed = Queue.Folded()
     local out, group = {}, nil
     for _, id in ipairs(order(category)) do
         local d = Queue.Info(id)

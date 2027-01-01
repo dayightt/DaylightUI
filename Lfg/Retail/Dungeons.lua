@@ -90,8 +90,8 @@ local function asked(page)
     if queue then page.view, page.mine, page.sent = "random", want.id, want.id
     else page.view = Queue.Follower(want.id) and "follower" or "specific" end
     if want.guide and queue ~= Queue.Category() then
-        for id in pairs(GetLFDChoiceEnabledState({}) or {}) do SetLFGDungeonEnabled(id, false) end
-        SetLFGDungeonEnabled(want.id, true)
+        for id, on in pairs(Queue.Ticked()) do if on then Queue.SetTicked(id, false) end end
+        Queue.SetTicked(want.id, true)
     end
 end
 
@@ -304,14 +304,14 @@ end
 
 function Page.TickGroup(page, group)
     local on = group.on < group.open
-    for _, e in ipairs(group) do if not e.locked then SetLFGDungeonEnabled(e.id, on) end end
+    for _, e in ipairs(group) do if not e.locked then Queue.SetTicked(e.id, on) end end
     page.Refill()
 end
 
 -- A group folds away or out. Its ticks stay what they were.
 local function fold(page, d, index)
     local t, g = page.table, d.group
-    SetLFGHeaderCollapsed(g.id, not g.closed)
+    Queue.Fold(g.id, not g.closed)
     if not g.closed then
         t:Close(index, #g, page.Refill)
     else
@@ -328,7 +328,7 @@ local function rowClick(b, d, index)
         page.Refill()
     elseif d.kind == "group" then fold(page, d, index)
     elseif d.kind == "dungeon" and not d.frozen then
-        SetLFGDungeonEnabled(d.id, not d.on)
+        Queue.SetTicked(d.id, not d.on)
         page.Refill()
     end
 end
