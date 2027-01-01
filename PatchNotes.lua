@@ -19,6 +19,7 @@ DUI.PatchNotes = {
         { "Unit frames", "A new warrior without a stance yet gets Daylight UI's player and target frames again with Rage color by stance on (the Daylight Special profile). Before, they were left half built with the game's own frames on top", "retail" },
         { "NPC window", "A quest shows its level the first time you see it, not only after you close it and talk to the NPC again", "both" },
         { "Professions", "A material no longer stays without its name when the game is slow to load it", "both" },
+        { "Info panel", "The addon button drawer stays open while you use a menu one of its buttons opened", "both" },
     } },
     { version = "3.5.3", date = "2026-12-31", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds. Retail players all get Daylight UI's Social window now, and there's a round of fixes for both games.", new = {
         { "Translations", "The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)", "both" },

@@ -24,6 +24,8 @@ Drawer.LATE = 3              -- seconds after login for a second scan
 Drawer.WATCH = 0.1           -- mouse check interval
 Drawer.RESCAN = 1            -- seconds between scans while the map's children keep changing
 Drawer.LINGER = 1            -- seconds it stays open after the mouse leaves the map
+Drawer.HANGS = 8             -- parents and anchors followed from a menu to the button that opened it
+Drawer.LISTS = { "DropDownList1", "L_DropDownList1" }   -- the older dropdown menus, the game's and the library's
 -- Icon ripple: LEAD delay after the strip starts, STAGGER between icons
 -- (compressed so the whole row fits in RIPPLE), RISE pixels of lift.
 Drawer.LEAD = 0.03
@@ -270,6 +272,36 @@ end
 local function menuHeld()
     local W = DUI.Widgets
     return Drawer.more ~= nil and W.menuOwner == Drawer.more.button
+end
+
+-- Whether frame f hangs off a button in the drawer: an addon's own menu is
+-- anchored to its button, and a submenu to a row of that menu. Goes up through
+-- parents and anchors, a few steps at most.
+local function hangsOff(f, depth)
+    if DUI.IsSecret(f) or type(f) ~= "table" or f == UIParent or f == Minimap or depth > Drawer.HANGS then return false end
+    if owned[f] then return true end
+    if type(f.IsForbidden) ~= "function" or f:IsForbidden() then return false end
+    if type(f.GetPoint) == "function" then
+        local _, to = f:GetPoint(1)
+        if hangsOff(to, depth + 1) then return true end
+    end
+    return hangsOff(f:GetParent(), depth + 1)
+end
+
+-- Whether a menu one of the drawer's buttons opened is in use: the mouse is on
+-- a frame that hangs off a button, or one of the game's own menus is open.
+local function addonMenu()
+    for _, name in ipairs(Drawer.LISTS) do
+        local list = _G[name]
+        if type(list) == "table" and list.IsShown and list:IsShown() then return true end
+    end
+    local M = _G.Menu
+    local manager = type(M) == "table" and type(M.GetManager) == "function" and M.GetManager() or nil
+    if manager and type(manager.GetOpenMenu) == "function" and manager:GetOpenMenu() then return true end
+    for _, f in ipairs(type(GetMouseFoci) == "function" and GetMouseFoci() or {}) do
+        if hangsOff(f, 0) then return true end
+    end
+    return false
 end
 
 local function moreCell()
@@ -779,7 +811,7 @@ function Drawer.Watch()
     -- At rest (the mouse away, the drawer shut, its corner button gone and unlit):
     -- nothing more to look at. The corner button sits inside the map's area.
     if not over and not Drawer.open and g.goal == 0 and not g.lit and drag == nil then return end
-    over = over or g:IsMouseOver() == true or menuHeld() or drag ~= nil
+    over = over or g:IsMouseOver() == true or menuHeld() or drag ~= nil or (Drawer.open and addonMenu())
     local now = GetTime()
     if over then Drawer.lastOver = now end
     if Drawer.open and not over and now - (Drawer.lastOver or now) >= Drawer.LINGER then Drawer.Close() end

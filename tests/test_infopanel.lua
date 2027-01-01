@@ -3122,6 +3122,48 @@ T.test("info panel: the drawer stays open while its addon menu is", function()
     DaylightUI:Set("InfoPanel", "map.drawer", false)
 end)
 
+T.test("info panel: the drawer stays open while a menu one of its buttons opened is in use", function()
+    login(withCompartment)
+    local D = stub.infopanel.Drawer
+    local button = CreateFrame("Button", "LibDBIcon10_Menu", Minimap)
+    D.Collect()
+    -- The addon's own menu, anchored to its button; a submenu anchored to a row.
+    local menu = CreateFrame("Frame", nil, UIParent)
+    menu:SetPoint("TOPRIGHT", button, "BOTTOMRIGHT")
+    local row = CreateFrame("Button", nil, menu)
+    local sub = CreateFrame("Frame", nil, UIParent)
+    sub:SetPoint("TOPLEFT", row, "TOPRIGHT")
+    local other = CreateFrame("Frame", nil, UIParent)
+    other:SetPoint("CENTER", UIParent, "CENTER")
+    local wasFoci, wasMenu, wasList = _G.GetMouseFoci, _G.Menu, _G.DropDownList1
+    local under, open
+    _G.GetMouseFoci = function() return { under } end
+    _G.Menu = { GetManager = function() return { GetOpenMenu = function() return open end } end }
+    local function after(what, stays)
+        D.Open()
+        stub.Advance(D.LINGER + 1)
+        D.Watch()
+        T.eq(D.IsOpen(), stays, what)
+    end
+    under = row
+    after("the mouse on a row of the addon's menu", true)
+    under = sub
+    after("the mouse on its submenu", true)
+    under = other
+    after("the mouse on a frame of something else: it closes", false)
+    under = nil
+    open = {}
+    after("one of the game's menus is open", true)
+    open = nil
+    after("that menu closed: so does the drawer", false)
+    _G.DropDownList1 = CreateFrame("Frame", nil, UIParent)
+    after("an older dropdown menu is open", true)
+    _G.DropDownList1:Hide()
+    after("the dropdown closed: so does the drawer", false)
+    _G.GetMouseFoci, _G.Menu, _G.DropDownList1 = wasFoci, wasMenu, wasList
+    DaylightUI:Set("InfoPanel", "map.drawer", false)
+end)
+
 T.test("info panel: the drawer stays open while the controller's D-pad is in the panel", function()
     login(withCompartment)
     local D, P = stub.infopanel.Drawer, stub.infopanel.Panel
