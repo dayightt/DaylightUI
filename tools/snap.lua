@@ -2753,6 +2753,10 @@ local function dump(w)
     d.horizTile, d.vertTile = rawget(w, "__horizTile") or nil, rawget(w, "__vertTile") or nil
     -- A leaned texture: how far its top and bottom corners are moved sideways.
     local vo = rawget(w, "__vertexOffsets")
+    if vo then
+        d.quad = {}
+        for i = 1, 4 do d.quad[#d.quad + 1] = plain(vo[i] and vo[i][1]) or 0; d.quad[#d.quad + 1] = plain(vo[i] and vo[i][2]) or 0 end
+    end
     if vo then d.lean = { plain(vo[1] and vo[1][1]) or 0, plain(vo[2] and vo[2][1]) or 0 } end
     if rawget(w, "__masks") then
         d.masks = {}

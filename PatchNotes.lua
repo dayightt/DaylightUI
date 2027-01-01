@@ -13,6 +13,7 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Look", "Classic theme: one switch under Look > Appearance turns Daylight UI's frames and windows into painted bronze on plain dark brown, with rubies on the portrait rings. Your sizes, shapes and other settings stay as they are, and turning it off brings your own colors back. Daylight UI asks once if you want to try it, and the setup guide starts with Modern or Classic, a picture of each", "both" },
         { "Nameplates", "Nameplates can show other players' debuffs too, after your own. Off until you set Debuff filter to Mine first, then others under Nameplates > Auras", "both" },
         { "Mail", "Right-click a name under To when you send mail to remove it, like an old character you deleted", "both" },
     }, fixed = {

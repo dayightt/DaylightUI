@@ -211,6 +211,7 @@ function Skin.PaintShape(st, border, band)
     DUI.Palette.Paint(st.shapeOuter, "SetVertexColor", b, 1)
     DUI.Palette.Paint(st.shapeBand, "SetVertexColor", n, 1)
     local spec = st.glowSpec
+    if DUI.Gilt then DUI.Gilt.PaintShape(st.shapeOuter, st.shapeBand, st.shape, border, band, spec and spec.lit and not border) end
     if spec then
         -- Match the border: a highlight first, then the border's own color, the
         -- accent on Daylight UI's dark outline. At rest the shape's border is

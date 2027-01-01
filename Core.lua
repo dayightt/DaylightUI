@@ -24,7 +24,7 @@ end
 
 -- What the core files define. If one is missing at login (an update caught
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
-DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "PadInvite", "Media", "Health", "Weapons", "Threat", "Specs", "Interrupt", "CastTarget", "Defensives", "ResourceKinds", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
+DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Gilt", "Tips", "ItemStats", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "PadInvite", "Media", "Health", "Weapons", "Threat", "Specs", "Interrupt", "CastTarget", "Defensives", "ResourceKinds", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
     "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "BossTimeline", "BossWarnings", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
     "OptionsNav", "OptionsResults", "OptionsPanel", "OptionsHome", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
     "InstallerUI", "InstallerChrome", "InstallerSteps", "InstallerPlugins", "InstallerLooks", "InstallerDuel", "Welcome", "Clashes", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
@@ -37,6 +37,7 @@ DUI.MEDIA = "Interface\\AddOns\\DaylightUI\\Media\\"
 local SWEEP = { { 30, 144, 255 }, { 162, 94, 199 }, { 230, 90, 114 }, { 255, 154, 31 } }
 
 function DUI.GradientText(text)
+    local SWEEP = DUI.Gilt and DUI.Gilt.On() and DUI.Gilt.SWEEP or SWEEP
     local chars, out = {}, {}
     for c in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = c end
     local n = #chars
@@ -1305,6 +1306,7 @@ DUI.RegisterEvent("PLAYER_LOGIN", function()
     -- addon that loads after Daylight UI only exists from now on, and aura numbers
     -- and the game's text take the font once, at login.
     DUI.DB.OnLogin()
+    if DUI.Gilt then DUI.Gilt.Start() end
     -- The talent set's profile may have its own palette.
     if DUI.Palette then DUI.Palette.Apply() end
     DUI.Style.PickFont()

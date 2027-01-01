@@ -38,6 +38,15 @@ function Palette.Roles(prefix, colors)
     end
 end
 
+-- Replaces built-in colors for this session ({ [id] = { r, g, b } }; the Classic
+-- theme): what an empty palette shows and a theme's palette lies over.
+function Palette.SetBase(colors)
+    for id, c in pairs(colors) do
+        local role = roles[id]
+        if role then role.base = { c[1], c[2], c[3], c[4] or role.base[4] } end
+    end
+end
+
 function Palette.Known(id) return roles[id] ~= nil end
 
 -- Every role, in the order they were registered: { id, label, color } with the

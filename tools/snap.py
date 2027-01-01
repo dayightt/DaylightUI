@@ -233,6 +233,14 @@ class Snap:
                 return None
             tc = n.get("texCoord")
             if tc and len(tc) >= 4:
+                # A sheared piece: no side of it runs straight across the art.
+                if len(tc) == 8 and abs(tc[0] - tc[2]) > 1e-5 and abs(tc[1] - tc[3]) > 1e-5:
+                    sw, sh = src.size
+                    ax, ay, dx, dy = tc[0] * sw, tc[1] * sh, tc[2] * sw, tc[3] * sh
+                    ex, ey = tc[4] * sw, tc[5] * sh
+                    img = src.transform((w, h), Image.AFFINE, ((ex - ax) / w, (dx - ax) / h, ax,
+                                                               (ey - ay) / w, (dy - ay) / h, ay), Image.BILINEAR)
+                    return tint(img, n["vertex"]) if n.get("vertex") else img
                 turned = False
                 if len(tc) == 8:   # ULx, ULy, LLx, LLy, URx, URy, LRx, LRy
                     ulx, uly, llx, lly, urx, ury = tc[0], tc[1], tc[2], tc[3], tc[4], tc[5]
@@ -403,10 +411,29 @@ class Snap:
                 else:
                     self.draw_text(canvas, n, box, n.get("alpha", 1))
                 continue
-            img = self.texture(n, w, h)
+            q = n.get("quad")
+            lean = n.get("lean")
+            if q and len(n.get("texCoord") or []) == 8 and (any(abs(v) > 1e-6 for v in q[1::2])):
+                import numpy as np
+                s = (n.get("scale") or 1) * self.k
+                P = [(q[0]*s, -q[1]*s), (q[2]*s, h - q[3]*s), (w + q[4]*s, -q[5]*s), (w + q[6]*s, h - q[7]*s)]
+                x0 = int(min(0, *[a for a, _ in P])) - 1; x1 = int(max(w, *[a for a, _ in P])) + 2
+                y0 = int(min(0, *[b for _, b in P])) - 1; y1 = int(max(h, *[b for _, b in P])) + 2
+                src = self.image(self.file(n["texture"])); sw, sh = src.size; tc = n["texCoord"]
+                M = np.array([[a - x0, b - y0, 1] for a, b in P])
+                U = np.linalg.lstsq(M, np.array(tc[0::2]) * sw, rcond=None)[0]; V = np.linalg.lstsq(M, np.array(tc[1::2]) * sh, rcond=None)[0]
+                W, Hh = x1 - x0, y1 - y0
+                img = src.transform((W, Hh), Image.AFFINE, (*U, *V), Image.BILINEAR)
+                poly = Image.new("L", (W * 4, Hh * 4), 0)
+                ImageDraw.Draw(poly).polygon([((P[i][0] - x0) * 4, (P[i][1] - y0) * 4) for i in (0, 1, 3, 2)], fill=255)
+                img.putalpha(poly.resize((W, Hh), Image.BOX))
+                if n.get("vertex"): img = tint(img, n["vertex"])
+                box = (box[0] + x0, box[1] + y0, box[0] + x1, box[1] + y1)
+                lean = None
+            else:
+                img = self.texture(n, w, h)
             if img is None:
                 continue
-            lean = n.get("lean")
             if lean and (lean[0] or lean[1]):
                 # SetVertexOffset on the top or bottom corners: each row slides sideways.
                 s = (n.get("scale") or 1) * self.k

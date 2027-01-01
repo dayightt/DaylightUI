@@ -116,7 +116,7 @@ local function chrome(owner)
     end
     k.lineL, k.lineR = line("LEFT", "RIGHT", 4), line("RIGHT", "LEFT", -4)
     function k.Paint()
-        local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+        local a, z = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
         local Hex, Spaced = DUI.Win.Parts.Hex, DUI.InstallerChrome.Spaced
         p.Paint()
         p.Set(Hex(Style.INK.LABEL) .. Spaced(L["Version"]) .. "|r   "

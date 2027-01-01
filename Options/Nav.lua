@@ -289,12 +289,12 @@ local function paintRow(b)
 end
 
 local function paintBar(bar)
-    local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+    local a, z = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
     if bar.SetGradient and CreateColor then
         bar:SetVertexColor(1, 1, 1, 1)
         Style.Gradient(bar, "VERTICAL", z[1], z[2], z[3], 1, a[1], a[2], a[3], 1)
     else
-        W.Tint(bar, Style.GRADIENT_MID, 1)
+        W.Tint(bar, Style.BRAND_MID, 1)
     end
 end
 

@@ -625,7 +625,7 @@ local function layoutFrame()
     frame.bg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -T, T)
     local s = Style.GetShell(frame)
     if s then
-        local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+        local a, z = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
         Style.SetShellColors(s, z, nil, { a, z })
     end
 end

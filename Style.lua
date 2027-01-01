@@ -500,6 +500,16 @@ function Style.PickFont()
     end
 end
 
+-- A fixed dark color (a well behind an icon, a badge's ground) as it is, or in the same
+-- darkness of brown while the Classic theme is on. Ask when painting.
+function Style.Warm(r, g, b, a)
+    if DUI.Gilt and DUI.Gilt.On() then
+        local k = (r + g + b) / 3
+        r, g, b = k * 1.3, k * 0.96, k * 0.74
+    end
+    return r, g, b, a
+end
+
 Style.BORDER = { 0.024, 0.024, 0.027 }      -- #060607
 Style.BAND = { 0.10, 0.09, 0.065 } -- the heavy border's warm band
 Style.BAND_LIT = { 0.2, 0.185, 0.14 } -- its lit top line
@@ -941,6 +951,10 @@ Style.GRADIENT_MID = { 0.635, 0.369, 0.780 }      -- #a25ec7
 -- shape's own blend stops at the pink instead.
 Style.GRADIENT_FILE = DUI.MEDIA .. "gradient-daylight.png"
 Style.GRADIENT_SHAPE = { { 0.118, 0.565, 1 }, { 0.902, 0.353, 0.447 } }   -- #1e90ff to #e65a72
+-- The same two and their middle on the options window, the setup guide and the other
+-- pages about Daylight UI itself, which don't follow the accent (the Classic theme
+-- turns them bronze).
+Style.BRAND_SHAPE, Style.BRAND_MID = Style.GRADIENT_SHAPE, Style.GRADIENT_MID
 
 -- The class gradient accent: the player's class pair (General > Gradients,
 -- palette and edits included, unsoftened like the class color accent), with
@@ -1540,6 +1554,39 @@ function Style.FinishShell(frame, s, outline)
     return s
 end
 
+-- Puts a shell's pieces back on their plain art (the Classic theme's came off a
+-- border that got too thin for it).
+function Style.PlainShell(s)
+    for _, list in ipairs({ s.border, s.band }) do
+        for key, tex in pairs(list) do
+            if CORNER_COORDS[key] then
+                tex:SetTexture(CORNER, "CLAMP", "CLAMP")
+                tex:SetTexCoord(unpack(CORNER_COORDS[key]))
+            else
+                tex:SetTexture(WHITE)
+                tex:SetTexCoord(0, 1, 0, 1)
+                for _, t in ipairs(Style.EdgePieces(tex) or {}) do
+                    t:SetTexture(WHITE)
+                    t:SetTexCoord(0, 1, 0, 1)
+                end
+            end
+        end
+    end
+    for _, list in ipairs({ s.fillet, s.bandCap }) do
+        for key, tex in pairs(list) do
+            tex:SetTexture(FILLET, "CLAMP", "CLAMP")
+            tex:SetTexCoord(unpack(CORNER_COORDS[key]))
+        end
+    end
+    for _, list in ipairs({ s.slantFill or {}, s.bandSlant or {} }) do
+        for _, tex in pairs(list) do
+            tex:SetTexture(WHITE)
+            tex:SetTexCoord(0, 1, 0, 1)
+            for i = 1, 4 do tex:SetVertexOffset(i, 0, 0) end
+        end
+    end
+end
+
 function Style.GetShell(frame) return shellOf[frame] end
 
 -- Hides a whole shell (border, band, shadow, background, caps and glow) while
@@ -1643,6 +1690,15 @@ end
 local function boolColors(s, border, band, a)
     local c = s.boolColors
     local nb, nd = Style.RestColors(s)
+    local Gilt = DUI.Gilt
+    if Gilt then
+        -- The client colors the gray art here, so "no" has to turn it bronze again.
+        if s.giltLevel == "line" and Gilt.IsMetal(nb) then nb = Gilt.ON_GRAY end
+        if s.giltLevel == "rim" then
+            nb, nd = Style.BORDER, Gilt.RimColor(nil, nil, nb, nd)
+            if Gilt.IsMetal(nd) then nd = Gilt.ON_GRAY end
+        end
+    end
     if c and c.a == a and c.b1 == border[1] and c.b2 == border[2] and c.b3 == border[3]
        and c.d1 == band[1] and c.d2 == band[2] and c.d3 == band[3] and c.nb == nb and c.nd == nd then
         return c
@@ -1688,6 +1744,12 @@ local function eachLitFromBoolean(list, flag, on, lit)
 end
 
 function Style.ShellColorsFromBoolean(s, flag, border, band)
+    local Gilt = DUI.Gilt
+    if Gilt and s.giltLevel then
+        Gilt.Dress(s, true)
+        Gilt.DressSlant(s, true)
+        if s.giltLevel == "rim" then border, band = Style.BORDER, Gilt.RimColor(border, band) end
+    end
     -- The client picks one color per piece here, so the edges' stop pieces
     -- step aside for the edges themselves until the next paint.
     edge.off(s.border.TOP); edge.off(s.border.BOTTOM)
@@ -1888,7 +1950,11 @@ end
 -- own border and shadow) names the table its colors come from in opts.colorsFrom.
 function Style.RestColors(s)
     local look = s and s.opts and s.opts.colorsFrom or shellLook(s)
-    return Style.RestColorsOf(look, s ~= nil and Style.IsHeavy(s))
+    local border, band, shadow, pair = Style.RestColorsOf(look, s ~= nil and Style.IsHeavy(s))
+    -- The Classic theme: a border with no band is the metal itself.
+    local level = s and s.giltLevel
+    if (level == "line" or level == "thin") and border == Style.BORDER then border = Style.BAND end
+    return border, band, shadow, pair
 end
 
 -- A two-color gradient on a texture with no new color objects: the client's
@@ -2137,17 +2203,36 @@ function Style.PaintShellColors(s)
     end
     -- (The heavy band's pale top line would lie over the light.)
     if s.lit and s.litShown ~= nil then s.lit:SetShown(s.litShown and not lo) end
+    -- The Classic theme's art: as painted while the border is at rest, its gray
+    -- twin under any other color.
+    local Gilt, level = DUI.Gilt, s.giltLevel
+    local metal = false
+    if level == "rim" then
+        if not lo then dc = Gilt.RimColor(opts.borderColor, opts.bandColor, rb, rd) end
+        bc, sweepBand, sweepBorder = Style.BORDER, sweepBand or sweepBorder, false
+    end
     local r, g2, b = bc[1], bc[2], bc[3]
+    if Gilt then
+        if level == "rim" then metal = not sweepBand and Gilt.IsMetal(dc)
+        elseif level == "line" then metal = not sweepBorder and Gilt.IsMetal(bc) end
+        Gilt.Dress(s, not metal)
+        Gilt.DressSlant(s, not metal)
+    end
+    if metal and level == "line" then r, g2, b = 1, 1, 1 end
     for key, tex in pairs(s.border) do putColor(tex, key, r, g2, b, ba, sweepBorder) end
     for key, tex in pairs(s.fillet) do putColor(tex, key, r, g2, b, ba, sweepBorder) end
     for side, tex in pairs(s.slantFill) do putColor(tex, side, r, g2, b, ba, sweepBorder) end
+    r, g2, b = bc[1], bc[2], bc[3]
     for side, tex in pairs(s.lineSlant) do putColor(tex, side, r, g2, b, ba, sweepBorder) end
     local cut = s.cutEdge
     if cut then putColor(cut.outline, "BOTTOMRIGHT", r, g2, b, ba, sweepBorder) end
     r, g2, b = dc[1], dc[2], dc[3]
+    if metal and level == "rim" then r, g2, b = 1, 1, 1 end
     for key, tex in pairs(s.band) do putColor(tex, key, r, g2, b, ba, sweepBand) end
     for key, tex in pairs(s.bandCap) do putColor(tex, key, r, g2, b, ba, sweepBand) end
     for side, tex in pairs(s.bandSlant) do putColor(tex, side, r, g2, b, ba, sweepBand) end
+    r, g2, b = dc[1], dc[2], dc[3]
+    if Gilt and level then Gilt.DressSplit(s) end
     if cut then putColor(cut.band, "BOTTOMRIGHT", r, g2, b, ba, sweepBand) end
     if s.join then Style.PaintJoin(s.join, s) end
     -- The glow turns with the border: a highlight shows on it too. Painting the
@@ -2210,6 +2295,14 @@ function Style.PaintJoin(j, s)
     local side = j.side or "left"
     local bc = opts.borderColor or rb
     local dc = opts.bandColor or rd
+    -- The Classic theme's ring art (j.gilt, its name): bronze at rest, its gray twin
+    -- under a color, on the layer that shows the metal.
+    local Gilt, level = DUI.Gilt, s.giltLevel
+    local art = level and j.gilt or nil
+    if level == "rim" then
+        bc, dc = Style.BORDER, Gilt.RimColor(opts.borderColor, opts.bandColor, rb, rd)
+        sweepBand, sweepBorder = sweepBand or sweepBorder, false
+    end
     local Glow = DUI.ShellGlow
     local highlit = opts.borderColor or opts.bandColor or opts.borderPair
     -- Pieces of the frame's own border around the join (fillets where it meets
@@ -2243,6 +2336,11 @@ function Style.PaintJoin(j, s)
             t:SetVertexColor(e[1], e[2], e[3], la)
         end
     end
+    if art and level ~= "rim" then
+        local metal = not lo and not sweepBorder and Gilt.IsMetal(bc)
+        j.outline:SetTexture(Gilt.File(art, not metal))
+        if metal then bc = { 1, 1, 1 } end
+    end
     if lo then paintLit(j.outline) else putColor(j.outline, side, bc[1], bc[2], bc[3], ba, sweepBorder) end
     local c = j.color or opts.bandColor
     -- j.rings: more of the ring's own band (painted with it, aggro too).
@@ -2261,8 +2359,21 @@ function Style.PaintJoin(j, s)
             t:SetVertexColor(dc[1], dc[2], dc[3], ba)
         end
     end
-    paintBand(j.band)
-    for _, t in ipairs(j.rings or {}) do paintBand(t) end
+    if art and level == "rim" then
+        local metal = type(j.flag) == "nil" and not c and not lo and not sweepBand and Gilt.IsMetal(dc)
+        local flat = dc
+        if metal then dc = { 1, 1, 1 } end
+        j.band:SetTexture(Gilt.File(art, not metal))
+        paintBand(j.band)
+        for _, t in ipairs(j.rings or {}) do
+            t:SetTexture(Gilt.File(art, not metal))
+            paintBand(t)
+        end
+        dc = flat
+    else
+        paintBand(j.band)
+        for _, t in ipairs(j.rings or {}) do paintBand(t) end
+    end
     local sc = opts.shadowColor or rs
     j.shadow:SetVertexColor(sc[1], sc[2], sc[3], (opts.shadowAlpha or g.shadowAlpha) * (j.shadowK or 1))
     if j.glowOn then
@@ -2345,6 +2456,12 @@ function Style.JoinBandFromBoolean(j, s, flag, color)
             j.litRest = l
         end
         nd = l
+    end
+    local Gilt = DUI.Gilt
+    if Gilt and s.giltLevel == "rim" and j.gilt then
+        j.band:SetTexture(Gilt.File(j.gilt, true))
+        for _, t in ipairs(j.rings or {}) do t:SetTexture(Gilt.File(j.gilt, true)) end
+        if Gilt.IsMetal(nd) then nd = Gilt.ON_GRAY end
     end
     if not (c and c.a == a and c[1] == color[1] and c[2] == color[2] and c[3] == color[3] and c.nd == nd) then
         c = { a = a, color[1], color[2], color[3], nd = nd,
@@ -2844,6 +2961,13 @@ function Style.LayoutShell(s)
         R = Ri > 0 and Ri + T or 0
     end
     local C = T + F
+    -- The Classic theme's art for this border. Its corner pieces hold the whole turn
+    -- of the metal (gk, their size), so the straight edges start where they end.
+    local heavy = Style.IsHeavy(s)
+    local unit = DUI.Pixel.Px(s, 1)
+    local gilt, gk
+    if DUI.Gilt then gilt, gk = DUI.Gilt.Fit(s, math.floor(T / unit + 0.5), math.floor(R / unit + 0.5), heavy) end
+    gk = gk and gk * unit
     s.radius = R -- the angled end's masks stay clear of the curve (LayoutSlant)
     -- A shell's own shadow size, color and strength (a glow is a colored shadow),
     -- or the general ones.
@@ -2869,18 +2993,24 @@ function Style.LayoutShell(s)
     -- run to the edge and cover the corner square themselves.
     local RL, RR = angled.left and 0 or R, angled.right and 0 or R
     local VL, VR = angled.left and T or R, angled.right and T or R
+    local lineArt = gilt == "line"
+    local RK = lineArt and gk or R
+    if lineArt then
+        if not angled.left then RL, VL = gk, gk end
+        if not angled.right then RR, VR = gk, gk end
+    end
 
     if b.TOP then
     for _, key in ipairs(CORNER_KEYS) do
         local c = b[key]
         c:ClearAllPoints()
-        c:SetSize(R, R)
+        c:SetSize(RK, RK)
         c:SetPoint(key, s, key, 0, 0)
         -- A zero size would draw the texture at its own size; hide instead.
-        c:SetShown(R > 0 and not sharpAt(angled, key))
+        c:SetShown(RK > 0 and not sharpAt(angled, key))
         -- Only the ring of border shows; inside the curve (radius F) is the
         -- frame's own contents.
-        hole(s, c, key, C, F)
+        hole(s, c, key, C, lineArt and 0 or F)
     end
     -- Edges run between the corner curves and are the full border thickness,
     -- so together they also fill the square part of each corner.
@@ -2908,17 +3038,19 @@ function Style.LayoutShell(s)
         f:SetPoint(key, s, key, sign[1] * T, sign[2] * T)
         -- opts.coveredEnd: that end sits under something round on a higher frame (a
         -- unit frame's portrait ring), where caps drew over it.
-        f:SetShown(F > 0 and not sharpAt(angled, key) and END_OF[key] ~= s.opts.coveredEnd)
+        f:SetShown(F > 0 and not sharpAt(angled, key) and END_OF[key] ~= s.opts.coveredEnd
+            and not (s.join and s.join.gilt and END_OF[key] == s.join.side))
     end
     end
 
     -- Heavy band: one pixel inside the outline, one pixel short of the
     -- contents, so black lines frame it on both sides.
-    local heavy = Style.IsHeavy(s)
     local eL, eR
     if not s.lean then
     local Tb = math.max(0, T - 2 * one)
     local Rb = math.max(0, R - one)
+    local rimArt = gilt == "rim"
+    if rimArt then Rb = gk end
     local band, lit, dark = s.band, Style.BAND_LIT, Style.BAND
     for key, sign in pairs(FILLET_SIGN) do
         local c = band[key]
@@ -2928,7 +3060,7 @@ function Style.LayoutShell(s)
         c:SetShown(heavy and Rb > 0 and not sharpAt(angled, key))
         -- The band's ring stops a pixel short of the contents (its inner
         -- black line is the outline's ring).
-        hole(s, c, key, C, F > 0 and (F + one) or 0)
+        hole(s, c, key, C, F > 0 and not rimArt and (F + one) or 0)
         local capOn = heavy and F > 0 and s.over ~= nil and not sharpAt(angled, key)
             and END_OF[key] ~= s.opts.coveredEnd
         local cap = capOn and bandCapFor(s, key) or s.bandCap[key]
@@ -3062,7 +3194,7 @@ function Style.LayoutShell(s)
     end
     -- opts.noLit: no lit top line (a frame with a portrait set into it: the
     -- line would end at the portrait on top and the bottom has none).
-    s.litShown = heavy and not joined and not s.opts.noLit
+    s.litShown = heavy and not joined and not s.opts.noLit and gilt ~= "rim"
     s.lit:SetShown(s.litShown)
     Style.PaintShellColors(s)
     Style.LayoutSlant(s:GetParent())

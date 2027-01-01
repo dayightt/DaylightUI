@@ -68,7 +68,7 @@ local function newChoice(area)
         return t
     end
     c.base = shape("BACKGROUND")
-    c.base:SetVertexColor(Duel.BASE[1], Duel.BASE[2], Duel.BASE[3], 1)
+    c.base:SetVertexColor(Style.Warm(Duel.BASE[1], Duel.BASE[2], Duel.BASE[3], 1))
     c.wash = shape("BORDER")
     c.cover = shape("BORDER", 2)
     c.cover:SetVertexColor(0, 0, 0, 1)

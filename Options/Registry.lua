@@ -2618,6 +2618,12 @@ Options.RegisterPage({
     desc = "The look shared by everything Daylight UI draws.",
     groups = {
         { label = "Themes", wide = true, items = { THEMES } },
+        { label = "Classic theme", items = {
+            { type = "toggle", key = "classicTheme", label = "Classic theme", reload = true, since = "3.6.0",
+              search = "classic fantasy bronze metal brown old school theme",
+              desc = "Painted bronze borders on plain dark brown, in place of Daylight UI's own dark frames. "
+                  .. "Border and accent colors and glows you picked before are put aside while it's on, and come back when you turn it off. Shows after a /reload." },
+        } },
         { label = "Language", items = {
             { type = "dropdown", label = "Daylight UI's language", since = "2.2.5", reload = true, undo = true,
               search = "Language Translation",

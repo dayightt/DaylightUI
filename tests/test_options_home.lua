@@ -256,7 +256,8 @@ T.test("home: Language and New options live on Appearance, nothing under the sce
     T.isnil(home.below, "no line pointing below")
     local groups = O.GetPage("appearance").groups
     T.eq(groups[1].label, "Themes")
-    T.eq(groups[2].label, "Language", "right after Themes")
+    T.eq(groups[2].label, "Classic theme", "right after Themes")
+    T.eq(groups[3].label, "Language", "then the language")
     T.eq(groups[#groups].label, "New options", "last on the page")
     local hit
     for _, h in ipairs(O.Search("language")) do

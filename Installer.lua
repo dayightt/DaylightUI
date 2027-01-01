@@ -28,6 +28,7 @@ local L = DUI.L
 local Installer = {}
 DUI.Installer = Installer
 
+Installer.ASK_THEME = true -- starts with "Modern or Classic?"
 Installer.VERSION = 2 -- bump to show a new guide to already set-up characters once
 Installer.EXISTING = "existing"
 DUI.WithLanguage(function()
@@ -594,7 +595,37 @@ function Installer.Show()
         back = Installer.Back,
         again = function() if Installer.flow then Installer.Go(Installer.flow.page) end end,
     })
-    Installer.Go("welcome")
+    Installer.Go(Installer.ASK_THEME and "theme" or "welcome")
+end
+
+-- The look picked on the first page: true for the Classic theme. Until a click it
+-- is the one in use. It's read at login, so Finish saves it and asks for the reload.
+function Installer.Theme()
+    local flow = Installer.flow
+    if flow and flow.theme ~= nil then return flow.theme end
+    return DUI:Get("general", "classicTheme") == true
+end
+
+function Installer.PickTheme(classic)
+    if Installer.flow then Installer.flow.theme = classic == true end
+end
+
+-- Writes it to the profiles this run set up. A profile kept as it is only changes
+-- when the player clicked a look. Returns whether it takes a reload to show.
+local function applyTheme(flow, target)
+    DUI.DB.Root().classicAsked = true
+    local kept = flow.path == "keep" or flow.path == "existing"
+    if not Installer.ASK_THEME or (kept and flow.theme == nil) then return false end
+    local want, names = Installer.Theme(), { [target] = true }
+    for _, name in pairs(not kept and flow.roles or {}) do names[name] = true end
+    for name in pairs(names) do
+        local p = DUI.DB.Root().profileData[name]
+        if type(p) == "table" then
+            p.general = p.general or {}
+            p.general.classicTheme = want
+        end
+    end
+    return want ~= DUI.Gilt.On()
 end
 
 -- Nothing is saved until the guide is finished (DB.Unsaved). The options
@@ -762,6 +793,17 @@ function Installer.Go(id)
     if not flow then return end
     if flow.finished then id = "finish" end
     local UI, P = DUI.InstallerUI, DUI.InstallerPages
+    if id == "theme" then
+        local page = pageFor("theme", UI.ContentWidth(false))
+        Installer.pages.theme = page
+        local back = flow.page ~= nil and flow.page ~= "theme"
+        flow.page, flow.index = "theme", 0
+        UI.SetPage(page, { dir = back and -1 or 1, veil = true, bare = true, still = true })
+        page.Refresh()
+        page.Play()
+        UI.Spotlight(nil)
+        return
+    end
     local steps = Installer.Steps()
     local i = 1
     for n, s in ipairs(steps) do
@@ -849,6 +891,7 @@ function Installer.Tags()
         out[1] = { label = L["Layout"], value = role == "DPS/Tank" and L["Damage / Tank"]
             or role == "Immersive Preset" and L["Immersive"] or Installer.RoleLabel(role) }
     end
+    if flow.theme then out[#out + 1] = { label = L["Look"], value = L["Classic"] } end
     local changed = {}
     for _, q in ipairs(Installer.Questions()) do
         if not q.role then
@@ -1289,7 +1332,10 @@ function Installer.Finish()
         return done(false, string.format(L["Couldn't place the layout: %s. Then press Try again."], tostring(err)))
     end
     local reload = written or fresh ~= nil or target ~= active or D.NeedsReload()
+    local theme = Installer.Theme()
     if D.Active() then D.Commit(target) end
+    if flow.theme == nil and flow.path ~= "keep" and flow.path ~= "existing" then flow.theme = theme end
+    if applyTheme(flow, target) then reload = true end
     -- Controller mode gets its own profile; mouse and keyboard's stay as they were
     -- (unless it's the Gamepad profile: markDone).
     for _, s in ipairs(pad and {} or Installer.Slots()) do

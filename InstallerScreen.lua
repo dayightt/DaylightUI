@@ -38,6 +38,11 @@ local ART = {
     classicRing = { 0.54, 0.42, 0.26 },
     plate = { 0.043, 0.043, 0.051 },
 }
+-- The picture's dark panels turn brown with the Classic theme.
+local function art(key)
+    local c = ART[key]
+    return { DUI.Style.Warm(c[1], c[2], c[3], c[4]) }
+end
 
 -- Ten class color pairs for the party and the raid tiles, in the mock-up's order.
 local CLASSES = { "MAGE", "PALADIN", "HUNTER", "ROGUE", "WARLOCK", "SHAMAN", "DRUID", "WARRIOR", "PRIEST", "PRIEST" }
@@ -135,7 +140,7 @@ local function leaning(parent, w, h, band, edge, dir)
     paint(b.band.tex, Style.BAND)
     mark(b.band.tex, "body")
     b.back = layer(0, 2)
-    paint(b.back.tex, ART.plate)
+    paint(b.back.tex, art("plate"))
     mark(b.back.tex, "body")
     -- The fill: as wide as its share, cut the same way.
     b.fill = CreateFrame("Frame", nil, b)
@@ -214,7 +219,7 @@ function build.chat(f, u, w, h)
     f.edge = outlined(f, u, 0.15, "BACKGROUND")
     f.bg = mark(plain(f, "BORDER", 1), "body")
     f.bg:SetAllPoints(f)
-    paint(f.bg, ART.chat)
+    paint(f.bg, art("chat"))
     f.lines = lines(f, u, { { x = 1.5, y = 1.5, w = w * 0.70 }, { x = 1.5, y = 3.8, w = w * 0.48 },
         { x = 1.5, y = 6.1, w = w * 0.60 } })
 end
@@ -269,7 +274,7 @@ local function plate(f, u, w, h)
     f.edge = outlined(f, u, 0.2, "BACKGROUND")
     f.bg = mark(plain(f, "BORDER", 1), "body")
     f.bg:SetAllPoints(f)
-    paint(f.bg, ART.plate)
+    paint(f.bg, art("plate"))
     f.fill = mark(plain(f, "ARTWORK"), "detail")
     f.fill:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
     f.fill:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
@@ -290,12 +295,12 @@ function build.cast(f, u, w, h)
     f.bar.SetShare(1)
 end
 
-function build.row1(f, u) f.slots = slots(f, 12, 2.6 * u, 0.35 * u, true, ART.slot, u) end
+function build.row1(f, u) f.slots = slots(f, 12, 2.6 * u, 0.35 * u, true, art("slot"), u) end
 build.row2 = build.row1
 -- The game's controller crossbar: four D-pad buttons on the left and four
 -- round face buttons on the right, each arranged as a diamond.
 function build.pad(f, u)
-    f.slots = slots(f, 8, 2.6 * u, 0.35 * u, true, ART.slot, u)
+    f.slots = slots(f, 8, 2.6 * u, 0.35 * u, true, art("slot"), u)
     local positions = { { 3, 0 }, { 0, 3 }, { 6, 3 }, { 3, 6 } }
     for i, button in ipairs(f.slots) do
         local p = positions[(i - 1) % 4 + 1]
@@ -309,7 +314,7 @@ function build.pad(f, u)
         end
     end
 end
-function build.side(f, u) f.slots = slots(f, 10, 2.3 * u, 0.35 * u, false, ART.slot, u) end
+function build.side(f, u) f.slots = slots(f, 10, 2.3 * u, 0.35 * u, false, art("slot"), u) end
 
 function build.map(f, u)
     f.edge = outlined(f, u, 0.6, "BACKGROUND")
@@ -325,7 +330,7 @@ function build.xp(f, u, w)
     f.edge = outlined(f, u, 0.2, "BACKGROUND")
     f.bg = mark(plain(f, "BORDER", 1), "body")
     f.bg:SetAllPoints(f)
-    paint(f.bg, ART.plate)
+    paint(f.bg, art("plate"))
     f.fill = mark(plain(f, "ARTWORK"), "detail")
     f.fill:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
     f.fill:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
@@ -333,7 +338,7 @@ function build.xp(f, u, w)
 end
 
 -- The Daylight Special's own pieces.
-function build.barLeft(f, u) f.slots = slots(f, 12, 1.33 * u, 0.12 * u, true, ART.slot, u) end
+function build.barLeft(f, u) f.slots = slots(f, 12, 1.33 * u, 0.12 * u, true, art("slot"), u) end
 build.barRight = build.barLeft
 function build.faceYou(f, u, w)
     f.portrait = portrait(f, w, u)
@@ -350,7 +355,7 @@ function build.meter(f, u, w)
     f.edge = outlined(f, u, 0.15, "BACKGROUND")
     f.bg = mark(plain(f, "BORDER", 1), "body")
     f.bg:SetAllPoints(f)
-    paint(f.bg, ART.chat)
+    paint(f.bg, art("chat"))
     f.bars = {}
     for i, share in ipairs({ 0.94, 0.72, 0.5, 0.34 }) do
         local t = mark(plain(f, "ARTWORK"), "detail")

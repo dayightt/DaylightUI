@@ -2095,15 +2095,17 @@ local function framePage(id, label, desc, opts)
                 .. " No background drops the ring and the dark circle behind the picture, so icon art floats on its own; the game's 2D face keeps its round edge, and aggro reddens the frame's border.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
         local function notBare(get) return onCard(get) or get(k("portraitLook")) ~= "bare" end
+        -- The Classic theme's portraits have no shadows at all.
+        local function classic() return DaylightUI.Gilt ~= nil and DaylightUI.Gilt.On() end
         frame[#frame + 1] = { type = "toggle", key = k("portraitDrop"), label = "Shadow under the picture",
             desc = "A soft shadow in the icon's own shape, so it stays easy to read over bright ground.",
-            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = notBare }
+            disabled = function(get) return classic() or shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = notBare }
         frame[#frame + 1] = { type = "toggle", key = k("portraitGlow"), label = "Glow behind the picture",
             desc = "A soft glow behind the portrait, in the Ring color you pick below.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = notBare }
         frame[#frame + 1] = { type = "toggle", key = k("portraitShade"), label = "Portrait edge shading",
             desc = "A soft dark shading round the edge of the picture in the 2.0 look. When off, the picture keeps its full brightness right up to the ring.",
-            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
+            disabled = function(get) return classic() or shown(get) or get(k("portrait")) == "none" or tooShort(get)
                 or get(k("portraitLook")) ~= "socket" end, hidden = onCard }
         if opts.portraitFree then
             frame[#frame + 1] = { type = "dropdown", key = k("portraitAt"), label = "Portrait position",
