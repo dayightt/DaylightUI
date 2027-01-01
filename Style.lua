@@ -790,7 +790,8 @@ end
 
 -- Aura times. The client writes an aura button's time itself (the time can be
 -- secret), and by default it writes "13 m". This formatter makes it "13m",
--- "7s", "2h": whole units, the largest that fits.
+-- "7s", "2h": whole units, the largest that fits, but minutes up to two hours, so
+-- a 90 minute buff never reads "1h".
 
 -- Rounded up to the second like a countdown, the way the bars' clock is, so an
 -- aura's icon and its bar always read the same number. Each step starts just
@@ -800,7 +801,7 @@ Style.DURATION_STEPS = {
     { threshold = 0, format = "" },
     { threshold = 0.001, format = "%ds" },
     { threshold = 59.0001, format = "%dm", div = 60 },
-    { threshold = 3599.0001, format = "%dh", div = 3600 },
+    { threshold = 7199.0001, format = "%dh", div = 3600 },
     { threshold = 86399.0001, format = "%dd", div = 86400 },
 }
 
@@ -832,7 +833,7 @@ function Style.DurationFormatter(upTo)
     return durationFormatters[key] or nil
 end
 
--- A clock for bar times: "5", "42", "2:58", and "1h" over an hour. Rounded up
+-- A clock for bar times: "5", "42", "2:58", "90m" over an hour, then "2h". Rounded up
 -- to the second like a countdown. The rounding is applied to the whole value
 -- first (the parts only divide), so 59.6 reads "1:00", never "0:60" or "60"
 -- (the format EllesmereUI ships on this client): each step starts just past
@@ -842,7 +843,8 @@ Style.CLOCK_STEPS = {
     { threshold = 0, format = "" },
     { threshold = 0.001, format = "%d", round = true },
     { threshold = 59.0001, format = "%d:%02d", parts = { { div = 60 }, { mod = 60 } } },
-    { threshold = 3599.0001, format = "%dh", parts = { { div = 3600 } } },
+    { threshold = 3599.0001, format = "%dm", parts = { { div = 60 } } },
+    { threshold = 7199.0001, format = "%dh", parts = { { div = 3600 } } },
 }
 
 local clockFormatter

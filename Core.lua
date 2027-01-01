@@ -59,7 +59,8 @@ function DUI.FormatTime(seconds)
     if not seconds or seconds <= 0 then return "" end
     seconds = math.ceil(seconds)
     if seconds < 60 then return string.format("%ds", seconds) end
-    if seconds < 3600 then return string.format("%dm", math.floor(seconds / 60)) end
+    -- Minutes up to two hours: in whole hours, 90 minutes would read "1h".
+    if seconds < 7200 then return string.format("%dm", math.floor(seconds / 60)) end
     if seconds < 86400 then return string.format("%dh", math.floor(seconds / 3600)) end
     return string.format("%dd", math.floor(seconds / 86400))
 end
