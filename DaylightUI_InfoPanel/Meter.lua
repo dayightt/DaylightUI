@@ -650,7 +650,7 @@ function Meter.New(m, opts)
                 if f.sessionID == m.fight then return fightName(f), f.durationSeconds end
             end
         elseif cfg.session == "overall" then
-            return L["Overall"]
+            return L["Overall@@fights"]
         end
         local cur = m.Fights()[1]
         if cur then return fightName(cur), cur.durationSeconds end
@@ -912,7 +912,7 @@ function Meter.New(m, opts)
     -- game still has, named for what was fought.
     function m.FightChoices()
         local fights = m.Fights()
-        local out = { { key = "overall", label = L["OVERALL"], text = L["Overall"], session = "overall" } }
+        local out = { { key = "overall", label = L["OVERALL"], text = L["Overall@@fights"], session = "overall" } }
         local cur = fights[1]
         out[#out + 1] = { key = "current", label = L["CURRENT"], session = "current",
                           text = cur and string.format(L["Current: %s"], fightName(cur)) or L["Current fight"] }

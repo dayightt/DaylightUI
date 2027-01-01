@@ -224,7 +224,7 @@ local function lookCards(fixed)
     end
     card({ label = "Look", desc = "Pick All bars to change every bar at once, or one bar to give it a look of its own.", items = {
         { type = "dropdown", key = "look.shape", label = "Button shape", cdm = true,
-          values = { square = "Square", circle = "Circle", diamond = "Diamond", hexagon = "Hexagon", octagon = "Octagon", shield = "Shield" },
+          values = { square = "Square@@shape", circle = "Circle", diamond = "Diamond", hexagon = "Hexagon", octagon = "Octagon", shield = "Shield" },
           order = { "square", "circle", "diamond", "hexagon", "octagon", "shield" },
           desc = "The outline every button is cut to. The icon, border and cooldown shade all follow it." },
         { type = "dropdown", key = "look.borderStyle", label = "Border style", cdm = true,
@@ -235,7 +235,7 @@ local function lookCards(fixed)
           disabled = function(get) return get("look.borderStyle") == "none" end },
         { type = "dropdown", key = "look.corners", label = "Corners", cdm = true,
           hidden = function(get) return get("look.shape") ~= "square" end,
-          values = { round = "Rounded", square = "Square" }, order = { "round", "square" },
+          values = { round = "Rounded", square = "Square@@corners" }, order = { "round", "square" },
           desc = "Rounded follows the corner size on Look › Appearance." },
         { type = "toggle", key = "look.shadow", label = "Button shadow", cdm = true,
           desc = "A soft shadow round each button." },
@@ -321,10 +321,10 @@ local function lookCards(fixed)
           hidden = custom("look.costColor"), disabled = costsOff },
         nudge("costX", "Spell cost X offset", nil, "look.costs"), nudge("costY", "Spell cost Y offset", nil, "look.costs"),
     } })
-    card({ label = "Bar background", tab = "Extras", desc = "A panel behind the whole bar.", items = {
-        { type = "toggle", key = "look.back", label = "Bar background",
+    card({ label = "Bar background@@button bar", tab = "Extras", desc = "A panel behind the whole bar.", items = {
+        { type = "toggle", key = "look.back", label = "Bar background@@button bar",
           desc = "A panel behind the whole bar, so its buttons sit on one strip." },
-        { type = "color", key = "look.backColor", label = "Bar background color", alpha = true,
+        { type = "color", key = "look.backColor", label = "Bar background color@@button bar", alpha = true,
           desc = "Color and opacity of the panel behind the bar.",
           disabled = function(get) return get("look.back") ~= true end },
         { type = "toggle", key = "look.backBorder", label = "Bar background border",
@@ -1164,7 +1164,7 @@ local cdmPages = {
                     end
                     return string.format(L["You're on talent set %d. The buttons below work on its profile, %s."], inUse(), name)
                 end },
-              { type = "button", key = "cdm.new", label = "New cooldown layout", text = "New",
+              { type = "button", key = "cdm.new", label = "New cooldown layout", text = "New@@create",
                 desc = "An empty cooldown layout, used by the talent set you're in.",
                 disabled = cdmOff,
                 func = function()
@@ -1269,7 +1269,7 @@ ns.OPTIONS = { pages = {
       groups = look, onShow = lookShown },
     { id = "menus", label = "Bag bar and menu", desc = "The bag buttons and the row of small buttons that open your windows.",
       groups = menus },
-    { id = "barlayout", label = "Bars",
+    { id = "barlayout", label = "Bars@@rows of buttons",
       desc = layoutDesc,
       groups = layoutGroups },
     -- Its fade stays one of the Action Bars card's parts on General's Fade page.

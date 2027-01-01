@@ -318,7 +318,7 @@ local function build(page, id)
         page.views[view], left = b, b
     end
     page.views.modes:HookScript("OnEnter", function(self)
-        if page.level then W.Tooltip(self, UNAVAILABLE or L["Locked"], string.format(FEATURE_BECOMES_AVAILABLE_AT_LEVEL or L["Unlocks at level %d"], page.level)) end
+        if page.level then W.Tooltip(self, UNAVAILABLE or L["Locked@@not available"], string.format(FEATURE_BECOMES_AVAILABLE_AT_LEVEL or L["Unlocks at level %d"], page.level)) end
     end)
     page.views.modes:HookScript("OnLeave", function() W.HideTooltip() end)
     Pvp.Rows(page, { top = TOP + BUTTON + 4, click = function(d)

@@ -41,7 +41,7 @@ Data.FAMILIES = {
       stronger = { [11396] = 25 } },
     { key = "spirit", class = "PRIEST", short = L["Spirit"], icon = I .. "Spell_Holy_DivineSpirit", benefit = "mana",
       talent = true, names = { 14752, 27681 }, single = { 14752, 14818, 14819, 27841 }, group = { 27681 } },
-    { key = "shadow", class = "PRIEST", short = L["Shadow"], icon = I .. "Spell_Shadow_AntiShadow", seen = true,
+    { key = "shadow", class = "PRIEST", short = L["Shadow@@buff"], icon = I .. "Spell_Shadow_AntiShadow", seen = true,
       names = { 976, 27683 }, single = { 976, 10957, 10958 }, group = { 27683 } },
     { key = "shout", class = "WARRIOR", short = L["Shout"], icon = I .. "Ability_Warrior_BattleShout",
       benefit = "melee", self = true,
@@ -129,7 +129,7 @@ Data.CLASS_BUFFS = {
         } },
     },
     WARLOCK = {
-        { key = "demonarmor", label = L["Armor"], on = true, lines = { { 687, 696, 706, 1086, 11733, 11734, 11735 } } },
+        { key = "demonarmor", label = L["Armor@@spell"], on = true, lines = { { 687, 696, 706, 1086, 11733, 11734, 11735 } } },
     },
 }
 
@@ -238,7 +238,7 @@ Data.STATS = {
 Data.SAMPLE = {
     { key = "intellect", kind = "give", have = 3, total = 5, short = L["Intellect"], icon = I .. "Spell_Holy_MagicalSentry" },
     { key = "fortitude", kind = "get", short = L["Fortitude"], icon = I .. "Spell_Holy_WordFortitude" },
-    { key = "armor", kind = "self", short = L["Armor"], icon = I .. "Spell_MageArmor" },
+    { key = "armor", kind = "self", short = L["Armor@@spell"], icon = I .. "Spell_MageArmor" },
     { key = "weapon:main", kind = "weapon", short = L["Main"], icon = I .. "INV_Potion_104", left = 240 },
 }
 

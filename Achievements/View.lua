@@ -46,7 +46,7 @@ function View.New(kind)
         if id == "reward" then return L["Rewards"] end
         if id == "me" then return string.format(L["Only you %s"], ns.Rows.Pop(n or 0)) end
         if id == "them" then return string.format(L["Only %s %s"], ns.Window.Their(), ns.Rows.Pop(n or 0)) end
-        return L["Both"]
+        return L["Both@@players"]
     end
     local function passes(a)
         local c = V.chip

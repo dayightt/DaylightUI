@@ -272,7 +272,7 @@ local function roleChoice(g)
 end
 
 local function roleWord(role)
-    return role == "TANK" and (TANK or L["Tank"]) or role == "HEALER" and (HEALER or L["Healer"]) or DAMAGER or L["Damage"]
+    return role == "TANK" and (TANK or L["Tank"]) or role == "HEALER" and (HEALER or L["Healer"]) or DAMAGER or L["Damage@@role"]
 end
 
 -- The role buttons under the question, in the Listing page's look. The last picked one

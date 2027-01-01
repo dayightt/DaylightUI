@@ -118,7 +118,7 @@ test("options bars: the action bars' pages, in the rail's order and words", func
     local group
     for _, g in ipairs(O.GROUPS) do if g.id == "actionbars" then group = g end end
     T.deq(group.pages, { "ActionBars.barlayout", "ActionBars.bars", "ActionBars.menus", "cdm.layout" })
-    T.eq(O.PageLabel("ActionBars.barlayout"), "Bars")
+    T.eq(O.PageLabel("ActionBars.barlayout"), "Bars@@rows of buttons")
     T.eq(O.PageLabel("ActionBars.bars"), "Button look")
     T.eq(O.PageLabel("ActionBars.menus"), "Bag bar and menu")
     T.eq(O.Where("ActionBars.menus"), "Action bars › Bag bar and menu")

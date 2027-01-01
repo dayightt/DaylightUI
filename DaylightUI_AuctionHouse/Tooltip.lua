@@ -243,7 +243,7 @@ function Tooltip.DisenchantLine(link)
     local value, missing = ns.Disenchant.Value(link)
     if not (value or missing) then return nil end
     local INK = DUI.Style.INK
-    deRow[1], deRow[3] = L["Disenchant"], INK.TEXT
+    deRow[1], deRow[3] = L["Disenchant@@value"], INK.TEXT
     deRow[2] = value and DUI.Widgets.Money(value) or L["no price yet"]
     deRow[4] = value and INK.VALUE or INK.OFF
     return deRow
@@ -417,7 +417,7 @@ function Tooltip.AuctionLines(tip, a)
         Tips.Line(#names + more > 1 and L["Sellers"] or L["Seller"], list)
     end
     local left = Tooltip.LEFT[a.timeLeft]
-    if left then Tips.Line(L["Time left"], left, a.timeLeft == 0 and Tips.WARN or nil) end
+    if left then Tips.Line(L["Time left@@auction"], left, a.timeLeft == 0 and Tips.WARN or nil) end
     if a.bidder and isMe(a.bidder) then
         Tips.Text(L["You're the highest bidder"], Tips.GOOD)
     elseif outbid(a) then

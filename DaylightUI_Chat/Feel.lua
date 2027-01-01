@@ -295,7 +295,7 @@ end
 
 -- Every watcher tick; the label is only rewritten when it changes.
 local function pillWords(p)
-    local words = p.fresh and L["New messages"] or L["Newest"]
+    local words = p.fresh and L["New messages"] or L["Newest@@messages"]
     if p.chip.words ~= words then
         p.chip.words = words
         p.chip.text:SetText(words)
@@ -306,7 +306,7 @@ end
 -- A pill over area. onClick is the Daylight box's; in Classic the game's button
 -- sits under it for the click (Feel.Pill).
 function Feel.NewPill(parent, area, onClick)
-    local chip = DUI.Widgets.Chip(parent, L["Newest"])
+    local chip = DUI.Widgets.Chip(parent, L["Newest@@messages"])
     chip:SetFrameStrata("MEDIUM") -- over the chat lines (LOW), like the grip
     chip:EnableMouse(false)
     chip:SetScript("OnClick", onClick)

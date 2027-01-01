@@ -75,7 +75,8 @@ function AL.Label(id)
     local v = AL.Get(id)
     if not v then return "" end
     local name = type(v.name) == "string" and v.name ~= "" and v.name or id
-    return AL.IsBuiltin(id) and L[name] or name
+    if not AL.IsBuiltin(id) then return name end
+    return name == "Hidden" and L["Hidden@@aura list"] or L[name]
 end
 
 -- Choices for a row's pick of mode ("hide" or "only"): None, then each list

@@ -257,7 +257,7 @@ end
 Training.CHIP = {
     now = function() return L["Learn now"] end,
     needs = function() return L["Needs a spell"] end,
-    next = function() return L["Next"] end,
+    next = function() return L["Next@@spells"] end,
     pet = function() return L["Pet"] end,
     later = function() return L["Later"] end,
     talent = function() return L["Talent"] end,
@@ -387,7 +387,7 @@ function Training.Render(page)
     page.note:SetText(L["No spells match."])
     -- Gold, or red when you can't afford it.
     local total = Training.Total(g)
-    page.total:SetText(total > 0 and costText(total) or L["Nothing"])
+    page.total:SetText(total > 0 and costText(total) or L["Nothing@@cost"])
     if total > 0 then
         Style.InkText(page.total, total > cash and "BAD" or "MONEY")
     else

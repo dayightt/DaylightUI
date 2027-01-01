@@ -638,7 +638,8 @@ function CharacterPage.PadSetup(f)
     f.padKeys = {
         { key = "A", label = function(b) return CharacterPage.PadSelect(f, b) or ACTION_LABEL_SELECT or L["Select"] end,
           secure = function(b) return CharacterPage.PadApply(f, b) end },
-        { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
+        -- Not the game's CONTEXT_ACTION_LABEL_MORE_ACTIONS: in Russian it says "Of details".
+        { key = "Y", label = L["More"],
           when = function(b) return f.current == "character" and slotItem(b) ~= nil end,
           run = function(b) CharacterPage.More(b) end },
     }
@@ -683,7 +684,7 @@ function CharacterPage.PaintFooter(page, sum, repairAt)
         if not n then return "" end
         local level = tostring(n)
         if color then level = C.Wrap(level, unpack(color)) end
-        return string.format(L["Item level %s"], level)
+        return string.format(L["Item level %s@@average"], level)
     end)
     if counts and was and sum.level > was then CharacterPage.Upgrade(foot) end
     local dura = sum.durability and string.format("%d%%", math.floor(sum.durability * 100 + 0.5))

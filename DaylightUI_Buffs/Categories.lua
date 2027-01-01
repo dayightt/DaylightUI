@@ -56,7 +56,7 @@ local SHOWN = {
     warrior = L["Warrior"], paladin = L["Paladin"], hunter = L["Hunter"], rogue = L["Rogue"],
     priest = L["Priest"], shaman = L["Shaman"], mage = L["Mage"], warlock = L["Warlock"], druid = L["Druid"],
     deathknight = L["Death Knight"], monk = L["Monk"], demonhunter = L["Demon Hunter"], evoker = L["Evoker"],
-    weapon = L["Weapon"], consumable = L["Consumable"], world = L["World"], other = L["Other"],
+    weapon = L["Weapon"], consumable = L["Consumable"], world = L["World@@buffs"], other = L["Other"],
 }
 local SHIPPED_NAME = {}
 local CLASS = {}

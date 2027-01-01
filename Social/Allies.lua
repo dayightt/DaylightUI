@@ -191,7 +191,7 @@ local function filterGroups()
     local out = { ns.Filter.Status() }
     local U = _G.RecentAlliesUtil
     if type(U) ~= "table" then return out end
-    local g = { id = "category", title = RECENT_ALLIES_CATEGORIES_FILTER_LABEL or L["Activity"],
+    local g = { id = "category", title = RECENT_ALLIES_CATEGORIES_FILTER_LABEL or L["Activity@@filter"],
         test = function(a, v)
             Allies.inCategory[v] = Allies.inCategory[v] or Data().AlliesIn(v)
             return Allies.inCategory[v][a.guid] == true

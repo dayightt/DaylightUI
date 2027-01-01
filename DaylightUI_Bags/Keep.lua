@@ -336,7 +336,7 @@ function Keep.BagMenu(owner, bag)
     keys[#keys + 1] = "skips"
     values.skips = string.format(L["%s is skipped by"], name)
     keys[#keys + 1], values.clean = "clean", BAG_FILTER_CLEANUP or L["Clean Up"]
-    if not Keep.InBank(bag) then keys[#keys + 1], values.sell = "sell", L["Sell junk"] end
+    if not Keep.InBank(bag) then keys[#keys + 1], values.sell = "sell", L["Sell junk@@exclusion"] end
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
         if k == "clean" then Keep.SetSkipped(bag, not skipped(bag))
         elseif k == "sell" then Keep.SetSellSkipped(bag, not ns.Junk.BagSkipped(bag))

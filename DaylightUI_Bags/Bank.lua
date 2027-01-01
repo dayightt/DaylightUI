@@ -211,7 +211,7 @@ local function footer(f)
         local data = nextTab()
         return data and data.tabCost > 0 and string.format(L["Costs %s."], cost(data)) or nil
     end)
-    f.withdraw = W.TextButton(f, L["Withdraw"])
+    f.withdraw = W.TextButton(f, L["Withdraw@@gold"])
     f.withdraw:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -W.EDGE, W.EDGE - 3)
     f.withdraw:SetScript("OnClick", function() Bank.AskGold("withdraw") end)
     W.Tip(f.withdraw, L["Withdraw gold"], function() return Bank.WhyOff() or L["Take gold out of the account bank."] end)
@@ -239,7 +239,7 @@ function Bank.AskGold(which)
     local deposit = which == "deposit"
     W.Ask({ key = Bank.GOLD_KEY, which = which,
         text = deposit and L["Put how much in the account bank?"] or L["Take how much out of the account bank?"],
-        yes = deposit and L["Deposit"] or L["Withdraw"], no = CANCEL or L["Cancel"],
+        yes = deposit and L["Deposit"] or L["Withdraw@@gold"], no = CANCEL or L["Cancel"],
         money = { initial = 0 }, owner = f.money,
         width = W.COINS.gold + 2 * W.COINS.small + 2 * W.COINS.gap + W.COINS.glyph + 2 * DUI.Win.EDGE,
         onYes = function(copper)

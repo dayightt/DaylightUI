@@ -73,8 +73,8 @@ R("FALLBACK",    { group = "reaction", label = "Unknown",   lo = { 0.25, 0.28, 0
 R("MANA",        { group = "power", label = "Mana",         lo = { 0.14, 0.10, 0.55 }, hi = { 0.55, 0.55, 1.00 } })
 R("RAGE",        { group = "power", label = "Rage",         lo = { 0.45, 0.02, 0.02 }, hi = { 1.00, 0.35, 0.25 } })
 R("ENERGY",      { group = "power", label = "Energy",       lo = { 0.65, 0.50, 0.00 }, hi = { 1.00, 0.95, 0.40 } })
-R("FOCUS",       { group = "power", label = "Focus",        lo = { 0.55, 0.25, 0.05 }, hi = { 1.00, 0.70, 0.35 } })
-R("CAST",        { group = "cast", label = "Cast",          lo = { 0.55, 0.38, 0.02 }, hi = { 1.00, 0.85, 0.30 } })
+R("FOCUS",       { group = "power", label = "Focus@@resource",        lo = { 0.55, 0.25, 0.05 }, hi = { 1.00, 0.70, 0.35 } })
+R("CAST",        { group = "cast", label = "Cast@@spell",          lo = { 0.55, 0.38, 0.02 }, hi = { 1.00, 0.85, 0.30 } })
 R("CHANNEL",     { group = "cast", label = "Channel",       lo = { 0.10, 0.40, 0.20 }, hi = { 0.50, 1.00, 0.60 } })
 R("CAST_INTERRUPTED", { group = "cast", label = "Interrupted", lo = { 0.32, 0.05, 0.04 }, hi = { 0.85, 0.30, 0.25 } })
 R("CAST_WAIT",   { group = "cast", label = "Interrupt on cooldown", lo = { 0.14, 0.27, 0.41 }, hi = { 0.47, 0.76, 1.00 } })
@@ -182,7 +182,7 @@ Gradients.RegisterPalette("classcolor", { label = "Game class colors",
         local rgb = { r, g, b }
         return mix(rgb, BLACK, 0.55), mix(rgb, WHITE, 0.25)
     end })
-Gradients.RegisterPalette("soft", { label = "Soft",
+Gradients.RegisterPalette("soft", { label = "Soft@@palette",
     derive = function(_, def) return mix(def.lo, GREY, 0.3), mix(def.hi, WHITE, 0.35) end })
 
 -- The pair under the player's changes: the palette's, else the shipped one.

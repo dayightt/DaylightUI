@@ -16,6 +16,7 @@ DUI.PatchNotes = {
         { "Look", "Classic theme: one switch under Look > Appearance turns Daylight UI's frames and windows into painted bronze on plain dark brown, with rubies on the portrait rings. Your sizes, shapes and other settings stay as they are, and turning it off brings your own colors back. Daylight UI asks once if you want to try it, and the setup guide starts with Modern or Classic, a picture of each", "both" },
         { "Nameplates", "Nameplates can show other players' debuffs too, after your own. Off until you set Debuff filter to Mine first, then others under Nameplates > Auras", "both" },
         { "Mail", "Right-click a name under To when you send mail to remove it, like an old character you deleted", "both" },
+        { "Translations", "Nearly all of Daylight UI in Russian (thanks thorgnir), and the nameplate health, threat and cast bar options in Korean (thanks jSeunge)", "both" },
     }, fixed = {
         { "Action bars", "Action Bar 1 no longer turns into a copy of another bar that's already up, which kept rogues from seeing their Stealth buttons", "both" },
         { "Unit frames", "A new warrior without a stance yet gets Daylight UI's player and target frames again with Rage color by stance on (the Daylight Special profile). Before, they were left half built with the game's own frames on top", "retail" },
@@ -28,6 +29,8 @@ DUI.PatchNotes = {
         { "Buffs", "A time between one and two hours shows in minutes, so a 90 minute Well Rested says 90m instead of 1h", "both" },
         { "Profiles", "Adding a ready-made profile like DPS/Tank gives it to you just as it comes. Before, it could bring along the action bar, bag bar and micro menu spots of the profile you were on", "both" },
         { "Auras", "Buffs and debuffs at an outside corner of a frame or nameplate can now grow back over it or from the middle. Their grow direction did nothing there before. Yours stay where they are until you change it", "both" },
+        { "Tooltips", "In the Rich look, a creature that is only unfriendly to you says Unfriendly instead of Hostile (thanks doc-miasma)", "both" },
+        { "Battlegrounds", "A hit on an enemy's pet no longer gives an error (thanks Rumurs)", "both" },
     } },
     { version = "3.5.3", date = "2026-12-31", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds. Retail players all get Daylight UI's Social window now, and there's a round of fixes for both games.", new = {
         { "Translations", "The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)", "both" },

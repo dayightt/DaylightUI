@@ -650,6 +650,24 @@ T.test("dots: with GUIDs hidden, a hit on an arena token asks no plate", functio
     _G.C_NamePlate = nil
 end)
 
+T.test("dots: with GUIDs hidden, a hit on an arena pet asks no plate", function()
+    local _, Dots = world()
+    hiddenGUIDs()
+    stub.units.arenapet2 = stub.units.target
+    cast(COR)
+    tick(3)
+    local before, errors = Dots.Left("target"), #stub.errors
+    T.noerror(function()
+        stub.FireEvent("UNIT_COMBAT", "arenapet2", "WOUND", "", stub.Secret(9), SHADOW)
+    end)
+    T.isnil(Dots.KeyOf("arenapet2"), "an arena pet can't be told apart")
+    T.eq(Dots.Left("target"), before, "the hit is dropped")
+    T.eq(#stub.errors, errors, tostring(stub.errors[errors + 1]))
+    stub.units.arenapet2 = nil
+    stub.SetRestriction("Map", false)
+    _G.C_NamePlate = nil
+end)
+
 T.test("dots: with GUIDs hidden, a token the plate lookup refuses is reported and dropped", function()
     local _, Dots = world()
     hiddenGUIDs()

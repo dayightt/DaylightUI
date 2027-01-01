@@ -54,7 +54,7 @@ Layout.PIECES = {
         { key = "numbers", label = "Damage and armor", show = "pieces.item.numbers",
           lead = function(prev) return prev and I().GROUP_GAP or nil end },
         -- Stats follow the base numbers with no gap: one list of numbers.
-        { key = "stats", label = "Stats", show = "pieces.item.stats",
+        { key = "stats", label = "Stats@@item card", show = "pieces.item.stats",
           lead = function(prev) return prev and prev ~= "numbers" and I().GROUP_GAP or nil end },
         { key = "effects", label = "Effects", show = "pieces.item.effects",
           lead = function(prev) return prev and I().GROUP_GAP or nil end },

@@ -189,7 +189,8 @@ function Track.SetupPad()
         for _, b in ipairs(holder.heads) do if b:IsShown() and b.recipe then return b end end
     end
     holder.padKeys = {
-        { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
+        -- Not the game's CONTEXT_ACTION_LABEL_MORE_ACTIONS: in Russian it says "Of details".
+        { key = "Y", label = L["More"],
           when = function(b) return b ~= nil and b.recipe ~= nil end,
           run = function(b) if b and b.recipe then Track.Menu(b, b.recipe) end end },
     }

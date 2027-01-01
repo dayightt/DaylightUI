@@ -179,10 +179,10 @@ local page = { id = "auralists", label = "Aura Lists",
         { label = "Your lists",
           desc = "The game only lets addons match buffs on anyone you can help and debuffs on enemies by spell. On debuffs on you and your group, only a few harmless ones like Sated can be hidden: those say so in the list.",
           items = {
-            { type = "button", label = "New hide list", text = "New", since = "1.8.1",
+            { type = "button", label = "New hide list", text = "New@@create", since = "1.8.1",
               desc = "A list of spells to leave off the aura rows that pick it.",
               func = function() newList("hide") end },
-            { type = "button", label = "New show-only list", text = "New", since = "1.8.1",
+            { type = "button", label = "New show-only list", text = "New@@create", since = "1.8.1",
               desc = "A list of spells an aura row shows on its own, leaving everything else off.",
               func = function() newList("only") end },
             { type = "button", label = "Rename this list", text = "Rename", since = "1.8.1",
@@ -195,7 +195,7 @@ local page = { id = "auralists", label = "Aura Lists",
                       refreshPanel()
                   end)
               end },
-            { type = "button", label = "Delete this list", text = function() return own() and L["Empty"] or DELETE or L["Delete"] end,
+            { type = "button", label = "Delete this list", text = function() return own() and L["Empty@@clear out"] or DELETE or L["Delete"] end,
               confirm = true, since = "1.8.1",
               desc = "Deletes the list picked above; rows that used it then use none. Hidden and Watch list are only emptied.",
               func = function()

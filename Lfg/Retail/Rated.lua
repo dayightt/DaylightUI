@@ -185,7 +185,7 @@ function fill(page)
         m.bonus = Pvp.Bonus(m.rewards, false)
     end
     page.pick = choose(page)
-    Pvp.Draw(page, L["Brackets"], page.list, TOP + down + (down > 0 and 8 or 0), page.pick, true)
+    Pvp.Draw(page, L["Brackets@@arena"], page.list, TOP + down + (down > 0 and 8 or 0), page.pick, true)
     local h = held(season)
     local covered = Moment.Fill(page, h, 0)
 

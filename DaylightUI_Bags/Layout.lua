@@ -944,11 +944,11 @@ Layout.LIST_COLS = {
     { id = "value", width = 62, sort = true, justify = "RIGHT" },
 }
 local function colText(id)
-    if id == "name" then return L["Name"] end
+    if id == "name" then return L["Name@@thing"] end
     if id == "kind" then return L["Kind"] end
     if id == "level" then return L["Lvl"] end
     if id == "count" then return L["Count"] end
-    if id == "value" then return L["Sells for"] end
+    if id == "value" then return L["Sells for@@price"] end
     return ""
 end
 

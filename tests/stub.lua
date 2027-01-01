@@ -2941,7 +2941,7 @@ function stub.CheckPlateUnit(unit)
     if #unit > 6 and unit:sub(-6) == "target" then
         error("bad argument #1 to 'get' (Target-of-target unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
     end
-    if unit:find("^arena%d+$") then
+    if unit:find("^arena") then
         error("bad argument #1 to 'get' (Arena<n> unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
     end
 end

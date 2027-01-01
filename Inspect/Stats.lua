@@ -24,7 +24,7 @@ DUI.WithLanguage(function()
             "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_HIT_MELEE_RATING_SHORT", "ITEM_MOD_HIT_RANGED_RATING_SHORT",
             "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_CRIT_MELEE_RATING_SHORT", "ITEM_MOD_CRIT_RANGED_RATING_SHORT",
             "ITEM_MOD_HASTE_RATING_SHORT", "ITEM_MOD_EXPERTISE_RATING_SHORT", "ITEM_MOD_ARMOR_PENETRATION_RATING_SHORT" } },
-        { id = "spell", label = L["Spell"], keys = { "SPELL_CRIT_PCT", "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT",
+        { id = "spell", label = L["Spell@@stats"], keys = { "SPELL_CRIT_PCT", "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT",
             "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_HIT_SPELL_RATING_SHORT", "ITEM_MOD_CRIT_SPELL_RATING_SHORT",
             "ITEM_MOD_MANA_REGENERATION_SHORT", "ITEM_MOD_SPELL_PENETRATION_SHORT" } },
         { id = "attributes", label = L["Attributes"], keys = { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT",
@@ -318,7 +318,7 @@ function Stats.Convert(r, unit, all)
         if n <= 0 then return end
         t[key] = (t[key] or 0) + n
         r.from[key] = r.from[key] or {}
-        table.insert(r.from[key], 1, { name = string.format(L["From %s"], Stats.Label(stat)), n = n })
+        table.insert(r.from[key], 1, { name = string.format(L["From %s@@stat"], Stats.Label(stat)), n = n })
     end
     local S, A, ST, I = "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_INTELLECT_SHORT"
     add("ITEM_MOD_ATTACK_POWER_SHORT", str * c.ap, S)
