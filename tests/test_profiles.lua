@@ -1223,49 +1223,44 @@ T.test("profiles: renaming DPS/Tank leaves the standard layout's name alone", fu
     T.falsy(ok, "the standard layout")
 end)
 
-T.test("profiles: copying action bar positions only touches actionbars.* keys", function()
-    local DUI = login()
-    local P = DUI.Profiles
-    P.Create("Mine")
-    T.falsy(P.HasBarPositions("Mine"), "nothing moved yet")
-    DaylightUIDB.profileData.Mine.positions = { ["actionbars.main"] = { 10, 20 }, ["unitframes.player"] = { 1, 2 } }
-    T.truthy(P.HasBarPositions("Mine"))
-    P.Create("Other")
-    P.CopyActionBarPositions("Mine", "Other")
-    local pos = DaylightUIDB.profileData.Other.positions
-    T.eq(pos["actionbars.main"][2], 20, "the bar came along")
-    T.isnil(pos["unitframes.player"], "nothing else did")
-end)
-
-T.test("profiles: a ready-made profile offers to bring the current one's action bars, once", function()
-    talents(1, 1)
-    me()
-    local DUI = login()
-    local P = DUI.Profiles
-    -- DPS/Tank is the standard profile, there already: nothing to offer.
-    stub.Dismiss()
-    P.AddPresetOffering("DPS/Tank")
-    T.isnil(stub.Asked(), "nothing made, so nothing to bring")
-    -- Switch to a profile of our own with a moved bar.
-    P.Create("Mine")
-    P.Choose("character", "Mine")
-    stub.ClickReload()
-    stub.RunTimers()
-    DUI = reload()
-    P = DUI.Profiles
-    DUI.DB.Positions()["actionbars.main"] = { 10, 20 }
-    stub.Dismiss()
-    local made = P.AddPresetOffering("Healer")
-    T.eq(made, "Healer")
-    T.eq(stub.Asked(), "profileBars", "asked, since Mine moved a bar")
-    T.isnil(DaylightUIDB.profileData.Healer.positions["actionbars.main"], "not yet")
-    stub.Answer(true)
-    T.eq(DaylightUIDB.profileData.Healer.positions["actionbars.main"][2], 20, "brought along")
-    -- Healer already exists now: nothing more to ask.
-    stub.Dismiss()
-    P.AddPresetOffering("Healer")
-    T.isnil(stub.Asked(), "already made")
-end)
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("profiles: Add on a ready-made profile gives it clean, whatever you moved (" .. game .. ")", function()
+        talents(1, 1)
+        me()
+        local DUI = stub.Load({ game = game == "retail" and "retail" or nil, module = true, before = fakeEncoding })
+        stub.RunTimers()
+        local P, O = DUI.Profiles, DUI.Options
+        P.Create("Mine")
+        P.Choose("character", "Mine")
+        stub.ClickReload()
+        stub.RunTimers()
+        stub.FireEvent("PLAYER_LOGOUT")
+        local saved = DaylightUIDB
+        saved.profileData["DPS/Tank"] = nil
+        DUI = stub.Load({ game = game == "retail" and "retail" or nil, module = true, before = function()
+            fakeEncoding()
+            DaylightUIDB = saved
+        end })
+        stub.RunTimers()
+        P, O = DUI.Profiles, DUI.Options
+        T.eq(DUI.DB.ActiveName(), "Mine")
+        DUI.DB.Positions()["actionbars.main"] = { 10, 20 }
+        DUI.DB.Positions()["actionbars.microMenu"] = { 491, -403 }
+        for _, name in ipairs({ "DPS/Tank", "Healer" }) do
+            stub.Dismiss()
+            for _, g in ipairs(O.GetPage("profiles").groups) do
+                for _, item in ipairs(g.items) do
+                    if item.label == name and item.text == "Add" then item.func() end
+                end
+            end
+            T.truthy(DUI.DB.Saved(name), name .. " added")
+            T.isnil(stub.Asked(), name .. ": nothing asked")
+            for key in pairs(DaylightUIDB.profileData[name].positions) do
+                T.falsy(string.find(key, "^actionbars%."), name .. ": no bar spot brought along, " .. key)
+            end
+        end
+    end)
+end
 
 T.test("profiles: Ready-made adds DPS/Tank when it isn't saved, and Reset puts a ready-made one back", function()
     local DUI = login()

@@ -1658,61 +1658,6 @@ function Profiles.ResetPreset(name)
     return true
 end
 
--- Bringing action bar positions into a new profile
-
--- Whether "name" (the active profile when not given) has moved a bar in unlock
--- mode, which is worth offering to a ready-made profile that would otherwise
--- start from DPS/Tank (DaylightUI_ActionBars/Layout.lua stores them as
--- "actionbars.<key>" in the profile's positions).
-function Profiles.HasBarPositions(name)
-    local p = data()[name or DUI.DB.ActiveName()]
-    if type(p) ~= "table" then return false end
-    for k in pairs(DUI.DB.Fill(p).positions) do
-        if string.match(k, "^actionbars%.") then return true end
-    end
-    return false
-end
-
--- Copies every "actionbars.*" position from one profile to another,
--- overwriting only those and leaving the rest of "to" as is. A bar's spot and
--- the old bars' spot the new action bars kept for it ("actionbars.old.<bar>",
--- DaylightUI_ActionBars/Bars.lua) travel together; copying one without the
--- other drops the other's.
-function Profiles.CopyActionBarPositions(from, to)
-    local src, dst = data()[from], data()[to]
-    if type(src) ~= "table" or type(dst) ~= "table" then return end
-    DUI.DB.Fill(src)
-    DUI.DB.Fill(dst)
-    for k, v in pairs(src.positions) do
-        if string.match(k, "^actionbars%.") then dst.positions[k] = copy(v) end
-    end
-    for k in pairs(src.positions) do
-        local bar = string.match(k, "^actionbars%.([^%.]+)$")
-        if bar and src.positions["actionbars.old." .. bar] == nil then dst.positions["actionbars.old." .. bar] = nil end
-    end
-    -- Whether the spots were already converted to the new bars goes with them.
-    local bars = type(src.modules.ActionBars) == "table" and src.modules.ActionBars or {}
-    if type(dst.modules.ActionBars) ~= "table" then dst.modules.ActionBars = {} end
-    dst.modules.ActionBars.spotsConverted = bars.spotsConverted
-end
-
--- Adds a ready-made profile (Profiles.AddPreset). It always starts from the
--- standard setup, so a character on its own profile would lose that profile's
--- action bar arrangement. When there's one to bring along, ask first (Accept
--- copies it). Returns right away like Profiles.AddPreset; the question, if
--- any, follows after.
-function Profiles.AddPresetOffering(key)
-    local isNew = type(data()[key]) ~= "table"
-    local from = Profiles.Current()
-    local made, why = Profiles.AddPreset(key)
-    -- A whole setup of its own has its bars where they belong already.
-    if made and isNew and not Profiles.PRESET_WHOLE[key] and from ~= DUI.DB.DEFAULT and Profiles.HasBarPositions(from) then
-        DUI.Widgets.Ask({ key = "profileBars", text = string.format(L["Copy %s's action bar positions into %s too?"], from, made),
-            onYes = function() Profiles.CopyActionBarPositions(from, made) end })
-    end
-    return made, why
-end
-
 -- If this character should be on another profile now (its choice or talents
 -- changed), asks to reload into it. "Later" leaves it for the next reload or
 -- login, which picks it anyway.
@@ -2522,7 +2467,7 @@ local function packGroup(pack)
             desc = (e.sub and (e.sub .. " ") or "") .. L["Made the first time you add it; after that, the one you have is used as it is. Choose it above to use it."],
             hidden = function() return type(data()[e.name]) == "table" and Profiles.PackUpdate(e.name) ~= nil end,
             func = function()
-                local made, why = Profiles.AddPresetOffering(e.name)
+                local made, why = Profiles.AddPreset(e.name)
                 if said(made, why, L["Couldn't add it: %s."]) then
                     DUI.Print(string.format(L["The profile %s is ready. Choose it for this character (or a talent set) to use it."], made))
                     refresh()
@@ -2567,7 +2512,7 @@ local function readyMade(list)
         items[#items + 1] = { type = "button", label = name, text = "Add", desc = e[2],
             hidden = function() return Profiles.RETIRED[name] or DUI.DB.Saved(name) end,
             func = function()
-                local made, why = Profiles.AddPresetOffering(name)
+                local made, why = Profiles.AddPreset(name)
                 if said(made, why, L["Couldn't add it: %s."]) then
                     DUI.Print(string.format(L["The profile %s is ready. Choose it for this character (or a talent set) to use it."], made))
                     refresh()
@@ -2627,15 +2572,11 @@ local profilesPage = DUI.Options.RegisterPage({
               backupList,
           } },
         { label = "Ready-made", desc = "Built from DPS/Tank (the standard profile) the first time you add one; after that, the one you have is used as it is. Reset puts it back the way it comes.", items = readyMade({
-            { "DPS/Tank", "The standard profile, as it comes. Choose it above to use it. "
-                  .. "If the profile you're on has moved action bars, it offers to bring them along." },
-            { "Healer", "DPS/Tank with your party and raid as square tiles under you (you included, missing health on them, dispels easy to see), and your frame and your target's raised a little. Everything it sets is on the Party and Raid pages; move any of them in unlock mode. Choose it above to use it. "
-                  .. "If the profile you're on has moved action bars, it offers to bring them along." },
-            { "Gamepad", "DPS/Tank for the game's controller mode: frames you haven't moved start above the game's controller bars, and items show what you wear beside them without Shift, which a controller doesn't have (Tooltip and Chat, Compare with what you wear). The setup guide in controller mode makes it this character's profile with the controller and without (the controller parts rest with mouse and keyboard). A copy of it (New profile) keeps all of this. "
-                  .. "If the profile you're on has moved action bars, it offers to bring them along." },
+            { "DPS/Tank", "The standard profile, as it comes. Choose it above to use it." },
+            { "Healer", "DPS/Tank with your party and raid as square tiles under you (you included, missing health on them, dispels easy to see), and your frame and your target's raised a little. Everything it sets is on the Party and Raid pages; move any of them in unlock mode. Choose it above to use it." },
+            { "Gamepad", "DPS/Tank for the game's controller mode: frames you haven't moved start above the game's controller bars, and items show what you wear beside them without Shift, which a controller doesn't have (Tooltip and Chat, Compare with what you wear). The setup guide in controller mode makes it this character's profile with the controller and without (the controller parts rest with mouse and keyboard). A copy of it (New profile) keeps all of this." },
             { "Daylight Special", "A whole look of its own: your portrait between the two action bars, you and your target meeting over it, black borders with a soft glow, and your frame and bars fading away between fights. Choose it above to use it." },
-            { "Immersive Preset", "DPS/Tank made calm for questing: your action bars and your own frame fade a while after a fight (back under the mouse, in a fight or when you're hurt), the damage meter starts folded (one click on the panel's tab brings it out), the minimap is a little smaller and the XP bar shows its percent. Nothing fades in dungeons, raids, battlegrounds or arenas (Look › Fade, Fade only in the open world). Choose it above to use it. "
-                  .. "If the profile you're on has moved action bars, it offers to bring them along." },
+            { "Immersive Preset", "DPS/Tank made calm for questing: your action bars and your own frame fade a while after a fight (back under the mouse, in a fight or when you're hurt), the damage meter starts folded (one click on the panel's tab brings it out), the minimap is a little smaller and the XP bar shows its percent. Nothing fades in dungeons, raids, battlegrounds or arenas (Look › Fade, Fade only in the open world). Choose it above to use it." },
         }) },
         { label = "Share", desc = "Settings, frame positions and the Edit Mode layout; not what's learned as you play.", items = {
             { type = "button", label = "Export", text = "Export",
