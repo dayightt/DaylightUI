@@ -60,8 +60,9 @@ local function color(fs, c, a) DUI.Palette.Paint(fs, "SetTextColor", c, a or 1) 
 
 local function seenKey(cell) return cell.baseID or cell.spellID or cell.name end
 
--- Rows only retail has that aren't a spell of yours to cast: another spec's
--- spell, a group that pops out, the one-button assistant.
+-- Rows that aren't a spell of yours to cast: another spec's spell, a group
+-- that pops out (retail's, and Classic's book flyouts where the game's book
+-- shows them as one entry), the one-button assistant.
 local function apart(cell) return cell.offSpec or cell.flyout or cell.assist end
 
 -- The very first read only records what's there, so nothing glows.
@@ -307,6 +308,7 @@ end
 function Spells.Missing(cell)
     if cell.pet or cell.future or cell.passive or cell.offSpec then return false end
     if DUI.IS_RETAIL then return ns.RetailSpells.OffBars(cell) end
+    if cell.flyout then return false end   -- the book's flyouts: their spells live on the flyout
     return Spells.OffBars(cell.spellID)
 end
 
@@ -476,6 +478,19 @@ function Spells.Tip(b)
     local any = Spells.Missing(cell) and Spells.OffLine(Tips) or cell.assist
     local uses = DUI.IS_RETAIL and ns.RetailSpells.AssistLine(cell)
     if uses then Tips.Text(uses, { Style.Accent() }); any = true end
+    if cell.flyout and not DUI.IS_RETAIL then
+        -- The spells it pops out, all alike under the flyout's name: plain white,
+        -- as the game lists them (a tinted first line reads as a heading on the
+        -- rich tooltip, Rich/Foreign.lua's Foreign.Heading). Should the game
+        -- write nothing for the book slot, the flyout's name is the title.
+        local blank = (tonumber(tip:NumLines()) or 0) == 0
+        if blank then Tips.Title(cell.name) end
+        for _, inside in ipairs(cell.members or {}) do
+            Tips.Text(inside.name, Style.INK.VALUE)
+            any = true
+        end
+        any = any or blank
+    end
     if InCombatLockdown() and not cell.passive then
         -- When frozen, Fight.lua's buttons still cast; only dragging is blocked.
         Tips.Text((Spells.frozen or apart(cell)) and L["Dragging spells to your bars works out of combat."]
@@ -723,7 +738,7 @@ function Spells.Build(page)
     page.chips = {}
     page.stack = Win.Parts.Stack(page, { top = Spells.TOP, bottom = Spells.FOOT })
     page.stack.scroll:HookScript("OnVerticalScroll", function()
-        if DUI.IS_RETAIL and not Spells.filling then ns.Groups.Scrolled() end
+        if not Spells.filling then ns.Groups.Scrolled() end
     end)
     page.switch = makeSwitch(page, "hideLowRanks", L["Hide lower ranks"])
     page.passives = makeSwitch(page, "hidePassives", L["Hide passives"])
@@ -798,9 +813,7 @@ function Spells.Cooldowns()
     for _, b in ipairs(page.stack.used) do
         if b.cells then for _, c in ipairs(b.cells) do if c:IsShown() and c.cell then Spells.PaintCooldown(c) end end end
     end
-    if DUI.IS_RETAIL then
-        for _, c in ipairs(ns.Groups.Tiles()) do Spells.PaintCooldown(c) end
-    end
+    for _, c in ipairs(ns.Groups.Tiles()) do Spells.PaintCooldown(c) end
     -- The hovered spell's tooltip shows its cooldown: draw it again, as the game's book does.
     local over = Spells.hovered
     if over and over.cell and GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(over) then Spells.Tip(over) end
@@ -1123,7 +1136,7 @@ function layoutChips(page, w)
 end
 Spells.FitChips = layoutChips
 
-local function readBook() return ns.SpellData.Read(ns.Setting("hideLowRanks") == false) end
+local function readBook() return ns.SpellData.Read(ns.Setting("hideLowRanks") == false, { flyouts = true }) end
 
 -- keep preserves the scroll position (spell events, the ranks switch).
 -- `keep` holds the scroll spot; `ease` glides the list into its new shape;
@@ -1156,7 +1169,7 @@ function Spells.Fill(page, keep, ease, data)
     Spells.renderUnit = DUI.Pixel.Px(page, 1)
     page.stack:ScrollTo(at)
     Spells.filling = nil
-    if DUI.IS_RETAIL then ns.Groups.Refresh() end
+    ns.Groups.Refresh()
     Spells.TryJumpPet()
 end
 
@@ -1200,7 +1213,7 @@ function Spells.Search(text)
     local page = Spells.page
     if not (page and Spells.data) then return end
     if Spells.frozen then Spells.dirty = true; return end
-    if DUI.IS_RETAIL then ns.Groups.Close() end
+    ns.Groups.Close()
     Spells.filter = (type(text) == "string" and text ~= "") and string.lower(text) or nil
     Spells.Render(page)
 end
@@ -1298,7 +1311,7 @@ function Spells.Freeze(on)
         if M then M.Fade(c, from, to, M.FAST) else c:SetAlpha(to) end
         c:EnableMouse(not on)
     end
-    if DUI.IS_RETAIL then ns.Groups.Close() end   -- a tray belongs to the fight or to the time out of it
+    ns.Groups.Close()   -- a tray belongs to the fight or to the time out of it
     if on and page.search.ClearFocus then page.search:ClearFocus() end
     page.stack.bar.Lock(on)
     if not on and Spells.dirty and page:IsVisible() then Spells.Fill(page, true) end
@@ -1386,6 +1399,10 @@ function Spells.PadKeys(on)
         { key = "A", label = CONTEXT_ACTION_LABEL_CAST or L["Cast"], when = on, secure = Spells.PadCast },
         { key = "X", label = CONTEXT_ACTION_LABEL_BIND_TO_GAMEPAD_ACTION_BAR or L["Bind"],
           when = function(b) return on() and Spells.CanBind(b) end, run = Spells.Bind },
+        -- In a group's tray B shuts the tray, back on its row, not the book.
+        { key = "B", follow = true, label = CLOSE or L["Close"],
+          when = function(b) return on() and type(b) == "table" and b.inTray == true and ns.Groups.cell ~= nil end,
+          run = function() ns.Groups.Close() end },
         { key = "MENU_RIGHT", label = L["Hide lower ranks"],
           when = function() return on() and page().switch:IsShown() and not Spells.frozen end,
           run = function() page().switch.sw:Click() end },

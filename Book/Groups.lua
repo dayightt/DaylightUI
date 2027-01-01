@@ -1,6 +1,7 @@
--- Spell groups on retail's spells page: Hero's Path, portals, Call Pet, Skyriding.
--- The game keeps each as one entry that pops its spells out. Here a click on the
--- group's row opens a tray of icons beside it.
+-- Spell groups: retail's (Hero's Path, portals, Call Pet, Skyriding) and Classic's
+-- book flyouts (a paladin's Blessings and Auras, a warrior's stances). The game
+-- keeps each as one entry that pops its spells out. Here a click on the group's
+-- row (A with the controller) opens a tray of icons beside it.
 --
 -- The icons are ordinary spell cells without their text, so hovering, casting,
 -- dragging, linking and click-casting work as they do in the list. The game's own
@@ -166,6 +167,17 @@ function Groups.Open(row)
     DUI.Win.KeysOn(t, true)
     Groups.PaintArrow(row, true)
     if DUI.Sound then DUI.Sound.Play("toggle") end
+    -- With the controller the D-pad goes into the tray, on its first icon (A on
+    -- the row opened it: the game's A clicks the row).
+    local Pad = DUI.Pad
+    if Pad and Pad.On and Pad.On() and Pad.Settle and not InCombatLockdown() then Pad.Settle(tiles[1]) end
+end
+
+-- Whether the D-pad is on one of the tray's icons now.
+local function padInTray()
+    local nav = _G.SmartNavigation
+    local b = type(nav) == "table" and nav.GetCurrentButton and nav:GetCurrentButton()
+    return type(b) == "table" and b.inTray == true
 end
 
 function Groups.Close(now)
@@ -175,6 +187,7 @@ function Groups.Close(now)
     local over = ns.Spells.hovered
     if over and over.inTray and ns.Cast then ns.Cast.Hide() end
     if over and over.inTray and ns.Spells.hovered == over then ns.Spells.Leave(over) end
+    local back = padInTray()
     Groups.cell, Groups.row = nil, nil
     for _, b in ipairs(tiles) do b:EnableMouse(false) end
     local t = Groups.tray
@@ -187,6 +200,8 @@ function Groups.Close(now)
         Motion.AlphaTo(t, 0, Motion.FAST, true)
     end
     if row and row.cell and row.cell.flyout then Groups.PaintArrow(row, true) end
+    -- The D-pad was in the tray: back on the group's row.
+    if back and row and DUI.Pad and DUI.Pad.Settle and not InCombatLockdown() then DUI.Pad.Settle(row) end
 end
 
 function Groups.Toggle(row)
