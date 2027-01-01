@@ -4,8 +4,8 @@
 -- (EventRegistry ChatFrame.OnEditBoxPreSendText). Keys come from a hook on the
 -- box's OnKeyDown, which only real key presses fire. OnHide and OnTextChanged
 -- also run inside the game's send code, so they are never hooked.
--- Alt+Up/Down keeps the game's own history. Protected commands (/cast, /ping...)
--- are never stored, since text put in the box by addon code can't send them.
+-- Alt+Up/Down keeps the game's own history. Protected commands (/cast, /ping,
+-- /outfit...) are never stored, since text put in the box by addon code can't send them.
 -- Slash commands the game handles itself (/dance, /who) are cleared from the box
 -- before that callback, so Enter keeps them ("/s hi" stays as typed, not "hi").
 -- While the game blocks addon chat (boss fights, Mythic+), recall pauses and
@@ -37,11 +37,40 @@ local function held(fn) return type(fn) == "function" and fn() end
 
 function Recall.Lines() return lines end
 
+-- Commands the game doesn't count as secure (IsSecureCmd says no) but refuses all
+-- the same when addon code wrote the line: changing outfit and the guild invite.
+-- By the name in the game's SLASH_<name>1, 2... strings, which hold every spelling
+-- in the player's language.
+Recall.REFUSED = { "TRANSMOG_OUTFIT", "GUILD_INVITE" }
+
+local refused -- spelling in capitals -> true, read once when first needed
+local function isRefused(cmd)
+    if not refused then
+        refused = {}
+        for _, name in ipairs(Recall.REFUSED) do
+            local i = 1
+            while type(_G["SLASH_" .. name .. i]) == "string" do
+                refused[string.upper(_G["SLASH_" .. name .. i])] = true
+                i = i + 1
+            end
+        end
+    end
+    return refused[string.upper(cmd)] == true
+end
+
+-- A line only the player's own typing can send.
+local function protected(text)
+    if type(text) ~= "string" or secret(text) then return false end
+    local cmd = string.match(text, "^%s*(/%S+)")
+    if not cmd then return false end
+    if type(IsSecureCmd) == "function" and IsSecureCmd(cmd) then return true end
+    return isRefused(cmd)
+end
+
 -- Skip empty, secret, protected, or a repeat of the newest line.
 local function keep(text)
     if type(text) ~= "string" or secret(text) or text == "" then return end
-    local cmd = string.match(text, "^%s*(/%S+)")
-    if cmd and type(IsSecureCmd) == "function" and IsSecureCmd(cmd) then return end
+    if protected(text) then return end
     if lines[#lines] == text then return end
     lines[#lines + 1] = text
     if #lines > Recall.MAX then table.remove(lines, 1) end
@@ -89,6 +118,8 @@ function Recall.OnKey(eb, key)
         end
         return
     end
+    -- Down would put a half-typed /cast back as addon text, which the game refuses.
+    if protected(eb:GetText()) then return end
     Recall.Step(eb, key)
 end
 

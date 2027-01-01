@@ -255,10 +255,12 @@ function CW.Install(opts)
             local kinds = { string.find(filter or "", "HARMFUL", 1, true) and "HARMFUL" or "HELPFUL" }
             if string.find(filter or "", "HELPFUL_OR_HARMFUL", 1, true) then kinds = { "HELPFUL", "HARMFUL" } end
             local own = string.find(filter or "", "PLAYER", 1, true) ~= nil
+            -- An aura kept off the buff frames comes only when the filter asks for it.
+            local kept = string.find(filter or "", "INCLUDE_NAME_PLATE_ONLY", 1, true) ~= nil
             local out = {}
             for _, kind in ipairs(kinds) do
                 for _, a in ipairs(auras(unit, kind)) do
-                    if not own or mine(a) then out[#out + 1] = fresh(a) end
+                    if (not own or mine(a)) and (kept or not a.nameplateOnly) then out[#out + 1] = fresh(a) end
                 end
             end
             return out

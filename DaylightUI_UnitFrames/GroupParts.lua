@@ -42,6 +42,10 @@ GP.GLOW_COORDS = {
     LEFT = { 0, 0.5, 0.99, 1 }, RIGHT = { 0.5, 0, 0.99, 1 },
 }
 
+-- The same crops, in the form the client takes them.
+local GLOW_CROPS = {}
+for key, c in pairs(GP.GLOW_COORDS) do GLOW_CROPS[key] = { left = c[1], right = c[2], top = c[3], bottom = c[4] } end
+
 -- The whole-tile highlight: a tint over the health bar and a border around the
 -- tile, both colored by the debuff's dispel type. owner is the frame they
 -- belong to: the glow's aura button, so the client colors and shows them, or
@@ -163,6 +167,20 @@ function GP.StyleHighlight(hl, b, cfg)
     hl.tint:SetPoint("BOTTOMRIGHT", b.health or b, "BOTTOMRIGHT", -cr, 0)
 end
 
+-- Everything that shapes a tile's dispel buttons, as one text: a layout leaves a
+-- button already styled from the same one alone. The client makes ten a group and
+-- each registers up to twelve textures, so doing it twice was most of a tile's cost.
+function GP.DispelKey(b, cfg)
+    local sl = Style.GetSlant(b)
+    local up, down = GP.Reach(b)
+    return table.concat({ tostring(cfg.showDispel == true), tostring(cfg.dispelHighlight), tostring(cfg.dispelAlpha),
+        tostring(cfg.dispelGlow == true), Style.DispelStamp(ns.Auras.DispelColor), Pixel.Px(b, Style.BorderPx(b)),
+        Pixel.Px(b, GP.GLOW_PX), tostring(b.cut), tostring(b.spec and b.spec.slant), tostring(sl and sl.side),
+        tostring(sl and sl.under), tostring(sl and sl.cut), tostring(b:GetHeight()), up, down,
+        tostring(b.health ~= nil) }, "|")
+end
+local dressed = setmetatable({}, { __mode = "k" })   -- button -> the key it was last styled from
+
 function GP.InitDispel(btn, b, withoutType)
     ns.Auras.TileMouse(btn, false)
     local edge = btn:CreateTexture(nil, "BACKGROUND")
@@ -187,7 +205,7 @@ function GP.InitDispel(btn, b, withoutType)
     if cfg then
         local size = tonumber(cfg.dispelSize) or 10
         btn:SetSize(size, size)
-        DUI.SafeCall(GP.StyleDispelParts, btn, b, cfg)
+        if DUI.SafeCall(GP.StyleDispelParts, btn, b, cfg) then dressed[btn] = GP.DispelKey(b, cfg) end
     end
 end
 
@@ -199,7 +217,7 @@ function GP.StyleDispelButton(btn, b, cfg)
     if btn.IsForbidden then
         if btn:IsForbidden() ~= false then return end
     end
-    DUI.SafeCall(btn.glow and GP.StyleGlowParts or GP.StyleDispelParts, btn, b, cfg)
+    return DUI.SafeCall(btn.glow and GP.StyleGlowParts or GP.StyleDispelParts, btn, b, cfg)
 end
 
 function GP.StyleDispelParts(btn, b, cfg)
@@ -228,7 +246,7 @@ function GP.InitGlow(btn, b, withoutType)
     -- Style it now, like InitDispel, since the button locks when this returns.
     local cfg = b.dispelCfg
     if not cfg and b.group then cfg = b.group:Config() end
-    if cfg then DUI.SafeCall(GP.StyleGlowParts, btn, b, cfg) end
+    if cfg and DUI.SafeCall(GP.StyleGlowParts, btn, b, cfg) then dressed[btn] = GP.DispelKey(b, cfg) end
 end
 
 function GP.StyleGlowParts(btn, b, cfg)
@@ -245,10 +263,7 @@ function GP.StyleGlowParts(btn, b, cfg)
         for _, t in ipairs(hl.strips) do reg(btn, t, wt) end
     end
     if cfg.dispelGlow ~= true then return end
-    for key, t in pairs(btn.glow) do
-        local c = GP.GLOW_COORDS[key]
-        reg(btn, t, wt, GP.GLOW_ART, { left = c[1], right = c[2], top = c[3], bottom = c[4] })
-    end
+    for key, t in pairs(btn.glow) do reg(btn, t, wt, GP.GLOW_ART, GLOW_CROPS[key]) end
 end
 
 -- Adds a group to one of the tile's own containers the first time it's needed.
@@ -351,6 +366,14 @@ local function placeEdge(s, b)
         end
     end
 end
+local function defensiveKey(b)
+    local c = b.defColor
+    local sl = Style.GetSlant(b)
+    local up, down = GP.Reach(b)
+    return table.concat({ tostring(c and c[1]), tostring(c and c[2]), tostring(c and c[3]), Pixel.Px(b, 1),
+        Pixel.Px(b, GP.GLOW_PX), tostring(sl and sl.side), tostring(sl and sl.under), tostring(sl and sl.cut),
+        tostring(b:GetHeight()), up, down }, "|")
+end
 function GP.StyleDefensive(btn, b)
     local color = b.defColor
     GP.StyleGlow(btn.glow, b, DEF_LOOK)
@@ -386,13 +409,16 @@ function GP.LayoutDefensive(b, cfg)
                 btn:SetSize(8, 8)
                 btn.glow, btn.highlight = GP.MakeGlow(btn), GP.MakeHighlight(btn)
                 b.defBtns[#b.defBtns + 1] = btn
-                DUI.SafeCall(GP.StyleDefensive, btn, b)
+                if DUI.SafeCall(GP.StyleDefensive, btn, b) then dressed[btn] = defensiveKey(b) end
             end, ns.AuraLists.Filters(c, kg))
         end
         if c.dluiGroups[kg.key] then ns.Auras.SetGroupCount(c, kg.key, lit and 1 or 0, kg.filter) end
     end
     DUI.AfterRestrictions(function()
-        for _, btn in ipairs(b.defBtns) do DUI.SafeCall(GP.StyleDefensive, btn, b) end
+        local key = defensiveKey(b)
+        for _, btn in ipairs(b.defBtns) do
+            if dressed[btn] ~= key then dressed[btn] = DUI.SafeCall(GP.StyleDefensive, btn, b) and key or nil end
+        end
     end, "defensive:" .. tostring(b))
 end
 
@@ -493,8 +519,14 @@ function GP.LayoutDispel(b, cfg)
     -- The client locks its aura buttons while auras are secret (combat, a PvP
     -- match, a boss). They get the new look once that lifts.
     DUI.AfterRestrictions(function()
-        for _, btn in ipairs(b.dispelBtns) do GP.StyleDispelButton(btn, b, b.dispelCfg) end
-        for _, btn in ipairs(b.glowBtns or {}) do GP.StyleDispelButton(btn, b, b.dispelCfg) end
+        local key = GP.DispelKey(b, b.dispelCfg)
+        for _, list in ipairs({ b.dispelBtns, b.glowBtns or {} }) do
+            for _, btn in ipairs(list) do
+                if dressed[btn] ~= key then
+                    dressed[btn] = GP.StyleDispelButton(btn, b, b.dispelCfg) and key or nil
+                end
+            end
+        end
     end, "dispel:" .. tostring(b))
 end
 

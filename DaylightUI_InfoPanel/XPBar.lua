@@ -47,6 +47,7 @@ local function atCap()
     local max = call(GetMaxPlayerLevel)
     return max ~= nil and UnitLevel("player") >= max
 end
+XP.AtCap = atCap
 
 
 -- A separate bar can stand upright (xp.orientation, rep.orientation): it then
@@ -125,12 +126,34 @@ function XP.Banked()
     return xp, count
 end
 
+-- Only a shown bar with experience on it draws the banked part. Otherwise the
+-- log isn't walked, and XP.Update counts once the part is needed again.
+local function bankedWanted()
+    return XP.showBanked and XP.frame ~= nil and XP.frame:IsShown() and not atCap()
+end
+
 function XP.CountBanked()
     local xp, count = 0, 0
-    if XP.showBanked then xp, count = XP.Banked() end
+    XP.bankedDue = not bankedWanted()
+    if not XP.bankedDue then xp, count = XP.Banked() end
     if xp == XP.bankedXP and count == XP.bankedQuests then return end
     XP.bankedXP, XP.bankedQuests = xp, count
     XP.Update()
+end
+
+-- The log update comes many times a second while questing and fighting, and each
+-- count walks the whole log: a burst is counted once, after a short wait.
+XP.LOG_WAIT = 0.15
+XP.LOG_WAIT_FIGHT = 0.5
+local countQueued = false
+local function countQueuedNow()
+    countQueued = false
+    DUI.SafeCall(XP.CountBanked)
+end
+function XP.CountBankedSoon()
+    if countQueued then return end
+    countQueued = true
+    C_Timer.After(InCombatLockdown() and XP.LOG_WAIT_FIGHT or XP.LOG_WAIT, countQueuedNow)
 end
 
 -- What the bar shows now: { value, max, rested, banked, color, label } or nil.
@@ -144,8 +167,25 @@ function XP.Read()
     return XP.ReadRep()
 end
 
+-- One faction event draws the bar and looks for a gain, and both read the watched
+-- reputation. While `sharing`, the first read serves the rest of that event; the
+-- next event reads again, so two gains in one frame are still two.
+local sharing, sharedRep = false, nil
+local function shareRep(fn, ...)
+    sharing, sharedRep = true, nil
+    DUI.SafeCall(fn, ...)
+    sharing, sharedRep = false, nil
+end
+
+local readRep
 -- The watched reputation: { value, max, rested = 0, color, label, rep } or nil.
 function XP.ReadRep()
+    if not sharing then return readRep() end
+    if sharedRep == nil then sharedRep = readRep() or false end
+    return sharedRep or nil
+end
+
+readRep = function()
     local rep = C_Reputation and call(C_Reputation.GetWatchedFactionData)
     if type(rep) ~= "table" or not rep.name then return nil end
     if DUI.IS_RETAIL then return XP.ReadRetailRep(rep) end
@@ -287,20 +327,25 @@ function XP.Build(frame)
         XP.HideRep()
     end)
     DUI.RegisterEvent("PLAYER_UPDATE_RESTING", function() XP.Rest() end)
+    local function updateAndGain(heard)
+        XP.Update()
+        XP.RepGain(heard)
+    end
     for _, e in ipairs({ "PLAYER_XP_UPDATE", "UPDATE_EXHAUSTION", "PLAYER_LEVEL_UP", "UPDATE_FACTION",
                          "PLAYER_ENTERING_WORLD" }) do
         DUI.RegisterEvent(e, function()
             if e == "PLAYER_LEVEL_UP" and ns.XPGain then ns.XPGain.levelSeen = true end
-            XP.Update()
-            if e == "UPDATE_FACTION" or e == "PLAYER_ENTERING_WORLD" then XP.RepGain(e == "UPDATE_FACTION") end
+            if e == "UPDATE_FACTION" or e == "PLAYER_ENTERING_WORLD" then
+                shareRep(updateAndGain, e == "UPDATE_FACTION")
+            else
+                XP.Update()
+            end
         end)
     end
     if DUI.IS_RETAIL then
-        DUI.RegisterEvent("MAJOR_FACTION_RENOWN_LEVEL_CHANGED", function() XP.Update(); XP.RepGain(true) end)
+        DUI.RegisterEvent("MAJOR_FACTION_RENOWN_LEVEL_CHANGED", function() shareRep(updateAndGain, true) end)
     end
-    -- The log update comes many times a second while questing and fighting:
-    -- counted once a frame.
-    DUI.RegisterEvent("QUEST_LOG_UPDATE", DUI.Soon(function() XP.CountBanked() end))
+    DUI.RegisterEvent("QUEST_LOG_UPDATE", function() XP.CountBankedSoon() end)
     for _, e in ipairs({ "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
         DUI.RegisterEvent(e, XP.CountBanked)
     end
@@ -670,6 +715,10 @@ function XP.Update()
         ns.XPOrbs.Drop()
         XP.shown = nil
         return
+    end
+    if XP.bankedDue and bankedWanted() then
+        XP.bankedDue = false
+        XP.bankedXP, XP.bankedQuests = XP.Banked()
     end
     local d = XP.Read()
     XP.bar:SetShown(d ~= nil)

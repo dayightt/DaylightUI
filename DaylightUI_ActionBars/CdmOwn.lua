@@ -217,16 +217,35 @@ end
 -- shared by a group of spells (the shocks, Charge, Kick). Never by watching a
 -- cooldown run: a wand shot puts every spell on one, and a spell would then be
 -- drawn one way before its first cast and another way after.
+-- Kept per spell until the spells or talents change, but only a plain answer.
+local hasCooldown, cooldownFrom, cooldownFacts = {}, nil, nil
+local function forgetCooldowns() wipe(hasCooldown) end
+for _, e in ipairs(ns.CdmData.INFO_EVENTS) do DUI.RegisterEvent(e, forgetCooldowns) end
+DUI.RegisterEvent("PLAYER_TALENT_UPDATE", forgetCooldowns)
+DUI.RegisterEvent("PLAYER_SPECIALIZATION_CHANGED", forgetCooldowns)
 function Own.HasCooldown(sid)
     if not sid then return false end
     local get = _G.GetSpellBaseCooldown or (C_Spell and C_Spell.GetSpellBaseCooldown)
+    local facts = ns.CdmSpells and ns.CdmSpells.FACTS
+    if get ~= cooldownFrom or facts ~= cooldownFacts then
+        wipe(hasCooldown)
+        cooldownFrom, cooldownFacts = get, facts
+    end
+    local has = hasCooldown[sid]
+    if has ~= nil then return has end
+    local plain = false
     if type(get) == "function" then
         local ok, ms = pcall(get, sid)
         if ok and isSecret(ms) then sawSecret = true end
-        if ok and type(ms) == "number" and not isSecret(ms) and ms > 1500 then return true end
+        plain = ok and type(ms) == "number" and not isSecret(ms)
+        has = plain and ms > 1500
     end
-    local fact = ns.CdmCustom and ns.CdmCustom.Fact(sid)
-    return fact ~= nil and fact.cd ~= nil
+    if not has then
+        local fact = ns.CdmCustom and ns.CdmCustom.Fact(sid)
+        has = fact ~= nil and fact.cd ~= nil
+    end
+    if plain then hasCooldown[sid] = has end
+    return has
 end
 
 local function infoOf(id) return ns.CdmData.Info(id) end
@@ -724,12 +743,14 @@ function Own.Update(f)
     end
 end
 
-function Own.UpdateAll()
+-- about: only the frames it says yes to (CdmEffects), nil = all. An icon's swipe shows
+-- the global cooldown too, so one starting (gcd) redoes every icon.
+function Own.UpdateAll(about, gcd)
     for _, f in pairs(frames) do
-        if f:IsShown() then Own.Update(f) end
+        if f:IsShown() and (not about or gcd or about(f)) then Own.Update(f) end
     end
     -- Daylight UI's cooldown bars (CdmBars) follow the same events.
-    if ns.CdmBars then ns.CdmBars.UpdateAll() end
+    if ns.CdmBars then ns.CdmBars.UpdateAll(about, gcd) end
 end
 
 function Own.Acquire(id, parent)

@@ -120,7 +120,7 @@ local function messageCard(label, tab, ids, more)
     for _, id in ipairs(ids) do
         local k = CT.KINDS[id]
         items[#items + 1] = { type = "toggle", key = "sct.kinds." .. id .. ".on", label = k.label, desc = k.desc,
-            disabled = off, beside = beside(id) }
+            since = k.since, disabled = off, beside = beside(id) }
     end
     for _, item in ipairs(more or {}) do items[#items + 1] = item end
     return { label = label, tab = tab, wide = true, items = items }

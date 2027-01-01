@@ -337,8 +337,10 @@ function UF.StanceColor(token, unit)
     if not (c and c.rageStance == true) or unit ~= "player" then return nil end
     if isSecret(token) or token ~= "RAGE" or not isWarrior() then return nil end
     local n = UF.Stance()
-    local key = n and UF.STANCE_KEYS[n]
-    if n and DUI.IS_RETAIL then
+    -- 0 is no stance: a new warrior has none yet, and the game errors when asked about it.
+    if not n or n < 1 then return nil end
+    local key = UF.STANCE_KEYS[n]
+    if DUI.IS_RETAIL then
         local _, _, _, spell = GetShapeshiftFormInfo(n)
         key = type(spell) == "number" and not isSecret(spell) and UF.STANCE_SPELLS[spell]
     end

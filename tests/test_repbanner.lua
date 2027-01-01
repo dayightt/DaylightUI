@@ -174,10 +174,15 @@ end)
 -- looked at once a scan, not twice.
 T.test("rep banner: one scan looks at each faction once", function()
     login()
-    local asks, get = {}, C_Reputation.GetFactionDataByID
+    local asks, get, at = {}, C_Reputation.GetFactionDataByID, C_Reputation.GetFactionDataByIndex
     C_Reputation.GetFactionDataByID = function(id)
         asks[id] = (asks[id] or 0) + 1
         return get(id)
+    end
+    C_Reputation.GetFactionDataByIndex = function(i)
+        local d = at(i)
+        if d and d.factionID then asks[d.factionID] = (asks[d.factionID] or 0) + 1 end
+        return d
     end
     stub.FireEvent("UPDATE_FACTION")
     stub.RunTimers()

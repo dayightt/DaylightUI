@@ -918,13 +918,39 @@ function DB.ClassRemindersOff(p)
     for _, k in ipairs(CLASS_REMINDERS) do if t[k] == nil then t[k] = false end end
 end
 
--- Retail's social window came after these profiles were made: theirs keeps opening the
--- game's until the player switches it, from either window.
-function DB.SocialOff(p)
+-- An earlier version switched retail's new social window off for profiles that were
+-- already there, so most players never saw it. It goes back on once; a pick after that stays.
+function DB.SocialOn(p)
     if not DUI.IS_RETAIL then return end
+    local s = type(p.modules) == "table" and p.modules.Social
+    if type(s) == "table" and s.enabled == false then s.enabled = nil end
+end
+
+-- The repair switches moved from the Bags module to the NPC window's settings. The
+-- old values move over, also for a shared profile or backup made before. Off when
+-- the profile has Bags off, since nothing was repaired then.
+function DB.MoveRepair(p)
+    local mods = type(p.modules) == "table" and p.modules or nil
+    local bags = mods and type(mods.Bags) == "table" and mods.Bags or nil
+    if not bags then return end
+    local auto, guild = bags.autoRepair, bags.repairGuild
+    bags.autoRepair, bags.repairGuild = nil, nil
+    if auto ~= nil and bags.enabled == false then auto = false end
+    if auto == nil and guild == nil then return end
+    if type(mods.NPC) ~= "table" then mods.NPC = {} end
+    if mods.NPC.autoRepair == nil then mods.NPC.autoRepair = auto end
+    if mods.NPC.repairGuild == nil then mods.NPC.repairGuild = guild end
+end
+
+-- A profile from before that move. Only changes are saved, so with Bags off its
+-- repairs are switched off here even when nothing was ever picked. Bags can also be
+-- off for one character alone: the mark has Npc/Repair.lua look at that at login.
+function DB.KeepRepair(p)
     if type(p.modules) ~= "table" then p.modules = {} end
-    if type(p.modules.Social) ~= "table" then p.modules.Social = {} end
-    if p.modules.Social.enabled == nil then p.modules.Social.enabled = false end
+    local bags = p.modules.Bags
+    if type(bags) == "table" and bags.enabled == false then bags.autoRepair = false end
+    DB.MoveRepair(p)
+    p.repairWithBags = true
 end
 
 -- Bar ends became one setting per end. Where one switch covered both ends,
@@ -996,9 +1022,9 @@ function DB.UpgradeProfile(p)
         p.inspectStats1 = true
         DB.InspectStatsOff(p)
     end
-    if type(p) == "table" and not p.socialRetail1 then
-        p.socialRetail1 = true
-        DB.SocialOff(p)
+    if type(p) == "table" and not p.socialRetail2 then
+        p.socialRetail2 = true
+        DB.SocialOn(p)
     end
     if type(p) == "table" and not p.ahDisenchant1 then
         p.ahDisenchant1 = true
@@ -1007,6 +1033,10 @@ function DB.UpgradeProfile(p)
     if type(p) == "table" and not p.classReminders1 then
         p.classReminders1 = true
         DB.ClassRemindersOff(p)
+    end
+    if type(p) == "table" and not p.repairMoved1 then
+        p.repairMoved1 = true
+        DB.KeepRepair(p)
     end
     if type(p) == "table" and not p.barEnds1 then
         p.barEnds1 = true
@@ -1145,7 +1175,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, socialRetail1 = true, ahDisenchant1 = true, classReminders1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, inspectStats1 = true, socialRetail2 = true, ahDisenchant1 = true, classReminders1 = true, repairMoved1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil
@@ -1267,6 +1297,7 @@ end
 -- The core's own, first, so a copied or imported profile's old name
 -- switches become styles before wrong kinds are dropped.
 DB.RegisterUpgrade(DB.NameStyles)
+DB.RegisterUpgrade(DB.MoveRepair)
 
 -- Takes the values that match the defaults out of a profile's tables.
 function DB.StripProfile(p)

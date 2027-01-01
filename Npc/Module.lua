@@ -38,7 +38,7 @@ DUI:RegisterModule("NPC", {
     order = 125,
     section = "QoL", pageOrder = 120,   -- options page goes under Extras
     ns = ns,
-    parts = { "Data", "Shop", "Train", "Window", "Scene", "Popups" },
+    parts = { "Data", "Shop", "Train", "Window", "Scene", "Popups", "Repair" },
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)
@@ -49,6 +49,7 @@ DUI:RegisterModule("NPC", {
         ns.Window.InitSwap()
         if DUI.npcOwnWindow then ns.Window.Build(mod) else ns.Window.TrainerAsItself() end
         if ns.Popups then ns.Popups.Enable() end
+        ns.Repair.Enable()
     end,
     OnSettingChanged = function()
         ns.Window.SwapApply()

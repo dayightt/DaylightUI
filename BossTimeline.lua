@@ -93,7 +93,7 @@ end
 
 -- cfg: its own settings table, else the player's.
 function BT.New(parent, name, cfg)
-    local v = setmetatable({ entries = {}, free = {}, order = {}, cfg = cfg }, View)
+    local v = setmetatable({ entries = {}, free = {}, order = {}, rows = {}, cfg = cfg }, View)
     local f = CreateFrame("Frame", name, parent)
     v.frame = f
     v.lane = CreateFrame("Frame", nil, f)
@@ -252,6 +252,8 @@ function View:Dress(e)
     e.name:SetJustifyH(justify)
     e.status:SetJustifyH(justify)
     e.rowAt = nil
+    -- What View:Step set last, set again now.
+    e.sizeAt, e.xAt, e.alphaAt = nil, nil, nil
 end
 
 -- Where a text goes: beside the icon upright, else above it, row steps up.
@@ -277,6 +279,7 @@ function View:PlaceTexts(e, row, both)
 end
 
 local function paintColor(e, color)
+    e.alphaAt = nil -- a new color puts the edge's alpha back to full
     if type(color) == "table" and not DUI.IsSecret(color) and color.tone then e.edge:SetVertexColor(unpack(color.tone))
     elseif type(color) == "table" and not DUI.IsSecret(color) and color.GetRGB then e.edge:SetVertexColor(color:GetRGB())
     else e.edge:SetVertexColor(Style.Neutral()) end
@@ -403,7 +406,8 @@ function View:Step(dt)
     local rate = Motion.On() and math.min(1, dt * BT.EASE) or 1
     local level = self.frame:GetFrameLevel() + 3
     local hotAt, n = self.hotAt or 5, #list
-    local rows, lastY = {}, nil
+    local rows, lastY = self.rows, nil
+    wipe(rows)
     for i, e in ipairs(list) do
         local held = e.state == STATE.Paused
         local queued = e.now <= 0
@@ -414,9 +418,18 @@ function View:Step(dt)
         local x = math.min(BT.Along(self.length, e.now), self.length - self.cut - base / 2)
         if e.x and not self.fresh and math.abs(x - e.x) > 3 then x = e.x + (x - e.x) * rate end
         e.x = x
-        e:SetSize(e.size, e.size)
-        e:ClearAllPoints()
-        e:SetPoint("CENTER", self.frame, self:At(x))
+        -- Only what changed is set: waiting and paused abilities stand still, and
+        -- sizes only move as one is about to land.
+        if e.sizeAt ~= e.size then
+            e.sizeAt = e.size
+            e:SetSize(e.size, e.size)
+            Style.PlaceAuraHalo(e.glow, e, e.size)
+        end
+        if e.xAt ~= x then
+            e.xAt = x
+            e:ClearAllPoints()
+            e:SetPoint("CENTER", self.frame, self:At(x))
+        end
         if e.levelAt ~= level + (n - i) * 2 then
             e.levelAt = level + (n - i) * 2
             e:SetFrameLevel(e.levelAt)
@@ -424,7 +437,12 @@ function View:Step(dt)
         end
         local far = e.now > BT.SPAN or DUI.IsSecret(e.raw)
         local a = held and BT.HELD_ALPHA or far and BT.FAR_ALPHA or 1
-        for _, t in ipairs({ e.icon, e.edge, e.rim }) do t:SetAlpha(a) end
+        if e.alphaAt ~= a then
+            e.alphaAt = a
+            e.icon:SetAlpha(a)
+            e.edge:SetAlpha(a)
+            e.rim:SetAlpha(a)
+        end
         if e.gray ~= held then e.gray = held; e.icon:SetDesaturated(held) end
         local want = hot and 1 or 0
         if e.hot ~= hot then
@@ -432,7 +450,6 @@ function View:Step(dt)
             Motion.AlphaTo(e.glow, want, Motion.FAST)
             Style.SetTextSize(e.secs, hot and Style.SIZE.head or Style.SIZE.small)
         end
-        Style.PlaceAuraHalo(e.glow, e, e.size)
         if c.seconds ~= false and not held then secondsText(e, e.raw, hot)
         elseif e.said ~= "" then e.said = ""; e.secs:SetText("") end
 

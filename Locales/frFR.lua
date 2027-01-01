@@ -5275,4 +5275,6 @@ L["Enemy players' buffs of 20 seconds or less that can't be dispelled, like Divi
 -- Combat text experience gains: machine-written, not checked by a native speaker.
 L["Experience gains"] = "Gains d'expérience"
 L["Experience you earn from kills, quests and exploring."] = "Expérience gagnée en tuant, en accomplissant des quêtes et en explorant."
+L["Immersive fishing"] = "Pêche immersive"
+L["Your buffs, minimap and info panel, quest tracker and chat fade away too, so little but the water and the world is left. Your bags stay as they are. Point at any faded part to see it; the chat also shows while you type."] = "Vos améliorations, la minicarte et le panneau d'informations, le suivi de quêtes et la discussion s'estompent aussi, pour ne laisser presque que l'eau et le monde. Vos sacs ne changent pas. Survolez un élément estompé pour le voir ; la discussion s'affiche aussi pendant que vous écrivez."
 end)

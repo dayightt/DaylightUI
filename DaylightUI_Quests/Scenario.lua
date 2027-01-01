@@ -907,6 +907,7 @@ Rows.LINES.clock = {
 -- fill. Those numbers are secret in a key, so they are never added up: each enemy has
 -- a bar of its own on the dungeon's whole scale, standing on the end of the one before.
 local pullEvents
+local pullHears = false   -- its events are registered
 local function seg(p, i)
     local s = p.segs[i]
     if not s then
@@ -918,7 +919,10 @@ local function seg(p, i)
 end
 
 local function pullOff()
-    if pullEvents then pullEvents:UnregisterAllEvents() end
+    if pullHears then
+        pullEvents:UnregisterAllEvents()
+        pullHears = false
+    end
     local p = S.pull
     if not p then return end
     p:Hide()
@@ -938,8 +942,11 @@ function S.PaintPull()
         pullEvents = CreateFrame("Frame")
         pullEvents:SetScript("OnEvent", S.PullSoon)
     end
-    for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
-        pullEvents:RegisterEvent(e)
+    if not pullHears then
+        pullHears = true
+        for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+            pullEvents:RegisterEvent(e)
+        end
     end
     if p.bar ~= l.bar then
         p.bar = l.bar

@@ -210,24 +210,30 @@ local function warnOn()
     return CT.Live() and type(k) == "table" and k.on ~= false
 end
 
-local function paintWarn()
+local function usesMana()
+    local _, token = UnitPowerType("player")
+    return token == "MANA" and type(UnitPowerPercent) == "function"
+end
+
+-- only: "health" or "mana" when just that one changed. Both are painted anyway
+-- as the warnings come back.
+local function paintWarn(only)
     if not warn.health then return end
     local on = warnOn()
-    warn.health:SetShown(on)
-    warn.mana:SetShown(on)
-    if not on then return end
-    if not warn.curve then warn.curve = curve() end
-    if not warn.curve then
-        warn.health:Hide()
-        warn.mana:Hide()
-        return
+    if on and not warn.curve then warn.curve = curve() end
+    on = on and warn.curve ~= nil
+    if on ~= warn.on then
+        warn.on, only = on, nil
+        warn.health:SetShown(on)
+        warn.mana:SetShown(on)
     end
-    if type(UnitHealthPercent) == "function" then
+    if not on then return end
+    if only ~= "mana" and type(UnitHealthPercent) == "function" then
         local ok, a = pcall(UnitHealthPercent, "player", true, warn.curve)
         if ok then warn.health:SetAlpha(a) end
     end
-    local _, token = UnitPowerType("player")
-    if token ~= "MANA" or type(UnitPowerPercent) ~= "function" then
+    if only == "health" then return end
+    if not usesMana() then
         warn.mana:SetAlpha(0)
     else
         local ok, a = pcall(UnitPowerPercent, "player", Enum.PowerType.Mana, false, warn.curve)
@@ -284,25 +290,72 @@ local function gameSwitchOn(counted)
     end, "combattext:switch")
 end
 
--- The combat text events carry no experience, so a gain is the difference from
--- the last reading. A level up changes the maximum: what was left of the old
--- level plus what is in the new one.
-local lastXP, lastMax
+-- The combat text events carry no experience, so a gain is worked out from one
+-- reading to the next. It is counted as DT.XPSeen counts it (InfoPanel, which
+-- may be off): the level, the XP and the max don't change at the same moment.
+local seen   -- the last reading, and what a level up still has to settle
+
+local function owe(levels, fromMax)
+    if levels <= 0 then return end
+    if seen.owed then seen.owed = seen.owed + levels
+    else seen.owed, seen.fromMax = levels, fromMax end
+end
+
+-- Skipped levels, each an even step between the level before and the one after.
+local function payOwed(max)
+    if not seen.owed or max <= seen.fromMax then return 0 end
+    local step, sum = (max - seen.fromMax) / (seen.owed + 1), 0
+    for i = 1, seen.owed do sum = sum + math.floor(seen.fromMax + step * i + 0.5) end
+    seen.owed, seen.fromMax = nil, nil
+    return sum
+end
 
 local function readXP()
     if type(UnitXP) ~= "function" or type(UnitXPMax) ~= "function" then return end
-    local xp, max = UnitXP("player"), UnitXPMax("player")
-    if not (plain(xp) and plain(max)) or type(xp) ~= "number" or type(max) ~= "number" then
-        lastXP, lastMax = nil, nil
+    local cur, max = UnitXP("player"), UnitXPMax("player")
+    if not (plain(cur) and plain(max)) or type(cur) ~= "number" or type(max) ~= "number" or max <= 0 then return end
+    local level
+    if type(UnitLevel) == "function" then level = UnitLevel("player") end
+    if not plain(level) or type(level) ~= "number" then level = nil end
+    if not seen then
+        seen = { cur = cur, max = max, level = level }
         return
     end
-    local gain
-    if lastXP and lastMax > 0 then
-        gain = xp - lastXP
-        if max ~= lastMax then gain = lastMax - lastXP + xp end
+    local gain = 0
+    local up = (level and seen.level) and level - seen.level or 0
+    if seen.behind and up >= 0 then -- the level caught up with the XP
+        owe(up, seen.behind)
+        seen.behind, seen.level, up = nil, level, 0
     end
-    lastXP, lastMax = xp, max
-    return gain
+    if up < 0 then up = 0 end
+    if seen.oldXP then
+        if cur == seen.oldXP and up == 0 then return end -- still the old level's XP
+        seen.oldXP = nil
+    end
+    if cur < seen.cur then
+        gain = math.max(0, seen.max - seen.cur) + cur
+        if up > 0 then
+            owe(up - 1, seen.max)
+            seen.level = level
+        elseif seen.level then
+            seen.behind, seen.level = seen.max, seen.level + 1
+        end
+        seen.max = max
+    elseif up > 0 and cur == seen.cur then
+        gain = math.max(0, seen.max - seen.cur)
+        owe(up - 1, seen.max)
+        seen.oldXP, seen.max, seen.level = cur, max, level
+        cur = 0
+    elseif up > 0 then
+        gain = math.max(0, seen.max - seen.cur) + cur
+        owe(up - 1, seen.max)
+        seen.max, seen.level = max, level
+    else
+        if cur > seen.cur then seen.max = max end
+        gain = cur - seen.cur
+    end
+    seen.cur = cur
+    return math.max(0, gain) + payOwed(max)
 end
 
 local function onEvent(_, event, a1, a2, a3, a4, a5)
@@ -340,8 +393,14 @@ local function onEvent(_, event, a1, a2, a3, a4, a5)
         CT.Show(stage, "ENTERING_COMBAT")
     elseif event == "PLAYER_REGEN_ENABLED" then
         CT.Show(stage, "LEAVING_COMBAT")
-    elseif event == "UNIT_HEALTH" or event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXHEALTH"
-        or event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+    elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
+        paintWarn("health")
+    elseif event == "UNIT_POWER_UPDATE" then
+        -- Rage and energy tick all fight and have no warning.
+        if usesMana() then paintWarn("mana") end
+    elseif event == "UNIT_DISPLAYPOWER" or event == "UNIT_MAXPOWER" then
+        paintWarn("mana")
+    elseif event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
         paintWarn()
     elseif event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITING_VEHICLE" then
         if a1 == "player" then setActiveUnit() end
@@ -361,14 +420,17 @@ local function listen()
         events:RegisterUnitEvent("UNIT_ENTERED_VEHICLE", "player")
         events:RegisterUnitEvent("UNIT_EXITING_VEHICLE", "player")
         events:RegisterUnitEvent("UNIT_HEALTH", "player")
+        events:RegisterUnitEvent("UNIT_MAXHEALTH", "player")
         events:RegisterEvent("PLAYER_DEAD")
         events:RegisterEvent("PLAYER_ALIVE")
         events:RegisterEvent("PLAYER_UNGHOST")
         events:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+        events:RegisterUnitEvent("UNIT_MAXPOWER", "player")
+        events:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player") -- a druid leaving or taking a form
         events:RegisterEvent("CVAR_UPDATE")
         events:RegisterUnitEvent("PLAYER_XP_UPDATE", "player")
         events:RegisterEvent("PLAYER_ENTERING_WORLD")
-        lastXP, lastMax = nil, nil
+        seen = nil
         readXP()
         gameSwitchOn(false)
         setActiveUnit()

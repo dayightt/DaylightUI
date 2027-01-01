@@ -3,7 +3,8 @@
 -- a light gliding along it and the time left.
 --
 -- The time: your own last flight of that route when you have one (saved per
--- account), else the game's own path lengths (FlightPaths.lua) added up over
+-- account), else the game's own path lengths (FlightPaths.lua, and retail's in
+-- FlightPathsRetail.lua) added up over
 -- the stops the flight master's map says the flight makes. A route neither
 -- covers is timed on the way and learned on landing.
 -- The destination comes from a post-hook on the global TakeTaxiNode, or for a
@@ -63,12 +64,13 @@ local Flight = {
         },
     },
 }
+-- Retail numbers its Moonglade map differently.
+if DUI.IS_RETAIL then Flight.TALKED = { [80] = Flight.TALKED[1450] } end
 ns.Flight = Flight
--- The routes and their times are WoW: Forever's, so nothing here starts on retail.
-if not DUI.IS_RETAIL then ns.features[#ns.features + 1] = Flight end
+ns.features[#ns.features + 1] = Flight
 
 -- Its color pair, on General > Gradients with the breath bar's.
-if DUI.Gradients and not DUI.IS_RETAIL then
+if DUI.Gradients then
     DUI.Gradients.Register(Flight.GRADIENT, { group = "timer", label = "Flight",
         lo = { 0.40, 0.30, 0.55 }, hi = { 1.00, 0.78, 0.55 } })
 end
@@ -140,12 +142,28 @@ function Flight.FormatTime(s)
     return DUI.FormatClock(math.max(0, math.floor((s or 0) + 0.5)))
 end
 
+-- Khaz Algar's flight master achievement (retail) makes its flights 25% faster,
+-- and its path times are with it: without it they take this much longer.
+local KHAZ_ALGAR_FLIGHTS = 40430
+local function pace(from)
+    if not (ns.FlightKhazAlgar and ns.FlightKhazAlgar[from]) then return 1 end
+    if type(GetAchievementInfo) ~= "function" then return 1 end
+    local _, _, _, done = GetAchievementInfo(KHAZ_ALGAR_FLIGHTS)
+    return done and 1 or 1.25
+end
+
+-- What a flight from this point loses to its slow start and landing (retail).
+local function slowStart(from)
+    return (ns.FlightTakeOff and ns.FlightTakeOff[from] or 0) * pace(from)
+end
+
 -- One leg's time from the game's path table; a leg listed only the other way
 -- flies the same line back.
 local function leg(a, b)
     local P = ns.FlightPaths
     if not (P and a and b) then return nil end
-    return P[a .. ">" .. b] or P[b .. ">" .. a]
+    local s = P[a .. ">" .. b] or P[b .. ">" .. a]
+    return s and s * pace(a)
 end
 
 -- The legs the game will fly to a slot, as node ids: the flight master's map
@@ -162,6 +180,18 @@ function Flight.Hops(slot)
         hops[i] = { a.id, b.id, b.name }
     end
     return hops
+end
+
+-- The time players measured for this whole flight (retail), or nil. The game can
+-- fly another way than theirs when you know fewer points, so it has to be close
+-- to the path length when there is one.
+local function near(a, b) return math.abs(a - b) <= b * Flight.TRUST end
+local function measured(from, to, length)
+    local row = ns.FlightMeasured and ns.FlightMeasured[from]
+    local s = row and row[to]
+    if not s then return nil end
+    s = s * pace(from)
+    if not length or near(s, length) then return s end
 end
 
 -- The quickest way from one point to another over the game's paths, in
@@ -209,22 +239,28 @@ end
 function Flight.Guess(from, to, hops)
     if not hops then
         if not (from and to and from.id and to.id) then return nil end
-        local direct = leg(from.id, to.id)
-        if direct then return direct, {}, false end
-        local s = shortest(from.id, to.id)
-        if s and s > 0 then return s, {}, false end
+        local s = leg(from.id, to.id)
+        if not s then
+            s = shortest(from.id, to.id)
+            s = s and s > 0 and s * pace(from.id) or nil
+        end
+        s = s and s + slowStart(from.id)
+        s = measured(from.id, to.id, s) or s
+        if s then return s, {}, false end
         return nil
     end
-    local total, at = 0, {}
+    local first, last = hops[1] and hops[1][1], hops[#hops] and hops[#hops][2]
+    local total, at = hops[1] and slowStart(hops[1][1]) or 0, {}
     for i, h in ipairs(hops) do
         local s = leg(h[1], h[2])
-        if not s then return nil end
+        -- A leg without a length: where the stops fall isn't known either.
+        if not s then return measured(first, last), nil, false end
         total = total + s
         if i < #hops then at[i] = total end
     end
     if total <= 0 then return nil end
     for i = 1, #at do at[i] = at[i] / total end
-    return total, at, true
+    return measured(first, last, total) or total, at, true
 end
 
 -- Each stop's name along the way, in order (the last hop's end is the
@@ -771,8 +807,6 @@ end
 
 local function stopDriver() if driver then driver:Hide() end end
 
-local function near(a, b) return math.abs(a - b) <= b * Flight.TRUST end
-
 -- Whether a flown time fits the game's own path length for the route. A
 -- flight far shorter was cut short some way the timer didn't see. Against
 -- the map's own legs (sure), a far longer one doesn't fit either: the time
@@ -867,7 +901,17 @@ end
 
 function Flight.Tick()
     if flight then
-        if not onTaxi() then land() return end
+        if not onTaxi() then
+            -- After a loading screen on the way the taxi flag can come a moment
+            -- late. If it never does, the flight ended somewhere else.
+            if flight.loadedBy then
+                if GetTime() < flight.loadedBy then return end
+                flight.early = true
+            end
+            land()
+            return
+        end
+        flight.loadedBy = nil
         markSeen()
         -- Still in the air past the time counted down from: the game's path
         -- length takes over while it's longer, rather than "Almost there".
@@ -916,25 +960,37 @@ local function startDriver()
     driver:Show()
 end
 
--- The open taxi map's points. The client's flight point list first (ids),
--- then the plain functions for anything it didn't give.
-function Flight.ReadMap()
-    nodes, here = {}, nil
+-- One map's points from the client's flight point list, with their ids.
+local function readPoints(mapID)
     local C = C_TaxiMap
-    local mapID = type(GetTaxiMapID) == "function" and GetTaxiMapID() or nil
     if C and type(C.GetAllTaxiNodes) == "function" and type(mapID) == "number" then
         local ok, list = pcall(C.GetAllTaxiNodes, mapID)
         if ok and type(list) == "table" then
             local current = Enum and Enum.FlightPathState and Enum.FlightPathState.Current or 0
             for _, info in ipairs(list) do
                 if type(info) == "table" and type(info.slotIndex) == "number" then
-                    local n = { name = info.name, id = info.nodeID }
-                    nodes[info.slotIndex] = n
+                    local n = nodes[info.slotIndex]
+                    if not n then
+                        n = { name = info.name, id = info.nodeID }
+                        nodes[info.slotIndex] = n
+                    end
                     if info.state == current then here = n end
                 end
             end
         end
     end
+end
+
+-- The open taxi map's points. The client's flight point list first (ids),
+-- then the plain functions for anything it didn't give.
+function Flight.ReadMap()
+    nodes, here = {}, nil
+    local mapID = type(GetTaxiMapID) == "function" and GetTaxiMapID() or nil
+    readPoints(mapID)
+    -- Retail's flight map can be switched to a second map, like Zaralek Cavern
+    -- from the Dragon Isles. The client still answers with the first one's id.
+    local map = DUI.IS_RETAIL and FlightMapFrame
+    if map and map:IsShown() and map:GetMapID() ~= mapID then readPoints(map:GetMapID()) end
     if type(NumTaxiNodes) == "function" and type(TaxiNodeName) == "function" then
         for i = 1, NumTaxiNodes() or 0 do
             local n = nodes[i] or {}
@@ -982,17 +1038,67 @@ end
 -- The flight map's tooltip over a point you can fly to: its flight time
 -- under the game's own lines (the name and the price), in Daylight UI's
 -- label ink with the time itself in the accent.
-function Flight.OnNodeEnter(button)
+local function addTime(slot)
     if not (mod and mod.db and mod.db.flightMapTime ~= false) then return end
-    if not (button and button.GetID and GameTooltip and GameTooltip.AddLine) then return end
-    local slot = button:GetID()
-    if type(TaxiNodeGetType) == "function" and TaxiNodeGetType(slot) ~= "REACHABLE" then return end
+    if not (GameTooltip and GameTooltip.AddLine) then return end
     local t = Flight.TimeTo(slot)
     if not t then return end
     local took = DUI.Win.Parts.Hex({ Style.Pop() }) .. Flight.FormatTime(t) .. "|r"
     local ink = Style.INK.LABEL
     GameTooltip:AddLine(L["Flight time: %s"]:format(took), ink[1], ink[2], ink[3])
     GameTooltip:Show()
+end
+
+function Flight.OnNodeEnter(button)
+    if not (button and button.GetID) then return end
+    local slot = button:GetID()
+    if type(TaxiNodeGetType) == "function" and TaxiNodeGetType(slot) ~= "REACHABLE" then return end
+    addTime(slot)
+end
+
+-- A pin on retail's flight map.
+function Flight.OnPinEnter(pin)
+    local info = pin.taxiNodeData
+    local reachable = Enum and Enum.FlightPathState and Enum.FlightPathState.Reachable or 1
+    if type(info) == "table" and info.state == reachable and not info.isMapLayerTransition then
+        addTime(info.slotIndex)
+    end
+end
+
+-- Retail has no shared handler for pointing at a flight point: each pin or
+-- button is hooked once, and the game keeps reusing them.
+local hooked, readFor = {}, nil
+local function hookOnce(f, fn)
+    if not f or hooked[f] then return end
+    hooked[f] = true
+    f:HookScript("OnEnter", fn)
+end
+
+-- Runs only while the flight map is up. Opening it or switching its map makes
+-- new pins and lists other points.
+local function watchPins(map)
+    local id = map:GetMapID()
+    if id == readFor then return end
+    readFor = id
+    for pin in map:EnumeratePinsByTemplate("FlightMap_FlightPointPinTemplate") do
+        hookOnce(pin, Flight.OnPinEnter)
+    end
+    if enabled() or (mod and mod.db and mod.db.flightMapTime ~= false) then Flight.ReadMap() end
+end
+
+-- The game builds its flight map in the same event this answers, so a moment later.
+local function hookRetailMaps()
+    readFor = nil
+    C_Timer.After(0, function()
+        local map = FlightMapFrame
+        if map and not hooked[map] then
+            hooked[map] = true
+            map:HookScript("OnUpdate", watchPins)
+        end
+        for i = 1, tonumber(NUM_TAXI_BUTTONS) or 0 do
+            hookOnce(_G["TaxiButton" .. i], Flight.OnNodeEnter)
+        end
+    end)
 end
 
 -- The game's handler for pointing at a flight map point, once it exists.
@@ -1131,6 +1237,7 @@ function Flight.Enable(m)
         -- (Read for the map's flight times too, so they never come from another flight master.)
         DUI.RegisterEvent("TAXIMAP_OPENED", function()
             hookMap()
+            if DUI.IS_RETAIL then hookRetailMaps() end
             if enabled() or (mod and mod.db and mod.db.flightMapTime ~= false) then Flight.ReadMap() end
         end)
         DUI.RegisterEvent("GOSSIP_CLOSED", Flight.OnTalked)
@@ -1142,6 +1249,7 @@ function Flight.Enable(m)
                 flight = nil
                 stopDriver()
             end
+            if flight and DUI.IS_RETAIL then flight.loadedBy = GetTime() + Flight.RESUME_WAIT end
             Flight.Resume(isLogin == true)
         end)
         DUI.RegisterTestPart(Flight.TEST_PART, "Flight timer", 95, enabled)

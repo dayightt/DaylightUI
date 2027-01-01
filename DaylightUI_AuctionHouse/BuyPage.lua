@@ -388,12 +388,7 @@ local function ensureIndex(rkey)
     if build then return end
     local n = ns.Store.Count(rkey)
     if rkey == index.rkey and n == index.n then return end
-    local keys = {}
-    local items = ns.Store.Items(rkey)
-    for key in pairs(items or {}) do
-        if not string.find(key, ":", 1, true) then keys[#keys + 1] = key end
-    end
-    local job = { rkey = rkey, keys = keys, pos = 1, runs = {}, missing = {}, late = {}, n = n }
+    local job = { rkey = rkey, keys = ns.Store.Keys(rkey), pos = 1, runs = {}, missing = {}, late = {}, n = n }
     build = job
     C_Timer.After(0, function() buildStep(job) end)
 end
@@ -1181,7 +1176,7 @@ function BP.Rebuild(keep)
     S.closeDone = nil
     local t = page.table
     t:SetRows(rowsNow(), keep)
-    if not keep and animated(t.view) then Motion.Fade(t.view, 0, 1, Motion.FAST) end
+    if not keep and animated(t.view) then Motion.FadeList(t.view, Motion.FAST) end
     BP.PaintPick()
 end
 
@@ -1457,7 +1452,7 @@ end
 function BP.RowMenu(d, owner)
     if type(d.itemID) ~= "number" then return end
     local on = BP.IsFavorite(d.itemID)
-    W.OpenMenu(owner, { "fav" }, { fav = on and L["Remove from favorites"] or L["Add to favorites"] }, nil, function()
+    W.OpenMenu(owner, { "fav" }, { fav = on and L["Remove from favorites@@item"] or L["Add to favorites@@item"] }, nil, function()
         BP.SetFavorite(d.itemID, not on, d.itemKey)
         BP.Tell(string.format(on and L["%s is off your favorites."] or L["%s is on your favorites now."], nameOf(d)), "LABEL")
         if Left.mode == "favorites" then Left.Fill(true) end
@@ -2120,7 +2115,7 @@ local function hideTip(b)
 end
 
 function Left.FavoriteMenu(id, owner)
-    W.OpenMenu(owner, { "off" }, { off = L["Remove from favorites"] }, nil, function()
+    W.OpenMenu(owner, { "off" }, { off = L["Remove from favorites@@item"] }, nil, function()
         BP.SetFavorite(id, false)
         Left.Fill(true)
     end, nil, { atCursor = true })
@@ -2180,7 +2175,7 @@ function Left.Fill(keep)
         stack:ScrollTo(at)
         stack:Ease(spots)
     elseif animated(pane) then
-        Motion.Fade(stack.scroll, 0, 1, Motion.FAST)
+        Motion.FadeList(stack.scroll, Motion.FAST)
     end
     for id, chip in pairs(pane.chips) do chip.SetOn(id == Left.mode) end
 end
@@ -2495,7 +2490,7 @@ local function buildTools(right)
         })
     end)
     page.rarity:SetPoint("LEFT", page.to, "RIGHT", 12, 0)
-    page.usable = W.Chip(filterRow, L["Usable"])
+    page.usable = W.Chip(filterRow, L["Usable@@item"])
     page.usable.FitWidth()
     page.usable:SetScript("OnClick", function()
         S.filters.usable = not S.filters.usable

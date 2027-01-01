@@ -1807,7 +1807,7 @@ Footer.__index = Footer
 -- for narrow pages.
 function Parts.Footer(page, opts)
     opts = opts or {}
-    local foot = setmetatable({ buttons = {}, equal = opts.equal }, Footer)
+    local foot = setmetatable({ buttons = {}, equal = opts.equal, live = opts.live }, Footer)
     local edge = opts.edge or Parts.EDGE
     local f = CreateFrame("Frame", nil, page)
     f:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", edge, 12)
@@ -1863,6 +1863,7 @@ local function button(foot, i)
     if b then return b end
     b = DUI.Widgets.Button(foot.frame, "", 28)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b.staysLive = foot.live
     -- An off button still hovers, so its tip can say why it's off (the game's
     -- Create button does).
     b:SetMotionScriptsWhileDisabled(true)

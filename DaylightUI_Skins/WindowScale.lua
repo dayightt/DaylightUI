@@ -19,6 +19,10 @@ ns.WindowScale = Scale
 Scale.STEP, Scale.MIN, Scale.MAX = 0.05, 0.5, 1.5
 -- The world map has its own corner grip.
 Scale.SKIP = { WorldMapFrame = true }
+-- The house editor covers the whole screen, and the game turns decor and the
+-- house with the wheel's key binding. A frame that takes the wheel keeps it from
+-- every binding, so this one never does.
+Scale.NO_WHEEL = { HouseEditorFrame = true }
 
 local cfg
 local hooked = {}   -- [name] = frame
@@ -92,6 +96,9 @@ end
 function Scale.Apply(name)
     local f, own = hooked[name], Scale.Of(name)
     if not f or InCombatLockdown() then return end
+    -- Nothing to set, whoever sizes it. Asked first: the game lays out its panels
+    -- on every open and close, and the lists behind handled() are long.
+    if not (own or applied[name]) and math.abs(DUI.Movers.Scale() - 1) < 0.001 then return end
     if not own and handled(name) then return end
     local master = masterFor(name)
     if not (own or applied[name]) and math.abs(master - 1) < 0.001 then return end
@@ -124,10 +131,12 @@ local function hook(name, f)
     if hooked[name] or Scale.SKIP[name] then return end
     if type(f) ~= "table" or type(f.EnableMouseWheel) ~= "function" or type(f.HookScript) ~= "function" then return end
     hooked[name] = f
-    f:EnableMouseWheel(true)
-    f:HookScript("OnMouseWheel", function(_, delta)
-        if IsControlKeyDown and IsControlKeyDown() then Scale.Wheel(name, delta) end
-    end)
+    if not Scale.NO_WHEEL[name] then
+        f:EnableMouseWheel(true)
+        f:HookScript("OnMouseWheel", function(_, delta)
+            if IsControlKeyDown and IsControlKeyDown() then Scale.Wheel(name, delta) end
+        end)
+    end
     f:HookScript("OnShow", function() Scale.Apply(name) end)
     Scale.Apply(name)
 end
@@ -150,7 +159,7 @@ function Scale.Start(c)
     cfg = c
     if not started then
         started = true
-        DUI.RegisterEvent("ADDON_LOADED", function() C_Timer.After(0, Scale.Scan) end)
+        DUI.RegisterEvent("ADDON_LOADED", DUI.Soon(Scale.Scan))
         if type(_G.UpdateUIPanelPositions) == "function" then
             hooksecurefunc("UpdateUIPanelPositions", Scale.ApplyAll)
         end

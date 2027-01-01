@@ -1709,7 +1709,7 @@ T.test("cdm bars: a tracked buff in a bar block is the client's aura bar over an
     T.eq(h.Bar.Name:GetText(), "Spell131")
     T.eq(#h.containers, 1)
     local k = h.containers[1]
-    T.eq(k.unit, "player"); T.eq(k.c.__groups.a.filter, "HELPFUL")
+    T.eq(k.unit, "player"); T.eq(k.c.__groups.a.filter, "HELPFUL|INCLUDE_NAME_PLATE_ONLY")
     T.truthy(k.c.__groups.a.opts.candidateFilters.includeSpellIDs[131])
     local btn = k.c.__groups.a.button
     T.truthy(btn.__bar, "a bar the client fills")
@@ -4200,7 +4200,7 @@ T.test("cdm custom: a buff that lands on your pet is watched on your pet", funct
     AB.CdmAuras.Track(h)
     local seen = {}
     for _, k in ipairs(h.containers) do seen[k.unit .. " " .. k.c.__groups.a.filter] = true end
-    T.truthy(seen["player HELPFUL"], "you")
+    T.truthy(seen["player HELPFUL|INCLUDE_NAME_PLATE_ONLY"], "you")
     T.truthy(seen["pet HELPFUL"], "your pet")
     local f = CreateFrame("Frame", nil, UIParent)
     f.size = 30
@@ -4349,7 +4349,7 @@ T.test("cdm custom: a spell added by its ID is watched among your own debuffs to
     AB.CdmAuras.Setup(h, "s25771")
     local seen = {}
     for _, k in ipairs(h.containers) do seen[k.unit .. " " .. k.c.__groups.a.filter] = true end
-    T.truthy(seen["player HELPFUL"], "your buffs")
+    T.truthy(seen["player HELPFUL|INCLUDE_NAME_PLATE_ONLY"], "your buffs")
     T.truthy(seen["player HARMFUL|PLAYER"], "your debuffs: an added debuff")
     T.truthy(seen["target HARMFUL|PLAYER"], "your target's, from you")
 end)
@@ -4849,7 +4849,7 @@ T.test("cdm custom: a buff of ours watches every rank on you, then your target; 
     local h = AB.CdmAuras.Frame("s6673")
     T.truthy(h and h:IsShown(), "the game's aura display in a holder of ours")
     T.eq(#h.containers, 2)
-    T.eq(h.containers[1].unit, "player"); T.eq(h.containers[1].c.__groups.a.filter, "HELPFUL")
+    T.eq(h.containers[1].unit, "player"); T.eq(h.containers[1].c.__groups.a.filter, "HELPFUL|INCLUDE_NAME_PLATE_ONLY")
     T.eq(h.containers[2].unit, "target"); T.eq(h.containers[2].c.__groups.a.filter, "HARMFUL|PLAYER")
     T.deq(h.containers[1].c.__groups.a.opts.candidateFilters.includeSpellIDs,
         { [6673] = true, [5242] = true, [6192] = true }, "every rank")

@@ -73,6 +73,51 @@ end
 -- { [spellID] = true } for the spell and every rank of it (by name), learned or not,
 -- and the auras seen from its casts, but for the one a piece leaves out.
 local allIDs
+
+-- The game's rows by their spell's name. Finding every rank of a spell walks every
+-- row of every category, and a rebuild asks for each watched piece, so the walk is
+-- kept until the rows change. A row with no info or name yet is asked again.
+local rowsBy, unnamed, rowsFor
+local function forgetRows() rowsBy = nil end
+DUI.RegisterEvent("COOLDOWN_VIEWER_DATA_LOADED", forgetRows)
+local function eachNamed(name, fn)
+    local CV, gen = _G.C_CooldownViewer, ns.CdmData.InfoGen()
+    local getSet, getInfo, getName = CV and CV.GetCooldownViewerCategorySet, CV and CV.GetCooldownViewerCooldownInfo, C_Spell.GetSpellName
+    if not (rowsBy and rowsFor[1] == gen and rowsFor[2] == getSet and rowsFor[3] == getInfo and rowsFor[4] == getName) then
+        local cats = ns.CdmData.Categories()
+        if not cats then return end
+        local seen, whole = {}, true
+        rowsBy, unnamed, rowsFor = {}, {}, {}
+        for _, cat in pairs(cats) do
+            local list = getSet(cat, true)
+            if isSecret(list) then whole = false end
+            for _, cid in ipairs(type(list) == "table" and not isSecret(list) and list or {}) do
+                if not plain(cid) then
+                    whole = false
+                elseif not seen[cid] then
+                    seen[cid] = true
+                    local info = infoOf(cid)
+                    if info and isSecret(info.spellID) then whole = false end
+                    local n = info and nameOf(plain(info.spellID))
+                    if n then
+                        rowsBy[n] = rowsBy[n] or {}
+                        table.insert(rowsBy[n], info)
+                    else
+                        unnamed[#unnamed + 1] = cid
+                    end
+                end
+            end
+        end
+        -- An empty or partly secret walk is made again next time.
+        if whole and next(seen) ~= nil then rowsFor = { gen, getSet, getInfo, getName } end
+    end
+    for _, info in ipairs(rowsBy[name] or {}) do fn(info) end
+    for _, cid in ipairs(unnamed) do
+        local info = infoOf(cid)
+        if info and nameOf(plain(info.spellID)) == name then fn(info) end
+    end
+end
+
 function A.SpellIDs(id)
     local ids, long = allIDs(id), A.LeftOut(id)
     if long then ids[long] = nil end
@@ -99,18 +144,7 @@ allIDs = function(id)
     if key then
         for s in pairs(C.Ranks(key)) do ids[s] = true end
     end
-    local cats = name and ns.CdmData.Categories()
-    if cats then
-        local CV, seen = _G.C_CooldownViewer, {}
-        for _, cat in pairs(cats) do
-            local list = CV.GetCooldownViewerCategorySet(cat, true)
-            for _, cid in ipairs(type(list) == "table" and list or {}) do
-                local info = not seen[cid] and plain(cid) and infoOf(cid)
-                seen[cid] = true
-                if info and nameOf(plain(info.spellID)) == name then add(info) end
-            end
-        end
-    end
+    if name then eachNamed(name, add) end
     -- The aura's own ids from the game's data, when the cast's id isn't the aura's
     -- (Bloodrage, Prayer of Mending).
     local more
@@ -313,7 +347,9 @@ function A.LumpWord(cid, ids)
     return false
 end
 
+local follows, followsOwn = {}, {}   -- cooldown id -> A.Follows' answer, for each kind of asking
 local function forgetShort()
+    wipe(follows); wipe(followsOwn)
     for k in pairs(short) do short[k] = nil end
     for k in pairs(lumped) do lumped[k] = nil end
 end
@@ -390,6 +426,16 @@ local function linkedAura(info)
     return false
 end
 
+-- Whether part of what A.Follows reads was hidden.
+local function anySecret(info)
+    local links = info.linkedSpellIDs
+    if isSecret(info.flags) or isSecret(info.hasAura) or isSecret(info.spellID) or isSecret(links) then return true end
+    for _, sid in ipairs(type(links) == "table" and links or {}) do
+        if isSecret(sid) then return true end
+    end
+    return false
+end
+
 -- Cooldowns the game shows by their aura while it's up (Rend, Death Wish,
 -- Bloodrage). The game's icon takes any aura of yours whose spell is the row's
 -- own or one of its linked spells (CooldownViewerItemDataMixin's
@@ -401,12 +447,20 @@ function A.Follows(id, own)
     if ns.CdmCustom and ns.CdmCustom.Is(id) then return false end   -- custom pieces follow their track
     local info = infoOf(id)
     if not info then return false end
+    -- Asked for each piece on every pass, and the answer comes from the row's own data
+    -- alone, so it's kept for as long as that same data is.
+    local keep, facts = own == true and followsOwn or follows, ns.CdmSpells and ns.CdmSpells.FACTS
+    local k = keep[id]
+    if k and k.info == info and k.facts == facts then return k.yes end
     local flags = plain(info.flags)
     local F = type(_G.Enum) == "table" and _G.Enum.CooldownSetSpellFlags
     local hide = type(F) == "table" and plain(F.HideAura) or 1
-    if flags and math.floor(flags / hide) % 2 == 1 then return false end
-    if not isSecret(info.hasAura) and info.hasAura == true then return true end
-    return own ~= true and linkedAura(info)
+    local yes
+    if flags and math.floor(flags / hide) % 2 == 1 then yes = false
+    elseif not isSecret(info.hasAura) and info.hasAura == true then yes = true
+    else yes = own ~= true and linkedAura(info) end
+    if not anySecret(info) then keep[id] = { info = info, facts = facts, yes = yes } end
+    return yes
 end
 
 -- Every one of these spells' auras is never secret (C_Secrets), so a lookup by id
@@ -533,6 +587,57 @@ end
 -- Counts the moments a holder's aura was read plainly and its button came up, so
 -- A.IsUp can tell which came last (several can land in one frame).
 local moment = 0
+
+-- How long the timer a debuff leaves on you can be up (Polymorph, Sap), else nil: only
+-- those have one on you and one on the target counting the same thing. The data has the
+-- plain length, and talents and combo points add to it (Kidney Shot's says 1 second).
+local TIMER_EXTRA = 5
+local function timerOnYou(id, ids)
+    local C = ns.CdmCustom
+    local own = infoOf(id)
+    local cast = C and own and C.Fact(plain(own.spellID))
+    if not cast or cast.on ~= "enemy" then return nil end
+    local lasts
+    for sid in pairs(ids) do
+        local fact = C.Fact(sid)
+        if fact and fact.on == "self" and fact.lasts and fact.lasts > (lasts or 0) then lasts = fact.lasts end
+    end
+    return lasts and lasts + TIMER_EXTRA
+end
+
+-- What the holder's containers wear: clear while Hide (Buff up) is on. The target's
+-- one is clear too while the spell's timer on you is up (the game looks on you first):
+-- both buttons share one spot, and one time would draw over the other. A missed end
+-- must never keep the target's time out of sight, so the timer counts for no longer
+-- than it can last, and not once the holder has been hidden (its animations may stop
+-- without a word).
+local function dressContainers(h)
+    local onYou = false
+    for _, at in pairs(h.timerLasts and h.youUp or {}) do
+        if GetTime() - at < h.timerLasts then onYou = true; break end
+    end
+    for _, k in ipairs(h.containers or {}) do
+        local a = (h.hideUp or (k.second and onYou)) and 0 or 1
+        if (k.alpha or 1) ~= a then
+            k.alpha = a
+            DUI.SafeCall(k.c.SetAlpha, k.c, a)
+        end
+    end
+end
+
+local function noteYou(h, btn, up)
+    if not (h.timerLasts and h.youButtons and h.youButtons[btn]) then return end
+    h.youUp = h.youUp or {}
+    h.youUp[btn] = up and GetTime() or nil
+    if up then C_Timer.After(h.timerLasts + 0.1, function() dressContainers(h) end) end
+end
+
+local function watchHidden(h)
+    if h.hiddenWatched then return end
+    h.hiddenWatched = true
+    h:HookScript("OnHide", function() h.youUp = nil; dressContainers(h) end)
+end
+
 local function shownChanged(h, btn, up)
     h.shownButtons = h.shownButtons or {}
     local was = next(h.shownButtons) ~= nil
@@ -541,6 +646,8 @@ local function shownChanged(h, btn, up)
         moment = moment + 1
         h.playedAt = moment
     end
+    noteYou(h, btn, up)
+    dressContainers(h)
     if was ~= (next(h.shownButtons) ~= nil) and h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
 end
 
@@ -577,7 +684,13 @@ local function build(h, unit, filter, ids, cand)
         sortMethod = type(SM) == "table" and SM.ExpirationOnly or nil,
         sortDirection = type(SD) == "table" and SD.Normal or nil,
         layout = layout,
-        initializeFrame = function(btn) init(h, btn) end,
+        initializeFrame = function(btn)
+            if unit == "player" then
+                h.youButtons = h.youButtons or {}
+                h.youButtons[btn] = true
+            end
+            init(h, btn)
+        end,
     }
     local ok2, err = pcall(c.AddAuraGroup, c, "a", filter, opts)
     if not ok2 then h.err = tostring(err); return end
@@ -594,6 +707,7 @@ end
 local function setup(h, id)
     h.id, h.containers, h.err = id, {}, nil
     h.anyCaster, h.shownButtons, h.carryEnds, h.playedAt, h.plainAt = nil, nil, nil, nil, nil
+    h.youButtons, h.youUp = nil, nil
     local C = ns.CdmCustom
     local custom = C ~= nil and C.Is(id)
     -- Custom pieces only build containers out of combat, since it's unclear whether
@@ -609,6 +723,8 @@ local function setup(h, id)
     end
     local ids = A.SpellIDs(id)
     h.ids, h.leftOut, h.alertFits = ids, A.LeftOut(id), nil
+    h.timerLasts = timerOnYou(id, ids)
+    if h.timerLasts then watchHidden(h) end
     -- An aura the game never hides can be read by its id, in a fight too.
     h.neverSecret = neverSecret(ids) or nil
     if custom and C.IsPet(id) then
@@ -679,7 +795,10 @@ local function setup(h, id)
     end
     -- Set before the containers exist: the client makes their buttons right away.
     h.anyCaster = A.AnyCaster(id) or nil
-    build(h, "player", "HELPFUL", ids)
+    -- With the auras the game keeps off the buff frames, as its own item looks on you
+    -- (GetTargetAurasFilterString in CooldownViewerItemData.lua). Polymorph leaves its
+    -- timer on you as one of those. Only this spell's ids are let in either way.
+    build(h, "player", "HELPFUL|INCLUDE_NAME_PLATE_ONLY", ids)
     if h.onPet then build(h, "pet", "HELPFUL", ids) end
     -- A spell added by ID can also be a debuff on you (Weakened Soul after a
     -- self-shield), so watch your debuffs as well as the target's.
@@ -691,8 +810,12 @@ local function setup(h, id)
     end
     if self_ ~= true then
         h.unique = A.Unique(id) or nil
+        local before = #h.containers
         build(h, "target", h.unique and "HARMFUL" or "HARMFUL|PLAYER", ids)
+        local k = h.containers[before + 1]
+        if k then k.second = true end
     end
+    dressContainers(h)
 end
 
 -- Shield unit: a friendly target, else the player.
@@ -981,7 +1104,7 @@ function A.SetHideUp(h, on)
     on = on == true or nil
     if h.hideUp ~= on then
         h.hideUp = on
-        for _, k in ipairs(h.containers or {}) do DUI.SafeCall(k.c.SetAlpha, k.c, on and 0 or 1) end
+        dressContainers(h)
         paintFace(h)
     end
     if ns.Cooldowns then ns.Cooldowns.FollowHide(h) end
@@ -1198,6 +1321,13 @@ local function learn(h, a)
     watchEnd(h)
 end
 
+-- The aura with this id on you. False first when the client won't let it be looked up.
+local function auraOnYou(sid)
+    local get = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
+    if type(get) ~= "function" then return false end
+    return pcall(get, "player", sid)
+end
+
 local ON_YOU = { { unit = "player" } }   -- self debuffs have no container (makeFace)
 local function found(h)
     local get = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
@@ -1242,14 +1372,11 @@ function A.Why(h)
     for sid in pairs(h.ids or {}) do ids[#ids + 1] = sid end
     table.sort(ids)
     local on = {}
-    local get = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
-    if type(get) == "function" then
-        for _, sid in ipairs(ids) do
-            local ok, a = pcall(get, "player", sid)
-            if ok and type(a) == "table" then
-                on[#on + 1] = string.format("%d on you (harmful %s, from %s, lasts %s, stacks %s)", sid,
-                    w(a.isHarmful), w(a.sourceUnit), w(a.duration), w(a.applications))
-            end
+    for _, sid in ipairs(ids) do
+        local ok, a = auraOnYou(sid)
+        if ok and type(a) == "table" then
+            on[#on + 1] = string.format("%d on you (harmful %s, from %s, lasts %s, stacks %s)", sid,
+                w(a.isHarmful), w(a.sourceUnit), w(a.duration), w(a.applications))
         end
     end
     local face = h.face and string.format("drawn by ours (alpha %s, stacks %s, ends in %s)", w(h.face.alphaTo),
@@ -1490,6 +1617,7 @@ end
 -- A buff changed. Holders that care whether they're up (h.wantsUp, set by CdmRows)
 -- check again, and any change runs the layout pass.
 function A.AuraChanged()
+    A.Settle()
     local moved = false
     each(function(h)
         if h.face and h:IsShown() then
@@ -1863,6 +1991,9 @@ local function reread(h)
         h.leftOut = A.LeftOut(h.id)
         if sameIDs(ids, h.ids) then return end
         h.ids = ids
+        h.timerLasts = timerOnYou(h.id, ids)
+        if h.timerLasts then watchHidden(h) end
+        dressContainers(h)
         for _, k in ipairs(h.containers) do
             local filters = { includeSpellIDs = h.ids }
             if k.selfDebuff then filters = select(2, A.SelfDebuffGroup(h.id, h.ids)) end
@@ -1870,7 +2001,15 @@ local function reread(h)
         end
     end
 end
-function A.Rebuild() each(reread) end
+local rereadDue = false
+function A.Rebuild()
+    rereadDue = false
+    each(reread)
+end
+-- SPELLS_CHANGED can come many times in one frame, so the ids are read again once:
+-- before the next layout pass or aura look, else on the next frame.
+function A.Settle() if rereadDue then A.Rebuild() end end
+local settleSoon = DUI.Soon(function() DUI.SafeCall(A.Settle) end)
 
 -- What a piece leaves out follows its What it shows, so a new pick reads its ids again.
 function A.Refit(h)
@@ -1943,9 +2082,25 @@ pets:SetScript("OnEvent", function(_, event)
 end)
 
 DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() A.Retarget(); A.AuraChanged() end)
+-- Out of a fight a timer on you can be looked up: one that isn't there gives the spot
+-- back to the target's time.
+local function checkTimer(h)
+    if not (h.timerLasts and h.youUp and next(h.youUp)) or not A.Readable() then return end
+    for sid in pairs(h.ids) do
+        local ok, aura = auraOnYou(sid)
+        if not ok or type(aura) ~= "nil" then return end
+    end
+    h.youUp = nil
+    dressContainers(h)
+end
 -- Out of combat, lookups are readable again.
-DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() A.AuraChanged() end)
-DUI.RegisterEvent("SPELLS_CHANGED", function() A.Rebuild() end)
+DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    each(checkTimer)
+    A.AuraChanged()
+end)
+DUI.RegisterEvent("SPELLS_CHANGED", function() rereadDue = true; settleSoon() end)
+-- The client's filters can't be changed once the fight starts.
+DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() A.Settle() end)
 -- Shield absorbs changed: update the amounts. A shield only shows on you or a
 -- friendly target (A.ShieldUnit), so the client drops every other unit's change.
 DUI.RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", function()

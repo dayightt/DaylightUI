@@ -959,6 +959,24 @@ end
 -- already laid out for the same size, kind and settings is left alone.
 Plate.gen = 0
 
+-- How a unit's plate will be laid out, asked before it has one, and whether a
+-- spare is laid out that way already (Manager.Take). A pet or totem never finds
+-- one: its plate is always laid out again (Minion.Clear).
+local asks = {}
+function Plate.ShapeFor(unit)
+    asks.unit, asks.friendly, asks.object = unit, Plate.IsFriendly(unit), Plate.IsObject(unit)
+    local c = Plate.Cfg(asks)
+    asks.nameOnly, asks.kind = Plate.NameOnly(asks, c), ns.Minion.Is(asks, c)
+    asks.w, asks.h, asks.nameSize = c.width, c.height, Plate.NameSize(asks, c)
+    return asks
+end
+
+function Plate.HasShape(p, s)
+    local L = p.laid
+    return L ~= nil and L.gen == Plate.gen and L.friendly == s.friendly and L.nameOnly == s.nameOnly
+        and L.minion == s.kind and L.w == s.w and L.h == s.h and L.nameSize == s.nameSize
+end
+
 function Plate.Layout(p)
     local c = Plate.Cfg(p)
     local friendly = p.friendly
@@ -2408,8 +2426,10 @@ end
 -- A unit's tooltip data. Reading it is slow and allocates a big table, so while a
 -- plate is set up (Plate.UpdateAll) the title line and quest mark share one read.
 local tipOpen, tipFor, tipInfo = false, nil, nil
+local tipReads = 0 -- reads so far this frame (finishTips)
 local function unitTooltip(u)
     if tipOpen and tipFor == u then return tipInfo end
+    tipReads = tipReads + 1
     local get = C_TooltipInfo and C_TooltipInfo.GetUnit
     local info = get and plain(get, u)
     if tipOpen then tipFor, tipInfo = u, info end
@@ -2840,7 +2860,7 @@ local function room(p, piece, c, w, h)
         on = not p.friendly and all[piece] == true
     end
     if not on then return false end
-    return true, ns.Auras.Room(piece)
+    return true, ns.Auras.Room(piece, w)
 end
 
 -- The side of a spot's anchor point ("LEFT", "RIGHT" or "" for centered).
@@ -3760,28 +3780,40 @@ local function updateNow(p)
     ns.Cues.PaintFocus(p)
 end
 
--- The rest: level, guild or title line, quest mark, raid marker.
--- colorNext: Plate.UpdateColor runs right after (it redoes the class text).
-local function updateRest(p, colorNext)
+-- The rest: level, raid marker.
+local function updateRest(p)
     Plate.UpdateLevel(p)
     Plate.UpdateDragon(p)
-    Plate.UpdateSub(p, colorNext)
     Plate.UpdateMarker(p)
+end
+
+-- What may need the unit's tooltip: guild or title line, quest mark.
+-- colorNext: Plate.UpdateColor runs right after (it redoes the class text).
+local function updateTold(p, colorNext)
+    Plate.UpdateSub(p, colorNext)
     Plate.UpdateQuest(p)
 end
 
 -- Everything at once (a settings change). New plate pieces go in updateNow (seen
--- first) or updateRest (the frame after a plate appears); both run here.
+-- first), updateRest (the frame after a plate appears) or updateTold (that frame
+-- or a few later, in a crowd); all run here.
 local function updateAll(p)
-    updateRest(p, true)
+    updateRest(p)
+    updateTold(p, true)
     updateNow(p)
 end
 
 -- A new plate shows the essentials at once and does the rest the next frame, in
 -- one pass for every plate that appeared meanwhile. Turning the camera in a crowd
 -- shows many plates at once, and each one's tooltip read and text were the spike.
--- Nothing shows late: the pass runs before the next frame is drawn.
+-- Nothing shows late: the pass runs before the next frame is drawn. Only what a
+-- tooltip says waits its turn (finishTips).
 local later, laterQueued = {}, false
+
+-- Tooltips read in one frame for new plates: a big pull's all at once was a hitch.
+-- The rest wait for the next frames, longest waiting first, your target before all.
+Plate.TIPS_PER_FRAME = 4
+local tipQueue = {} -- plates whose p.tipLater (their unit) is still to be told
 
 -- The unit's name and health can still be missing when the plate first reads them,
 -- and no event may follow. One more read the next frame catches them.
@@ -3792,6 +3824,37 @@ local function rereadContent(p)
     Plate.UpdateName(p)
 end
 
+local function tell(p)
+    local unit = p.tipLater
+    p.tipLater = nil
+    if p.unit == unit and (not ns.Manager or ns.Manager.Usable(p)) then
+        DUI.SafeCall(withTooltip, updateTold, p)
+    end
+end
+
+-- Returns whether any plate is still waiting. A plate whose unit left has no
+-- p.tipLater and drops out. Players' tooltips are never read, so they don't wait.
+local function finishTips()
+    tipReads = 0
+    for _, p in ipairs(tipQueue) do
+        if p.tipLater and p.isTarget then tell(p) break end
+    end
+    local waiting = 0
+    for i = 1, #tipQueue do
+        local p = tipQueue[i]
+        tipQueue[i] = nil
+        if p.tipLater then
+            if tipReads < Plate.TIPS_PER_FRAME or plain(UnitIsPlayer, p.tipLater) == true then
+                tell(p)
+            else
+                waiting = waiting + 1
+                tipQueue[waiting] = p
+            end
+        end
+    end
+    return waiting > 0
+end
+
 local function finishLater()
     laterQueued = false
     for p, unit in pairs(later) do
@@ -3800,8 +3863,16 @@ local function finishLater()
         p.rereadLater, p.detailsLater = nil, nil
         if p.unit == unit and (not ns.Manager or ns.Manager.Usable(p)) then
             if content then DUI.SafeCall(rereadContent, p) end
-            if details then DUI.SafeCall(withTooltip, updateRest, p) end
+            if details then
+                DUI.SafeCall(updateRest, p)
+                p.tipLater = unit
+                tipQueue[#tipQueue + 1] = p
+            end
         end
+    end
+    if finishTips() and not laterQueued then
+        laterQueued = true
+        C_Timer.After(0, finishLater)
     end
 end
 
@@ -4017,7 +4088,7 @@ function Plate.Install(p, unit)
 end
 
 function Plate.Uninstall(p)
-    later[p], p.rereadLater, p.detailsLater, p.retryName = nil, nil, nil, nil
+    later[p], p.rereadLater, p.detailsLater, p.tipLater, p.retryName = nil, nil, nil, nil, nil
     p:UnregisterAllEvents()
     -- The next unit starts clean: no size group, no known color or mark, nothing of
     -- this unit left showing. Its level, guild or title line, quest mark and raid

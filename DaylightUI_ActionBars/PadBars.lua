@@ -1018,20 +1018,40 @@ function PadBars.Read()
     return (lt and rt) and "bottom" or (lt and "left") or (rt and "right") or "top"
 end
 
+-- Whether the D-pad and face buttons press nothing on the bars now: a window
+-- has them (the game's or Daylight UI's), or one of the game's wheels is up.
+PadBars.WHEELS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
+function PadBars.KeysElsewhere()
+    local m = type(GamepadMode) == "table" and GamepadMode.FrameControlsManager or nil
+    if type(m) == "table" and m.isUIFocused == true then return true end
+    for _, name in ipairs(PadBars.WHEELS) do
+        local w = _G[name]
+        if type(w) == "table" and type(w.IsShown) == "function" and w:IsShown() then return true end
+    end
+    return false
+end
+
+local elsewhereDown = {}
 -- A button held down shades its picture, in the held set only: that is the set
--- the press goes to.
+-- the press goes to; none while the buttons are a window's.
 local function presses()
     for _, m in pairs(marks) do
         m:SetAlpha(Pad.Down(Pad.GameKey(m.def.pad[1], m.def.pad[2])) and 1 or PadBars.MARK.rest)
     end
+    -- A press made there stays unshown until let go (a wheel closes on it).
+    local elsewhere = PadBars.KeysElsewhere()
+    for i = 1, #Pad.BAR_BUTTONS do
+        if not Pad.Down(Pad.BAR_BUTTONS[i]) then elsewhereDown[i] = nil
+        elseif elsewhere then elsewhereDown[i] = true end
+    end
     for _, set in ipairs(PadBars.SETS) do
         for i, f in ipairs(copies[set]) do
-            ns.Skin.SetKeyDown(f, f.mouseDown or (set == held and Pad.Down(Pad.BAR_BUTTONS[i])))
+            ns.Skin.SetKeyDown(f, f.mouseDown or (set == held and not elsewhereDown[i] and Pad.Down(Pad.BAR_BUTTONS[i])))
         end
     end
 end
 
-local waited, since = 0, 0
+local waited, since, page = 0, 0, nil
 local function look(_, dt)
     waited = waited + (dt or 0)
     if waited < PadBars.POLL then return end
@@ -1050,6 +1070,13 @@ local function look(_, dt)
                 break
             end
         end
+    end
+    -- The controller bar page changed (LB + RB with the D-pad): the copies take
+    -- the new page's slots at once, not only when the held set changes.
+    local nowPage = Pad.BarPage and Pad.BarPage() or nil
+    if nowPage ~= page then
+        page = nowPage
+        PadBars.Sync(true)
     end
     local now = PadBars.Read()
     presses()
@@ -1133,10 +1160,46 @@ DUI.On("ActionButtonLookChanged", restyleSoon)
 DUI.On("StyleChanged", function() if PadBars.On() then PadBars.Place(false) end end)
 -- A portrait on a targeting bar is drawn again when its unit changes.
 local portraitsSoon = DUI.Soon(function() if PadBars.On() then DUI.SafeCall(PadBars.Sync, true) end end)
-for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "UNIT_TARGET", "UNIT_PORTRAIT_UPDATE", "GROUP_ROSTER_UPDATE", "UNIT_PET",
-                         "PLAYER_FOCUS_CHANGED" }) do
+for _, event in ipairs({ "PLAYER_TARGET_CHANGED", "GROUP_ROSTER_UPDATE", "UNIT_PET", "PLAYER_FOCUS_CHANGED" }) do
     DUI.RegisterEvent(event, portraitsSoon)
 end
+-- These two come for everyone around you, many times a second in a raid. They're
+-- skipped only when it's certain no shown portrait moved.
+local FACES = { player = true, target = true, focus = true, pet = true }
+local function fixedUnit(u)
+    return FACES[u] or string.find(u, "^party%d+$") ~= nil or string.find(u, "^raid%d+$") ~= nil
+        or string.find(u, "^boss%d+$") ~= nil
+end
+local function surelyOther(a, b)
+    if a == b then return false end
+    local ok, same = pcall(UnitIsUnit, a, b)
+    return ok and not DUI.IsSecret(same) and same == false
+end
+local function facesStay(event, unit)
+    if type(unit) ~= "string" or DUI.IsSecret(unit) then return false end
+    for _, set in ipairs(PadBars.SETS) do
+        for _, f in ipairs(copies[set] or {}) do
+            local key = f.specialKey
+            if DUI.IsSecret(key) then return false end
+            local shown = type(key) == "string" and string.match(key, "^unit:(.*)$")
+            if shown then
+                -- A unit's target moves another unit's face ("targettarget"), or yours.
+                if not fixedUnit(shown) then return false end
+                if event == "UNIT_TARGET" then
+                    if shown == "target" and not surelyOther(unit, "player") then return false end
+                elseif not surelyOther(shown, unit) then
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+local function facesMoved(event, unit)
+    if PadBars.On() and not facesStay(event, unit) then portraitsSoon() end
+end
+DUI.RegisterEvent("UNIT_TARGET", facesMoved)
+DUI.RegisterEvent("UNIT_PORTRAIT_UPDATE", facesMoved)
 -- The game puts its class buttons back when it sets up its bars and when Edit Mode
 -- changes them; a hand-moved set moves them along.
 local classSoon = DUI.Soon(function() DUI.SafeCall(PadBars.PlaceClass) end)

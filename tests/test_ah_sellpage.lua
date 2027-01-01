@@ -1036,6 +1036,71 @@ T.test("sell: a right-click in the game's own bags puts the item on Sell", funct
     quiet()
 end)
 
+-- The game's own sell page (Blizzard_AuctionHouseItemSellFrame.lua): it listens
+-- while shown, and asks for its item's level on every search result, which
+-- errors for a bag slot that is empty by then.
+local function gameSellPage(game)
+    local page = CreateFrame("Frame", nil, UIParent)
+    page:Hide()
+    local events = { "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED" }
+    page:SetScript("OnShow", function(self) for _, e in ipairs(events) do self:RegisterEvent(e) end end)
+    page:SetScript("OnHide", function(self) for _, e in ipairs(events) do self:UnregisterEvent(e) end end)
+    page.heard = 0
+    page:SetScript("OnEvent", function(self)
+        self.heard = self.heard + 1
+        if self.loc and self.gone then
+            error("bad argument #1 to 'GetCurrentItemLevel' (Usage: local currentItemLevel = C_Item.GetCurrentItemLevel(itemLocation))")
+        end
+    end)
+    function page:GetItem() return self.loc end
+    function page.Put(bag, slot)
+        local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
+        loc.IsValid = function() return not page.gone end
+        page.loc, page.gone = loc, false
+        page:Show()
+        stub.FireEvent("ITEM_LOCK_CHANGED", bag, slot)
+    end
+    game.ItemSellFrame = page
+    game.CommoditiesSellFrame = { GetItem = function() return nil end }
+    return page
+end
+
+T.test("sell: the game's hidden sell page doesn't error over an item posted from here", function()
+    local A = load()
+    open(A)
+    C_Item.UnlockItem = function() end
+    local page = gameSellPage(rawget(_G, "AuctionHouseFrame"))
+    page.Put(0, 4)
+    T.eq(A.SellPage.picked, "2207", "the sword is on Sell")
+    page.gone = true   -- posted: the bag slot is empty
+    stub.FireEvent("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 2207 })
+    stub.FireEvent("ITEM_SEARCH_RESULTS_ADDED", { itemID = 2207 })
+    T.eq(page.heard, 0, "the page hears no results while it's out of sight")
+    quiet()
+end)
+
+T.test("sell: the game's sell page hears its results again in the game's own window", function()
+    local A = load()
+    open(A)
+    C_Item.UnlockItem = function() end
+    local page = gameSellPage(rawget(_G, "AuctionHouseFrame"))
+    page.Put(0, 4)
+    A.Window.GiveAway()
+    stub.FireEvent("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 2207 })
+    T.eq(page.heard, 1, "handed back with its item still there")
+    A.Window.TakeBack()
+    page.gone = true
+    stub.FireEvent("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 2207 })
+    T.eq(page.heard, 1, "quiet behind this window again")
+    A.Window.GiveAway()
+    stub.FireEvent("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 2207 })
+    T.eq(page.heard, 1, "still quiet with its item gone")
+    page.Put(0, 2)
+    stub.FireEvent("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 2207 })
+    T.eq(page.heard, 2, "a new item in the game's window and it listens")
+    quiet()
+end)
+
 -- The game can forget items it knew (seen after a full scan): GetItemInfo
 -- answers nothing for a moment. A click repaints the list, and it must not
 -- turn every line into "Item 1234" and back, gliding them around under the

@@ -76,6 +76,7 @@ function Data.Categories()
     return out
 end
 function Data.ForgetInfo() wipe(infoCache); infoGen = infoGen + 1 end
+function Data.InfoGen() return infoGen end
 for _, e in ipairs(Data.INFO_EVENTS) do DUI.RegisterEvent(e, Data.ForgetInfo) end
 
 function Data.Info(id)

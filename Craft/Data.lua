@@ -262,10 +262,28 @@ end
 -- few times per item: an item the server never sends (or sends without a name)
 -- would otherwise read the whole list again every time it answers, and asking
 -- for its name again makes it answer again.
+-- A big list asks for many items at once and the game can turn some down. Such an
+-- item is asked for again a little later, and still waited for: it may load for
+-- another reason, like the mouse on it.
+Data.ASK_AGAIN = 2   -- seconds
+local asked, asking = {}, {}   -- itemID -> times asked again; -> true while one is due
+local function askAgain(itemID)
+    local load = C_Item and C_Item.RequestLoadItemDataByID
+    if type(load) ~= "function" or asking[itemID] or (asked[itemID] or 0) >= Data.ITEM_TRIES then return end
+    asking[itemID], asked[itemID] = true, (asked[itemID] or 0) + 1
+    C_Timer.After(Data.ASK_AGAIN, function()
+        asking[itemID] = nil
+        if Data.waits[itemID] then load(itemID) end
+    end)
+end
+
 function Data.Arrived(itemID, success)
     if type(itemID) ~= "number" or DUI.IsSecret(itemID) or not Data.waits[itemID] then return false end
+    if success == false then
+        askAgain(itemID)
+        return false
+    end
     Data.waits[itemID] = nil
-    if success == false then return false end
     local n = (Data.tries[itemID] or 0) + 1
     Data.tries[itemID] = n
     return n <= Data.ITEM_TRIES
@@ -492,18 +510,49 @@ function Data.Recount(data)
     return moved
 end
 
--- Whether a list read earlier still holds the same recipes the way they read now:
--- the same profession at the same skill (a skill point recolors recipes), the same
--- number of recipes, your own both times, and not read half way through a switch.
--- Then the game's list event after a craft only moved counts (Data.Recount).
-function Data.Same(data)
+-- The open profession as it is now, when a list read earlier still holds the same
+-- recipes: the same profession, the same number of recipes, your own both times,
+-- and not read half way through a switch. Else nil.
+local function sameRecipes(data)
     local was = type(data) == "table" and data.shape
-    if not was or was.partial or was.viewing or Data.Changing() or Data.Viewing() ~= nil then return false end
+    if not was or was.partial or was.viewing or Data.Changing() or Data.Viewing() ~= nil then return nil end
     local now = Data.Profession()
-    if not (now and now.id == was.id and now.skill == was.skill and now.bonus == was.bonus and now.max == was.max) then
-        return false
+    return now and now.id == was.id and #recipeIDs() == was.n and now or nil
+end
+
+-- Whether that list also still reads the same: at the same skill (a skill point
+-- recolors recipes). Then the game's list event after a craft only moved counts
+-- (Data.Recount).
+function Data.Same(data)
+    local now = sameRecipes(data)
+    local was = now and data.shape
+    return was ~= nil and now.skill == was.skill and now.bonus == was.bonus and now.max == was.max
+end
+
+-- What your skill decides about a recipe: how likely it is to teach you, and
+-- whether you can make it at all.
+local function bySkill(recipe, r)
+    recipe.difficulty = num(r.relativeDifficulty) or Data.TRIVIAL
+    recipe.skillUps = num(r.numSkillUps) or 0
+    recipe.canSkillUp = r.canSkillUp ~= false
+    recipe.disabled, recipe.disabledWhy = r.disabled == true, str(r.disabledReason)
+end
+
+-- A skill point: the same recipes, so only what the skill decides is read again, in
+-- place, and only for the ones you know. False when more than that changed; then
+-- the whole list has to be read. A recipe just learned has an event of its own.
+function Data.Reskill(data)
+    local now = sameRecipes(data)
+    if not now then return false end
+    for id, recipe in pairs(data.byID) do
+        local r = call("GetRecipeInfo", id)
+        if type(r) ~= "table" or r.learned ~= true then return false end
+        bySkill(recipe, r)
     end
-    return #recipeIDs() == was.n
+    local was = data.shape
+    was.skill, was.bonus, was.max = now.skill, now.bonus, now.max
+    data.prof = now
+    return true
 end
 
 -- Everything the list needs: { prof, sections = { { id, name, order, recipes } }, byID }.
@@ -525,13 +574,12 @@ function Data.Read()
             and (not inLine or call("IsRecipeInSkillLine", id, data.prof.id) ~= false) then
             local mats = Data.Materials(id)
             local recipe = { id = id, name = str(r.name) or "", icon = r.icon, link = str(r.hyperlink), favorite = r.favorite == true,
-                difficulty = num(r.relativeDifficulty) or Data.TRIVIAL, skillUps = num(r.numSkillUps) or 0,
-                canSkillUp = r.canSkillUp ~= false, enchant = r.isEnchantingRecipe == true,
+                enchant = r.isEnchantingRecipe == true,
                 -- The recipe's own word first, then the profession's (ValidateControls).
                 verb = str(r.abilityVerb) or str(r.alternateVerb), allVerb = str(r.abilityAllVerb),
-                disabled = r.disabled == true, disabledWhy = str(r.disabledReason),
                 count = num(call("GetCraftableCount", id)) or 0, mats = mats, sub = Data.MaterialsLine(mats),
                 free = call("HasNoReagentCost", id) == true }
+            bySkill(recipe, r)
             local cat = num(r.categoryID) and category(r.categoryID, cats) or nil
             if recipe.favorite then cat = Data.FAVORITES end
             local key = cat and cat.id or 0

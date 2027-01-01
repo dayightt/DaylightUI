@@ -252,12 +252,15 @@ Auras.DISPEL_KEYS = Style.DISPEL_KEYS
 -- returns which method worked. withoutType false: nothing shows for an aura
 -- without a dispel type. asset: a texture to use instead of the plain square.
 -- plainNone: a debuff without a type takes the plain border color, not wine.
+local edgeOpts = {}   -- one table for every call: a raid registers thousands
+function Auras.DispelColor(key) return Auras.DISPEL_COLORS[key] or Auras.DEBUFF_BORDER end
+local function dispelColorPlain(key)
+    if key == "None" then return Style.BORDER end
+    return Auras.DispelColor(key)
+end
 function Auras.RegisterDispelEdge(btn, edge, withoutType, asset, coords, plainNone)
-    local colorOf = plainNone and function(key)
-        if key == "None" then return Style.BORDER end
-        return Auras.DISPEL_COLORS[key] or Auras.DEBUFF_BORDER
-    end or function(key) return Auras.DISPEL_COLORS[key] or Auras.DEBUFF_BORDER end
-    return Style.DispelEdge(btn, edge, colorOf, { withoutType = withoutType, asset = asset, coords = coords })
+    edgeOpts.withoutType, edgeOpts.asset, edgeOpts.coords = withoutType, asset, coords
+    return Style.DispelEdge(btn, edge, plainNone and dispelColorPlain or Auras.DispelColor, edgeOpts)
 end
 
 -- Icon borders, set on each frame (iconBorder in a frame's aura settings):
@@ -510,6 +513,7 @@ end
 -- here and runs InitButton on each. In a PvP match that's the only moment they
 -- can be styled, so the container's settings (size, timers, swipe) are applied
 -- before its groups. Returns true when the group exists.
+local function leaveBare() end
 function Auras.AddGroup(c, key)
     if not c or plain[c] or not c.dluiGroups then return false end
     if c.dluiGroups[key] then return true end
@@ -525,7 +529,8 @@ function Auras.AddGroup(c, key)
             maxFrameCount = 0,
             candidateFilters = ns.AuraLists.Filters(c, g),
             layout = groupLayout(kind, g.index, c),
-            initializeFrame = function(btn) Auras.InitButton(btn, kind, c, g.halo) end,
+            -- A container only asking which filters the client takes leaves its buttons bare.
+            initializeFrame = c.dluiProbe and leaveBare or function(btn) Auras.InitButton(btn, kind, c, g.halo) end,
         })
     end)
     if ok then
@@ -1160,6 +1165,41 @@ local function sideOf(spot)
     if spot == "below" or spot:find("^outbottom") then return "below" end
 end
 
+-- What the rows hang from when something beside them comes and goes in a fight
+-- (a druid's combo points): a plain frame over f that slides, since the rows
+-- themselves can't be moved then. room: how far they close up while it's gone.
+local function slidePoints(sl)
+    local a = sl.anchor
+    local y = sl.room * (1 - sl.p)
+    a:ClearAllPoints()
+    a:SetPoint("TOPLEFT", a.over, "TOPLEFT", 0, y)
+    a:SetPoint("BOTTOMRIGHT", a.over, "BOTTOMRIGHT", 0, y)
+end
+
+-- side: "above", "below", or nil when nothing there comes and goes.
+function Auras.SlideRoom(set, f, side, room)
+    if not set or not (set.slide or side) then return end
+    local sl = set.slide
+    if not sl then
+        local a = CreateFrame("Frame", nil, f)
+        a.over = f
+        sl = DUI.Motion.Slider(slidePoints, { p = 1, parent = a })
+        sl.anchor = a
+        set.slide = sl
+    end
+    sl.side = side
+    sl.room = side == "above" and -room or side and room or 0
+    slidePoints(sl)
+end
+
+-- It appeared or went away. Glides while you can see it.
+function Auras.SlideTo(set, up)
+    local sl = set and set.slide
+    if not sl then return end
+    local want = up and 1 or 0
+    if sl.anchor:IsVisible() then sl:To(want) elseif sl.p ~= want or sl:Moving() then sl:Jump(want) end
+end
+
 -- Puts the rows where the settings say. frameCfg: the frame's own settings
 -- (its power bar, for the inside spots; kept for the next call). Returns how
 -- far they reach above their anchor (the name tab's top when shown, else the
@@ -1223,7 +1263,8 @@ function Auras.Place(set, frame, frameCfg)
             Auras.Limit(set)
             Auras.SetFlow(c, L.flowAnchor, L.hDir, L.vDir, line)
             clear(c)
-            put(c, L.point, frame, L.relPoint, L.x, L.y)
+            local slide = side and set.slide
+            put(c, L.point, slide and slide.side == side and slide.anchor or frame, L.relPoint, L.x, L.y)
             size(c, line, rowDims(set, kind)[2])
             set.flow[kind] = L
             if paired then

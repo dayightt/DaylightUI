@@ -134,6 +134,7 @@ local function api(LR)
     local function groupSize() return #Q().members > 0 and #Q().members + 1 or 0 end
 
     A.GetLFGDungeonInfo = function(id)
+        if id == nil then error("Usage: GetLFGDungeonInfo(dungeonID)", 2) end
         local d = Q().D[id]
         if not d then return nil end
         return d.name, d.type, d.sub, d.min or 0, d.max or 0, d.rec or 0, d.lo or 0, d.hi or 0, d.expansion or 0, d.group, d.texture or nil,

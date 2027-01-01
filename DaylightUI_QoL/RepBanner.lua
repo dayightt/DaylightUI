@@ -289,17 +289,20 @@ function RepBanner.ParseGain(msg)
     return nil
 end
 
-local function byID(id)
-    local get = C_Reputation and C_Reputation.GetFactionDataByID
-    if type(get) ~= "function" then return nil end
-    local d = get(id)
+-- d: the faction's data when the caller just read it from the list.
+local function byID(id, d)
+    if d == nil then
+        local get = C_Reputation and C_Reputation.GetFactionDataByID
+        if type(get) ~= "function" then return nil end
+        d = get(id)
+    end
     if type(d) ~= "table" or type(d.reaction) ~= "number" or secret(d.reaction) then return nil end
     return d
 end
 
 -- Re-reads one faction. With `quiet` it only records the standing (login, switching on).
-local function check(id, quiet)
-    local d = byID(id)
+local function check(id, quiet, data)
+    local d = byID(id, data)
     if not d then return end
     local was = seen[id]
     if was == nil and not quiet then
@@ -320,19 +323,20 @@ end
 local function scan(quiet)
     local C = C_Reputation
     if type(C) ~= "table" or type(C.GetNumFactions) ~= "function" then return end
-    local ids, listed = {}, {}
+    local rows, listed, folded = {}, {}, {}
     for i = 1, C.GetNumFactions() or 0 do
         local d = C.GetFactionDataByIndex(i)
         if type(d) == "table" and type(d.factionID) == "number" and d.factionID > 0
             and (not d.isHeader or d.isHeaderWithRep) then
-            ids[#ids + 1] = d.factionID
+            rows[#rows + 1] = d
             listed[d.factionID] = true
         end
     end
     for id in pairs(seen) do
-        if not listed[id] then ids[#ids + 1] = id end
+        if not listed[id] then folded[#folded + 1] = id end
     end
-    for _, id in ipairs(ids) do check(id, quiet) end
+    for _, d in ipairs(rows) do check(d.factionID, quiet, d) end
+    for _, id in ipairs(folded) do check(id, quiet) end
 end
 
 -- Looked at one frame later, so the chat line of the same gain is in.

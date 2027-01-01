@@ -139,6 +139,22 @@ local function bonusRule(rule, forms)
     return table.concat(parts, "; ")
 end
 
+-- Whether bar 2-8 already shows this page as its own. The game's page keys (Shift and
+-- the wheel, Shift+5) can leave the page on one of those, and a picked page beats a
+-- stance: a rogue then saw Action Bar 3 twice and never the Stealth buttons. The
+-- game's keys skip the pages of bars that are up too, but they go by its own bar
+-- switches. A bar that only shows in or out of combat counts, so bar 1 never changes
+-- as a fight starts.
+function Paging.OnAnotherBar(page)
+    if not (ns.Bars and ns.Shape) then return false end
+    for _, def in ipairs(ns.Bars.DEFS) do
+        if def.page == page and not def.paged then
+            return ns.Shape.Config(def.key).visible ~= "hidden"
+        end
+    end
+    return false
+end
+
 -- The rule's clauses, in order; each returns a clause or nil. Form N is page 6 + N
 -- for every class (confirmed in game). Custom paging can add clauses.
 Paging.CLAUSES = {
@@ -147,7 +163,13 @@ Paging.CLAUSES = {
     function() return "[possessbar] " .. index(GetVehicleBarIndex, Paging.FALLBACK.vehicle) end,
     function() return "[shapeshift] " .. index(GetTempShapeshiftBarIndex, Paging.FALLBACK.temp) end,
     function() return Paging.HeldRule() end,
-    function() return Paging.PageRule("[bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6", "p") end,
+    function()
+        local parts = {}
+        for page = 2, 6 do
+            if not Paging.OnAnotherBar(page) then parts[#parts + 1] = "[bar:" .. page .. "] " .. page end
+        end
+        return #parts > 0 and Paging.PageRule(table.concat(parts, "; "), "p") or nil
+    end,
     function()
         local forms = Paging.FormConds()
         local rule = "[bonusbar:1] 7; [bonusbar:2] 8; [bonusbar:3] 9; [bonusbar:4] 10; [bonusbar:5] 11"

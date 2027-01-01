@@ -59,7 +59,7 @@ CT.KINDS = {
     combat = { label = "Entering and leaving combat", desc = "A word when a fight starts and ends.", stream = "notes", ink = "LABEL", on = false },
     rep = { label = "Reputation gains", desc = "Reputation you earn with a faction.", stream = "notes", ink = "LABEL", on = false },
     honor = { label = "Honor gains", desc = "Honor you earn in PvP.", stream = "notes", ink = "LABEL", on = false },
-    xp = { label = "Experience gains", desc = "Experience you earn from kills, quests and exploring.", stream = "notes", ink = "LABEL", on = false },
+    xp = { label = "Experience gains", desc = "Experience you earn from kills, quests and exploring.", stream = "notes", ink = "LABEL", on = false, since = "3.5" },
     other = { label = "Casts, interrupts and more", desc = "The game's other short messages: an interrupt, a dispel, an extra attack.", stream = "notes", ink = "TEXT", on = true },
 }
 

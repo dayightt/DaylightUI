@@ -20,6 +20,19 @@ local function setup(opts)
         DaylightUIDB.general = { padFeatures = true }
         Fake.Install()
         Fake.GamePad()
+        -- A class with no class buttons (the class button test shows one).
+        local unit = _G.GamepadMainActionBarFrame.PageUnit
+        if not opts.classShown then
+            unit.LeftClassAction:Hide()
+            unit.RightClassAction:Hide()
+        end
+        -- The game's spell wheel, closed; protected as in the game.
+        local wheel = CreateFrame("Frame", "GamepadSpellFlyout", UIParent)
+        wheel.__protected = true
+        wheel:Hide()
+        for i, k in ipairs({ "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1" }) do
+            stub.bindings["GAMEPADACTIONBUTTON" .. i] = { k }
+        end
         controller(true)
         _G.InputIconTextureState = { Normal = "normal" }
         _G.InputIconTextureSetUtility = { GetActiveInputIconButtonTextures = function(key) return { normal = "glyph-" .. key } end }
@@ -35,6 +48,7 @@ end
 local function done()
     _G.GamepadMode, _G.InputUtil, _G.GamepadActionBarStyleUtil, _G.GamepadMainActionBarFrame = nil, nil, nil, nil
     _G.InputIconTextureState, _G.InputIconTextureSetUtility, _G.C_GamePad = nil, nil, nil
+    _G.GamepadSpellFlyout = nil
     _G.GetCVar, _G.SetCVar = savedGet, savedSet
 end
 
@@ -52,6 +66,17 @@ local function press(key, lt, rt)
     return cast
 end
 
+
+-- A trigger pressed or let go on the pad (its key is ours while this is on).
+local function trigger(which, down)
+    stub.keysDown[which == "LT" and "PADLTRIGGER" or "PADRTRIGGER"] = down or nil
+    stub.SecureClick(_G["DaylightUIPadTrigger" .. which], "LeftButton", down)
+end
+
+local function gameButton(bar, i)
+    return _G.GamepadMainActionBarFrame.PageUnit.actionBars[bar].actionButtons[i]:GetName()
+end
+
 local function routerAttr(key, name) return PE().Router(key):GetAttribute(name) end
 
 
@@ -65,90 +90,178 @@ T.test("padextra: off by default, nothing bound and the shoulders stay as the ga
     done()
 end)
 
-T.test("padextra: a trigger held puts L3 and R3 on their routers, LB and RB and their markers stay the game's", function()
+T.test("padextra: the triggers are taken: one held puts its set's D-pad and face buttons on that set's own buttons, and a stick on its router once that set has something there; LB and RB stay the game's", function()
     setup()
     T.truthy(PE().On())
-    stub.keysDown.PADLTRIGGER = true
-    PE().Sync()
+    T.truthy(PE().Taken(), "the triggers are ours")
+    T.eq(stub.overrides.PADLTRIGGER.click, "DaylightUIPadTriggerLT")
+    T.eq(stub.overrides.PADRTRIGGER.click, "DaylightUIPadTriggerRT")
+    trigger("LT", true)
+    local function sends(key, i)
+        local pass = _G[stub.overrides[key].click]
+        stub.SecureClick(pass, "LeftButton", true)
+        local text = pass:GetAttribute("macrotext")
+        stub.SecureClick(pass, "LeftButton", false)
+        return text
+    end
+    T.eq(sends("PAD1"), "/click " .. gameButton("leftBar", 8) .. " LeftButton true", "LT's A")
+    T.eq(sends("PADDLEFT"), "/click " .. gameButton("leftBar", 1) .. " LeftButton true", "LT's D-pad left")
+    T.eq(stub.overrides.PADLSTICK.click, PE().ROUTER .. "L3", "LT's L3 is empty: it does nothing (autorun is the no-trigger set's)")
+    T.eq(stub.overrides.PADRSTICK.click, PE().ROUTER .. "R3", "LT's R3 is empty: no ping wheel")
+    trigger("RT", true)
+    T.eq(sends("PAD1"), "/click " .. gameButton("bottomBar", 8) .. " LeftButton true", "both: the bottom set")
+    trigger("RT", false)
+    PE().Put("left", "L3", { kind = "spell", id = 100 })
+    PE().Put("left", "R3", { kind = "spell", id = 101 })
+    PE().Apply()
     T.eq(stub.overrides.PADLSTICK.click, PE().ROUTER .. "L3")
     T.eq(stub.overrides.PADRSTICK.click, PE().ROUTER .. "R3")
-    stub.keysDown.PADLTRIGGER = nil
-    PE().Sync()
+    T.eq(press("L3", true), 100)
+    trigger("LT", false)
+    T.eq(stub.overrides.PADLSTICK, nil, "no trigger: the game's autorun again")
+    T.eq(stub.overrides.PAD1.click, PE().PASS .. "8", "A passes on to the game's button showing")
     T.eq(stub.overrides.PADLSHOULDER, nil)
     T.eq(stub.overrides.PADRSHOULDER, nil)
     T.truthy(stub.actionbars.PadBars.Mark("left"):IsShown(), "LB still targets")
-    T.eq(cvars.GamePadEmulateCtrl, "PADLSHOULDER", "LB stays Ctrl")
+    T.eq(cvars.GamepadEmulateCtrl or cvars.GamePadEmulateCtrl, "PADLSHOULDER", "LB stays Ctrl")
     done()
 end)
 
-T.test("padextra: with no trigger out of a fight the sticks are the game's own (autorun, ping wheel), a fight puts them on the routers", function()
+T.test("padextra: while one of the game's wheels is up a press of the eight keys only closes it, with or without a trigger, in a fight too", function()
+    setup()
+    local function wheel(on)    -- the game opens and closes it from its own secure code
+        stub.inSecure = (stub.inSecure or 0) + 1
+        _G.GamepadSpellFlyout:SetShown(on)
+        stub.inSecure = stub.inSecure - 1
+    end
+    trigger("LT", true)
+    local pass = _G[stub.overrides.PAD2.click]
+    stub.EnterCombat()
+    wheel(true)
+    stub.SecureClick(pass, "LeftButton", true)
+    T.eq(pass:GetAttribute("macrotext"), nil, "LT's B not pressed while the auras' wheel is up")
+    stub.SecureClick(pass, "LeftButton", false)
+    T.eq(pass:GetAttribute("macrotext"), nil, "nor its release")
+    wheel(false)
+    stub.SecureClick(pass, "LeftButton", true)
+    T.eq(pass:GetAttribute("macrotext"), "/click " .. gameButton("leftBar", 7) .. " LeftButton true", "closed: LT's B again")
+    stub.SecureClick(pass, "LeftButton", false)
+    trigger("LT", false)
+    wheel(true)
+    stub.SecureClick(pass, "LeftButton", true)
+    T.eq(pass:GetAttribute("macrotext"), "/click " .. gameButton("leftBar", 7) .. " LeftButton false", "no trigger: B only closes it too")
+    stub.SecureClick(pass, "LeftButton", false)
+    wheel(false)
+    stub.LeaveCombat()
+    done()
+end)
+
+T.test("padextra: with no trigger the eight keys pass each press and release on to the top set's button, in a fight too", function()
+    setup()
+    T.eq(stub.overrides.PAD1, nil, "the game's until a trigger is used")
+    trigger("RT", true)
+    trigger("RT", false)
+    local pass = _G[PE().PASS .. "8"]
+    stub.EnterCombat()
+    stub.SecureClick(pass, "LeftButton", true)
+    T.eq(pass:GetAttribute("macrotext"), "/click " .. gameButton("topBar", 8) .. " LeftButton true")
+    stub.SecureClick(pass, "LeftButton", false)
+    T.eq(pass:GetAttribute("macrotext"), "/click " .. gameButton("topBar", 8) .. " LeftButton false", "the release to the same button")
+    stub.LeaveCombat()
+    done()
+end)
+
+T.test("padextra: with nothing put on them the sticks are the game's own on every set, in a fight too; something on the no-trigger L3, or emptied, puts it on its router", function()
     setup()
     T.eq(stub.overrides.PADLSTICK, nil, "L3 autoruns")
     T.eq(stub.overrides.PADRSTICK, nil, "R3 opens the ping wheel")
-    T.eq(PE().Bound("L3"), "game")
+    PE().Put("bottom", "R3", { kind = "spell", id = 101 })
+    PE().Apply()
     stub.EnterCombat()
-    T.eq(stub.overrides.PADLSTICK.click, PE().ROUTER .. "L3", "nothing can move it once the fight is on")
-    T.eq(stub.overrides.PADRSTICK.click, PE().ROUTER .. "R3")
-    PE().Sync()
-    T.eq(stub.overrides.PADLSTICK.click, PE().ROUTER .. "L3", "stays in the fight")
+    T.eq(stub.overrides.PADLSTICK, nil, "autorun in a fight")
+    T.eq(stub.overrides.PADRSTICK, nil, "the ping wheel in a fight with no trigger")
+    trigger("LT", true)
+    trigger("RT", true)
+    T.eq(stub.overrides.PADRSTICK.click, PE().ROUTER .. "R3", "LT+RT's R3 in a fight")
+    trigger("RT", false)
+    trigger("LT", false)
+    T.eq(stub.overrides.PADRSTICK, nil)
+    T.truthy(PE().Shown("top", "L3"), "the autorun picture stays in a fight")
     stub.LeaveCombat()
-    T.eq(stub.overrides.PADLSTICK, nil, "the game's again after")
-    -- An action put on the no-trigger L3 keeps it on the router.
     PE().Put("top", "L3", { kind = "spell", id = 100 })
-    PE().Sync()
+    PE().Apply()
     T.eq(stub.overrides.PADLSTICK.click, PE().ROUTER .. "L3")
     T.eq(stub.overrides.PADRSTICK, nil, "R3 untouched")
     PE().Put("top", "R3", nil)
-    PE().Sync()
+    PE().Apply()
     T.eq(stub.overrides.PADRSTICK.click, PE().ROUTER .. "R3", "emptied is changed too")
     done()
 end)
 
-T.test("padextra: out of a fight the game keeps the sticks while it uses them: its own windows, its menu wheel, LB held", function()
+T.test("padextra: out of a fight the game keeps the triggers and sticks while it uses them: its own windows, its menu wheel, LB held", function()
     setup()
-    -- Both no-trigger sticks hold the player's own actions, so they'd be on the routers.
     PE().Put("top", "L3", { kind = "spell", id = 100 })
-    PE().Put("top", "R3", { kind = "spell", id = 101 })
+    PE().Apply()
     PE().Sync()
-    T.eq(PE().Bound("R3"), "router")
+    T.eq(stub.overrides.PADLSTICK.click, PE().ROUTER .. "L3")
     -- The game's Professions window has the D-pad: R3 sets how many to make there.
     local m = _G.GamepadMode.FrameControlsManager
     local professions = CreateFrame("Frame", "ProfessionsFrame", UIParent)
     m.isUIFocused = true
     function m:GetActiveFrame() return professions end
     PE().Sync()
-    T.eq(PE().Bound("R3"), "game", "R3 is the window's")
-    T.eq(PE().Bound("L3"), "game")
-    T.eq(stub.overrides.PADRSTICK, nil, "nothing of ours on it")
+    T.eq(stub.overrides.PADLSTICK, nil, "the window's")
+    T.eq(stub.overrides.PADLTRIGGER, nil, "LT steps through the game's windows")
     -- One of Daylight UI's own windows instead: no use of the sticks there.
     local mine = CreateFrame("Frame", nil, UIParent)
     DaylightUI.Pad.Follow(mine)
     function m:GetActiveFrame() return mine end
     PE().Sync()
-    T.eq(PE().Bound("R3"), "router", "Daylight UI's windows leave the extras alone")
+    T.eq(stub.overrides.PADLTRIGGER, nil, "LT and RT step between windows there too (a vendor and the bags)")
+    T.eq(stub.overrides.PADDLEFT, nil, "the window's D-pad")
     m.isUIFocused = false
-    -- The game's menu wheel: R3 cancels a pick.
-    _G.GamepadRadial = CreateFrame("Frame", "GamepadRadial", UIParent)
     PE().Sync()
-    T.eq(PE().Bound("R3"), "game", "on the menu wheel")
-    _G.GamepadRadial:Hide()
+    trigger("LT", true)
+    T.eq(stub.overrides.PADDLEFT.click, PE().PASS .. "1", "no window: LT's D-pad again")
+    trigger("LT", false)
+    -- The menu wheel.
+    local wheel = CreateFrame("Frame", "GamepadRadial", UIParent)
     PE().Sync()
-    T.eq(PE().Bound("R3"), "router", "back once it closes")
-    -- LB held: L3 and R3 move the camera.
+    T.eq(stub.overrides.PADLSTICK, nil, "the wheel's")
+    wheel:Hide()
+    PE().Sync()
+    T.eq(stub.overrides.PADLSTICK.click, PE().ROUTER .. "L3")
+    -- LB held: the game's camera.
     stub.keysDown.PADLSHOULDER = true
     PE().Sync()
-    T.eq(PE().Bound("L3"), "game", "LB held")
-    -- A fight: the routers, as before.
-    stub.EnterCombat()
-    T.eq(stub.overrides.PADLSTICK.click, PE().ROUTER .. "L3", "a fight keeps them on the routers")
-    stub.LeaveCombat()
+    T.eq(stub.overrides.PADLSTICK, nil)
     stub.keysDown.PADLSHOULDER = nil
     PE().Sync()
-    T.eq(PE().Bound("L3"), "router")
-    _G.GamepadRadial = nil
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(stub.overrides.PADLSTICK.click, PE().ROUTER .. "L3")
+    -- LB alone frees the sticks only; LB then LT (the class button's wheel) or
+    -- LT then LB: the triggers and keys stay ours, so a press under the wheel
+    -- can be held back.
+    stub.keysDown.PADLSHOULDER = true
+    PE().Sync()
+    T.eq(stub.overrides.PADLSTICK, nil, "LB + L3 is the game's autorun")
+    T.eq(stub.overrides.PADLTRIGGER.click, "DaylightUIPadTriggerLT", "the triggers stay ours under LB")
+    trigger("LT", true)
+    T.eq(stub.overrides.PAD2.click, PE().PASS .. "7", "LB then LT: LT's B ours")
+    trigger("LT", false)
+    stub.keysDown.PADLSHOULDER = nil
+    PE().Sync()
+    trigger("LT", true)
+    stub.keysDown.PADLSHOULDER = true
+    PE().Sync()
+    T.eq(stub.overrides.PADLTRIGGER.click, "DaylightUIPadTriggerLT")
+    T.eq(stub.overrides.PAD2.click, PE().PASS .. "7", "LT's B still ours")
+    stub.keysDown.PADLSHOULDER = nil
+    trigger("LT", false)
     done()
 end)
+
+
+
 
 T.test("padextra: each key presses its own set's action, the triggers picking the set, in a fight too", function()
     setup()
@@ -170,14 +283,28 @@ T.test("padextra: each key presses its own set's action, the triggers picking th
     done()
 end)
 
-T.test("padextra: in a fight with no trigger R3 pings and L3 does nothing (autorun has no command)", function()
+T.test("padextra: autorun and ping start on the no-trigger set only, and can be put on any extra button", function()
     setup()
-    press("R3")
-    T.eq(routerAttr("R3", "type"), "macro")
-    T.eq(routerAttr("R3", "macrotext"), "/ping")
-    press("L3")
-    T.eq(routerAttr("L3", "type"), nil, "no command for autorun")
-    T.eq(press("R3", true), nil, "LT's R3 starts empty")
+    T.eq(stub.overrides.PADLSTICK, nil, "no trigger: the game's autorun")
+    T.eq(stub.overrides.PADRSTICK, nil, "and its ping wheel")
+    press("R3", true)
+    T.eq(routerAttr("R3", "type"), nil, "LT's R3 starts empty")
+    T.falsy(PE().Get("left", "L3"))
+    T.truthy(PE().Put("left", "LB", PE().Command("TOGGLEAUTORUN")))
+    T.truthy(PE().Put("right", "R3", PE().Command("TOGGLEPINGSYSTEM")))
+    T.falsy(PE().Put("left", "RB", { kind = "bind", command = "JUMP" }) and PE().Get("left", "RB"), "only the game's commands offered")
+    stub.RunTimers()
+    T.eq(PE().Look(PE().Get("left", "LB")), PE().AUTORUN.icon)
+    trigger("LT", true)
+    T.eq(stub.overrides.PADLSHOULDER.command, "TOGGLEAUTORUN", "LT + LB: the game's autorun binding")
+    trigger("LT", false)
+    trigger("RT", true)
+    T.eq(stub.overrides.PADRSTICK.command, "TOGGLEPINGSYSTEM", "RT + R3: the ping wheel")
+    trigger("RT", false)
+    stub.EnterCombat()
+    trigger("LT", true)
+    T.eq(stub.overrides.PADLSHOULDER.command, "TOGGLEAUTORUN", "in a fight too")
+    trigger("LT", false)
     done()
 end)
 
@@ -192,8 +319,7 @@ T.test("padextra: a default can be replaced or emptied, and Reset brings it back
     T.eq(routerAttr("R3", "type"), nil, "emptied")
     PE().Reset()
     stub.RunTimers()
-    press("R3")
-    T.eq(routerAttr("R3", "macrotext"), "/ping")
+    T.eq(stub.overrides.PADRSTICK, nil, "the game's ping wheel again")
     done()
 end)
 
@@ -235,38 +361,50 @@ T.test("padextra: an item and a macro become the router's own action", function(
     done()
 end)
 
-T.test("padextra: every set shows L3 left of its D-pad's up and R3 right of its face buttons' up", function()
+T.test("padextra: every set shows L3 left of its D-pad's down and R3 right of its face buttons' down; the trigger sets LB and RB beside their up", function()
     setup()
+    local PB = stub.actionbars.PadBars
     for _, set in ipairs({ "top", "left", "right", "bottom" }) do
         local row = PE().Row(set)
         T.truthy(row and row:IsShown(), set)
-        T.eq(#row.spots, 2, set)
-        local PB = stub.actionbars.PadBars
-        local p, rel, to = row.spots[1]:GetPoint(1)
-        T.eq(p, "TOPRIGHT", set); T.eq(rel, PB.Copy(set, 2), set); T.eq(to, "TOPLEFT", set)
-        p, rel, to = row.spots[2]:GetPoint(1)
-        T.eq(p, "TOPLEFT", set); T.eq(rel, PB.Copy(set, 6), set); T.eq(to, "TOPRIGHT", set)
-        T.truthy(row.spots[1]:GetWidth() < PB.Copy(set, 2):GetWidth(), "smaller than the button")
+        T.eq(#row.spots, set == "top" and 2 or 4, set)
+        local p, rel, to = row.byKey.L3:GetPoint(1)
+        T.eq(p, "BOTTOMRIGHT", set); T.eq(rel, PB.Copy(set, 4), set); T.eq(to, "BOTTOMLEFT", set)
+        p, rel, to = row.byKey.R3:GetPoint(1)
+        T.eq(p, "BOTTOMLEFT", set); T.eq(rel, PB.Copy(set, 8), set); T.eq(to, "BOTTOMRIGHT", set)
+        T.truthy(row.byKey.L3:GetWidth() < PB.Copy(set, 4):GetWidth(), "smaller than the button")
+        if set == "top" then
+            T.eq(row.byKey.LB, nil, "no LB or RB with no trigger: the game's")
+        else
+            p, rel, to = row.byKey.LB:GetPoint(1)
+            T.eq(p, "TOPRIGHT", set); T.eq(rel, PB.Copy(set, 2), set); T.eq(to, "TOPLEFT", set)
+            p, rel, to = row.byKey.RB:GetPoint(1)
+            T.eq(p, "TOPLEFT", set); T.eq(rel, PB.Copy(set, 6), set); T.eq(to, "TOPRIGHT", set)
+        end
     end
     done()
 end)
 
-T.test("padextra: a set in one row has L3 at its left end and R3 at its right end", function()
+T.test("padextra: a set in one row has L3 then LB past its left end, R3 then RB past its right end", function()
     local DUI = setup()
     local PB = stub.actionbars.PadBars
     DUI:Set("ActionBars", "padBars.sets.left.shape", "row")
     stub.RunTimers()
     local row = PE().Row("left")
-    local p, rel, to = row.spots[1]:GetPoint(1)
+    local p, rel, to = row.byKey.L3:GetPoint(1)
     T.eq(p, "RIGHT"); T.eq(rel, PB.Copy("left", 1)); T.eq(to, "LEFT")
-    p, rel, to = row.spots[2]:GetPoint(1)
+    p, rel, to = row.byKey.R3:GetPoint(1)
     T.eq(p, "LEFT"); T.eq(rel, PB.Copy("left", 8)); T.eq(to, "RIGHT")
-    p, rel = PE().Row("top").spots[1]:GetPoint(1)
-    T.eq(rel, PB.Copy("top", 2), "the other sets keep the cross places")
+    p, rel, to = row.byKey.LB:GetPoint(1)
+    T.eq(p, "RIGHT"); T.eq(rel, row.byKey.L3); T.eq(to, "LEFT")
+    p, rel, to = row.byKey.RB:GetPoint(1)
+    T.eq(p, "LEFT"); T.eq(rel, row.byKey.R3); T.eq(to, "RIGHT")
+    p, rel = PE().Row("top").byKey.L3:GetPoint(1)
+    T.eq(rel, PB.Copy("top", 4), "the other sets keep the cross places")
     DUI:Set("ActionBars", "padBars.sets.left.shape", "cross")
     stub.RunTimers()
-    p, rel = row.spots[1]:GetPoint(1)
-    T.eq(rel, PB.Copy("left", 2), "back beside the D-pad's up")
+    p, rel = row.byKey.L3:GetPoint(1)
+    T.eq(rel, PB.Copy("left", 4), "back beside the D-pad's down")
     done()
 end)
 
@@ -290,6 +428,18 @@ T.test("padextra: the bind prompt puts the spell on L3 or R3 of the set the trig
     stub.PressKey("PADRSTICK")
     stub.keysDown.PADLTRIGGER = nil
     T.eq(PE().Get("left", "R3").id, 2050)
+    T.falsy(Pad.prompt)
+    -- Options' Autorun > Put on a button: the game's autorun onto LT's L3; a bar
+    -- button can't take it.
+    T.truthy(PE().BindCommand("TOGGLEAUTORUN"))
+    T.truthy(Pad.prompt.text:GetText():find("extra button", 1, true), "says to press an extra button")
+    T.eq(Pad.prompt:GetFrameStrata(), "FULLSCREEN_DIALOG", "over the options window")
+    stub.PressKey("PAD1")
+    T.truthy(Pad.prompt, "a bar button can't take a game command")
+    stub.keysDown.PADLTRIGGER = true
+    stub.PressKey("PADLSTICK")
+    stub.keysDown.PADLTRIGGER = nil
+    T.eq(PE().Get("left", "L3").command, "TOGGLEAUTORUN")
     T.falsy(Pad.prompt)
     T.truthy(Pad.BindAction({ name = "Heal", pickup = function() C_Spell.PickupSpell(2050) end }))
     stub.PressKey("PADRSHOULDER")
@@ -346,7 +496,7 @@ T.test("padextra: mounts, toys and pets from the collections go on as their own 
     done()
 end)
 
-T.test("padextra: the bind prompt shows the extra buttons of the set the triggers pick, beside the crosses' up", function()
+T.test("padextra: the bind prompt shows the extra buttons of the set the triggers pick, beside the crosses", function()
     local DUI = setup()
     _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
     _G.GamepadMainActionBarFrame = _G.GamepadMainActionBarFrame or { PageUnit = { PageTracker = { currentPage = 1 } } }
@@ -361,18 +511,24 @@ T.test("padextra: the bind prompt shows the extra buttons of the set the trigger
     T.truthy(Pad.BindAction({ name = "Smite", pickup = function() C_Spell.PickupSpell(585) end }))
     local p = Pad.prompt
     T.truthy(p.extras.L3:IsShown() and p.extras.R3:IsShown())
+    T.falsy(p.extras.LB:IsShown() or p.extras.RB:IsShown(), "no trigger: LB and RB page")
     T.eq(p.extras.L3.icon:GetTexture(), PE().DEFAULTS["top.L3"].icon, "no trigger: autorun")
     stub.keysDown.PADLTRIGGER = true
     _G[Pad.BIND_BUTTON .. "LT"]:Click("LeftButton", true)
     T.eq(p.extras.R3.icon:GetTexture(), "spell-100", "LT's R3 has its spell")
-    T.falsy(p.extras.L3.icon:IsShown(), "LT's L3 is empty")
+    T.truthy(p.extras.L3.icon:GetTexture() ~= PE().AUTORUN.icon, "LT's L3 starts empty")
+    T.truthy(p.extras.LB:IsShown() and p.extras.RB:IsShown(), "LT's LB and RB")
     stub.keysDown.PADLTRIGGER = nil
-    -- Left of the D-pad's up and right of the face buttons' up.
-    local _, _, _, ux, uy = p.cells[2]:GetPoint(1)
-    local _, _, _, lx, ly = p.extras.L3:GetPoint(1)
+    -- LB and RB left of the D-pad's up and right of the face buttons' up, L3 and
+    -- R3 the same beside their down.
+    local function at(c) local _, _, _, x, y = c:GetPoint(1); return x, y end
+    local ux, uy = at(p.cells[2]); local lx, ly = at(p.extras.LB)
     T.truthy(lx < ux and ly == uy)
-    local _, _, _, fx, fy = p.cells[6]:GetPoint(1)
-    local _, _, _, rx, ry = p.extras.R3:GetPoint(1)
+    local fx, fy = at(p.cells[6]); local rx, ry = at(p.extras.RB)
+    T.truthy(rx > fx and ry == fy)
+    ux, uy = at(p.cells[4]); lx, ly = at(p.extras.L3)
+    T.truthy(lx < ux and ly == uy)
+    fx, fy = at(p.cells[8]); rx, ry = at(p.extras.R3)
     T.truthy(rx > fx and ry == fy)
     Pad.EndBind()
     DUI:Set("ActionBars", "padBars.extra", false)
@@ -382,6 +538,121 @@ T.test("padextra: the bind prompt shows the extra buttons of the set the trigger
     Pad.EndBind()
     C_Spell.GetSpellTexture = savedTex
     _G.C_GamepadUI = nil
+    done()
+end)
+
+T.test("padextra: LB and RB with a trigger held are that set's extra buttons once something is put there; empty or with no trigger they stay the game's", function()
+    setup()
+    T.falsy(PE().Put("top", "LB", { kind = "spell", id = 100 }), "no LB extra with no trigger")
+    trigger("RT", true)
+    T.eq(stub.overrides.PADLSHOULDER, nil, "RT's LB is empty: the game's")
+    trigger("RT", false)
+    T.truthy(PE().Put("right", "LB", { kind = "spell", id = 102 }))
+    T.truthy(PE().Put("left", "RB", { kind = "spell", id = 103 }))
+    PE().Apply()
+    trigger("RT", true)
+    T.eq(stub.overrides.PADLSHOULDER.click, PE().ROUTER .. "LB")
+    T.eq(stub.overrides.PADRSHOULDER, nil, "RT's RB is empty")
+    T.eq(press("LB", nil, true), 102)
+    trigger("RT", false)
+    T.eq(stub.overrides.PADLSHOULDER, nil, "no trigger: LB targets")
+    stub.EnterCombat()
+    trigger("LT", true)
+    T.eq(stub.overrides.PADRSHOULDER.click, PE().ROUTER .. "RB", "in a fight too")
+    T.eq(press("RB", true), 103)
+    trigger("LT", false)
+    stub.LeaveCombat()
+    done()
+end)
+
+T.test("padextra: while the class has a class button, LB with LT (or RB with RT) is left to it", function()
+    setup()
+    local class = _G.GamepadMainActionBarFrame.PageUnit.LeftClassAction
+    T.truthy(PE().Put("left", "LB", { kind = "spell", id = 102 }))
+    T.truthy(PE().Put("left", "RB", { kind = "spell", id = 103 }))
+    class:Show()
+    PE().Apply()
+    T.falsy(PE().Has("left", "LB"), "the auras' button has LB + LT")
+    T.falsy(PE().Has("bottom", "LB"), "and LB + LT + RT")
+    T.truthy(PE().Has("right", "LB"))
+    T.truthy(PE().Has("left", "RB"))
+    T.falsy(PE().Put("left", "LB", { kind = "spell", id = 104 }), "nothing more goes on it")
+    T.falsy(PE().Row("left").byKey.LB:IsShown(), "its picture hidden")
+    trigger("LT", true)
+    T.eq(stub.overrides.PADLSHOULDER, nil, "LB + LT is the game's class button")
+    T.eq(stub.overrides.PADRSHOULDER.click, PE().ROUTER .. "RB")
+    trigger("LT", false)
+    class:Hide()
+    PE().Apply()
+    trigger("LT", true)
+    T.eq(stub.overrides.PADLSHOULDER.click, PE().ROUTER .. "LB", "no class button: what was put there is back")
+    trigger("LT", false)
+    done()
+end)
+
+T.test("padextra: with the game's class buttons off they are hidden out of a fight and LB and RB are extras with every trigger", function()
+    local DUI = setup({ classShown = true })   -- a paladin: the auras' button there from the start
+    local unit = _G.GamepadMainActionBarFrame.PageUnit
+    local class = unit.LeftClassAction
+    unit.RightClassAction:Hide()
+    T.falsy(PE().Has("left", "LB"), "the auras' button has LB + LT")
+    DUI:Set("ActionBars", "padBars.classButtons", false)
+    stub.RunTimers()
+    PE().Sync()
+    T.falsy(class:IsShown(), "hidden")
+    T.truthy(PE().Has("left", "LB") and PE().Has("bottom", "LB"), "LB + LT and LB + LT + RT are extras")
+    T.truthy(PE().Row("left").byKey.LB:IsShown() and PE().Row("bottom").byKey.LB:IsShown(), "with their pictures")
+    T.truthy(PE().Put("bottom", "LB", { kind = "spell", id = 100 }))
+    PE().Apply()
+    trigger("LT", true); trigger("RT", true)
+    T.eq(stub.overrides.PADLSHOULDER.click, PE().ROUTER .. "LB")
+    trigger("RT", false); trigger("LT", false)
+    -- The game brings it back in a fight: it goes once the fight ends.
+    stub.EnterCombat()
+    stub.inSecure = (stub.inSecure or 0) + 1    -- the game's own code shows it
+    class:Show()
+    stub.inSecure = stub.inSecure - 1
+    PE().Sync()
+    T.truthy(class:IsShown(), "nothing moves in a fight")
+    stub.LeaveCombat()
+    PE().Sync()
+    T.falsy(class:IsShown(), "hidden again after it")
+    DUI:Set("ActionBars", "padBars.classButtons", true)
+    stub.RunTimers()
+    T.truthy(class:IsShown(), "back when switched on")
+    T.falsy(PE().Has("bottom", "LB"))
+    done()
+end)
+
+T.test("padextra: in the bind prompt LB and RB with a trigger held put the spell on that set's LB or RB, and never turn the page", function()
+    local DUI = setup()
+    _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
+    _G.GamepadMainActionBarFrame = _G.GamepadMainActionBarFrame or { PageUnit = { PageTracker = { currentPage = 1 } } }
+    local Pad = DUI.Pad
+    local f = DUI.Win.New({ name = "PadExtraBind3", title = "Test" })
+    f:Show()
+    stub.RunTimers()
+    T.truthy(Pad.BindAction({ name = "Smite", pickup = function() C_Spell.PickupSpell(585) end }))
+    stub.PressKey("PADRSHOULDER")
+    T.truthy(Pad.prompt, "no trigger: RB does nothing")
+    T.truthy(string.find(Pad.prompt.page:GetText(), "1", 1, true), "the page stays the one up")
+    stub.keysDown.PADRTRIGGER = true
+    stub.PressKey("PADLSHOULDER")
+    stub.keysDown.PADRTRIGGER = nil
+    T.falsy(Pad.prompt)
+    T.eq(PE().Get("right", "LB", 1).id, 585, "RT's LB on the page up")
+    stub.RunTimers()
+    _G.C_GamepadUI = nil
+    done()
+end)
+
+T.test("padextra: the pictures show the cooldown's countdown numbers as the controller bars' buttons do", function()
+    local DUI = setup()
+    local f = PE().Row("top").byKey.L3
+    T.falsy(f.cd.__hideNumbers, "numbers shown")
+    local fs = f.cd:GetCountdownFontString()
+    local _, size = fs:GetFont()
+    T.truthy(type(size) == "number" and size >= PE().MIN_NUMBERS, "sized for the smaller picture")
     done()
 end)
 
@@ -554,3 +825,4 @@ T.test("padextra: the game's Shift, Ctrl and Alt settings are kept account-wide 
     T.eq(cvars.GamePadEmulateAlt, "none")
     done()
 end)
+

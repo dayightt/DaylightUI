@@ -313,6 +313,8 @@ end
 -- LB, RB, MENU_LEFT, MENU_RIGHT.
 function F.Press(name)
     if bound(KEYS[name]) then return end
+    local foot = nav.active and nav.active.fakeFooter
+    if foot and foot[name] and foot[name]() then return end
     if DIR[name] then return navigate(DIR[name]) end
     if name == "A" then return click() end
     if name == "B" then return close() end
@@ -364,11 +366,13 @@ end
 function F.Step(dt)
     stub.RunTimers()
     stub.Advance(dt)
-    local f = EnumerateFrames()
+    -- Only the widgets with an OnUpdate: looking through all of them took most of
+    -- the controller tests' time.
+    local f = stub.NextUpdater()
     while f do
-        local fn = rawget(f, "__scripts") and f.__scripts.OnUpdate
+        local fn = f.__scripts.OnUpdate
         if fn and shown(f) then fn(f, dt) end
-        f = EnumerateFrames(f)
+        f = stub.NextUpdater(f)
     end
     stub.RunTimers()
 end
@@ -522,6 +526,43 @@ function F.Install(on)
     end
     stub.onReset = stub.onReset or {}
     stub.onReset[#stub.onReset + 1] = F.Remove
+end
+
+-- The game's world map on a controller (Blizzard_WorldMap.lua): one window with
+-- two halves. It opens on its quest log; D-pad left goes to the map, right back
+-- to the log, B closes it, all by the map's own footers. On the map half the
+-- D-pad moves no cursor. Only its log's own children are stops there.
+function F.Map(map)
+    map.ScrollContainer.smartNavigationIgnored = true   -- the canvas is a group of its own
+    function map:IsMapFocused() return self.currentFocus == "Map" end
+    function map:IsQuestFocused() return self.currentFocus == "Quest" end
+    function map:FocusMap() self.currentFocus = "Map"; select(nil) end
+    function map:FocusQuests()
+        self.currentFocus = "Quest"
+        groupsOf(self)
+        local to = nav.target and nav.target[self]
+        memo = {}
+        select(to and valid(to) and to or topLeft(self))
+    end
+    function map:FocusGamepad()
+        if self.currentFocus == "Map" then self:FocusMap() else self:FocusQuests() end
+    end
+    local function none() return map:IsMapFocused() end
+    map.fakeFooter = {
+        LEFT = function() map:FocusMap(); return true end,
+        RIGHT = function() if map:IsMapFocused() then map:FocusQuests(); return true end end,
+        UP = none, DOWN = none, A = none,
+        B = function() F.CloseMap(map); return true end,
+    }
+end
+function F.OpenMap(map, log)
+    log:Show(); map:Show()
+    manager:FrameShown(map)
+end
+function F.CloseMap(map)
+    map:Hide()
+    map.currentFocus = nil
+    manager:FrameHidden(map)
 end
 
 -- Turns the controller mode off for the game (the CVar), keeping the pieces.

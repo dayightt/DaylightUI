@@ -148,6 +148,7 @@ local function initClock(h, btn)
     pcall(dressClock, h, btn, fs)
     pcall(DUI.Style.SetAuraTime, btn, fs, nil, DUI.Style.ClockFormatter())
     if btn.SetMouseMotionEnabled then pcall(btn.SetMouseMotionEnabled, btn, false) end
+    ns.CdmAuras.WatchShown(h, btn)
 end
 
 local function clockFor(id)

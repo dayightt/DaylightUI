@@ -20,7 +20,7 @@ Reveal.DIM = 0.6 -- fallback if the setting can't be read
 Reveal.LEVEL = 2002 -- PIN_FRAME_LEVEL_MAP_EXPLORATION, if its table can't be read
 Reveal.TILE = 256
 
-local cfg, frame, drawnFor
+local cfg, frame, drawnFor, drawnArt
 local pool, used = {}, 0
 
 local function call(fn, ...)
@@ -79,6 +79,17 @@ local function tileSize(mapID)
     return w, h
 end
 
+-- The art a map wears now on retail, where the story changes it; nil on Forever.
+local function artOf(mapID)
+    return DUI.IS_RETAIL and call(C_Map and C_Map.GetMapArtID, mapID) or nil
+end
+
+-- Every piece of a map: by map on Forever, by its art on retail.
+local function pieces(mapID, art)
+    if DUI.IS_RETAIL then return art and ns.MapRevealArt and ns.MapRevealArt[art] end
+    return ns.MapRevealData and ns.MapRevealData[mapID]
+end
+
 local function texture()
     used = used + 1
     local t = pool[used]
@@ -95,7 +106,7 @@ end
 -- power of two.
 local function fileSize(px) local s = 16; while s < px do s = s * 2 end return s end
 
-function Reveal.DrawPiece(w, h, x, y, ids, tw, th, dim)
+function Reveal.DrawPiece(w, h, x, y, ids, tw, th, dim, top)
     local wide, tall = math.ceil(w / tw), math.ceil(h / th)
     for j = 1, tall do
         local ph, fh = th, th
@@ -114,6 +125,7 @@ function Reveal.DrawPiece(w, h, x, y, ids, tw, th, dim)
                     fw = fileSize(pw)
                 end
                 local t = texture()
+                t:SetDrawLayer("ARTWORK", top and 1 or 0)
                 t:SetSize(pw, ph)
                 t:SetTexCoord(0, pw / fw, 0, ph / fh)
                 t:ClearAllPoints()
@@ -131,9 +143,10 @@ function Reveal.Draw()
     used = 0
     local f = map()
     drawnFor = f and f.mapID or nil
+    drawnArt = type(drawnFor) == "number" and artOf(drawnFor) or nil
     -- OpenMap's stitched map has its own art for unexplored areas.
     if not Reveal.On() or type(drawnFor) ~= "number" or DUI.OpenMap.Stitched() then return end
-    local list = ns.MapRevealData and ns.MapRevealData[drawnFor]
+    local list = pieces(drawnFor, drawnArt)
     if not list then return end
     frame:SetFrameLevel(level(f))
     local seen = Reveal.Explored(drawnFor)
@@ -144,7 +157,7 @@ function Reveal.Draw()
         if w and not seen[w .. ":" .. h .. ":" .. x .. ":" .. y] then
             local ids = {}
             for id in files:gmatch("%d+") do ids[#ids + 1] = tonumber(id) end
-            Reveal.DrawPiece(tonumber(w), tonumber(h), tonumber(x), tonumber(y), ids, tw, th, dim)
+            Reveal.DrawPiece(tonumber(w), tonumber(h), tonumber(x), tonumber(y), ids, tw, th, dim, files:sub(-1) == "t")
         end
     end
 end
@@ -165,7 +178,8 @@ local function build()
     -- canvases announce each one, so nothing needs to be polled per frame.
     -- Other canvases (the flight map) send it too, hence the id check.
     Reveal.MapSet = function()
-        if frame:IsVisible() and f.mapID ~= drawnFor then Reveal.Draw() end
+        if not frame:IsVisible() then return end
+        if f.mapID ~= drawnFor or artOf(f.mapID) ~= drawnArt then Reveal.Draw() end
     end
     local reg = _G.EventRegistry
     if reg and reg.RegisterCallback then reg:RegisterCallback("MapCanvas.MapSet", Reveal.MapSet, Reveal) end
@@ -176,19 +190,16 @@ local function build()
 end
 
 -- Waits for the map like a skin (retried as addons load) but in no pack, so it
--- works whether or not the map is skinned. The pieces are WoW: Forever's maps.
-if not DUI.IS_RETAIL then
-    ns.Engine.Register({ key = "worldmap.reveal", apply = function()
-        if frame then return end
-        if not build() then return false end
-        -- Off: hidden, so nothing is drawn.
-        frame:SetShown(Reveal.On())
-        Reveal.Draw()
-    end })
-end
+-- works whether or not the map is skinned.
+ns.Engine.Register({ key = "worldmap.reveal", apply = function()
+    if frame then return end
+    if not build() then return false end
+    -- Off: hidden, so nothing is drawn.
+    frame:SetShown(Reveal.On())
+    Reveal.Draw()
+end })
 
 function Reveal.Start(c)
-    if DUI.IS_RETAIL then return end
     cfg = c
     if frame then
         frame:SetShown(Reveal.On())

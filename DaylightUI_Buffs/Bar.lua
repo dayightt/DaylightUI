@@ -388,9 +388,14 @@ function BarMixin:ApplyGroups()
     self:InvalidateMembers()
     -- Setting a group's filters makes the client show every icon again.
     BL.Feel.Hush()
+    -- A button made here is styled as it's made (InitButton), so the restyle at the
+    -- end leaves it alone.
+    local made = {}
+    self.justStyled = made
     if self:IsDebuff() then
         self:ApplyDebuffGroups()
-        self:Restyle()
+        self.justStyled = nil
+        self:Restyle(made)
         return
     end
 
@@ -444,7 +449,8 @@ function BarMixin:ApplyGroups()
             self.consolidated[key] = nil
         end
     end
-    self:Restyle()
+    self.justStyled = nil
+    self:Restyle(made)
     self:RefreshCounts()
 end
 
@@ -795,6 +801,7 @@ function BarMixin:InitButton(btn, groupKey, edgeKey)
     self.buttons[groupKey] = self.buttons[groupKey] or {}
     table.insert(self.buttons[groupKey], btn)
     self:StyleButton(btn, groupKey)
+    if self.justStyled then self.justStyled[btn] = true end
     if R then
         R.MadeShared("aura", btn, auraParts(btn),
             { bar = self:IsDebuff() and "debuffs" or "buffs", helpful = not self:IsDebuff(), group = groupKey,
@@ -820,8 +827,8 @@ end
 
 -- Re-applies sizes and colors to every button. Buttons can't be touched while
 -- the client hides aura data (combat), so in that case it waits for the next
--- PLAYER_REGEN_ENABLED.
-function BarMixin:Restyle()
+-- PLAYER_REGEN_ENABLED. done: buttons to leave alone ({ [button] = true }).
+function BarMixin:Restyle(done)
     if not self.frame then return end
     -- The client's aura buttons are locked while auras are secret (combat, a
     -- PvP match, a boss), so restyle once that lifts.
@@ -832,8 +839,11 @@ function BarMixin:Restyle()
         return
     end
     self.restylePending = false
+    done = done or NONE
     for key, list in pairs(self.buttons) do
-        for _, btn in ipairs(list) do pcall(self.StyleButton, self, btn, key) end
+        for _, btn in ipairs(list) do
+            if not done[btn] then pcall(self.StyleButton, self, btn, key) end
+        end
     end
     self.weaponLayoutDirty = true
 end

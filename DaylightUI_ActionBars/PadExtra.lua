@@ -1,21 +1,28 @@
 -- Extra controller buttons: L3 and R3 on every set, so eight more actions: two
--- with no trigger held, two with LT, two with RT, two with both.
+-- with no trigger held, two with LT, two with RT, two with both; and LB and RB
+-- on the three sets a trigger brings up, six more (with no trigger they are the
+-- game's targeting and paging).
 --
 -- L3 and R3 are bound to one secure button each (the router). A press reads
 -- which triggers are down (GetGamePadState) and takes that set's action, so it
--- works in a fight. With no trigger held the sticks start as the game's own: out
--- of a fight, while no trigger is down, a stick whose no-trigger action was never
--- changed goes back to the game's binding (L3 autoruns, R3 opens the ping wheel).
--- Nothing can move a binding in a fight, and nothing secure sees a trigger before
--- the press, so a fight starts with both sticks on the routers: there R3 with no
--- trigger pings (/ping) and L3 does nothing, as autorun has no command an addon
--- may use. LB and RB stay the game's: holding them brings up its targeting, and
--- picking a party member with the D-pad, which an addon can't rebuild.
+-- works in a fight. The set with no trigger starts with the game's autorun on
+-- L3 and its ping wheel on R3 (PadExtra.DEFAULTS): while one is there the stick
+-- is left to the game's own binding.
 --
--- Each set shows its two over its crosses: L3 up beside the D-pad's, R3 up
--- beside the face buttons'. Actions are kept per character and talent set: a
--- spell, an item or a macro, put on from the bind prompt (Pad.BindAction: L3 or
--- R3, with the triggers for the set) or dropped on its picture with the mouse.
+-- To know that before a press in a fight too, the triggers are taken (see "the
+-- triggers" below): a secure button on each sees it go down and up, moves the
+-- sticks between the routers and the game, and does the game's own work of
+-- switching the D-pad and face buttons to the set held up. LB and RB with no
+-- trigger stay the game's: holding them brings up its targeting, and picking a
+-- party member with the D-pad, which an addon can't rebuild.
+--
+-- Each set shows its own beside its crosses: LB up beside the D-pad's, RB up
+-- beside the face buttons', L3 and R3 down beside them. An LB or RB with nothing
+-- put on it stays the game's, and LB with LT or RB with RT is left to the game's
+-- class button while the player's class has one there (PadExtra.CLASS). Actions
+-- are kept per character and talent set: a spell, an item or a macro, put on
+-- from the bind prompt (Pad.BindAction: the extra button, with the triggers for
+-- the set) or dropped on its picture with the mouse.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -25,26 +32,92 @@ local L = DUI.L
 local PadExtra = {}
 ns.PadExtra = PadExtra
 
-PadExtra.KEYS = { L3 = "PADLSTICK", R3 = "PADRSTICK" }
-PadExtra.ORDER = { "L3", "R3" }
--- Each key's picture sits beside the up button of one of its set's crosses
--- (PadBars' copies, which grow and move with the set; buttons run left, up,
--- right, down): L3 left of the D-pad's up, R3 right of the face buttons' up,
--- top edges level and lifted a little, clear of the left and right buttons.
--- A set in one row (Button layout: Row) has them at its ends instead: L3 left of
--- the first button, R3 right of the last, level with the row.
-PadExtra.OVER = { L3 = { i = 2, side = -1, row = 1 }, R3 = { i = 6, side = 1, row = 8 } }
+PadExtra.KEYS = { L3 = "PADLSTICK", R3 = "PADRSTICK", LB = "PADLSHOULDER", RB = "PADRSHOULDER" }
+PadExtra.ORDER = { "L3", "R3", "LB", "RB" }
+-- The sticks; the shoulders are extras only with a trigger held.
+PadExtra.STICKS = { L3 = "PADLSTICK", R3 = "PADRSTICK" }
+-- The game's class buttons (paladin auras, druid forms, warrior stances, hunter
+-- and warlock pets): LB + LT brings up the left one, RB + RT the right one,
+-- whatever else is held, so with both triggers too. While the player's class
+-- has one, those shoulders are left to it: the game presses it from its own
+-- code (not a click a secure wrap could hold back).
+PadExtra.CLASS = { ["left.LB"] = "LeftClassAction", ["bottom.LB"] = "LeftClassAction",
+                   ["right.RB"] = "RightClassAction", ["bottom.RB"] = "RightClassAction" }
+function PadExtra.ClassButton(set, key)
+    local name = PadExtra.CLASS[set .. "." .. key]
+    local f = _G.GamepadMainActionBarFrame
+    local b = name and type(f) == "table" and type(f.PageUnit) == "table" and f.PageUnit[name] or nil
+    return type(b) == "table" and type(b.IsShown) == "function" and b:IsShown() == true
+end
+-- The game's class buttons switched off (Game's class buttons, with the extras on):
+-- Daylight UI hides them out of a fight, so they can't open with their shoulder.
+function PadExtra.ClassOff()
+    return PadExtra.On() and DUI:Get("ActionBars", "padBars.classButtons") == false
+end
+local classHidden = {}
+function PadExtra.ClassSync()
+    if InCombatLockdown() then return end
+    local f = _G.GamepadMainActionBarFrame
+    local unit = type(f) == "table" and f.PageUnit or nil
+    if type(unit) ~= "table" then return end
+    local off, changed = PadExtra.ClassOff(), false
+    for _, name in ipairs({ "LeftClassAction", "RightClassAction" }) do
+        local b = unit[name]
+        if type(b) == "table" and type(b.IsShown) == "function" then
+            if off and b:IsShown() then
+                b:Hide()
+                classHidden[name], changed = true, true
+            elseif not off and classHidden[name] then
+                classHidden[name], changed = nil, true
+                b:Show()
+            end
+        end
+    end
+    if changed and PadExtra.Apply then DUI.SafeCall(PadExtra.Apply) end
+end
+
+function PadExtra.Has(set, key)
+    if not PadExtra.KEYS[key] or not (ns.PadBars and ns.PadBars.BARS[set]) then return false end
+    if PadExtra.STICKS[key] then return true end
+    return set ~= "top" and not PadExtra.ClassButton(set, key)
+end
+-- Each key's picture sits beside a button of one of its set's crosses (PadBars'
+-- copies, which grow and move with the set; buttons run left, up, right, down):
+-- LB left of the D-pad's up, RB right of the face buttons' up, top edges level
+-- and lifted a little; L3 left of the D-pad's down, R3 right of the face
+-- buttons' down, bottom edges level and lowered as much. A set in one row
+-- (Button layout: Row) has them at its ends instead: L3 left of the first
+-- button and LB left of L3, R3 right of the last and RB right of R3.
+PadExtra.OVER = { LB = { i = 2, side = -1, row = 1, next = "L3" }, RB = { i = 6, side = 1, row = 8, next = "R3" },
+                  L3 = { i = 4, side = -1, row = 1, low = true }, R3 = { i = 8, side = 1, row = 8, low = true } }
 PadExtra.SCALE = 0.6        -- of the button it sits beside
 PadExtra.GAP, PadExtra.LIFT = 2, 3
 -- The set the triggers bring up: none, LT, RT, both.
 PadExtra.SET_OF = { [0] = "top", "left", "right", "bottom" }
 PadExtra.SETS = { "top", "left", "right", "bottom" }
--- What a key does on the set with no trigger until something else is put
--- there: as close to the game's own as a macro gets.
-PadExtra.DEFAULTS = {
-    ["top.L3"] = { kind = "game", name = "Autorun (out of a fight)", icon = "Interface\\Icons\\Ability_Rogue_Sprint" },
-    ["top.R3"] = { kind = "text", text = "/ping", name = "Ping", icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath" },
+-- The set with no trigger keeps the game's own L3 and R3 until something else is
+-- put there: autorun and the ping wheel (its own binding does them). The other
+-- sets' sticks start empty.
+PadExtra.AUTORUN = { kind = "game", name = "Autorun", icon = "Interface\\Icons\\Ability_Rogue_Sprint" }
+PadExtra.PING = { kind = "game", name = "Ping", icon = "Interface\\Icons\\Ability_Hunter_MarkedForDeath" }
+PadExtra.DEFAULTS = { ["top.L3"] = PadExtra.AUTORUN, ["top.R3"] = PadExtra.PING }
+-- The game's own commands an extra button can take (Put autorun / Put ping in
+-- the options): the key is bound straight to the game's binding.
+PadExtra.COMMANDS = {
+    TOGGLEAUTORUN = { name = "Autorun", icon = PadExtra.AUTORUN.icon },
+    TOGGLEPINGSYSTEM = { name = "Ping", icon = PadExtra.PING.icon },
 }
+function PadExtra.Command(command)
+    local c = PadExtra.COMMANDS[command]
+    return c and { kind = "bind", command = command, name = c.name, icon = c.icon } or nil
+end
+-- The bind prompt for one of them: press the extra button to put it on.
+function PadExtra.BindCommand(command)
+    local a = PadExtra.Command(command)
+    local Pad = DUI.Pad
+    if not (a and Pad and Pad.BindAction) then return false end
+    return Pad.BindAction({ action = a, icon = a.icon, name = L[a.name] })
+end
 PadExtra.ROUTER = "DaylightUIPadExtra"      -- plus L3, R3
 -- What the cursor holds for "Summon Random Favorite Mount", and its spell.
 PadExtra.RANDOM_MOUNT, PadExtra.RANDOM_MOUNT_SPELL = 268435455, 150544
@@ -76,6 +149,7 @@ PadExtra.ON_CLICK = [[
 
 local header, keys
 local routers, rows = {}, {}
+local trig, trigKeys     -- the triggers' secure header and the frame owning their keys
 
 function PadExtra.Enabled() return DUI:Get("ActionBars", "padBars.extra") == true end
 function PadExtra.On()
@@ -115,6 +189,7 @@ local function valid(a)
     if a.kind == "macro" and type(a.name) == "string" and a.name ~= "" then return a end
     if a.kind == "text" and type(a.text) == "string" and a.text ~= "" then return a end
     if a.kind == "game" and type(a.name) == "string" then return a end   -- a default only
+    if a.kind == "bind" and PadExtra.COMMANDS[a.command] then return a end
     return nil
 end
 
@@ -185,7 +260,7 @@ local applySoon
 -- Puts an action on a set's key on a page (the page up now if not given); nil
 -- leaves it empty.
 function PadExtra.Put(set, key, action, page)
-    if not PadExtra.KEYS[key] or not ns.PadBars.BARS[set] then return false end
+    if not PadExtra.Has(set, key) then return false end
     action = valid(action)
     local t = store(true)
     if not t then return false end
@@ -349,7 +424,7 @@ local function secure(a)
     if a.kind == "item" then return "item", "item:" .. a.id end
     if a.kind == "toy" then return "toy", a.id end
     if a.kind == "macro" then return "macro", a.name end
-    if a.kind == "game" then return nil end      -- the game's own binding does it
+    if a.kind == "game" or a.kind == "bind" then return nil end   -- a binding does it
     return "macro", nil, a.text
 end
 
@@ -362,7 +437,7 @@ local function padIndex(name)
     return type(i) == "number" and i >= 0 and i + 1 or 0
 end
 
-local sync, apply     -- below
+local sync, apply, trigMine     -- below
 local glyphsHeld    -- the held set the stick pictures were last painted for
 
 local followAll, tintAll     -- below
@@ -429,6 +504,10 @@ apply = function()
             r:SetAttribute("dui-" .. set .. "-text", text)
         end
     end
+    if trig then
+        trigMine()
+        trig:Execute([[ self:RunAttribute("_apply") ]])
+    end
     PadExtra.Paint()
 end
 applySoon = DUI.Soon(function() DUI.SafeCall(apply) end)
@@ -458,7 +537,7 @@ local function emulate(on)
         if not saved then return end
         for _, cvar in ipairs(PadExtra.EMULATE) do
             local v = GetCVar(cvar)
-            for _, pad in pairs(PadExtra.KEYS) do
+            for _, pad in pairs(PadExtra.STICKS) do
                 if v == pad then
                     saved[cvar] = v
                     SetCVar(cvar, "none")
@@ -482,12 +561,38 @@ PadExtra.GiveBack = function() emulate(false) end
 -- binding ("game").
 local bound = {}
 
--- The game's own binding does a stick's press: out of a fight, with no trigger
--- held, while its no-trigger action was never changed.
+-- The game's own binding does a stick's press out of a fight: the set held up
+-- now (by the triggers) has its start there, never changed (the no-trigger
+-- set's autorun on L3 and ping wheel on R3).
 local function gameOwns(key)
+    local set = ns.PadBars.Read()
+    if not PadExtra.DEFAULTS[set .. "." .. key] then return false end
     local t = store(false)
-    if t and t[slot("top", key, applied)] ~= nil then return false end
-    return ns.PadBars.Read() == "top"
+    return not (t and t[slot(set, key, applied)] ~= nil)
+end
+
+-- ... and through a fight, where the triggers can't be followed: every set on
+-- this page has its start there, or nothing (an emptied one), and the set with
+-- no trigger has its start.
+local function fightOwns(key)
+    local t = store(false) or {}
+    for _, set in ipairs(PadExtra.SETS) do
+        local v = t[slot(set, key, applied)]
+        if not PadExtra.DEFAULTS[set .. "." .. key] then return false end
+        if v or (set == "top" and v == false) then return false end
+    end
+    return true
+end
+PadExtra.FightOwns = fightOwns
+
+local fighting = false   -- between PLAYER_REGEN_DISABLED and _ENABLED
+
+-- What a set's key shows: what's on it, but in a fight the game's own (autorun)
+-- only while the game still has the key, as that's what a press does.
+function PadExtra.Shown(set, key)
+    local a = PadExtra.Get(set, key, applied)
+    if a and a.kind == "game" and fighting and not trig and bound[key] ~= "game" then return nil end
+    return a
 end
 
 -- The game's own uses of a stick press: in a window of the game's that has the
@@ -495,21 +600,303 @@ end
 -- Inspect), on its menu wheel (R3 cancels a pick) and with LB held (L3 and R3
 -- center and flip the camera). Daylight UI's own windows have none. While one is
 -- up, out of a fight, both sticks are the game's whatever is put on them.
-function PadExtra.GameUses()
+-- LB alone: the game's camera and targeting, with its own L3 (autorun) and R3
+-- (ping) under it.
+function PadExtra.LBAlone()
+    local Pad = DUI.Pad
+    if not (Pad and Pad.ReadState and Pad.Down) then return false end
+    Pad.ReadState()
+    return Pad.Down("PADLSHOULDER") and not (Pad.Down("PADLTRIGGER") or Pad.Down("PADRTRIGGER"))
+end
+
+function PadExtra.GameUses(triggers)
     local Pad = DUI.Pad
     local m = type(GamepadMode) == "table" and GamepadMode.FrameControlsManager or nil
     if type(m) == "table" and m.isUIFocused == true and type(m.GetActiveFrame) == "function" then
         local f = m:GetActiveFrame()
-        if f ~= nil and not (Pad and Pad.Followed and Pad.Followed(f)) then return true end
+        -- The triggers step between the windows listed (a vendor and the bags),
+        -- Daylight UI's too; only the game's own windows use the sticks.
+        if f ~= nil and (triggers or not (Pad and Pad.Followed and Pad.Followed(f))) then return true end
     end
     local wheel = _G.GamepadRadial
     if type(wheel) == "table" and type(wheel.IsShown) == "function" and wheel:IsShown() then return true end
-    if Pad and Pad.ReadState and Pad.Down then
-        Pad.ReadState()
-        if Pad.Down("PADLSHOULDER") then return true end
-    end
+    -- LB alone frees the sticks; the triggers stay ours, for LB + a trigger (the
+    -- class button's wheel, the extras) pressed in either order.
+    if not triggers and PadExtra.LBAlone() then return true end
     return false
 end
+
+-- ---------------------------------------------------------------- the triggers
+
+-- The game picks the set its D-pad and face buttons press from its own trigger
+-- binding, and checks it again whenever something changes on its bars, by asking
+-- whether the trigger key is down. An addon can't run that work for it in a
+-- fight, so with the trigger keys taken here it is done here instead:
+--   * a trigger held: the eight keys go to buttons of ours that pass each
+--     press on to that set's own game buttons, and L3 / R3 to the routers where
+--     that set has something of the player's (else the game's autorun and ping
+--     wheel);
+--   * no trigger: the sticks the same way for the set with no trigger, and,
+--     once a trigger was used, the eight keys go to buttons of ours that pass
+--     each press and release on (/click) to the game's button showing at that
+--     moment: the top set's (with its interact, jump, back and menu buttons),
+--     the LB / RB targeting bars' or the shortcuts bar's (LB + RB: paging). The
+--     game may still believe a trigger is held, which these don't care about.
+--     Under a vehicle or possess bar the keys are the game's again.
+-- While one of the game's wheels (class buttons, a bar's spell group, the pet
+-- menus) is up, a press of the eight keys only closes it, as B would be
+-- expected to, instead of also pressing the button under it.
+-- Out of a fight, while a game window has the D-pad, the bind prompt or another
+-- piece holds the sticks, the triggers and keys are all the game's; while one of
+-- Daylight UI's windows has it (bags, spellbook), the eight keys are.
+PadExtra.FACE = 8           -- the D-pad and face buttons, in the game's order
+PadExtra.TRIGGER_KEYS = { lt = "PADLTRIGGER", rt = "PADRTRIGGER" }
+PadExtra.TRIGGER = "DaylightUIPadTrigger"   -- plus LT, RT
+PadExtra.PASS = "DaylightUIPadPass"         -- plus 1 to 8
+-- The game's controller wheels: the class buttons' and a bar's spell groups, the
+-- hunter's and warlock's pet menus.
+PadExtra.WHEELS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
+
+-- The header's work for the triggers held now (its held-lt and held-rt).
+PadExtra.TRIG_APPLY = [[
+    local lt, rt = self:GetAttribute("held-lt"), self:GetAttribute("held-rt")
+    self:ClearBindings()
+    if self:GetAttribute("hold") then return end
+    local set = (lt and rt and "bottom") or (lt and "left") or (rt and "right") or "top"
+    local sticks = not (set == "top" and self:GetAttribute("lbalone"))
+    if sticks and self:GetAttribute("cmd-" .. set .. "-L3") then
+        self:SetBinding(true, self:GetAttribute("stick-L3"), self:GetAttribute("cmd-" .. set .. "-L3"))
+    elseif sticks and self:GetAttribute("mine-" .. set .. "-L3") then
+        self:SetBindingClick(true, self:GetAttribute("stick-L3"), self:GetAttribute("router-L3"))
+    end
+    if sticks and self:GetAttribute("cmd-" .. set .. "-R3") then
+        self:SetBinding(true, self:GetAttribute("stick-R3"), self:GetAttribute("cmd-" .. set .. "-R3"))
+    elseif sticks and self:GetAttribute("mine-" .. set .. "-R3") then
+        self:SetBindingClick(true, self:GetAttribute("stick-R3"), self:GetAttribute("router-R3"))
+    end
+    if self:GetAttribute("cmd-" .. set .. "-LB") then
+        self:SetBinding(true, self:GetAttribute("stick-LB"), self:GetAttribute("cmd-" .. set .. "-LB"))
+    elseif self:GetAttribute("mine-" .. set .. "-LB") then
+        self:SetBindingClick(true, self:GetAttribute("stick-LB"), self:GetAttribute("router-LB"))
+    end
+    if self:GetAttribute("cmd-" .. set .. "-RB") then
+        self:SetBinding(true, self:GetAttribute("stick-RB"), self:GetAttribute("cmd-" .. set .. "-RB"))
+    elseif self:GetAttribute("mine-" .. set .. "-RB") then
+        self:SetBindingClick(true, self:GetAttribute("stick-RB"), self:GetAttribute("router-RB"))
+    end
+    local n = self:GetAttribute("face") or 0
+    self:SetAttribute("set", set)
+    if self:GetAttribute("uifocus") then return end
+    if set ~= "top" then
+        if self:GetAttribute("state-vehicle") == "1" then return end
+        for i = 1, n do
+            local k = self:GetAttribute("key-" .. i)
+            if k then self:SetBindingClick(true, k, self:GetAttribute("pass-" .. i)) end
+        end
+        return
+    end
+    if self:GetAttribute("gamekeys") then return end
+    for i = 1, n do
+        local k = self:GetAttribute("key-" .. i)
+        if k then self:SetBindingClick(false, k, self:GetAttribute("pass-" .. i)) end
+    end
+]]
+
+-- A trigger's press or release.
+PadExtra.TRIG_PRESS = [[
+    local pad = GetGamePadState()
+    local b = pad and pad.buttons
+    local lt = b and b[owner:GetAttribute("lt")] and true or false
+    local rt = b and b[owner:GetAttribute("rt")] and true or false
+    if self:GetAttribute("which") == "lt" then lt = down and true or false else rt = down and true or false end
+    if not lt and not rt then owner:SetAttribute("gamekeys", nil) end
+    owner:SetAttribute("held-lt", lt or nil)
+    owner:SetAttribute("held-rt", rt or nil)
+    owner:RunAttribute("_apply")
+]]
+
+-- One of the eight keys: on to the held set's game button, or with no trigger
+-- to the game's button showing. With one of the game's wheels up, nothing (the
+-- wheel closes itself on any press).
+PadExtra.PASS_PRESS = [[
+    local i = self:GetAttribute("idx")
+    local target
+    if down then
+        for n = 1, owner:GetAttribute("flys") or 0 do
+            local f = owner:GetFrameRef("fly-" .. n)
+            if f and f:IsShown() then
+                self:SetAttribute("last", "wheel")
+                return false
+            end
+        end
+        local set = owner:GetAttribute("set")
+        if set and set ~= "top" then target = owner:GetAttribute("btn-" .. set .. "-" .. i) or "none" end
+        for n = 1, target and 0 or (owner:GetAttribute("bars") or 0) do
+            local f = owner:GetFrameRef("bar-" .. n)
+            if f and f:IsShown() then
+                target = owner:GetAttribute("barbtn-" .. n .. "-" .. i) or "none"
+                break
+            end
+        end
+        if not target and owner:GetAttribute("state-vehicle") == "1" then target = "none" end
+        if target == "none" then
+            owner:SetAttribute("gamekeys", 1)
+            owner:RunAttribute("_apply")
+            self:SetAttribute("last", nil)
+            return false
+        end
+        target = target or owner:GetAttribute("btn-top-" .. i)
+        self:SetAttribute("last", target)
+    else
+        target = self:GetAttribute("last")
+        self:SetAttribute("last", nil)
+        if not target or target == "wheel" then return false end
+    end
+    self:SetAttribute("useOnKeyDown", down and true or false)
+    self:SetAttribute("macrotext", "/click " .. target .. " LeftButton " .. (down and "true" or "false"))
+]]
+
+local function gameUnit()
+    local f = _G.GamepadMainActionBarFrame
+    local unit = type(f) == "table" and f.PageUnit or nil
+    local bars = type(unit) == "table" and unit.actionBars or nil
+    if type(bars) ~= "table" or type(bars.topBar) ~= "table" then return nil end
+    return unit, bars
+end
+
+local function buttonName(bar, i)
+    if type(bar) ~= "table" then return nil end
+    local b
+    if type(bar.GetActionButtonByIndex) == "function" then b = bar:GetActionButtonByIndex(i)
+    elseif type(bar.actionButtons) == "table" then b = bar.actionButtons[i] end
+    local name = type(b) == "table" and b.GetName and b:GetName() or nil
+    return type(name) == "string" and name or nil
+end
+
+-- The header, our trigger buttons and the eight pass-on buttons. Out of a fight,
+-- once the game's bars are there.
+local function buildTriggers()
+    if trig or InCombatLockdown() then return trig end
+    local unit, bars = gameUnit()
+    if not unit then return nil end
+    local t = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+    t:SetAttribute("lt", padIndex(PadExtra.TRIGGER_KEYS.lt))
+    t:SetAttribute("rt", padIndex(PadExtra.TRIGGER_KEYS.rt))
+    for key, pad in pairs(PadExtra.KEYS) do
+        t:SetAttribute("stick-" .. key, pad)
+        t:SetAttribute("router-" .. key, PadExtra.ROUTER .. key)
+    end
+    local others = type(unit.overrideBars) == "table" and unit.overrideBars or {}
+    t:SetAttribute("bars", #others)
+    for n, bar in ipairs(others) do
+        t:SetFrameRef("bar-" .. n, bar)
+        for i = 1, PadExtra.FACE do t:SetAttribute("barbtn-" .. n .. "-" .. i, buttonName(bar, i)) end
+    end
+    local flys = 0
+    for _, name in ipairs(PadExtra.WHEELS) do
+        local f = _G[name]
+        if type(f) == "table" and type(f.IsShown) == "function" then
+            flys = flys + 1
+            t:SetFrameRef("fly-" .. flys, f)
+        end
+    end
+    t:SetAttribute("flys", flys)
+    t:SetAttribute("face", PadExtra.FACE)
+    for i = 1, PadExtra.FACE do
+        t:SetAttribute("key-" .. i, GetBindingKey("GAMEPADACTIONBUTTON" .. i))
+        for set, name in pairs(ns.PadBars.BARS) do
+            t:SetAttribute("btn-" .. set .. "-" .. i, buttonName(bars[name], i))
+        end
+        local p = CreateFrame("Button", PadExtra.PASS .. i, UIParent, "SecureActionButtonTemplate")
+        p:RegisterForClicks("AnyDown", "AnyUp")
+        p:SetAttribute("idx", i)
+        p:SetAttribute("type", "macro")
+        SecureHandlerWrapScript(p, "OnClick", t, PadExtra.PASS_PRESS)
+        t:SetAttribute("pass-" .. i, p:GetName())
+    end
+    t:SetAttribute("_apply", PadExtra.TRIG_APPLY)
+    t:SetAttribute("_onstate-vehicle", [[
+        if newstate == "1" then self:SetAttribute("gamekeys", 1) end
+        self:RunAttribute("_apply")
+    ]])
+    RegisterStateDriver(t, "vehicle", "[vehicleui][overridebar][possessbar] 1; 0")
+    t:SetAttribute("gamekeys", 1)       -- the game's until a trigger is used
+    t:SetAttribute("hold", 1)
+    trigKeys = CreateFrame("Frame", nil, UIParent)
+    for which, pad in pairs(PadExtra.TRIGGER_KEYS) do
+        local b = CreateFrame("Button", PadExtra.TRIGGER .. string.upper(which), UIParent, "SecureActionButtonTemplate")
+        b:RegisterForClicks("AnyDown", "AnyUp")
+        b:SetAttribute("which", which)
+        SecureHandlerWrapScript(b, "OnClick", t, PadExtra.TRIG_PRESS)
+    end
+    trig = t
+    return trig
+end
+
+-- What each set has on this page, for the header: something of the player's
+-- goes to the router, as does a stick they emptied; a stick's start (autorun,
+-- the ping wheel) and an empty LB or RB are the game's own binding.
+trigMine = function()
+    if not trig then return end
+    local t = store(false)
+    for _, set in ipairs(PadExtra.SETS) do
+        for key in pairs(PadExtra.KEYS) do
+            local has = PadExtra.Has(set, key)
+            local v = nil
+            if has and t then v = t[slot(set, key, applied)] end   -- false: emptied
+            if v == nil and has then v = PadExtra.DEFAULTS[set .. "." .. key] end
+            local a = v and valid(v) or nil
+            local mine, command
+            if a and a.kind == "bind" then command = a.command
+            elseif a and a.kind ~= "game" then mine = true
+            elseif not a and has and PadExtra.STICKS[key] then mine = true end   -- empty: a stick does nothing
+            trig:SetAttribute("mine-" .. set .. "-" .. key, mine or nil)
+            trig:SetAttribute("cmd-" .. set .. "-" .. key, command)
+        end
+    end
+end
+
+local trigHeld = nil     -- true while the triggers are ours
+
+-- Whether a window has the game's D-pad now (the game's or Daylight UI's).
+function PadExtra.UIFocused()
+    local m = type(GamepadMode) == "table" and GamepadMode.FrameControlsManager or nil
+    return type(m) == "table" and m.isUIFocused == true
+end
+
+-- The eight keys left to the window that has the D-pad (free), the sticks with
+-- no trigger to the game while LB alone is held (lb), or ours. Out of a fight.
+local function freeKeys(free, lb)
+    if not trig or InCombatLockdown() then return end
+    free, lb = free and 1 or nil, lb and 1 or nil
+    if trig:GetAttribute("uifocus") == free and trig:GetAttribute("lbalone") == lb then return end
+    trig:SetAttribute("uifocus", free)
+    trig:SetAttribute("lbalone", lb)
+    trig:Execute([[ self:RunAttribute("_apply") ]])
+end
+
+-- The triggers ours (take) or the game's. Out of a fight only.
+local function takeTriggers(take)
+    if not trig or InCombatLockdown() then return end
+    if take == trigHeld then return end
+    trigHeld = take
+    ClearOverrideBindings(trigKeys)
+    if take then
+        for which, pad in pairs(PadExtra.TRIGGER_KEYS) do
+            SetOverrideBindingClick(trigKeys, true, pad, PadExtra.TRIGGER .. string.upper(which))
+        end
+        trig:SetAttribute("hold", nil)
+    else
+        trig:SetAttribute("hold", 1)
+        trig:SetAttribute("gamekeys", 1)
+    end
+    trig:Execute([[
+        self:SetAttribute("held-lt", nil)
+        self:SetAttribute("held-rt", nil)
+        self:RunAttribute("_apply")
+    ]])
+end
+PadExtra.Taken = function() return trigHeld == true end
 
 -- Each stick on its router or the game's binding. fight: a fight is starting
 -- (the last moment a binding may move), so both go to the routers.
@@ -517,19 +904,35 @@ sync = function(force, fight)
     if not keys or not PadExtra.On() then return end
     -- Out of a fight the sticks wait while the bind prompt or another piece holds
     -- them (Pad.sticks[name] = true, like the window swap's R3).
-    if not fight and (InCombatLockdown() or (DUI.Pad and (DUI.Pad.prompt or next(DUI.Pad.sticks or {})))) then return end
+    local held = DUI.Pad and (DUI.Pad.prompt or next(DUI.Pad.sticks or {}))
+    if trig then
+        -- The triggers' header does the sticks: here only whether it may.
+        if not fight and InCombatLockdown() then return end
+        if not fight then PadExtra.ClassSync() end
+        takeTriggers(fight or not (held or PadExtra.GameUses(true)))
+        freeKeys(PadExtra.UIFocused(), not fight and PadExtra.LBAlone())
+        if fight or force then DUI.SafeCall(PadExtra.Paint) end
+        return
+    end
+    if not fight and (InCombatLockdown() or held) then return end
     local uses = not fight and PadExtra.GameUses()
-    for key, pad in pairs(PadExtra.KEYS) do
-        local want = (not fight and (uses or gameOwns(key))) and "game" or "router"
+    local moved = false
+    for key, pad in pairs(PadExtra.STICKS) do
+        local mine
+        if fight then mine = fightOwns(key) else mine = uses or gameOwns(key) end
+        local want = mine and "game" or "router"
         if force or bound[key] ~= want then
             if want == "game" then
                 SetOverrideBinding(keys, true, pad, nil)
             else
                 SetOverrideBindingClick(keys, true, pad, routers[key]:GetName())
             end
+            if bound[key] ~= want then moved = true end
             bound[key] = want
         end
     end
+    -- A fight starting or ending changes which autorun pictures are true.
+    if moved or fight then DUI.SafeCall(PadExtra.Paint) end
 end
 PadExtra.Sync = sync
 PadExtra.Bound = function(key) return bound[key] end
@@ -547,10 +950,13 @@ local function refresh()
     keys:SetShown(on)
     if on then
         emulate(true)
+        buildTriggers()
         sync(true)
     else
         emulate(false)
+        takeTriggers(false)
     end
+    PadExtra.ClassSync()     -- the class buttons back when the extras go off
     apply()
 end
 PadExtra.Refresh = refresh
@@ -559,7 +965,7 @@ local refreshSoon = DUI.Soon(function() DUI.SafeCall(refresh) end)
 -- ---------------------------------------------------------------- the pictures
 
 local function drawTip(f)
-    local a = PadExtra.Get(f.set, f.key, applied)
+    local a = PadExtra.Shown(f.set, f.key)
     if not GameTooltip then return end
     GameTooltip:SetOwner(f, "ANCHOR_RIGHT")
     if a and a.kind == "spell" and GameTooltip.SetSpellByID then
@@ -567,10 +973,16 @@ local function drawTip(f)
     elseif a and (a.kind == "item" or a.kind == "toy") and GameTooltip.SetItemByID then
         GameTooltip:SetItemByID(a.id)
     else
-        GameTooltip:SetText(a and ((a.kind == "text" or a.kind == "game") and L[a.name] or a.name) or L["Extra button"])
+        GameTooltip:SetText(a and ((a.kind == "text" or a.kind == "game" or a.kind == "bind") and L[a.name] or a.name) or L["Extra button"])
+        local ink = DUI.Style.INK.TEXT
         if not a then
-            local ink = DUI.Style.INK.TEXT
             GameTooltip:AddLine(L["Bind a spell or item here from its menu, or drop one on it."], ink[1], ink[2], ink[3], true)
+        elseif a == PadExtra.AUTORUN then
+            GameTooltip:AddLine(L["Until a spell or item is put here."], ink[1], ink[2], ink[3], true)
+        elseif a == PadExtra.PING then
+            GameTooltip:AddLine(L["Until a spell or item is put here. Opens the game's ping wheel."], ink[1], ink[2], ink[3], true)
+        elseif a.kind == "bind" and a.command == "TOGGLEPINGSYSTEM" then
+            GameTooltip:AddLine(L["Opens the game's ping wheel."], ink[1], ink[2], ink[3], true)
         end
     end
     GameTooltip:Show()
@@ -595,7 +1007,6 @@ local function makeSpot(parent, set, key)
     Style.CropIcon(f.icon)
     f.cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
     f.cd:SetAllPoints(f.icon)
-    if f.cd.SetHideCountdownNumbers then f.cd:SetHideCountdownNumbers(true) end
     f.count = Style.Text(f, Style.SIZE.small, "RIGHT")
     f.count:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
     -- The stick's picture, drawn and set like the bars' button prompts.
@@ -616,6 +1027,22 @@ local function makeSpot(parent, set, key)
     return f
 end
 
+-- The cooldown's sweep and countdown numbers as on the controller bars' buttons
+-- (their look: numbers on or off, color, place), the numbers sized down with the
+-- picture.
+function PadExtra.StyleCooldown(f)
+    local Skin = ns.Skin
+    if not (Skin and Skin.StyleCooldown and Skin.LookFor) then return end
+    local L = Skin.LookFor("pad")
+    DUI.SafeCall(Skin.StyleCooldown, f.cd, L)
+    local fs = f.cd.GetCountdownFontString and f.cd:GetCountdownFontString()
+    if type(fs) == "table" and fs.SetFont and type(L.cooldownSize) == "number" then
+        local size = math.max(PadExtra.MIN_NUMBERS, math.floor(L.cooldownSize * PadExtra.SCALE + 0.5))
+        DUI.SafeCall(fs.SetFont, fs, DUI.Style.FONT, size, DUI.Style.Outline())
+    end
+end
+PadExtra.MIN_NUMBERS = 9    -- px, the smallest countdown that still reads
+
 -- Keeps a picture over its button: the size follows the button's as the set
 -- grows and shrinks.
 local function follow(f)
@@ -627,15 +1054,21 @@ local function follow(f)
     f:SetSize(size, size)
     f:ClearAllPoints()
     if f.inRow then
+        -- LB and RB beyond their stick's picture.
+        local by = f.beside or b
         if f.side < 0 then
-            f:SetPoint("RIGHT", b, "LEFT", -PadExtra.GAP, 0)
+            f:SetPoint("RIGHT", by, "LEFT", -PadExtra.GAP, 0)
         else
-            f:SetPoint("LEFT", b, "RIGHT", PadExtra.GAP, 0)
+            f:SetPoint("LEFT", by, "RIGHT", PadExtra.GAP, 0)
         end
-    elseif f.side < 0 then
-        f:SetPoint("TOPRIGHT", b, "TOPLEFT", -PadExtra.GAP, PadExtra.LIFT)
     else
-        f:SetPoint("TOPLEFT", b, "TOPRIGHT", PadExtra.GAP, PadExtra.LIFT)
+        local v = f.low and "BOTTOM" or "TOP"
+        local dy = f.low and -PadExtra.LIFT or PadExtra.LIFT
+        if f.side < 0 then
+            f:SetPoint(v .. "RIGHT", b, v .. "LEFT", -PadExtra.GAP, dy)
+        else
+            f:SetPoint(v .. "LEFT", b, v .. "RIGHT", PadExtra.GAP, dy)
+        end
     end
 end
 
@@ -643,11 +1076,16 @@ local function buildRows()
     for _, set in ipairs(PadExtra.SETS) do
         local frame = ns.PadBars.Set(set)
         if frame and not rows[set] then
-            local row = { spots = {} }
-            for n, key in ipairs(PadExtra.ORDER) do
-                local f = makeSpot(frame, set, key)
-                f.side = PadExtra.OVER[key].side
-                row.spots[n] = f
+            local row = { spots = {}, byKey = {} }
+            -- Every key the set can have: one left to a class button now may be
+            -- freed later (Game's class buttons), so its picture is made and hidden.
+            for _, key in ipairs(PadExtra.ORDER) do
+                if PadExtra.STICKS[key] or set ~= "top" then
+                    local f = makeSpot(frame, set, key)
+                    f.side, f.low = PadExtra.OVER[key].side, PadExtra.OVER[key].low
+                    row.spots[#row.spots + 1] = f
+                    row.byKey[key] = f
+                end
             end
             function row:SetShown(on) for _, f in ipairs(self.spots) do f:SetShown(on) end end
             function row:IsShown() return self.spots[1]:IsShown() end
@@ -660,6 +1098,7 @@ local function buildRows()
                 local inRow = ns.PadBars.Opt(set, "shape") == "row"
                 local b = ns.PadBars.Copy(set, inRow and over.row or over.i)
                 if b ~= f.over or inRow ~= f.inRow then f.over, f.inRow, f.width = b, inRow, nil end
+                f.beside = over.next and row.byKey[over.next] or nil
                 if b then f:SetFrameLevel(b:GetFrameLevel() + 1) end
                 follow(f)
             end
@@ -746,7 +1185,8 @@ function PadExtra.Paint()
         row:SetShown(on)
         if on then
             for _, f in ipairs(row.spots) do
-                local a = PadExtra.Get(f.set, f.key, applied)
+                f:SetShown(PadExtra.Has(f.set, f.key))
+                local a = PadExtra.Shown(f.set, f.key)
                 local tex, count = PadExtra.Look(a)
                 f.icon:SetTexture(tex)
                 f.icon:SetShown(tex ~= nil)
@@ -757,7 +1197,13 @@ function PadExtra.Paint()
             end
         end
     end
-    if on then PadExtra.PaintGlyphs() end
+    if on then
+        PadExtra.PaintGlyphs()
+        -- The look may have changed since (numbers on or off, their color).
+        for _, row in pairs(rows) do
+            for _, f in ipairs(row.spots) do PadExtra.StyleCooldown(f) end
+        end
+    end
 end
 local paintSoon = DUI.Soon(function() DUI.SafeCall(PadExtra.Paint) end)
 
@@ -766,8 +1212,10 @@ local paintSoon = DUI.Soon(function() DUI.SafeCall(PadExtra.Paint) end)
 -- Pad.BindAction's prompt: L3 / R3 put the action on the set the triggers pick.
 Pad.Extra = {
     On = function() return PadExtra.On() end,
-    Has = function(set, key) return PadExtra.KEYS[key] ~= nil and ns.PadBars.BARS[set] ~= nil end,
+    Has = function(set, key) return PadExtra.Has(set, key) end,
     Put = function(set, key, page) return PadExtra.PutCursor(set, key, page) end,
+    -- One of the game's commands (PadExtra.Command), not the cursor.
+    PutAction = function(set, key, action, page) return PadExtra.Put(set, key, action, page) end,
     -- Emptied from the prompt's clear mode: really empty, not the game's own.
     Clear = function(set, key, page) return PadExtra.Put(set, key, nil, page) end,
     Rebind = function() refresh() end,
@@ -784,7 +1232,7 @@ DUI.On("PadChanged", refreshSoon)
 DUI.On("Login", refreshSoon)
 DUI.On("SettingChanged", function(scope, path)
     if scope ~= "ActionBars" or type(path) ~= "string" then return end
-    if path == "padBars.extra" or path == "padBars.enabled" or string.find(path, "^padBars%.sets%.") then refreshSoon() end
+    if path == "padBars.extra" or path == "padBars.enabled" or path == "padBars.classButtons" or string.find(path, "^padBars%.sets%.") then refreshSoon() end
 end)
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "GAME_PAD_CONFIGS_CHANGED", "GAME_PAD_CONNECTED" }) do
     DUI.RegisterEvent(event, refreshSoon)
@@ -792,12 +1240,21 @@ end
 -- The game's Shift, Ctrl and Alt settings go back at every logout and reload
 -- (the next login takes them again while this is on).
 DUI.RegisterEvent("PLAYER_LOGOUT", function() DUI.SafeCall(emulate, false) end)
--- A fight starts: the sticks go to the routers while that is still allowed.
-DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() DUI.SafeCall(sync, false, true) end)
-DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() DUI.SafeCall(sync) end)
+-- A fight starts: the sticks go where they stay for it while that is still
+-- allowed (each to its router unless this page has nothing put on it).
+DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    fighting = true
+    DUI.SafeCall(sync, false, true)
+end)
+DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    fighting = false
+    DUI.SafeCall(sync)
+    DUI.SafeCall(PadExtra.Paint)
+end)
 -- Moving our own override bindings fires UPDATE_BINDINGS too: only the routers'
 -- trigger buttons are read again then, not the bindings.
-for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "UPDATE_MACROS", "UPDATE_BINDINGS" }) do
+-- A class button comes or goes with what's learned: its shoulder with it.
+for _, event in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "UPDATE_MACROS", "UPDATE_BINDINGS", "LEARNED_SPELL_IN_SKILL_LINE" }) do
     DUI.RegisterEvent(event, applySoon)
 end
 for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "SPELLS_CHANGED" }) do

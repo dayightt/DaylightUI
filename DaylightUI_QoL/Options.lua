@@ -418,7 +418,7 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Borders and background", items = lootLook },
       } },
-    { id = "flight", label = "Flight timer", hidden = onRetail,
+    { id = "flight", label = "Flight timer",
       desc = "Where you're going and the time left while on a flight path, and a welcome when you land.",
       groups = {
         { switch = "flightTimer", label = "Flight timer", items = {
@@ -533,6 +533,9 @@ ns.OPTIONS = { pages = {
         { label = "Profession scenes", items = {
             { type = "toggle", key = "fishScene", since = "1.5.0.1", label = "Fishing water",
               desc = "While your line is in, calm water lies along the bottom of the screen with a little bobber on it, and your action bars and unit frames fade away. When a fish comes in the water splashes. Move, target or cast something else and everything comes back; a fight brings it back at once. The game doesn't tell addons when a fish bites, so the splash comes on the catch, not the bite." },
+            { type = "toggle", key = "fishSceneAll", since = "3.5", label = "Immersive fishing",
+              desc = "Your buffs, minimap and info panel, quest tracker and chat fade away too, so little but the water and the world is left. Your bags stay as they are. Point at any faded part to see it; the chat also shows while you type.",
+              disabled = function(get) return get("fishScene") ~= true end },
             { type = "button", label = "Preview the fishing water", text = "Preview",
               desc = "Plays it now; move to end it. Also /dui fishing.",
               func = function() if ns.Fishing then ns.Fishing.Scene.Preview() end end },

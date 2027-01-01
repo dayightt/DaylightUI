@@ -1479,7 +1479,7 @@ function Tracker.Build(mod)
         if holder:GetScale() == s then return end
         holder:SetScale(s)
         Tracker.Queue(false)
-    end })
+    end, seen = function() return box:IsShown() and box or #shown > 0 and view or nil end })
     -- Only the holder is hovered and faded. The item column's holder covers the screen
     -- (its buttons are placed in screen coordinates), so it gets the same alpha by
     -- hand, and the list (which can hang below the holder) and the item buttons wake it.

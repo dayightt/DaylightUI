@@ -98,18 +98,35 @@ Panel.HOVER_EVERY = 0.05
 local hoverWatch = {}
 function Panel.WatchHover(frame, fn)
     hoverWatch[#hoverWatch + 1] = { frame = frame, fn = fn }
-    frame:SetScript("OnShow", function(self) fn(self, true) end)
-    if Panel.hoverDriver then return end
+    frame:SetScript("OnShow", function(self)
+        Panel.hoverDriver:Show()
+        fn(self, true)
+    end)
+    if Panel.hoverDriver then
+        Panel.hoverDriver:Show()
+        return
+    end
     local d, t = CreateFrame("Frame"), 0
-    d:SetScript("OnUpdate", function(_, dt)
+    -- With no tab in sight it hides itself, which stops it until one shows.
+    d:SetScript("OnUpdate", function(self, dt)
         t = t + (dt or 0)
         if t < Panel.HOVER_EVERY then return end
         t = 0
+        local any = false
         for _, w in ipairs(hoverWatch) do
-            if w.frame:IsVisible() then w.fn(w.frame, false) end
+            if w.frame:IsVisible() then
+                any = true
+                w.fn(w.frame, false)
+            end
         end
+        if not any then self:Hide() end
     end)
     Panel.hoverDriver = d
+end
+
+-- Whether an event names somebody else than the player.
+function Panel.OtherUnit(unit)
+    return type(unit) == "string" and not DUI.IsSecret(unit) and unit ~= "player"
 end
 
 function Panel.Build(mod)
@@ -1246,7 +1263,10 @@ function ns.Build(mod)
     end
     DUI.RegisterEvent("PLAYER_ENTERING_WORLD", afterBars)
     DUI.RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED", afterBars)
-    DUI.RegisterEvent("PLAYER_SPECIALIZATION_CHANGED", afterBars)
+    DUI.RegisterEvent("PLAYER_SPECIALIZATION_CHANGED", function(_, unit)
+        if Panel.OtherUnit(unit) then return end
+        afterBars()
+    end)
     -- Daylight UI's own bars re-lay out live (a setting, a move): follow bar 1.
     DUI.On("ActionBarLaidOut", function(key) if key == "main" then afterBars() end end)
     -- Its background panel's padding widens the row the bar matches.

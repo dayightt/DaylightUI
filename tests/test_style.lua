@@ -1967,6 +1967,38 @@ T.test("game text: Daylight UI's own font families keep their font", function()
     _G.CreateFontFamily = nil
 end)
 
+-- A font object pointed at one of those families (an addon matching the chat's font)
+-- draws through the family's own members. The pass went by that font, and changed them:
+-- the chat was back in the Appearance font at every login, its own pick still saved.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("game text: a font sharing Daylight UI's family leaves its members alone, in " .. game, function()
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+        _G.GameFontNormal = fakeFont("Fonts\\FRIZQT__.TTF", 12, "")
+        local names = { "GameFontNormal", "SomeAddonFont" }
+        _G.GetFonts = function() return names end
+        local DUI = stub.Load({ game = game })
+        DUI:Set("general", "font", "russo")
+        DUI:Set("general", "gameText", true)
+        local sv = DaylightUIDB
+        DUI = stub.Load({ game = game, login = false, before = function() DaylightUIDB = sv end })
+        fontFamilies()
+        local Style = DUI.Style
+        local rubik = Style.FONTS.rubik.file
+        local fam = Style.FontFamily(rubik, 15, "", 0.9)
+        _G.SomeAddonFont = fakeFont(rubik, 15, "")
+        rawset(SomeAddonFont, "GetFontObjectForAlphabet", function(_, a) return fam:GetFontObjectForAlphabet(a) end)
+        stub.FireEvent("PLAYER_LOGIN")
+        stub.RunTimers()
+        T.eq(GameFontNormal.face, Style.FONTS.russo.file, "the game's text takes the font")
+        for _, a in ipairs({ "roman", "russian" }) do
+            T.eq(fam:GetFontObjectForAlphabet(a):GetFont(), rubik, "the chat's " .. a .. " letters keep theirs")
+        end
+        T.eq(SomeAddonFont.face, rubik, "and so does the font that shares them")
+        _G.STANDARD_TEXT_FONT, _G.DAMAGE_TEXT_FONT, _G.GetFonts, _G.GameFontNormal, _G.SomeAddonFont = nil, nil, nil, nil, nil
+        _G.CreateFontFamily = nil
+    end)
+end
+
 -- The client's Russian font has no U+00B7 (an empty box in game). It keeps its
 -- middle dot under U+2219. Orbitron has neither, only the bullet.
 for _, game in ipairs({ "forever", "retail" }) do

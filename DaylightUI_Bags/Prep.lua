@@ -17,8 +17,8 @@ Prep.SETTLE = 1     -- seconds of quiet after the last change before work resume
 local worker, ready
 local settle = 0    -- GetTime() before which work waits
 local running       -- set inside Prep.Run so its own re-marks don't restart the wait
--- Bag being filled and its next slot; next slot for the cooldown pass.
-local cur = { bag = nil, slot = 1, cd = nil }
+-- Bag being filled and its next slot; next slot for the cooldown and the red tint pass.
+local cur = { bag = nil, slot = 1, cd = nil, tint = nil }
 
 local function inCombat() return InCombatLockdown and InCombatLockdown() end
 
@@ -44,6 +44,15 @@ function Prep.CooldownsDirtied(f)
     Prep.Wake()
 end
 
+-- What can be used changed while closed: restart the red tint pass.
+function Prep.TintDirtied(f)
+    if f == ns.window then
+        cur.tint = nil
+        if not running then settle = GetTime() + Prep.SETTLE end
+    end
+    Prep.Wake()
+end
+
 -- One unit of work on the closed window, stopping at `stop` ms. Returns false
 -- when nothing is left.
 local function work(f, stop)
@@ -54,7 +63,7 @@ local function work(f, stop)
         -- in combat, the worker stops there.
         local changed = f.set.Sync(f.items)
         ns.Window.Relayout(f, true, not changed)
-        cur.cd = nil   -- the slot list may have changed
+        cur.cd, cur.tint = nil, nil   -- the slot list may have changed
         return true
     end
     if f.dirtyAll then
@@ -66,7 +75,21 @@ local function work(f, stop)
         if cur.bag == nil then
             -- Cooldowns, one frame budget at a time. cdDirty stays set until the last
             -- slot, so opening the bag still fills them all.
-            if not f.cdDirty then return false end
+            if not f.cdDirty then
+                if not f.tintDirty then return false end
+                cur.tint = cur.tint or 1
+                local slots = f.set.Slots()
+                repeat
+                    local s = slots[cur.tint]
+                    if not s then
+                        cur.tint, f.tintDirty = nil, nil
+                        return true
+                    end
+                    ns.Items.Retint(s.button, f.tintDirty == "all")
+                    cur.tint = cur.tint + 1
+                until debugprofilestop() >= stop
+                return true
+            end
             cur.cd = cur.cd or 1
             local slots = f.set.Slots()
             repeat
@@ -116,7 +139,7 @@ function Prep.Start(f)
         if not Prep.Run(w) then self:Hide() end
     end)
     -- On show, OnShow fills the rest. On hide, pick up anything marked meanwhile.
-    f:HookScript("OnShow", function() cur.bag, cur.cd = nil, nil end)
+    f:HookScript("OnShow", function() cur.bag, cur.cd, cur.tint = nil, nil, nil end)
     f:HookScript("OnHide", Prep.Wake)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", Prep.Wake)
     -- Stay out of the login burst.

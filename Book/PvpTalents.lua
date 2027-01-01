@@ -276,6 +276,10 @@ if DUI.IS_RETAIL then
         Pvp.Fill()
     end)
     for _, e in ipairs({ "WAR_MODE_STATUS_UPDATE", "PLAYER_LEVEL_CHANGED", "PLAYER_SPECIALIZATION_CHANGED" }) do
-        DUI.RegisterEvent(e, function() Pvp.Fill() end)
+        -- A spec change comes for everyone in the group.
+        DUI.RegisterEvent(e, function(_, unit)
+            if e == "PLAYER_SPECIALIZATION_CHANGED" and type(unit) == "string" and unit ~= "player" then return end
+            Pvp.Fill()
+        end)
     end
 end

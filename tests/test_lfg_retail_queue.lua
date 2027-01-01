@@ -213,6 +213,13 @@ T.test("lfg retail dungeons: a pick that locks moves on, a pick of your own stay
     clean()
 end)
 
+T.test("lfg retail dungeons: no random open to you shows the specific ones", function()
+    local _, page = open({ randoms = {} })
+    T.eq(page.pick, nil, "nothing to pick")
+    T.eq(page.view, "specific")
+    clean()
+end)
+
 T.test("lfg retail dungeons: the card tells the rewards", function()
     local _, page, Q = open({ pays = { [2747] = { 3, true } } })
     local text = card(page)

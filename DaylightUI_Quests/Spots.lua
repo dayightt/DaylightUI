@@ -228,7 +228,12 @@ local function walkNeeds()
     end
     return out
 end
-function Spots.ForgetNeeds() needs = nil end
+function Spots.ForgetNeeds(event, unit)
+    -- A party member's log says nothing about what the player still needs.
+    if event == "UNIT_QUEST_LOG_CHANGED" and type(unit) == "string" and not DaylightUI.IsSecret(unit)
+            and unit ~= "player" then return end
+    needs = nil
+end
 for _, e in ipairs({ "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "QUEST_ACCEPTED", "QUEST_REMOVED",
                      "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
     DaylightUI.RegisterEvent(e, Spots.ForgetNeeds)

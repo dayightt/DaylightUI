@@ -104,6 +104,9 @@ end
 -- opts.detach(key): while suspended (attached to another frame) its handle
 -- still shows where the frame is, and grabbing it calls this first. It must
 -- free the frame (Movers.Suspend(key, false)) so the drag moves it from there.
+-- opts.seen(): the frame the player sees, when that isn't the moved frame
+-- itself (a box drawn around it, a list hanging from it). Snapping to other
+-- frames lines that one up.
 -- opts.bottom: starts at the screen's bottom edge with its default function
 -- taking its height from Movers.Above, and glides when that room changes.
 -- default: { point, rel, relPoint, x, y } for a frame never moved, or a
@@ -119,7 +122,7 @@ function Movers.Register(frame, key, label, default, opts)
                      corner = opts and opts.corner, onCorner = opts and opts.onCorner,
                      bottom = opts and opts.bottom,
                      size = opts and opts.size, onDrag = opts and opts.onDrag,
-                     detach = opts and opts.detach,
+                     detach = opts and opts.detach, seen = opts and opts.seen,
                      padHidden = opts and opts.padHidden }
     order[#order + 1] = key
     if proxy then
@@ -881,6 +884,17 @@ local function rectOf(f)
     return { l = cx - w, r = cx + w, b = cy - h, t = cy + h }
 end
 
+-- The rectangle a piece shows on screen: its frame's (or, dragged, its
+-- handle's), stretched to opts.seen.
+local function seenRect(e, f)
+    local rect = rectOf(f)
+    local seen = rect and e.seen and e.seen()
+    local from, to = seen and rectOf(e.frame), seen and rectOf(seen)
+    if not (from and to) then return rect end
+    return { l = rect.l + to.l - from.l, r = rect.r + to.r - from.r,
+             b = rect.b + to.b - from.b, t = rect.t + to.t - from.t }
+end
+
 -- Every other frame with a handle up, plus the screen's center lines and the
 -- play area's edges (so a frame can go right into a corner).
 local function otherRects(key, crew)
@@ -889,7 +903,7 @@ local function otherRects(key, crew)
     for _, k in ipairs(order) do
         local e, h = entries[k], handles[k]
         if k ~= key and not skip[k] and h and h:IsShown() and not e.suspended then
-            local rect = rectOf(moverFrame(e))
+            local rect = seenRect(e, moverFrame(e))
             if rect then out[#out + 1] = rect end
         end
     end
@@ -908,7 +922,7 @@ function Movers.FrameRects()
     for _, k in ipairs(order) do
         local e = entries[k]
         if not e.suspended and e.frame:IsVisible() then
-            local rect = rectOf(e.frame)
+            local rect = seenRect(e, e.frame)
             if rect and rect.r > rect.l then out[#out + 1] = rect end
         end
     end
@@ -921,7 +935,7 @@ end
 -- the mouse is moving (the handle).
 local function snapFor(e, others, mover)
     if shiftDown() then return nil end
-    local rect = rectOf(mover or moverFrame(e))
+    local rect = seenRect(e, mover or moverFrame(e))
     if not rect then return nil end
     return Movers.Magnet(rect, others)
 end

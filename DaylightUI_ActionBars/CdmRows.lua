@@ -1620,6 +1620,18 @@ function Rows.Why()
     return out
 end
 
+-- Every pass, however it's asked for: a pending new look at the spells' ids comes
+-- first, and the spells' cooldowns are read once for the whole pass. Wrapped here
+-- because the pass itself is at Lua's limit of upvalues.
+local layoutPass = Rows.Update
+function Rows.Update()
+    if ns.CdmAuras then DUI.SafeCall(ns.CdmAuras.Settle) end
+    local Fx = ns.CdmEffects
+    Fx.BeginReads()
+    DUI.SafeCall(layoutPass)
+    Fx.EndReads()
+end
+
 -- While the on-screen editor (CdmEditor) is open, the live layout steps aside.
 Rows.editing = false
 function Rows.SetEditing(on)

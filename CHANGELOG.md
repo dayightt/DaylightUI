@@ -1,3 +1,130 @@
+# DaylightUI 3.5.3
+
+A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds. Retail players all get Daylight UI's Social window now, and there's a round of fixes for both games.
+
+## Retail only
+
+### Changed
+- Social: Daylight UI's Social window is now on for everyone. Before, only new profiles had it, and for some players it never opened. If you like the game's own better, the button at the top of the window switches back
+
+### Fixed
+- Group finder: The Dungeons page opens again on a character with no random dungeon to queue for, instead of an error (thanks sam-coodu)
+- Housing: The scroll wheel turns decor and your house again while you edit your house. The last version only fixed this for some players
+
+## Forever only
+
+### Fixed
+- Controller: Closing the world map with the controller no longer gives an error about a blocked action
+
+## Both games
+
+### New
+- Translations: The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)
+
+### Changed
+- Performance: Logging in and reloading take less time, and there is less of a hitch after a loading screen
+- Performance: Less work for your computer in fights: picking a new target, Cooldown Manager icons, nameplates in big pulls, buff reminders, totems and the boss timeline only update what changed
+- Bags: Fewer little hitches while you sell, loot or put things in the bank, even with many bank tabs and characters
+- Guild: A big guild no longer slows the game down while its window is closed
+- Auction House: The prices it remembers take about half the memory. Your saved prices come along by themselves
+- Quests: Fewer little hitches while you quest in a group, loot or gain reputation
+- Spellbook and professions: Fewer little hitches when you change forms or level a profession
+
+### Fixed
+- Bags: Items you have to use for a quest no longer fade with a check mark as if no quest needs them
+- Click-casting: A spell on an Alt click goes to the party or raid member you click, not to yourself
+- Chat: Pressing Up in the chat box no longer brings back /outfit and /ginvite, which the game then blocked when you sent them
+- Chat: The name of the game's own chat tab no longer shows over Daylight UI's tabs
+- Cooldown Manager: Polymorph, Sap and spells like them show their time as a bar even when the enemy isn't your target
+
+# DaylightUI 3.5.2
+
+Retail gets the flight timer, tidier item tooltips and can show the parts of the map you haven't explored yet. In both games, poisons, portals and other spells picked from a pop-up on your bars cast again. On Forever, controllers get six more extra buttons.
+
+## Retail only
+
+### New
+- Flight timer: The flight timer now works on retail: where you're going and the time left while you fly, and how long a flight takes when you point at it on the flight map. Many times come from players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer
+- World map: Show unexplored areas now works on retail: the parts of a zone you haven't been to yet show dimmed. Off until you turn it on under Window Skins > World map
+
+### Changed
+- Tooltips: In the Rich look, item tooltips are tidier at the top: a big item level on the right, and one quiet line under the name instead of a pile of tags. The upgrade track, like Myth 6/6, sits under the item level
+- Tooltips: In the Rich look, toys say whether you have them already
+
+### Fixed
+- Action bars: The scroll wheel turns things again while you edit your house, if you had it bound to a pop-up of spells on your bars
+- Tooltips: In the Rich look, a gem in an item shows with its picture and name instead of looking like one of the item's own stats, and empty sockets stand out
+
+## Forever only
+
+### New
+- Controller: With Extra buttons on, LB and RB with a trigger held are extra buttons too, six more in all. You can put Autorun and Ping on any extra button, and hide the game's round class buttons. Controller > Action Bars (thanks lethevimlet)
+
+### Fixed
+- Unit frames: Druids outside cat form no longer have an empty gap between the target and its buffs
+- Controller: With Extra buttons on, pressing the left stick autoruns in a fight too (thanks lethevimlet)
+- Controller: The controller bars show the new page as soon as you change it, and a button no longer lights up when your press went to a window or a spell wheel (thanks lethevimlet)
+
+## Both games
+
+### New
+- Translations: Everything that was still in English in Traditional Chinese (thanks johannjahng), the action bar options in Korean (thanks jSeunge) and the latest texts in Simplified Chinese (thanks Levis)
+
+### Fixed
+- Action bars: Spells you pick from a pop-up on your bars, like poisons and portals, cast again instead of being blocked. The pop-up now has Daylight UI's look
+- Mail: Searching your mail finds an item anywhere in a letter, not only the first one
+
+# DaylightUI 3.5
+
+Fishing can fade the rest of your screen away, controllers get two more buttons on every set, and big raids and switching targets are easier on your frame rate. Plus a lot more in Korean, Russian and Simplified Chinese, and a big round of fixes for tooltips, chat and loot rolls.
+
+## Retail only
+
+### Changed
+- Tooltips: Item tooltips show the upgrade track, like Myth 6/6, at the top next to the item level, and the enchant below the equip effects
+
+### Fixed
+- Loot rolls: A boss's bonus roll window shows again while Daylight UI's loot roll cards are on
+- Group finder: The time left on a group you signed up for no longer goes missing (thanks johannjahng)
+
+## Forever only
+
+### New
+- Controller: Extra buttons: press the left or right stick in for two more buttons on every set. Off until you turn it on under Controller > Action Bars (thanks lethevimlet)
+
+### Changed
+- Controller: Clicking a tracked quest shows its details instead of the map, and a quest's page has Focus where Show on map was. This should stop buttons going dead after you close the world map
+
+### Fixed
+- Quests: The quest marker no longer jumps around the screen when you open a dungeon's map (thanks j-fulbright)
+
+## Both games
+
+### New
+- Fishing: Immersive fishing: your buffs, minimap, info panel, quest tracker and chat fade away too while your line is in the water. Off until you turn it on under Automations > Scenes (thanks johannjahng)
+- Translations: The chat, guild and tooltip options in Korean (thanks jSeunge)
+- Translations: The Auction House window in Russian (thanks thorgnir)
+- Translations: More Simplified Chinese: nearly everything that was still in English (thanks Levis)
+
+### Changed
+- Vendors: Repair automatically and Use guild money first are now on the NPC window page, and work with the Bags module off too. If you play with Bags off, turn repairing on there
+
+### Fixed
+- Performance: Raids with more than 10 players no longer drop the frame rate so hard when raid frames fade out of range, most of all on older graphics cards
+- Performance: Switching targets costs less frame rate
+- Loot rolls: Clicks near your loot roll cards no longer get lost on an invisible box
+- Auction House: Posting an item you right-clicked in your bags no longer gives an error
+- Chat: Saving the combat log's settings no longer gives an error and breaks the log. The settings can't be opened during a fight anymore
+- Chat: When you scroll up to read, the chat stays still while spam is being hidden
+- Chat: The chat font you picked stays after a reload
+- Tooltips: Moving the mouse from a player or creature onto a button no longer leaves their tooltip behind
+- Tooltips: In the Rich look, lines from other addons, like Pawn's upgrade scores, all look the same. The first one no longer turns into a small heading
+- Tooltips: In the Rich look with DaylightMogul, the vendor price says how many items it's for, like Vendor x20 (thanks johannjahng)
+- Tooltips: In the Rich look, long creature types like Non-combat Pet no longer stick out of their box
+- Game windows: The crowd control alert ("Banished", "Stunned") no longer stays on screen at 0.0 after the effect has run out
+- Unlock mode: The quest tracker lines up with the minimap and the screen's edge when it snaps, instead of sticking out a little
+- Look: The dots between words, like class and level in the spellbook, no longer show as empty boxes with the game's Russian font or the Orbitron font
+
 # DaylightUI 3.4
 
 Retail gets its own achievements window, a boss timeline in Daylight UI's look, a bigger character window, and nameplates and group frames that show what needs you. Forever gets many of the same nameplate and group frame options, off until you turn them on. In both games, procs work better in the Cooldown Manager, and there's a round of fixes.

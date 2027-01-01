@@ -950,7 +950,7 @@ T.test("cdm game: a buff with no game icon to ask right now, " .. case[1] .. " (
     if not case[2] then
         local function button()
             for _, k in ipairs(holder().containers) do
-                if k.unit == "player" and k.filter == "HELPFUL" then return k.c.__groups.a.button end
+                if k.unit == "player" and k.filter == "HELPFUL|INCLUDE_NAME_PLATE_ONLY" then return k.c.__groups.a.button end
             end
         end
         T.truthy(R.Tracked(id), "its own button answers: the card offers Hide, the glows and the sounds")
@@ -1190,7 +1190,7 @@ T.test("cdm game: Battle Shout set to show only while missing stays hidden while
     local function button()
         local h = holder()
         for _, k in ipairs(h.containers) do
-            if k.unit == "player" and k.filter == "HELPFUL" then return k.c.__groups.a.button, k.c end
+            if k.unit == "player" and k.filter == "HELPFUL|INCLUDE_NAME_PLATE_ONLY" then return k.c.__groups.a.button, k.c end
         end
     end
     local function shoutOn(from)
@@ -1335,7 +1335,7 @@ T.test("cdm game: another druid's Mark of the Wild taken off mid-fight shows as 
     end
     local function button()
         for _, k in ipairs(holder().containers) do
-            if k.unit == "player" and k.filter == "HELPFUL" then return k.c.__groups.a.button end
+            if k.unit == "player" and k.filter == "HELPFUL|INCLUDE_NAME_PLATE_ONLY" then return k.c.__groups.a.button end
         end
     end
     CW.Aura("player", MARK_TOP, { duration = 1800, sourceUnit = "party1" })
@@ -1431,7 +1431,7 @@ T.test("cdm game: " .. NAME .. " with Buff missing " .. missing .. " shows its p
         if not h then return end
         T.truthy(h.ids[BUFF], where .. ": watching the buff the talent procs")
         if on then CW.Aura("player", BUFF, { duration = 10 }) else CW.Unaura("player", BUFF) end
-        local btn = clientButton(h, "player", "HELPFUL")
+        local btn = clientButton(h, "player", "HELPFUL|INCLUDE_NAME_PLATE_ONLY")
         stub.AuraVisible(btn, on); stub.RunTimers(); stub.RunTimers()
         T.eq(onScreen(btn), on, where .. (on and ": the proc is up: shown" or ": the proc ran out: gone"))
         local game = CW.Item(id)
@@ -1486,6 +1486,209 @@ T.test("cdm game: Polymorph set to show only while up shows the sheep's time (" 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 end
+
+-- The same mage casting Polymorph on the mob under the mouse, with another one
+-- targeted. Polymorph also leaves a timer aura on the mage, kept off the buff frames
+-- (the row links it: 1324187 for rank 3). The game's item asks for those auras too
+-- (INCLUDE_NAME_PLATE_ONLY), so the icon counts down whatever is targeted. The bar is
+-- Daylight UI's own and has to ask for them as well.
+local POLY_TIMER = 1324187
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: Polymorph on a mob that isn't your target shows its time (" .. shape .. ")", function()
+    local shows = require("aura_rules")
+    stub.knownSpells = {}
+    stub.neverSecretAuras = {}
+    local row
+    for _, r in ipairs(CW.Catalogue()) do
+        if r.spell == POLY and r.category == BUFFS then row = r.id end
+    end
+    local DUI = stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "MAGE", friend = true },
+                        target = { name = "Boar", reaction = 2 } })
+        for _, s in ipairs({ POLY, 12824, POLY_3 }) do stub.knownSpells[s] = true end
+        -- The row names the rank you know, so the game's own item can draw the icon.
+        CW.Install({ with = POLY, known = { POLY, 12824, POLY_3 }, showAll = true, info = { [row] = { spellID = POLY_3 } } })
+    end })
+    stub.RunTimers()
+    DUI.DB.General().motion = false
+    local AB = stub.actionbars
+    local D, R = AB.CdmData, AB.CdmRows
+    local set = D.Current()
+    D.AddPiece(set, row, shape, 0, 0)
+    set.pieces[row].track, set.pieces[row].hideMissing = "buff", true
+    T.truthy(D.SetChainValue(set, row, "collapse", false))
+    pass(AB)
+    CW.Aura("player", POLY_TIMER, { duration = 40, nameplateOnly = true })
+    stub.RunTimers()
+    local item = CW.Item(row)
+    T.truthy(item and item.isActive, "the game's item sees the timer")
+    if shape == "icon" then
+        T.eq(R.DrawnBy(row), "game")
+        T.truthy(onScreen(item), "the icon counts down")
+    else
+        local h = AB.CdmBars.AuraFrame(row)
+        T.truthy(h and h:IsShown(), "Daylight UI's bar draws it")
+        local timer = { spellId = POLY_TIMER, mine = true, fromPlayer = true, duration = 40, nameplateOnly = true }
+        local seen = false
+        for _, k in ipairs(h.containers) do
+            if k.unit == "player" and shows(k.c.__groups.a, { canAssist = true, groupMember = true }, timer) then seen = true end
+        end
+        T.truthy(seen, "the bar takes the timer aura on you, as the game's item does")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- The client updates each button once as it makes it, with no aura yet, which hides it
+-- (CreateFrame in Blizzard_AuraContainerFrameProviders.lua, then ApplyVisibility). The
+-- fake container leaves them shown.
+local function clearButtons(h)
+    for _, k in ipairs(h.containers) do
+        for _, btn in ipairs(k.c.__groups.a.buttons) do stub.AuraVisible(btn, false) end
+    end
+end
+
+-- With the sheep as your target both are there at once: the timer on you and the debuff
+-- on it. They share one spot, so only one may draw, in whatever order they come and go,
+-- in a fight too. The icon here is Daylight UI's own (its row doesn't name rank 3), and
+-- the clock is the time it lays over the game's bar.
+for _, shape in ipairs({ "icon", "bar", "clock" }) do
+T.test("cdm game: a sheep that is your target shows one time, not two (" .. shape .. ")", function()
+    stub.knownSpells = {}
+    local DUI, AB, D = classWorld("MAGE", POLY, { POLY, 12824, POLY_3 })
+    local id = CW.ID(POLY, BUFFS)
+    local h
+    if shape == "clock" then
+        -- The clock's own holder, as BuffBars makes one for a game bar.
+        local item = CreateFrame("Frame", nil, BuffBarCooldownViewer)
+        item.cooldownID = id
+        item.Bar = CreateFrame("StatusBar", nil, item)
+        item.Bar.Duration = item.Bar:CreateFontString()
+        local each = AB.Cooldowns.EachItem
+        AB.Cooldowns.EachItem = function(v, fn) if v == BuffBarCooldownViewer then fn(item) end end
+        AB.BuffBars.SyncClocks()
+        AB.Cooldowns.EachItem = each
+        h = AB.BuffBars.Clock(id)
+    else
+        local set = D.Current()
+        D.AddPiece(set, id, shape, 0, 0)
+        set.pieces[id].track, set.pieces[id].hideMissing = "buff", true
+        T.truthy(D.SetChainValue(set, id, "collapse", false))
+        pass(AB)
+        h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    end
+    T.truthy(h, "Daylight UI draws it")
+    local you = clientButton(h, "player", "HELPFUL|INCLUDE_NAME_PLATE_ONLY")
+    local mob = clientButton(h, "target", "HARMFUL|PLAYER")
+    T.truthy(you and mob, "watching you and your target")
+    clearButtons(h)
+    local function drawn(btn) return btn:IsShown() and btn:GetParent():GetAlpha() > 0 end
+    local function expect(onYou, onMob, what)
+        T.eq(drawn(you), onYou, what .. ": the timer on you")
+        T.eq(drawn(mob), onMob, what .. ": the debuff on your target")
+    end
+    stub.EnterCombat(); stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+    stub.AuraVisible(mob, true); stub.RunTimers()
+    expect(false, true, "the debuff alone")
+    stub.AuraVisible(you, true); stub.RunTimers()
+    expect(true, false, "both")
+    stub.AuraVisible(mob, false); stub.RunTimers()
+    expect(true, false, "another target")
+    stub.AuraVisible(mob, true); stub.RunTimers()
+    expect(true, false, "back on the sheep")
+    stub.AuraVisible(you, false); stub.RunTimers()
+    expect(false, true, "the timer gone first")
+    stub.LeaveCombat()
+    if shape == "icon" then
+        AB.CdmAuras.SetHideUp(h, true)
+        expect(false, false, "Buff up set to Hide")
+        AB.CdmAuras.SetHideUp(h, false)
+        expect(false, true, "and back to Show")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- Hiding the debuff's time for a timer that isn't on you would be worse than two times.
+-- Only the target has the aura here, around everything that could leave a wrong answer
+-- behind: a timer on you that came and went, one whose end was never told, the piece
+-- hidden meanwhile, the holder set up again, and the end of the fight. A debuff with no
+-- timer on you (Moonfire) is never hidden, whatever a button on you says.
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: a debuff only your target has always shows its time (" .. shape .. ")", function()
+    stub.knownSpells = {}
+    local DUI, AB, D = classWorld("MAGE", POLY, { POLY, 12824, POLY_3 })
+    local id = CW.ID(POLY, BUFFS)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    set.pieces[id].track, set.pieces[id].hideMissing = "buff", true
+    T.truthy(D.SetChainValue(set, id, "collapse", false))
+    pass(AB)
+    local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    local you, mob
+    local function buttons()
+        you = clientButton(h, "player", "HELPFUL|INCLUDE_NAME_PLATE_ONLY")
+        mob = clientButton(h, "target", "HARMFUL|PLAYER")
+        clearButtons(h)
+    end
+    local function sheep(what)
+        stub.AuraVisible(mob, false); stub.AuraVisible(mob, true); stub.RunTimers()
+        T.truthy(mob:IsShown() and mob:GetParent():GetAlpha() == 1, what)
+    end
+    -- The button on you loses its aura and its animation never says so.
+    local function silentEnd() you.__auraShown = false; rawset(you, "__shown", false) end
+    buttons()
+    sheep("never one on you")
+    stub.EnterCombat(); stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+    sheep("in a fight")
+    stub.AuraVisible(you, true); stub.RunTimers()
+    T.eq(mob:GetParent():GetAlpha(), 0, "one on you takes the spot")
+    stub.AuraVisible(you, false); stub.RunTimers()
+    sheep("the one on you came and went")
+    stub.AuraVisible(you, true); stub.RunTimers()
+    silentEnd()
+    stub.Advance(56)
+    sheep("its end was never told: it can't last much longer than its 50 seconds")
+    stub.AuraVisible(you, true); stub.RunTimers()
+    h:Hide(); silentEnd(); h:Show()
+    sheep("the piece was hidden while it ran out")
+    stub.AuraVisible(you, true); stub.RunTimers()
+    silentEnd()
+    stub.LeaveCombat(); stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers()
+    T.truthy(mob:IsShown() and mob:GetParent():GetAlpha() == 1, "the fight over and nothing on you")
+    CW.Aura("player", 1324188, { duration = 30 })
+    stub.AuraVisible(you, true); stub.RunTimers()
+    stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers()
+    T.eq(mob:GetParent():GetAlpha(), 0, "one really on you keeps the spot")
+    CW.Unaura("player", 1324188)
+    AB.CdmAuras.Setup(h, id)
+    buttons()
+    sheep("set up again after the fight")
+    stub.EnterCombat(); stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+    sheep("the next fight")
+    stub.LeaveCombat(); stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers()
+    T.truthy(mob:IsShown() and mob:GetParent():GetAlpha() == 1, "still there as the fight ends")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+T.test("cdm game: a debuff with no timer on you is never hidden for a button on you", function()
+    stub.knownSpells = {}
+    local MOONFIRE = 8921
+    local DUI, AB = classWorld("DRUID", MOONFIRE, { MOONFIRE })
+    local id = CW.ID(MOONFIRE, BUFFS) or CW.ID(MOONFIRE, UTILITY) or CW.ID(MOONFIRE, ESSENTIAL)
+    T.truthy(id, "the game has a row for it")
+    local h = CreateFrame("Frame", nil, UIParent)
+    h.size = 30
+    AB.CdmAuras.Setup(h, id)
+    local you = clientButton(h, "player", "HELPFUL|INCLUDE_NAME_PLATE_ONLY")
+    local mob = clientButton(h, "target", "HARMFUL|PLAYER")
+    T.truthy(you and mob, "watching you and your target")
+    clearButtons(h)
+    stub.AuraVisible(mob, true); stub.AuraVisible(you, true); stub.RunTimers()
+    T.eq(mob:GetParent():GetAlpha(), 1)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 -- A player's priest: Prayer of Mending placed as an icon showed no cooldown while
 -- the action bar showed it at 9 s. Daylight UI draws this spell itself (its buff

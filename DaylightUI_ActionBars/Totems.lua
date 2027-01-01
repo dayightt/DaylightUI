@@ -125,6 +125,15 @@ local function styleTime(fs, size)
     DUI.Palette.Paint(fs, "SetTextColor", TIME_COLOR, 1)
 end
 
+-- Whether every value is the one kept from last time; the new ones are kept.
+local function sameAs(kept, ...)
+    local same = true
+    for i = 1, select("#", ...) do
+        local v = (select(i, ...))
+        if kept[i] ~= v then kept[i], same = v, false end
+    end
+    return same
+end
 
 -- Seconds left on a totem slot. nil when the game hides it (secret) or there's no
 -- totem.
@@ -227,7 +236,7 @@ local function skinTotem(btn, opts)
     if type(tex) ~= "table" or not tex.SetTexture then return end
     local d = dressed[btn]
     if not d then
-        d = {}
+        d = { kept = {}, keptTime = {} }
         dressed[btn] = d
         -- All the game's art on the button and its child frames (round rims, the
         -- dark box behind the time), whatever it's called. Only the icon art stays.
@@ -279,35 +288,52 @@ local function skinTotem(btn, opts)
         end)
     end
     d.T = DUI.Pixel.Px(btn, BORDER_PX)
-    d.ring:ClearAllPoints()
-    d.ring:SetPoint("TOPLEFT", tex, "TOPLEFT", -d.T, d.T)
-    d.ring:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT", d.T, -d.T)
+    local S = DUI.Style
+    local spot = Totems.TIME_SPOTS[opts.timePos]
+    local font, outline, shadow, color = S.FontFile(ns.MEDIA.font), S.Outline(), S.TEXT_SHADOW, TIME_COLOR
+    -- Every totem event comes through here for every timer, and mostly nothing of
+    -- Daylight UI's look moved: then its own pieces are left as they are.
+    local settled = sameAs(d.kept, tex, icon.Cooldown, d.T, spot, opts.swipe, opts.timeSize, font, outline,
+        shadow[1], shadow[2], shadow[3], color[1], color[2], color[3])
+    if not settled then
+        d.ring:ClearAllPoints()
+        d.ring:SetPoint("TOPLEFT", tex, "TOPLEFT", -d.T, d.T)
+        d.ring:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT", d.T, -d.T)
+    end
     if not d.shell then
         d.shell = DUI.Style.Shell(d.ring, { noBackground = true, noBevel = true, borderPx = BORDER_PX, lean = true })
     end
-    local spot = Totems.TIME_SPOTS[opts.timePos]
     d.noTime = not opts.showTime
     d.timeSize = opts.timeSize
-    styleTime(d.time, opts.timeSize)
-    d.time:ClearAllPoints()
-    d.time:SetPoint("CENTER", tex, spot, 0, 0)
-    squareSweep(icon.Cooldown, tex, opts.swipe)
+    if not settled then
+        styleTime(d.time, opts.timeSize)
+        d.time:ClearAllPoints()
+        d.time:SetPoint("CENTER", tex, spot, 0, 0)
+        squareSweep(icon.Cooldown, tex, opts.swipe)
+    end
     -- Every update, since the game may re-anchor the time and slots reuse buttons.
     local fs = btn.Duration or btn.duration
     -- The game's own time, kept styled for when Daylight UI's can't show.
     if type(fs) == "table" and fs.SetFont then
         d.fs = fs
         if fs:GetParent() ~= d.top then fs:SetParent(d.top) end
-        styleTime(fs, opts.timeSize)
+        -- The game gives this text its own color again while it counts down, so the
+        -- color goes back on every time, the font only when it changed.
+        d.busy = true
+        if sameAs(d.keptTime, fs, opts.timeSize, font, outline, shadow[1], shadow[2], shadow[3]) then
+            DUI.Palette.Paint(fs, "SetTextColor", color, 1)
+        else
+            styleTime(fs, opts.timeSize)
+        end
+        d.busy = nil
         -- Not on retail, where the game never sets either again.
         if not d.hooked and not DUI.IS_RETAIL then
             d.hooked = true
-            local busy = false
             local function again(self)
-                if busy then return end
-                busy = true
+                if d.busy then return end
+                d.busy = true
                 styleTime(self, d.timeSize)
-                busy = false
+                d.busy = nil
             end
             hooksecurefunc(fs, "SetTextColor", again)
             hooksecurefunc(fs, "SetFontObject", again)

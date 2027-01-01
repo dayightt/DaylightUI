@@ -10,6 +10,10 @@
 --   DUI.AddLanguage("deDE", function(L)
 --   L["Width"] = "Breite"
 --   end)
+-- One English text that needs two words in some language gets a context at the
+-- call that differs: L["Text@@meaning"]. The context says what the text means there,
+-- never where it shows, so it fits every language and any window. A language that
+-- needs it adds a line for that whole key; the others keep showing their L["Text"].
 -- Whole sentences with string.format holes, never sentences glued from
 -- pieces (word order differs). Saved things stay English: setting keys,
 -- dropdown keys, profile names, slash commands and their words.
@@ -29,7 +33,11 @@ DUI.CLIENT_LOCALE = GetLocale and GetLocale() or "enUS"
 -- The language of Daylight UI's own text.
 DUI.LOCALE = DUI.CLIENT_LOCALE
 
-local function english(_, key) return key end
+local function english(L, key)
+    local at = type(key) == "string" and key:find("@@", 1, true)
+    if at then return L[key:sub(1, at - 1)] end
+    return key
+end
 DUI.L = setmetatable({}, { __index = english })
 
 -- The languages there are, in the menu's order, each named in its own words.

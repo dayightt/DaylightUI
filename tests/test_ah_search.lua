@@ -47,7 +47,7 @@ end
 
 local function items()
     local data = DaylightUIAuctionDB.rulesets and DaylightUIAuctionDB.rulesets[RKEY]
-    return data and data.items
+    return data and data.packed
 end
 
 -- Nothing of the search keeps running: no timer due or waiting, no answer coming.
@@ -553,7 +553,7 @@ T.test("ruleset_changed_mid_search", function()
     T.eq(got.reason, "ruleset")
     T.isnil(items(), "nothing under the old ruleset")
     T.isnil(DaylightUIAuctionDB.rulesets and DaylightUIAuctionDB.rulesets["US-PvP"]
-        and DaylightUIAuctionDB.rulesets["US-PvP"].items, "nor under the new one")
+        and DaylightUIAuctionDB.rulesets["US-PvP"].packed, "nor under the new one")
     T.eq(#changes, 0)
     got = search(M, LINEN)
     AHW.Settle()

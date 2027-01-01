@@ -56,6 +56,7 @@ Window.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "UPDATE_
     "CURSOR_CHANGED", "CURRENT_SPELL_CAST_CHANGED", "UNIT_MODEL_CHANGED", "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED",
     "PLAYER_REGEN_DISABLED", "PLAYER_MOUNT_DISPLAY_CHANGED",   -- mounting changes movement speed
     "UNIT_MAXHEALTH", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_SPELL_HASTE", "SPELL_POWER_CHANGED",
+    "PLAYER_AVG_ITEM_LEVEL_UPDATE",   -- your average can come a moment after the gear did
     "ENCHANT_SPELL_COMPLETED" }   -- the enchant flash
 
 -- These move a stat with no stat event of their own (a buff's crit, a talent
@@ -63,13 +64,19 @@ Window.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "UPDATE_
 -- so they redraw only the open page's stats, at most once a frame.
 Window.STAT_EVENTS = { UNIT_AURA = true, UNIT_ATTACK = true, CHARACTER_POINTS_CHANGED = true,
     PLAYER_TALENT_UPDATE = true, PLAYER_DAMAGE_DONE_MODS = true, SPEED_UPDATE = true }
+-- Events of Window.EVENTS that only move numbers in the stats: gear, footer and
+-- model stay as they are on the Character page. Another page that listens to one
+-- (your pet's) is still filled whole.
+Window.ONLY_STATS = { UNIT_STATS = true, UNIT_ATTACK_POWER = true, UNIT_RANGED_ATTACK_POWER = true, UNIT_ATTACK_SPEED = true,
+    UNIT_DAMAGE = true, UNIT_RANGEDDAMAGE = true, UNIT_RESISTANCES = true, COMBAT_RATING_UPDATE = true, UNIT_MAXHEALTH = true,
+    UNIT_MAXPOWER = true, UNIT_DISPLAYPOWER = true, UNIT_SPELL_HASTE = true, SPELL_POWER_CHANGED = true }
 -- Retail's own stats and a spec change, from its sheet's event list.
 if DUI.IS_RETAIL then
     for _, e in ipairs({ "MASTERY_UPDATE", "LIFESTEAL_UPDATE", "AVOIDANCE_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED",
         "ACTIVE_PLAYER_SPECIALIZATION_CHANGED" }) do
         Window.STAT_EVENTS[e] = true
     end
-    for _, e in ipairs({ "PLAYER_AVG_ITEM_LEVEL_UPDATE", "WEEKLY_REWARDS_UPDATE", "CHALLENGE_MODE_MAPS_UPDATE", "CURRENCY_DISPLAY_UPDATE" }) do
+    for _, e in ipairs({ "WEEKLY_REWARDS_UPDATE", "CHALLENGE_MODE_MAPS_UPDATE", "CURRENCY_DISPLAY_UPDATE" }) do
         Window.EVENTS[#Window.EVENTS + 1] = e
     end
 end
@@ -249,7 +256,8 @@ function Window.PaintHeader()
     local race = UnitRace and UnitRace("player") or ""
     local class = className and ns.Colors.Wrap(className, Style.ClassColor(token)) or ""
     if DUI.IS_RETAIL then class = ns.Colors.SpecAndClass(ownSpec(), "player", class) end
-    f.sub:SetText(string.format(L["Level %s %s %s"], ns.Colors.Wrap(tostring(UnitLevel("player") or 1), Style.Pop()), race or "", class))
+    Window.level = UnitLevel("player")
+    f.sub:SetText(string.format(L["Level %s %s %s"], ns.Colors.Wrap(tostring(Window.level or 1), Style.Pop()), race or "", class))
 end
 
 -- Builds a page's frame on first use.
@@ -358,16 +366,22 @@ function Window.Refresh(now)
     if def and def.Refresh and page then def.Refresh(page) end
 end
 
-local statsPending = false
+-- Skipped when a whole refresh runs in the same frame, since that draws the stats too.
+local statsPending, filledThen = false, nil
 function Window.RefreshStats()
+    filledThen = Window.filled
     if statsPending then return end
     statsPending = true
     C_Timer.After(0, function()
         statsPending = false
+        if pending or Window.filled ~= filledThen then return end
         local f = ns.window
         local def = f and f.current and Window.pages[f.current]
         local page = def and f.pages[f.current]
-        if page and f:IsShown() and def.RefreshStats then def.RefreshStats(page) end
+        if not (page and f:IsShown() and def.RefreshStats) then return end
+        -- A level can count a moment after its event: the header and the gear follow it.
+        if UnitLevel("player") ~= Window.level then return Window.Refresh(true) end
+        def.RefreshStats(page)
     end)
 end
 
@@ -447,6 +461,7 @@ function Window.OnEvent(_, event, ...)
     if not Window.Wants(f.current, event) then return end
     local def = f.current and Window.pages[f.current]
     if def and def.OnEvent then def.OnEvent(f.pages[f.current], event, ...) end
+    if Window.ONLY_STATS[event] and f.current == "character" and def and def.RefreshStats then return Window.RefreshStats() end
     Window.Refresh()
 end
 

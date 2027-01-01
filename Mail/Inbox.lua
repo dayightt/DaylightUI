@@ -176,6 +176,16 @@ function Inbox.Letters()
     return out, math.max(0, (tonumber(total) or n) - n)
 end
 
+-- Every item in a letter by name, for the search. Read only while something is typed.
+local function itemNames(l)
+    local out = {}
+    for a = 1, l.items > 0 and Inbox.SLOTS or 0 do
+        local name = call(GetInboxItem, l.index, a)
+        if type(name) == "string" then out[#out + 1] = name end
+    end
+    return table.concat(out, "\n")
+end
+
 local function wanted(l)
     local f = S.filter
     if f == "ah" and not l.ah then return false end
@@ -183,7 +193,7 @@ local function wanted(l)
     if f == "gold" and l.money <= 0 then return false end
     local q = S.search
     if q ~= "" then
-        local hay = (l.subject .. " " .. l.sender .. " " .. (l.firstItem or "")):lower()
+        local hay = (l.subject .. "\n" .. l.sender .. "\n" .. itemNames(l)):lower()
         if not hay:find(q, 1, true) then return false end
     end
     return true

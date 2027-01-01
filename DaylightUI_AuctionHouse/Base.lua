@@ -32,7 +32,7 @@ end
 
 -- The prices live in their own saved table, account-wide: every character on
 -- one ruleset shops on the same Auction House.
---   DaylightUIAuctionDB = { rulesets = { [key] = { items, full, asked, offered, n, last } },
+--   DaylightUIAuctionDB = { rulesets = { [key] = { packed, full, asked, offered, n, last } },
 --                           suffixes = { [number] = "of the Bear" },
 --                           vendor = { [itemID] = copper } }
 local DB = {}
@@ -100,5 +100,5 @@ function ns.Ago(seconds)
     if seconds < 86400 then return string.format(L["%d h"], math.floor(seconds / 3600)) end
     local days = math.floor(seconds / 86400)
     if days == 1 then return L["1 day"] end
-    return string.format(L["%d days"], days)
+    return string.format(L["%d days@@ago"], days)
 end

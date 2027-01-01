@@ -607,7 +607,7 @@ function SW.world(spec)
         _G.SocialUIFrame = nil
         install()
         frame()   -- Blizzard_SocialUI loads with the game (not on demand), so its frame exists before the addon's
-        DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Social = { enabled = spec.enabled ~= false } } } } }
+        DaylightUIDB = { profileData = { ["DPS/Tank"] = { socialRetail2 = true, modules = { Social = { enabled = spec.enabled ~= false } } } } }
     end
 end
 

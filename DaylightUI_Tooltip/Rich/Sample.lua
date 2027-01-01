@@ -106,12 +106,8 @@ local function buildRich(parent)
         Panel.Begin(p, "item", { Items.Lift(c), c }, true)
         p.padTop, p.rowGap, p.ruleGap = Items.PAD_TOP, Items.ROW_GAP, Items.RULE_GAP
         p.washDown = true
-        Panel.Header(p, { icon = item.icon, iconSize = Items.ICON, iconEdge = c, title = L[item.name], titleColor = c,
-            tagGap = Items.TAG_GAP, wash = c, tags = {
-                Items.Tag(string.format(L["ilvl %d"], item.level), c),
-                Items.Tag(INVTYPE_ROBE or L["Chest"], Items.SLOT_ARMOR),
-                Items.Tag(L["Cloth"], Items.ARMOR_COLORS[1]),
-            } })
+        Panel.Header(p, Items.SampleHeader({ icon = item.icon, iconSize = Items.ICON, iconEdge = c, title = L[item.name],
+            titleColor = c, tagGap = Items.TAG_GAP, wash = c }, item, c))
         Panel.Gap(p, Items.AFTER_HEADER)
         Panel.Line(p, hex({ Style.Pop() }) .. item.armor .. "|r " .. (ARMOR or L["Armor"]))
         for _, s in ipairs(item.stats) do Panel.Line(p, statText(s[1], s[2])) end

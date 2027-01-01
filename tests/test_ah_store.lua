@@ -46,8 +46,8 @@ T.test("record_and_read_back", function()
     T.deq(M.Store.Lows("US-PvE", "2589"), { M.Market.Day(at), 120 })
     T.eq(M.Store.Market("US-PvE", "2589", at), 120)
     -- the saved shape
-    T.deq(DaylightUIAuctionDB.rulesets["US-PvE"].items["2589"],
-        { l = { M.Market.Day(at), 120 }, m = 120, t = at, q = 20 })
+    T.eq(DaylightUIAuctionDB.rulesets["US-PvE"].packed["2589"],
+        at .. ";120;20;" .. M.Market.Day(at) .. ";120")
     -- a second record the same day: lows keep the lower, seen is the newest
     M.Store.Record("US-PvE", "2589", 150, 3, at + 60)
     T.deq(M.Store.Seen("US-PvE", "2589"), { min = 150, t = at + 60, q = 3 })
@@ -92,7 +92,7 @@ T.test("min_is_the_last_sightings_lowest", function()
     T.eq(M.Store.Min("US-PvE", "2589"), 150, "an older sighting doesn't replace it")
     T.isnil(M.Store.Min("EU-PvP", "2589"))
     -- lows without a sighting (no `t`): nothing seen
-    DaylightUIAuctionDB.rulesets["US-PvE"].items["7"] = { l = { M.Market.Day(at), 5 } }
+    DaylightUIAuctionDB.rulesets["US-PvE"].items = { ["7"] = { l = { M.Market.Day(at), 5 } } }
     T.isnil(M.Store.Min("US-PvE", "7"))
     T.eq(T.count(DaylightUIAuctionDB.rulesets), 1, "reads make no entries")
 end)
@@ -158,10 +158,10 @@ T.test("trim_runs_at_login_for_every_ruleset", function()
     } } })
     stub.FireEvent("PLAYER_LOGIN")
     stub.RunTimers()   -- it walks from the next frame on
-    local items = DaylightUIAuctionDB.rulesets["US-PvE"].items
+    local items = DaylightUIAuctionDB.rulesets["US-PvE"].packed
     T.isnil(items.stale)
     T.truthy(items.fresh)
-    T.isnil(DaylightUIAuctionDB.rulesets["EU-PvP"].items.stale, "other rulesets are trimmed too")
+    T.isnil(DaylightUIAuctionDB.rulesets["EU-PvP"].packed.stale, "other rulesets are trimmed too")
 end)
 
 T.test("trim_at_login_with_no_ruleset_known", function()
@@ -173,9 +173,9 @@ T.test("trim_at_login_with_no_ruleset_known", function()
                                 fresh = { l = { 2, 6 }, m = 6, t = now - DAY, q = 1 } } },
     } } })
     stub.RunTimers()
-    T.isnil(DaylightUIAuctionDB.rulesets["US-PvE"].items.stale)
-    T.isnil(DaylightUIAuctionDB.rulesets["EU-RP"].items.stale)
-    T.truthy(DaylightUIAuctionDB.rulesets["EU-RP"].items.fresh)
+    T.isnil(DaylightUIAuctionDB.rulesets["US-PvE"].packed.stale)
+    T.isnil(DaylightUIAuctionDB.rulesets["EU-RP"].packed.stale)
+    T.truthy(DaylightUIAuctionDB.rulesets["EU-RP"].packed.fresh)
 end)
 
 T.test("full_scan_and_offer_flags", function()
@@ -304,13 +304,13 @@ T.test("the_login_trim_runs_in_slices", function()
     local left = 0
     for _ in pairs(DaylightUIAuctionDB.rulesets["US-PvE"].items) do left = left + 1 end
     for _ in pairs(DaylightUIAuctionDB.rulesets["EU-PvP"].items) do left = left + 1 end
-    T.truthy(left > 6300 - 2 * M.Store.TRIM_SLICE, "no more than a slice the first frame")
+    T.truthy(left >= 6300 - 2 * M.Store.PACK_SLICE, "no more than a slice the first frame")
     T.truthy(left > 300, "not all at once")
     M.Store.Record("US-PvE", "new", 10, 1, now)   -- a sighting while the trim walks
-    for _ = 1, 20 do AHW.Frame() end
-    T.isnil(next(DaylightUIAuctionDB.rulesets["EU-PvP"].items), "every ruleset trimmed")
+    for _ = 1, 40 do AHW.Frame() end
+    T.isnil(next(DaylightUIAuctionDB.rulesets["EU-PvP"].packed), "every ruleset trimmed")
     local kept = 0
-    for _ in pairs(DaylightUIAuctionDB.rulesets["US-PvE"].items) do kept = kept + 1 end
+    for _ in pairs(DaylightUIAuctionDB.rulesets["US-PvE"].packed) do kept = kept + 1 end
     T.eq(kept, 301, "the fresh 300 and the new one")
     T.eq(M.Store.Count("US-PvE"), 301)
     table.sort(fired)

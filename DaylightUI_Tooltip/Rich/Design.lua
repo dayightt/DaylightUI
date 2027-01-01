@@ -106,12 +106,8 @@ Design.SAMPLES.item = function(p)
     Panel.Begin(p, "item", { Items.Lift(c), c }, true)
     p.padTop, p.rowGap, p.ruleGap = Items.PAD_TOP, Items.ROW_GAP, Items.RULE_GAP
     p.washDown = true
-    Panel.Header(p, { icon = item.icon, iconSize = Items.ICON, iconEdge = c, title = L[item.name], titleColor = c,
-        tagGap = Items.TAG_GAP, wash = c, tags = {
-            Items.Tag(string.format(L["ilvl %d"], item.level), c),
-            Items.Tag(INVTYPE_ROBE or L["Chest"], Items.SLOT_ARMOR),
-            Items.Tag(L["Cloth"], Items.ARMOR_COLORS[1]),
-        } })
+    Panel.Header(p, Items.SampleHeader({ icon = item.icon, iconSize = Items.ICON, iconEdge = c, title = L[item.name],
+        titleColor = c, tagGap = Items.TAG_GAP, wash = c }, item, c))
     Panel.Gap(p, Items.AFTER_HEADER)
     local function stat(n, word)
         local sc = Tip.StatColor(word) or pop()
@@ -180,7 +176,7 @@ end
 -- Every drawn region of a card's piece (texts, bars, icons), for its glide.
 local function regionsOf(item)
     local out = {}
-    for _, k in ipairs({ "fs", "title", "label", "value", "tail", "bar", "tex", "caption", "pct", "icon", "right", "sub" }) do
+    for _, k in ipairs({ "fs", "title", "label", "value", "tail", "bar", "tex", "caption", "pct", "icon", "right", "sub", "number", "cap" }) do
         if type(item[k]) == "table" then out[#out + 1] = item[k] end
     end
     for _, r in ipairs(item.list or {}) do out[#out + 1] = r end

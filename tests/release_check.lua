@@ -25,7 +25,7 @@ function Check.From31(game)
     local saved = copy(require(game == "retail" and "release_data_retail" or "release_data").saved)
     saved.specIconsAsked = nil
     for _, p in pairs(saved.profileData) do
-        p.socialRetail1, p.classReminders1, p.travelMenu1 = nil, nil, nil
+        p.socialRetail1, p.socialRetail2, p.classReminders1, p.travelMenu1 = nil, nil, nil, nil
         local uf, tip = p.modules.UnitFrames, p.modules.Tooltip
         assert(uf.groupFrames >= 33 and tip.tipUpgrade >= 2, "the snapshot is older than 3.1")
         uf.groupFrames, tip.tipUpgrade = 33, 2

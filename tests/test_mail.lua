@@ -364,6 +364,23 @@ T.test("inbox: search and the chips narrow the list; an empty one says so", func
     T.eq(stub.Text(ns.Inbox.list.note), "No letters match.")
 end)
 
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("inbox: search finds an item anywhere in a letter (" .. game .. ")", function()
+        local ns = load({ game = game == "retail" and game or nil, letters = {
+            { sender = "Senia Sunfall", subject = "Shadowgem (5)", canReply = true, items = {
+                { name = "Shadowgem", itemID = 1210, count = 5 }, { name = "Bronze Bar", itemID = 2841, count = 4 },
+                { name = "Wool Cloth", itemID = 2592, count = 20 } } },
+            { sender = "Senia Sunfall", subject = "Hello", canReply = true, items = { { name = "Malachite", itemID = 774, count = 7 } } },
+        } })
+        MW.Open()
+        frame(20)
+        ns.Inbox.Search("wool")
+        T.eq(#lines(ns), 1, "the letter with the wool in its third slot")
+        ns.Inbox.Search("malachite")
+        T.eq(#lines(ns), 1)
+    end)
+end
+
 T.test("inbox: a sale letter picked reads as a receipt; Take takes its gold", function()
     local ns = load({ money = 0 })
     MW.Open()

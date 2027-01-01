@@ -158,6 +158,7 @@ ns.DEFAULTS = {
     flightAccentLine = true, -- the accent line along the box's top
     fishClick = false,      -- a quick right-click on the world casts Fishing with a pole in hand (Fishing.lua)
     fishScene = true,       -- water along the bottom while the line is in, a splash on the catch (Fishing.lua)
+    fishSceneAll = false,   -- the fishing water fades every Daylight UI area (buffs, info panel, quests, chat...), not just bars and unit frames
     forgeScene = true,      -- an anvil and a molten tide while you smith, sparks on each item (Fishing.lua)
     brewScene = true,       -- a flask and a green tide while you brew, bubbles rising through it (Fishing.lua)
     workshopScene = true,   -- brass gears and a brass tide while you make engineering things (Fishing.lua)

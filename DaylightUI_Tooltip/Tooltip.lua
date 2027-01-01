@@ -735,7 +735,12 @@ end
 
 function Tip.OnUnit(tip)
     if not skinned[tip] then return end
-    if tip == GameTooltip then Tip.worldUnit = Tip.FromWorld(tip) end
+    if tip == GameTooltip then
+        Tip.worldUnit = Tip.FromWorld(tip)
+        -- A list's tooltip about someone else isn't the mouse's to end.
+        Tip.underMouse = Tip.worldUnit and plain(UnitExists("mouseover")) == true
+        Tip.leftAt = nil
+    end
     -- Still dressed, so pressing Shift shows it as it is.
     if Tip.HideNow(tip) then Tip.MuteUnit(tip) end
     local unit = ns.RichRead.Unit(tip)
@@ -991,6 +996,9 @@ end
 -- kept off as it comes and added at another moment, so its own data stays as
 -- it is and every style gets the same order.
 local moves = setmetatable({}, { __mode = "k" })   -- tooltip -> this fill's moves
+local plans = setmetatable({}, { __mode = "k" })   -- tooltip -> its plan's tables, used again each fill
+local effectMemo = newMemo()
+local enchantAt = {}
 local EFFECTS = { "ItemSpellTriggerOnEquip", "ItemSpellTriggerOnUse", "ItemSpellTriggerOnProc" }
 
 local function isEffect(line, kinds)
@@ -999,8 +1007,11 @@ local function isEffect(line, kinds)
     end
     local text = line.leftText
     if type(text) ~= "string" then return false end
-    text = text:gsub("^|cn[^:]*:", ""):gsub("^|c%x%x%x%x%x%x%x%x", "")
-    return ns.RichItems.Trigger(text) ~= nil
+    -- The same lines come back with every refill of a shown item.
+    local known = memoGet(effectMemo, text)
+    if known ~= nil then return known end
+    local bare = text:gsub("^|cn[^:]*:", ""):gsub("^|c%x%x%x%x%x%x%x%x", "")
+    return memoSet(effectMemo, text, ns.RichItems.Trigger(bare) ~= nil)
 end
 
 -- Before the game draws an item: which lines move, and the line each one
@@ -1013,7 +1024,8 @@ function Tip.PlanLines(tip, data)
     local list = data.lines
     if DUI.IsSecret(list) or type(list) ~= "table" then return end
     local top, upgrade, effect
-    local enchants, names = {}, 0
+    wipe(enchantAt)
+    local enchants, names = enchantAt, 0
     for i, line in ipairs(list) do
         if DUI.IsSecret(line) or DUI.IsSecret(line.type) or DUI.IsSecret(line.leftText) then return end
         local kind = line.type
@@ -1033,7 +1045,15 @@ function Tip.PlanLines(tip, data)
     end
     local plan
     local function move(from, to)
-        plan = plan or { held = {}, after = {}, drawn = {} }
+        if not plan then
+            plan = plans[tip]
+            if plan then
+                wipe(plan.held); wipe(plan.after); wipe(plan.drawn)
+            else
+                plan = { held = {}, after = {}, drawn = {} }
+                plans[tip] = plan
+            end
+        end
         local line, at = list[from], list[to]
         plan.held[#plan.held + 1] = line
         plan.held[line] = from > to and "up" or "down"
@@ -2021,7 +2041,7 @@ function Tip.OnCleared(tip)
     end
     Tip.questLines = nil
     Tip.questData = nil
-    Tip.worldUnit = nil
+    Tip.worldUnit, Tip.underMouse, Tip.leftAt = nil, nil, nil
     -- Either can read back secret for a world tooltip in combat. Treat unknown
     -- (nil here) as unchanged, never as a different owner.
     local owner = tip.GetOwner and plain(tip:GetOwner())
@@ -2235,9 +2255,30 @@ function Tip.OnWorldCursor()
     if isSecret(owner) and not pill and not Tip.worldUnit and Tip.OverUI() then return end
     if pill then ns.RichPill.Leave() end
     if pill and cfg.fadeOut then return end
+    Tip.Leave(tip)
+end
+
+function Tip.Leave(tip)
     DUI.SafeCall(ns.TipGhost.Take, tip)
     Tip.Mute(tip, "gone")
     Tip.Park(tip)
+end
+
+-- The cursor event comes once, and a line added after it shows the tooltip
+-- again, which stops the game's fade for good. So a unit's tooltip that is
+-- still up a while after the mouse left the unit is ended here.
+Tip.STALE = 0.2      -- seconds, with the fade off
+Tip.STALE_FADE = 2   -- longer than the game's fade takes
+
+function Tip.EndStale(tip)
+    if tip ~= GameTooltip or not Tip.underMouse or muted[tip] then return end
+    if plain(UnitExists("mouseover")) ~= false then
+        Tip.leftAt = nil
+        return
+    end
+    local now = GetTime()
+    Tip.leftAt = Tip.leftAt or now
+    if now - Tip.leftAt >= (cfg.fadeOut and Tip.STALE_FADE or Tip.STALE) then Tip.Leave(tip) end
 end
 
 -- Keeps a muted tooltip at alpha 0, since the game restores the alpha itself.
@@ -2606,6 +2647,7 @@ function Tip.OnUpdate(tip)
     Tip.PaintQuestRows(tip)
     Tip.Settle(tip)
     Tip.HideArt(tip)
+    Tip.EndStale(tip)
     Tip.KeepMuted(tip)
     Tip.FadeStep(tip)
     Tip.Place(tip)
@@ -2648,6 +2690,11 @@ end
 
 local hooked = false
 
+local function skinTip(f)
+    local ok, what = pcall(f.GetObjectType, f)
+    if ok and what == "GameTooltip" then DUI.SafeCall(Tip.Skin, f) end
+end
+
 -- Skins every tooltip that exists now. Asks every frame what it is, the client's
 -- locked aura buttons included, so in combat or under restrictions it waits
 -- (DUI.AfterRestrictions). Frames the client still won't let addons touch are skipped.
@@ -2659,10 +2706,40 @@ function Tip.SkinAll()
     end
     local f = EnumerateFrames()
     while f do
-        local ok, what = pcall(f.GetObjectType, f)
-        if ok and what == "GameTooltip" then DUI.SafeCall(Tip.Skin, f) end
+        skinTip(f)
         f = EnumerateFrames(f)
     end
+end
+
+-- The same, a part each frame: there can be tens of thousands of frames, and one
+-- pass over them right after a loading screen is a visible hitch. A fight or a
+-- restriction starting midway holds the rest until it ends.
+Tip.WALK = 400
+local walkAt, walking = nil, false
+local function walk()
+    if DUI.Restricted() then
+        DUI.AfterRestrictions(walk, "Tooltip.SkinSoon")
+        return
+    end
+    walking = false   -- set again below, so an error here never blocks the next walk
+    if type(EnumerateFrames) ~= "function" then return end
+    for _ = 1, Tip.WALK do
+        local f
+        if walkAt then f = EnumerateFrames(walkAt) else f = EnumerateFrames() end
+        walkAt = f
+        if not f then return end
+        skinTip(f)
+    end
+    walking = true
+    C_Timer.After(0, walk)
+end
+
+-- Asked again during a walk, it starts over from the first frame.
+function Tip.SkinSoon()
+    walkAt = nil
+    if walking then return end
+    walking = true
+    walk()
 end
 
 function Tip.Build(mod)
@@ -2682,7 +2759,7 @@ function Tip.Build(mod)
     DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function()
         if not loaded then return end
         loaded = false
-        DUI.SafeCall(Tip.SkinAll)
+        DUI.SafeCall(Tip.SkinSoon)
     end)
     if not hooked then
         hooked = true

@@ -522,6 +522,24 @@ local function keep(item, block, name, id)
     if k then k[1], k[2], k[3] = block, name, id else keyed[item] = { block, name, id } end
 end
 
+-- Whether a label must be written again: its text or anything its look comes from
+-- moved since it was last. Every layout pass comes here for every icon.
+local keyGen = 0
+DUI.On("StyleChanged", function() keyGen = keyGen + 1 end)
+local function keyMoved(l, text, t)
+    local look = Skin.LookFor("cdm")
+    local size, spot, c = t.keySize or look.keybindSize, t.keySpot, look.keybindColor
+    local r, g, b
+    if type(c) == "table" then r, g, b = c[1], c[2], c[3] end
+    local was = l.painted
+    if not was then was = {}; l.painted = was end
+    if was.text == text and was.size == size and was.spot == spot and was.r == r and was.g == g and was.b == b
+        and was.font == Style.FONT and was.gen == keyGen then return false end
+    was.text, was.size, was.spot, was.r, was.g, was.b = text, size, spot, r, g, b
+    was.font, was.gen = Style.FONT, keyGen
+    return true
+end
+
 function CD.PaintKey(item, block, name, id)
     local text, t = CD.KeyText(block, name, id)
     if item == ns.CdmAuras.Frame(id) and not item.face then
@@ -544,8 +562,10 @@ function CD.PaintKey(item, block, name, id)
         keyLabels[item] = l
     end
     l:SetFrameLevel(item:GetFrameLevel() + CD.KEY_LEVEL)
-    CD.StyleKey(l.text, l, t)
-    l.text:SetText(text)
+    if keyMoved(l, text, t) then
+        CD.StyleKey(l.text, l, t)
+        l.text:SetText(text)
+    end
     keep(item, block, name, id)
     CD.FollowHide(item)
     if not l:IsShown() then

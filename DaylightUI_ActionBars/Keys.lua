@@ -102,10 +102,9 @@ function Keys.Owner()
     return Keys.owner
 end
 
--- The game's flyout tray sets itself to the dialog layer, then takes the button
--- it opens on as its parent, and a new parent hands it the button's layer. There
--- another bar's buttons could sit above it and take its clicks while it drew on
--- top. Fixing its layer keeps it above every bar. Out of combat only: the tray
+-- A flyout tray takes the button it opens on as its parent, and a new parent
+-- hands it the button's layer. There another bar's buttons could sit above it
+-- and take its clicks while it drew on top. Fixing its layer keeps it above every bar. Out of combat only: the tray
 -- holds secure buttons.
 function Keys.LiftTray(tray)
     if type(tray) ~= "table" or type(tray.SetFixedFrameStrata) ~= "function" then return end
@@ -116,23 +115,24 @@ end
 
 -- A key pressing the hidden twin of a flyout slot would open the flyout on a button
 -- nobody sees, so those keys click Daylight UI's button instead. Rebuilt out of combat only,
--- since override bindings are protected.
--- A click on a flyout slot opens the game's SpellFlyout only on a button that holds
--- it as its popup, which the game's buttons set up on every slot change. Daylight UI's
--- buttons get no slot events, so each is told here (the template's UpdateFlyout).
+-- since override bindings are protected. The buttons get no slot events, so each
+-- one's arrow, and what the groups hold (Flyouts.lua), follow here too.
+-- None while a house is being edited: the bars are hidden there, and these keys
+-- would win over the editor's own (the scroll wheel turns a piece of decor).
 function Keys.UpdateFlyouts()
     local owner = Keys.Owner()
     ClearOverrideBindings(owner)
+    local editing = C_HouseEditor and C_HouseEditor.IsHouseEditorActive and C_HouseEditor.IsHouseEditorActive()
     for _, btn in ipairs(buttons()) do
-        if type(btn.UpdateFlyout) == "function" then btn:UpdateFlyout() end
-        Keys.LiftTray(btn.GetPopup and btn:GetPopup())
+        ns.Flyouts.Arrow(btn)
         local slot = ns.Buttons.SlotOf(btn)
-        if slot and GetActionInfo(slot) == "flyout" then
+        if not editing and slot and GetActionInfo(slot) == "flyout" then
             for _, key in ipairs({ GetBindingKey(btn.commandName) }) do
                 SetOverrideBindingClick(owner, false, key, btn:GetName(), "LeftButton")
             end
         end
     end
+    DUI.SafeCall(ns.Flyouts.Fill)
 end
 
 -- Which way a bar's flyouts open: up from a bar in the lower half, down in the upper.
@@ -371,7 +371,7 @@ DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", forgetPartial)
 -- in each slot (a drag, a page change).
 Keys.EVENTS = { "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD", "ACTIONBAR_SLOT_CHANGED", "UPDATE_BONUS_ACTIONBAR",
                 "ACTIONBAR_PAGE_CHANGED", "UPDATE_SHAPESHIFT_FORM", "UPDATE_VEHICLE_ACTIONBAR", "UPDATE_OVERRIDE_ACTIONBAR",
-                "UPDATE_MACROS" }
+                "UPDATE_MACROS", "HOUSE_EDITOR_MODE_CHANGED" }
 
 -- Rebuild the flyout keys once on the next frame, however many events came. A bar
 -- swap sends up to 120 ACTIONBAR_SLOT_CHANGED.
@@ -636,6 +636,7 @@ function Keys.Wire()
     end
     polling()
     Keys.UpdateText()
+    DUI.SafeCall(ns.Flyouts.Wire, buttons())
     -- On its own, so an unreadable slot can't stop the rest of Wire.
     DUI.SafeCall(DUI.AfterCombat, Keys.UpdateFlyouts, "keys:flyouts")
     -- Directions once the bars are placed (next frame, when the game knows where

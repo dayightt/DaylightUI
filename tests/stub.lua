@@ -76,6 +76,28 @@ local function listen(w, e)
     if not b then b = { list = {}, set = {} }; byEvent[e] = b end
     if not b.set[w] then b.set[w] = true; b.list[#b.list + 1] = w; b.dirty = true end
 end
+-- Every widget that was ever given an OnUpdate, in the order the widgets were
+-- made. Only a few of the tens of thousands have one.
+local updaters, isUpdater = {}, {}
+local function noteUpdater(w, script)
+    local at = frameIndex[w]
+    if script ~= "OnUpdate" or isUpdater[w] or not at then return end
+    isUpdater[w] = true
+    local i = #updaters
+    while i > 0 and frameIndex[updaters[i]] > at do i = i - 1 end
+    table.insert(updaters, i + 1, w)
+end
+-- The first one made after w (the first of all without w), so a walk also meets
+-- the frames made on the way.
+function stub.NextUpdater(w)
+    local at = w and frameIndex[w] or 0
+    local lo, hi = 1, #updaters + 1
+    while lo < hi do
+        local mid = math.floor((lo + hi) / 2)
+        if frameIndex[updaters[mid]] > at then hi = mid else lo = mid + 1 end
+    end
+    return updaters[lo]
+end
 local Widget = {}
 -- For local tools that add to the fake game (the mouse, the keyboard).
 stub.Widget = Widget
@@ -172,11 +194,18 @@ for _, k in ipairs({ "GetHighlightTexture", "GetNormalTexture", "GetPushedTextur
 local WidgetMT = {
     __index = function(t, k)
         local cap = CAPITAL[k]
-        if cap and k ~= "IsForbidden" and isLocked(t) and fromAddon(2) then
+        -- isLocked's own first checks, repeated here to save the call: nearly every
+        -- widget has none of the three.
+        if cap and (rawget(t, "__inAura") or rawget(t, "__forbidden") or rawget(t, "__handed"))
+            and k ~= "IsForbidden" and isLocked(t) and fromAddon(2) then
             return badSelf(k)
         end
         local m = Widget[k]
-        if m ~= nil then return method(k, m) end
+        if m ~= nil then
+            local refuses = stub.refusesSecrets
+            if refuses and refuses[k] then return guardSecrets(k, m) end
+            return m
+        end
         if cap then
             if BUTTON_ONLY[k] and rawget(t, "__type") == "Frame" then return nil end
             local real = stub.realMethods
@@ -629,6 +658,7 @@ function Widget:SetScript(h, fn)
     local w = h == "OnDragStop" and rawget(self, "__dragStop")
     if w and fn == w.call then fn = w.fn end
     self.__scripts[h] = fn
+    if fn then noteUpdater(self, h) end
     -- A hover script turns a frame's clicks back on (seen in game on the map pins),
     -- so SetMouseClickEnabled(false) has to come after it.
     if fn and (h == "OnEnter" or h == "OnLeave") and self.__clicks == false then self.__clicks = true end
@@ -652,6 +682,7 @@ function Widget:HookScript(h, fn)
     rawset(self, "__hookParts", parts)
     parts[both] = { prev, fn }
     self.__scripts[h] = both
+    noteUpdater(self, h)
 end
 -- The client errors on an event it doesn't have ("Attempt to register unknown
 -- event"), and a loop over a list then stops there, leaving the rest unregistered.
@@ -828,6 +859,23 @@ function Widget:GetSize()
     return self.__w or 0, self.__h or 0
 end
 function Widget:ClearAllPoints() guard(self, "ClearAllPoints"); self.__points, self.__anchoredSecret = {}, nil end
+-- Whether r is target or hangs off it, however far down the chain. It runs on every
+-- SetPoint, so it makes no garbage: a region already looked at in this walk is
+-- marked with the walk's number instead of going in a table of its own.
+local walkOf, walkNumber = setmetatable({}, { __mode = "k" }), 0
+local function hangsOff(r, target, walk)
+    if r == target then return true end
+    if walkOf[r] == walk then return false end
+    walkOf[r] = walk
+    local points = rawget(r, "__points")
+    if points then
+        for i = 1, #points do
+            local to = points[i][2]
+            if type(to) == "table" and hangsOff(to, target, walk) then return true end
+        end
+    end
+    return false
+end
 -- The client refuses to anchor a frame to an aura container that has aura
 -- groups, unless the frame opts out of untrusted layout scripts (or is such
 -- a container itself, already carrying the same aspect).
@@ -839,17 +887,8 @@ local function checkAnchor(self, rel)
     -- Nothing may hang off itself, or off something that already hangs off it, however
     -- far down the chain (seen in game).
     if type(rel) == "table" then
-        local seen = {}
-        local function hangs(r)
-            if r == self then return true end
-            if type(r) ~= "table" or seen[r] then return false end
-            seen[r] = true
-            for _, pt in ipairs(rawget(r, "__points") or {}) do
-                if type(pt[2]) == "table" and hangs(pt[2]) then return true end
-            end
-            return false
-        end
-        if hangs(rel) then
+        walkNumber = walkNumber + 1
+        if hangsOff(rel, self, walkNumber) then
             error("Action[SetPoint] failed because[Cannot anchor to " .. (rel == self and "itself" or "a region dependent on it")
                 .. "]: attempted from: " .. tostring(self.__name or self.__type) .. ":SetPoint.", 3)
         end
@@ -874,24 +913,24 @@ local function checkAnchor(self, rel)
         walk(rel)
     end
 end
-function Widget:SetPoint(...)
+function Widget:SetPoint(point, rel, ...)
     guard(self, "SetPoint")
     -- As in game: the point itself is required.
-    if type((...)) ~= "string" then
+    if type(point) ~= "string" then
         error('Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]', 2)
     end
-    checkAnchor(self, select(2, ...))
-    local rel = select(2, ...)
     if type(rel) == "table" then
-        hangers[rel] = hangers[rel] or setmetatable({}, { __mode = "k" })
-        hangers[rel][self] = true
+        checkAnchor(self, rel)
+        local hung = hangers[rel]
+        if not hung then hung = setmetatable({}, { __mode = "k" }); hangers[rel] = hung end
+        hung[self] = true
     end
     -- As in game: setting a point the frame already has replaces it in place.
-    local point = ...
-    for i, p in ipairs(self.__points) do
-        if p[1] == point then self.__points[i] = { ... }; return end
+    local points = self.__points
+    for i = 1, #points do
+        if points[i][1] == point then points[i] = { point, rel, ... }; return end
     end
-    self.__points[#self.__points + 1] = { ... }
+    points[#points + 1] = { point, rel, ... }
 end
 function Widget:SetAllPoints(rel)
     guard(self, "SetAllPoints")
@@ -988,10 +1027,11 @@ end
 -- (whose frame levels stop at 10000).
 function Widget:Raise()
     local strata, top = self:GetFrameStrata(), 0
-    for _, w in ipairs(frames) do
-        if w ~= self and type(w.__level) == "number" and w.GetFrameStrata and w:GetFrameStrata() == strata then
-            top = math.max(top, w.__level)
-        end
+    for i = 1, #frames do
+        local w = frames[i]
+        local level = rawget(w, "__level")
+        -- The strata is the slow part, so only a higher frame is asked for it.
+        if type(level) == "number" and level > top and w ~= self and w:GetFrameStrata() == strata then top = level end
     end
     local was = self.__level or 0
     self.__level = math.min(10000, math.max(was, top + 1))
@@ -2783,6 +2823,18 @@ _G.UnitCreatureType = function(u)
     local x = U(u)
     if x then return x.creatureType, x.creatureTypeID end
 end
+-- Every kind of creature by id, plain at any time.
+local CREATURE_TYPES = { "Beast", "Dragonkin", "Demon", "Elemental", "Giant", "Undead", "Humanoid", "Critter",
+    "Mechanical", "Not specified", "Totem", "Non-combat Pet", "Gas Cloud" }
+_G.C_CreatureInfo = _G.C_CreatureInfo or {}
+_G.C_CreatureInfo.GetCreatureTypeIDs = function()
+    local ids = {}
+    for id in ipairs(CREATURE_TYPES) do ids[id] = id end
+    return ids
+end
+_G.C_CreatureInfo.GetCreatureTypeInfo = function(id)
+    return CREATURE_TYPES[id] and { creatureTypeID = id, name = CREATURE_TYPES[id] } or nil
+end
 -- A pet's family as the game names it, and its id (CreatureFamily: Imp 23,
 -- Voidwalker 16, Succubus 17, Felhunter 15). Refuses a missing unit.
 _G.UnitCreatureFamily = function(u)
@@ -3103,6 +3155,7 @@ end
 -- fails the test.
 stub.RESTRICTED_GLOBALS = { tonumber = tonumber, tostring = tostring, type = type, math = math,
                             string = string, format = string.format, select = select }
+stub.RESTRICTED_GLOBALS.GetActionInfo = function(slot) return GetActionInfo(slot) end
 stub.RESTRICTED_GLOBALS.IsModifiedClick = function(action) return IsModifiedClick(action) end
 -- RestrictedEnvironment.lua: the controller's buttons down now (C_GamePad.GetDeviceMappedState).
 stub.RESTRICTED_GLOBALS.GetGamePadState = function()
@@ -3188,7 +3241,14 @@ function stub.SecureClick(b, button, down)
     if pre then pre(b, button, down) end
     -- The template's own OnClick does the secure part, so a snippet wrapped round
     -- it (Wrapped_Click) runs first and can still change the attributes.
-    for _, run in ipairs(b.__wrappedClick or {}) do run(b, button, down) end
+    -- A snippet returning false stops the click there; PostClick still comes.
+    for _, run in ipairs(b.__wrappedClick or {}) do
+        if run(b, button, down) == false then
+            local post = b:GetScript("PostClick")
+            if post then post(b, button, down) end
+            return
+        end
+    end
     local keyDown = b:GetAttribute("useOnKeyDown")
     if keyDown == nil then keyDown = stub.keyDownCVar ~= false end
     local acts = (down and keyDown) or (not down and not keyDown)
@@ -3272,6 +3332,19 @@ function stub.SecureClick(b, button, down)
             if hood and house and plot then C_Housing.TeleportHome(hood, house, plot) end
         end
         if acts and attr("type") == "returnhome" then C_Housing.ReturnAfterVisitingHouse() end
+        -- SECURE_ACTIONS.action reads the button's "popup" before anything else. An
+        -- addon's button only has one an addon wrote, so all the click does from
+        -- there is tainted: the tray's casts, and UseAction in a fight, are refused.
+        if acts and attr("type") == "action" and stub.slots then
+            local action = b:CalculateAction()
+            local kind = GetActionInfo(action)
+            local bad = rawget(b, "popup") ~= nil and not b.__game
+            if kind == "flyout" then
+                if bad then stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: CastSpellByID() from the flyout tray" end
+            elseif bad and stub.combat then
+                stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: UseAction()"
+            end
+        end
         -- Type "spell": a test world that cares what a cast does sets stub.CastSpell.
         -- SECURE_ACTIONS.spell casts on the click's modified "unit" (nil = the target).
         if acts and attr("type") == "spell" and stub.CastSpell then stub.CastSpell(attr("spell"), attr("unit")) end
@@ -3304,7 +3377,7 @@ end
 local SNIPPET_ARGS = { self = true, newstate = true, stateid = true, message = true, scriptid = true, name = true, value = true,
                        delta = true, button = true, down = true, owner = true }
 local HANDLE_METHODS = { "SetAttribute", "GetAttribute", "Show", "Hide", "IsShown", "GetID", "GetName", "EnableMouse",
-                         "ClearAllPoints", "SetWidth", "SetHeight" }
+                         "ClearAllPoints", "SetWidth", "SetHeight", "GetWidth", "GetHeight", "SetScale", "GetScale" }
 local handle
 -- As in RestrictedFrames.lua, a handle only reaches protected frames in a fight
 -- (GetHandleFrame: "Invalid frame handle"), so a snippet can't read or change an
@@ -3335,6 +3408,10 @@ handle = function(f)
     local h = { __frame = f }
     for _, m in ipairs(HANDLE_METHODS) do h[m] = function(_, ...) local fr = handleFrame(f); return fr[m](fr, ...) end end
     h.SetPoint = function(_, ...) handlePoint(handleFrame(f), ...) end
+    h.SetParent = function(_, to)
+        assert(type(to) == "table" and rawget(to, "__frame"), "restricted: Invalid frame handle for SetParent")
+        handleFrame(f):SetParent(handleFrame(to.__frame))
+    end
     h.GetFrameRef = function(_, label)
         local ref = f.__attrs["frameref-" .. label]
         return ref and handle(ref)
@@ -3344,6 +3421,10 @@ handle = function(f)
         if type(target) == "table" and rawget(target, "__frame") then target = target.__frame:GetName() end
         assert(type(target) == "string", "restricted: Invalid click target name")
         SetOverrideBindingClick(handleFrame(f), priority, key, target, button)
+    end
+    h.SetBinding = function(_, priority, key, command)
+        assert(type(command) == "string", "restricted: Invalid binding command")
+        SetOverrideBinding(handleFrame(f), priority, key, command)
     end
     h.ClearBinding = function(_, key) SetOverrideBinding(handleFrame(f), true, key, nil) end
     h.ClearBindings = function() ClearOverrideBindings(handleFrame(f)) end
@@ -3544,6 +3625,16 @@ local BASE_TEMPLATES = {
         f.__scripts.OnMouseWheel = function(self, delta)
             local code = self.__attrs._onmousewheel
             if type(code) == "string" then stub.RunSnippet(self, code, { delta = delta }) end
+        end
+    end,
+    -- OnShow and OnHide run "_onshow" and "_onhide".
+    SecureHandlerShowHideTemplate = function(f)
+        f.__protected = true
+        for script, attr in pairs({ OnShow = "_onshow", OnHide = "_onhide" }) do
+            f.__scripts[script] = function(self)
+                local code = self.__attrs[attr]
+                if type(code) == "string" then stub.RunSnippet(self, code) end
+            end
         end
     end,
     SecureHandlerStateTemplate = function(f)
@@ -3871,6 +3962,20 @@ function stub.PressKey(key)
     local fn = stub.commands and stub.commands[cmd]
     if fn then stub.Key(fn) end
 end
+-- A notch of the wheel with the mouse over a frame. The nearest frame from there
+-- up that takes the wheel keeps it, whether or not its script does anything with
+-- it, and only a wheel nobody took runs its key binding.
+function stub.WheelOver(frame, delta)
+    while frame do
+        if frame:IsMouseWheelEnabled() then
+            local fn = frame:GetScript("OnMouseWheel")
+            if fn then fn(frame, delta) end
+            return
+        end
+        frame = frame:GetParent()
+    end
+    stub.PressKey(delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN")
+end
 _G.ClearOverrideBindings = function(owner)
     blockedInCombat("ClearOverrideBindings")
     for k, v in pairs(stub.overrides) do if v.owner == owner then stub.overrides[k] = nil end end
@@ -3938,8 +4043,9 @@ _G.SecureHandlerWrapScript = function(frame, script, header, preBody, postBody)
         table.insert(frame.__wrappedClick, 1, function(self, button, down)
             message = nil
             if not stub.combat or self.__protected then
-                local _, m = stub.RunSnippet(self, preBody, { owner = handle(header), button = button, down = down })
+                local new, m = stub.RunSnippet(self, preBody, { owner = handle(header), button = button, down = down })
                 message = m
+                return new
             end
         end)
         if type(postBody) == "string" then
@@ -3950,6 +4056,7 @@ _G.SecureHandlerWrapScript = function(frame, script, header, preBody, postBody)
             end)
         end
     end
+    noteUpdater(frame, script)
     frame.__scripts[script] = function(self, ...)
         -- Wrapped_Drag: false stops there, "action" and a slot picks that slot up
         -- (or puts down what's on the mouse) from the game's own code.
@@ -5156,6 +5263,7 @@ function stub.Reset()
     for _, n in ipairs(named) do _G[n] = nil end
     for i = #frames, 1, -1 do frames[i] = nil end
     kids, byEvent = {}, {}
+    updaters, isUpdater = {}, {}
     for i = #named, 1, -1 do named[i] = nil end
     for i = #timers, 1, -1 do timers[i] = nil end
     stub.tickers = {}
@@ -5638,7 +5746,8 @@ local function secretWhen(when, unit, mob)
     if when == "identity" then
         if not (stub.restrictions[R.PvPMatch] or stub.restrictions[R.Map]) then return false end
         local u = type(unit) == "string" and stub.units[unit]
-        return type(u) == "table" and (u.enemy == true or (type(u.reaction) == "number" and u.reaction <= 3))
+        -- identityHidden: the client hides some friendly units too, like companion pets.
+        return type(u) == "table" and (u.enemy == true or u.identityHidden == true or (type(u.reaction) == "number" and u.reaction <= 3))
     end
     -- SecretWhenUnitSpellCastRestricted (game docs): only when the unit isn't
     -- the player or their pet.
@@ -5768,7 +5877,7 @@ stub.CHARACTER_FILES = { "Defaults.lua", "Colors.lua", "Gear.lua", "GearInfo.lua
                          "List.lua", "Pages/Reputation.lua",
                          "Pages/Skills.lua", "Pages/PvP.lua", "Pages/Statistics.lua", "Pages/Currency.lua",
                          "Options.lua", "Module.lua" }
-stub.NPC_FILES = { "Defaults.lua", "Data.lua", "Shop.lua", "Train.lua", "Window.lua", "Scene.lua", "Popups.lua", "Options.lua", "Module.lua" }
+stub.NPC_FILES = { "Defaults.lua", "Data.lua", "Shop.lua", "Train.lua", "Window.lua", "Scene.lua", "Popups.lua", "Repair.lua", "Options.lua", "Module.lua" }
 stub.BOOK_FILES = { "Defaults.lua", "TalentData.lua", "RetailTrees.lua", "Arrows.lua", "Spend.lua", "Talents.lua", "RetailPage.lua", "Hero.lua", "Specs.lua", "PvpTalents.lua", "LoadoutString.lua", "Builds.lua", "Loadouts.lua", "SpellData.lua", "RetailSpells.lua", "Cast.lua", "Spells.lua", "Groups.lua", "Training.lua", "Fight.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.INSPECT_FILES = { "Defaults.lua", "Model.lua", "Gear.lua", "RetailTalents.lua", "Talents.lua", "Pvp.lua", "GuildCard.lua", "Stats.lua", "StatsPanel.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "Share.lua", "Spells.lua", "List.lua", "Recipe.lua", "Make.lua", "View.lua", "Key.lua", "Track.lua", "Window.lua", "Swap.lua", "Options.lua", "Module.lua" }
@@ -5780,7 +5889,7 @@ stub.ACHIEVEMENTS_FILES = { "Defaults.lua", "Data.lua", "Scan.lua", "Rows.lua", 
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "DataRetail.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
-stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadExtra.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
+stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Flyouts.lua", "Small.lua", "PadSkin.lua", "PadBars.lua", "PadClicks.lua", "PadExtra.lua", "PadHud.lua", "PadWheel.lua", "Bars.lua",
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
 stub.MODULE_FILES = { "Skyriding.lua", "Defaults.lua", "UnitFrames.lua", "UnitSpec.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
@@ -5925,7 +6034,7 @@ function stub.Load(opts)
     end
     if opts.bags then
         local BG = {}
-        loadFiles("DaylightUI_Bags/", { "Defaults.lua", "Saved.lua", "Items.lua", "Search.lua", "Plugins.lua", "ItemTree.lua", "Categories.lua", "Junk.lua", "QuestNeed.lua", "Repair.lua", "Bags.lua", "Layout.lua", "Stack.lua", "Keep.lua", "Swap.lua", "Window.lua", "Move.lua", "Disenchant.lua", "Guard.lua", "Prep.lua", "Slots.lua", "Bank.lua", "Viewer.lua",
+        loadFiles("DaylightUI_Bags/", { "Defaults.lua", "Saved.lua", "Items.lua", "Search.lua", "Plugins.lua", "ItemTree.lua", "Categories.lua", "Junk.lua", "QuestNeed.lua", "Bags.lua", "Layout.lua", "Stack.lua", "Keep.lua", "Swap.lua", "Window.lua", "Move.lua", "Disenchant.lua", "Guard.lua", "Prep.lua", "Slots.lua", "Bank.lua", "Viewer.lua",
                                         "Currency.lua", "MoneyRoll.lua",
                                         "OpenClose.lua", "Options.lua", "Module.lua" }, "DaylightUI_Bags", BG)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_Bags")
@@ -5952,7 +6061,7 @@ function stub.Load(opts)
     end
     if opts.qol then
         local Q = {}
-        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Battleground.lua", "CombatLog.lua", "TalkingHead.lua", "Keystone.lua", "BattleRes.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
+        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "FlightPathsRetail.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Battleground.lua", "CombatLog.lua", "TalkingHead.lua", "Keystone.lua", "BattleRes.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_QoL")
         stub.qol = Q
     end

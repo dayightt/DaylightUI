@@ -1324,9 +1324,31 @@ end
 
 -- Footer free slots and money (plus the window's own pieces). Only while shown;
 -- opening fills the footer (FillDirty).
+local updateFooter
 function Window.UpdateFooter(f)
     f = f or ns.window
     if not f or not f:IsShown() then return end
+    -- The junk, the cheapest one and the shards all ask about the same slots.
+    ns.Items.HoldInfo(true)
+    DUI.SafeCall(updateFooter, f)
+    ns.Items.HoldInfo(false)
+end
+
+local function paintMoney(f)
+    if f.spec.updateFooter then
+        f.spec.updateFooter(f)
+    else
+        f.money:SetText(DUI.Widgets.Money(GetMoney and GetMoney() or 0))
+    end
+    if ns.Currency then ns.Currency.Update(f) end
+end
+
+-- Gold or a currency changed and no item did, so no slot is read.
+function Window.UpdateMoney(f)
+    if f and f:IsShown() then paintMoney(f) end
+end
+
+updateFooter = function(f)
     -- For the bag, count plain bags only (a profession bag only holds its own item
     -- type), so the count and its color match the data text. After it, each
     -- profession bag type's free slots in that type's color (the accent if it has
@@ -1350,12 +1372,7 @@ function Window.UpdateFooter(f)
     end
     DUI.Style.InkText(f.free, role)
     Window.UpdateFreeBar(f, free, total, role)
-    if f.spec.updateFooter then
-        f.spec.updateFooter(f)
-    else
-        f.money:SetText(DUI.Widgets.Money(GetMoney and GetMoney() or 0))
-    end
-    if ns.Currency then ns.Currency.Update(f) end
+    paintMoney(f)
     Window.UpdateSell(f)
     if bag then
         ns.Junk.MarkCheapest(f)
@@ -1560,7 +1577,10 @@ function Window.FillDirty(f)
     if f.cdDirty and not all then
         for _, s in ipairs(f.set.Slots()) do ns.Items.FillCooldown(s.button) end
     end
-    f.dirtyAll, f.cdDirty = false, false
+    if f.tintDirty and not all then
+        for _, s in ipairs(f.set.Slots()) do ns.Items.Retint(s.button, f.tintDirty == "all") end
+    end
+    f.dirtyAll, f.cdDirty, f.tintDirty = false, false, nil
     wipe(dirty)
     Window.UpdateFooter(f)
 end
@@ -1753,12 +1773,18 @@ function ns.BagsChanged(bags) for _, f in ipairs(ns.windows) do Window.Changed(f
 
 -- Re-checks usability and updates only the red tint (no fill). Out of combat
 -- every slot (learning a recipe turns its other copies red, unlearning a skill
--- turns gear red); in combat only red slots and recipes (Items.Retint).
+-- turns gear red); in combat only red slots and recipes (Items.Retint). A closed
+-- window is marked and done later, like its cooldowns.
 function ns.RecheckUnusable()
     local all = not ns.Items.InCombat()
     for _, f in ipairs(ns.windows) do
         if not f.spec.still then
-            for _, s in ipairs(f.set.Slots()) do ns.Items.Retint(s.button, all) end
+            if f:IsShown() then
+                for _, s in ipairs(f.set.Slots()) do ns.Items.Retint(s.button, all) end
+            else
+                f.tintDirty = (all or f.tintDirty == "all") and "all" or "red"
+                if ns.Prep then ns.Prep.TintDirtied(f) end
+            end
         end
     end
 end
@@ -1849,8 +1875,8 @@ local function registerEvents()
             Window.Settle(f)
         end
     end)
-    DUI.RegisterEvent("PLAYER_MONEY", function() for _, f in ipairs(ns.windows) do Window.UpdateFooter(f) end end)
-    DUI.RegisterEvent("CURRENCY_DISPLAY_UPDATE", function() if ns.window then Window.UpdateFooter(ns.window) end end)
+    DUI.RegisterEvent("PLAYER_MONEY", function() for _, f in ipairs(ns.windows) do Window.UpdateMoney(f) end end)
+    DUI.RegisterEvent("CURRENCY_DISPLAY_UPDATE", function() Window.UpdateMoney(ns.window) end)
 end
 
 -- The bag
@@ -1962,7 +1988,6 @@ function ns.Build(mod)
         ns.ItemTree.Register()
         ns.Move.Register()
         ns.Guard.Register()
-        ns.Repair.Register()
         ns.Layout.Register()
         ns.Keep.Register()
         -- This addon's search decides what dims; the game's own search stays empty.

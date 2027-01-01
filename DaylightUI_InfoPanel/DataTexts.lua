@@ -761,9 +761,17 @@ function DT.ClockHint()
     hint(alarmRinging() and L["Click: turn the alarm off"] or L["Click: alarm and stopwatch"])
 end
 
+-- On a controller the map opens only through the game's own quest log button
+-- (DT.WindowOver): opened from here, the game refuses its own buttons after it.
 local function openMap()
-    if InCombatLockdown() then return end
+    if InCombatLockdown() or padUI() then return end
     call(api("C_Map", "OpenWorldMap"))
+end
+
+local function mapHint()
+    if padUI() and not DT.OpenClick("map") then return end
+    gap()
+    hint(InCombatLockdown() and L["Click: world map (after combat)"] or L["Click: world map"])
 end
 
 -- ---------------------------------------------------------------------
@@ -1138,9 +1146,11 @@ end
 -- A hidden button still takes the click (the chat hides the quick join one,
 -- which opens friends while it has no toast up).
 DT.OPENS = { character = "CharacterMicroButton", bags = "MainMenuBarBackpackButton", social = "QuickJoinToastButton",
-             clock = "TimeManagerClockButton" }
+             clock = "TimeManagerClockButton", map = "QuestLogMicroButton" }
 -- The /click for a window, or nil when the game didn't make its button.
 function DT.OpenClick(kind)
+    -- With a mouse the text opens the map by itself, on the zone you're in.
+    if kind == "map" and not (DUI.Pad and DUI.Pad.On()) then return nil end
     local name = DT.OPENS[kind]
     if not name or type(_G[name]) ~= "table" then return nil end
     return "/click " .. name
@@ -1178,7 +1188,8 @@ end
 -- ---------------------------------------------------------------------
 
 DT.statLast = {}
-local STAT_EVENTS = { "UNIT_STATS", "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER", "COMBAT_RATING_UPDATE",
+local STAT_UNIT_EVENTS = { "UNIT_STATS", "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER" }   -- the player's only
+local STAT_EVENTS = { "COMBAT_RATING_UPDATE",
     "SPELL_POWER_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_LEVEL_UP" }
 
 -- The class's main stat group (attack, ranged or spell), as the sheet picks it.
@@ -1621,10 +1632,9 @@ DT.TEXTS = {
             local zone, sub = call(_G.GetZoneText), call(_G.GetSubZoneText)
             tipTitle(type(zone) == "string" and zone ~= "" and zone or L["Location"])
             if type(sub) == "string" and sub ~= "" then hint(sub) end
-            gap()
-            hint(InCombatLockdown() and L["Click: world map (after combat)"] or L["Click: world map"])
+            mapHint()
         end,
-        click = openMap },
+        click = openMap, opens = "map" },
     coords = { name = "Coordinates", poll = true,
         text = function()
             local x, y = DT.ReadCoords()
@@ -1635,10 +1645,9 @@ DT.TEXTS = {
             tipTitle(L["Coordinates"])
             local zone = call(_G.GetMinimapZoneText)
             if type(zone) == "string" then hint(zone) end
-            gap()
-            hint(InCombatLockdown() and L["Click: world map (after combat)"] or L["Click: world map"])
+            mapHint()
         end,
-        click = openMap },
+        click = openMap, opens = "map" },
     combat = { name = "Combat", events = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }, onEvent = fightEvent,
         text = function()
             local s = DT.InFight() and value(L["In combat"], DT.BAD) or value(L["Out of combat"], DT.GOOD)
@@ -1724,7 +1733,7 @@ DT.TEXTS = {
             end
         end,
         click = professionsClick },
-    crit = { name = "Critical strike", events = STAT_EVENTS,
+    crit = { name = "Critical strike", events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
         text = function()
             local g = DT.CritGroup()
             return statText(L["Crit"], DT.ReadStat(g, CRIT[g]))
@@ -1750,7 +1759,7 @@ DT.TEXTS = {
                 DT.Redraw("crit")
             end)
         end },
-    ap = { name = "Attack power", events = STAT_EVENTS,
+    ap = { name = "Attack power", events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
         text = function()
             local g = DT.APGroup()
             return statText(L["AP"], DT.ReadStat(g, AP[g]))
@@ -1775,13 +1784,13 @@ DT.TEXTS = {
                 DT.Redraw("ap")
             end)
         end },
-    sp = { name = "Spell power", events = STAT_EVENTS,
+    sp = { name = "Spell power", events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
         text = function() return statText(L["SP"], DT.ReadStat("spell", "sp")) end,
         tip = function()
             statTip(L["Spell power"], { { L["Spell power"], "spell", "sp" }, { L["Healing"], "spell", "heal" } })
         end,
         click = openCharacter, opens = "character" },
-    hit = { name = "Chance to hit", events = STAT_EVENTS,
+    hit = { name = "Chance to hit", events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
         text = function() return statText(L["Hit"], DT.ReadStat("attack", "hit")) end,
         tip = function() statTip(L["Chance to hit"], { { L["Chance to hit"], "attack", "hit" } }) end,
         click = openCharacter, opens = "character" },
@@ -1897,7 +1906,7 @@ DT.TEXTS = {
 -- Retail's stats: the character sheet's second group. The classic ones aren't there.
 if DUI.IS_RETAIL then
     local function stat(name, id)
-        return { name = name, events = STAT_EVENTS,
+        return { name = name, events = STAT_EVENTS, unitEvents = STAT_UNIT_EVENTS,
             text = function() return statText(name, DT.ReadStat("enhancements", id)) end,
             tip = function() statTip(name, { { name, "enhancements", id } }) end,
             click = openCharacter, opens = "character" }

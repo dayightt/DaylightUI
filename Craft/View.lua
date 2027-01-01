@@ -157,9 +157,11 @@ function View.Build()
     DUI.RegisterEvent("TRADE_SKILL_LIST_UPDATE", function() View.Soon(0) end)
     -- Only an item the list waits for (Data.Arrived): this event comes for every
     -- item anywhere, and reading the whole list for each one stuttered.
-    DUI.RegisterEvent("GET_ITEM_INFO_RECEIVED", function(_, itemID, success)
+    local function arrived(_, itemID, success)
         if open() and ns.Data.Arrived(itemID, success) then View.Soon(View.ITEM_WAIT) end
-    end)
+    end
+    DUI.RegisterEvent("GET_ITEM_INFO_RECEIVED", arrived)
+    DUI.RegisterEvent("ITEM_DATA_LOAD_RESULT", arrived)
     View.Apply()
     return f
 end

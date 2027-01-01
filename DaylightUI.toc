@@ -12,7 +12,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 3.4
+## Version: 3.5.3
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -168,6 +168,7 @@ Npc\Train.lua
 Npc\Window.lua
 Npc\Scene.lua
 Npc\Popups.lua
+Npc\Repair.lua
 Npc\Options.lua
 Npc\Module.lua
 Book\Defaults.lua

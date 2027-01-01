@@ -926,6 +926,12 @@ local function kinds(p, kind)
     return out
 end
 
+-- The quiet line under an item's name, on one line and without its colors.
+local function factsOf(head)
+    local s = head.sub and stub.Text(head.sub) or ""
+    return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("\n", " · "))
+end
+
 T.test("rich tooltip: an item's card, as the board lays it out", function()
     local _, Panel = login("rich")
     items()
@@ -1484,6 +1490,22 @@ T.test("rich tooltip: a sell price line another addon rewrote keeps its coins", 
     local foot = rows[#rows]
     T.truthy(stub.Text(foot.label):find("51|r / 55", 1, true), "the durability line")
     T.eq(stub.Text(foot.value), "1g 25s", "the coins from its right side")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Over a stack DaylightMogul prices all of it and says so on every line, the
+-- vendor's too ("Vendor price x20"). The foot kept the coins but not the count.
+T.test("rich tooltip: a rewritten sell price line keeps the count it is for", function()
+    local _, Panel = login("rich")
+    items()
+    local function foot(label)
+        fillItem(GameTooltip, "cloth", { "Firefin Snapper", "Crafting Reagent", { label, "1s" } }, nil, { [3] = 11 })
+        local rows = kinds(Panel.Get(GameTooltip), "row")
+        return rows[#rows]
+    end
+    T.eq(stub.Text(foot("Vendor price x20").label), "Vendor x20")
+    T.eq(stub.Text(foot("Vendor price x20").value), "1s", "the stack's coins")
+    T.eq(stub.Text(foot("Vendor price").label), "Vendor", "one item reads as before")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2354,6 +2376,36 @@ T.test("rich tooltip: a mob in a restricted dungeon keeps its creature type tag"
     T.truthy(list:find("HOSTILE", 1, true) and list:find("ELITE", 1, true), "beside the others: " .. list)
     local kindTag = p.items[1].tags[#p.items[1].tags]
     T.truthy(kindTag:GetWidth() > 0 and not issecretvalue(kindTag:GetWidth()), "a tag the card can measure")
+    stub.SetRestriction("Map", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("rich tooltip: a hidden creature type's box holds the longest name it can be", function()
+    local _, Panel = login("rich")
+    local W = DaylightUI.Widgets
+    local function kindTag(u)
+        stub.units.mouseover = u
+        local tip = hoverRestricted(u.name, "Level " .. u.level)
+        local tags = Panel.Get(tip).items[1].tags
+        return tags[#tags]
+    end
+    stub.SetRestriction("Map", true)
+    local ruler = CreateFrame("Frame"):CreateFontString()
+    local function need(tag, word)
+        ruler:SetFont(tag.text:GetFont())
+        ruler:SetText(word)
+        return ruler:GetStringWidth() + 2 * W.TAG_PAD - 1
+    end
+    local pet = kindTag({ name = "Musical Gustjumper", isPlayer = false, reaction = 5, level = 60, canAttack = false,
+        health = 1, maxHealth = 1, creatureType = "Non-combat Pet", creatureTypeID = 12,
+        identityHidden = true })
+    T.truthy(issecretvalue(pet.text.__text), "the kind is secret, not " .. tostring(stub.Text(pet.text)))
+    local petWidth = pet:GetWidth()
+    T.truthy(petWidth >= need(pet, "Non-combat Pet"), "the pet's words fit: " .. petWidth)
+    local mob = kindTag({ name = "Krol'dok Brute", isPlayer = false, reaction = 2, level = 41, canAttack = true,
+        health = 90, maxHealth = 100, creatureType = "Humanoid", creatureTypeID = 7 })
+    T.truthy(mob:GetWidth() >= need(mob, "Humanoid"), "a mob's too")
+    T.truthy(mob:GetWidth() < petWidth, "without room for a pet's longer name")
     stub.SetRestriction("Map", false)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -3813,6 +3865,37 @@ T.test("other addons: a title over its own lines is a heading, a rule between ad
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Pawn's rows: a colored name with its value on the same line, so the first one is
+-- no title over the rest.
+local PAWN = {
+    "|cffffffffProtection - General Tanking: |r|cff00ff00+32%|r",
+    "|cfff48cbaProtection - Raid Tanking: |r|cff00ff00+31%|r",
+    "|cfff48cbaRetribution - General DPS: |r|cff00ff00+56%|r",
+}
+T.test("other addons: the first of several name and value rows looks like the rest", function()
+    for first = 2, 3 do
+        foreignLogin()
+        local p = withAddon({ "Avenguard Helm" }, function(t)
+            for i = first, 3 do t:AddLine(PAWN[i]) end
+            t:AddLine(PAWN[1])
+        end)
+        local kinds = {}
+        for _, item in ipairs(afterRule(p)) do kinds[#kinds + 1] = item.kind end
+        for i, kind in ipairs(kinds) do T.eq(kind, kinds[#kinds], "row " .. i .. " looks like the last") end
+        T.eq(#kinds, 5 - first, "every row is there")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
+T.test("other addons: a name and value row is no heading on retail either", function()
+    stub.Load({ game = "retail", tooltip = true })
+    local lines = {}
+    for i, words in ipairs(PAWN) do lines[i] = { left = words } end
+    T.falsy(stub.tooltip.RichForeign.Heading(lines, 2, 3, {}, true), "a value on the line")
+    T.truthy(stub.tooltip.RichForeign.Heading({ { left = "|cffffd100Forever Leveling BiS|r" }, lines[2] }, 1, 2, {}, true),
+        "a title still is one")
+end)
+
 T.test("other addons: a white line or a label is never a heading", function()
     foreignLogin()
     local p = withAddon({ "Skinning Knife" }, function(t)
@@ -5246,6 +5329,39 @@ for _, game in ipairs({ "forever", "retail" }) do
         end
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end)
+
+    -- The client's Show stops the game's fade, so a line added late left the
+    -- tooltip up for good, behind whatever button the mouse went to.
+    T.test("rich tooltip: a player's tooltip never stays up once the mouse is on a button, in " .. game, function()
+        for _, fade in ipairs({ true, false }) do
+            onPlayer()
+            DaylightUI:Set("Tooltip", "fadeOut", fade)
+            DaylightUI:Set("general", "motion", false)
+            stub.RunTimers()
+            hover("mouseover", LINES)
+            for _ = 1, 40 do stub.Advance(0.1); update() end
+            T.eq(GameTooltip:GetAlpha(), 1, "up for as long as the mouse is on them")
+            stub.units.mouseover = nil
+            GameTooltip.__unitName, GameTooltip.__unit = nil, nil
+            GameTooltip:AddLine("Late line")
+            GameTooltip:Show()
+            for _ = 1, 25 do stub.Advance(0.1); update() end
+            T.eq(GameTooltip:GetAlpha(), 0, "gone, with the game's fade " .. (fade and "on" or "off"))
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end
+    end)
+
+    T.test("rich tooltip: a list's tooltip about someone not under the mouse stays, in " .. game, function()
+        onPlayer()
+        DaylightUI:Set("general", "motion", false)
+        stub.RunTimers()
+        stub.units.mouseover = nil
+        stub.units.party1 = { name = "Korgan", isPlayer = true, class = "PRIEST", level = 60, health = 80, maxHealth = 100 }
+        hover("party1", LINES)
+        for _ = 1, 40 do stub.Advance(0.1); update() end
+        T.eq(GameTooltip:GetAlpha(), 1, "still up")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
 end
 
 -- Retail writes a player's spec and class on a line of its own ("Arms
@@ -5437,31 +5553,268 @@ T.test("Forever tooltip: the enchant stays where the game put it", function()
     end
 end)
 
-T.test("retail rich tooltip: the upgrade track is a tag after the item level, the enchant drawn under the effects", function()
+T.test("retail rich tooltip: the upgrade track is under the item level, the enchant drawn under the effects", function()
     local function card()
         local p = stub.tooltip.RichPanel.Get(GameTooltip)
-        local tags, texts = {}, {}
+        local texts = {}
         for i = 1, p.count do
             local it = p.items[i]
-            for _, tag in ipairs(it.tags or {}) do tags[#tags + 1] = tag end
             local words = it.fs and stub.Text(it.fs)
             if words then texts[#texts + 1] = words end
         end
-        return tags, texts, table.concat(texts, "\n")
+        return p.items[1], table.concat(texts, "\n")
     end
     local show = itemWorld("retail", "rich")
     show(dagger())
-    local tags, _, all = card()
-    T.eq(stub.Text(tags[1].text), "ILVL 334")
-    T.eq(stub.Text(tags[2].text), "MYTH 6/6")
-    T.rgb({ tags[2].text:GetTextColor() }, DaylightUI.Char.GearRow.TRACKS[978], "the track's color, as on the character window")
+    local head, all = card()
+    T.eq(stub.Text(head.number), "334")
+    T.eq(stub.Text(head.cap), "Myth 6/6")
+    T.rgb({ head.cap:GetTextColor() }, DaylightUI.Char.GearRow.TRACKS[978], "the track's color, as on the character window")
     T.isnil(all:find("Upgrade Level", 1, true), "not said twice")
     local equip, enchant = all:find("Your heals mend", 1, true), all:find("Enchanted", 1, true)
     T.truthy(equip and enchant and equip < enchant, "drawn below the effects")
-    -- With the item level tag off, the track stays with the small facts.
+    -- With the item level off, the track stays with the small facts.
     show = itemWorld("retail", "rich", { ["tags.item.level"] = false })
     show(dagger())
-    tags, _, all = card()
+    head, all = card()
     T.truthy(all:find("Upgrade Level: Myth 6/6", 1, true), "still on the card")
-    for _, tag in ipairs(tags) do T.truthy(stub.Text(tag.text) ~= "MYTH 6/6") end
+    T.falsy(head.number or head.cap)
+end)
+
+-- An item card's top: its level big at the right, the rest one quiet line,
+-- and a row for each socket. Retail only: Forever keeps its row of tags.
+local function gearWorld(game, without)
+    stub.Load({ game = game, tooltip = true, before = function()
+        world()
+        if game == "retail" then require("retailworld").Player({ class = "DRUID", spec = 1 }) end
+        _G.ITEM_SOULBOUND, _G.ITEM_UNIQUE_EQUIPPABLE, _G.ITEM_UNIQUE = "Soulbound", "Unique-Equipped", "Unique"
+        _G.INVTYPE_FINGER, _G.ITEM_SOCKETABLE = "Finger", "<Shift Right Click to Socket>"
+        _G.TOY, _G.ITEM_TOY_ONUSE, _G.ITEM_SPELL_KNOWN = "Toy", "Use: Adds this toy to your Toy Box.", "Already known"
+        _G.COLLECTED, _G.NOT_COLLECTED = "Collected", "Not Collected"
+        _G.ITEM_COOLDOWN_TOTAL, _G.ITEM_COOLDOWN_TOTAL_MIN = "(%s Cooldown)", "(%d Min Cooldown)"
+        _G.ITEM_SPELL_TRIGGER_ONEQUIP, _G.ITEM_SPELL_TRIGGER_ONUSE = "Equip:", "Use:"
+        _G.ITEM_UPGRADE_TOOLTIP_FORMAT_STRING = "Upgrade Level: %s %d/%d"
+        _G.ITEM_LEVEL = "Item Level %d"
+    end })
+    for k, v in pairs(without or {}) do DaylightUI:Set("Tooltip", k, v) end
+    stub.Advance(0.1)
+    items()
+    stub.items.ring = { id = 501, quality = 4, kind = "Armor", sub = "Miscellaneous", equip = "INVTYPE_FINGER",
+        icon = 135100, class = 4, subClass = 0, level = 334 }
+    stub.items.doll = { id = 502, quality = 2, kind = "Consumable", sub = "Other", icon = 135101, class = 0, subClass = 8 }
+    return stub.tooltip.RichPanel
+end
+
+local function bareText(fs) return fs and (stub.Text(fs) or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or nil end
+local function wholeCard(p)
+    local out = {}
+    for i = 1, p.count do
+        for _, k in ipairs({ "title", "number", "cap", "sub", "fs", "label", "value" }) do
+            local it = p.items[i]
+            if type(it[k]) == "table" and it[k].GetText then out[#out + 1] = bareText(it[k]) end
+        end
+    end
+    return table.concat(out, "\n")
+end
+
+-- A ring's lines as the game sends them: text, color, and what the line is.
+local function ringLines(sockets, hint)
+    local list = { { "Alluring Bubbleband", nil, EPIC }, "Soulbound", "Unique-Equipped", { "Finger", nil }, "+2,199 Stamina" }
+    local data = { {}, { type = 20 }, {}, { type = 21 }, {} }
+    for _, s in ipairs(sockets) do list[#list + 1] = s[1]; data[#data + 1] = s[2] end
+    list[#list + 1] = { "+316 Haste", nil, { 0, 1, 0 } }; data[#data + 1] = {}
+    list[#list + 1] = { "Enchanted: Silvermoon's Alacrity", nil, { 0, 1, 0 } }; data[#data + 1] = { type = 15 }
+    if hint then list[#list + 1] = { "<Shift Right Click to Socket>", nil, { 0, 1, 0 } }; data[#data + 1] = {} end
+    list[#list + 1] = "Requires Level 90"; data[#data + 1] = {}
+    return list, data
+end
+local GEM = { "+16 Haste & +7 Mastery", { type = 3, gemIcon = 7001 } }
+local HOLE = { "Prismatic Socket", { type = 3, socketType = "Prismatic" } }
+
+for _, game in ipairs({ "retail" }) do
+    T.test(game .. " rich item: the level big at the right, the rest one quiet line", function()
+        local Panel = gearWorld(game)
+        local list, data = ringLines({})
+        fillItem(GameTooltip, "ring", list, nil, nil, nil, data)
+        local head = Panel.Get(GameTooltip).items[1]
+        T.eq(head.tags and #head.tags or 0, 0, "no tags")
+        T.eq(bareText(head.number), "334")
+        T.eq(bareText(head.cap), "Item level", "no upgrade track: the number says what it is")
+        T.eq(({ head.number:GetPoint(1) })[1], "TOPRIGHT")
+        T.truthy(head.number.size > head.title.size, "bigger than the name")
+        local sub = bareText(head.sub):gsub("\n", " · ")
+        T.eq(sub, "Finger · Soulbound · Unique-Equipped", "Miscellaneous says nothing about a ring")
+        T.falsy(bareText(head.sub):find("·%s*\n"), "no dot left hanging at a line's end")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+
+    T.test(game .. " rich item: a socketed gem has a row with its picture, stats and name", function()
+        local Panel = gearWorld(game)
+        local asked, name = 0, nil
+        C_Item.GetItemGem = function(link, i)
+            asked = asked + 1
+            T.eq(link, "ring"); T.eq(i, 1)
+            if name then return name, "item:7" end
+        end
+        local list, data = ringLines({ GEM }, true)
+        local function fill() fillItem(GameTooltip, "ring", list, nil, nil, nil, data); update() end
+        fill()
+        local p = Panel.Get(GameTooltip)
+        local row = kinds(p, "socket")[1]
+        T.truthy(row, "a row of its own")
+        T.eq(bareText(row.fs), "+16 Haste & +7 Mastery")
+        T.eq(row.icon.art:GetTexture(), 7001, "the gem's own picture")
+        T.eq(select(2, wholeCard(p):gsub("%+16 Haste", "")), 1, "said once, not among the ring's stats")
+        T.eq(bareText(row.sub), "Shift Right Click to Socket", "the game's hint on the row")
+        -- The client loads the gem's name a moment later: the next refill shows it.
+        name = "Quick Peridot"
+        fill()
+        row = kinds(Panel.Get(GameTooltip), "socket")[1]
+        T.eq(bareText(row.sub), "Quick Peridot\nShift Right Click to Socket")
+        -- A name that never comes isn't asked for forever.
+        name = nil
+        GameTooltip:Hide()
+        for _ = 1, 40 do fill() end
+        local n = asked
+        for _ = 1, 10 do fill() end
+        T.eq(asked, n, "gave up")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+
+    T.test(game .. " rich item: an empty socket and its hint share a row, two sockets stay apart", function()
+        local Panel = gearWorld(game)
+        C_Item.GetItemGem = function(_, i) T.eq(i, 1, "only a filled socket is asked for"); return "Quick Peridot", "item:7" end
+        local list, data = ringLines({ GEM, HOLE }, true)
+        fillItem(GameTooltip, "ring", list, nil, nil, nil, data)
+        local rows = kinds(Panel.Get(GameTooltip), "socket")
+        T.eq(#rows, 2)
+        T.eq(bareText(rows[1].sub), "Quick Peridot")
+        T.eq(bareText(rows[2].fs), "Empty prismatic socket")
+        T.rgb({ rows[2].fs:GetTextColor() }, DaylightUI.Style.INK.WARN)
+        T.eq(rows[2].icon.art:GetTexture(), "Interface\\ItemSocketingFrame\\UI-EmptySocket-Prismatic")
+        T.eq(bareText(rows[2].sub), "Shift Right Click to Socket", "the hint sits on the empty one")
+        -- The game not saying what's in it (a picture that reads secret): its words alone, never "Empty".
+        list, data = ringLines({ { GEM[1], { type = 3, gemIcon = stub.Secret(7001) } } })
+        fillItem(GameTooltip, "ring", list, nil, nil, nil, data)
+        update()
+        T.eq(bareText(kinds(Panel.Get(GameTooltip), "socket")[1].fs), GEM[1])
+        -- The older way: the gem's name on the line, what it does on the next.
+        list, data = ringLines({ { "Tigerseye", { type = 3, gemIcon = 7002 } }, { "+4 Strength", { type = 30 } } })
+        fillItem(GameTooltip, "ring", list, nil, nil, nil, data)
+        update()
+        rows = kinds(Panel.Get(GameTooltip), "socket")
+        T.eq(#rows, 1)
+        T.eq(bareText(rows[1].fs), "+4 Strength")
+        T.eq(bareText(rows[1].sub), "Tigerseye")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+
+    T.test(game .. " rich item: with effects hidden a gem still shows, and another gem with the same words redraws", function()
+        local Panel = gearWorld(game, { ["pieces.item.effects"] = false })
+        C_Item.GetItemGem = function() return "Quick Peridot", "item:7" end
+        local list, data = ringLines({ GEM })
+        fillItem(GameTooltip, "ring", list, nil, nil, nil, data)
+        T.eq(#kinds(Panel.Get(GameTooltip), "socket"), 1)
+        list, data = ringLines({ { GEM[1], { type = 3, gemIcon = 7009 } } })
+        fillItem(GameTooltip, "ring", list, nil, nil, nil, data)
+        update()
+        T.eq(kinds(Panel.Get(GameTooltip), "socket")[1].icon.art:GetTexture(), 7009)
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+
+    T.test(game .. " rich item: a toy says Toy and whether you have it", function()
+        local Panel = gearWorld(game)
+        local have = true
+        _G.C_ToyBox = _G.C_ToyBox or {}
+        C_ToyBox.GetToyInfo = function(id) if id == 502 then return id, "Tiny Green Ragdoll", 135101 end end
+        _G.PlayerHasToy = function(id) return id == 502 and have end
+        local function fill()
+            local list = { { "Tiny Green Ragdoll", nil, { 0.12, 1, 0 } }, "Soulbound", "Unique",
+                { "Use: Adds this toy to your Toy Box.", nil, { 0, 1, 0 } }, { "Place a Tiny Green Ragdoll. (30 Min Cooldown)", nil, { 0, 1, 0 } }, "Toy" }
+            if have then list[#list + 1] = { "Already known", nil, { 1, 0.125, 0.125 } } end
+            GameTooltip:Hide()
+            fillItem(GameTooltip, "doll", list)
+            update()
+            return Panel.Get(GameTooltip)
+        end
+        local p = fill()
+        local head, all = p.items[1], wholeCard(p)
+        T.eq(factsOf(head), "Toy · Soulbound · Unique")
+        T.eq(bareText(head.cap), "Collected")
+        T.rgb({ head.cap:GetTextColor() }, DaylightUI.Style.INK.GOOD)
+        T.truthy(stub.Text(head.number):find("ui-check", 1, true), "a check, not a letter the font may lack")
+        T.falsy(all:find("Already known", 1, true) or all:find("Adds this toy", 1, true), "the header said so: " .. all)
+        T.truthy(all:find("Use: Place a Tiny Green Ragdoll.\n30 Min Cooldown", 1, true), all)
+        have = false
+        p = fill()
+        head, all = p.items[1], wholeCard(p)
+        T.eq(bareText(head.cap), "Not Collected")
+        T.rgb({ head.cap:GetTextColor() }, DaylightUI.Style.INK.WARN)
+        T.truthy(all:find("Adds this toy", 1, true), "what a click does, while you don't have it")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+T.test("retail rich item: the track sits under the level in its color, stats together, Heroic readable", function()
+    local Panel = gearWorld("retail")
+    local list, data = ringLines({ GEM })
+    table.insert(list, 2, "Upgrade Level: Myth 6/6"); table.insert(data, 2, { type = 32 })
+    table.insert(list, "|cnGREEN_FONT_COLOR:Heroic|r"); table.insert(data, {})
+    fillItem(GameTooltip, "ring", list, nil, nil, nil, data)
+    local p = Panel.Get(GameTooltip)
+    T.eq(bareText(p.items[1].cap), "Myth 6/6")
+    local at = {}
+    for i = 1, p.count do
+        local it = p.items[i]
+        local t = it.fs and bareText(it.fs) or it.kind
+        for _, w in ipairs({ "Stamina", "+316", "Enchanted", "rule", "+16", "Heroic" }) do
+            if t:find(w, 1, true) and not at[w] then at[w] = i end
+        end
+        if t == "Heroic" then T.rgb({ it.fs:GetTextColor() }, DaylightUI.Style.INK.GOOD) end
+    end
+    T.truthy(at.Stamina < at["+316"] and at["+316"] < at.rule, "every stat above the first line")
+    T.truthy(at.rule < at["+16"] and at["+16"] < at.Enchanted and at.Enchanted < at.Heroic, "then the gem, then the enchant")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail rich item: a long name beside the level gets every line it needs", function()
+    local Panel = gearWorld("retail")
+    fillItem(GameTooltip, "ring", { { "Green Hills of Stranglethorn Valley Collected Works - Page 6", nil, EPIC }, "Soulbound" })
+    local head = Panel.Get(GameTooltip).items[1]
+    T.eq(head.title:GetMaxLines(), 4)
+    local _, _, _, _, top = head.sub:GetPoint(1)
+    local _, _, _, _, ttop = head.title:GetPoint(1)
+    T.truthy(-top - -ttop >= 4 * head.title.size, "the quiet line sits under them all")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Retail's tidier item card never reaches Forever.
+T.test("Forever rich item: the tags stay, no big number, socket rows or toy header", function()
+    local Panel = gearWorld("forever")
+    local asked = 0
+    C_Item.GetItemGem = function() asked = asked + 1; return "Quick Peridot", "item:7" end
+    _G.C_ToyBox = _G.C_ToyBox or {}
+    C_ToyBox.GetToyInfo = function(id) return id, "Tiny Green Ragdoll", 135101 end
+    _G.PlayerHasToy = function() return true end
+    local function words(head)
+        local out = {}
+        for i, tag in ipairs(head.tags or {}) do out[i] = stub.Text(tag.text) end
+        return table.concat(out, ", ")
+    end
+    local list, data = ringLines({ GEM, HOLE }, true)
+    fillItem(GameTooltip, "ring", list, nil, nil, nil, data)
+    update()
+    local p = Panel.Get(GameTooltip)
+    local head = p.items[1]
+    T.eq(words(head), "ILVL 334, FINGER, MISCELLANEOUS, SOULBOUND, UNIQUE-EQUIPPED")
+    T.falsy(head.number or head.cap or head.sub, "nothing of the new header")
+    T.eq(#kinds(p, "socket"), 0)
+    T.eq(asked, 0, "no gem asked for")
+    fillItem(GameTooltip, "doll", { { "Tiny Green Ragdoll", nil, { 0.12, 1, 0 } }, "Soulbound",
+        { "Already known", nil, { 1, 0.125, 0.125 } } })
+    update()
+    head = Panel.Get(GameTooltip).items[1]
+    T.eq(words(head), "CONSUMABLE · OTHER, SOULBOUND")
+    T.falsy(head.number or head.cap or head.sub)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

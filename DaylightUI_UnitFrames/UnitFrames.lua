@@ -4983,13 +4983,16 @@ function UF.UpdateThreat(f)
     if isSecret(status) or isSecret(tanking) then
     -- A boss: the numbers are secret, but the state can stay plain.
         local level = DUI.Threat.Level("player", f.unitToken)
-        if level == "aggro" or (level == "warn" and grouped) then
-            UF.ApplyThreat(f, level)
-        elseif isSecret(tanking) and level == nil then
+        if isSecret(tanking) and level == nil then
             -- Only the "is tanking" answer is usable, straight into the setters.
+            -- It can't be compared, so it is handed over every time.
             UF.ApplyThreat(f, nil, tanking)
         else
-            UF.ApplyThreat(f, nil)
+            local lit = (level == "aggro" or (level == "warn" and grouped)) and level or nil
+            if not sameThreat(f, lit, "secret") then
+                UF.ApplyThreat(f, lit)
+                keepThreat(f, lit, "secret")
+            end
         end
         UF.ShowThreatTag(f, grouped and scaled or nil)
         return
@@ -6911,8 +6914,26 @@ function secretAlpha(f, cap, whole)
     if not f.fadeOf then DUI.Fade.Whole(f, "full", whole == true) end
 end
 
+-- In a group bigger than this, tiles fade piece by piece. Drawn as one picture,
+-- each tile is a drawing target of its own, and forty took an older graphics
+-- card from 45 fps to 5.
+UF.ONE_PICTURE_MAX = 10
+local crowdGen, crowd
+local function crowded()
+    if crowdGen ~= UF.rosterGen then
+        crowdGen = UF.rosterGen
+        local n = GetNumGroupMembers()
+        crowd = type(n) == "number" and not isSecret(n) and n > UF.ONE_PICTURE_MAX
+    end
+    return crowd
+end
+
 function paintAlpha(f)
     local m = UF.CombatAlpha(f)
+    if f.group and not f.fadeOf and (f.inCrowd == true) ~= crowded() then
+        f.inCrowd = crowd
+        DUI.Fade.NotWhole(f, "crowd", crowd)
+    end
     -- A piece reads its frame's range answer.
     local o = f.fadeOf or f
     local r = o.rangeRead
@@ -7038,6 +7059,7 @@ end
 
 -- instant snaps the bars instead of gliding (the unit itself changed).
 function UF.UpdateAll(f, instant)
+    f.paintedWho = nil
     if f.test then
         UF.ShowSample(f)
         return
@@ -7063,6 +7085,39 @@ function UF.UpdateAll(f, instant)
     UF.UpdateRez(f)
     ns.TileInfo.UpdatePhase(f, instant)
     UF.UpdateRole(f)
+end
+
+-- A target picked with none before it comes in twice at one moment: its event,
+-- then the unit watch showing the frame. The event's handler notes who it just
+-- painted, and the show skips its own pass when that is still who's there. Used
+-- once. A hidden GUID can't be compared, so it is never noted. Whatever would have
+-- redrawn part of the frame but passes hidden ones by clears paintedWho instead.
+function UF.NotePaint(f)
+    f.paintedWho = nil
+    local u = f.unitToken
+    if f.test or type(u) ~= "string" or not UnitExists(u) then return end
+    local who = UnitGUID(u)
+    if isSecret(who) or type(who) ~= "string" then return end
+    f.paintedWho, f.paintedUnit, f.paintedAt = who, u, GetTime()
+end
+
+-- A model given its unit while hidden may not draw once shown, so a frame with one
+-- is always painted again.
+local function wearsModel(f)
+    local p, b = f.portrait, f.backdrop
+    if p and p:IsShown() and p.model and p.model:IsShown() then return true end
+    if type(b) ~= "table" or not f.backdropMode or not b:IsShown() then return false end
+    return type(b.model) == "table" and b.model:IsShown()
+end
+
+function UF.PaintShown(f)
+    local who, u = f.paintedWho, f.unitToken
+    f.paintedWho = nil
+    if who and not f.test and f.paintedUnit == u and f.paintedAt == GetTime() and not wearsModel(f) then
+        local now = UnitGUID(u)
+        if not isSecret(now) and now == who then return end
+    end
+    UF.UpdateAll(f, true)
 end
 
 local UNIT_EVENTS = {
@@ -7252,7 +7307,7 @@ function UF.Wire(f)
     -- Shown means a unit appeared where there was none (a target swap keeps it shown).
     f:HookScript("OnShow", function(self)
         if self.group and self.group.making then return end   -- Group:MakeAhead
-        UF.UpdateAll(self, true)
+        UF.PaintShown(self)
         if self.spec.arrive then ns.Arrive.Start(self) end
     end)
     if f.spec.arrive then

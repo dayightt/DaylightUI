@@ -27,6 +27,12 @@ local function load()
         border.MaximizeMinimizeFrame = CreateFrame("Frame", nil, border)
         border.MaximizeMinimizeFrame.MinimizeButton = CreateFrame("Button", nil, border.MaximizeMinimizeFrame)
         border.MaximizeMinimizeFrame.MaximizeButton = CreateFrame("Button", nil, border.MaximizeMinimizeFrame)
+        -- The controller's focus glow. The map keeps it on its title bar, and shows
+        -- it itself just before its controller buttons (UpdateStateChangeIndicators).
+        map.FocusFrameParent = "BorderFrame"
+        border.FrameGlow = CreateFrame("Frame", nil, border)
+        border.FrameGlow.GlowTexture = border.FrameGlow:CreateTexture()
+        border.FrameGlow:Hide()
         local filter = CreateFrame("Button", nil, map)
         map.WorldMapTrackingOptionsButton = filter
         filter.ResetButton = CreateFrame("Button", nil, filter)
@@ -73,6 +79,39 @@ T.test("map open: no Daylight UI code runs inside the world map while the game s
     T.truthy(stub.skins.MapReveal.frame, "our unexplored areas are on the map")
     local inside = stub.AddonScriptsInside(WorldMapFrame, { "OnShow", "OnHide", "OnSizeChanged", "OnEnable", "OnDisable" })
     T.eq(#inside, 0, "Daylight UI code inside the world map: " .. table.concat(inside, ", "))
+end)
+
+-- A report: closing the map with the controller, "the game blocked
+-- SetPreferredGamepadInteractTarget()". The game shows the glow in the middle of
+-- focusing the map, and puts the map's controller buttons on right after, so
+-- Daylight UI code on the glow's OnShow left those buttons tainted. The glow must
+-- still take the saved opacity, from the game's own notice that the focus moved.
+T.test("map open: the controller's focus glow runs no Daylight UI code, and keeps the saved opacity", function()
+    local getCVar, registry = _G.GetCVar, _G.CVarCallbackRegistry
+    local opacity, glows = "0.4", {}
+    _G.GetCVar = function(k, ...)
+        if k == "GamepadFocusStateOpacity" then return opacity end
+        return getCVar and getCVar(k, ...)
+    end
+    _G.CVarCallbackRegistry = { GetCallbacksByEvent = function(_, kind, event)
+        if kind == 2 and event == "GamepadFocusStateOpacity" then return glows end
+    end }
+    load()
+    local glow = WorldMapFrame.BorderFrame.FrameGlow
+    glows[glow] = function() end
+    QW.ShowLog(true)
+    glow:Show()
+    local inside = stub.AddonScriptsInside(WorldMapFrame.BorderFrame, { "OnShow", "OnHide" })
+    EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+    local alpha = glow:GetAlpha()
+    opacity = "0"
+    EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+    local off = glow:GetAlpha()
+    _G.GetCVar, _G.CVarCallbackRegistry = getCVar, registry
+    T.eq(#inside, 0, "Daylight UI code on the map's title bar: " .. table.concat(inside, ", "))
+    T.eq(alpha, 0.4, "the saved opacity")
+    T.eq(off, 0, "and a changed one, the next time the focus moves")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- The pins and unexplored areas still redraw each time the map opens, from the

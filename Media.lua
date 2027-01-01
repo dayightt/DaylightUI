@@ -238,7 +238,9 @@ function Media.Hook()
             end
         end)
     end
-    if usesShared() then DUI.NotifyStyleChanged() end
+    -- Not when the login painted the core just now: every addon's fonts and bars
+    -- were there already, and the modules were built with them.
+    if usesShared() and not (DUI.Pixel and DUI.Pixel.settled) then DUI.NotifyStyleChanged() end
 end
 
 DUI.RegisterEvent("PLAYER_LOGIN", Media.Hook)

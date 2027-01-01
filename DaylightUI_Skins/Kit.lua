@@ -700,9 +700,11 @@ if R then
 end
 
 -- The controller's focus glow (FrameGlowMixin). Its header piece outlines the
--- game's dialog header, which our windows don't have. The game applies Focus
+-- game's dialog header, which these windows don't have. The game applies Focus
 -- Opacity and Focus Color only when they change, so both are read again each
--- time the glow shows.
+-- time the controller's focus moves (Kit.WatchFocusGlows). Never from the glow's
+-- own OnShow: the world map shows its glow in the middle of its own code, and a
+-- script there left the rest tainted, so closing the map was blocked.
 local function focusCVar(name)
     local get = (type(C_CVar) == "table" and C_CVar.GetCVar) or GetCVar
     if type(get) ~= "function" then return nil end
@@ -739,7 +741,6 @@ function Kit.FocusGlow(frame)
     if not isTable(glow) or not glow.SetAlpha or not once("focusGlow", glow) then return end
     Kit.Hide(glow.HeaderGlowTexture)
     fitFocusGlow(glow)
-    if glow.HookScript then glow:HookScript("OnShow", fitFocusGlow) end
 end
 
 -- Every glow, skinned window or not (the menus too): each one registers with
@@ -1003,6 +1004,18 @@ local function hoverHooks(btn, enter, leave)
     btn:HookScript("OnShow", wire)
 end
 
+-- The frames under the mouse, read once for all the quiet controls each frame.
+-- nil outside that pass, and each control is then asked itself. They're only
+-- compared, never called: the game can hand over forbidden ones.
+local underMouse
+local function mayHaveMouse(btn)
+    if not underMouse then return true end
+    for i = 1, #underMouse do
+        if underMouse[i] == btn then return true end
+    end
+    return false
+end
+
 -- The mouse on a quiet control. Its enter and leave are hooked, but the game wipes
 -- those scripts from some buttons each time it fills a window (the game menu's
 -- pooled ones), so the returned function, called each frame while the window is
@@ -1019,7 +1032,8 @@ local function watchMouse(btn, turn)
     btn:HookScript("OnLeave", function() set(false) end)
     return function(gone)
         if gone then over, focus = false, false; return end
-        local now = btn:IsMouseMotionFocus() == true
+        -- The one that had the mouse is always asked, so it lets go the same frame.
+        local now = (focus or mayHaveMouse(btn)) and btn:IsMouseMotionFocus() == true
         if now == focus then return end
         focus = now
         set(now)
@@ -1130,19 +1144,24 @@ local readPages
 quietPoller:Hide()
 Kit.quietPoller = quietPoller
 quietPoller:SetScript("OnUpdate", function()
+    local foci = type(GetMouseFoci) == "function" and GetMouseFoci() or nil
+    underMouse = type(foci) == "table" and foci or nil
     for host in pairs(quietShown) do
         for control, refresh in pairs(quietOf[host]) do
             if control:IsVisible() then refresh(false) end
         end
         readPages(host)
     end
+    underMouse = nil
 end)
 
 -- Calls fn each time a page inside a quiet window comes into view, a frame
 -- after the game shows it. No script goes on the page.
 local pageShown = setmetatable({}, { __mode = "k" }) -- host -> { page -> { shown, fn } }
 function readPages(host, gone)
-    for page, p in pairs(pageShown[host] or {}) do
+    local pages = pageShown[host]
+    if not pages then return end
+    for page, p in pairs(pages) do
         local now = not gone and page:IsVisible() == true
         if now ~= p.shown then
             p.shown = now

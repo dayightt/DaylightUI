@@ -5,6 +5,8 @@
 --   luajit tools/locale.lua stats             per language: reviewed, draft, missing
 -- The text set is tests/locale_keys.lua's: every L["..."] in a shipped file
 -- plus every text the options window and the setup guide draw from data.
+-- A key with a context (L["Text@@meaning"]) is never listed or counted: its
+-- line is only for a language where the plain text's line is wrong there.
 -- A language file's lines below its "Machine draft" line count as drafts.
 
 package.path = "tests/?.lua;" .. package.path
@@ -17,7 +19,9 @@ local function keySet()
         tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true }
     local keys = K.Walk(DUI, K.Scan())
     local list = {}
-    for k in pairs(keys) do list[#list + 1] = k end
+    for k in pairs(keys) do
+        if not K.Plain(k) then list[#list + 1] = k end
+    end
     table.sort(list)
     return list, keys
 end

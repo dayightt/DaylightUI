@@ -1377,6 +1377,34 @@ T.test("quests tracker: dropped flush on the panel's bottom edge, it hangs under
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("quests tracker: its box dropped flush on the panel's bottom edge hangs there again too", function()
+    load({ quests = { STEW } }, { login = false, infopanel = true, before = QW.panelWorld })
+    local P = stub.infopanel.Panel
+    function P.panel:GetRight() return 1900 end
+    function P.panel:GetBottom() return 700 end
+    stub.FireEvent("PLAYER_LOGIN")
+    DaylightUI:Set("Quests", "box", true)
+    stub.RunTimers()
+    local h, pad = DaylightUIQuestTracker, stub.quests.Tracker.BOX_PAD
+    h.__center = { 1900 - pad[1] - h:GetWidth() / 2, 700 - pad[2] - h:GetHeight() / 2 }
+    DaylightUI.Movers.Save("quests.tracker", true)
+    h.__center = nil
+    T.truthy(DaylightUI.DB.Positions()["quests.tracker"], "saved where it was dropped")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.isnil(DaylightUI.DB.Positions()["quests.tracker"], "the panel's spot again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests tracker: unlock mode lines up its box when that shows, else the list", function()
+    local Tr, _, settle = tracker({ quests = { STEW } })
+    local e = DaylightUI.Movers.Get(Tr.MOVER)
+    T.eq(e.seen(), Tr.view, "no box: the list")
+    DaylightUI:Set("Quests", "box", true)
+    settle()
+    T.eq(e.seen(), Tr.box, "the box")
+end)
+
 -- A player's report: with the meter under the minimap and two meter windows
 -- docked under it, the list stayed right under the folded panel, over the
 -- windows, and didn't move when the meter slid out at a pull. Its spot was the

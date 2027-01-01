@@ -579,7 +579,10 @@ function W.DressButton(b, text)
     -- Off: dimmed and ignores clicks.
     function b.SetOff(on)
         b.off = on and true or nil
-        b:SetEnabled(not on)
+        -- b.staysLive: the D-pad may stand on it from inside one of the game's
+        -- windows, and the game redoes that window's buttons in the same call
+        -- when it goes on or off. It looks off, and its click checks b.off.
+        b:SetEnabled(not on or (b.staysLive == true and DUI.Pad.On()))
         b.Paint()
         b.Light(not on and b:IsMouseOver() == true)
         if b.glowWant or b.glowDriver then b.RefreshGlow() end
@@ -3439,6 +3442,7 @@ function W.Scroll(sf, opts)
         if M then M.Fade(bar, from, to, to > from and M.FAST or M.SLOW) else bar:SetAlpha(to) end
     end
 
+    local thumbAt, thumbY   -- the thumb's height and spot as last placed
     function bar.Update()
         local at, max, view = read()
         bar.max = max
@@ -3453,9 +3457,13 @@ function W.Scroll(sf, opts)
         local h = bar:GetHeight()
         if type(h) ~= "number" or h <= 0 then return end
         local thumbH = math.min(h, math.max(S.minThumb, h * view / (max + view)))
+        local y = -(at / max) * (h - thumbH)
+        -- Asked every poll while the list is on screen, mostly with nothing moved.
+        if thumbH == thumbAt and y == thumbY then return end
+        thumbAt, thumbY = thumbH, y
         bar.thumb:SetHeight(thumbH)
         bar.thumb:ClearAllPoints()
-        bar.thumb:SetPoint("TOP", bar, "TOP", 0, -(at / max) * (h - thumbH))
+        bar.thumb:SetPoint("TOP", bar, "TOP", 0, y)
     end
 
     function bar.Wake()
@@ -4602,7 +4610,7 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
     catcher:Show()
     DUI.Win.KeysOn(catcher, true)
     DUI.Motion.EscapeShown(catcher.escape, true)
-    if fresh then DUI.Motion.SlideIn(menu, 0, up and -W.MENU_DROP or W.MENU_DROP, DUI.Motion.FAST) end
+    if fresh then DUI.Motion.SlideListIn(menu, 0, up and -W.MENU_DROP or W.MENU_DROP, DUI.Motion.FAST) end
     W.menuOwner = owner
 end
 
@@ -6236,11 +6244,13 @@ end
 W.TAG_H, W.TAG_PAD, W.TAG_SLANT = 18, 9, 4
 W.TAG_LINE_GAP = 2 -- between the two lines of a tag too long for one
 W.TAG_FILL = { 1, 1, 1 }
+W.TAG_UNKNOWN = 60 -- room for a word that can't be measured, with no list of what it may be
 
 -- A tag: a short fact in small capitals inside a slanted outline, its text in
 -- the color of what it means (a class, a quality, a school; LABEL for a plain
--- fact). t.Set(text, color, edge) fills it and fits its width; edge tints its
--- outline (nil puts the plain one back, as tags are reused).
+-- fact). t.Set(text, color, edge, among) fills it and fits its width; edge tints
+-- its outline (nil puts the plain one back, as tags are reused). A secret word
+-- can't be measured: among lists the words it can be, and the box fits the widest.
 function W.Tag(parent, font)
     local t = CreateFrame("Frame", nil, parent)
     t:SetHeight(W.TAG_H)
@@ -6259,7 +6269,23 @@ function W.Tag(parent, font)
     -- it, so the text is measured loose and put back in the middle after.
     local function loose() t.text:ClearAllPoints() end
     local function seat() t.text:SetPoint("CENTER", t, "CENTER", 0, 0) end
-    function t.Set(text, color, edge)
+    local ruler
+    local function widest(words)
+        local best = 0
+        for _, word in ipairs(words or {}) do
+            if not ruler then
+                -- Hangs on nothing, so its width never turns secret.
+                ruler = Style.Text(t, SIZE.small, "CENTER", font)
+                ruler:Hide()
+            end
+            ruler:SetText(word)
+            local w = ruler:GetStringWidth()
+            if type(w) == "number" and not DUI.IsSecret(w) then best = math.max(best, w) end
+        end
+        return best > 0 and best or W.TAG_UNKNOWN
+    end
+    function t.Set(text, color, edge, among)
+        t.among = among
         -- Pooled on the tooltip card: a mob's secret creature type left the
         -- text unmeasurable, and every later tag came out the same width.
         -- Clearing it also drops the text's anchor: FitWidth puts it back.
@@ -6278,7 +6304,7 @@ function W.Tag(parent, font)
         t.text:SetWordWrap(false)
         t:SetHeight(W.TAG_H)
         local w = t.text:GetStringWidth()
-        if type(w) ~= "number" or DUI.IsSecret(w) then w = 60 end
+        if type(w) ~= "number" or DUI.IsSecret(w) then w = widest(t.among) end
         if max and w > max - 2 * W.TAG_PAD then
             w = math.max(1, max - 2 * W.TAG_PAD)
             t.text:SetWidth(w)
@@ -7578,7 +7604,7 @@ local function iconKind(f, kind)
     for _, chip in ipairs(f.chips) do chip.SetOn(chip.kind == kind) end
     iconDraw(f)
     f.bar.Update()
-    if DUI.Motion then DUI.Motion.Fade(f.grid, 0, 1, DUI.Motion.FAST) end
+    if DUI.Motion then DUI.Motion.FadeList(f.grid, DUI.Motion.FAST) end
 end
 
 local function iconBuild()

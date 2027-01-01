@@ -68,7 +68,13 @@ local function pin(frame, place)
     places[frame] = place
     if not Map.placeWired then
         Map.placeWired = true
-        for _, event in ipairs(Map.PLACE_EVENTS) do DUI.RegisterEvent(event, soon) end
+        for _, event in ipairs(Map.PLACE_EVENTS) do
+            DUI.RegisterEvent(event, function(_, unit)
+                -- A group member's new spec moves nothing here.
+                if event == "PLAYER_SPECIALIZATION_CHANGED" and ns.Panel.OtherUnit(unit) then return end
+                soon()
+            end)
+        end
         -- Leaving Edit Mode puts frames back at their Edit Mode spots.
         local em = _G.EditModeManagerFrame
         if type(em) == "table" and em.HookScript then em:HookScript("OnHide", soon) end

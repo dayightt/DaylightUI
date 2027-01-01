@@ -332,6 +332,15 @@ local function spellName(b)
     return type(b.name) == "string" and b.name or nil
 end
 
+-- Whether a binding's modifiers hold the game's self-cast key (Alt by default).
+-- With it held the game casts a "spell" click on you, whatever unit the frame
+-- names.
+local function selfCasts(mods)
+    local key = type(GetModifiedClick) == "function" and GetModifiedClick("SELFCAST")
+    if type(key) ~= "string" or key == "" or key == "NONE" then return false end
+    return ("-" .. mods .. "-"):find("-" .. key:lower() .. "-", 1, true) ~= nil
+end
+
 -- The attributes a list produces, in order: { { key, value }, ... }.
 function CC.Attributes(list)
     local out = {}
@@ -345,8 +354,15 @@ function CC.Attributes(list)
             local name = spellName(b)
             local value = name and (b.byName and name
                 or (type(b.rank) == "string" and name .. "(" .. b.rank .. ")") or name) or b.spell
-            out[#out + 1] = { prefix .. "type" .. suffix, "spell" }
-            out[#out + 1] = { prefix .. "spell" .. suffix, value }
+            if type(value) == "string" and selfCasts(b.mods) then
+                -- A macro that names its unit keeps it. The mouse is on the
+                -- clicked frame, so "mouseover" is that frame's unit.
+                out[#out + 1] = { prefix .. "type" .. suffix, "macro" }
+                out[#out + 1] = { prefix .. "macrotext" .. suffix, "/cast [@mouseover] " .. value }
+            else
+                out[#out + 1] = { prefix .. "type" .. suffix, "spell" }
+                out[#out + 1] = { prefix .. "spell" .. suffix, value }
+            end
         end
     end
     for _, a in ipairs(CC.Forwards(list)) do out[#out + 1] = a end

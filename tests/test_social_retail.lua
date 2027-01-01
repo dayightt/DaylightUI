@@ -499,33 +499,171 @@ T.test("social retail: the first Real ID request brings the game's warning, once
     clean()
 end)
 
--- What 3.1 saved for a player who changed nothing, with the game's window still theirs.
-local function from31(game, enabled)
+-- What 3.1 saved for a player who changed nothing (later: saved again by 3.2 or newer).
+local function from31(game, enabled, later)
     local saved = require("release_check").From31("forever")
     for _, p in pairs(saved.profileData) do
+        p.socialRetail1 = later or nil
         p.modules.Social = enabled ~= nil and { enabled = enabled } or nil
     end
     return stub.Load({ game = game, before = function() _G.DaylightUIDB = saved end })
 end
 
-T.test("social retail: a player from 3.1 keeps the game's window, a new one gets Daylight UI's", function()
+T.test("social retail: Daylight UI's window is on for every player, a pick after that stays", function()
     local DUI = from31("retail")
-    T.eq(DUI:Get("Social", "enabled"), false, "from 3.1")
-    DUI:Set("Social", "enabled", true)
+    T.eq(DUI:Get("Social", "enabled"), true, "from 3.1")
+    -- 3.2 to 3.5.3 switched it off by themselves for a profile that was there before.
+    DUI = from31("retail", false, true)
+    T.eq(DUI:Get("Social", "enabled"), true, "switched off by the update")
+    DUI:Set("Social", "enabled", false)
     DUI.DB.OnLogout()
     DUI.DB.Init()
-    T.eq(DUI:Get("Social", "enabled"), true, "switched on, it stays on")
-    T.eq(from31("retail", true):Get("Social", "enabled"), true, "already on in 3.1")
+    T.eq(DUI:Get("Social", "enabled"), false, "picked off by the player, it stays off")
     T.eq(from31("forever"):Get("Social", "enabled"), true, "Forever has always had it")
+    T.eq(from31("forever", false, true):Get("Social", "enabled"), false, "and a Forever player's pick stays")
 
     DUI = stub.Load({ game = "retail" })
     T.eq(DUI:Get("Social", "enabled"), true, "a fresh install")
-    DUI.Profiles.Create("Fresh")
-    DUI.Profiles.Create("Blank", { general = {}, modules = {}, positions = {} })
+    DUI:Set("Social", "enabled", false)
+    DUI.Profiles.Create("Copy", DaylightUIDB.profileData[DUI.DB.activeName])
     DUI.DB.OnLogout()
     DUI.DB.Init()
-    for _, name in ipairs({ "Fresh", "Blank" }) do
-        local t = DaylightUIDB.profileData[name].modules.Social
-        T.truthy(t == nil or t.enabled ~= false, name .. " still has it at the next login")
+    T.eq(DaylightUIDB.profileData.Copy.modules.Social.enabled, false, "a copy keeps the pick")
+end)
+
+-- With the social system off, the game opens its old FriendsFrame for everything.
+
+local function old(spec)
+    spec = spec or {}
+    spec.system = false
+    local ns = load(spec)
+    frame(5)
+    return ns
+end
+
+T.test("social retail: the game's old friends window (social system off) is replaced too", function()
+    local ns = old()
+    local f = ns.Window.frame
+    SR.Game("ToggleFriendsFrame")
+    frame(20)
+    T.truthy(DaylightUI.Win.IsOpen(f), "O opens Daylight UI's")
+    T.falsy(FriendsFrame:IsVisible(), "the game's stays out of sight")
+    T.eq(#SW.Calls("OldOnShow"), 0)
+    SR.Game("ToggleFriendsFrame")
+    frame(20)
+    T.falsy(DaylightUI.Win.IsOpen(f), "O closes it")
+    SR.Game("ToggleFriendsFrame")
+    frame(20)
+    ns.Window.Close()
+    frame(20)
+    T.falsy(FriendsFrame:IsShown(), "its X closes the game's with it, so the next O opens")
+    clean()
+end)
+
+T.test("social retail: the old window asked for a tab opens that page, also while open", function()
+    local ns = old()
+    local f = ns.Window.frame
+    local function ask(want, name, ...)
+        SR.Game(name, ...)
+        frame(20)
+        T.truthy(DaylightUI.Win.IsOpen(f), want .. " opens")
+        T.eq(f.current, want)
     end
+    ask("raid", "ToggleRaidFrame")
+    ask("quickjoin", "ToggleFriendsFrame", 4)
+    ns.Window.Close(); frame(20)
+    ask("allies", "ToggleFriendsSubPanel", 2)
+    ns.Window.Close(); frame(20)
+    ask("recruit", "ToggleFriendsSubPanel", 3)
+    ns.Window.Close(); frame(20)
+    ns.Friends.folds.ignored = true
+    ask("friends", "ToggleIgnorePanel")
+    T.falsy(ns.Friends.folds.ignored, "the Ignore list unfolded")
+    clean()
+end)
+
+T.test("social retail: the old window's own switches being off doesn't empty the tabs", function()
+    local ns = old({ off = { friends = true, raid = true, allies = true } })
+    SR.Game("ToggleFriendsFrame")
+    frame(20)
+    T.eq(tabs(ns.Window.frame), "friends quickjoin requests recruit raid")
+    clean()
+end)
+
+T.test("social retail: a /who answer still shows the game's Who list", function()
+    local ns = old()
+    local f = ns.Window.frame
+    SR.Game("ShowWhoPanel")
+    frame(20)
+    T.truthy(FriendsFrame:IsVisible(), "closed: the game's list")
+    T.falsy(DaylightUI.Win.IsOpen(f))
+    T.truthy(ns.Window.swap.link:IsVisible(), "with a way to Daylight UI's")
+    SR.Game("ToggleFriendsFrame"); frame(20)
+    SR.Game("ToggleFriendsFrame"); frame(20)
+    T.truthy(DaylightUI.Win.IsOpen(f), "O opens Daylight UI's again after it")
+    SR.Game("ShowWhoPanel"); frame(20)
+    T.truthy(FriendsFrame:IsVisible(), "open: the list takes its place")
+    T.falsy(DaylightUI.Win.IsOpen(f))
+    ns.Window.swap.link:Click(); frame(20)
+    T.truthy(DaylightUI.Win.IsOpen(f), "and the link brings it back")
+    T.falsy(FriendsFrame:IsVisible())
+    SR.Game("ToggleFriendsFrame"); frame(20)
+    -- The new system: only Who is left in the old window.
+    ns = load(); frame(5)
+    SR.Game("ShowWhoPanel"); frame(20)
+    T.truthy(FriendsFrame:IsVisible(), "the new system: left alone")
+    T.falsy(DaylightUI.Win.IsOpen(ns.Window.frame))
+    clean()
+end)
+
+T.test("social retail: a /who answer in a fight waits for its end", function()
+    local ns = old()
+    stub.combat = true
+    SR.Game("ShowWhoPanel"); frame(20)
+    T.falsy(DaylightUI.Win.IsOpen(ns.Window.frame), "not Daylight UI's on some page")
+    stub.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED"); frame(20)
+    T.truthy(FriendsFrame:IsVisible())
+    clean()
+end)
+
+T.test("social retail: switched off, the old window has the link to switch back", function()
+    local ns = old({ enabled = false })
+    SR.Game("ToggleFriendsFrame", 3)
+    frame(20)
+    T.truthy(FriendsFrame:IsVisible(), "the game's window")
+    local b = ns.Window.swap.link
+    T.truthy(b and b:IsVisible(), "has the link")
+    b:Click()
+    frame(20)
+    local f = ns.Window.frame
+    T.truthy(f and DaylightUI.Win.IsOpen(f), "Daylight UI's in its place")
+    T.eq(f.current, "raid", "on the same page")
+    T.falsy(FriendsFrame:IsVisible())
+    f.swap:Click()
+    frame(20)
+    T.truthy(FriendsFrame:IsVisible(), "and back")
+    T.falsy(DaylightUI.Win.IsOpen(f))
+    clean()
+end)
+
+T.test("social retail: the social system going on or off while playing", function()
+    local ns = old()
+    local f = ns.Window.frame
+    SR.Social(true); frame(5)
+    SR.Game("ToggleFriendsFrame"); frame(20)
+    T.truthy(DaylightUI.Win.IsOpen(f) and SocialUIFrame:IsShown(), "on: the new window's place")
+    SR.Game("ToggleFriendsFrame"); frame(20)
+    SR.Game("ShowWhoPanel"); frame(20)
+    T.truthy(FriendsFrame:IsVisible(), "and Who is the game's")
+    FriendsFrame:Hide(); frame(5)
+    SR.Social(false); frame(5)
+    SR.Game("ToggleFriendsFrame"); frame(20)
+    T.truthy(DaylightUI.Win.IsOpen(f) and FriendsFrame:IsShown() and not FriendsFrame:IsVisible(), "off: the old one's")
+    clean()
+    ns = load({ enabled = false }); frame(5)
+    SR.Social(false); frame(5)
+    SR.Game("ToggleFriendsFrame"); frame(5)
+    T.truthy(ns.Window.swap.link:IsVisible(), "the link moves to the window that opens")
+    clean()
 end)

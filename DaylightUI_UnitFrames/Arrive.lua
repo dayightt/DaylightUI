@@ -221,7 +221,7 @@ function Arrive.Back(f)
     local k = keys(f)
     Motion.Tween(k.leave, 0, 0, 0, function() end)
     DUI.Fade.Back(fadeKey(f))
-    ns.UF.UpdateAll(f, true)
+    ns.UF.PaintShown(f)
     Arrive.Start(f, nil, true)
 end
 

@@ -7,6 +7,9 @@
 -- The tab the game was asked to open (ToggleRaidFrame, ToggleFriendsFrame(tab)) waits
 -- in its frame for OnShow (Reset) to consume it. Parked, that never runs, so this window
 -- takes it with the game's own ConsumeDeferredOpenTab.
+-- Retail can have that window's system switched off, and then all of these open its old
+-- FriendsFrame instead, which is parked and followed the same way (Social.Kind). A /who
+-- answer opens the old one in either case, and that one is always left to the game.
 -- Nothing here is protected (SocialUIFrame isn't, and the Raid page's target buttons
 -- live in their own layer, see Raid.lua), so it opens and closes in combat too, like
 -- the group finder.
@@ -50,9 +53,29 @@ Social.SYSTEM_EVENTS = { "SOCIAL_UI_SYSTEM_STATUS_UPDATED", "SOCIAL_UI_FRIENDS_L
     "RECENT_ALLIES_SYSTEM_STATUS_UPDATED", "SOCIAL_UI_SOCIAL_QUEUE_SYSTEM_STATUS_UPDATED",
     "SOCIAL_UI_RAID_LIST_SYSTEM_STATUS_UPDATED", "RAF_SYSTEM_ENABLED_STATUS" }
 
+-- Which of the game's windows its keys and buttons open right now: "social" is
+-- SocialUIFrame, "friends" the old FriendsFrame, while retail's social system is off.
+function Social.Kind()
+    if not DUI.IS_RETAIL or type(_G.FriendsFrame) ~= "table" then return "social" end
+    if type(_G.SocialUIFrame) ~= "table" then return "friends" end
+    local S = C_SocialUI
+    if type(S) == "table" and type(S.IsSystemEnabled) == "function" and S.IsSystemEnabled() ~= true then return "friends" end
+    return "social"
+end
+
+-- The old window's rules: Friends (with its requests) and Raid are always there. The
+-- lists' own switches are the new window's. Quick Join and Raid go by a game rule.
+Social.OLD_RULE = { quickjoin = "DisableQuickJoin", raid = "DisableRaidGroups" }
+local function oldHas(id)
+    local rule = Enum.GameRule and Enum.GameRule[Social.OLD_RULE[id] or ""]
+    local G = C_GameRules
+    return not (rule and type(G) == "table" and G.IsGameRuleActive and G.IsGameRuleActive(rule) == true)
+end
+
 -- Whether a tab is there now. A client without the question keeps the tab.
 function Social.Has(id)
     if not DUI.IS_RETAIL then return true end
+    if id ~= "allies" and id ~= "recruit" and Social.Kind() == "friends" then return oldHas(id) end
     local s = Social.SYSTEM[id]
     local space = s and _G[s[1]]
     if type(space) ~= "table" then return false end
@@ -78,7 +101,7 @@ end
 function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key] end
 
 function Social.Game()
-    local g = _G.SocialUIFrame
+    local g = Social.Kind() == "friends" and _G.FriendsFrame or _G.SocialUIFrame
     return type(g) == "table" and g or nil
 end
 
@@ -320,10 +343,69 @@ end
 
 -- The tab the game was asked for, if any (consumed with the game's own call).
 function Social.AskedTab()
+    if Social.Kind() == "friends" then
+        local page = Social.asked
+        Social.asked = nil
+        return page
+    end
     local g = Social.Game()
     if not (g and type(g.ConsumeDeferredOpenTab) == "function") then return nil end
     local ok, tab = pcall(g.ConsumeDeferredOpenTab, g)
     return ok and Social.GAME_TAB[tab] or nil
+end
+
+-- The old window keeps no asked tab to consume, so its ways in are heard as they are
+-- called: every one picks a tab first, and Recent allies and Recruit are tabs inside its
+-- Friends. While this window is already open the page changes right away.
+Social.OLD_TAB = { [1] = "friends", [2] = "who", [3] = "raid", [4] = "quickjoin" }
+local function oldParked() return Social.follow ~= nil and Win.Followers.Parked(Social.follow, "friends") end
+local function askOld(page)
+    if not (page and oldParked()) then return end
+    Social.asked = page
+    if Social.asking then return end
+    Social.asking = true
+    C_Timer.After(0, function()
+        Social.asking = false
+        -- Not open yet: Social.Changed takes it as the window opens.
+        if not (Social.asked and Social.frame and Win.IsOpen(Social.frame) and oldParked()) then return end
+        Social.Page(Social.AskedTab())
+    end)
+end
+
+local hooked = false
+local function hearOld()
+    if hooked or not DUI.IS_RETAIL then return end
+    hooked = true
+    if type(PanelTemplates_SetTab) == "function" then
+        hooksecurefunc("PanelTemplates_SetTab", function(f, id)
+            if f == _G.FriendsFrame then askOld(Social.OLD_TAB[id]) end
+        end)
+    end
+    if type(ToggleFriendsSubPanel) == "function" then
+        hooksecurefunc("ToggleFriendsSubPanel", function(sub)
+            local h = _G.FriendsTabHeader
+            if type(h) ~= "table" or sub == nil then return end
+            askOld(sub == h.recentAlliesTabID and "allies" or sub == h.recruitAFriendTabID and "recruit" or "friends")
+        end)
+    end
+    if type(ToggleIgnorePanel) == "function" then
+        hooksecurefunc("ToggleIgnorePanel", function() askOld("ignored") end)
+    end
+end
+
+-- The game's Who list is its own: the old window shows as itself until it closes. It
+-- can't be handed back in a fight, so there it waits for the end of it.
+local function showWho()
+    local g = _G.FriendsFrame
+    if not (oldParked() and g:IsShown()) then return end
+    if InCombatLockdown() then return DUI.AfterCombat(showWho, "social:who") end
+    if Win.Followers.Lend(Social.follow, "friends") and Social.swap then Social.swap.Paint() end
+end
+
+function Social.Page(page)
+    if page == "who" then return showWho() end
+    Social.Open(page == "ignored" and "friends" or page)
+    if page == "ignored" then ns.Friends.ShowIgnored() end
 end
 
 function Social.Open(page)
@@ -378,22 +460,28 @@ function Social.Ours() return Social.swap ~= nil and Social.swap.Ours() end
 -- Switched to the game's window: an open one shows as itself (this one closes), a
 -- closed one is simply let go.
 function Social.GiveAway()
-    local f, g = Social.frame, Social.Game()
+    local f = Social.frame
     if f and Win.IsOpen(f) then shut(f) end
-    if Social.follow and g then Win.Followers.Release(Social.follow, "social") end
+    if not Social.follow then return end
+    for kind in pairs(Social.follow.frames) do Win.Followers.Release(Social.follow, kind) end
 end
 
 -- Switched back: an open game window closes, is parked, and opens again out of
 -- sight, so this one shows in its place on the same page. It parks under a hidden
 -- frame, so it can't be parked while shown.
 function Social.TakeBack()
-    local g = Social.Game()
-    if not (Social.follow and g and g:IsShown()) or Win.Followers.Parked(Social.follow, "social") then return end
-    local ok, tab = pcall(g.GetSelectedTab, g)
+    local g, kind = Social.Game(), Social.Kind()
+    if not (Social.follow and g and g:IsShown()) or Win.Followers.Parked(Social.follow, kind) then return end
+    local page
+    if kind == "friends" then page = Social.OLD_TAB[g.selectedTab]
+    else
+        local ok, tab = pcall(g.GetSelectedTab, g)
+        page = ok and Social.GAME_TAB[tab]
+    end
     Win.HideGame(g)
     Win.Followers.Tick()
-    if not Win.Followers.Parked(Social.follow, "social") then return end
-    if ok and Social.GAME_TAB[tab] then Social.page = Social.GAME_TAB[tab] end
+    if not Win.Followers.Parked(Social.follow, kind) then return end
+    if page and page ~= "who" then Social.page = page end
     g:Show()
 end
 
@@ -402,7 +490,7 @@ end
 function Social.Covers()
     if not (Social.follow and Social.Ours()) then return false end
     local g = Social.Game()
-    return not (g and g:IsShown() and not Win.Followers.Parked(Social.follow, "social"))
+    return not (g and g:IsShown() and not Win.Followers.Parked(Social.follow, Social.Kind()))
 end
 
 local function apply(ours)
@@ -412,15 +500,31 @@ end
 
 -- Made before the window is built: it's only built while it's the pick.
 function Social.SwapInit()
-    Social.swap = Win.Swap({ scope = "Social", game = Social.Game, addon = "Blizzard_SocialUI", apply = apply })
+    Social.swap = Win.Swap({ scope = "Social", game = Social.Game, addon = "Blizzard_SocialUI", apply = apply,
+        lent = function() return Social.follow ~= nil and Social.Kind() == "friends" and Social.follow.lent.friends == true end,
+        take = Social.TakeBack })
+    if DUI.IS_RETAIL then DUI.RegisterEvent("SOCIAL_UI_SYSTEM_STATUS_UPDATED", Social.SystemChanged) end
+end
+
+-- Retail's social system went on or off (its answer can come after login too): the
+-- link moves to the window that opens now, and the old one is let go while it's only Who's.
+function Social.SystemChanged()
+    if InCombatLockdown() then return DUI.AfterCombat(Social.SystemChanged, "social:system") end
+    if Social.swap then Social.swap.Link() end
+    if Social.follow and Social.Kind() == "social" then Win.Followers.Release(Social.follow, "friends") end
 end
 
 -- Follower callback: the game's frame shown or hidden.
-function Social.Changed(_, shown)
+function Social.Changed(kind, shown)
     local f = Social.frame
     if not shown then
         if Win.IsOpen(f) then shut(f) end
         return
+    end
+    if kind == "friends" then
+        -- The new system is on again and this one is still parked: only Who opens it.
+        if Social.Kind() ~= "friends" then return showWho() end
+        return Social.Page(Social.AskedTab())
     end
     local page = Social.AskedTab()
     local side = Social.AskedSide()
@@ -547,8 +651,11 @@ function Social.Build(mod)
         "BN_FRIEND_INVITE_ADDED", "BN_FRIEND_INVITE_REMOVED", "BN_FRIEND_INVITE_LIST_INITIALIZED" }) do
         DUI.RegisterEvent(e, function() Social.Refresh("requests") end)
     end
-    Social.follow = Win.Follow({ key = "social", frames = { social = Social.Game }, changed = Social.Changed,
-        leave = function() return not Social.Ours() end,
+    hearOld()
+    local frames = { social = function() return _G.SocialUIFrame end }
+    if DUI.IS_RETAIL then frames.friends = function() return _G.FriendsFrame end end
+    Social.follow = Win.Follow({ key = "social", frames = frames, changed = Social.Changed,
+        leave = function(kind) return not Social.Ours() or (kind == "friends" and Social.Kind() ~= "friends") end,
         width = function() return (Social.sizer and Social.sizer.Size(Social.page) or Social.W) * Win.Scale(ns.Setting("scale")) end })
     Social.Apply()
     return f

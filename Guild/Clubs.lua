@@ -295,10 +295,11 @@ function Clubs.Build(win)
     f.footList = Win.Parts.Stack(f.foot, { top = 0, bottom = Clubs.PAD, side = Clubs.SIDE })
     Clubs.frame = f
     win.clubs = f
-    -- The roster's own refresh (Window.Refresh) fills the column too.
+    -- The roster's own refresh (Window.Refresh) fills the column too, but only for
+    -- the guild: a community joined, left or renamed is heard here.
     local refresh = Win.Soon(function() return ns.Window.frame end, Clubs.Fill)
     for _, e in ipairs({ "STREAM_VIEW_MARKER_UPDATED", "CLUB_INVITATION_ADDED_FOR_SELF", "CLUB_INVITATION_REMOVED_FOR_SELF",
-        "CHAT_DISABLED_CHANGED", "CLUB_FINDER_PLAYER_PENDING_LIST_RECIEVED" }) do
+        "CHAT_DISABLED_CHANGED", "CLUB_FINDER_PLAYER_PENDING_LIST_RECIEVED", "CLUB_ADDED", "CLUB_REMOVED", "CLUB_UPDATED" }) do
         DUI.RegisterEvent(e, function() refresh() end)
     end
     return f

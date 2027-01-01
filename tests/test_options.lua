@@ -228,8 +228,9 @@ T.test("the damage numbers font says a restart is needed", function()
     T.eq(DUI.Widgets.Asking() and DUI.Widgets.Asking().key, "restart")
 end)
 
-T.test("an invalid module page is reported in chat", function()
+T.test("another addon's invalid module page is reported in chat", function()
     local DUI = stub.Load()
+    DUI.Plugins.Maker = function() return "Bad", true end
     DUI:RegisterModule("Bad", { defaults = {}, options = { pages = {
         { id = "p", label = "P", groups = { { label = "C", items = { { type = "toggle", key = "x", label = "X" } } } } },
     } } })

@@ -399,6 +399,25 @@ World.KIND_COLORS = {
 }
 World.RARE_COLOR = { 0.80, 0.88, 1.00 }
 
+-- Companion pets, which can't be attacked and have the longest names.
+World.PET_KINDS = { [12] = true, [14] = true }
+
+-- The names a creature's kind can have, in the game's language.
+-- foe: it can be attacked, so it's no companion pet.
+local kindWords = {}
+function World.KindWords(foe)
+    local key = foe and "foe" or "any"
+    if kindWords[key] then return kindWords[key] end
+    local C, words = C_CreatureInfo, {}
+    if not (C and C.GetCreatureTypeIDs and C.GetCreatureTypeInfo) then return words end
+    for _, id in ipairs(C.GetCreatureTypeIDs() or {}) do
+        local info = not (foe and World.PET_KINDS[id]) and C.GetCreatureTypeInfo(id)
+        if info and type(info.name) == "string" then words[#words + 1] = info.name end
+    end
+    if words[1] then kindWords[key] = words end
+    return words
+end
+
 -- Hostile, Neutral or Friendly in its reaction's color, what it is, whether
 -- it can be skinned, and Rare, Elite or Boss when it is one. Every tag in its
 -- color, the outline tinted to match.
@@ -421,8 +440,10 @@ function World.Tags(unit, r)
         if type(kindRaw) ~= "nil" and isSecret(kindRaw) then
             -- In a dungeon or raid the client hands the type back secret. The
             -- tag can still show it; its id can't pick a color, so it takes the
-            -- plain one.
-            tags[#tags + 1] = Tag(kindRaw, INK.TEXT)
+            -- plain one, and its box fits every kind this could be.
+            local tag = Tag(kindRaw, INK.TEXT)
+            tag.among = World.KindWords(plain(UnitCanAttack("player", unit)) == true)
+            tags[#tags + 1] = tag
         else
             local kindID = plain(idRaw)
             if type(kindRaw) == "string" and kindRaw ~= "" then

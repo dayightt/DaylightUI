@@ -72,11 +72,15 @@ local function typeOf(data, i)
     local t, id = line.type, line.id
     if isSecret(t) then t = nil end
     if isSecret(id) or type(id) ~= "number" then id = nil end
-    return t, id
+    -- A socket line's gem picture, or the kind of empty socket it is.
+    local gem, socket = line.gemIcon, line.socketType
+    if isSecret(gem) then gem = nil end
+    if isSecret(socket) then socket = nil end
+    return t, id, gem, socket
 end
 
 -- Returns the number of lines, the list (lines[i] = { left, right, lc, rc,
--- type, id }; lc and rc are { r, g, b } or nil) and whether any line is secret.
+-- type, id, gem, socket }; lc and rc are { r, g, b } or nil) and whether any line is secret.
 -- A secret line stops the read: nothing about its size can be known then.
 function Read.Lines(tip, data)
     local Tip = ns.Tooltip
@@ -94,7 +98,7 @@ function Read.Lines(tip, data)
             lines[i] = line
         end
         line.left, line.right = lt, rt
-        line.type, line.id = typeOf(data, i)
+        line.type, line.id, line.gem, line.socket = typeOf(data, i)
         line.hasLC, line.hasRC = false, false
         if lt then
             local r, g, b = color(left)
@@ -121,7 +125,7 @@ function Read.Keep(seen, n, lines)
             b = {}
             seen[i] = b
         end
-        b.left, b.right, b.type = a.left, a.right, a.type
+        b.left, b.right, b.type, b.gem = a.left, a.right, a.type, a.gem
         b.l1, b.l2, b.l3 = a.hasLC and a.lc[1], a.hasLC and a.lc[2], a.hasLC and a.lc[3]
         b.r1, b.r2, b.r3 = a.hasRC and a.rc[1], a.hasRC and a.rc[2], a.hasRC and a.rc[3]
     end
@@ -130,7 +134,7 @@ end
 local function sameUpTo(seen, n, lines)
     for i = 1, n do
         local a, b = lines[i], seen[i]
-        if a.left ~= b.left or a.right ~= b.right or a.type ~= b.type
+        if a.left ~= b.left or a.right ~= b.right or a.type ~= b.type or a.gem ~= b.gem
             or (a.hasLC and a.lc[1]) ~= b.l1 or (a.hasLC and a.lc[2]) ~= b.l2 or (a.hasLC and a.lc[3]) ~= b.l3
             or (a.hasRC and a.rc[1]) ~= b.r1 or (a.hasRC and a.rc[2]) ~= b.r2 or (a.hasRC and a.rc[3]) ~= b.r3 then
             return false

@@ -958,7 +958,7 @@ end
 function Journal.MenuKeys(q)
     local keys, text = {}, {}
     local function add(k, t) keys[#keys + 1] = k; text[k] = t end
-    add("map", L["Show on map"])
+    if ns.Clicks.CanTurnMap() then add("map", L["Show on map"]) end
     add("track", q.watched and (UNTRACK_QUEST or L["Untrack"]) or (TRACK_QUEST or L["Track"]))
     local focused = call(api(C_SuperTrack, "GetSuperTrackedQuestID")) == q.id
     add("focus", focused and (STOP_SUPER_TRACK_QUEST or L["Stop focusing"]) or (SUPER_TRACK_QUEST or L["Focus"]))
@@ -1084,8 +1084,15 @@ function Journal.PaintFooter(q)
     if not f then return end
     local ab = f.quest.footer.buttons[4]
     local asking = ab and ab.armed
+    -- A controller can't turn the map from here, so the quest arrow takes that spot.
+    local first = { text = L["Show on map"], primary = true, onClick = function() Journal.Map(q) end }
+    if not ns.Clicks.CanTurnMap() then
+        local focused = call(api(C_SuperTrack, "GetSuperTrackedQuestID")) == q.id
+        first = { text = focused and (STOP_SUPER_TRACK_QUEST or L["Stop focusing"]) or (SUPER_TRACK_QUEST or L["Focus"]),
+                  primary = true, onClick = function() Journal.Do("focus", q); Journal.PaintFooter(q) end }
+    end
     f.quest.footer:Set({
-        { text = L["Show on map"], primary = true, onClick = function() Journal.Map(q) end },
+        first,
         { text = q.watched and (UNTRACK_QUEST_ABBREV or L["Untrack"]) or (TRACK_QUEST_ABBREV or L["Track"]),
           onClick = function() Journal.Track(q) end },
         { text = SHARE_QUEST_ABBREV or L["Share"], off = not Journal.CanShare(q), onClick = function() Journal.Share(q) end },
@@ -1108,7 +1115,7 @@ end
 
 function Journal.ShowList(lift)
     if not f then return end
-    if S.page == "quest" and returnMap and not InCombatLockdown() and C_Map and C_Map.OpenWorldMap then
+    if S.page == "quest" and returnMap and not InCombatLockdown() and ns.Clicks.CanTurnMap() and C_Map and C_Map.OpenWorldMap then
         DUI.SafeCall(C_Map.OpenWorldMap, returnMap)
     end
     returnMap = nil
@@ -1128,7 +1135,7 @@ end
 function Journal.ShowQuest(id, there)
     local q = f and find(id)
     if not q then return end
-    if not there then
+    if not there and ns.Clicks.CanTurnMap() then
         if S.page ~= "quest" and not InCombatLockdown() then returnMap = mapNow() end
         Journal.Map(q)
     end
@@ -1143,7 +1150,11 @@ function Journal.ShowQuest(id, there)
 end
 
 -- A controller: the game gives the D-pad to its world map, not to the journal
--- over it, so the journal takes its own buttons while it shows (Pad.Take), as
+-- over it. The journal never sits inside the map: its scripts would run in the
+-- middle of the game opening or closing it, and the game then refuses its own
+-- buttons until a reload. So while the map's D-pad is on its quest log, Daylight
+-- UI puts it on the journal's rows (f.padHost, Pad.lua), and the journal takes
+-- its own buttons while it shows (Pad.Take), as
 -- the game's quest log does: X tracks or untracks the quest on the row or page
 -- (no walk down to the footer), Y its menu, the left menu button the search,
 -- and B on a quest's page goes back to the list.
@@ -1180,6 +1191,16 @@ function Journal.PadSetup()
     f.padNoDefaults = true
     f.padGameBack = true
     f.padHintsPlace = Journal.PadPlace
+    f.padHost = function()
+        local map = _G.WorldMapFrame
+        if type(map) ~= "table" or not map:IsVisible() then return nil end
+        if type(map.IsMapFocused) == "function" and map:IsMapFocused() then return nil end
+        return map
+    end
+    f.padReveal = function(stop)
+        local page = S.page == "quest" and f.quest or f.list
+        page.stack:Reveal(stop)
+    end
     f.padSelect = function(stop) if type(stop) == "table" and stop.quest then return L["Open"] end end
     f.padKeys = {
         { key = "X", follow = true, when = function(at) return padQuest(at) ~= nil end,
@@ -1423,12 +1444,6 @@ end
 -- up with the map fading as you move, a scale change, and the panel going away.
 local holder
 local function plainNumber(v) return type(v) == "number" and not (issecretvalue and issecretvalue(v)) end
--- With the controller UI on, the game's D-pad reaches only buttons inside the
--- window it focuses (the map), so the journal stays inside the panel there.
-function Journal.Inside()
-    return DUI.Pad.On() == true
-end
-
 -- Another addon's panel docked in the game's quest log (OpenMap's dungeon panel:
 -- Bosses, Quests, Loot) covers it from far above the log's own pieces. When the
 -- journal was the log's child it lay under such a panel; from its holder it steps
@@ -1531,13 +1546,7 @@ end
 function Journal.Follow()
     local qm = Journal.Panel()
     if not (holder and qm and f) then return end
-    local parent = Journal.Inside() and qm or holder
-    if f:GetParent() ~= parent and not InCombatLockdown() then
-        f:SetParent(parent)
-        f:SetAllPoints(qm)
-        f.dropTop = 0
-    end
-    if f:GetParent() == qm or not (f:IsShown() and qm:IsVisible()) then
+    if not (f:IsShown() and qm:IsVisible()) then
         -- A closed map keeps it as it was, ready for the next open.
         if not f:IsShown() or _G.WorldMapFrame:IsVisible() then clearBehind(qm, f:IsShown() and qm:IsVisible()) end
         stepAside(false)
@@ -1635,7 +1644,7 @@ function Journal.Build()
         return d.questID .. ":" .. d.kind .. ":" .. d.index,
             { questID = d.questID, type = d.kind, index = d.index, id = d.itemID, link = d.link() }
     end, function() Journal.FillQuest(false) end)
-    f.quest.footer = Parts.Footer(f.quest, { equal = true })
+    f.quest.footer = Parts.Footer(f.quest, { equal = true, live = true })
     local warn = Parts.Why(f.quest, { warn = true })
     warn:SetPoint("BOTTOMLEFT", f.quest.footer.frame, "TOPLEFT", 0, Journal.WARN_Y)
     warn:SetPoint("BOTTOMRIGHT", f.quest.footer.frame, "TOPRIGHT", 0, Journal.WARN_Y)

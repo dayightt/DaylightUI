@@ -374,6 +374,8 @@ function Foreign.Heading(lines, i, n, money, opens)
     if not opens or money[i] or not line.left or not Foreign.Blank(line.right) then return false end
     local words = ns.Rich.Bare(line.left)
     if words == "" or #words > Foreign.HEAD_MAX or words:find("[:%.!?]$") then return false end
+    -- "Name: value" says something itself, it's no title.
+    if words:find(":%s*%S") then return false end
     local raw = trim(line.left)
     local colored = raw:find("^|T") ~= nil
     if not colored then

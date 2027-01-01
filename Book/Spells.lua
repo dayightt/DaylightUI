@@ -258,7 +258,8 @@ function Spells.PaintCell(b, cell)
     b.icon:SetAlpha(1)
     b.name:SetText(cell.name)
     color(b.name, off and Spells.QUIET or Spells.NAME)
-    b.rank:SetText(Spells.SubLine(cell))
+    b.said = Spells.SubLine(cell)
+    b.rank:SetText(b.said)
     color(b.rank, off and Spells.QUIET or Spells.SOFT)
     -- In click-cast mode the rank line shows the bound clicks instead, and
     -- spells that can't be bound are dimmed.
@@ -747,7 +748,7 @@ function Spells.Build(page)
             Spells.Soon()
         end)
     end
-    DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", function() Spells.Cooldowns() end)
+    DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", function() Spells.CooldownsSoon() end)
     DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function() Spells.BarsSoon() end)
     -- The search box follows the page's edge while the window is resized, so
     -- the chips are fitted again then, not only once the drag ends.
@@ -762,7 +763,7 @@ function Spells.Soon()
     -- Hidden or frozen for combat: refill when next needed. Shut out of a
     -- fight, the combat cast buttons are laid out again shortly.
     if Spells.frozen or not page:IsVisible() then
-        Spells.dirty = true
+        Spells.dirty = Spells.dirty or "news"   -- maybe nothing changed (Spells.Prepare)
         if not Spells.frozen and ns.Fight then ns.Fight.PrelaySoon() end
         return
     end
@@ -772,6 +773,23 @@ function Spells.Soon()
         Spells.pending = nil
         if page:IsVisible() then Spells.Fill(page, true) end
     end)
+end
+
+-- One cast fires several cooldown events in a frame: the first paints at once,
+-- the rest together on the next frame.
+function Spells.CooldownsSoon()
+    local page = Spells.page
+    if not (page and page:IsVisible()) then return end
+    if Spells.cooling then Spells.coolAgain = true; return end
+    Spells.cooling = true
+    C_Timer.After(0, function()
+        Spells.cooling = nil
+        if Spells.coolAgain then
+            Spells.coolAgain = nil
+            Spells.CooldownsSoon()
+        end
+    end)
+    Spells.Cooldowns()
 end
 
 function Spells.Cooldowns()
@@ -932,6 +950,7 @@ function Spells.Render(page, ease)
     local before = ease and Spells.Spots(page) or nil
     local heads = ease and page.stack:Spots() or nil
     local data = Spells.data
+    Spells.renders = (Spells.renders or 0) + 1   -- lets Fight.lua tell a list it already laid out
     local s = page.stack
     local want = Spells.filter
     s:Begin()
@@ -1104,16 +1123,19 @@ function layoutChips(page, w)
 end
 Spells.FitChips = layoutChips
 
+local function readBook() return ns.SpellData.Read(ns.Setting("hideLowRanks") == false) end
+
 -- keep preserves the scroll position (spell events, the ranks switch).
--- `keep` holds the scroll spot; `ease` glides the list into its new shape.
-function Spells.Fill(page, keep, ease)
+-- `keep` holds the scroll spot; `ease` glides the list into its new shape;
+-- `data` is the book when it was only just read.
+function Spells.Fill(page, keep, ease, data)
     page = page or Spells.page
     if not page then return end
     if Spells.frozen then Spells.dirty = true; return end   -- combat cast buttons sit on these rows
     Spells.dirty = nil
     local at = keep and page.stack:Scrolled() or 0
     Spells.descs = {}
-    Spells.data = ns.SpellData.Read(ns.Setting("hideLowRanks") == false)
+    Spells.data = data or readBook()
     layoutChips(page)
     page.switch:SetShown(Spells.data.anyLow)
     paintSwitch(page.switch)
@@ -1143,6 +1165,7 @@ end
 -- spell, a setting, the look, the width, the search, click-cast mode) only
 -- what moves by itself is painted again: cooldowns, the new-spell glow and
 -- which spells sit on no bar. It starts back at the top, as a full fill does.
+-- In a fight the list itself holds still, so those are all that can be painted.
 function Spells.Show(page)
     page = page or Spells.page
     if not page then return end
@@ -1154,7 +1177,10 @@ function Spells.Show(page)
         and Spells.binding == ((bindUsable() and DUI.ClickBind.On()) or nil)
         and page.bind:IsShown() == bindUsable()
         and page.clique:IsShown() == (Spells.Clique() ~= nil)
-    if not same then return Spells.Fill(page) end
+    if not same then
+        Spells.Fill(page)
+        if not Spells.frozen then return end
+    end
     for _, row in ipairs(page.stack.used) do
         for _, c in ipairs(row.cells or {}) do
             if c:IsShown() and c.cell then
@@ -1164,6 +1190,7 @@ function Spells.Show(page)
             end
         end
     end
+    if Spells.frozen then return end
     page.stack:ScrollTo(0)
     Spells.TryJumpPet()
     C_Timer.After(0, Spells.Sheen)
@@ -1182,6 +1209,26 @@ end
 -- Combat support for Fight.lua
 -- ---------------------------------------------------------------------
 
+local function alike(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, v in pairs(a) do if not alike(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+-- Whether the rows laid out still show the book as `data` has it, down to when
+-- an unlearned spell comes and a glyph or a lock on an icon.
+local function stands(page, data)
+    if Spells.binding or Spells.renderUnit ~= DUI.Pixel.Px(page, 1) or not alike(Spells.data, data) then return false end
+    for _, row in ipairs(page.stack.used) do
+        for _, b in ipairs(row.cells or {}) do
+            if b:IsShown() and b.cell and (b.said ~= Spells.SubLine(b.cell)
+                or DUI.IS_RETAIL and ns.RetailSpells.MarksMoved(b)) then return false end
+        end
+    end
+    return true
+end
+
 -- Lay out the list at the spells page's size before combat. The window may
 -- be closed or on another page, so f.goalW tells Stack:Width the target width.
 function Spells.Prepare(f)
@@ -1191,24 +1238,37 @@ function Spells.Prepare(f)
     local onIt = Win.IsOpen(f) and f.current == "spells"
     -- Usually already laid out at the right width.
     local want = w - 2 * (page.stack.side or Win.Parts.EDGE)
+    -- A form, a stance or the pet's bar says the spells changed while most often the
+    -- book is the same: then the rows stay as they are. Never compared while the
+    -- client may be hiding values.
+    local data
+    if Spells.dirty == "news" and Spells.data and not DUI.Restricted() then
+        data = readBook()
+        if stands(page, data) then
+            data, Spells.dirty, Spells.descs = nil, nil, {}
+            if DUI.IS_RETAIL then ns.RetailSpells.PaintAllAssist() end   -- which spells it uses was read again too
+        end
+    end
     if Spells.data and not Spells.dirty and (onIt or Spells.renderW == want) then return end
     local keep = f.goalW
     if not onIt then f.goalW = w end
-    Spells.Fill(page, true)
+    Spells.Fill(page, true, nil, data)
     f.goalW = keep
 end
 
 -- Every castable row with its box in list coordinates (x, y from the top, w, h)
 -- and what it casts (attrs). A group casts nothing: it carries its cell (group) and
 -- what its tray is placed by, and Fight.lua gives it a button that opens the tray.
-function Spells.Rows(page)
+-- `me` is the self-cast prefix as Cast.Attributes takes it.
+function Spells.Rows(page, me)
     local out = {}
     local cast = ns.Cast
+    if me == nil then me = cast and cast.SelfPrefix() or false end
     for _, p in ipairs(page.stack.used) do
         if p.cells and p.cw and type(p.stackY) == "number" then
             for k = 1, p.n or 2 do
                 local b = p.cells[k]
-                local attrs = b and b:IsShown() and b.cell and cast and cast.Attributes(b.cell)
+                local attrs = b and b:IsShown() and b.cell and cast and cast.Attributes(b.cell, me)
                 local group = b and b:IsShown() and b.cell and b.cell.members and #b.cell.members > 0 and b.cell or nil
                 if attrs or group then
                     out[#out + 1] = { row = b, x = (k - 1) * (p.cw + Spells.COL_GAP), y = p.stackY, w = p.cw, h = Spells.ROW,

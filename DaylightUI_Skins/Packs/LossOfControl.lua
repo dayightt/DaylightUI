@@ -30,6 +30,7 @@ local Alert = {
     SAMPLE_TIME = "4.2",
     SAMPLE_ICON = 135860, -- LOSS_OF_CONTROL_STUNNED_ICON, the game's Edit Mode sample
     FULL = 2, -- DISPLAY_TYPE_FULL: timed, not a short alert
+    STALE = 0.3, -- seconds at 0.0 before it leaves by itself
 }
 ns.CcAlert = Alert
 
@@ -86,11 +87,33 @@ function Alert.Paint(f)
     Style.InkText(f.time, "pop")
 end
 
+-- The game's frame stays up for as long as the client lists the effect, and the
+-- client can keep one after its time ran out ("Banished 0.0" until a reload).
+-- This one fades out by itself then. A secret time is left to the game.
+function Alert.CheckOver(h, elapsed)
+    local data = C_LossOfControl.GetActiveLossOfControlData(Constants.LossOfControlConsts.LOSS_OF_CONTROL_ACTIVE_INDEX)
+    local left = type(data) == "table" and data.displayType == Alert.FULL and data.timeRemaining or nil
+    if DUI.IsSecret(left) or type(left) ~= "number" or left > 0 then
+        h.overFor = nil
+        if h.over then
+            h.over = nil
+            Motion.Fade(h, 0, 1, Motion.FAST)
+        end
+        return
+    end
+    h.overFor = (h.overFor or 0) + elapsed
+    if h.overFor >= Alert.STALE and not h.over then
+        h.over = true
+        Motion.Fade(h, 1, 0, Motion.NORMAL)
+    end
+end
+
 -- Passes the game's text and icon through every frame while shown. As a child
 -- of the game's frame it hides with it, so nothing runs without an alert. Any
 -- value may be secret, so they're passed along whole and never inspected.
-function Alert.Sync(h)
+function Alert.Sync(h, elapsed)
     local g = Alert.game
+    Alert.CheckOver(h, elapsed or 0)
     h.icon:SetTexture(g.Icon:GetTexture())
     h.name:SetText(g.AbilityName:GetText())
     local on = g.TimeLeft:IsShown()
@@ -145,6 +168,7 @@ end
 local function gone()
     local h, g = Alert.frame, Alert.game
     h:UnregisterAllEvents()
+    if h.over then return end -- already faded out by itself
     Motion.Ghost(g, dressGhost)
     local ghost = Alert.ghost
     if ghost and ghost:IsShown() then
