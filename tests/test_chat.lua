@@ -2994,19 +2994,73 @@ T.test("chat daylight: saved everything tabs leave experience out, picked tabs k
     T.eq(all.v, Kinds.VERSION)
 end)
 
-T.test("chat daylight: a line no game window has stays out of the box", function()
-    local Box, box = daylight(function()
-        _G.ChatTypeInfo.COMBAT_XP_GAIN = { id = 9, r = 0.4, g = 0.4, b = 1 }
-    end)
-    -- Switched off in every window in the game's chat settings.
+-- Some characters have money, currency, skill-ups and reputation in no window of the
+-- game's at all, and a player can switch any kind off there.
+local OFF_IN_GAME = {
+    { "CHAT_MSG_LOOT", "You receive loot: Linen Cloth." }, { "CHAT_MSG_MONEY", "You loot 5 Copper." },
+    { "CHAT_MSG_CURRENCY", "You receive currency: Honor x5." }, { "CHAT_MSG_SKILL", "Your skill in Mining has increased to 5." },
+    { "CHAT_MSG_COMBAT_XP_GAIN", "Young Wolf dies, you gain 45 experience." },
+    { "CHAT_MSG_COMBAT_FACTION_CHANGE", "Reputation with Stormwind increased by 5." },
+    { "CHAT_MSG_BG_SYSTEM_HORDE", "The Horde has taken the flag!", "BG_HORDE" },
+    { "CHAT_MSG_ACHIEVEMENT", "%s has earned the achievement Level 10!" },
+}
+local function offInGame()
     for i = 1, 10 do
         local cf = _G["ChatFrame" .. i]
-        if cf and cf.messageTypeList then dropGroup(cf, "COMBAT_XP_GAIN") end
+        for _, e in ipairs(OFF_IN_GAME) do
+            if cf and cf.messageTypeList then dropGroup(cf, e[3] or e[1]:sub(10)) end
+        end
     end
-    stub.FireEvent("CHAT_MSG_COMBAT_XP_GAIN", "Young Wolf dies, you gain 45 experience.", "", "", "", "", "", 0, 0, "", 0, 0)
+end
+local function say(event, text, guid)
+    stub.FireEvent(event, text, "Jaina", "", "", "", "", 0, 0, "", 0, 0, guid)
+end
+local function gameOff(game)
+    return daylight(function()
+        for i, e in ipairs(OFF_IN_GAME) do _G.ChatTypeInfo[e[1]:sub(10)] = { id = 60 + i, r = 0.4, g = 0.4, b = 1 } end
+        _G.ChatTypeInfo.PET_INFO = { id = 90, r = 1, g = 1, b = 1 }
+        _G.GetPlayerLink = function(name, text) return "|Hplayer:" .. name .. "|h" .. text .. "|h" end
+    end, game)
+end
+
+for _, game in ipairs({ "forever", "retail" }) do
+T.test("chat daylight: a kind switched on in a tab shows though the game's chat settings have it off, " .. game, function()
+    local Box, box = gameOff(game)
+    offInGame()
+    DaylightUI:Set("Chat", "tabs", { { name = "Mine", v = stub.chatModule.Kinds.VERSION, kinds = { loot = true, money = true, currency = true,
+        skill = true, progress = true, reputation = true, pvp = true, achievement = true } },
+        { name = "Talk", v = stub.chatModule.Kinds.VERSION, kinds = { say = true } } })
+    stub.RunTimers()
+    for _, e in ipairs(OFF_IN_GAME) do say(e[1], e[2]) end
+    say("CHAT_MSG_PET_INFO", "Your pet begins eating.")
     Box.Pick(1)
     local texts = table.concat(boxTexts(box), "|")
-    T.falsy(texts:find("you gain 45 experience", 1, true), "switched off everywhere: " .. texts)
+    for _, e in ipairs(OFF_IN_GAME) do
+        local want = e[2]:gsub("%%s", "")
+        T.truthy(texts:find(want, 1, true), e[1] .. ": " .. texts)
+    end
+    T.truthy(texts:find("player:Jaina", 1, true), "an achievement says whose: " .. texts)
+    T.falsy(texts:find("eating", 1, true), "the combat log's own stream stays there")
+    Box.Pick(2)
+    texts = table.concat(boxTexts(box), "|")
+    T.falsy(texts:find("Copper", 1, true), "not in a tab with them off: " .. texts)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+T.test("chat daylight: a kind the game's window prints comes in once, and a secret line never breaks it", function()
+    local Box, box = gameOff()
+    stub.FireEvent("CHAT_MSG_MONEY", "You loot 5 Copper.")
+    stub.chatModule.Kinds.Filter(ChatFrame1, "CHAT_MSG_MONEY")
+    ChatFrame1:AddMessage("You loot 5 Copper.", 1, 1, 0, 62)
+    offInGame()
+    Box.Pick(1)
+    local was = box:GetNumMessages()
+    say("CHAT_MSG_LOOT", stub.Secret("You receive loot: X."))
+    T.eq(box:GetNumMessages(), was + 1, "a loot line the game hid in a fight still shows")
+    local n = 0
+    for _, t in ipairs(boxTexts(box)) do if not issecretvalue(t) and t:find("5 Copper", 1, true) then n = n + 1 end end
+    T.eq(n, 1, "once")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
