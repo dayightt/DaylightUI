@@ -846,6 +846,28 @@ T.test("padwheel: a spell wheel's empty places get an empty button in the look",
     done()
 end)
 
+T.test("padwheel: a profile from before keeps the game's wheels without empty places, a new one gets them", function()
+    -- Saved before the empty places came (upgrade step 6 done), the look on.
+    local DUI, g = setup({ ab = { barsUpgrade = 6, padHud = { enabled = true } } })
+    T.eq(DUI:Get("ActionBars", "padHud.wheelEmpty"), 0, "set to none for it")
+    local f = g.spell
+    WF.OpenFlyout(f, 3)
+    flyLook(f)
+    T.truthy(Skin().IsSkinned(f.buttons[1]), "the wheel still dressed")
+    for i, c in ipairs(PW().FlySlots(f)) do T.falsy(c:IsShown(), "no empty place " .. i) end
+    WF.CloseFlyout(f)
+    done()
+    -- A new profile: they show.
+    DUI, g = setup()
+    T.eq(DUI:Get("ActionBars", "padHud.wheelEmpty"), 0.35)
+    f = g.spell
+    WF.OpenFlyout(f, 3)
+    flyLook(f)
+    T.truthy(PW().FlySlots(f)[4]:IsShown(), "an empty place shown")
+    WF.CloseFlyout(f)
+    done()
+end)
+
 T.test("padwheel: the wheels' own look goes on top of All bars, round by default", function()
     local DUI = setup()
     DUI:Set("ActionBars", "look.shape", "square")

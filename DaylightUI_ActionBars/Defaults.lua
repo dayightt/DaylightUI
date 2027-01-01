@@ -84,8 +84,8 @@ ns.DEFAULTS = {
     -- the menu wheel, spell wheels, legend, swing ring, page marks and loot rolls.
     -- wheelNames: every menu wheel entry's name under it. panels: a panel in the
     -- windows' look behind the game's controller pop-ups (spell and pet wheels,
-    -- the loot roll list). wheelEmpty: how much an empty place on a spell, pet or
-    -- own wheel shows (0 = hidden).
+    -- the loot roll list). wheelEmpty: how much an empty place on the game's spell
+    -- and pet wheels shows (0 = hidden; the player's own always show theirs).
     padHud = { enabled = true, wheelNames = false, panels = true, wheelEmpty = 0.35 },
     -- The totem timers above the player frame (Totems.lua): shown, and how they fade.
     -- On retail they cover any class's summons, and only once the game's player frame,
@@ -271,6 +271,14 @@ ns.BARS_UPGRADE = {
     function(ab, _, from)
         if from == 0 then return end
         ab.cdmProcKeys, ab.cdmProcOffer = false, true
+    end,
+    -- 7: the faint empty places on the game's spell and pet wheels start on for a
+    -- new profile only. One from before keeps those wheels as they were (the
+    -- player's own wheels always show their empty places).
+    function(ab, _, from)
+        if from == 0 then return end
+        if type(ab.padHud) ~= "table" then ab.padHud = {} end
+        ab.padHud.wheelEmpty = 0
     end,
 }
 

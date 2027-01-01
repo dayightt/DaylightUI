@@ -36,8 +36,7 @@ PadWheel.RING = DUI.MEDIA .. "ui-ring.png"
 PadWheel.PILL = DUI.MEDIA .. "ui-pill.png"
 PadWheel.GLOW = DUI.MEDIA .. "glow.png"
 PadWheel.CURRENT_PAGE = "gamepad-radialgamemenu-cursorbg-neutral"
-PadWheel.FLYOUTS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
-PadWheel.EMPTY = 0.35       -- an empty place's alpha on a spell, pet or own wheel (padHud.wheelEmpty)
+PadWheel.EMPTY = 0.35       -- an empty place's alpha on the game's spell and pet wheels (padHud.wheelEmpty)
 -- Daylight UI's own picture for each of the game's entries, by the game's atlas
 -- (its pressed and disabled ones end in -down and -disabled) or icon file.
 -- An entry without one, like the game menu's download status, keeps the game's.
@@ -1018,7 +1017,7 @@ function PadWheel.DressFlyout(f)
 end
 
 function PadWheel.DressAll()
-    for _, name in ipairs(PadWheel.FLYOUTS) do
+    for _, name in ipairs(ns.PadBars.WHEELS) do
         local f = _G[name]
         if type(f) == "table" and f.IsShown and f:IsShown() then PadWheel.DressFlyout(f) end
     end
@@ -1052,7 +1051,7 @@ end
 -- The flyout frames themselves, never a piece inside them: the game lays each
 -- one out before showing it, so this runs right after its art went back on.
 local function hookFlyouts()
-    for _, name in ipairs(PadWheel.FLYOUTS) do
+    for _, name in ipairs(ns.PadBars.WHEELS) do
         local f = _G[name]
         if type(f) == "table" and f.HookScript and not hooked[f] then
             hooked[f] = true

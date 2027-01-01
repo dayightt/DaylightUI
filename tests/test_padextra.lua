@@ -1076,6 +1076,26 @@ T.test("padextra: the Wheels page makes wheels, each with its own button to put 
     done()
 end)
 
+T.test("padextra: a wheel of the player's own always shows its empty places, even with the game's wheels' hidden", function()
+    local DUI = setup()
+    local savedTex = C_Spell.GetSpellTexture
+    C_Spell.GetSpellTexture = function(id) return "spell-" .. id end
+    local w = PE().NewWheel()
+    PE().PutWheel(w, 1, { kind = "spell", id = 100 })
+    DUI:Set("ActionBars", "padHud.wheelEmpty", 0)
+    stub.RunTimers()
+    T.truthy(PE().WheelOpen(w, "top", "L3"))
+    local cells = _G.DaylightUIPadCustomWheel.cells
+    T.eq(cells[1]:GetAlpha(), 1, "a filled place")
+    for i = 2, 8 do
+        T.truthy(cells[i]:IsShown(), "empty place " .. i .. " shown")
+        T.near(cells[i]:GetAlpha(), PE().WHEEL_EMPTY, 1e-6)
+    end
+    T.deq(stub.errors, {})
+    C_Spell.GetSpellTexture = savedTex
+    done()
+end)
+
 T.test("padextra: a wheel's places show how many of an item are in the bags and their cooldowns, kept up to date while it is up", function()
     setup()
     stub.SpellReads()

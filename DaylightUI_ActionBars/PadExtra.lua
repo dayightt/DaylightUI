@@ -409,9 +409,12 @@ end
 
 -- ---------------------------------------------------------------- the wheels
 
--- Wheels of the player's own: eight places each, opened by holding the extra
--- button the wheel is put on; the right stick points at a place and letting go
--- of the button uses it (with the stick in the middle, nothing). Per character
+-- Wheels of the player's own: eight places each, opened from the extra button
+-- the wheel is put on. A flick of the right stick uses the place it points at,
+-- as on the game's own wheels: once the stick is back in the middle, the place
+-- pointed at last. Letting go of the button while pointing at a place uses it
+-- too; with the stick in the middle the wheel stays up until the button is
+-- pressed again. Per character
 -- and talent set: { list = { { id =, slots = { [1-8] = action } } }, next = id }.
 -- Places go round from the top, clockwise.
 PadExtra.WHEEL_SLOTS = 8
@@ -421,7 +424,7 @@ PadExtra.WHEEL_DEAD = 0.5     -- how far the stick must point to pick a place (0
 -- their icons 36 px.
 PadExtra.WHEEL_RADIUS = 60
 PadExtra.WHEEL_CELL = 40
-PadExtra.WHEEL_EMPTY = 0.35   -- an empty place's alpha without PadWheel (padHud.wheelEmpty)
+PadExtra.WHEEL_EMPTY = 0.35   -- an empty place's alpha, always shown: it tells which are free
 -- Pictures a wheel can show instead of its first place's (Wheels page).
 PadExtra.WHEEL_ICONS = {
     { key = "gear", icon = "Interface\\Icons\\INV_Misc_Gear_01", name = "Gear" },
@@ -962,12 +965,11 @@ local function axis(want)
         if not next(saved) then root.padExtraEmulate = nil end
     end
 end
--- The game's own wheels (class and pet pop-ups: blessings, auras, pet orders)
--- close at any button press, and with the tilts as keys a tilt is one, so the
--- tilts go back to the stick while one of them is up.
-PadExtra.GAME_WHEELS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
+-- The game's own wheels (ns.PadBars.WHEELS) close at any button press, and
+-- with the tilts as keys a tilt is one, so the tilts go back to the stick while
+-- one of them is up.
 local function gameWheelUp()
-    for _, name in ipairs(PadExtra.GAME_WHEELS) do
+    for _, name in ipairs(ns.PadBars.WHEELS) do
         local f = _G[name]
         if type(f) == "table" and f.IsShown and f:IsShown() then return true end
     end
@@ -989,7 +991,7 @@ end
 
 local gameWheelsHooked = {}
 function PadExtra.HookGameWheels()
-    for _, name in ipairs(PadExtra.GAME_WHEELS) do
+    for _, name in ipairs(ns.PadBars.WHEELS) do
         local f = _G[name]
         if type(f) == "table" and f.HookScript and not gameWheelsHooked[f] then
             gameWheelsHooked[f] = true
@@ -1097,9 +1099,6 @@ PadExtra.FACE = 8           -- the D-pad and face buttons, in the game's order
 PadExtra.TRIGGER_KEYS = { lt = "PADLTRIGGER", rt = "PADRTRIGGER" }
 PadExtra.TRIGGER = "DaylightUIPadTrigger"   -- plus LT, RT
 PadExtra.PASS = "DaylightUIPadPass"         -- plus 1 to 8
--- The game's controller wheels: the class buttons' and a bar's spell groups, the
--- hunter's and warlock's pet menus.
-PadExtra.WHEELS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
 
 -- The header's work for the triggers held now (its held-lt and held-rt).
 PadExtra.TRIG_APPLY = [[
@@ -1239,7 +1238,7 @@ local function buildTriggers()
         for i = 1, PadExtra.FACE do t:SetAttribute("barbtn-" .. n .. "-" .. i, buttonName(bar, i)) end
     end
     local flys = 0
-    for _, name in ipairs(PadExtra.WHEELS) do
+    for _, name in ipairs(ns.PadBars.WHEELS) do
         local f = _G[name]
         if type(f) == "table" and type(f.IsShown) == "function" then
             flys = flys + 1
@@ -1696,9 +1695,8 @@ local function paintCells(f)
         local tex, count = PadExtra.Look(a)
         c.icon:SetTexture(tex)
         c.icon:SetShown(tex ~= nil)
-        local empty = ns.PadWheel and ns.PadWheel.EmptyAlpha and ns.PadWheel.EmptyAlpha() or PadExtra.WHEEL_EMPTY
-        c:SetAlpha(tex and 1 or empty)
-        c:SetShown(tex ~= nil or empty > 0)
+        c:SetAlpha(tex and 1 or PadExtra.WHEEL_EMPTY)
+        c:Show()
         c.Count:SetText(PadExtra.CountText(count))
         DUI.SafeCall(PadExtra.Sweep, c.cooldown, a)
     end

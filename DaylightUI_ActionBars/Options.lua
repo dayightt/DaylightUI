@@ -1356,7 +1356,7 @@ for i = 1, ns.PadExtra.WHEEL_MAX do
         set = function(k) if id() then ns.PadExtra.SetWheelIcon(id(), k) end end }
 end
 wheelItems[#wheelItems + 1] = (
-    { type = "button", label = "New wheel", text = "Create", since = "3.5",
+    { type = "button", label = "New wheel", text = "Create", since = "3.6",
       search = "controller wheel radial ring custom create add",
       desc = "Makes a new empty wheel, listed below. Put it on a button there, then fill its places.",
       hidden = noExtras,
@@ -1382,7 +1382,7 @@ removeItems[#removeItems + 1] = { type = "dropdown", label = "Wheel to remove", 
     hidden = noWheel,
     get = function() local id = picked(); return id and tostring(id) or nil end,
     set = function(k) wheelPicked = tonumber(k) end }
-removeItems[#removeItems + 1] = { type = "button", label = "Remove wheel", text = "Remove", confirm = true, since = "3.5",
+removeItems[#removeItems + 1] = { type = "button", label = "Remove wheel", text = "Remove", confirm = true, since = "3.6",
     search = "controller wheel radial delete remove",
     desc = "Deletes the wheel picked above, and takes it off the button it's on.",
     hidden = noWheel,
@@ -1403,11 +1403,11 @@ do
     local cards = lookCards("padWheel")
     local g = cards[1]
     if g then
-        table.insert(g.items, 1, { type = "slider", key = "padHud.wheelEmpty", label = "Empty places", since = "3.5",
+        table.insert(g.items, 1, { type = "slider", key = "padHud.wheelEmpty", label = "Empty places", since = "3.6",
             min = 0, max = 1, step = 0.05, unit = "%",
             search = "controller wheel radial empty slot place spell pet flyout",
-            desc = "How much an empty place on a wheel shows: the game's spell and pet wheels and your own. 0 hides them." })
-        table.insert(g.items, 2, { type = "button", label = "Reset the wheel look", text = "Reset", confirm = true, since = "3.5",
+            desc = "How much an empty place shows on the game's spell and pet wheels. 0 hides them. Your own wheels always show theirs, so you can see which places are free." })
+        table.insert(g.items, 2, { type = "button", label = "Reset the wheel look", text = "Reset", confirm = true, since = "3.6",
             desc = "The wheels follow All bars' button look again (round unless every button is another shape).",
             func = function()
                 DUI:Set("ActionBars", "barLooks.padWheel", {})
