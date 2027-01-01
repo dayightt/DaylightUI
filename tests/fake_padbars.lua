@@ -260,8 +260,15 @@ function F.GamePad()
         GetDeviceMappedState = function()
             local buttons = {}
             for i, k in ipairs(F.PAD) do buttons[i] = stub.keysDown[k] == true end
-            return { buttons = buttons }
+            -- The sticks (stub.padSticks.Movement / .Camera = { x, y }), the left one first.
+            local sticks = {}
+            for i, name in ipairs({ "Movement", "Camera" }) do
+                local st = stub.padSticks and stub.padSticks[name] or { 0, 0 }
+                sticks[i] = { x = st[1], y = st[2], len = math.sqrt(st[1] * st[1] + st[2] * st[2]) }
+            end
+            return { buttons = buttons, sticks = sticks, stickCount = 2 }
         end,
+        StickIndexToConfigName = function(i) return ({ [0] = "Movement", "Camera" })[i] end,
     }
 end
 

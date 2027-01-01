@@ -98,7 +98,7 @@ end)
 
 -- Every controller setting sits in the Controller section, listed only while
 -- the game's controller mode is on.
-local CONTROLLER_PAGES = { "ActionBars.controller", "ActionBars.controllerhud", "controllerlayout" }
+local CONTROLLER_PAGES = { "ActionBars.controller", "ActionBars.controllerwheels", "ActionBars.controllerhud", "controllerlayout" }
 local PAD_KEYS = { padTargetMarks = true, padTriggerHints = true, padClassHints = true, padLootHigh = true,
                    padCorner = true, ["padHud.enabled"] = true }
 local function padRow(key)
@@ -140,7 +140,7 @@ T.test("padbars: with the controller, the Controller section holds every control
     local ids, labels = {}, {}
     for i, p in ipairs(s.pages) do ids[i], labels[i] = p.id, p.label end
     T.eq(table.concat(ids, ","), table.concat(CONTROLLER_PAGES, ","), "its pages, in order")
-    T.eq(table.concat(labels, ","), "Action Bars,HUD,Layout")
+    T.eq(table.concat(labels, ","), "Action Bars,Wheels,HUD,Layout")
     -- Right after the Cooldown Manager in the rail.
     local order = {}
     for i, sec in ipairs(DUI.Options.Sections()) do order[sec.id] = i end

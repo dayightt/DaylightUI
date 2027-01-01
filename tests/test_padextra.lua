@@ -36,7 +36,8 @@ local function setup(opts)
         controller(true)
         _G.InputIconTextureState = { Normal = "normal" }
         _G.InputIconTextureSetUtility = { GetActiveInputIconButtonTextures = function(key) return { normal = "glyph-" .. key } end }
-        cvars = { GamePadEmulateCtrl = "PADLSHOULDER", GamePadEmulateShift = "none", GamePadEmulateAlt = opts.alt or "none" }
+        cvars = { GamePadEmulateCtrl = "PADLSHOULDER", GamePadEmulateShift = "none", GamePadEmulateAlt = opts.alt or "none",
+                  GamePadStickAxisButtons = opts.axis or "0" }
         savedGet, savedSet = _G.GetCVar, _G.SetCVar
         _G.GetCVar = function(name) return cvars[name] end
         _G.SetCVar = function(name, v) cvars[name] = v end
@@ -624,6 +625,143 @@ T.test("padextra: with the game's class buttons off they are hidden out of a fig
     done()
 end)
 
+T.test("padextra: a wheel of the player's own: made, put on an extra button, filled from the bind prompt, held up and used with the right stick, in a fight too", function()
+    local DUI = setup()
+    _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
+    local Pad = DUI.Pad
+    local f = DUI.Win.New({ name = "PadExtraWheel", title = "Test" })
+    f:Show()
+    stub.RunTimers()
+    local id = PE().NewWheel()
+    T.truthy(PE().Wheel(id))
+    -- Onto LT + LB, from the options' Put on.
+    T.truthy(Pad.BindAction({ action = PE().WheelAction(id), name = "Wheel" }))
+    stub.keysDown.PADLTRIGGER = true
+    stub.PressKey("PADLSHOULDER")
+    stub.keysDown.PADLTRIGGER = nil
+    T.eq(PE().Get("left", "LB").kind, "wheel")
+    T.falsy(Pad.prompt)
+    -- A spell's Bind: hold LT + LB, the wheel comes up over LT's LB, the right
+    -- stick points up and right, let go: Smite in the top right place.
+    stub.RunTimers()
+    local wheel = _G.DaylightUIPadCustomWheel
+    local function aim(x, y)
+        for _, c in ipairs({ wheel:GetChildren() }) do
+            local fn = c.GetScript and c:GetScript("OnGamePadStick")
+            if fn then return fn(c, "Camera", x, y) end
+        end
+    end
+    T.truthy(Pad.BindAction({ name = "Smite", pickup = function() C_Spell.PickupSpell(585) end }))
+    stub.keysDown.PADLTRIGGER = true
+    stub.KeyDown("PADLSHOULDER")
+    T.truthy(wheel:IsShown(), "the wheel up while LB is held")
+    T.eq(Pad.WheelFill(), id)
+    T.truthy(Pad.prompt.text:GetText():find("right stick", 1, true))
+    -- Over its button's middle (the stub lays out no frames: the screen's middle).
+    local pt, rel, to = wheel:GetPoint(1)
+    T.eq(pt, "CENTER"); T.eq(rel, UIParent); T.eq(to, "BOTTOMLEFT")
+    T.eq(wheel:GetWidth(), 2 * PE().WHEEL_RADIUS + PE().WHEEL_CELL, "the game's wheels' size")
+    T.eq(aim(0.7, 0.7), false, "the stick turns no camera meanwhile")
+    stub.KeyUp("PADLSHOULDER")
+    stub.keysDown.PADLTRIGGER = nil
+    T.falsy(wheel:IsShown())
+    T.falsy(Pad.prompt)
+    T.eq(PE().WheelSlot(id, 2).id, 585, "the top right place")
+    -- The stick in the middle: the wheel stays up; a tilt let go puts it on.
+    T.truthy(Pad.BindAction({ name = "Heal", pickup = function() C_Spell.PickupSpell(2050) end }))
+    stub.keysDown.PADLTRIGGER = true
+    stub.KeyDown("PADLSHOULDER")
+    aim(0, 0)
+    stub.KeyUp("PADLSHOULDER")
+    stub.keysDown.PADLTRIGGER = nil
+    T.truthy(Pad.prompt, "nothing picked: the prompt stays")
+    T.truthy(wheel:IsShown(), "and the wheel")
+    aim(0, -1)
+    aim(0, 0)
+    T.eq(PE().WheelSlot(id, 5).id, 2050, "the bottom place")
+    -- Its picture: the first place's, or one picked.
+    local tex = C_Spell.GetSpellTexture
+    C_Spell.GetSpellTexture = function(sid) return "spell-" .. sid end
+    T.eq(PE().WheelIcon(id), "spell-585")
+    PE().SetWheelIcon(id, "p5")
+    T.eq(PE().WheelIcon(id), PE().Look(PE().WheelSlot(id, 5)))
+    PE().SetWheelIcon(id, "gear")
+    T.eq(PE().WheelIcon(id), PE().WHEEL_ICONS[1].icon)
+    C_Spell.GetSpellTexture = tex
+    stub.RunTimers()
+    f:Hide()
+    stub.RunTimers()
+    -- Held up in a fight: shown while LB is held; the stick up and right uses Smite.
+    stub.EnterCombat()
+    local router = PE().Router("LB")
+    local cast
+    stub.CastSpell = function(spell) cast = tonumber(spell) end
+    trigger("LT", true)
+    T.eq(stub.overrides.PADLSHOULDER.click, PE().ROUTER .. "LB")
+    stub.SecureClick(router, "LeftButton", true)
+    T.truthy(wheel:IsShown(), "up while held")
+    T.eq(cast, nil, "nothing on the press")
+    -- LT let go first: LB still reaches the wheel.
+    trigger("LT", false)
+    T.eq(stub.overrides.PADLSHOULDER.click, PE().ROUTER .. "LB", "LB stays the wheel's while it's up")
+    stub.padSticks = { Camera = { 0.7, 0.7 } }
+    stub.SecureClick(router, "LeftButton", false)
+    T.falsy(wheel:IsShown(), "gone when let go")
+    T.eq(cast, 585, "the place pointed at")
+    T.falsy(stub.overrides.PADLSHOULDER and stub.overrides.PADLSHOULDER.click == PE().ROUTER .. "LB", "LB the game's again with no trigger")
+    -- Let go with the stick in the middle: the wheel stays up, as the game's do,
+    -- with the stick's tilts on keys; a tilt let go uses the place last pointed at.
+    cast = nil
+    stub.padSticks = { Camera = { 0.1, -0.1 } }
+    trigger("LT", true)
+    stub.SecureClick(router, "LeftButton", true)
+    stub.SecureClick(router, "LeftButton", false)
+    T.eq(cast, nil, "nothing picked")
+    T.truthy(wheel:IsShown(), "still up")
+    T.eq(stub.overrides.PADRSTICKDOWN.click, PE().WHEEL_DIR_BUTTON .. "DOWN")
+    local downDir, rightDir = _G[PE().WHEEL_DIR_BUTTON .. "DOWN"], _G[PE().WHEEL_DIR_BUTTON .. "RIGHT"]
+    stub.padSticks = { Camera = { 0.6, -0.8 } }
+    stub.SecureClick(downDir, "LeftButton", true)
+    stub.SecureClick(rightDir, "LeftButton", true)
+    stub.padSticks = { Camera = { 0.1, -0.9 } }
+    stub.SecureClick(rightDir, "LeftButton", false)
+    T.eq(cast, nil, "a tilt still held")
+    T.truthy(wheel:IsShown())
+    stub.padSticks = { Camera = { 0, -0.2 } }
+    stub.SecureClick(downDir, "LeftButton", false)
+    T.eq(cast, 2050, "back in the middle: the bottom place, last pointed at")
+    T.falsy(wheel:IsShown())
+    T.falsy(stub.overrides.PADRSTICKDOWN, "the stick's keys freed")
+    -- Pressed again while up: put away, nothing used.
+    cast = nil
+    stub.padSticks = { Camera = { 0, 0 } }
+    stub.SecureClick(router, "LeftButton", true)
+    stub.SecureClick(router, "LeftButton", false)
+    T.truthy(wheel:IsShown())
+    stub.SecureClick(router, "LeftButton", true)
+    T.falsy(wheel:IsShown(), "pressed again: away")
+    stub.padSticks = { Camera = { 0, -1 } }
+    stub.SecureClick(router, "LeftButton", false)
+    T.eq(cast, nil, "and its release does nothing")
+    -- Held and let go pointing: used on the release.
+    stub.SecureClick(router, "LeftButton", true)
+    stub.SecureClick(router, "LeftButton", false)
+    T.eq(cast, 2050, "down: the bottom place")
+    trigger("LT", false)
+    stub.CastSpell, stub.padSticks = nil, nil
+    -- A normal extra button after a wheel acts on the press again.
+    stub.LeaveCombat()
+    PE().Put("left", "RB", { kind = "spell", id = 77 })
+    stub.RunTimers()
+    T.eq(press("RB", true), 77)
+    T.eq(PE().WheelPick(0, 1), 1)
+    T.eq(PE().WheelPick(-1, 0), 7)
+    -- Removed: off the button too.
+    T.truthy(PE().RemoveWheel(id))
+    T.eq(PE().Get("left", "LB"), nil)
+    done()
+end)
+
 T.test("padextra: in the bind prompt LB and RB with a trigger held put the spell on that set's LB or RB, and never turn the page", function()
     local DUI = setup()
     _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
@@ -748,8 +886,11 @@ T.test("padextra: a new rank of a spell moves onto the extra buttons holding the
     PE().Put("top", "L3", { kind = "spell", id = 201 })
     PE().Put("left", "R3", { kind = "spell", id = 201 }, 2)
     PE().Put("right", "L3", { kind = "spell", id = 200 })
+    local w = PE().NewWheel()
+    PE().PutWheel(w, 3, { kind = "spell", id = 201 })
     stub.RunTimers()
-    T.eq(PE().RankUp(202), 2, "both rank 2s, on page 1 and page 2")
+    T.eq(PE().RankUp(202), 3, "both rank 2s, on page 1 and page 2, and the wheel's")
+    T.eq(PE().WheelSlot(w, 3).id, 202, "a wheel's place moves up too")
     T.eq(PE().Get("top", "L3").id, 202)
     T.eq(PE().Get("left", "R3", 2).id, 202)
     T.eq(PE().Get("right", "L3").id, 200, "rank 1 kept on purpose")
@@ -826,3 +967,195 @@ T.test("padextra: the game's Shift, Ctrl and Alt settings are kept account-wide 
     done()
 end)
 
+
+T.test("padextra: the sticks' tilts are keys only while the player has a wheel, and nothing errors at login", function()
+    local DUI = setup()
+    T.deq(stub.errors, {}, "logged in with the extras on")
+    T.eq(cvars.GamePadStickAxisButtons, "0", "no wheel: left as the player has it")
+    local id = PE().NewWheel(); stub.RunTimers()
+    T.eq(cvars.GamePadStickAxisButtons, "1", "a wheel: the tilts are keys")
+    T.eq(DaylightUIDB.padExtraEmulate.GamePadStickAxisButtons, "0", "what it was, kept")
+    PE().RemoveWheel(id); stub.RunTimers()
+    T.eq(cvars.GamePadStickAxisButtons, "0", "the last wheel gone: given back")
+    T.isnil(DaylightUIDB.padExtraEmulate, "nothing left kept")
+    PE().NewWheel(); stub.RunTimers()
+    T.eq(cvars.GamePadStickAxisButtons, "1")
+    DUI:Set("ActionBars", "padBars.extra", false); stub.RunTimers()
+    T.eq(cvars.GamePadStickAxisButtons, "0", "the extras off: given back, the wheel kept")
+    DUI:Set("ActionBars", "padBars.extra", true); stub.RunTimers()
+    T.eq(cvars.GamePadStickAxisButtons, "1", "on again with its wheel")
+    -- A player who has it on already: nothing to keep or give back.
+    cvars.GamePadStickAxisButtons = "1"; DaylightUIDB.padExtraEmulate = nil
+    DUI:Set("ActionBars", "padBars.extra", false); stub.RunTimers()
+    T.eq(cvars.GamePadStickAxisButtons, "1", "theirs, left on")
+    T.deq(stub.errors, {})
+    done()
+end)
+
+T.test("padextra: the game's own wheels (blessings) keep the stick's tilts while they are up, so a tilt doesn't close them", function()
+    setup()
+    PE().NewWheel(); stub.RunTimers()
+    T.eq(cvars.GamePadStickAxisButtons, "1", "a wheel of the player's: the tilts are keys")
+    GamepadSpellFlyout:Show()
+    T.eq(cvars.GamePadStickAxisButtons, "0", "the game's wheel up: a tilt is no press that closes it")
+    GamepadSpellFlyout:Hide()
+    T.eq(cvars.GamePadStickAxisButtons, "1", "closed: the tilts are keys again")
+    -- In a fight only when the game lets it change then. The game itself shows
+    -- its wheel there (inSecure: as from the game's own code).
+    stub.combat = true
+    stub.inSecure = (stub.inSecure or 0) + 1
+    local savedCVar = _G.C_CVar
+    _G.C_CVar = { GetCVarInfo = function() return "1", "0", false, false, false, true end }
+    GamepadSpellFlyout:Show()
+    T.eq(cvars.GamePadStickAxisButtons, "1", "locked in a fight: left alone")
+    GamepadSpellFlyout:Hide()
+    _G.C_CVar = { GetCVarInfo = function() return "1", "0", false, false, false, false end }
+    GamepadSpellFlyout:Show()
+    T.eq(cvars.GamePadStickAxisButtons, "0", "free in a fight: changed there too")
+    GamepadSpellFlyout:Hide()
+    T.eq(cvars.GamePadStickAxisButtons, "1")
+    stub.inSecure = stub.inSecure - 1
+    _G.C_CVar = savedCVar
+    stub.combat = false
+    T.deq(stub.errors, {})
+    done()
+end)
+
+T.test("padextra: the Wheels page makes wheels, each with its own button to put it on an extra button", function()
+    local DUI = setup()
+    _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
+    DUI.OptionsPanel.Show("ActionBars.controllerwheels")
+    stub.RunTimers()
+    local function row(text)
+        local hit
+        local function label(f)
+            for _, r in ipairs({ f:GetRegions() }) do
+                if r.GetText and r:IsVisible() and stub.Text(r) == text then return true end
+            end
+        end
+        local function find(f, depth)
+            if hit or depth > 14 then return end
+            if f.control and f:IsVisible() and label(f) then hit = f; return end
+            for _, c in ipairs({ f:GetChildren() }) do find(c, depth + 1) end
+        end
+        find(UIParent, 0)
+        return hit
+    end
+    local function says(r)
+        local c = r.control
+        if c.text and c.text.GetText then return stub.Text(c.text) end
+        for _, g in ipairs({ c:GetRegions() }) do
+            if g.GetText and g:IsVisible() then return stub.Text(g) end
+        end
+    end
+    local new = row("New wheel")
+    T.truthy(new, "New wheel shown")
+    T.falsy(row("Wheel 1"), "no wheel yet")
+    new.control:Click()
+    stub.RunTimers()
+    T.eq(#PE().Wheels(), 1, "a wheel made")
+    local one = row("Wheel 1")
+    T.truthy(one, "its own row")
+    T.eq(says(one), "Put on a button", "not on a button yet")
+    new.control:Click()
+    stub.RunTimers()
+    T.truthy(row("Wheel 2"), "a second one")
+    -- Its button: the bind prompt for an extra button; LT + LB.
+    one.control:Click()
+    stub.RunTimers()
+    local Pad = DUI.Pad
+    T.truthy(Pad.prompt, "the bind prompt")
+    stub.keysDown.PADLTRIGGER = true
+    stub.PressKey("PADLSHOULDER")
+    stub.keysDown.PADLTRIGGER = nil
+    T.eq(PE().Get("left", "LB").kind, "wheel")
+    T.eq(PE().WheelPlace(PE().Wheels()[1].id), "LT + LB")
+    DUI.Fire("OptionsChanged")
+    stub.RunTimers()
+    T.eq(says(row("Wheel 1")), "LT + LB", "the row says where it is")
+    done()
+end)
+
+T.test("padextra: a wheel of the player's own always shows its empty places, even with the game's wheels' hidden", function()
+    local DUI = setup()
+    local savedTex = C_Spell.GetSpellTexture
+    C_Spell.GetSpellTexture = function(id) return "spell-" .. id end
+    local w = PE().NewWheel()
+    PE().PutWheel(w, 1, { kind = "spell", id = 100 })
+    DUI:Set("ActionBars", "padHud.wheelEmpty", 0)
+    stub.RunTimers()
+    T.truthy(PE().WheelOpen(w, "top", "L3"))
+    local cells = _G.DaylightUIPadCustomWheel.cells
+    T.eq(cells[1]:GetAlpha(), 1, "a filled place")
+    for i = 2, 8 do
+        T.truthy(cells[i]:IsShown(), "empty place " .. i .. " shown")
+        T.near(cells[i]:GetAlpha(), PE().WHEEL_EMPTY, 1e-6)
+    end
+    T.deq(stub.errors, {})
+    C_Spell.GetSpellTexture = savedTex
+    done()
+end)
+
+T.test("padextra: a wheel's places show how many of an item are in the bags and their cooldowns, kept up to date while it is up", function()
+    setup()
+    stub.SpellReads()
+    stub.BagReads()
+    stub.bagItems[5350] = 12      -- Conjured Water
+    stub.bagItems[118] = 1        -- one potion: no number, as on the bars
+    stub.spellCooldowns[100] = true
+    local w = PE().NewWheel()
+    PE().PutWheel(w, 1, { kind = "item", id = 5350 })
+    PE().PutWheel(w, 2, { kind = "item", id = 118 })
+    PE().PutWheel(w, 3, { kind = "spell", id = 100 })
+    stub.RunTimers()
+    T.truthy(PE().WheelOpen(w, "top", "L3"))
+    local wheel = _G.DaylightUIPadCustomWheel
+    local cells = wheel.cells
+    T.eq(cells[1].Count:GetText(), "12", "the water's count")
+    T.eq(cells[2].Count:GetText(), "", "one potion: no number")
+    T.eq(cells[4].Count:GetText(), "", "an empty place: none")
+    T.truthy(cells[3].cooldown.__cooldown, "the spell's cooldown")
+    T.falsy(cells[1].cooldown.__cooldown, "the water ready")
+    -- Drinking one: the potion's cooldown starts and the count drops, the place
+    -- pointed at stays.
+    for _, c in ipairs({ wheel:GetChildren() }) do
+        local fn = c.GetScript and c:GetScript("OnGamePadStick")
+        if fn then fn(c, "Camera", 1, 0) end
+    end
+    T.eq(wheel.pick, 3)
+    stub.bagItems[5350] = 11
+    stub.itemCooldowns[5350] = { GetTime(), 30 }
+    stub.FireEvent("BAG_UPDATE_DELAYED")
+    stub.FireEvent("BAG_UPDATE_COOLDOWN")
+    T.eq(cells[1].Count:GetText(), "11")
+    T.truthy(cells[1].cooldown.__cooldown, "the water's cooldown")
+    T.eq(cells[1].cooldown.__cooldown[2], 30)
+    T.eq(wheel.pick, 3, "still pointed at")
+    T.eq(#stub.errors, 0)
+    PE().WheelClose()
+    done()
+end)
+
+T.test("padextra: the Wheels page has the wheels' look, which changes only the wheels", function()
+    local DUI = setup()
+    local page
+    for _, p in ipairs(stub.actionbars.OPTIONS.pages) do if p.id == "controllerwheels" then page = p end end
+    local card
+    for _, g in ipairs(page.groups) do if g.label == "Wheel look" then card = g end end
+    T.truthy(card, "a Wheel look card")
+    local rows = {}
+    for _, it in ipairs(card.items) do rows[it.label] = it end
+    T.truthy(rows["Empty places"] and rows["Button shape"] and rows["Border thickness"], "its rows")
+    T.falsy(rows["Keybind color"], "no keybind rows: wheel buttons have none")
+    T.truthy(rows["Stack count size"] and rows["Stack count color"], "the item counts' rows")
+    DUI:Set("ActionBars", "look.shape", "square")
+    T.eq(rows["Button shape"].get(), "circle", "round until changed")
+    rows["Button shape"].set("diamond")
+    T.eq(DUI:Get("ActionBars", "barLooks.padWheel.shape"), "diamond")
+    T.eq(DUI:Get("ActionBars", "look.shape"), "square", "the bars untouched")
+    rows["Border thickness"].set(DUI:Get("ActionBars", "look.border"))
+    T.eq(DUI:Get("ActionBars", "barLooks.padWheel.border"), nil, "same as All bars: follows them")
+    rows["Reset the wheel look"].func()
+    T.eq(rows["Button shape"].get(), "circle")
+    done()
+end)

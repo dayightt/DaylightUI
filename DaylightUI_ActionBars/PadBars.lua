@@ -1018,9 +1018,12 @@ function PadBars.Read()
     return (lt and rt) and "bottom" or (lt and "left") or (rt and "right") or "top"
 end
 
+-- The game's controller wheels: the class buttons' and a bar's spell groups
+-- (blessings, auras), the hunter's and warlock's pet menus. The one list of
+-- them, for PadExtra and PadWheel too.
+PadBars.WHEELS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
 -- Whether the D-pad and face buttons press nothing on the bars now: a window
 -- has them (the game's or Daylight UI's), or one of the game's wheels is up.
-PadBars.WHEELS = { "GamepadSpellFlyout", "GamepadPetActionFlyout", "GamepadPetSpellFlyout" }
 function PadBars.KeysElsewhere()
     local m = type(GamepadMode) == "table" and GamepadMode.FrameControlsManager or nil
     if type(m) == "table" and m.isUIFocused == true then return true end

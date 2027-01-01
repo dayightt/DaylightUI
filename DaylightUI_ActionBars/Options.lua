@@ -52,18 +52,27 @@ local function same(a, b)
     for k in pairs(b) do if a[k] == nil then return false end end
     return true
 end
+-- What a target has with no change of its own: the all-bars value, but the
+-- wheels stay round when the bars' buttons are square.
+local function lookBase(field, target)
+    local v = DUI:Get("ActionBars", "look." .. field)
+    if target == "padWheel" and field == "shape" then
+        return ns.Skin.ShapeOf({ shape = v }) or "circle"
+    end
+    return v
+end
 -- A look setting of a target: its own if set, else the all-bars value.
 local function lookGet(field, target)
     if target ~= "all" then
         local v = DUI:Get("ActionBars", "barLooks." .. target .. "." .. field)
         if v ~= nil then return v end
     end
-    return DUI:Get("ActionBars", "look." .. field)
+    return lookBase(field, target)
 end
 local function lookSet(field, v, target)
     if target == "all" then return DUI:Set("ActionBars", "look." .. field, v) end
     -- Same as the all-bars value means no override of its own (it follows them again).
-    if same(v, DUI:Get("ActionBars", "look." .. field)) then v = nil end
+    if same(v, lookBase(field, target)) then v = nil end
     DUI:Set("ActionBars", "barLooks." .. target .. "." .. field, copyOf(v))
 end
 -- get(key) for a row's disabled/hidden: "look.x" reads the target. The Cooldown
@@ -78,7 +87,12 @@ local function lookGetter(get, target)
 end
 local function costsOff(get) return get("look.costs") ~= true end
 local function keysOff(get) return get("look.keybind") ~= true end
--- fixed: the one target these rows set ("cdm"), else the page's Settings for pick.
+-- The rows the wheels take: their buttons carry no keybind, count or proc glow.
+local WHEEL_FIELDS = { shape = true, borderStyle = true, border = true, corners = true, shadow = true,
+    borderColor = true, borderCustom = true, zoom = true, swipeColor = true, cooldownAlpha = true,
+    edge = true, edgeColor = true, cooldownNumbers = true, cooldownSize = true, cooldownTextColor = true,
+    countSize = true, countColor = true }
+-- fixed: the one target these rows set ("cdm", "padWheel"), else the page's Settings for pick.
 -- With a fixed target only its look rows (cdm = true) are kept, keyed by its own setting
 -- so a search finds them on its page.
 local function perLook(group, fixed)
@@ -89,7 +103,7 @@ local function perLook(group, fixed)
         item.cdm = nil
         local field = type(item.key) == "string" and string.match(item.key, "^look%.(.+)$")
         -- Shared rows (the button font) stay on the Button look page only.
-        if not fixed or (cdm and field) then
+        if not fixed or (cdm and field and (fixed ~= "padWheel" or WHEEL_FIELDS[field])) then
             items[#items + 1] = item
             if field then
                 item.key = nil
@@ -100,7 +114,7 @@ local function perLook(group, fixed)
                 item.set = function(v) lookSet(field, v, target()) end
                 item.default = function()
                     if target() == "all" then return copyOf(ns.DEFAULTS.look[field]) end
-                    return copyOf(DUI:Get("ActionBars", "look." .. field))
+                    return copyOf(lookBase(field, target()))
                 end
             end
             local function wrap(fn)
@@ -400,7 +414,17 @@ local function lookCards(fixed)
     } })
     -- The Button look page picks its bar first; the Cooldown Manager page can copy a bar's look.
     local first = list[1].items
-    if fixed then
+    if fixed == "padWheel" then
+        -- One card: the few cooldown rows join the look's.
+        local one = list[1]
+        for i = 2, #list do
+            for _, it in ipairs(list[i].items) do one.items[#one.items + 1] = it end
+            list[i] = nil
+        end
+        one.label = "Wheel look"
+        one.desc = "The buttons on every wheel: the menu wheel, the game's spell and pet wheels and your own. Anything you leave alone follows All bars on Action bars › Button look."
+        one.tab = nil
+    elseif fixed then
         local from, copy = copyRows(fixed)
         table.insert(first, from); table.insert(first, copy)
         -- One page without tabs there: its few keybind rows join the text card.
@@ -1258,6 +1282,141 @@ do
     end
 end
 
+-- Controller > Wheels: the player's own wheels, made and put on an extra button
+-- here, filled from a spell's or item's Bind.
+local wheelPicked     -- the wheel the rows below the list are about
+local function wheels() return ns.PadExtra.Wheels() end
+local function picked()
+    local list = wheels()
+    for _, w in ipairs(list) do
+        if w.id == wheelPicked then return w.id end
+    end
+    return list[1] and list[1].id or nil
+end
+local function noExtras(get) return padOff(get) or get("padBars.extra") ~= true end
+local function noWheel(get) return noExtras(get) or picked() == nil end
+-- The rows shown change with the wheels made: the page drawn again.
+local function refreshPage()
+    local P = DUI.OptionsPanel
+    if P and P.IsShown and P.IsShown() and P.Refresh then P.Refresh() end
+end
+local function bindWheel(id)
+    local a = id and ns.PadExtra.WheelAction(id)
+    if a then
+        DUI.Pad.BindAction({ action = a, icon = ns.PadExtra.Look(a), name = ns.PadExtra.WheelName(id) })
+    end
+end
+local wheelItems = {
+    { type = "text", label = "Turn on Extra buttons (Action Bars, under Controller bar sets) first: a wheel opens from one of them.",
+      hidden = function(get) return not noExtras(get) end },
+    { type = "text", label = "Press the wheel's button, then point the right stick at a place and let it go back: that place is used, as on the game's own wheels. Or hold the button, point and let go of it. Pressing the button again puts the wheel away. Fill a place from a spell's or item's Bind: press the wheel's button and pick the place the same way.",
+      hidden = noExtras },
+}
+-- One row per wheel: its own button to put it on an extra button, which also
+-- says where it is now.
+for i = 1, ns.PadExtra.WHEEL_MAX do
+    local function id() local w = wheels()[i]; return w and w.id end
+    wheelItems[#wheelItems + 1] = { type = "button", label = string.format(DUI.L["Wheel %d"], i), noSearch = true,
+        text = function()
+            local where = id() and ns.PadExtra.WheelPlace(id())
+            return where or DUI.L["Put on a button"]
+        end,
+        desc = "Puts this wheel on an extra button: press the one you want (holding the triggers for its set). It moves from the one it was on.",
+        hidden = function(get) return noExtras(get) or id() == nil end,
+        func = function() bindWheel(id()) end }
+    -- Its picture on the extra button: its first place's, another place's, or one of a few.
+    wheelItems[#wheelItems + 1] = { type = "dropdown", label = "Picture", noSearch = true,
+        desc = "What the wheel's extra button shows.",
+        choices = function()
+            local PE = ns.PadExtra
+            local v, o = { first = DUI.L["Its first place"] }, { "first" }
+            local wid = id()
+            for n = 1, PE.WHEEL_SLOTS do
+                local a = wid and PE.WheelSlot(wid, n)
+                local tex = a and PE.Look(a)
+                if tex then
+                    local name = a.kind == "spell" and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(a.id)
+                        or (a.kind == "item" or a.kind == "toy") and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(a.id)
+                        or a.name or string.format(DUI.L["Place %d"], n)
+                    v["p" .. n] = "|T" .. tex .. ":16:16|t " .. tostring(name)
+                    o[#o + 1] = "p" .. n
+                end
+            end
+            for _, c in ipairs(PE.WHEEL_ICONS) do
+                v[c.key] = "|T" .. c.icon .. ":16:16|t " .. DUI.L[c.name]
+                o[#o + 1] = c.key
+            end
+            return v, o
+        end,
+        hidden = function(get) return noExtras(get) or id() == nil end,
+        get = function()
+            local w = wheels()[i]
+            return w and w.icon or "first"
+        end,
+        set = function(k) if id() then ns.PadExtra.SetWheelIcon(id(), k) end end }
+end
+wheelItems[#wheelItems + 1] = (
+    { type = "button", label = "New wheel", text = "Create", since = "3.6",
+      search = "controller wheel radial ring custom create add",
+      desc = "Makes a new empty wheel, listed below. Put it on a button there, then fill its places.",
+      hidden = noExtras,
+      disabled = function() return #wheels() >= ns.PadExtra.WHEEL_MAX end,
+      func = function()
+          wheelPicked = ns.PadExtra.NewWheel()
+          if wheelPicked and DUI.Sound then DUI.Sound.Play("snap") end
+          DUI.Fire("OptionsChanged")
+          refreshPage()
+      end })
+local removeItems = {}
+removeItems[#removeItems + 1] = { type = "dropdown", label = "Wheel to remove", noSearch = true,
+    desc = "The wheel Remove wheel deletes.",
+    choices = function()
+        local v, o = {}, {}
+        for _, w in ipairs(wheels()) do
+            local k = tostring(w.id)
+            v[k] = ns.PadExtra.WheelName(w.id)
+            o[#o + 1] = k
+        end
+        return v, o
+    end,
+    hidden = noWheel,
+    get = function() local id = picked(); return id and tostring(id) or nil end,
+    set = function(k) wheelPicked = tonumber(k) end }
+removeItems[#removeItems + 1] = { type = "button", label = "Remove wheel", text = "Remove", confirm = true, since = "3.6",
+    search = "controller wheel radial delete remove",
+    desc = "Deletes the wheel picked above, and takes it off the button it's on.",
+    hidden = noWheel,
+    func = function()
+        local id = picked()
+        if id then ns.PadExtra.RemoveWheel(id) end
+        wheelPicked = nil
+        DUI.Fire("OptionsChanged")
+        refreshPage()
+    end }
+local wheelGroups = {
+    { label = "Wheels", desc = "Your own wheels: eight places each, opened from the extra button you put one on.", items = wheelItems },
+    { label = "Remove a wheel", desc = "Deletes one of your wheels.", items = removeItems,
+      hidden = function() return #wheels() == 0 end },
+}
+-- How every wheel looks, after the wheels' own cards.
+do
+    local cards = lookCards("padWheel")
+    local g = cards[1]
+    if g then
+        table.insert(g.items, 1, { type = "slider", key = "padHud.wheelEmpty", label = "Empty places", since = "3.6",
+            min = 0, max = 1, step = 0.05, unit = "%",
+            search = "controller wheel radial empty slot place spell pet flyout",
+            desc = "How much an empty place shows on the game's spell and pet wheels. 0 hides them. Your own wheels always show theirs, so you can see which places are free." })
+        table.insert(g.items, 2, { type = "button", label = "Reset the wheel look", text = "Reset", confirm = true, since = "3.6",
+            desc = "The wheels follow All bars' button look again (round unless every button is another shape).",
+            func = function()
+                DUI:Set("ActionBars", "barLooks.padWheel", {})
+                refreshPanel()
+            end })
+        wheelGroups[#wheelGroups + 1] = g
+    end
+end
+
 -- The game's arrow by the backpack flips the same setting, so keep the switch in step with it.
 DUI.RegisterEvent("EXPAND_BAG_BAR_CHANGED", function(_, on)
     DUI.Fire("SettingChanged", "ActionBars", "expandBagBar", on)
@@ -1276,6 +1435,9 @@ ns.OPTIONS = { pages = {
     { id = "controller", section = "Controller", order = 10, label = "Action Bars", hidden = noPad, fadeSection = "ActionBars",
       desc = "The controller's action bars: Daylight UI's own, the game's button hints and how they fade.",
       groups = padGroups },
+    { id = "controllerwheels", section = "Controller", order = 15, label = "Wheels", hidden = noPad,
+      desc = "Your own wheels of spells and items, opened from an extra button.",
+      groups = wheelGroups },
     { id = "controllerhud", section = "Controller", order = 20, label = "HUD", hidden = noPad,
       desc = "The menu wheel, spell wheels, button legend and the rest of the controller's screen.",
       groups = hudGroups },
