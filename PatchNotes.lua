@@ -22,6 +22,7 @@ DUI.PatchNotes = {
         { "Professions", "A material no longer stays without its name when the game is slow to load it", "both" },
         { "Action bars", "The One-Button Assistant no longer gives an error about a blocked action on your bars", "retail" },
         { "Group finder", "Dungeons you tick on the Dungeons page stay ticked, so you can queue for the ones you picked", "retail" },
+        { "Proc Alerts", "Alerts no longer sit too far out because of a talent you don't have, and trying one out in the options no longer moves another", "both" },
     } },
     { version = "3.5.3", date = "2026-12-31", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds. Retail players all get Daylight UI's Social window now, and there's a round of fixes for both games.", new = {
         { "Translations", "The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)", "both" },

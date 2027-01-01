@@ -54,7 +54,7 @@ T.test("procs aura: a buff-only proc gets a game-shown flare built inside the au
         { [20128] = true, [20131] = true, [20132] = true, [20133] = true, [20134] = true })
     -- Its lane is held, since Daylight UI can't see when the game shows it.
     local held = {}
-    for _, k in pairs(ns.Flares.lanes.side or {}) do held[k] = true end
+    for _, k in pairs(ns.Flares.held.side or {}) do held[k] = true end
     T.truthy(held.vengeance and held.reckoning and held.sealecho, "every game-shown side flare holds a lane")
     T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
 end)
@@ -338,5 +338,71 @@ T.test("procs aura: Quick Strikes watches Forever's Deadly Aspects buff too", fu
     for _, id in ipairs(d.buffIds) do has[id] = true end
     T.truthy(has[1299448], "Forever's Quick Strikes")
     T.truthy(has[469144], "the other one kept")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A talent tree with Fingers of Frost at a rank (C_Traits, as the game's talent
+-- frame reads it).
+local FINGERS = 400670
+local taken
+local function mage()
+    taken = 0
+    local ns = load("MAGE", function()
+        local name = C_Spell.GetSpellName
+        C_Spell.GetSpellName = function(id) return id == FINGERS and "Fingers of Frost" or name and name(id) or nil end
+        _G.C_ClassTalents = { GetActiveConfigID = function() return 7 end }
+        _G.C_Traits = {
+            GetConfigInfo = function() return { treeIDs = { 1 } } end,
+            GetTreeNodes = function() return { 100 } end,
+            GetNodeInfo = function() return { entryIDs = { 1 }, activeRank = taken } end,
+            GetEntryInfo = function() return { definitionID = 1 } end,
+            GetDefinitionInfo = function() return { spellID = FINGERS } end,
+        }
+    end)
+    return ns
+end
+local function edge(ns, key)
+    local _, _, _, x = ns.Flares.live[key].parts[2].frame:GetPoint(1)
+    return x
+end
+local function talent(rank)
+    taken = rank
+    stub.FireEvent("TRAIT_CONFIG_UPDATED", 7)
+    stub.RunTimers()
+end
+
+-- A player's report: a flare on both sides stood further out than its Move sideways
+-- said, and jumped back after other alerts were tried in the options.
+T.test("procs aura: a proc you don't have the talent for never pushes another one outward", function()
+    local ns = mage()
+    ns.Flares.Show("hotstreak", {})
+    T.near(edge(ns, "hotstreak"), 64, 0.01, "right at the character, as Move sideways 0 says")
+    talent(1)
+    T.near(edge(ns, "hotstreak"), 128, 0.01, "Fingers of Frost taken: it makes room")
+    T.eq(ns.Game.slots.fingers[1].lane, 0)
+    talent(0)
+    ns.Flares.Hide("hotstreak", true)
+    ns.Flares.Show("hotstreak", {})
+    T.near(edge(ns, "hotstreak"), 64, 0.01, "and the room is given back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("procs aura: trying alerts in the options never changes where another one shows", function()
+    local ns = mage()
+    talent(1)
+    local function spot()
+        ns.Flares.Hide("hotstreak", true)
+        ns.Flares.Show("hotstreak", {})
+        return edge(ns, "hotstreak")
+    end
+    T.near(spot(), 128, 0.01)
+    ns.Flares.Test("fingers")                 -- its Show button, then over
+    ns.Flares.Hide("fingers", true)
+    T.near(spot(), 128, 0.01, "Fingers of Frost still keeps its own place")
+    ns.Alerts.Set("fingers", "design", "crown")      -- moved away and back while the other is up
+    T.near(spot(), 64, 0.01)
+    ns.Alerts.Set("fingers", "design", "shards")
+    T.eq(ns.Game.slots.fingers[1].lane, 0, "the same place as at login, whatever was up")
+    T.near(edge(ns, "hotstreak"), 128, 0.01, "and the other steps aside")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
