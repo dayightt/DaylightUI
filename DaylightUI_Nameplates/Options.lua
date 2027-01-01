@@ -43,7 +43,11 @@ local function spotItems(name, k, outside, dis, desc)
         items[#items + 1] = { type = "dropdown", key = k.grow, label = name .. " grow direction",
             values = Spots.GROW_LABELS, order = Spots.GROW_ORDER, disabled = dis,
             desc = "Which way the row adds its icons, starting from its position.",
-            hidden = function(get) local s = get(k.spot); return s == "outleft" or s == "outright" end }
+            hidden = function(get) local s = get(k.spot); return Spots.CORNER[s] or s == "outleft" or s == "outright" end }
+        items[#items + 1] = { type = "dropdown", key = (k.grow:gsub("Grow$", "CornerGrow")), label = name .. " grow direction",
+            values = Spots.CORNER_GROW_LABELS, order = Spots.CORNER_GROW_ORDER, disabled = dis,
+            desc = "Which way the row runs from its first icon at the corner.",
+            hidden = function(get) return not Spots.CORNER[get(k.spot)] end }
     end
     items[#items + 1] = { type = "slider", key = k.x, label = name .. " left / right", min = -50, max = 50, step = 1,
         unit = "px", disabled = dis, desc = "Nudges it left or right from its position, in pixels." }

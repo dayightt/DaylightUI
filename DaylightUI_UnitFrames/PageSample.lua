@@ -690,6 +690,7 @@ function PageSample.GroupReach(cfg, b)
             local w, h, gap = c:GetWidth(), c:GetHeight(), ns.Spots.GAP
             local x, y = tonumber(g.x) or 0, tonumber(g.y) or 0
             local s = g.spot or ""
+            w = ns.Spots.Out(s, g.cornerGrow, w, tonumber(g.size))
             if s == "above" or s:find("^outtop") then up = math.max(up, h + gap + box.above + y) end
             if s == "below" or s:find("^outbottom") then down = math.max(down, h + gap + box.below - y) end
             if s:find("^out.*left$") then left = math.max(left, w + gap + box.outL - x) end

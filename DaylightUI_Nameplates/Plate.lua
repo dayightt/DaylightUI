@@ -2529,6 +2529,14 @@ function Plate.SpotOf(p, piece)
     return spot, grow, tonumber(c[k.x]) or 0, tonumber(c[k.y]) or 0
 end
 
+-- Which way an aura row off one of the bar's corners runs (Spots.CORNER_GROW_ORDER).
+function Plate.CornerGrow(p, piece)
+    local k = Plate.SPOT_KEYS[piece]
+    if not k.grow then return nil end
+    local c = k.friendly and ns.cfg.friendly or Plate.Cfg(p)
+    return type(c) == "table" and c[(k.grow:gsub("Grow$", "CornerGrow"))] or nil
+end
+
 -- The health bar as a Spots box (into: a table to fill, else a new one). Spots on
 -- it are kept clear of its border, level text and angled end.
 function Plate.SpotBox(p, into)
@@ -2997,7 +3005,9 @@ local function place(p, x, piece)
     local cutR = box.cutR
     if piece == "percent" then box.cutR = cutR * 0.5 - 1 end
     local L = Spots.Layout(spot, grow, box, { x = nx, y = ny + (BAR_TEXT[piece] and Pixel.Px(p.hp, 1) or 0),
-                                              line = Plate.ROWS[piece] and x.w or nil })
+                                              line = Plate.ROWS[piece] and x.w or nil,
+                                              icon = Plate.ROWS[piece] and ns.Auras.IconSize(piece) or nil,
+                                              cornerGrow = Plate.CornerGrow(p, piece) })
     box.cutR = cutR
     if piece == "name" then
         placeName(p, L, rel, spot, x.nameOnly, nx, ny)

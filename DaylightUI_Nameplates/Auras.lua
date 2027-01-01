@@ -242,6 +242,7 @@ local function sizeOf(what)
     if what == "helps" then return c.friendly.myBuffSize end
     return c.buffSize
 end
+Auras.IconSize = sizeOf
 
 -- The buttons belong to the client, which can close one to addons at any time.
 -- Nothing here reads a button (its pixel size comes from the plate, which has the

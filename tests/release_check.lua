@@ -75,9 +75,9 @@ function Check.Load(sv, game)
         world()
         if sv then _G.DaylightUIDB = copy(sv) end
     end
-    local DUI = stub.Load(opts)
+    local DUI, UF = stub.Load(opts)
     stub.RunTimers()
-    return DUI
+    return DUI, UF
 end
 
 -- The saved data a player has after one session with nothing changed. They

@@ -24,6 +24,7 @@ DUI.PatchNotes = {
         { "Group finder", "Dungeons you tick on the Dungeons page stay ticked, so you can queue for the ones you picked", "retail" },
         { "Proc Alerts", "Alerts no longer sit too far out because of a talent you don't have, and trying one out in the options no longer moves another", "both" },
         { "Chat", "Loot, money, currency, skill-ups, reputation, experience, honor, crafting, achievements and battleground messages now follow the switches in Daylight UI's chat. Before, one that was off in the game's own chat settings never showed, which left some retail players with an empty Loot tab", "both" },
+        { "Auras", "Buffs and debuffs at an outside corner of a frame or nameplate can now grow back over it or from the middle. Their grow direction did nothing there before. Yours stay where they are until you change it", "both" },
     } },
     { version = "3.5.3", date = "2026-12-31", summary = "A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds. Retail players all get Daylight UI's Social window now, and there's a round of fixes for both games.", new = {
         { "Translations", "The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)", "both" },
