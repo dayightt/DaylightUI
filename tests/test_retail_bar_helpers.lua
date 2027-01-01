@@ -207,9 +207,13 @@ local function gameSide(on)
         return info(slot)
     end)
     put(C, "IsAssistedCombatAction", function(slot) local s = stub.slots[slot]; return s ~= nil and s.assistant == true end)
-    put(C, "ForceUpdateAction", function() end)
+    -- Only the game's own code may call it (a player's error, retail 12.1.7).
+    put(C, "ForceUpdateAction", function() stub.SecureOnly("ForceUpdateAction()") end)
     put(_G, "GetCVarBool", function(name) return name == "assistedCombatHighlight" and G.on end)
-    put(_G, "C_AssistedCombat", { GetNextCastSpell = function() G.asked = (G.asked or 0) + 1; return G.next end })
+    put(_G.C_Spell, "GetSpellTexture", function(id) return 1000 + id end)
+    put(_G, "C_AssistedCombat", { GetNextCastSpell = function(visible)
+        if not visible then return G.assist end
+        G.asked = (G.asked or 0) + 1; return G.next end })
     local M = {}
     function M:IsRotationSpell(id) return G.rotation[id] == true end
     function M:GetUpdateRate() return 0.1 end
@@ -276,6 +280,7 @@ local function bars(opts)
     stub.Load({ game = opts.game or "retail", actionbars = true, before = function()
         ABW.newWorld({ slots = SLOTS() })
         gameSide(opts.on)
+        if opts.before then opts.before() end
         if opts.next then G.next = opts.next end
     end })
     stub.macroSpells[7] = 200
@@ -367,7 +372,8 @@ end)
 T.test("one-button assistant: dropped on a bar it keeps showing the next spell, with its proc", function()
     bars()
     T.isnil(btn(4).AssistedCombatRotationFrame)
-    stub.slots[4] = { texture = "one", spellID = 900, assistant = true }
+    stub.slots[4] = { texture = "mark", spellID = 900, assistant = true }
+    G.assist = 100
     stub.overlay[900] = true
     stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4); stub.RunTimers()
     local f = btn(4).AssistedCombatRotationFrame
@@ -375,15 +381,36 @@ T.test("one-button assistant: dropped on a bar it keeps showing the next spell, 
     T.eq(#stub.errors, 0, errors())
     T.truthy(f.SpellActivationAlert, "a proc goes on it")
     stub.EnterCombat()
-    stub.slots[4].texture = "two"      -- no event from the game for this one
+    T.eq(btn(4).icon:GetTexture(), C_Spell.GetSpellTexture(100), "the first suggestion, not the slot's own mark")
+    G.assist = 200      -- no event from the game for this one
     stub.RunOnUpdate(f, 1); stub.RunTimers()
-    T.eq(btn(4).icon:GetTexture(), "two", "the next spell's icon")
+    T.eq(btn(4).icon:GetTexture(), C_Spell.GetSpellTexture(200), "the next spell's icon")
+    G.assist = nil
+    stub.RunOnUpdate(f, 1); stub.RunTimers()
+    T.eq(btn(4).icon:GetTexture(), "mark", "nothing to suggest: the assistant's own mark")
     stub.slots[4] = { texture = "b", spellID = 200 }
     stub.overlay[200] = true
     stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4); stub.RunTimers()
     T.falsy(f:IsShown(), "another spell in its place: gone")
     local a = rawget(btn(4), "SpellActivationAlert")
     T.truthy(a and a:IsShown(), "and that spell's own proc is on the button")
+    T.eq(#stub.errors, 0, errors())
+end)
+
+-- The game's code makes the frame itself when a button's slot number changes, and
+-- slot 1 may hold the assistant already as the buttons are made.
+T.test("one-button assistant: the game's own refresh never runs, however its frame got there", function()
+    bars({ before = function() stub.slots[1] = { texture = "mark", spellID = 900, assistant = true } end })
+    for i = 1, 12 do
+        local f = btn(i).AssistedCombatRotationFrame
+        if type(f) == "table" and f:IsShown() then stub.RunOnUpdate(f, 1) end
+    end
+    stub.slots[14] = { texture = "mark", spellID = 900, assistant = true }
+    btn(2):SetAttribute("action", 14)
+    btn(2).action = 14
+    btn(2):UpdateAssistedCombatRotationFrame()      -- what its slot change runs
+    stub.RunOnUpdate(btn(2).AssistedCombatRotationFrame, 1)
+    stub.RunTimers()
     T.eq(#stub.errors, 0, errors())
 end)
 
