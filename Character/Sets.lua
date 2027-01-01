@@ -63,7 +63,7 @@ function Sets.Status(worn, lost)
     if worn then return L["Wearing it"] end
     if (lost or 0) == 1 then return L["1 item is missing"] end
     if (lost or 0) > 1 then return string.format(L["%d items are missing"], lost) end
-    return L["Ready"]
+    return L["Ready@@set"]
 end
 
 function Sets.Ids()
@@ -472,12 +472,12 @@ function Sets.BankButton(set)
     if not (set and Sets.AtBank()) then return nil end
     local way, list = Sets.BankPlan(set)
     local out = way == "withdraw"
-    return { text = out and L["Withdraw"] or L["Deposit"], key = #list > 0 and tostring(#list) or nil,
+    return { text = out and L["Withdraw"] or L["Deposit@@items"], key = #list > 0 and tostring(#list) or nil,
         off = Sets.moving or #list == 0 or bankBlocked() ~= nil,
         onClick = function() Sets.MoveBank(set.id, way) end,
         tip = function()
             local Tips = DUI.Tips
-            Tips.Title(out and L["Withdraw"] or L["Deposit"])
+            Tips.Title(out and L["Withdraw"] or L["Deposit@@items"])
             local why = bankBlocked() or (#list == 0 and L["None of this set is in your bags or the bank."])
             Tips.Text(why or (out and L["Takes this set's items out of the bank."])
                 or L["Puts this set's items from your bags into the bank. What you're wearing stays on."])

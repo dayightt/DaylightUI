@@ -94,7 +94,7 @@ local function buildLine(list)
     end)
     line.name:SetScript("OnEnter", function(self)
         W.TextDaylight(self.text)
-        W.Tooltip(self, L["Name"], L["Click to rename."])
+        W.Tooltip(self, L["Name@@thing"], L["Click to rename."])
     end)
     line.name:SetScript("OnLeave", function(self)
         W.TextColor(self.text, C.text)
@@ -349,7 +349,7 @@ local function barItems(debuff)
           desc = debuff
               and "Which debuffs come first on the bar. Longest first starts with debuffs that never run out, then the longest timers."
               or "Which buffs come first within each category. Longest first starts with buffs that never run out, like forms and auras, then the longest timers." },
-        { type = "toggle", key = p .. "showBackground", label = "Bar background",
+        { type = "toggle", key = p .. "showBackground", label = "Bar background@@button bar",
           desc = "A framed panel behind the bar." },
     }
     for _, item in ipairs(DaylightUI.Options.LookRows(p .. "frameStyle",
@@ -475,7 +475,7 @@ local function switchMenu(label, desc, keys, values, isOn, flip, summary, hidden
         height = function() return 36 end }
 end
 
-local PLACES = { open_world = "Open world", dungeon = "Dungeons", raid = "Raids" }
+local PLACES = { open_world = "Open world", dungeon = "Dungeons@@where to show", raid = "Raids@@where to show" }
 local function whereRow(sectionKey, label)
     local path = R .. sectionKey .. ".where."
     local function keys() return { "open_world", "dungeon", "raid" } end
@@ -569,7 +569,7 @@ local function reminderLook()
     return {
         rSlider("size", "Missing buffs icon size", 20, 120, 1, "How big each icon in the row is.", { unit = "px" }),
         rDrop("shape", "Missing buffs icon shape",
-            { none = "Square", cropped = "Cropped", circle = "Circle", diamond = "Diamond", hexagon = "Hexagon",
+            { none = "Square@@shape", cropped = "Cropped", circle = "Circle", diamond = "Diamond", hexagon = "Hexagon",
               octagon = "Octagon", shield = "Shield" },
             { "none", "cropped", "circle", "diamond", "hexagon", "octagon", "shield" },
             "Cropped trims each icon's top and bottom so it's wider than tall. The other shapes are the action bars' button shapes."),
@@ -580,7 +580,7 @@ local function reminderLook()
         rDrop("grow", "Missing buffs grow direction", { CENTER = "Centered", LEFT = "Grow left", RIGHT = "Grow right" },
             { "CENTER", "LEFT", "RIGHT" }, "Which part of the row stays in place as icons come and go."),
         rDrop("strata", "Missing buffs frame strata",
-            { BACKGROUND = "Background", LOW = "Low", MEDIUM = "Medium", HIGH = "High", DIALOG = "Dialog" },
+            { BACKGROUND = "Background", LOW = "Low", MEDIUM = "Medium", HIGH = "High", DIALOG = "Dialog@@layer" },
             { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG" }, "Which layer of the screen the row and its click buttons sit in."),
         rSlider("gap", "Missing buffs spacing", 0, 50, 1, "The space between two icons in the row.", { unit = "px" }),
         rDrop("border", "Missing buffs border style", { daylight = "Daylight", flat = "Flat", none = "None" },
@@ -985,7 +985,7 @@ BL.OPTIONS = { pages = {
     { id = "buffs", label = "Buffs",
       desc = "Your buffs, sorted into colored categories. Right-click a buff to cancel it; shift-click to move it to another category. The bar sits beside the info panel; to move it, turn off Attach to the info panel.",
       groups = {
-        { label = "Bar", items = barItems(false) },
+        { label = "Bar@@row of icons", items = barItems(false) },
         { label = "Filter", desc = "Which buffs show, from the lists on Unit frames › Aura Lists.", items = filterItems(false) },
         { label = "Text", desc = TEXT_DESC, items = TEXT_ITEMS },
         { switch = "settings.reminder.enabled", label = "Missing buffs",
@@ -1012,7 +1012,7 @@ BL.OPTIONS = { pages = {
     { id = "debuffs", label = "Debuffs",
       desc = "Debuffs on you, soonest to expire first, with a border colored by dispel type.",
       groups = {
-        { label = "Bar", items = barItems(true) },
+        { label = "Bar@@row of icons", items = barItems(true) },
         { label = "Filter", desc = "Which debuffs show on this bar.", items = filterItems(true) },
         { label = "Text", desc = TEXT_DESC, items = TEXT_ITEMS },
         { label = "Hidden boss debuffs",
@@ -1028,7 +1028,7 @@ BL.OPTIONS = { pages = {
       groups = {
         { label = "Categories", items = {
             categoryList,
-            { type = "button", label = "New category", text = "New",
+            { type = "button", label = "New category", text = "New@@create",
               desc = "Makes a new category with the name you type, then opens it so you can pick its color.",
               func = function()
                   BW.Prompt("NEW_CATEGORY", L["Name for the new category:"], function(text)
@@ -1038,7 +1038,7 @@ BL.OPTIONS = { pages = {
               end },
             { type = "button", label = "Combine every category",
               desc = "Sets every category to Combine, so each shows as one icon. Click None to set them all back.",
-              text = function() return BL.Categories.AllConsolidated() and "None" or "All" end,
+              text = function() return BL.Categories.AllConsolidated() and "None@@no category" or "All" end,
               func = function() BL.Categories.SetConsolidateAll(not BL.Categories.AllConsolidated()) end },
             { type = "button", label = "Restore the default categories", text = "Restore", confirm = true,
               desc = "Brings back any default category you deleted, in its original place. Your own categories and moved buffs stay.",

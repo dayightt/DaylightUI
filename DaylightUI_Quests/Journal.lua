@@ -961,8 +961,8 @@ function Journal.MenuKeys(q)
     if ns.Clicks.CanTurnMap() then add("map", L["Show on map"]) end
     add("track", q.watched and (UNTRACK_QUEST or L["Untrack"]) or (TRACK_QUEST or L["Track"]))
     local focused = call(api(C_SuperTrack, "GetSuperTrackedQuestID")) == q.id
-    add("focus", focused and (STOP_SUPER_TRACK_QUEST or L["Stop focusing"]) or (SUPER_TRACK_QUEST or L["Focus"]))
-    if Journal.CanShare(q) then add("share", SHARE_QUEST or L["Share"]) end
+    add("focus", focused and (STOP_SUPER_TRACK_QUEST or L["Stop focusing"]) or (SUPER_TRACK_QUEST or L["Focus@@quest"]))
+    if Journal.CanShare(q) then add("share", SHARE_QUEST or L["Share@@quest"]) end
     if Journal.CanAbandon(q) then add("abandon", ABANDON_QUEST or L["Abandon"]) end
     return keys, text
 end
@@ -1085,17 +1085,17 @@ function Journal.PaintFooter(q)
     local ab = f.quest.footer.buttons[4]
     local asking = ab and ab.armed
     -- A controller can't turn the map from here, so the quest arrow takes that spot.
-    local first = { text = L["Show on map"], primary = true, onClick = function() Journal.Map(q) end }
+    local first = { text = L["Show on map@@short"], primary = true, onClick = function() Journal.Map(q) end }
     if not ns.Clicks.CanTurnMap() then
         local focused = call(api(C_SuperTrack, "GetSuperTrackedQuestID")) == q.id
-        first = { text = focused and (STOP_SUPER_TRACK_QUEST or L["Stop focusing"]) or (SUPER_TRACK_QUEST or L["Focus"]),
+        first = { text = focused and (STOP_SUPER_TRACK_QUEST or L["Stop focusing"]) or (SUPER_TRACK_QUEST or L["Focus@@quest"]),
                   primary = true, onClick = function() Journal.Do("focus", q); Journal.PaintFooter(q) end }
     end
     f.quest.footer:Set({
         first,
         { text = q.watched and (UNTRACK_QUEST_ABBREV or L["Untrack"]) or (TRACK_QUEST_ABBREV or L["Track"]),
           onClick = function() Journal.Track(q) end },
-        { text = SHARE_QUEST_ABBREV or L["Share"], off = not Journal.CanShare(q), onClick = function() Journal.Share(q) end },
+        { text = SHARE_QUEST_ABBREV or L["Share@@quest"], off = not Journal.CanShare(q), onClick = function() Journal.Share(q) end },
         { text = asking and Journal.ASKING or (ABANDON_QUEST_ABBREV or L["Abandon"]),
           off = not Journal.CanAbandon(q) },
     })
@@ -1212,7 +1212,8 @@ function Journal.PadSetup()
         -- On a zone's heading too: left to the game's own Y, the map opened its
         -- header menu on Daylight UI's heading, which it can't read a zone from,
         -- so Track all and Untrack all did nothing.
-        { key = "Y", follow = true, label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
+        -- Not the game's CONTEXT_ACTION_LABEL_MORE_ACTIONS: in Russian it says "Of details".
+        { key = "Y", follow = true, label = L["More"],
           when = function(at) return padQuest(at) ~= nil or padZone(at) ~= nil end,
           run = function(at)
               local q, row = padQuest(at)

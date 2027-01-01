@@ -268,7 +268,7 @@ T.test("palettes: daylight by default, unknown ids ignored", function()
     local G = DUI.Gradients
     T.eq(G.Palette(), "daylight")
     T.deq(G.PALETTE_ORDER, { "daylight", "classcolor", "soft" })
-    T.eq(G.PaletteValues().soft, "Soft")
+    T.eq(G.PaletteValues().soft, "Soft@@palette")
     DUI:Set("general", "gradients.palette", "BOGUS")
     T.eq(G.Palette(), "daylight", "an unknown palette is ignored")
     T.deq(G.Default("ROGUE").lo, { 0.70, 0.40, 0.00 }, "daylight is the shipped pairs")

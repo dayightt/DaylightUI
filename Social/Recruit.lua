@@ -93,11 +93,11 @@ end
 local function statusOf(r)
     local sub = r.raf.subStatus
     if r.online then
-        if sub == SUB.ACTIVE then return RAF_ACTIVE_RECRUIT or L["Active"], Style.INK.GOOD end
+        if sub == SUB.ACTIVE then return RAF_ACTIVE_RECRUIT or L["Active@@recruit"], Style.INK.GOOD end
         if sub == SUB.TRIAL then return RAF_TRIAL_RECRUIT or L["Trial"], Style.INK.WARN end
-        return RAF_INACTIVE_RECRUIT or L["Inactive"], Style.INK.LABEL
+        return RAF_INACTIVE_RECRUIT or L["Inactive@@recruit"], Style.INK.LABEL
     end
-    if sub == SUB.INACTIVE or not r.friend then return RAF_INACTIVE_RECRUIT or L["Inactive"], Style.INK.OFF end
+    if sub == SUB.INACTIVE or not r.friend then return RAF_INACTIVE_RECRUIT or L["Inactive@@recruit"], Style.INK.OFF end
     return ns.Friends.Sub(r.friend), Style.INK.OFF
 end
 
@@ -512,7 +512,7 @@ local function layRewards(s, info, v)
     local w = v.nextReward
     if w and w.canClaim then Recruit.nextRow = rewardRow(s, w, nextLine(w), claimButton(info, v, w)) end
     for _, x in ipairs(v.rewards or {}) do
-        rewardRow(s, x, rewardMonths(x), nil, x.claimed and L["Claimed"] or x.canClaim and L["Ready"] or nil,
+        rewardRow(s, x, rewardMonths(x), nil, x.claimed and L["Claimed"] or x.canClaim and L["Ready@@reward"] or nil,
             x.claimed and Style.INK.OFF or Style.INK.GOOD)
     end
 end

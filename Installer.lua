@@ -846,7 +846,7 @@ function Installer.Tags()
     if not flow then return out end
     local role = flow.roles[Installer.CurrentSlot()]
     if role then
-        out[1] = { label = L["Layout"], value = role == "DPS/Tank" and L["Damage / Tank"]
+        out[1] = { label = L["Layout@@saved layout"], value = role == "DPS/Tank" and L["Damage / Tank"]
             or role == "Immersive Preset" and L["Immersive"] or Installer.RoleLabel(role) }
     end
     local changed = {}

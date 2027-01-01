@@ -585,7 +585,7 @@ function Friends.Render(keep, ease)
     end
     local render = Friends.Render
     if #fav > 0 then
-        if not Friends.Head(s, "favorites", L["Favorites"], string.format(L["%d / %d"], count(fav), #fav), Friends.folds, render) then
+        if not Friends.Head(s, "favorites", L["Favorites@@friends"], string.format(L["%d / %d"], count(fav), #fav), Friends.folds, render) then
             for _, f in ipairs(fav) do friendRow(s, f) end
         end
     end

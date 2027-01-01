@@ -686,7 +686,7 @@ local function paintFooter()
     local r = rowOf(A.picked)
     if r and r.isBid then return paintBidFooter(r) end
     W.EaseShown(page.bidBox, false)
-    local label, hint = L["Cancel"], ""
+    local label, hint = L["Cancel@@auction"], ""
     if busy then
         label = L["Canceling..."]
     elseif r then

@@ -429,7 +429,7 @@ local function build(page)
     end
 
     heading(page, L["Name and details"], WORDS)
-    page.name = textBox(page, NAME_H, { title = function() return LFG_LIST_TITLE or L["Name"] end, insets = { 10, 1, 28, 1 },
+    page.name = textBox(page, NAME_H, { title = function() return LFG_LIST_TITLE or L["Name@@thing"] end, insets = { 10, 1, 28, 1 },
         get = function() local f = Post.Creation(); return f and f.Name end })
     page.name:SetPoint("TOPLEFT", form, "TOPLEFT", 0, -WORDS - 28)
     page.name:SetPoint("TOPRIGHT", form, "TOPRIGHT", 0, -WORDS - 28)

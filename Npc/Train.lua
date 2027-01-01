@@ -529,7 +529,7 @@ end
 function Train.StartSample()
     Train.sampleList = {
         sampleService(1, L["Frostbolt"], L["Rank 4"], "available", 20, 9000),
-        sampleService(2, L["Blizzard"], L["Rank 1"], "available", 20, 10000),
+        sampleService(2, L["Blizzard@@spell"], L["Rank 1"], "available", 20, 10000),
         sampleService(3, L["Evocation"], nil, "available", 20, 10000),
         sampleService(4, L["Remove Lesser Curse"], nil, "available", 18, 7000),
         sampleService(5, L["Fireball"], L["Rank 5"], "unavailable", 22, 12000),

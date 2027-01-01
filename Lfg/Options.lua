@@ -96,10 +96,10 @@ ns.OPTIONS = { pages = {
               desc = "How big the window is." },
             { type = "dropdown", key = "activitySort", label = "Sort activities by", since = "1.6.4",
               hidden = onForever,
-              values = { level = "Level", name = "Name" }, order = { "level", "name" },
+              values = { level = "Level", name = "Name@@thing" }, order = { "level", "name" },
               desc = "How dungeons, quests and zones are listed when you list yourself: lowest level first, or A to Z. The Sort button on that page changes it too." },
         } },
-        { label = "Find a group", items = {
+        { label = "Find a group@@action", items = {
             { type = "toggle", key = "showNotes", label = "Show notes in the list",
               desc = DUI.ForGame("Each group's note shows on its own line under the group. When off, the note shows only when you hover the group or open it.",
                   "Each group's note shows after its name, when there is room. When off, the note shows only when you hover the group or pick it.") },

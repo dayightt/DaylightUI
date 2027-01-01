@@ -1430,12 +1430,14 @@ end
 -- Each text is made lowercase once: a search goes through thousands of them on
 -- every letter typed.
 local low = {}
+-- The English without a context ("Move up@@distance"): players never see that part.
+local function english(text) return (string.gsub(text, "@@.*$", "")) end
 local function both(text)
     local s = low[text]
     if not s then
-        local shown = L[text]
-        s = string.lower(text)
-        if shown ~= text then s = s .. "\n" .. string.lower(shown) end
+        local plain, shown = english(text), L[text]
+        s = string.lower(plain)
+        if shown ~= plain then s = s .. "\n" .. string.lower(shown) end
         low[text] = s
     end
     return s
@@ -1469,7 +1471,7 @@ function Options.MatchesPick(item, query)
     local was = picked[item]
     if not was or was.pick ~= pick or was.label ~= label then
         was = { pick = pick, label = label,
-            low = string.lower(pick .. " " .. label .. "\n" .. L[pick] .. " " .. L[label]) }
+            low = string.lower(english(pick) .. " " .. english(label) .. "\n" .. L[pick] .. " " .. L[label]) }
         picked[item] = was
     end
     return string.find(was.low, query, 1, true) ~= nil
@@ -1673,7 +1675,7 @@ local function fit(item, q)
     local best = 4
     local label = type(item.label) == "string" and item.label or nil
     if not label then return best end
-    for _, name in ipairs({ label, L[label] }) do
+    for _, name in ipairs({ english(label), L[label] }) do
         local low = string.lower(name)
         local at = string.find(low, q, 1, true)
         if at == 1 then return 1 end
@@ -1858,7 +1860,7 @@ local SETUP = { type = "button", label = "Setup guide", text = "Open",
         if DUI.Installer then DUI.Installer.Show() end
     end }
 
-local TOUR = { type = "button", since = "1.6.9", label = "Take the tour", text = "Start",
+local TOUR = { type = "button", since = "1.6.9", label = "Take the tour", text = "Start@@action",
     desc = "A one-minute walk past what Daylight UI adds: the damage meter, buff and bag groups, moving frames and these options.",
     func = function() if DUI.Tour then DUI.Tour.Start() end end }
 
@@ -2120,7 +2122,7 @@ function Options.GlowRows(prefix, kind, dis, collapse)
     local strength = { type = "slider", key = key("glowAlpha"), label = "Glow strength", min = 0.05, max = 1, step = 0.05, unit = "%",
         since = since, desc = "How bright the glow is at the border's edge.", disabled = gate(nil) }
     local style = { type = "dropdown", key = key("glow"), label = "Border glow", since = since, search = "halo neon",
-        values = { off = "Off", soft = "Soft", neon = "Neon" }, order = { "off", "soft", "neon" },
+        values = { off = "Off", soft = "Soft@@glow", neon = "Neon" }, order = { "off", "soft", "neon" },
         desc = (GLOW_WORDS[kind] or GLOW_WORDS.general) .. " Soft is the lit border with a tight light around it; Neon is brighter and wider. "
             .. "Picking a style sets Glow size and Glow strength to that style's own. Each part can pick its own under its Border glow.",
         disabled = dis,
@@ -2145,7 +2147,7 @@ function Options.GlowRows(prefix, kind, dis, collapse)
         desc = "The right end of the glow, when Glow color is Two colors.",
         disabled = gate(function(get) return get(key("glowColor")) ~= "custom2" end) }
     local blend = { type = "dropdown", key = key("glowBlend"), label = "Glow blend", since = since,
-        values = { normal = "Normal", bright = "Bright" }, order = { "normal", "bright" },
+        values = { normal = "Normal@@blend", bright = "Bright" }, order = { "normal", "bright" },
         desc = "Normal lays the color over what's behind it, so it shows on any scene. Bright adds its light instead: stronger on dark scenes, faint on snow and sky.",
         disabled = gate(nil) }
     local lit = { type = "toggle", key = key("glowLit"), label = "Light the border", since = Options.GLOW_LIT_SINCE,
@@ -2212,7 +2214,7 @@ function Options.GlowPartRows(prefix, kind, dis, hide, unit)
     local strength = { type = "slider", key = key("glowAlpha"), label = "Glow strength", min = 0.05, max = 1, step = 0.05, unit = "%",
         since = since, desc = "How bright the glow is at the border's edge.", disabled = dis, hidden = plain }
     local style = { type = "dropdown", key = key("glowPart"), label = "Border glow", since = since, search = "halo neon",
-        values = { general = "Same as General", off = "Off", soft = "Soft", neon = "Neon" },
+        values = { general = "Same as General", off = "Off", soft = "Soft@@glow", neon = "Neon" },
         order = { "general", "off", "soft", "neon" },
         desc = (GLOW_PART_WORDS[kind] or GLOW_PART_WORDS.section) .. " Same as General follows Look › Appearance · Border glow, and Off keeps it plain. "
             .. "Soft or Neon gives it a glow of its own, with its own color, size and strength in the rows below.",
@@ -2662,7 +2664,7 @@ Options.RegisterPage({
               desc = "How health and power numbers are written on unit frames, extra texts and nameplates. "
                   .. "Percents stay as they are." },
             { type = "dropdown", key = "distance", label = "Distances",
-              values = { yards = "Yards", meters = "Meters" }, order = { "yards", "meters" },
+              values = { yards = "Yards", meters = "Meters@@distance" }, order = { "yards", "meters" },
               desc = "How far things are, in yards (the game's own unit) or meters: the quest marker and arrow, "
                   .. "the ranged bar, the nameplate view distance and spell ranges and descriptions in tooltips." },
         } },

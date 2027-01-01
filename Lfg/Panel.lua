@@ -111,7 +111,7 @@ end
 
 local function classMenu(owner, key)
     local list = F().Classes()
-    local keys, values = { "all", "none" }, { all = ALL or L["All"], none = NONE or L["None"] }
+    local keys, values = { "all", "none" }, { all = ALL or L["All"], none = NONE or L["None@@clear all"] }
     for _, c in ipairs(list) do
         keys[#keys + 1] = c
         values[c] = ns.Rows.Named(classWord(c), c)
@@ -167,7 +167,7 @@ function Panel.LanguageMenu(owner)
     local offered = F().Offered()
     local locked = F().Locked(offered)
     Panel.lockedNow = locked
-    local keys, values, hints = { "all", "none" }, { all = ALL or L["All"], none = NONE or L["None"] }, {}
+    local keys, values, hints = { "all", "none" }, { all = ALL or L["All"], none = NONE or L["None@@clear all"] }, {}
     if #offered == 0 then
         keys[#keys + 1] = "empty"
         values.empty = L["No languages to pick."]

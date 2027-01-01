@@ -309,7 +309,7 @@ ns.OPTIONS = { pages = {
               default = function() return false end,
               disabled = off("map.enabled") },
             { type = "dropdown", key = "map.shape", label = "Minimap shape", since = "1.8.0",
-              values = { square = "Square", round = "Round" }, order = { "square", "round" },
+              values = { square = "Square@@shape", round = "Round@@shape" }, order = { "square", "round" },
               desc = "Round gives the map a thin ring with N at the top. While Rotate as you turn is on, the map is always round.",
               disabled = function(get)
                   return get("map.enabled") ~= true or (type(GetCVarBool) == "function" and GetCVarBool("rotateMinimap") == true)

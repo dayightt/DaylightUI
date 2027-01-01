@@ -38,9 +38,9 @@ Window.CHIPS = {
 local CHIP_LABEL = {
     all = function() return ALL or L["All"] end,
     gear = function() return L["Gear"] end,
-    use = function() return L["Use"] end,
-    trade = function() return L["Trade"] end,
-    quest = function() return QUESTS_LABEL or L["Quest"] end,
+    use = function() return L["Use@@usable items"] end,
+    trade = function() return L["Trade@@crafting goods"] end,
+    quest = function() return QUESTS_LABEL or L["Quest@@quest items"] end,
     junk = function() return L["Junk"] end,
 }
 Window.TEXT_SIZE = Style.SIZE.body
@@ -741,13 +741,14 @@ function Window.PadSetup(f)
         { key = "X", label = function(b) return Window.PadUseLabel(f, b) end, button = "RightButton",
           secure = function(slotButton) return Window.PadUseSecure(f, slotButton) end,
           after = Window.PadUsed },
-        { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
+        -- Not the game's CONTEXT_ACTION_LABEL_MORE_ACTIONS: in Russian it says "Of details".
+        { key = "Y", label = L["More"],
           when = function(b) return padItem(b) ~= nil end, run = Window.PadMore },
         -- An item held: B puts it back before it closes anything, as the game's bag.
         { key = "B", follow = true, label = FRAME_ACTION_BACK or BACK or L["Back"],
           when = function() return type(CursorHasItem) == "function" and CursorHasItem() == true end,
           run = function() ClearCursor() end },
-        { key = "A", label = CONTEXT_ACTION_LABEL_CAST or L["Cast"],
+        { key = "A", label = CONTEXT_ACTION_LABEL_CAST or L["Cast@@action"],
           secure = function(b) return Window.PadTool(f, b) end },
     }
     f.padTabs = function() return padGroups(f) end

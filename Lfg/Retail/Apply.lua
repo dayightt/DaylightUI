@@ -118,7 +118,7 @@ function Apply.Describe(g, to)
     local pvp = info.isRatedPvpActivity and type(g.leaderPvpRatingInfo) == "table" and g.leaderPvpRatingInfo[1]
     if type(pvp) == "table" and plain(pvp.rating) then
         local tier = type(PVPUtil) == "table" and PVPUtil.GetTierName(pvp.tier)
-        to.Line(plain(pvp.activityName) or L["Leader's rating"], tier and pvp.rating .. "  " .. tier or tostring(pvp.rating))
+        to.Line(plain(pvp.activityName) or L["Leader's rating@@PvP"], tier and pvp.rating .. "  " .. tier or tostring(pvp.rating))
     end
 
     local voice = Apply.Voice(g)

@@ -508,7 +508,7 @@ function Npc.Buttons()
         end
         local pending = Npc.RewardsPending()
         local off = pending or (needsChoice() and not S.choice)
-        local text = pending and (RETRIEVING_ITEM_INFO or L["Loading..."]) or off and L["Choose a reward"] or L["Complete"]
+        local text = pending and (RETRIEVING_ITEM_INFO or L["Loading..."]) or off and L["Choose a reward"] or L["Complete@@action"]
         S.pendingShown = pending
         if S.confirm and (d.cost or 0) > 0 and DUI.MoneyString then text = string.format(L["Pay %s"], DUI.MoneyString(d.cost)) end
         return { { text = text, primary = true, off = off, key = ok, onClick = Npc.Complete },
@@ -1152,7 +1152,7 @@ function Npc.PadKeys()
         { key = "X", label = CONTEXT_ACTION_LABEL_MULTI_BUY or L["Buy a stack"],
           when = function(b) return ns.Shop.CanStack(shopItem(b)) end,
           run = function(b) ns.Shop.Ask(shopItem(b), b) end },
-        { key = "X", label = CONTEXT_ACTION_LABEL_INSPECT or L["Inspect"],
+        { key = "X", label = CONTEXT_ACTION_LABEL_INSPECT or L["Inspect@@action"],
           when = function(b)
               local it = shopItem(b)
               return it ~= nil and not it.buyback and it.link ~= nil and C_Item and C_Item.IsDressableItemByID

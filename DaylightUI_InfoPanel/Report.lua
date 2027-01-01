@@ -26,7 +26,7 @@ Report.CHANNELS = {
     { key = "guild", chat = "GUILD", text = L["Guild"],
       can = function() return IsInGuild and IsInGuild() end },
     { key = "say", chat = "SAY", text = L["Say"], can = function() return true end },
-    { key = "whisper", chat = "WHISPER", text = L["Whisper"], can = function() return true end },
+    { key = "whisper", chat = "WHISPER", text = L["Whisper@@channel"], can = function() return true end },
 }
 
 

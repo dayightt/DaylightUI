@@ -141,7 +141,7 @@ function Travel.Read()
     end
     houseRows(home)
     for _, e in ipairs(data.HOME) do entry(e, home) end
-    section(L["Home"], home)
+    section(L["Home@@hearthstone"], home)
 
     local teleports = flyouts(data.TELEPORTS, seen)
     for _, e in ipairs(data.SPELLS) do entry(e, teleports) end

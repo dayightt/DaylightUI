@@ -112,7 +112,7 @@ ns.OPTIONS = { pages = {
             groupColor("attack", "Attack", "forever"),
             groupColor("attack", "Enhancements", "retail"),   -- retail's second group borrows Attack's color
             groupColor("ranged", "Ranged", "forever"),
-            groupColor("spell", "Spell", "forever"),
+            groupColor("spell", "Spell@@stats", "forever"),
             groupColor("defense", "Defense", "forever"),
             groupColor("resistances", "Resistances", "forever"),
             color("head", "Custom header color", { key = "head", mode = "custom" }, "Every header in this color, when Header colors is One color."),

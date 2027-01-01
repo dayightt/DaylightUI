@@ -939,7 +939,7 @@ function Row.SetupPad()
         { key = "A", label = function(t)
               local e = t and t.entry
               if not e then return nil end
-              return e.item and (USE or L["Use"]) or (CONTEXT_ACTION_LABEL_CAST or L["Cast"])
+              return e.item and (USE or L["Use"]) or (CONTEXT_ACTION_LABEL_CAST or L["Cast@@action"])
           end,
           when = function(t) return t ~= nil and Row.ButtonOf(t) ~= nil end,
           secure = function(t)
