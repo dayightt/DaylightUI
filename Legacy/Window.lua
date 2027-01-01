@@ -324,7 +324,8 @@ function Legacy.PadSetup(f)
         { key = "X", label = SOCIAL_SHARE_TEXT or L["Link in chat"],
           when = function(b) return f.current == "challenges" and type(b) == "table" and b.ch ~= nil end,
           run = function(b) ns.Data.Link(b.ch.id, true, b) end },
-        { key = "X", label = GAMEPAD_TALENT_APPLY or L["Apply"],
+        -- Not the game's GAMEPAD_TALENT_APPLY: it says "Hold To Apply" (in Russian "Hold to select"), and this applies on a tap.
+        { key = "X", label = L["Apply"],
           when = function() return f.current == "trees" and spend() and spend().HasChanges() end,
           run = function() if spend().Apply() then ns.Trees.Buttons() end end },
         { key = "Y", label = GAMEPAD_TALENT_REMOVE_POINT or L["Remove point"],

@@ -668,7 +668,8 @@ local function apiOwned(frame, part) return R ~= nil and R.OwnedOn(frame, part) 
 local topLines = setmetatable({}, { __mode = "k" })   -- window -> its line
 local function paintTopLine(line, frame)
     if frame and apiOwned(frame, "topLine") then return end
-    Style.PaintAccent(line, 0.7)
+    -- The Classic theme's rim is the window's edge: a line under it would double it.
+    Style.PaintAccent(line, DUI.Gilt and DUI.Gilt.On() and 0 or 0.7)
 end
 local function topLine(frame)
     local line = frame:CreateTexture(nil, "ARTWORK")
@@ -797,7 +798,7 @@ function Kit.Window(frame, opts)
     local shell = Kit.Shell(frame, "window", { noBackground = opts.noBackground, quiet = true })
     local title = titleOf(frame)
     Kit.Font(title, Style.SIZE.title)
-    if not apiOwned(frame, "title") then Kit.Light(title, Style.INK.VALUE) end
+    if not apiOwned(frame, "title") then Kit.Light(title, DUI.Gilt and DUI.Gilt.On() and Style.INK.TITLE or Style.INK.VALUE) end
     if not opts.noBackground then
         leftTitle(frame, title)
         topLine(frame)

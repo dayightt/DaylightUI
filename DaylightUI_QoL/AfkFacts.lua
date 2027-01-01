@@ -181,9 +181,9 @@ Facts.LIST = {
         local Afk = ns.Afk
         local gone = GetTime() - (Afk.since or GetTime())
         if gone < 600 then return end
-        if gone >= 3600 then return L["Away"], L["Over an hour away. Still here, still waiting."] end
-        if gone >= 1800 then return L["Away"], string.format(L["%s away. The innkeeper stopped asking."], Afk.Played(gone)) end
-        return L["Away"], string.format(L["%s away. Your character is getting stiff."], Afk.Played(gone))
+        if gone >= 3600 then return L["Away@@you"], L["Over an hour away. Still here, still waiting."] end
+        if gone >= 1800 then return L["Away@@you"], string.format(L["%s away. The innkeeper stopped asking."], Afk.Played(gone)) end
+        return L["Away@@you"], string.format(L["%s away. Your character is getting stiff."], Afk.Played(gone))
     end },
     { key = "night", read = function()
         local hour = tonumber(date("%H"))

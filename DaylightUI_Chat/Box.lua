@@ -164,6 +164,7 @@ local function lineOf(args)
 end
 
 -- First time this line is seen? Other windows may pass it along too.
+local fromEvent = {}   -- stands in for a window when the box hears a line itself
 local function fresh(cf, text, args)
     local now = GetTime()
     forget(now)
@@ -175,7 +176,7 @@ local function fresh(cf, text, args)
         seenId[id] = now
         return true
     end
-    if secret(text) then return cf == _G.ChatFrame1 end
+    if secret(text) then return cf == _G.ChatFrame1 or cf == fromEvent end
     -- The same text from another window shortly after is a copy. From the window that
     -- sent it first, it's a new line (said twice).
     local was, wasFrom = seenText[text], seenFrom[text]
@@ -596,15 +597,20 @@ function Box.Watch(cf)
     hooksecurefunc(cf, "AddMessage", function(...) DUI.SafeCall(Box.Feed, ...) end)
 end
 
--- The game's default chat settings send experience from kills, honor and
--- reputation only to the combat log window, which the box never reads, so those
--- lines never arrived. When none of the windows it reads carries the line's group,
--- the box takes it from the event, worded and colored as the game's window would
--- show it. Only these gains and your own crafting: the rest of the log's stream
--- (pets eating, misc combat lines) belongs in the combat log, not the chat.
-Box.GAIN_EVENTS = { "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_COMBAT_HONOR_GAIN", "CHAT_MSG_COMBAT_FACTION_CHANGE",
-    "CHAT_MSG_TRADESKILLS" }
-local fromEvent = {}   -- stands in for a window when the box hears a line itself
+-- The box reads what the game's windows print, so a kind none of them carries never
+-- arrived, though a tab here had it switched on: the game sends experience, honor and
+-- crafting only to the combat log window, some characters have money, currency,
+-- skill-ups and reputation in no window at all, and a player can switch any kind off
+-- there. Those lines come from the event instead, worded and colored as the game's
+-- window would show them, and the tabs decide who sees them. The rest of the combat
+-- log's stream (pets eating, opening chests, misc combat lines) stays in the combat log.
+-- Each event -> the message group a window carries it by.
+Box.GAIN_EVENTS = { CHAT_MSG_COMBAT_XP_GAIN = "COMBAT_XP_GAIN", CHAT_MSG_COMBAT_HONOR_GAIN = "COMBAT_HONOR_GAIN",
+    CHAT_MSG_COMBAT_FACTION_CHANGE = "COMBAT_FACTION_CHANGE", CHAT_MSG_TRADESKILLS = "TRADESKILLS",
+    CHAT_MSG_LOOT = "LOOT", CHAT_MSG_MONEY = "MONEY", CHAT_MSG_CURRENCY = "CURRENCY", CHAT_MSG_SKILL = "SKILL",
+    CHAT_MSG_SYSTEM = "SYSTEM", CHAT_MSG_ACHIEVEMENT = "ACHIEVEMENT", CHAT_MSG_GUILD_ACHIEVEMENT = "GUILD_ACHIEVEMENT",
+    CHAT_MSG_BG_SYSTEM_HORDE = "BG_HORDE", CHAT_MSG_BG_SYSTEM_ALLIANCE = "BG_ALLIANCE",
+    CHAT_MSG_BG_SYSTEM_NEUTRAL = "BG_NEUTRAL" }
 
 local function carried(group)
     for cf in pairs(hooked) do
@@ -613,29 +619,26 @@ local function carried(group)
     return false
 end
 
--- Some chat window has the group, the combat log included. One no window has
--- was switched off in the game's chat settings, so the box leaves it off too.
-local function wanted(group)
-    for i = 1, tonumber(_G.NUM_CHAT_WINDOWS) or 10 do
-        local cf = _G["ChatFrame" .. i]
-        if type(cf) == "table" and type(cf.ContainsMessageGroup) == "function" and cf:ContainsMessageGroup(group) then
-            return true
-        end
-    end
-    return false
+-- "%s has earned the achievement...": the game puts the player's link in.
+local function earned(text, name)
+    if secret(text) or secret(name) or type(name) ~= "string" or type(GetPlayerLink) ~= "function" then return nil end
+    return (string.gsub(text, "%%s", function() return GetPlayerLink(name, "[" .. name .. "]") end, 1))
 end
 
-function Box.HearGain(event, text, guid)
-    if not Box.On() or type(event) ~= "string" or secret(text) or type(text) ~= "string" then return end
-    local group = event:sub(10)
-    if carried(group) or not wanted(group) then return end
+function Box.HearGain(event, text, name, guid)
+    local group = Box.GAIN_EVENTS[event]
+    if not group or not Box.On() or (not secret(text) and type(text) ~= "string") or carried(group) then return end
     if group == "TRADESKILLS" and Box.OthersCraft(text, guid) then return end
-    local info = type(ChatTypeInfo) == "table" and ChatTypeInfo[group]
+    if group == "ACHIEVEMENT" or group == "GUILD_ACHIEVEMENT" then
+        text = earned(text, name)
+        if not text then return end
+    end
+    local info = type(ChatTypeInfo) == "table" and ChatTypeInfo[event:sub(10)]
     if type(info) ~= "table" then return end
     Box.Feed(fromEvent, text, info.r, info.g, info.b, info.id, nil, nil, event)
 end
-for _, e in ipairs(Box.GAIN_EVENTS) do
-    DUI.RegisterEvent(e, function(event, text, ...) Box.HearGain(event, text, (select(11, ...))) end)
+for e in pairs(Box.GAIN_EVENTS) do
+    DUI.RegisterEvent(e, function(event, text, name, ...) Box.HearGain(event, text, name, (select(10, ...))) end)
 end
 
 -- ---------------------------------------------------------------------

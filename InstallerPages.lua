@@ -179,8 +179,8 @@ Pages.STYLE_FOLLOWERS = { "player.style", "target.style", "focus.style", "party.
 -- handed to another addon is left out, and so is a look that can't show.
 -- quick = true: Quick setup asks it too.
 Pages.PARTS = {
-    { id = "layout", title = "Layout", questions = {
-        { id = "role", short = "Layout", role = true, draw = "screen",
+    { id = "layout", title = "Layout@@saved layout", questions = {
+        { id = "role", short = "Layout@@saved layout", role = true, draw = "screen",
           ask = "Which layout do you start from?",
           what = "This decides where everything sits on your screen. You can move any piece later." },
     } },
@@ -296,7 +296,7 @@ Pages.PARTS = {
               { id = "shown", label = "Always shown", sub = "Everything stays on screen.", set = {
                   { "ActionBars", "bars.main.fade.mode", "never" }, { "ActionBars", "bars.bar2.fade.mode", "never" },
                   { "UnitFrames", "player.fade.mode", "never" } } },
-              { id = "calm", label = "Calm", sub = "Bars and your frame fade after a fight.", set = {
+              { id = "calm", label = "Calm@@out of a fight", sub = "Bars and your frame fade after a fight.", set = {
                   { "ActionBars", "bars.main.fade.mode", "ooc" }, { "ActionBars", "bars.bar2.fade.mode", "ooc" },
                   { "UnitFrames", "player.fade.mode", "ooc" } } },
               { id = "float", label = "Only when something changes", sub = "Gone until a fight or a change.", set = {

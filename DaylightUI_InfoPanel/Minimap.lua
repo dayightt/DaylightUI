@@ -199,7 +199,9 @@ function Map.PaintRing(round, turning)
     local f = Map.Ring()
     f:SetFrameLevel(Minimap:GetFrameLevel() + 2)
     if not ns.Panel.ApiOwned("ring") then
-        DUI.Palette.Paint(f.tex, "SetVertexColor", Style.BAND_LIT, 1)
+        if not (DUI.Gilt and DUI.Gilt.Paint(f.tex, "map-ring")) then
+            DUI.Palette.Paint(f.tex, "SetVertexColor", Style.BAND_LIT, 1)
+        end
         Style.InkText(f.north, "pop")
     end
     if round and turning then

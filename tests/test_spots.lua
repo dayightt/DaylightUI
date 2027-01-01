@@ -49,6 +49,33 @@ T.test("outside spots sit off the frame's edge", function()
     T.eq(L.point, "LEFT"); T.eq(L.relPoint, "RIGHT"); T.eq(L.x, S.GAP); T.eq(L.hDir, "Right")
 end)
 
+T.test("outside corners: a row of icons can turn back over the frame, its first icon staying put", function()
+    local S = spots()
+    local function at(spot, grow) return S.Layout(spot, "right", box(), { line = 62, icon = 20, cornerGrow = grow }) end
+    -- The first icon's outer edges, off the frame's corner.
+    local function first(L)
+        if L.point:find("LEFT") then return L.x, L.x + 20 elseif L.point:find("RIGHT") then return L.x - 20, L.x end
+        return L.x - 10, L.x + 10
+    end
+    for spot, side in pairs({ outtopleft = "Left", outtopright = "Right", outbottomleft = "Left", outbottomright = "Right" }) do
+        local out = at(spot, "out")
+        local a, b = first(out)
+        T.eq(out.hDir, side, spot)
+        for _, grow in ipairs({ "in", "center" }) do
+            local L = at(spot, grow)
+            local c, d = first(L)
+            T.eq(c, a, spot .. " " .. grow); T.eq(d, b); T.eq(L.y, out.y); T.eq(L.relPoint, out.relPoint)
+            T.eq(L.vDir, out.vDir)
+        end
+        T.eq(at(spot, "in").hDir, side == "Left" and "Right" or "Left", spot .. " turns back")
+        T.eq(at(spot, "center").point, spot:find("top") and "BOTTOM" or "TOP")
+        local plain = S.Layout(spot, "left", box(), { line = 62 })
+        T.eq(plain.point, out.point, "a single piece there is where it was"); T.eq(plain.x, out.x)
+    end
+    T.eq(S.Out("outtopright", "out", 62, 20), 62); T.eq(S.Out("outtopright", "in", 62, 20), 20)
+    T.eq(S.Out("outtopright", "center", 62, 20), 41); T.eq(S.Out("outright", "in", 62, 20), 62)
+end)
+
 T.test("outside corners: the piece sits off the frame's corner, growing away from it", function()
     local S = spots()
     local L = S.Layout("outtopleft", "right", box(), {})
@@ -270,3 +297,49 @@ T.test("a kept level badge spot draws as before, and picking a spot again puts i
     T.isnil(DUI:Get("UnitFrames", "player.levelSpotOld"), "a picked spot lets go of the old placement")
     T.eq((level:GetPoint(1)), "CENTER", "now on the spot's dot")
 end)
+
+-- The real rows, in both games: an update moves nobody's icons, though the plain grow
+-- direction saved with the corner never did anything, and picking one turns the row.
+local Check = require("release_check")
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("outside corners, " .. game .. ": saved rows stay, and a picked direction turns them", function()
+        local sv = Check.Copy(require(game == "retail" and "release_data_retail" or "release_data").saved)
+        for _, p in pairs(sv.profileData) do
+            p.modules.UnitFrames.targetAuras = { buffSpot = "outtopright", buffGrow = "left" }
+            p.modules.UnitFrames.party = { auras = { buffs = { show = true, which = "all", spot = "outtopright", grow = "left" } } }
+            p.modules.Nameplates = { buffs = true, buffSpot = "outtopright", buffGrow = "left" }
+        end
+        local DUI, ns = Check.Load(sv, game)
+        local NP = stub.nameplates
+        stub.units.party1 = { name = "Jaina", class = "MAGE", isPlayer = true }
+        local h = ns.Party.header
+        local b = CreateFrame("Button", "DaylightUIPartyHeaderUnitButton1", h)
+        b:SetAttribute("unit", "party1")
+        h.initialConfigFunction(h, b:GetName())
+        stub.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1")
+        stub.RunTimers()
+        local function row(which)
+            if which == "target" then return ns.auras.buffs end
+            if which == "plate" then return NP.Manager.byUnit.nameplate1.auras.buffs end
+            for _, c in ns.AuraGroups.Containers(b.auraSet) do
+                local rec = ns.AuraGroups.Placed(c)
+                if rec and rec.def.key == "buffs" then return c end
+            end
+        end
+        local KEYS = { target = { "UnitFrames", "targetAuras.buffCornerGrow" }, plate = { "Nameplates", "buffCornerGrow" },
+                       party = { "UnitFrames", "party.auras.buffs.cornerGrow" } }
+        for which, key in pairs(KEYS) do
+            local p, _, rp, x = row(which):GetPoint(1)
+            T.eq(p .. " " .. rp, "BOTTOMLEFT TOPRIGHT", which .. " stays where it was")
+            DUI:Set(key[1], key[2], "in")
+            stub.RunTimers()
+            local p2, _, rp2, x2 = row(which):GetPoint(1)
+            T.eq(p2 .. " " .. rp2, "BOTTOMRIGHT TOPRIGHT", which .. " turns back over the frame")
+            T.truthy(x2 > x + 8, which .. ": its first icon still past the corner")
+        end
+        -- This loader leaves out game parts the bags need, so only these two count.
+        for _, e in ipairs(stub.errors) do
+            T.falsy(tostring(e):find("UnitFrames", 1, true) or tostring(e):find("Nameplates", 1, true) or tostring(e):find("Spots", 1, true), tostring(e))
+        end
+    end)
+end

@@ -368,7 +368,7 @@ function Challenges.RenderList(keep)
     local max = p.max or p.cap
     -- New points count up and the bar glides.
     DUI.Motion.CountTo(page.sumValue, p.earned, function(n)
-        return max and (pop(n) .. " / " .. max .. "  " .. L["Legacy Points"]) or (pop(n) .. "  " .. L["Legacy Points"])
+        return max and (pop(n) .. " / " .. max .. "  " .. L["Legacy Points@@after a number"]) or (pop(n) .. "  " .. L["Legacy Points@@after a number"])
     end)
     Style.SetBarValue(page.sumBar, max and max > 0 and math.min(p.earned / max, 1) or 0)
     W().BarAccent(page.sumBar)

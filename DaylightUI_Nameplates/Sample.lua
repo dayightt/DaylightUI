@@ -61,7 +61,7 @@ Sample.ENEMY_KINDS = {
 
 Sample.kickView = "wait" -- Cast Bar page chips while Interrupt colors is on: which of its colors to show
 Sample.KICK_VIEWS = {
-    { key = "kicklocked", label = "Locked", look = "locked", retail = true },
+    { key = "kicklocked", label = "Locked@@cast", look = "locked", retail = true },
     { key = "kickwait", label = "On cooldown", look = "wait" },
     { key = "kickready", label = "Ready", look = "ready" },
 }
@@ -255,7 +255,7 @@ Sample.PARTS = {
       move = { spot = { "comboPosition" }, only = { above = true, below = true } },
       size = { h = { "comboHeight" } } },
     { label = "Your debuffs", at = rowIcons("debuffs"),
-      keys = { "debuffs", "debuffSize", "debuffFilter", "maxDebuffs", "maxOtherDebuffs", "refreshGlow", "refreshColor", "debuffSwipe", "debuffSpot", "debuffGrow", "debuffX", "debuffY" },
+      keys = { "debuffs", "debuffSize", "debuffFilter", "maxDebuffs", "maxOtherDebuffs", "refreshGlow", "refreshColor", "debuffSwipe", "debuffSpot", "debuffGrow", "debuffCornerGrow", "debuffX", "debuffY" },
       move = { spot = DEBUFF("Spot"), x = DEBUFF("X"), y = DEBUFF("Y"), outside = true }, size = { s = { "debuffSize" } } },
     { label = "Crowd control", at = rowIcons("cc"), keys = { "cc", "ccSize", "ccSpot", "ccX", "ccY" },
       move = { spot = CC("Spot"), x = CC("X"), y = CC("Y"), outside = true }, size = { s = { "ccSize" } } },
@@ -263,11 +263,11 @@ Sample.PARTS = {
       keys = { "defensives", "defensiveSize", "defensivesShort", "defensiveSpot", "defensiveX", "defensiveY" },
       move = { spot = DEFENSIVE("Spot"), x = DEFENSIVE("X"), y = DEFENSIVE("Y"), outside = true },
       size = { s = { "defensiveSize" } } },
-    { label = "Buffs", at = rowIcons("buffs"), keys = { "buffs", "buffSize", "maxBuffs", "buffSpot", "buffGrow", "buffX", "buffY" },
+    { label = "Buffs", at = rowIcons("buffs"), keys = { "buffs", "buffSize", "maxBuffs", "buffSpot", "buffGrow", "buffCornerGrow", "buffX", "buffY" },
       move = { spot = BUFF("Spot"), x = BUFF("X"), y = BUFF("Y"), outside = true }, size = { s = { "buffSize" } } },
     { label = "Your buffs", at = rowIcons("helps"),
       keys = { "friendly.myBuffs", "friendly.myBuffSize", "friendly.maxMyBuffs",
-               "friendly.myBuffSpot", "friendly.myBuffGrow", "friendly.myBuffX", "friendly.myBuffY" },
+               "friendly.myBuffSpot", "friendly.myBuffGrow", "friendly.myBuffCornerGrow", "friendly.myBuffX", "friendly.myBuffY" },
       move = { spot = MYBUFF("Spot"), x = MYBUFF("X"), y = MYBUFF("Y"), outside = true },
       size = { s = { "friendly.myBuffSize" } } },
 }

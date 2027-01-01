@@ -26,7 +26,7 @@ local function acquire(i)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
         local Tips = DUI.Tips
         Tips.Clear()
-        Tips.Title(self.entry.name or L["Preview"])
+        Tips.Title(self.entry.name or L["Preview@@sample"])
         Tips.Sub(L["Sample buff"])
         local id = BL.Classify.Resolve(self.entry)
         local cat = BL.Categories.Get(id)

@@ -175,7 +175,7 @@ end
 local function locationTip(name)
     local K = lookup()
     if K and type(K.Tip) == "function" then return K.Tip(name) end
-    return L["Location"], nil
+    return L["Location@@player"], nil
 end
 
 -- Right to left: Remove at the end, Invite, then Location.

@@ -2940,6 +2940,13 @@ function Tip.StyleAuraTooltip()
     local bg = Style.BackColor(LOOK)
     local border, band = Style.RestColorsOf(look, heavy)
     local tint = heavy and band or border
+    local Gilt = DUI.Gilt
+    if Gilt and Gilt.On() then
+        tint = Gilt.RimColor(nil, nil, border, band)
+        if heavy and Gilt.IsMetal(tint) then
+            file, tint = Gilt.File("tip-" .. edgePx), { 1, 1, 1 }
+        end
+    end
     DUI.SafeCall(inbound.SetTooltipBackdrop, {
         backdropInfo = {
             bgFile = Tip.WHITE, edgeFile = file, edgeSize = edge,

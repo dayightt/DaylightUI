@@ -117,7 +117,7 @@ end
 -- The shield texture picks (Look page): stripes, plain, then every shared
 -- bar texture. The overshield's list starts with "Same as shields".
 local function shieldTextures(withShield)
-    local values, order = { stripes = "Stripes", plain = "Plain" }, { "stripes", "plain" }
+    local values, order = { stripes = "Stripes", plain = "Plain@@texture" }, { "stripes", "plain" }
     if withShield then
         values.shield = "Same as shields"
         table.insert(order, 1, "shield")
@@ -462,7 +462,11 @@ local function groupRows(items, g, dis, noTimers, gone, kind)
         { type = "dropdown", key = g("grow"), label = one .. " grow direction", values = Spots.GROW_LABELS,
           order = Spots.GROW_ORDER, disabled = dis,
           desc = "Which way the row of icons fills from its first icon.",
-          hidden = also(function(get) local s = get(g("spot")); return s == "outleft" or s == "outright" end) },
+          hidden = also(function(get) local s = get(g("spot")); return Spots.CORNER[s] or s == "outleft" or s == "outright" end) },
+        { type = "dropdown", key = g("cornerGrow"), label = one .. " grow direction", values = Spots.CORNER_GROW_LABELS,
+          order = Spots.CORNER_GROW_ORDER, disabled = dis,
+          desc = "Which way the row runs from its first icon at the corner.",
+          hidden = also(function(get) return not Spots.CORNER[get(g("spot"))] end) },
         { type = "slider", key = g("size"), label = one .. " icon size", min = 10, max = 32, step = 1, unit = "px",
           desc = "How big each icon is.", disabled = dis },
         { type = "slider", key = g("max"), label = one .. " max shown", min = 1, max = 12, step = 1,
@@ -982,7 +986,7 @@ end
 -- direction, growUp and growLeft (Group.Corner), covering all eight ways.
 -- keyOf(field) is that setting's path, rowKey(field) the row's key as its page
 -- names it (a raid page maps it to its size), lines is what a line is called.
-local GROW_WAYS = { down = "Down", up = "Up", right = "Right", left = "Left" }
+local GROW_WAYS = { down = "Down", up = "Up", right = "Right@@move", left = "Left@@move" }
 local function growRows(keyOf, lines, gate, rowKey)
     rowKey = rowKey or keyOf
     local function read(f) return DaylightUI:Get("UnitFrames", keyOf(f)) end
@@ -1006,7 +1010,7 @@ local function growRows(keyOf, lines, gate, rowKey)
           desc = "Where the next line of frames goes once one is full.",
           choices = function()
               if across() then return { down = "Down", up = "Up" }, { "down", "up" } end
-              return { right = "Right", left = "Left" }, { "right", "left" }
+              return { right = "Right@@move", left = "Left@@move" }, { "right", "left" }
           end,
           get = function()
               if across() then return read("growUp") == true and "up" or "down" end
@@ -1122,7 +1126,11 @@ local function spotItems(prefix, kind, gate)
         { type = "dropdown", key = k("Grow"), label = one .. " grow direction", values = ns.Spots.GROW_LABELS,
           order = ns.Spots.GROW_ORDER, disabled = dis,
           desc = "Which way the row of icons fills from its first icon.",
-          hidden = function(get) local s = get(k("Spot")); return s == "outleft" or s == "outright" end },
+          hidden = function(get) local s = get(k("Spot")); return ns.Spots.CORNER[s] or s == "outleft" or s == "outright" end },
+        { type = "dropdown", key = k("CornerGrow"), label = one .. " grow direction", values = ns.Spots.CORNER_GROW_LABELS,
+          order = ns.Spots.CORNER_GROW_ORDER, disabled = dis,
+          desc = "Which way the row runs from its first icon at the corner.",
+          hidden = function(get) return not ns.Spots.CORNER[get(k("Spot"))] end },
         { type = "slider", key = k("X"), label = (kind == "buff" and "Buffs" or "Debuffs") .. " left / right", min = -50, max = 50, step = 1, unit = "px",
           desc = "Nudges the " .. kind .. " icons sideways from their position.", disabled = dis },
         { type = "slider", key = k("Y"), label = (kind == "buff" and "Buffs" or "Debuffs") .. " up / down", min = -150, max = 150, step = 1, unit = "px",
@@ -1390,7 +1398,7 @@ local function swingBarCard()
         pickDesc = "Which bar the rows below set.", disabled = off("swing.enabled"),
         choices = choices,
         copy = { label = "Copy from", desc = "Another swing bar whose look to copy onto the one picked in Settings for.",
-                 button = "Copy the bar", buttonDesc = "Replaces the picked bar's size, text and look with the one above's. Whether it's detached and where it sits stay.",
+                 button = "Copy the bar@@swing bar", buttonDesc = "Replaces the picked bar's size, text and look with the one above's. Whether it's detached and where it sits stay.",
                  fn = function(from, to)
                      for _, f in ipairs(SWING_BAR_FIELDS) do
                          local v = DaylightUI:Get("UnitFrames", "swing.bars." .. from .. "." .. f)
@@ -2087,15 +2095,17 @@ local function framePage(id, label, desc, opts)
                 .. " No background drops the ring and the dark circle behind the picture, so icon art floats on its own; the game's 2D face keeps its round edge, and aggro reddens the frame's border.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
         local function notBare(get) return onCard(get) or get(k("portraitLook")) ~= "bare" end
+        -- The Classic theme's portraits have no shadows at all.
+        local function classic() return DaylightUI.Gilt ~= nil and DaylightUI.Gilt.On() end
         frame[#frame + 1] = { type = "toggle", key = k("portraitDrop"), label = "Shadow under the picture",
             desc = "A soft shadow in the icon's own shape, so it stays easy to read over bright ground.",
-            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = notBare }
+            disabled = function(get) return classic() or shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = notBare }
         frame[#frame + 1] = { type = "toggle", key = k("portraitGlow"), label = "Glow behind the picture",
             desc = "A soft glow behind the portrait, in the Ring color you pick below.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = notBare }
         frame[#frame + 1] = { type = "toggle", key = k("portraitShade"), label = "Portrait edge shading",
             desc = "A soft dark shading round the edge of the picture in the 2.0 look. When off, the picture keeps its full brightness right up to the ring.",
-            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
+            disabled = function(get) return classic() or shown(get) or get(k("portrait")) == "none" or tooShort(get)
                 or get(k("portraitLook")) ~= "socket" end, hidden = onCard }
         if opts.portraitFree then
             frame[#frame + 1] = { type = "dropdown", key = k("portraitAt"), label = "Portrait position",
@@ -2650,7 +2660,7 @@ local function framePage(id, label, desc, opts)
             growRows(k, "Lines", shown)[3],
             { type = "slider", key = k("perLine"), label = "Frames per line", min = 1, max = 5, step = 1,
               desc = "At 5 the party is one line. Fewer makes a grid.", disabled = shown },
-            { type = "slider", key = k("groupSpacing"), label = "Line spacing", min = 0, max = 80, step = 1,
+            { type = "slider", key = k("groupSpacing"), label = "Line spacing@@frames", min = 0, max = 80, step = 1,
               desc = "The gap between lines, when there's more than one.", disabled = shown },
             { type = "dropdown", key = k("sortBy"), label = "Sort frames by", values = SORT_VALUES, order = SORT_ORDER,
               desc = "Group keeps the party's own order.", disabled = shown },
@@ -2977,7 +2987,7 @@ local function raidPage(size)
         backColorRows("raid", "Health", off("raid.enabled"))[4],
         { type = "slider", key = "raid.spacing", label = "Frame spacing", min = 0, max = 20, step = 1,
           desc = "The gap between one raid tile and the next in a line.", disabled = off("raid.enabled") },
-        { type = "slider", key = "raid.groupSpacing", label = "Line spacing", min = 0, max = 30, step = 1,
+        { type = "slider", key = "raid.groupSpacing", label = "Line spacing@@frames", min = 0, max = 30, step = 1,
           desc = "The gap between lines of tiles, like one raid group and the next.", disabled = off("raid.enabled") },
         { type = "slider", key = "raid.perLine", label = "Frames per line", min = 1, max = 40, step = 1,
           desc = "At 5, each group gets its own line. Any other number lists everyone in order and wraps, up to 40 in one line.",

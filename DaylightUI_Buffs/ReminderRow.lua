@@ -273,12 +273,15 @@ local function paintTile(t)
     o.noBackground = (not behind) or nil
     t.shell = Style.Shell(t.edge, o)
     local bc = color("borderColor", Style.BORDER)
-    if t.shell then Style.SetShellColors(t.shell, { bc[1], bc[2], bc[3] }) end
+    -- (The Classic theme's metal is the shell's own resting color.)
+    local rest = bc == Style.BORDER and DUI.Gilt and DUI.Gilt.On()
+    if t.shell then Style.SetShellColors(t.shell, not rest and { bc[1], bc[2], bc[3] } or nil) end
     t.edge:SetShown(not shaped)
     -- A shape: the action bars' art, the icon masked once.
     if shaped then
         t.shapeOuter:SetTexture(shapeFile(shaped))
         DUI.Palette.Paint(t.shapeOuter, "SetVertexColor", bc, 1)
+        if DUI.Gilt then DUI.Gilt.PaintShape(t.shapeOuter, nil, shaped, bc ~= Style.BORDER and bc or nil) end
         t.shapeOuter:ClearAllPoints()
         t.shapeOuter:SetAllPoints(t)
         t.shapeOuter:SetShown(T > 0)
@@ -939,7 +942,7 @@ function Row.SetupPad()
         { key = "A", label = function(t)
               local e = t and t.entry
               if not e then return nil end
-              return e.item and (USE or L["Use"]) or (CONTEXT_ACTION_LABEL_CAST or L["Cast"])
+              return e.item and (USE or L["Use"]) or (CONTEXT_ACTION_LABEL_CAST or L["Cast@@action"])
           end,
           when = function(t) return t ~= nil and Row.ButtonOf(t) ~= nil end,
           secure = function(t)

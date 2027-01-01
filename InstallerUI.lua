@@ -391,7 +391,7 @@ function UI.Open(h)
     frame:SetSize(handlers.width or UI.WIDTH, (handlers.height or UI.HEIGHT) + UI.Drop())
     local s = Style.GetShell(frame)
     if s then
-        local a, b = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+        local a, b = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
         if handlers.lit then Style.SetShellColors(s, b, nil, { a, b }) else Style.SetShellColors(s, nil, nil, nil) end
     end
     combatHidden = false

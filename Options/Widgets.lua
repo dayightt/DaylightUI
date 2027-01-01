@@ -162,19 +162,19 @@ end
 -- the player's accent. A plain W.Tint afterwards clears it.
 function W.TintDaylight(tex, alpha)
     alpha = alpha or 1
-    local a, b = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+    local a, b = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
     if tex.SetGradient and CreateColor then
         tex:SetVertexColor(1, 1, 1, alpha)
         Style.Gradient(tex, "HORIZONTAL", a[1], a[2], a[3], alpha, b[1], b[2], b[3], alpha)
     else
-        local m = Style.GRADIENT_MID
+        local m = Style.BRAND_MID
         DUI.Palette.Paint(tex, "SetVertexColor", m, alpha)
     end
 end
 
 -- Text can't take a gradient, so it gets the middle color.
 function W.TextDaylight(fs)
-    local m = Style.GRADIENT_MID
+    local m = Style.BRAND_MID
     DUI.Palette.Paint(fs, "SetTextColor", m, 1)
 end
 
@@ -504,7 +504,8 @@ function W.ButtonLook(b, s, text, quiet)
         s.text:SetPoint("CENTER", b, "CENTER", 0, 0)
     end
     function s.Paint()
-        W.Tint(s.band, (s.off and BTN.bandOff) or (s.main and BTN.bandMain) or BTN.band)
+        local edge = (s.off and BTN.bandOff) or (s.main and BTN.bandMain) or BTN.band
+        W.Tint(s.band, edge)
         if s.down and not s.off then vertical(s.fill, BTN.fillBottom, BTN.fillTop)
         else vertical(s.fill, BTN.fillTop, BTN.fillBottom) end
         s.lit:SetShown(not s.down)
@@ -3733,7 +3734,8 @@ function W.FormatValue(item, v)
         local t = string.format("%.2f", v):gsub("%.?0+$", "")
         return t .. " s"
     end
-    if item.unit == "c" then return string.format("%d c", math.floor(v + 0.5)) end
+    -- The game's own letter for copper: a fixed "c" reads as silver in Russian.
+    if item.unit == "c" then return string.format("%d %s", math.floor(v + 0.5), COPPER_AMOUNT_SYMBOL or "c") end
     -- Stored in yards, the game's unit; shown in meters when the player picked them.
     if item.unit == "yd" then
         if DUI.Distance.Meters() then return DUI.Distance.Short(v, true) end
@@ -3805,8 +3807,18 @@ function W.SwitchLook(b, s, width)
     s.track:SetTexture(MEDIA .. "ui-pill.png")
     s.track:SetSize(w, SWITCH_H * k)
     s.track:SetPoint("CENTER", b, "CENTER", 0, 0)
+    -- The Classic theme: a bronze rim around the pill, and a bronze pill when on.
+    local metal = DUI.Gilt and DUI.Gilt.On() and DUI.Gilt.METAL
+    if metal then
+        local one = DUI.Pixel.Px(b, 1)
+        s.rim = b:CreateTexture(nil, "BORDER")
+        s.rim:SetTexture(MEDIA .. "ui-pill.png")
+        s.rim:SetPoint("TOPLEFT", s.track, "TOPLEFT", -one, one)
+        s.rim:SetPoint("BOTTOMRIGHT", s.track, "BOTTOMRIGHT", one, -one)
+        W.Tint(s.rim, metal)
+    end
     s.knob = b:CreateTexture(nil, "OVERLAY")
-    s.knob:SetTexture(MEDIA .. "ui-knob.png")
+    s.knob:SetTexture(DUI.Gilt and DUI.Gilt.File("knob") or MEDIA .. "ui-knob.png")
     s.knob:SetSize(knob, knob)
     local OFF, ON = margin, w - knob - margin
     local function place(x)
@@ -3823,13 +3835,14 @@ function W.SwitchLook(b, s, width)
             W.Tint(s.track, C.track)
             W.Tint(s.knob, C.faint)
         elseif on then
-            Style.PaintAccent(s.track, 1)
+            if metal then W.Tint(s.track, DUI.Gilt.PILL_ON) else Style.PaintAccent(s.track, 1) end
             s.knob:SetVertexColor(1, 1, 1, 1)
         else
             W.Tint(s.track, C.track)
-            W.Tint(s.knob, C.dim)
+            if metal then s.knob:SetVertexColor(1, 1, 1, 1) else W.Tint(s.knob, C.dim) end
         end
         s.track:SetAlpha(s.off and 0.45 or 1)
+        if s.rim then s.rim:SetAlpha(s.off and 0.3 or 1) end
         local goal = on and ON or OFF
         if varies then
             if not s.off then W.Tint(s.knob, C.dim) end
@@ -3910,7 +3923,7 @@ function W.SliderLook(sl, s)
     s.fill:SetPoint("LEFT", s.track, "LEFT", 0, 0)
     s.fill:SetHeight(4)
     W.TintDaylight(s.fill)
-    sl:SetThumbTexture(MEDIA .. "ui-knob.png")
+    sl:SetThumbTexture(DUI.Gilt and DUI.Gilt.File("knob") or MEDIA .. "ui-knob.png")
     local thumb = sl:GetThumbTexture()
     -- Knob grows on hover and shrinks back FAST.
     local knobSize
@@ -4646,7 +4659,8 @@ end
 
 -- Autocomplete list under a W.Input, in the menu's look. Never takes the
 -- box's focus and has no catcher, so clicks elsewhere still work.
--- suggest(text, cursor) -> nil | { { insert, from, to, label, note } }.
+-- suggest(text, cursor) -> nil | { { insert, from, to, label, note, onRight } }.
+-- onRight() runs on a right-click, after the list closes.
 -- insert replaces text:sub(from, to) (1-based, inclusive). label is drawn
 -- with the typed part in the accent, note small on the right.
 -- Up/Down move, Tab or Enter fill, Esc closes. Enter with nothing open runs
@@ -4707,8 +4721,15 @@ function W.Complete(input, suggest)
         r:SetPoint("TOPLEFT", c, "TOPLEFT", 0, -(4 + (i - 1) * MENU_ROW))
         r:SetPoint("TOPRIGHT", c, "TOPRIGHT", 0, -(4 + (i - 1) * MENU_ROW))
         -- On mouse down, not up: otherwise the box loses focus on the same press.
-        r:RegisterForClicks("LeftButtonDown")
-        r:SetScript("OnClick", function()
+        r:RegisterForClicks("LeftButtonDown", "RightButtonDown")
+        r:SetScript("OnClick", function(_, button)
+            if button == "RightButton" then
+                local s = c.list[i]
+                if not (isOpen and s and s.onRight) then return end
+                DUI.Sound.Play("click")
+                c:Close()
+                return s.onRight()
+            end
             DUI.Sound.Play("click")
             fill(i)
             if input.SetFocus then input:SetFocus() end
@@ -6381,7 +6402,7 @@ function W.HeroButton(parent, text, h)
         W.TintDaylight(b.fill, v)
     end
     local function paint()
-        local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+        local a, z = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
         Style.SetShellColors(s, z, nil, { a, z })
         fill(level)
     end
@@ -6393,7 +6414,7 @@ function W.HeroButton(parent, text, h)
     b:HookScript("OnClick", function() if DUI.Sound then DUI.Sound.Play("click") end end)
     function b.Shine()
         M.Sweep(b.shine, b, { width = h * 1.4, alpha = W.HERO_SHINE, dur = M.SLOW * 2, key = b.shine,
-            color = Style.GRADIENT_SHAPE[2] })
+            color = Style.BRAND_SHAPE[2] })
     end
     b:HookScript("OnShow", paint)
     paint()
@@ -6994,7 +7015,7 @@ function W.Ring(parent, size, art)
     r.back = r:CreateTexture(nil, "BACKGROUND")
     r.back:SetTexture(MEDIA .. "shape-circle.png")
     r.back:SetAllPoints(r)
-    r.back:SetVertexColor(0.04, 0.04, 0.045, 1)
+    r.back:SetVertexColor(Style.Warm(0.04, 0.04, 0.045, 1))
     r.track = r:CreateTexture(nil, "BORDER")
     r.track:SetTexture(W.RING)
     r.track:SetPoint("CENTER", r, "CENTER", 0, 0)

@@ -34,11 +34,11 @@ Clicks.DEFAULT = { click = "map", shift = "untrack", ctrl = "priority", alt = "f
 Clicks.ACH_HINTS = { L["Click: open achievements"], L["Shift-click: stop tracking"] }
 Clicks.TIP_GAP = 44        -- keeps the tooltip clear of the item column (34 + 10)
 Clicks.ICON_HIT = 18       -- the icon area of a quest row, up to where the title starts
-Clicks.MENU_TEXT = { map = L["Show on map"], details = L["Quest details"], share = L["Share"],
+Clicks.MENU_TEXT = { map = L["Show on map"], details = L["Quest details"], share = L["Share@@quest"],
                      untrack = L["Stop tracking"], abandon = L["Abandon"],
                      priority = L["Make it your priority"], fold = L["Fold this quest"],
                      turnin = L["Show hand-in on map"], link = L["Link in chat"], wowhead = L["Wowhead link"],
-                     group = L["Find a group"] }
+                     group = L["Find a group@@action"] }
 -- Same link Questie's own Forever menu uses.
 Clicks.WOWHEAD = DUI.IS_RETAIL and "https://www.wowhead.com/quest=" or "https://www.wowhead.com/forever/quest="
 

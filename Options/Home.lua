@@ -168,7 +168,7 @@ local function newSlab(parent, cut)
         s.glow:SetWidth(w - x0)
         Style.Gradient(s.glow, "VERTICAL", 1, 0.667, 0.745, 0, 1, 0.667, 0.745, 0.22)
     end
-    local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+    local a, z = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
     s.from, s.to = { a[1], a[2], a[3], 1 }, { z[1], z[2], z[3], 1 }
     -- p: how far its top edge has drawn in (the opening).
     function s.DrawEdge(p) M.DrawAt(s.edge, p, s.edgeW or 0, s.from, s.to) end
@@ -223,7 +223,7 @@ local function newQuick(parent, item)
         return T(t or "")
     end
     b.at, b.key = 0, {}
-    local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+    local a, z = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
     local from, to = { a[1], a[2], a[3], 1 }, { z[1], z[2], z[3], 1 }
     local function draw(v)
         b.at = v
@@ -310,7 +310,7 @@ local function build(parent)
     home.sky = home:CreateTexture(nil, "BACKGROUND", nil, -7)
     home.sky:SetTexture(DUI.MEDIA .. "home-sky.png")
     home.ground = tex(home, "BACKGROUND", -4)   -- over the glow: the glow stops at the horizon
-    local g1, g2 = Home.GROUND[1], Home.GROUND[2]
+    local g1, g2 = { Style.Warm(unpack(Home.GROUND[1])) }, { Style.Warm(unpack(Home.GROUND[2])) }
     Style.Gradient(home.ground, "VERTICAL", g2[1], g2[2], g2[3], 1, g1[1], g1[2], g1[3], 1)
     home.stars = {}
     for i = 1, #Home.STARS do
@@ -428,7 +428,7 @@ local function build(parent)
     end
     -- The Daylight outline just outside: top and bottom draw in, the ends light
     -- as the line reaches them.
-    local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+    local a, z = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
     home.lineFrom, home.lineTo = { a[1], a[2], a[3], 1 }, { z[1], z[2], z[3], 1 }
     lf.outline = {}
     for i, side in ipairs({ "TOP", "BOTTOM" }) do
@@ -583,7 +583,7 @@ local function build(parent)
     home.vip:SetPoint("TOPLEFT", s3.text, "BOTTOMLEFT", 0, -10)
     home.tip = P.SupportButton(s3, L["Tip Daylight"], function() P.ShowKofi() end, 26, 60)
     home.tip:SetPoint("TOPLEFT", home.vip, "BOTTOMLEFT", 0, -6)
-    home.tip.heart = W.Icon(home.tip, "ui-heart.png", 8, Style.GRADIENT_SHAPE[2], "OVERLAY")
+    home.tip.heart = W.Icon(home.tip, "ui-heart.png", 8, Style.BRAND_SHAPE[2], "OVERLAY")
     home.tip:SetWidth((home.tip:GetWidth() or 60) + 15)
     if home.tip.text then
         home.tip.text:ClearAllPoints()

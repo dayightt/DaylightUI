@@ -1243,7 +1243,7 @@ T.test("aura times read 13m and 7s, not 13 m: the client formats them with our r
     T.eq(f.steps[2].rounding, clock.steps[2].rounding, "rounded the way the bars are")
     T.eq(f.steps[2].threshold, 0.001, "the last second reads 1s, as the bar's 1")
     T.eq(f.steps[3].threshold, 59.0001, "59.5 rounds up to a minute: 1m, never 60s")
-    T.eq(f.steps[4].threshold, 3599.0001)
+    T.eq(f.steps[4].threshold, 7199.0001, "minutes up to two hours: 90 minutes never reads 1h")
     T.eq(f.steps[5].threshold, 86399.0001)
     local btn = CreateFrame("Button", nil, UIParent)
     function btn:SetDurationText(fs, opts) self.fs, self.opts = fs, opts end
@@ -1275,7 +1275,9 @@ T.test("style: bar times read 9, 42, then 2:58, rounded up on the whole value so
     T.eq(mss.rounding, Enum.NumericRuleFormatRounding.Up); T.eq(mss.step, 1)
     T.eq(mss.components[1].div, 60); T.eq(mss.components[2].mod, 60)
     T.isnil(mss.components[1].step, "the parts only divide")
-    T.eq(f.steps[4].format, "%dh"); T.eq(f.steps[4].components[1].div, 3600)
+    T.eq(f.steps[4].format, "%dm", "past an hour: minutes, as on the icons"); T.eq(f.steps[4].components[1].div, 60)
+    T.eq(f.steps[4].threshold, 3599.0001)
+    T.eq(f.steps[5].format, "%dh"); T.eq(f.steps[5].components[1].div, 3600); T.eq(f.steps[5].threshold, 7199.0001)
     local btn = CreateFrame("Button", nil, UIParent)
     function btn:SetDurationText(fs, opts) self.fs, self.opts = fs, opts end
     DUI.Style.SetAuraTime(btn, btn:CreateFontString(), nil, f)

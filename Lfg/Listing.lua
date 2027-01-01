@@ -179,7 +179,7 @@ end
 -- Roles
 
 Listing.ROLE_WORD = { TANK = function() return TANK or L["Tank"] end, HEALER = function() return HEALER or L["Healer"] end,
-    DAMAGER = function() return DAMAGER or L["Damage"] end }
+    DAMAGER = function() return DAMAGER or L["Damage@@role"] end }
 
 function Listing.Roles()
     Listing.roles = Listing.roles or Data().Roles()
@@ -538,7 +538,7 @@ local function top(page)
     return y
 end
 
-Listing.SORT_WORD = { level = function() return LEVEL or L["Level"] end, name = function() return NAME or L["Name"] end }
+Listing.SORT_WORD = { level = function() return LEVEL or L["Level"] end, name = function() return NAME or L["Name@@thing"] end }
 
 -- Only two orders, so a click flips between them (no menu).
 function Listing.ToggleSort()

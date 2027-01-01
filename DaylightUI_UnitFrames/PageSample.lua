@@ -690,6 +690,7 @@ function PageSample.GroupReach(cfg, b)
             local w, h, gap = c:GetWidth(), c:GetHeight(), ns.Spots.GAP
             local x, y = tonumber(g.x) or 0, tonumber(g.y) or 0
             local s = g.spot or ""
+            w = ns.Spots.Out(s, g.cornerGrow, w, tonumber(g.size))
             if s == "above" or s:find("^outtop") then up = math.max(up, h + gap + box.above + y) end
             if s == "below" or s:find("^outbottom") then down = math.max(down, h + gap + box.below - y) end
             if s:find("^out.*left$") then left = math.max(left, w + gap + box.outL - x) end
@@ -873,8 +874,8 @@ end
 -- frame and its bar; the Cast Bars page has one chip per kind of bar.
 
 PageSample.CAST_KINDS = { "player", "target", "focus", "party" }
-PageSample.CAST_LABELS = { player = "Your cast bar", target = "Target cast bar", focus = "Focus cast bar", party = "Party cast bars",
-                           boss = "Boss cast bars", arena = "Arena cast bars" }
+PageSample.CAST_LABELS = { player = "Your cast bar@@whose", target = "Target cast bar@@whose", focus = "Focus cast bar@@whose",
+                           party = "Party cast bars@@whose", boss = "Boss cast bars@@whose", arena = "Arena cast bars@@whose" }
 if DUI.IS_RETAIL then
     for _, kind in ipairs({ "boss", "arena" }) do PageSample.CAST_KINDS[#PageSample.CAST_KINDS + 1] = kind end
 end

@@ -32,6 +32,11 @@ Spots.LABELS = { topleft = "Top left", top = "Top", topright = "Top right", left
                  outbottomleft = "Outside: bottom left", outbottomright = "Outside: bottom right" }
 Spots.GROW_ORDER = { "right", "left", "center" }
 Spots.GROW_LABELS = { right = "To the right", left = "To the left", center = "From the middle" }
+-- Off a corner a row starts at the corner and runs away from the frame. It can turn
+-- back over the frame from that same first icon, or sit around it.
+Spots.CORNER_GROW_ORDER = { "out", "in", "center" }
+Spots.CORNER_GROW_LABELS = { out = "Away from the frame", ["in"] = "Back over the frame", center = "From the middle" }
+Spots.CORNER = { outtopleft = true, outtopright = true, outbottomleft = true, outbottomright = true }
 Spots.GAP = 2 -- gap between the frame and a piece outside it
 Spots.DOT_OUT = 8 -- how far outside the frame an outside spot's dot sits
 Spots.MAGNET = 3 -- a drop this close to a dot snaps to it (a light snap, pieces can go anywhere)
@@ -64,7 +69,9 @@ function Spots.Valid(spot) return Spots.LABELS[spot] ~= nil end
 -- Returns { point, relPoint, x, y, flowAnchor, hDir, vDir, line }. The row is
 -- placed with SetPoint(point, frame, relPoint, x, y), flows from flowAnchor
 -- along hDir then vDir, and may be at most `line` px wide.
--- opts: { x, y (the nudge), line (the wanted row width), piece }.
+-- opts: { x, y (the nudge), line (the wanted row width), piece, icon, cornerGrow }.
+-- icon = one icon's width and cornerGrow = a CORNER_GROW_ORDER key: which way a row off
+-- a corner runs. Its first icon stays where it is, whichever way that is.
 -- piece = one piece, not a row (a level badge, a crest): at an inside spot its
 -- middle sits on that spot's dot, so Top is above Middle is above Bottom
 -- whatever its size. A row hangs from the edge by its own edge, and a piece as
@@ -116,10 +123,31 @@ function Spots.Layout(spot, grow, box, opts)
         L.y = (o[1] == "T" and Spots.GAP + n(box.above)) or (o[1] == "B" and -(Spots.GAP + n(box.below))) or 0
         L.vDir, L.hDir = o[1] == "T" and "Up" or "Down", left and "Left" or "Right"
         L.line = opts.line or w
+        local turn, icon = Spots.CORNER[spot] and opts.cornerGrow, n(opts.icon)
+        if icon > 0 and (turn == "in" or turn == "center") then
+            local back = left and -icon or icon
+            if turn == "in" then
+                L.point = point(o[1] == "T" and "B" or "T", left and "L" or "R")
+                L.hDir = left and "Right" or "Left"
+                L.x = L.x + back
+            else
+                L.point = point(o[1] == "T" and "B" or "T", "C")
+                L.hDir = "Right"
+                L.x = L.x + back / 2
+            end
+        end
     end
     L.flowAnchor = (L.vDir == "Down" and "TOP" or "BOTTOM") .. (L.hDir == "Left" and "RIGHT" or "LEFT")
     L.x, L.y = L.x + n(opts.x), L.y + n(opts.y)
     return L
+end
+
+-- How far a row of icons, `across` px wide, sticks out sideways from a corner.
+function Spots.Out(spot, cornerGrow, across, icon)
+    if not Spots.CORNER[spot] then return across end
+    if cornerGrow == "in" then return math.min(across, n(icon)) end
+    if cornerGrow == "center" then return (across + n(icon)) / 2 end
+    return across
 end
 
 -- Dots offered in Design mode: { spot, x, y } in px from the frame's top-left,

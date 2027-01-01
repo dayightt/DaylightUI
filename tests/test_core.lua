@@ -445,6 +445,8 @@ T.test("time left: rounded up like the aura buttons' own text, nothing at 0", fu
     T.eq(DUI.FormatTime(0), "", "an aura with no end")
     T.eq(DUI.FormatTime(0.5), "1s", "the last second, as a bar's clock reads it")
     T.eq(DUI.FormatTime(5.4), "6s"); T.eq(DUI.FormatTime(59.9), "1m", "never 60s"); T.eq(DUI.FormatTime(180), "3m")
+    T.eq(DUI.FormatTime(5400), "90m", "an hour and a half isn't 1h"); T.eq(DUI.FormatTime(7199), "119m")
+    T.eq(DUI.FormatTime(7199.5), "2h"); T.eq(DUI.FormatTime(10800), "3h"); T.eq(DUI.FormatTime(86400), "1d")
     T.eq(DUI.FormatTime(nil), ""); T.eq(DUI.FormatTime(-3), "")
 end)
 

@@ -27,7 +27,7 @@ Data.FAMILIES = {
       benefit = "mana", self = true, names = { 1459 }, single = { 1459 }, group = {} },
     { key = "shout", class = "WARRIOR", short = L["Shout"], icon = I .. "Ability_Warrior_BattleShout",
       benefit = "melee", self = true, names = { 6673 }, single = { 6673 }, group = {} },
-    { key = "skyfury", class = "SHAMAN", short = L["Skyfury"], icon = I .. "Spell_Nature_Cyclone",
+    { key = "skyfury", class = "SHAMAN", short = L["Skyfury@@short"], icon = I .. "Spell_Nature_Cyclone",
       self = true, names = { 462854 }, single = { 462854 }, group = {} },
     { key = "bronze", class = "EVOKER", short = L["Bronze"], icon = I .. "INV_Misc_Head_Dragon_Bronze",
       self = true, names = { 364342 }, single = { 364342 }, group = {},

@@ -116,7 +116,7 @@ local LOOK = {
         desc = "How see-through this flare is." }),
     field("x", { type = "slider", label = "Move sideways", min = -300, max = 300, step = 2, unit = "px", disabled = off,
         desc = "Moves this flare left or right. A flare on both sides moves both halves outward, or inward below 0." }),
-    field("y", { type = "slider", label = "Move up", min = -300, max = 300, step = 2, unit = "px", disabled = off,
+    field("y", { type = "slider", label = "Move up@@distance", min = -300, max = 300, step = 2, unit = "px", disabled = off,
         desc = "Moves this flare up, or down below 0." }),
 }
 

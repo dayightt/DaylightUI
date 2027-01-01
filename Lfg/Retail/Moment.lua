@@ -82,8 +82,8 @@ end
 
 local function state(p, random)
     if p.deserter then return GetText("DESERTER", UnitSex(p.unit)) or L["Deserter"], Style.INK.BAD end
-    if p.wait and random then return GetText("ON_COOLDOWN", UnitSex(p.unit)) or L["On cooldown"], Style.INK.BAD end
-    return GetText("READY", UnitSex(p.unit)) or READY or L["Ready"], Style.INK.GOOD
+    if p.wait and random then return GetText("ON_COOLDOWN", UnitSex(p.unit)) or L["On cooldown@@player"], Style.INK.BAD end
+    return GetText("READY", UnitSex(p.unit)) or READY or L["Ready@@player"], Style.INK.GOOD
 end
 
 local function named(p)

@@ -234,7 +234,8 @@ Pad.FOOTER_KEY = { key = "X", follow = true,
     run = function() local b = mainOf(Pad.focused); if b then b:Click() end end }
 
 Pad.DEFAULT_KEYS = {
-    { key = "Y", follow = true, label = function() return CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"] end,
+    -- Not the game's CONTEXT_ACTION_LABEL_MORE_ACTIONS: in Russian it says "Of details".
+    { key = "Y", follow = true, label = function() return L["More"] end,
       when = function(b) return moreOf(b) ~= nil end, run = function(b) local fn = moreOf(b); if fn then fn(b) end end },
     { key = "MENU_LEFT", follow = true, label = function() return SEARCH or L["Search"] end,
       when = function() return searchOf(Pad.focused) ~= nil end,

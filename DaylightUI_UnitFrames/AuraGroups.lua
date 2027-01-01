@@ -33,7 +33,7 @@ AuraGroups.CHOICE_LABELS = {
 }
 
 -- Every setting of a group. Looks.lua resets all of them.
-AuraGroups.FIELDS = { "show", "which", "spot", "grow", "size", "max", "rows", "perRow", "spacing", "x", "y", "timers", "shortTimers", "swipe",
+AuraGroups.FIELDS = { "show", "which", "spot", "grow", "cornerGrow", "size", "max", "rows", "perRow", "spacing", "x", "y", "timers", "shortTimers", "swipe",
                       "tooltips", "timeSize", "countSize", "counts" }
 
 -- Sample icons for stand-ins (options preview, /dui test), in the shape
@@ -375,7 +375,7 @@ local function placeOne(c, def, g, on, frame, box, border)
     local per = perRow > 0 and perRow or math.max(1, math.ceil(math.max(max, 1) / rows))
     if def.corner then box = cornerBox(frame, box, g.spot) end
     local L = ns.Spots.Layout(g.spot, g.grow, box,
-        { x = g.x, y = g.y, line = per * (s[1] + gap) - gap })
+        { x = g.x, y = g.y, line = per * (s[1] + gap) - gap, icon = s[1], cornerGrow = g.cornerGrow })
     -- Under the frame, the numbers on each icon's top edge need room.
     local spot = type(g.spot) == "string" and g.spot or ""
     local timeSize = tonumber(g.timeSize) or ns.Auras.TIME_SIZE[def.kind]
@@ -415,7 +415,7 @@ local function placeOne(c, def, g, on, frame, box, border)
     if real then DUI.SafeCall(c.UpdateAllAuras, c) end
     placed[c] = { L = L, on = on, max = max, per = per, s = s, gap = gap, timers = g.timers == true,
                   shortTimers = g.shortTimers == true, swipe = g.swipe == true, counts = g.counts ~= false, def = def,
-                  spot = spot, x = tonumber(g.x) or 0, y = tonumber(g.y) or 0, timeSize = timeSize }
+                  spot = spot, cornerGrow = g.cornerGrow, x = tonumber(g.x) or 0, y = tonumber(g.y) or 0, timeSize = timeSize }
 end
 
 -- What a container was last placed with: its spot, nudges, icon size (s), gap,

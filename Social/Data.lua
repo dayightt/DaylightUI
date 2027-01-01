@@ -364,7 +364,7 @@ end
 function Data.SummonWord()
     local left = Data.SummonWait()
     if left > 0 then return string.format(RAF_SUMMON_WITH_COOLDOWN or L["Summon (%s)"], SecondsToTime(left, true)) end
-    return RAF_SUMMON or L["Summon"]
+    return RAF_SUMMON or L["Summon@@action"]
 end
 
 function Data.Summon(f)

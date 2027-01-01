@@ -278,3 +278,36 @@ T.test("the options window opens above a portrait on the same layer, and a quest
         T.truthy(ask:GetFrameLevel() > window:GetFrameLevel(), "the question is above")
     end
 end)
+
+-- A context ("Move up@@distance") tells translators what a word means. Players
+-- never see it, so search doesn't either.
+T.test("search doesn't read the context of a text", function()
+    local DUI = load()
+    local O, L = DUI.Options, DUI.L
+    local with = 0
+    for _, page in O.Pages() do
+        for _, group in ipairs(page.groups) do
+            for _, item in ipairs(group.items) do
+                for _, text in ipairs({ item.label, item.desc, item.text, group.label, item.pickLabel }) do
+                    if type(text) == "string" and text:find("@@", 1, true) then with = with + 1 end
+                end
+            end
+        end
+    end
+    T.truthy(with > 0, "the options have texts with a context")
+    T.eq(#O.Search("@@"), 0)
+
+    L["Zorb@@quux"] = "Флюм"
+    local item = { type = "toggle", label = "Zorb@@quux" }
+    T.truthy(O.Matches({}, item, "zorb"), "found by the English")
+    T.truthy(O.Matches({}, item, "Флюм"), "and by the translation")
+    T.falsy(O.Matches({}, item, "quux"), "not by the context")
+    T.falsy(O.Matches({ label = "Zorb@@quux" }, { type = "toggle", label = "Width" }, "quux"), "nor by the card's")
+    local row = { type = "slider", label = "Rows@@quux", pickLabel = "Blip@@quux" }
+    T.truthy(O.Matches({}, row, "blip rows"), "a pick's row by both names")
+    T.falsy(O.Matches({}, row, "quux"))
+
+    local other = { item = { type = "toggle", label = "A quux" } }
+    local ranked = O.Rank({ { item = item }, other }, "quux")
+    T.eq(ranked[1], other, "a context doesn't lift a row in the list")
+end)

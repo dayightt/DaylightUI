@@ -21,6 +21,7 @@ for hex in LABEL:gmatch("|cff(%x%x%x%x%x%x)") do
 end
 
 local function inGradient(text)
+    if DUI.Gilt and DUI.Gilt.On() then return DUI.GradientText(text) end
     local chars = {}
     for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
     local letters = 0
@@ -100,7 +101,7 @@ end
 -- between sections. Daylight UI's goes right above AddOns, taking the gap above it so
 -- it heads that section, and the menu lays itself out to fit.
 local function addToMenu(menu)
-    local b = addButton(menu, LABEL, function()
+    local b = addButton(menu, DUI.Gilt and DUI.Gilt.On() and inGradient("DaylightUI") or LABEL, function()
         closeMenu()
         DUI.OptionsPanel.Show()
     end)

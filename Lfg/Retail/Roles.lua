@@ -16,7 +16,7 @@ local COINS = { "Interface\\Icons\\INV_Misc_Coin_17", "Interface\\Icons\\INV_Mis
 local NAMES = {
     TANK = function() return TANK or L["Tank"] end,
     HEALER = function() return HEALER or L["Healer"] end,
-    DAMAGER = function() return DAMAGER or L["Damage"] end,
+    DAMAGER = function() return DAMAGER or L["Damage@@role"] end,
 }
 function Retail.RoleName(role) return NAMES[role]() end
 

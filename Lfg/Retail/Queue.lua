@@ -133,7 +133,7 @@ local function sentence(who, name, reason, sub1, sub2, text)
     if condition(reason) then code = (LFG_INSTANCE_CONDITION_FAILED_CODES or {})[sub1]
     else code = (LFG_INSTANCE_INVALID_CODES or {})[reason] end
     local form = _G["INSTANCE_UNAVAILABLE_" .. who .. "_" .. (code or "OTHER")] or _G["INSTANCE_UNAVAILABLE_" .. who .. "_OTHER"]
-    if not form then return L["Locked"] end
+    if not form then return L["Locked@@not available"] end
     local ok, said = DUI.SafeReturn(string.format, form, name or "", sub1 or 0, sub2 or 0)
     return ok and said or form
 end
@@ -153,11 +153,11 @@ function Queue.Why(id)
                 if i == 1 and reason == 4 and type(sub1) == "number" and sub1 > 0 then gear = sub1 end
                 if all then short = L["Not open yet"]
                 elseif i > 1 then short = L["Someone in your party can't go"]
-                else short = condition(reason) and NEEDS[sub1] or SHORT[reason] or L["Locked"] end
+                else short = condition(reason) and NEEDS[sub1] or SHORT[reason] or L["Locked@@not available"] end
             end
         end
     end
-    return lines, short or L["Locked"], gear
+    return lines, short or L["Locked@@not available"], gear
 end
 
 -- Every lock at once, once per redraw: { [id] = { reason, hide } }.
@@ -203,11 +203,32 @@ local function listed(d, lock)
     return mine or not hide
 end
 
+-- What is ticked and which groups are folded away. The client saves both for the next
+-- login, but its answer can still be the login's after a change (the game's own page asks
+-- once and keeps a list of its own), so what you changed since is kept here on top.
+local ticks, folds = {}, {}
+local function with(changes, name)
+    local out = {}
+    for id, on in pairs(global(name, {}) or {}) do out[id] = on == true end
+    for id, on in pairs(changes) do out[id] = on end
+    return out
+end
+function Queue.Ticked() return with(ticks, "GetLFDChoiceEnabledState") end
+function Queue.SetTicked(id, on)
+    ticks[id] = on == true
+    SetLFGDungeonEnabled(id, on == true)
+end
+function Queue.Folded() return with(folds, "GetLFDChoiceCollapseState") end
+function Queue.Fold(id, on)
+    folds[id] = on == true
+    SetLFGHeaderCollapsed(id, on == true)
+end
+
 -- The dungeons to tick, in the game's groups. While queued the ticks are the queue's.
 function Queue.Groups(follower, category)
     local locks = Queue.Locks()
-    local ticked = Queue.Ticks(category) or global("GetLFDChoiceEnabledState", {}) or {}
-    local closed = global("GetLFDChoiceCollapseState", {}) or {}
+    local ticked = Queue.Ticks(category) or Queue.Ticked()
+    local closed = Queue.Folded()
     local out, group = {}, nil
     for _, id in ipairs(order(category)) do
         local d = Queue.Info(id)
@@ -326,7 +347,7 @@ function Queue.FollowersLocked()
             why = why or Queue.Why(id)[1]
         end
     end
-    return why or L["Locked"]
+    return why or L["Locked@@not available"]
 end
 
 local function seenBit() return _G.LE_FRAME_TUTORIAL_FOLLOWER_DUNGEON_SEEN end

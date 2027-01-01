@@ -277,7 +277,7 @@ UF.RING_LIT_FILE = DUI.MEDIA .. "portrait-band-lit.png"
 -- (red band, sweep, pulse, arrival light) uses the same file, so each fits
 -- whichever ring is picked.
 UF.RING_WIDTHS = { thin = 0.85, normal = 0.772, thick = 0.68 }
-UF.RING_WIDTH_NAMES = { none = "None", hairline = "Hairline", thin = "Thin", normal = "Normal", thick = "Thick" }
+UF.RING_WIDTH_NAMES = { none = "None", hairline = "Hairline", thin = "Thin@@thickness", normal = "Normal@@thickness", thick = "Thick@@thickness" }
 UF.RING_WIDTH_ORDER = { "none", "hairline", "thin", "normal", "thick" }
 -- Hairline and None have no art: the ring is a solid shape in the ring's color
 -- under the picture, one screen pixel of it showing round the edge (none for
@@ -298,6 +298,8 @@ UF.MODEL_TURN = 0.45
 -- art: a square shape's art name (UF.ShapeArt), nil for the round ring.
 function UF.RingFiles(width, line, art)
     width = UF.RING_WIDTHS[width] and width or "normal"
+    local painted = DUI.Gilt and DUI.Gilt.File("band-" .. (art and art .. "-" or "") .. width, true)
+    if painted then return painted, painted, UF.RING_WIDTHS[width] end
     local base = DUI.MEDIA .. "portrait-" .. (art and art .. "-" or "") .. "band"
         .. (width == "normal" and "" or "-" .. width) .. (line == false and "-smooth" or "")
     return base .. ".png", base .. "-lit.png", UF.RING_WIDTHS[width]
@@ -649,7 +651,7 @@ UF.ICON_SPECS = {
     [253] = { 8, DUI.L["Beast Mastery"], "HUNTER" }, [254] = { 9, DUI.L["Marksmanship"], "HUNTER" }, [255] = { 10, DUI.L["Survival"], "HUNTER" },
     [62] = { 11, DUI.L["Arcane"], "MAGE" }, [63] = { 12, DUI.L["Fire"], "MAGE" }, [64] = { 13, DUI.L["Frost"], "MAGE" },
     [65] = { 17, DUI.L["Holy"], "PALADIN" }, [66] = { 18, DUI.L["Protection"], "PALADIN" }, [70] = { 19, DUI.L["Retribution"], "PALADIN" },
-    [256] = { 20, DUI.L["Discipline"], "PRIEST" }, [257] = { 21, DUI.L["Holy"], "PRIEST" }, [258] = { 22, DUI.L["Shadow"], "PRIEST" },
+    [256] = { 20, DUI.L["Discipline"], "PRIEST" }, [257] = { 21, DUI.L["Holy"], "PRIEST" }, [258] = { 22, DUI.L["Shadow@@specialization"], "PRIEST" },
     [259] = { 23, DUI.L["Assassination"], "ROGUE" }, [260] = { 24, DUI.L["Outlaw"], "ROGUE" }, [261] = { 25, DUI.L["Subtlety"], "ROGUE" },
     [262] = { 26, DUI.L["Elemental"], "SHAMAN" }, [263] = { 27, DUI.L["Enhancement"], "SHAMAN" }, [264] = { 28, DUI.L["Restoration"], "SHAMAN" },
     [265] = { 29, DUI.L["Affliction"], "WARLOCK" }, [266] = { 30, DUI.L["Demonology"], "WARLOCK" }, [267] = { 31, DUI.L["Destruction"], "WARLOCK" },
@@ -3016,7 +3018,8 @@ function UF.LayoutPortrait(f, cfg)
         p.fill:SetSwipeTexture(f.ringFile)
     end
     -- One shadow: the socket's, under the join, replaces the ring's own.
-    p.shadow:SetShown(not socket and (ringGlow or type(shadowK) == "number") and true or false)
+    local casts = type(shadowK) == "number" and not (DUI.Gilt and DUI.Gilt.On())
+    p.shadow:SetShown(not socket and (ringGlow or casts) and true or false)
     if ringGlow then
         -- The ring sweeps the glow's two colors across itself, its light too.
         local lo, hi = DUI.ShellGlow.Colors(ringGlow, Style.GetShell(f), f.ringGlowOver)
@@ -3113,7 +3116,7 @@ function UF.BarePortrait(f, p, cfg, R)
     p.drop:SetPoint("CENTER", p, "CENTER", Pixel.Px(at, 1), -Pixel.Px(at, 2))
     p.drop:SetSize(p.classSize, p.classSize)
     p.backGlow:SetSize(UF.BARE_GLOW_SIZE * R, UF.BARE_GLOW_SIZE * R)
-    p.dropOn = cfg.portraitDrop ~= false
+    p.dropOn = cfg.portraitDrop ~= false and not (DUI.Gilt and DUI.Gilt.On())
     p.glowOn = cfg.portraitGlow == true
     p.backGlow:SetShown(p.glowOn)
 end
@@ -5066,6 +5069,12 @@ end
 function UF.PaintLevelBadge(f, c)
     local st = f.status
     st.levelBadgeColor = c
+    local Gilt = DUI.Gilt
+    if Gilt and Gilt.On() then
+        local own = c == UF.LEVEL_RING or c == UF.WHITE
+        st.icons.level:SetTexture(Gilt.File(f.levelTagged and "tag" or "badge", not own and not f.levelTagged))
+        if own then c = UF.WHITE end
+    end
     DUI.Palette.Paint(st.icons.level, "SetVertexColor", c, f.levelCircle == false and 0 or 1)
 end
 
@@ -5107,7 +5116,7 @@ function UF.LayoutStatus(f, cfg)
     -- The round badge, unless the portrait's socket gives it a tag below.
     icons.level:SetTexture(DUI.MEDIA .. UF.STATUS.level.file)
     icons.level:SetTexCoord(0, 1, 0, 1)
-    if f.levelTagged then
+    if f.levelTagged or (DUI.Gilt and DUI.Gilt.On()) then
         f.levelTagged = nil
         local m = f.levelRing or UF.LEVEL_RING
         UF.PaintLevelBadge(f, m)
@@ -5145,8 +5154,8 @@ function UF.LayoutStatus(f, cfg)
                 icons.level:SetTexture(UF.LEVEL_TAG_FILE)
                 icons.level:SetTexCoord(outerRight and 1 or 0, outerRight and 0 or 1, 0, 1)
                 icons.level:SetSize(UF.LEVEL_TAG_W * z, UF.LEVEL_TAG * z)
-                UF.PaintLevelBadge(f, UF.WHITE)
                 f.levelTagged = true
+                UF.PaintLevelBadge(f, UF.WHITE)
             end
             textPx = math.max(8, math.floor(R * 0.25 + 0.5))
         else

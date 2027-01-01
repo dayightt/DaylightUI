@@ -14,10 +14,11 @@ local Flares = { live = {} }
 ns.Flares = Flares
 
 local pool = {}
--- lanes[spot][lane] = the proc key holding it. The aura flares the game shows
--- reserve theirs too (Game.lua), since Daylight UI can't see when they appear.
-local lanes = {}
-Flares.lanes = lanes
+-- lanes[spot][lane] = the proc key whose flare is up there. held is the same for
+-- the flares the game shows (Game.lua): Daylight UI can't see when they appear, so
+-- they keep their lanes all the time.
+local lanes, held = {}, {}
+Flares.lanes, Flares.held = lanes, held
 
 Flares.CORE_ALPHA = 0.35       -- the hot core, of the flare's opacity
 Flares.CORE_LIFT = 0.3         -- how far the core's colors lean toward white
@@ -80,9 +81,11 @@ end
 function Flares.TakeLane(spot, key)
     local t = lanes[spot]
     if not t then t = {}; lanes[spot] = t end
+    local kept = held[spot] or {}
+    for i, k in pairs(kept) do if k == key then t[i] = key; return i end end
     for i, k in pairs(t) do if k == key then return i end end
     local i = 0
-    while t[i] ~= nil do i = i + 1 end
+    while t[i] ~= nil or kept[i] ~= nil do i = i + 1 end
     t[i] = key
     return i
 end
@@ -91,6 +94,22 @@ function Flares.FreeLane(spot, key)
     local t = lanes[spot]
     if not t then return end
     for i, k in pairs(t) do if k == key then t[i] = nil end end
+end
+
+-- The lanes the game's flares keep, all at once: new = { spot = { [lane] = key } }.
+-- Given in the same order every time, so a flare never depends on what happened to
+-- be up when they were handed out. A flare standing in one of them steps aside.
+function Flares.Hold(new)
+    for spot in pairs(held) do held[spot] = nil end
+    for spot, t in pairs(new) do held[spot] = t end
+    for key, f in pairs(Flares.live) do
+        local keeper = held[f.spot] and held[f.spot][f.lane]
+        if keeper and keeper ~= key then
+            Flares.FreeLane(f.spot, key)
+            f.lane = Flares.TakeLane(f.spot, key)
+            Flares.Layout(f, 1)
+        end
+    end
 end
 
 -- Building ----------------------------------------------------------------

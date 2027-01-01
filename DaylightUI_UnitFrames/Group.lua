@@ -388,7 +388,7 @@ function Group.Reach(b, cfg, text)
             local rows = math.ceil(rec.max / math.max(1, rec.per))
             local h = rows * rec.s[2] + (rows - 1) * rec.gap
             if rec.timers and (rec.spot == "below" or rec.spot:find("^outbottom")) then h = h + rec.timeSize * 0.6 end
-            side(rec.spot, rec.L.line, h, rec.x, rec.y)
+            side(rec.spot, ns.Spots.Out(rec.spot, rec.cornerGrow, rec.L.line, rec.s[1]), h, rec.x, rec.y)
         end
     end
     -- Role, marker, crown and dispel icons at an outside spot.

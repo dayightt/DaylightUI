@@ -52,7 +52,9 @@ function X.TimeLeft(id)
     local mins = num(call(api(C_TaskQuest, "GetQuestTimeLeftMinutes"), id))
     if not mins or mins <= 0 then return nil end
     local text = DUI.FormatTime(mins * 60)
-    if mins >= 60 and mins < 1440 and mins % 60 > 0 then text = text .. " " .. (mins % 60) .. "m" end
+    if mins >= 60 and mins < 1440 then
+        text = math.floor(mins / 60) .. "h" .. (mins % 60 > 0 and " " .. (mins % 60) .. "m" or "")
+    end
     return text, mins < (num(WORLD_QUESTS_TIME_CRITICAL_MINUTES) or X.CRITICAL)
 end
 

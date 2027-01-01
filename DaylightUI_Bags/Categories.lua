@@ -38,14 +38,14 @@ Cat.BUILTIN = {
     { key = "quest", color = { 1.0, 0.82, 0.25 }, name = L["Quest items"] },
     { key = "sets", color = { 0.72, 0.56, 1.0 }, name = L["Equipment sets"] },
     { key = "weapon", color = { 0.96, 0.52, 0.42 }, name = L["Weapons"] },
-    { key = "armor", color = { 0.62, 0.74, 0.92 }, name = L["Armor"] },
+    { key = "armor", color = { 0.62, 0.74, 0.92 }, name = L["Armor@@items"] },
     { key = "reagent", color = { 0.35, 0.82, 0.8 }, name = L["Reagents"] },
     { key = "tradegoods", color = { 0.88, 0.66, 0.4 }, name = L["Trade goods"] },
     { key = "recipe", color = { 0.96, 0.62, 0.82 }, name = L["Recipes"] },
     { key = "ammo", color = { 0.67, 0.83, 0.45 }, name = L["Ammo"] },
     { key = "container", color = { 0.78, 0.58, 0.38 }, name = L["Containers"] },
     { key = "quiver", color = { 0.67, 0.83, 0.45 }, name = L["Quivers"] },
-    { key = "key", color = { 0.92, 0.8, 0.32 }, name = L["Keys"] },
+    { key = "key", color = { 0.92, 0.8, 0.32 }, name = L["Keys@@items"] },
     { key = "misc", ink = "LABEL", name = L["Miscellaneous"] },
     { key = "other", ink = "LABEL", name = L["Other"] },
     { key = "junk", quality = 0, name = L["Junk"] },
@@ -837,7 +837,7 @@ local function lockTip(key, locked)
     GameTooltip:Hide()
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     Tips.Clear()
-    Tips.Title(locked and L["Unlock"] or L["Lock"])
+    Tips.Title(locked and L["Unlock@@item"] or L["Lock@@item"])
     Tips.Text(locked and L["Can be sold again."] or L["Never sold or disenchanted."])
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
@@ -862,7 +862,7 @@ function Cat.Menu(btn)
     local current = Cat.Assign(Cat.Facts(holder:GetID(), btn:GetID(), info), "bags")
     local keys, values = { "lock" }, {}
     local locked = Cat.IsLocked(itemID)
-    values.lock = locked and L["Unlock"] or L["Lock"]
+    values.lock = locked and L["Unlock@@item"] or L["Lock@@item"]
     if keepable then
         keys[#keys + 1] = "keep"
         values.keep = keepRow

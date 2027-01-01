@@ -229,7 +229,7 @@ end
 -- (GlobalStrings, so every language) as a pattern, with what the list says instead.
 Inbox.AH_SUBJECTS = {
     { "AUCTION_SOLD_MAIL_SUBJECT", L["Sold"] },
-    { "AUCTION_EXPIRED_MAIL_SUBJECT", L["Expired"] },
+    { "AUCTION_EXPIRED_MAIL_SUBJECT", L["Expired@@auction"] },
     { "AUCTION_REMOVED_MAIL_SUBJECT", L["Canceled"] },
     { "AUCTION_WON_MAIL_SUBJECT", L["Won"] },
     { "AUCTION_OUTBID_MAIL_SUBJECT", L["Outbid"] },

@@ -113,7 +113,7 @@ local function build()
     -- QuestLogPopupDetailMixin:SetupGamepad): X focuses the quest, Y opens the quest
     -- menu (the tracker's right-click menu), B closes.
     card.padKeys = {
-        { key = "X", label = CONTEXT_ACTION_LABEL_FOCUS or L["Focus"], run = function() ns.Clicks.Focus(card.quest) end,
+        { key = "X", label = CONTEXT_ACTION_LABEL_FOCUS or L["Focus@@quest"], run = function() ns.Clicks.Focus(card.quest) end,
           when = function() return card.quest ~= nil end },
         { key = "Y", label = CONTEXT_ACTION_LABEL_OPTIONS or L["Options"], run = function() ns.Clicks.Menu(card.quest, card) end,
           when = function() return card.quest ~= nil end },

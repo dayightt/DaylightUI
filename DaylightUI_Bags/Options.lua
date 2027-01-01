@@ -51,7 +51,7 @@ local function buildLine(list)
         local g = Cat.Get(line.key)
         if g then prompt(string.format(L["Rename %s:"], g.name), g.name, function(v) Cat.Rename(line.key, v) end) end
     end)
-    tooltip(line.name, L["Name"], L["Click to rename."])
+    tooltip(line.name, L["Name@@thing"], L["Click to rename."])
     line.search = CreateFrame("Button", nil, line)
     line.search:SetPoint("LEFT", line.name, "RIGHT", 8, 0)
     line.search:SetSize(130, LINE - 6)

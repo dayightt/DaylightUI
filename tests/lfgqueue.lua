@@ -163,14 +163,27 @@ local function api(LR)
     A.GetRandomDungeonBestChoice = function() return Q().best end
     A.DungeonAppearsInRandomLFD = function(id) for _, r in ipairs(Q().randoms) do if r == id then return 1 end end return nil end
     A.GetLFDChoiceOrder = function() local t = {}; for i, id in ipairs(Q().order) do t[i] = id end return t end
-    A.GetLFDChoiceEnabledState = function(t) t = t or {}; for id, on in pairs(Q().ticked) do t[id] = on end return t end
+    -- The game asks for these two once and keeps its own list from then on ("We
+    -- maintain this list in Lua", LFGFrame.lua), and a player's ticks never came back
+    -- from the client: a change made since the login isn't in the answer.
+    local function asAtLogin(was, t) for id, v in pairs(was or {}) do t[id] = v end return t end
+    local function change(now, was, id, on)
+        Q()[was] = Q()[was] or {}
+        if Q()[was][id] == nil then Q()[was][id] = Q()[now][id] or false end
+        Q()[now][id] = on or nil
+    end
+    A.GetLFDChoiceEnabledState = function(t)
+        t = t or {}
+        for id, on in pairs(Q().ticked) do t[id] = on end
+        return asAtLogin(Q().wasTicked, t)
+    end
     A.GetLFDChoiceCollapseState = function(t)
         t = t or {}
         for id, d in pairs(Q().D) do t[id] = Q().collapsed[id] or Q().collapsed[d.group] or false end
-        return t
+        return asAtLogin(Q().wasCollapsed, t)
     end
-    A.SetLFGDungeonEnabled = function(id, on) Q().ticked[id] = on or nil end
-    A.SetLFGHeaderCollapsed = function(id, on) Q().collapsed[id] = on or nil end
+    A.SetLFGDungeonEnabled = function(id, on) change("ticked", "wasTicked", id, on) end
+    A.SetLFGHeaderCollapsed = function(id, on) change("collapsed", "wasCollapsed", id, on) end
     A.GetLFGQueuedList = function(cat, t)
         t = t or {}
         for k in pairs(t) do t[k] = nil end

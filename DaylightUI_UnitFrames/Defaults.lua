@@ -720,3 +720,18 @@ do
     end
     colorsIn(ns.DEFAULTS)
 end
+
+-- Every row of aura icons also has a direction of its own for the spots off a corner
+-- (Spots.CORNER_GROW_ORDER), where its plain one doesn't count.
+do
+    local function corners(t)
+        local add = {}
+        for k, v in pairs(t) do
+            if type(v) == "table" then corners(v)
+            elseif k == "grow" then add.cornerGrow = "out"
+            elseif k == "buffGrow" or k == "debuffGrow" then add[(k:gsub("Grow$", "CornerGrow"))] = "out" end
+        end
+        for k, v in pairs(add) do t[k] = v end
+    end
+    corners(ns.DEFAULTS)
+end

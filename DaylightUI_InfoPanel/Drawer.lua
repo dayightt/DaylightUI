@@ -274,6 +274,13 @@ local function menuHeld()
     return Drawer.more ~= nil and W.menuOwner == Drawer.more.button
 end
 
+-- What a frame's getter returns, or nothing when the frame refuses: a locked aura
+-- button errors on every method while IsForbidden still says false.
+local function peek(f, method, ...)
+    local ok, a, b = pcall(f[method], f, ...)
+    if ok then return a, b end
+end
+
 -- Whether frame f hangs off a button in the drawer: an addon's own menu is
 -- anchored to its button, and a submenu to a row of that menu. Goes up through
 -- parents and anchors, a few steps at most.
@@ -282,10 +289,10 @@ local function hangsOff(f, depth)
     if owned[f] then return true end
     if type(f.IsForbidden) ~= "function" or f:IsForbidden() then return false end
     if type(f.GetPoint) == "function" then
-        local _, to = f:GetPoint(1)
+        local _, to = peek(f, "GetPoint", 1)
         if hangsOff(to, depth + 1) then return true end
     end
-    return hangsOff(f:GetParent(), depth + 1)
+    return hangsOff(peek(f, "GetParent"), depth + 1)
 end
 
 -- Whether a menu one of the drawer's buttons opened is in use: the mouse is on
@@ -468,7 +475,7 @@ local function changed()
 end
 
 -- A crowded frame can't be read in chunks, so walk every frame in the game
--- instead. The pcall is for locked aura buttons, which refuse every method.
+-- instead. Locked aura buttons are among them, so it only peeks.
 local function lookIn(src, pins)
     if not crowded(src) then
         for _, f in ipairs({ src:GetChildren() }) do
@@ -478,8 +485,7 @@ local function lookIn(src, pins)
     end
     local f = EnumerateFrames()
     while f do
-        local ok, parent = pcall(f.GetParent, f)
-        if ok and parent == src and wanted(f, pins) then take(f) end
+        if peek(f, "GetParent") == src and wanted(f, pins) then take(f) end
         f = EnumerateFrames(f)
     end
 end

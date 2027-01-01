@@ -326,7 +326,7 @@ end
 
 -- Location's tooltip: its title and one line.
 function Lookup.Tip(name)
-    local title = L["Location"]
+    local title = L["Location@@player"]
     local state, _, at = Lookup.State(name)
     if state == "searching" then return title, SEARCHING or L["Searching..."] end
     if state and type(at) == "number" then

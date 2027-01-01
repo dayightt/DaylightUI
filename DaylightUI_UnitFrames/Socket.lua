@@ -169,7 +169,7 @@ end
 local function clearSet(set)
     if not set then return end
     hideSet(set)
-    set.color, set.flag = nil, nil
+    set.color, set.flag, set.gilt = nil, nil, nil
 end
 
 -- The ring's part over the bar: its own frame just under the portrait, above
@@ -259,7 +259,7 @@ local function placeGlow(set, shell, m, T, ring, holder, layer, sub, over)
     local spec = Glow and Glow.OfJoin(set, shell)
     if not spec then
         if set.glow then hideGlow(set) end
-        return true
+        return not (DUI.Gilt and DUI.Gilt.On())   -- the Classic theme's portraits cast none
     end
     glowPieces(set, holder, layer, sub, over)
     set.glowOn = true
@@ -377,6 +377,8 @@ local function paintGap(socket, join, shell)
         local glo, ghi = DUI.ShellGlow.Colors(gspec, shell, join.glowOver)
         bc = join.side == "right" and ghi or glo
     end
+    -- (With no band the Classic theme's metal is the whole border.)
+    if join.gilt and shell.giltLevel ~= "rim" and DUI.Gilt.Paint(socket.gap, join.gilt, bc, 1) then return end
     DUI.Palette.Paint(socket.gap, "SetVertexColor", bc, 1)
 end
 
@@ -407,6 +409,10 @@ function Socket.Layout(f, geo)
             if p.vignette then p.vignette:Hide() end
         end
         if f.socket then f.socket.gap:Hide(); f.socket.gapBand:Hide(); f.socket.cast:Hide() end
+        if p and p.ruby then
+            p.ruby = nil
+            DUI.Gilt.Rubies(p, p.top)
+        end
         return
     end
     f.socketOn = true
@@ -418,6 +424,17 @@ function Socket.Layout(f, geo)
     local m = measure(f)
     local one = Pixel.Px(m, 1)
     local heavy = Style.IsHeavy(shell)
+    local Gilt = DUI.Gilt
+    local giltArt
+    if Gilt and Gilt.On() and shell.giltLevel then
+        local T = Pixel.Px(m, Style.BorderPx(f))
+        giltArt = Gilt.RingName((D > 0 and "wide") or (D < 0 and "tall") or geo.shapeArt, T, half)
+        local lean = D == 0 and geo.shapeArt and geo.shapeArt:find("angled") and (geo.outerRight and "right" or "left") or nil
+        p.ruby = { half = half, wide = D, T = T, lean = lean, leanBy = ns.UF.SQUARE_LEAN * half }
+    else
+        p.ruby = nil
+    end
+    if Gilt then Gilt.Rubies(p, p.top, p.ruby) end
 
     -- The picture's shading, both on the frame and on its own.
     if not p.vignette then makeVignette(p) end
@@ -428,7 +445,7 @@ function Socket.Layout(f, geo)
     p.vignette:SetSize(open + 2 * D, open)
     p.vignetteMask:SetTexture(solid, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     p.vignetteMask:SetSize(open + 2 * D, open)
-    p.vignette:SetShown(f.portraitShade ~= false)
+    p.vignette:SetShown(f.portraitShade ~= false and not (Gilt and Gilt.On()))
 
     local socket = f.socket or makeSocket(f)
     socket:SetFrameLevel(math.max(0, p:GetFrameLevel() - 1))
@@ -442,6 +459,7 @@ function Socket.Layout(f, geo)
         own.side, own.shadowK = side, Socket.SHADOW_K
         -- On its own it sweeps the glow's two colors across itself.
         own.glowFrom, own.sweep = f.glowPortrait, true
+        own.gilt = giltArt
         own.outline:SetTexture(solid)
         own.band:SetTexture(solid)
         own.shadow:SetTexture(soft)
@@ -465,9 +483,19 @@ function Socket.Layout(f, geo)
 
     join.side, join.shadowK = side, Socket.SHADOW_K
     join.glowFrom = f.glowPortrait
+    join.gilt = giltArt
+    if giltArt then
+        -- The bar's rounded inside corners lie over the ring at this end: dark on dark
+        -- in the usual look, bright specks in metal.
+        for key, tex in pairs(shell.fillet or {}) do
+            if key:lower():find(side, 1, true) then tex:Hide() end
+        end
+    end
     -- The bar's lit top line would end at the ring on top, with nothing like
     -- it below: off, so the frame meets the ring the same top and bottom.
     shell.opts.noLit = true
+    -- With no band the ring's metal is this layer: over the bar's own corners.
+    join.outline:SetDrawLayer("BORDER", giltArt and not heavy and 3 or 0)
     join.outline:SetTexture(solid)
     join.band:SetTexture(solid)
     join.shadow:SetTexture(soft)
@@ -495,7 +523,7 @@ function Socket.Layout(f, geo)
     local toward = geo.outerRight and -1 or 1
     local shift = Pixel.Px(f, Socket.CAST_SHIFT)
     socket.cast:SetTexture(soft)
-    socket.cast:SetVertexColor(0, 0, 0, Socket.CAST_ALPHA)
+    socket.cast:SetVertexColor(0, 0, 0, Gilt and Gilt.On() and 0 or Socket.CAST_ALPHA)
     placeCrop(socket.cast, f, cx + toward * shift, cy - shift,
         half * (1 + Socket.CAST_REACH), box, D)
 

@@ -203,7 +203,7 @@ function Win.Header(f, spec)
     f.title:SetPoint("TOPLEFT", f, "TOPLEFT", left, Win.TITLE_Y)
     f.title:SetPoint("RIGHT", f, "RIGHT", -40, 0)
     f.title:SetWordWrap(false)
-    Style.InkText(f.title, "VALUE")
+    Style.InkText(f.title, DUI.Gilt and DUI.Gilt.On() and "TITLE" or "VALUE")
     if not spec.compact then
         -- The title is squeezed by the tabs, and with no room left (wide tabs, a
         -- bigger font, a long translation) it has no width and so no height, and a
@@ -520,7 +520,10 @@ end
 -- is repainted on each style change (below); a module calls it too when its own
 -- settings change.
 function Win.Repaint(f)
-    if f.topLine and not owned(f, "topLine") then Style.PaintAccent(f.topLine, 0.7) end
+    if f.topLine and not owned(f, "topLine") then
+        -- (The Classic theme's rim lies there, with nothing over it.)
+        Style.PaintAccent(f.topLine, DUI.Gilt and DUI.Gilt.On() and 0 or 0.7)
+    end
     if f.rule and not owned(f, "rule") then f.rule:SetVertexColor(1, 1, 1, 0.06) end
     if f.portraitRim and not owned(f, "portraitRim") then
         DUI.Palette.Paint(f.portraitRim, "SetVertexColor", Style.BAND, 1)
@@ -900,7 +903,7 @@ function Win.SetTitle(f, title, color, sub)
     -- is written at once (Motion.Swap never compares it).
     DUI.Motion.Swap(f.title, title)
     if not owned(f, "title") then
-        if color then DUI.Palette.Paint(f.title, "SetTextColor", color, 1) else Style.InkText(f.title, "VALUE") end
+        if color then DUI.Palette.Paint(f.title, "SetTextColor", color, 1) else Style.InkText(f.title, DUI.Gilt and DUI.Gilt.On() and "TITLE" or "VALUE") end
     end
     if f.sub then DUI.Motion.Swap(f.sub, sub) end
     if R then R.PaintedFrame(f) end

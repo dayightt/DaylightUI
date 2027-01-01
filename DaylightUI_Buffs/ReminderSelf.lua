@@ -243,7 +243,7 @@ local function mageArmor(state, out)
     local store = h.charStore()
     local last = store and store.mageArmor
     local up, id = collectLines(state, Data.MAGE_ARMORS, last)
-    if id then spellEntry(out, "magearmor", id, L["Armor"]) end
+    if id then spellEntry(out, "magearmor", id, L["Armor@@spell"]) end
     if up and up ~= last and store then store.mageArmor = up end
 end
 
@@ -542,7 +542,7 @@ function Self.Weapons(state, out, class, wantImbue, wantTemp)
     local below = tonumber(c.weaponBelow) or 1
     local warn = below > 0 and below * 60 or nil
     -- "Off" is the on/off word in other languages, so the short pair is for English only.
-    local mh, oh = L["Main Hand"], L["Off Hand"]
+    local mh, oh = L["Main Hand@@short"], L["Off Hand@@short"]
     if L["Main"] == "Main" and L["Off"] == "Off" then mh, oh = L["Main"], L["Off"] end
     for i, hand in ipairs(HANDS) do
         local wcat = category(hand.slot)

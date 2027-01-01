@@ -78,6 +78,7 @@ DB.GENERAL_DEFAULTS = {
     -- A theme's replacements for built-in colors, by role id (Palette.lua). Only
     -- themes set it; empty is Daylight UI's own colors.
     palette = {},
+    classicTheme = false, -- every frame in painted bronze on dark brown (Gilt.lua). Read at login
     borderPx = 8,
     heavyBorder = true,
     gradientBorder = false, -- window borders sweep along a gradient accent (Daylight's or the class's)

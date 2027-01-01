@@ -187,7 +187,7 @@ Tether.Label = leadLabel
 
 -- A lead that would loop shows its plain name.
 function Tether.Name(key)
-    if not Data.IsFrameKey(key) then return L["Where you put it"] end
+    if not Data.IsFrameKey(key) then return L["Where you put it@@not attached"] end
     local nameFormat = unavailableNameFormat(Tether.State(key))
     if nameFormat then return nameFormat:format(leadLabel(key)) end
     return leadLabel(key)
@@ -248,7 +248,7 @@ end
 
 -- For W.dropdown. A saved lead not here for this character still shows. New tables each call.
 function Tether.Choices(savedKey)
-    local values, keys, titles = { [Tether.NONE] = L["Where you put it"] }, { Tether.NONE }, {}
+    local values, keys, titles = { [Tether.NONE] = L["Where you put it@@not attached"] }, { Tether.NONE }, {}
     local areas, listed = areasInOrder(), {}
     for _, key in ipairs(DUI.Movers.Keys()) do
         local entry = DUI.Movers.Get(key)

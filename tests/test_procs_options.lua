@@ -72,7 +72,7 @@ T.test("procs options: size, opacity, colors, design, place apply to that proc o
     row("Colors").set("custom")
     row("Top color").set({ 0.1, 0.9, 0.2 })
     row("Move sideways").set(20)
-    row("Move up").set(30)
+    row("Move up@@distance").set(30)
     settle()
     local a, b = ns.Flares.live.overpower, ns.Flares.live.revenge
     T.near(a.parts[1].frame:GetWidth(), 256 * 1.5, 0.01, "this one bigger")

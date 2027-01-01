@@ -81,7 +81,7 @@ Design.SAMPLES.mob = function(p)
     Panel.Header(p, { icon = "Interface\\Icons\\Ability_Hunter_Pet_Boar", iconSize = World.ICON, iconGap = World.ICON_GAP,
         iconTile = { lo, hi }, title = L["Ridgeback Boar"], titleSize = World.TITLE, right = "23",
         rightColor = INK.WARN, rightSize = Style.SIZE.title, tagGap = World.TAG_GAP,
-        tags = { ns.RichItems.Tag(L["Hostile"], { Style.ReactionColor(2) }), ns.RichItems.Tag(L["Beast"], World.KIND_COLORS[1] or INK.TEXT) } })
+        tags = { ns.RichItems.Tag(L["Hostile@@one creature"], { Style.ReactionColor(2) }), ns.RichItems.Tag(L["Beast"], World.KIND_COLORS[1] or INK.TEXT) } })
     return {
         health = function() Panel.Bar(p, { value = 78, max = 100, pair = { lo, hi }, h = 7 }) end,
         quests = function()

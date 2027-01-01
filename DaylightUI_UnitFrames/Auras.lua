@@ -735,6 +735,12 @@ function Auras.SetOwnSize(c, width, gap)
     return s
 end
 
+-- One icon's width in this container.
+function Auras.IconWidth(c)
+    local own = ownSize[c]
+    return own and own.s[1] or nil
+end
+
 -- A container's own time and stack count sizes (nil uses its kind's). A
 -- stand-in only stores the numbers. Only a change touches the buttons, once
 -- restrictions lift since they're locked. The client owns these texts, so they
@@ -977,7 +983,7 @@ end
 local function spotOf(cfg, kind, spot)
     local g = cfg[kind .. "Grow"]
     return { spot = ns.Spots.Valid(cfg[kind .. "Spot"]) and cfg[kind .. "Spot"] or spot,
-             grow = (g == "right" or g == "center") and g or "left",
+             grow = (g == "right" or g == "center") and g or "left", cornerGrow = cfg[kind .. "CornerGrow"],
              x = tonumber(cfg[kind .. "X"]) or 0, y = tonumber(cfg[kind .. "Y"]) or 0 }
 end
 
@@ -1255,7 +1261,8 @@ function Auras.Place(set, frame, frameCfg)
                 end
             end
             line = fixedLine(set, kind) or line
-            local L = ns.Spots.Layout(sp.spot, sp.grow, box, { x = sp.x, y = sp.y, line = line })
+            local L = ns.Spots.Layout(sp.spot, sp.grow, box, { x = sp.x, y = sp.y, line = line,
+                icon = Auras.IconWidth(c), cornerGrow = sp.cornerGrow })
             line = math.max(rowDims(set, kind)[1], L.line)
             -- The time sits on each icon's top edge, so leave room for it under the frame.
             if side == "below" then L.y = L.y - (textOf(c, kind)) * 0.6 end

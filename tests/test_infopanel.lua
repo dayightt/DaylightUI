@@ -3164,6 +3164,30 @@ T.test("info panel: the drawer stays open while a menu one of its buttons opened
     DaylightUI:Set("InfoPanel", "map.drawer", false)
 end)
 
+-- In combat the game locks its own aura buttons: every call on one errors, while
+-- IsForbidden still says false.
+T.test("info panel: the open drawer leaves a locked aura button under the mouse alone", function()
+    login(withCompartment)
+    local D = stub.infopanel.Drawer
+    CreateFrame("Button", "LibDBIcon10_Locked", Minimap)
+    D.Collect()
+    local c = CreateFrame("AuraContainer", nil, UIParent)
+    c:AddAuraGroup("g", "HARMFUL", { initializeFrame = function() end })
+    local aura = c.__groups.g.button
+    local wasFoci = _G.GetMouseFoci
+    _G.GetMouseFoci = function() return { aura } end
+    D.Open()
+    stub.EnterCombat()
+    T.noerror(D.Watch, "the mouse on a locked aura button")
+    stub.Advance(D.LINGER + 1)
+    T.noerror(D.Watch, "and still on it")
+    T.eq(D.IsOpen(), false, "it isn't the drawer's: the drawer closes")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+    stub.LeaveCombat()
+    _G.GetMouseFoci = wasFoci
+    DaylightUI:Set("InfoPanel", "map.drawer", false)
+end)
+
 T.test("info panel: the drawer stays open while the controller's D-pad is in the panel", function()
     login(withCompartment)
     local D, P = stub.infopanel.Drawer, stub.infopanel.Panel

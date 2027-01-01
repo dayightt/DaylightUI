@@ -1,3 +1,34 @@
+# DaylightUI 3.6
+
+Meet the Classic theme: one switch turns Daylight UI into painted bronze on dark brown, in both games. Nameplates can show other players' debuffs, nearly everything is now in Russian, and there's a round of fixes for both games.
+
+## Retail only
+
+### Fixed
+- Group finder: Dungeons you tick on the Dungeons page stay ticked
+- Action bars: The One-Button Assistant no longer gives an error about a blocked action
+- Unit frames: A new warrior without a stance gets Daylight UI's player and target frames again with Rage color by stance on
+
+## Both games
+
+### New
+- Look: Classic theme: painted bronze frames on dark brown, with rubies on the portrait rings. Turn it on under Look > Appearance; your sizes, shapes and settings stay
+- Nameplates: Show other players' debuffs too, after your own. Off until you pick it under Nameplates > Auras
+- Auras: Buffs and debuffs at an outside corner of a frame or nameplate can grow back over it, or from the middle
+- Mail: Right-click a name under To to remove it, like an old character you deleted
+- Translations: Nearly all of Daylight UI in Russian (thanks thorgnir), and more nameplate options in Korean (thanks jSeunge)
+
+### Fixed
+- Action bars: Action Bar 1 no longer turns into a copy of another bar, which kept rogues from seeing their Stealth buttons
+- Chat: Loot, money, reputation, experience and similar messages no longer go missing when they're off in the game's own chat settings
+- Buffs: A 90 minute Well Rested says 90m instead of 1h
+- Proc Alerts: Alerts no longer sit too far out because of a talent you don't have
+- NPC window: A quest shows its level the first time you see it
+- Professions: A material no longer stays without its name when the game is slow to load it
+- Profiles: Adding a ready-made profile no longer brings along bar spots from the one you were on
+- Tooltips: In the Rich look, an unfriendly creature says Unfriendly instead of Hostile (thanks doc-miasma)
+- Battlegrounds: A hit on an enemy's pet no longer gives an error (thanks Rumurs)
+
 # DaylightUI 3.5.3
 
 A speed update for both games: logging in is quicker, and there's less work for your computer in fights, in your bags, while questing and in big guilds. Retail players all get Daylight UI's Social window now, and there's a round of fixes for both games.

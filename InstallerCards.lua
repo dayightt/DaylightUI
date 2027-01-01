@@ -217,7 +217,7 @@ function Cards.Show(parent, width, height, pictureHeight, opts)
     local function paintTag() tag.Lit(c.picked) end
     local function paintEdges()
         if c.picked then
-            local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+            local a, z = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
             W.TintDaylight(edges.top)
             W.TintDaylight(edges.bottom)
             DUI.Palette.Paint(edges.left, "SetVertexColor", a, 1)
@@ -1097,6 +1097,7 @@ local SKY_AT = { 0, 0.36, 0.60, 0.72 }
 local GROUND, GROUND_LOW, GROUND_AT = { 0.110, 0.106, 0.086 }, { 0.082, 0.078, 0.059 }, 0.725
 local FIGURE = { 0.063, 0.059, 0.047 }
 local ART_PLATE = { 0.043, 0.043, 0.051 }
+local function warm(c) return { Style.Warm(c[1], c[2], c[3]) } end
 local PANEL = { 0.078, 0.078, 0.090 }
 local SLOT, SLOT_FULL, SLOT_FULL_LOW = { 0.133, 0.133, 0.153 }, { 0.29, 0.29, 0.345 }, { 0.169, 0.169, 0.2 }
 local DEBUFFS = { { { 0.478, 0.29, 0.659 }, { 0.227, 0.141, 0.314 } }, { { 0.659, 0.376, 0.227 }, { 0.314, 0.188, 0.11 } },
@@ -1359,7 +1360,7 @@ function Pic.plate(parent, opts, width)
     p.bar:SetPoint("TOP", p, "TOP", 0, -(debH + nameH + 5))
     -- The edge round the bar (a dark line, the band, a dark line), all leaning.
     local cut = math.floor(ph * math.tan(math.rad(18)) + 0.5)
-    for i, spec in ipairs({ { 4, Style.BORDER }, { 3, Style.BAND }, { 1, Style.BORDER }, { 0, ART_PLATE } }) do
+    for i, spec in ipairs({ { 4, Style.BORDER }, { 3, Style.BAND }, { 1, Style.BORDER }, { 0, warm(ART_PLATE) } }) do
         local t = tex(p.bar, "BACKGROUND", i - 8)
         t:SetPoint("TOPLEFT", p.bar, "TOPLEFT", -spec[1], spec[1])
         t:SetPoint("BOTTOMRIGHT", p.bar, "BOTTOMRIGHT", spec[1], -spec[1])
@@ -1405,7 +1406,7 @@ local function slot(parent, filled)
     DUI.Palette.Paint(edge, "SetVertexColor", Style.BORDER, 1)
     local t = tex(s, "ARTWORK")
     t:SetAllPoints(s)
-    if filled then vertical(t, SLOT_FULL, SLOT_FULL_LOW) else DUI.Palette.Paint(t, "SetVertexColor", SLOT, 1) end
+    if filled then vertical(t, warm(SLOT_FULL), warm(SLOT_FULL_LOW)) else DUI.Palette.Paint(t, "SetVertexColor", warm(SLOT), 1) end
     local lit = tex(s, "ARTWORK", 1)
     lit:SetPoint("TOPLEFT", s, "TOPLEFT", 0, 0)
     lit:SetPoint("TOPRIGHT", s, "TOPRIGHT", 0, 0)
@@ -1419,7 +1420,7 @@ function Pic.bags(parent, key, width)
     framed(f)
     f.bg = tex(f, "BACKGROUND", 1)
     f.bg:SetAllPoints(f)
-    DUI.Palette.Paint(f.bg, "SetVertexColor", PANEL, 1)
+    DUI.Palette.Paint(f.bg, "SetVertexColor", warm(PANEL), 1)
     local x0, y = 10, 9
     local per = math.floor((Pic.BAG_W - 20 + Pic.SLOT_GAP) / (Pic.SLOT_PX + Pic.SLOT_GAP))
     local function grid(n, full)
@@ -1468,7 +1469,7 @@ function Pic.quest(parent, key, width)
     box:SetWidth(w * 0.42)
     box.bg = tex(box, "BACKGROUND")
     box.bg:SetAllPoints(box)
-    DUI.Palette.Paint(box.bg, "SetVertexColor", PANEL, 0.8)
+    DUI.Palette.Paint(box.bg, "SetVertexColor", warm(PANEL), 0.8)
     local y = 6
     local gold = Style.INK.MONEY
     for _, part in ipairs({ { L["Wanted: Hogger"], 1 }, { L["The Fargodeep Mine"], 2 } }) do
@@ -1512,7 +1513,7 @@ function Pic.addon(parent, name, width)
     framed(f)
     f.bg = tex(f, "BACKGROUND", 1)
     f.bg:SetAllPoints(f)
-    DUI.Palette.Paint(f.bg, "SetVertexColor", PANEL, 1)
+    DUI.Palette.Paint(f.bg, "SetVertexColor", warm(PANEL), 1)
     f.text = W.Font(f, W.TITLE, 28, C.value, "CENTER")
     f.text:SetPoint("CENTER", f, "CENTER", 0, 0)
     f.text:SetText(name or "")

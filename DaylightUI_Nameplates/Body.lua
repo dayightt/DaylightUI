@@ -288,6 +288,22 @@ end
 
 -- A ring's color: plain, or the gradient border's sweep (the long middle runs
 -- across, each end takes the sweep color on its side).
+-- The Classic theme's metal: light on the top edge, darker below, with no art (a mask
+-- or a second texture per plate would cost too much).
+local METAL_TOP, METAL_LOW = 1.25, 0.78
+local function paintMetal(L, c, a)
+    local r, g, b = c[1], c[2], c[3]
+    local hr, hg, hb = math.min(1, r * METAL_TOP), math.min(1, g * METAL_TOP), math.min(1, b * METAL_TOP)
+    local lr, lg, lb = r * METAL_LOW, g * METAL_LOW, b * METAL_LOW
+    for _, tex in ipairs({ L.mid, L.left, L.right }) do
+        tex:SetVertexColor(1, 1, 1, 1)
+        Style.Gradient(tex, "VERTICAL", lr, lg, lb, a, hr, hg, hb, a)
+    end
+    for _, key in ipairs(CORNERS) do
+        if key:find("TOP") then L[key]:SetVertexColor(hr, hg, hb, a) else L[key]:SetVertexColor(lr, lg, lb, a) end
+    end
+end
+
 local function paintLayer(L, r, g, b, a, sweep)
     if sweep then
         local lo, hi = sweep.lo, sweep.hi
@@ -362,8 +378,25 @@ function Body.Paint(b)
     paintLayer(L.outline, bc[1], bc[2], bc[3], a, sweepBorder)
     paintLayer(L.band, nc[1], nc[2], nc[3], a, sweepBand)
     paintLayer(L.line, bc[1], bc[2], bc[3], a, sweepBorder)
+    local Gilt = DUI.Gilt
+    local metal = Gilt and Gilt.On() and not litOn and not sweepBorder and not sweepBand
+    if metal then
+        local c = Gilt.RimColor(b.borderColor, b.bandColor, rb, rd)
+        local dark = Style.BORDER
+        if DUI.IsSecret(c[1]) then
+            metal = false
+        elseif g.heavy then
+            paintLayer(L.outline, dark[1], dark[2], dark[3], a)
+            paintLayer(L.line, dark[1], dark[2], dark[3], a)
+            paintMetal(L.band, c, a)
+        else
+            paintMetal(L.outline, c, a)
+            bc = c
+        end
+        if g.heavy and metal then bc = dark end
+    end
     local lc = Style.BAND_LIT
-    DUI.Palette.Paint(b.lit, "SetVertexColor", lc, litOn and 0 or a)
+    DUI.Palette.Paint(b.lit, "SetVertexColor", lc, (litOn or metal) and 0 or a)
     local bgc, k, under = Style.BACKGROUND, Style.BACKGROUND_ALPHA, Style.BORDER
     b.bg:SetVertexColor(bgc[1] * k + under[1] * (1 - k), bgc[2] * k + under[2] * (1 - k),
         bgc[3] * k + under[3] * (1 - k), 1)

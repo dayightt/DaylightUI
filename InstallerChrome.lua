@@ -40,7 +40,7 @@ function Chrome.Rule(parent, width, toLeft)
     r.diamond:SetRotation(math.pi / 4)
     r.diamond:SetPoint("CENTER", r, toLeft and "RIGHT" or "LEFT", 0, 0)
     function r.Paint()
-        local c = Style.GRADIENT_SHAPE[toLeft and 1 or 2]
+        local c = Style.BRAND_SHAPE[toLeft and 1 or 2]
         if toLeft then
             Style.Gradient(r.line, "HORIZONTAL", c[1], c[2], c[3], 0, c[1], c[2], c[3], 0.8)
         else
@@ -66,7 +66,7 @@ function Chrome.Plaque(parent, height, slant, pad)
     p.text:SetPoint("CENTER", p, "CENTER", 0, 0)
     W.TextColor(p.text, Style.INK.LABEL)
     function p.Paint()
-        local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+        local a, z = Style.BRAND_SHAPE[1], Style.BRAND_SHAPE[2]
         Style.SetShellColors(p.shell, z, nil, { a, z })
     end
     -- animate: the new word lifts through the old one and the plaque's width

@@ -82,6 +82,104 @@ local function para(page, text, size, color, h)
     return f
 end
 
+-- Controller: Down from any card goes to the button under them, Up from
+-- it back to the picked card. The game's D-pad only moves to something
+-- within 45 degrees of the press, so from the outer cards Down found
+-- nothing (the game's jump overrides; it skips a hidden target).
+local function padAim(page)
+    if not (DUI.Pad and DUI.Pad.On()) or InCombatLockdown()
+        or type(SmartNavigation_AddJumpNavigationOverride) ~= "function"
+        or type(SMART_NAV_INPUT_DIRECTION) ~= "table" then return end
+    local D = SMART_NAV_INPUT_DIRECTION
+    local picked
+    for _, c in ipairs(page.cards) do
+        SmartNavigation_AddJumpNavigationOverride(c, D.DOWN, page.go)
+        if c.key == page.picked then picked = c end
+    end
+    if picked then
+        SmartNavigation_AddJumpNavigationOverride(page.go, D.UP, picked)
+    else
+        SmartNavigation_ClearJumpNavigationOverridesInDirection(page.go, D.UP)
+    end
+end
+
+-- Modern or Classic
+
+-- The first page: Daylight UI's own look and the Classic theme, a big picture of
+-- each. The one in use is lit; a click picks, Next goes on to the layouts.
+Steps.THEME = {
+    title = 62, ask = 108, cards = 150, left = 24, gap = 16, cardH = 284, go = 466, line = 528,
+    at = 0.1, step = 0.1, lift = 10,
+}
+builders.theme = function(parent)
+    local I, M = DUI.Installer, DUI.Motion
+    local Chrome, Feel = DUI.InstallerChrome, DUI.Win.Feel
+    local S, UI = Steps.THEME, DUI.InstallerUI
+    local page = CreateFrame("Frame", nil, parent)
+    page:SetSize(UI.SHOW_W, UI.SHOW_H)
+    page.title = Chrome.Title(page)
+    page.title:SetPoint("TOP", page, "TOP", 0, -S.title)
+    page.title.Set(L["Pick your look"])
+    page.ask = W.Font(page, W.BODY, SIZE.small, Style.INK.LABEL, "CENTER")
+    page.ask:SetPoint("TOP", page, "TOP", 0, -S.ask)
+    page.ask:SetText(Chrome.Spaced(L["Modern or Classic?"]))
+
+    local cw = (UI.SHOW_W - 2 * S.left - S.gap) / 2
+    local pw = cw - 2 * (1 + Cards.SHOW_INSET)
+    page.cards = {}
+    for i, d in ipairs({
+        { key = "modern", art = "theme-modern.png", title = L["Modern"], line = L["Dark, slim and clean. Daylight UI's own look."] },
+        { key = "classic", art = "theme-classic.png", title = L["Classic"], line = L["Painted bronze on warm dark brown, for an old fantasy feel."] },
+    }) do
+        local c = Cards.Show(page, cw, S.cardH, pw / 2, { titleSize = SIZE.title, lineSize = SIZE.body })
+        c.key = d.key
+        c:SetPoint("TOPLEFT", page, "TOPLEFT", S.left + (i - 1) * (cw + S.gap), -S.cards)
+        c.title:SetText(d.title)
+        c.line:SetText(d.line)
+        c.art = c.picture:CreateTexture(nil, "ARTWORK")
+        c.art:SetTexture(DUI.MEDIA .. d.art)
+        c.art:SetAllPoints(c.picture)
+        c:SetScript("OnClick", function()
+            I.PickTheme(d.key == "classic")
+            page.Pick(d.key, true)
+        end)
+        page.cards[i] = c
+    end
+    page.go = W.HeroButton(page, NEXT or L["Next"], Steps.SHOW.goH)
+    page.go:SetWidth(Steps.SHOW.goW)
+    page.go.SetLabel(NEXT or L["Next"])
+    page.go:SetPoint("TOP", page, "TOP", 0, -S.go)
+    page.go:SetScript("OnClick", function() I.Go("welcome") end)
+    page.line = W.Font(page, W.BODY, SIZE.small, Style.INK.LABEL, "CENTER")
+    page.line:SetPoint("TOP", page, "TOP", 0, -S.line)
+    page.line:SetText(L["Everything works the same in both. You can switch any time under Look › Appearance."])
+
+    function page.Pick(key, animate)
+        local was = page.picked
+        page.picked = key
+        for _, c in ipairs(page.cards) do
+            c.SetPicked(c.key == key, animate and key ~= was)
+            c.SetDim(c.key ~= key, animate)
+        end
+        if animate and key ~= was and DUI.Sound then DUI.Sound.Play("toggle") end
+        padAim(page)
+    end
+    function page.Refresh()
+        page.title.Paint()
+        page.Pick(I.Theme() and "classic" or "modern", false)
+    end
+    function page.Play()
+        local slow = M.SLOW
+        Feel.Piece(page.title, S.at, slow, S.lift)
+        Feel.Piece(page.ask, S.at + S.step, slow, S.lift / 2)
+        for i, c in ipairs(page.cards) do Feel.Piece(c, S.at + (i + 1) * S.step, slow, S.lift) end
+        Feel.Piece(page.go, S.at + 4 * S.step, slow, S.lift)
+        Feel.Piece(page.line, S.at + 5 * S.step, slow, S.lift)
+    end
+    page.Refresh()
+    return page
+end
+
 -- Welcome
 
 -- The opening: the sunrise, a greeting, "How do you play?" and a row of
@@ -201,6 +299,13 @@ builders.welcome = function(parent)
     page.goLine = W.Font(page, W.BODY, SIZE.small, Style.INK.LABEL, "CENTER")
     page.goLine:SetPoint("TOP", page, "TOP", 0, -S.line)
     page.goLine:Hide()
+    if I.ASK_THEME then
+        page.back = W.Link(page, SIZE.small)
+        page.back.text:SetText(BACK or L["Back"])
+        page.back:SetWidth(60)
+        page.back:SetPoint("TOPLEFT", page, "TOPLEFT", S.left, -S.hint)
+        page.back:SetScript("OnClick", function() I.Go("theme") end)
+    end
     page.profile = W.MenuButton(page, "", S.menuH)
     page.profile:SetWidth(S.menuW)
     page.profile:Hide()
@@ -309,26 +414,7 @@ builders.welcome = function(parent)
         end
     end
 
-    -- Controller: Down from any card goes to the button under them, Up from
-    -- it back to the picked card. The game's D-pad only moves to something
-    -- within 45 degrees of the press, so from the outer cards Down found
-    -- nothing (the game's jump overrides; it skips a hidden target).
-    function page.PadAim()
-        if not (DUI.Pad and DUI.Pad.On()) or InCombatLockdown()
-            or type(SmartNavigation_AddJumpNavigationOverride) ~= "function"
-            or type(SMART_NAV_INPUT_DIRECTION) ~= "table" then return end
-        local D = SMART_NAV_INPUT_DIRECTION
-        local picked
-        for _, c in ipairs(page.cards) do
-            SmartNavigation_AddJumpNavigationOverride(c, D.DOWN, page.go)
-            if c.key == page.picked then picked = c end
-        end
-        if picked then
-            SmartNavigation_AddJumpNavigationOverride(page.go, D.UP, picked)
-        else
-            SmartNavigation_ClearJumpNavigationOverridesInDirection(page.go, D.UP)
-        end
-    end
+    function page.PadAim() padAim(page) end
 
     -- Picks a card (nothing is written: the button starts it).
     function page.Pick(key, animate)

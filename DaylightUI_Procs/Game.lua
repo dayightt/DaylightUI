@@ -3,7 +3,7 @@
 -- addons in a fight. The client's aura container can still show a frame of
 -- Daylight UI's while a given buff is on the player, in a fight too: each such
 -- proc gets a slot whose button carries its painted flare. Daylight UI never
--- learns when it shows, so these play no sound and hold their lane always.
+-- learns when it shows, so these play no sound and keep their lane all the time.
 --
 -- The client locks its aura buttons, and everything made on them, once
 -- initializeFrame returns whenever auras are secret (a fight, a boss, a PvP
@@ -14,7 +14,7 @@ local _, ns = ...
 local DUI = DaylightUI
 local L = DUI.L
 
-local Game = { slots = {}, spots = {} }
+local Game = { slots = {} }
 ns.Game = Game
 
 local container, broken
@@ -123,16 +123,79 @@ local function newContainer()
     return c
 end
 
+-- A talent you haven't taken can't proc, so it keeps no lane: a mage without Fingers
+-- of Frost had Hot Streak pushed out by it. talents[name] = taken or not, for every
+-- talent in your tree; nil = not read yet.
+local talents
+local function plain(v) if DUI.IsSecret(v) then return nil end return v end
+local function spellName(id)
+    return type(id) == "number" and C_Spell and C_Spell.GetSpellName and plain(C_Spell.GetSpellName(id)) or nil
+end
+
+local function readTalents()
+    local T, CT = C_Traits, C_ClassTalents
+    if type(T) ~= "table" or type(CT) ~= "table" or not (T.GetConfigInfo and CT.GetActiveConfigID) then return nil end
+    local config = plain(CT.GetActiveConfigID())
+    local info = type(config) == "number" and T.GetConfigInfo(config)
+    if type(info) ~= "table" then return nil end
+    local out = {}
+    for _, tree in ipairs(info.treeIDs or {}) do
+        for _, id in ipairs(T.GetTreeNodes(tree) or {}) do
+            local node = T.GetNodeInfo(config, id)
+            local rank = type(node) == "table" and (plain(node.activeRank) or plain(node.ranksPurchased))
+            -- A rank that can't be read counts as taken: better a lane too many than
+            -- two lights on one spot.
+            local taken = type(rank) ~= "number" or rank > 0
+            for _, entryID in ipairs(type(node) == "table" and node.entryIDs or {}) do
+                local entry = T.GetEntryInfo(config, entryID)
+                local def = type(entry) == "table" and entry.definitionID and T.GetDefinitionInfo(entry.definitionID)
+                local name = spellName(type(def) == "table" and plain(def.spellID) or nil)
+                if name then out[name] = out[name] or taken end
+            end
+        end
+    end
+    return next(out) and out or nil
+end
+
+-- Whether a proc could come up for you: no only when it's sure.
+local function canProc(p)
+    if not ns.Data.Have(p) then return false end
+    talents = talents or readTalents()
+    local name = talents and spellName(p.spell)
+    return not (name and talents[name] == false)
+end
+
+-- Hands every game-shown proc that could come up its lane, in the list's order.
+local function holdLanes()
+    local new, count = {}, {}
+    for _, p in ipairs(procs()) do
+        local list = Game.slots[p.key]
+        if list and moduleOn() and ns.Alerts.Get(p.key, "enabled") ~= false and canProc(p) then
+            local d = ns.Data.DESIGNS[ns.Alerts.Get(p.key, "design")]
+            local spot = d and d.spot or "side"
+            local lane = count[spot] or 0
+            count[spot] = lane + 1
+            new[spot] = new[spot] or {}
+            new[spot][lane] = p.key
+            local moved
+            for _, slot in pairs(list) do
+                moved = moved or (slot.button and slot.lane ~= lane)
+                slot.lane = lane
+            end
+            if moved then Game.Restyle(p.key) end
+        end
+    end
+    ns.Flares.Hold(new)
+end
+
 -- Which slots the client may show now.
 function Game.Sync()
     if not container then return end
+    holdLanes()
     for _, p in ipairs(procs()) do
         local on = moduleOn() and ns.Alerts.Get(p.key, "enabled") ~= false
             and not (ns.Alerts.Get(p.key, "combatOnly") and not inCombat)
         local from = p.stacks and (ns.Alerts.Get(p.key, "fromStacks") or p.stacks) or 1
-        local d = ns.Data.DESIGNS[ns.Alerts.Get(p.key, "design")]
-        local spot = d and d.spot or "side"
-        local held = moduleOn() and ns.Alerts.Get(p.key, "enabled") ~= false
         for n, slot in pairs(Game.slots[p.key] or {}) do
             local want = on and n >= from
             if slot.enabled ~= want then
@@ -140,15 +203,6 @@ function Game.Sync()
                 -- A container call (never the locked button): fine in a fight.
                 DUI.SafeCall(container.SetAuraSlotEnabled, container, slot.skey, want)
             end
-        end
-        -- Its lane is held while it may show, at its design's spot.
-        local had = Game.spots[p.key]
-        if had and (had ~= spot or not held) then ns.Flares.FreeLane(had, p.key) end
-        Game.spots[p.key] = nil
-        if held and Game.slots[p.key] then
-            local lane = ns.Flares.TakeLane(spot, p.key)
-            for _, slot in pairs(Game.slots[p.key]) do slot.lane = lane end
-            Game.spots[p.key] = spot
         end
     end
 end
@@ -178,11 +232,8 @@ local function setup()
         if not Game.slots[p.key] then
             local list = {}
             Game.slots[p.key] = list
-            local d = ns.Data.DESIGNS[ns.Alerts.Get(p.key, "design")]
-            local lane = ns.Flares.TakeLane(d and d.spot or "side", p.key)
-            Game.spots[p.key] = d and d.spot or "side"
             for n = 1, p.stacks or 1 do
-                local slot = { key = p.key, n = n, lane = lane, skey = string.format(SLOT, p.key, n), enabled = true, frac = 1 }
+                local slot = { key = p.key, n = n, lane = 0, skey = string.format(SLOT, p.key, n), enabled = true, frac = 1 }
                 list[n] = slot
                 local ok = DUI.SafeCall(container.AddAuraSlot, container, slot.skey, "HELPFUL", {
                     initializeFrame = function(btn) DUI.SafeCall(build, p, n, btn) end,
@@ -205,5 +256,10 @@ DUI.On("SettingChanged", function(scope)
     Game.RestyleAll()
 end)
 DUI.On("StyleChanged", function() if container then Game.RestyleAll() end end)
+-- Talents and gear changed: who can proc is asked again, once they've settled.
+local again = DUI.Soon(function() talents = nil; DUI.SafeCall(Game.Sync) end)
+for _, e in ipairs({ "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED", "TRAIT_CONFIG_UPDATED", "PLAYER_EQUIPMENT_CHANGED" }) do
+    DUI.RegisterEvent(e, function() if container then again() end end)
+end
 DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() inCombat = true; Game.Sync() end)
 DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() inCombat = false; Game.Sync() end)

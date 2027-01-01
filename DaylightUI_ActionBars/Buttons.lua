@@ -151,6 +151,7 @@ function Buttons.Make(def, holder)
             -- during a cast each refresh would start the game's cast fill, which
             -- blanks the cooldown sweep and leaves it in the game's color.
             btn.UpdateCastingAnimation = stayOut
+            Buttons.Assist.Own(btn)
         end
         -- Its Update redraws the cooldown with SetCooldown, which refuses the
         -- client's secret combat times in tainted code (seen on a hover after
@@ -387,6 +388,10 @@ Buttons.PAINTERS = {
         local icon = btn.icon
         if type(icon) ~= "table" then return end
         local tex = GetActionTexture(slot)
+        -- The One-Button Assistant's slot only knows its own mark: the icon is the
+        -- spell it would cast now.
+        local st = Buttons.State(btn)
+        if st.assistant and type(st.assistSpell) ~= "nil" then tex = C_Spell.GetSpellTexture(st.assistSpell) or tex end
         icon:SetTexture(tex)
         icon:SetShown(type(tex) ~= "nil")
         -- Bar 1 paging can change the slot without a slot event, so the empty
@@ -766,15 +771,64 @@ if DUI.IS_RETAIL then
     Buttons.Assist = Assist
     local ASSISTANT, SUGGEST = only("assistant"), only("suggest")
 
-    -- The One-Button Assistant. The game's frame on its button is what asks for the
-    -- next spell's icon, and it's only made when a button's slot number changes, so an
-    -- assistant dropped on a bar kept its first icon. First in the list: the proc
-    -- painter after it needs that frame, or the game's alert fails on the button.
+    -- The spell the assistant would cast now, asked at the game's own pace while its
+    -- button is on screen. The game's frame asks with ForceUpdateAction, which only the
+    -- game's own code may call, so on Daylight UI's buttons this takes its place.
+    -- The sweep follows the spell, and nothing says when that spell's cooldown ends
+    -- early, so it's drawn again each time.
+    local SWEEP = only("cooldown")
+    local function nextSpell()
+        local AC = C_AssistedCombat
+        local id = type(AC) == "table" and type(AC.GetNextCastSpell) == "function" and AC.GetNextCastSpell() or nil
+        if type(id) ~= "number" or DUI.IsSecret(id) then return nil end
+        return id
+    end
+    local function follow(frame, elapsed)
+        frame.duiWait = (frame.duiWait or 0) - elapsed
+        if frame.duiWait > 0 then return end
+        frame.duiWait = math.max(AssistedCombatManager:GetUpdateRate(), Assist.EVERY)
+        local btn = frame:GetParent()
+        local st, id = Buttons.State(btn), nextSpell()
+        if st.assistSpell ~= id then
+            st.assistSpell = id
+            Buttons.Queue(btn)
+        else
+            Buttons.Paint(btn, SWEEP)
+        end
+    end
+    Assist.EVERY = 0.1
+    local function onUpdate(frame, elapsed) DUI.SafeCall(follow, frame, elapsed) end
+
+    -- The game's slot-change code can make that frame as well, so it's taken over
+    -- inside the call that makes it, before it runs once. Called as the button is made.
+    function Assist.Own(btn)
+        local make = btn.UpdateAssistedCombatRotationFrame
+        if type(make) ~= "function" then return end
+        local function take(self)
+            local f = self.AssistedCombatRotationFrame
+            if type(f) == "table" and not f.duiOwn then
+                f.duiOwn = true
+                f:SetScript("OnUpdate", onUpdate)
+            end
+        end
+        btn.UpdateAssistedCombatRotationFrame = function(self)
+            local shown = make(self)
+            take(self)
+            return shown
+        end
+        take(btn)
+    end
+
+    -- The One-Button Assistant. The game's frame on its button (the art round it) is
+    -- only made when a button's slot number changes, so one dropped on a bar had none.
+    -- First in the list: the icon painter needs its spell, and the proc painter that
+    -- frame, or the game's alert fails on the button.
     local function assistant(btn, slot)
         if btn.action ~= slot or type(btn.UpdateAssistedCombatRotationFrame) ~= "function" then return end
         local AB, st = C_ActionBar, Buttons.State(btn)
         local on = type(AB.IsAssistedCombatAction) == "function" and AB.IsAssistedCombatAction(slot) == true
         if on or type(btn.AssistedCombatRotationFrame) == "table" then btn:UpdateAssistedCombatRotationFrame() end
+        st.assistSpell = on and nextSpell() or nil
         if (st.assistant == true) == on then return end
         st.assistant = on
         -- Its proc glow sits on that frame, any other spell's on the button, so one

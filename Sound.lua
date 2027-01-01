@@ -281,7 +281,7 @@ Sound.ALERT_KIT_CHANNEL = "SFX" -- fallback, the channel kits are known to work 
 -- at full volume. From Forever's SoundKit tables (build 1.60.1.70790).
 Sound.ALERT_PUNCHY = { { 568016, "Proc" }, { 1489541, "Full charge" }, { 567458, "Alarm" }, { 567397, "Raid warning" },
                        { 567394, "Boss warning" }, { 567409, "Ready check" }, { 567416, "Ping" }, { 1489459, "Rank up" } }
-Sound.ALERT_OWN = { { "quest", "Chime" }, { "done", "Soft bell" }, { "apply", "Swell" }, { "snap", "Snap" } }
+Sound.ALERT_OWN = { { "quest", "Chime" }, { "done", "Soft bell" }, { "apply", "Swell" }, { "snap", "Snap@@sound" } }
 -- The game's sound categories, clearest for combat first. "Short" is left
 -- out: it names 26 kits this client doesn't have (no SoundKit row in build
 -- 1.60.1.70790, while every other category has all of them), and those
@@ -300,7 +300,7 @@ function Sound.AlertChoices()
         add("head:" .. key, text)
         titles["head:" .. key] = true
     end
-    head("punchy", "Punchy")
+    head("punchy", "Punchy@@sounds")
     for _, s in ipairs(Sound.ALERT_PUNCHY) do add("file:" .. s[1], s[2]) end
     head("own", "Daylight UI")
     for _, s in ipairs(Sound.ALERT_OWN) do add("dui:" .. s[1], s[2]) end

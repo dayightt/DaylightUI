@@ -1077,7 +1077,7 @@ function Shop.PaintFooter(page)
     if junkOn then
         local asking = junkN > 0 and S.junkAsk ~= nil
         list[#list + 1] = { text = asking and L["Click again to sell junk"]
-            or junkN > 0 and string.format(L["Sell junk · %s"], short(junkV)) or L["Sell junk"],
+            or junkN > 0 and string.format(L["Sell junk · %s@@short"], short(junkV)) or L["Sell junk"],
             off = junkN == 0, onClick = Shop.AskJunk }
     end
     local canRepair = sample or call(CanMerchantRepair)
