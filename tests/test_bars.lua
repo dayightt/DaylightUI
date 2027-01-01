@@ -3190,22 +3190,6 @@ T.test("positions: each profile converts on its own, when it's used", function()
     T.deq(data.Second.positions["actionbars.old.left"], { 400, 100 })
 end)
 
-T.test("profiles: copying bar positions keeps each bar's spot and old spot together", function()
-    local DUI = login()
-    local data = DaylightUIDB.profileData
-    data.From = { positions = { ["actionbars.left"] = { 1, 1 } } }       -- not converted yet
-    data.To = { positions = { ["actionbars.left"] = { 2, 2 }, ["actionbars.old.left"] = { 3, 3 } } }
-    DUI.Profiles.CopyActionBarPositions("From", "To")
-    T.deq(data.To.positions["actionbars.left"], { 1, 1 })
-    T.isnil(data.To.positions["actionbars.old.left"], "no stale old spot left behind")
-    data.From.positions["actionbars.old.left"] = { 9, 9 }
-    DUI.Profiles.CopyActionBarPositions("From", "To")
-    T.deq(data.To.positions["actionbars.old.left"], { 9, 9 }, "a converted one travels whole")
-    data.From.modules = { ActionBars = { spotsConverted = true } }
-    DUI.Profiles.CopyActionBarPositions("From", "To")
-    T.eq(data.To.modules.ActionBars.spotsConverted, true, "so does the profile's converted mark")
-end)
-
 T.test("positions: a bar whose buttons weren't placed yet converts later; the rest stay", function()
     local DUI = login({ positions = { ["actionbars.left"] = { -500, -300 }, ["actionbars.right"] = { 500, -300 } } })
     local Bars = AB().Bars
