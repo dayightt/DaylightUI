@@ -66,6 +66,7 @@ function World.Words()
         needs = "^" .. DUI.GamePattern(word(LOCKED_WITH_SPELL, "Requires %s")) .. "$",
         needsRank = "^" .. DUI.GamePattern(word(ITEM_MIN_SKILL, "Requires %s (%d)")) .. "$",
         hostile = word(FACTION_STANDING_LABEL2, L["Hostile@@one creature"]),
+        unfriendly = word(FACTION_STANDING_LABEL3, L["Unfriendly"]),
         neutral = word(FACTION_STANDING_LABEL4, L["Neutral@@one creature"]),
         friendly = word(FACTION_STANDING_LABEL5, L["Friendly@@one creature"]),
         elite = word(ELITE, L["Elite"]),
