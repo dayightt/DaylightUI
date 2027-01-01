@@ -66,6 +66,7 @@ function World.Words()
         needs = "^" .. DUI.GamePattern(word(LOCKED_WITH_SPELL, "Requires %s")) .. "$",
         needsRank = "^" .. DUI.GamePattern(word(ITEM_MIN_SKILL, "Requires %s (%d)")) .. "$",
         hostile = word(FACTION_STANDING_LABEL2, L["Hostile"]),
+        unfriendly = word(FACTION_STANDING_LABEL3, L["Unfriendly"]),
         neutral = word(FACTION_STANDING_LABEL4, L["Neutral"]),
         friendly = word(FACTION_STANDING_LABEL5, L["Friendly"]),
         elite = word(ELITE, L["Elite"]),
@@ -418,7 +419,7 @@ function World.KindWords(foe)
     return words
 end
 
--- Hostile, Neutral or Friendly in its reaction's color, what it is, whether
+-- Hostile, Unfriendly, Neutral or Friendly in its reaction's color, what it is, whether
 -- it can be skinned, and Rare, Elite or Boss when it is one. Every tag in its
 -- color, the outline tinted to match.
 function World.Tags(unit, r)
@@ -432,7 +433,8 @@ function World.Tags(unit, r)
     local Wants = ns.RichPanel.Wants
     local reaction = Wants("tags.mob.reaction") and plain(UnitReaction(unit, "player")) or nil
     if type(reaction) == "number" then
-        local name = reaction <= 3 and W.hostile or reaction == 4 and W.neutral or W.friendly
+        local name = reaction <= 2 and W.hostile or reaction == 3 and W.unfriendly
+            or reaction == 4 and W.neutral or W.friendly
         tags[#tags + 1] = Tag(name, { Style.ReactionColor(reaction) })
     end
     local kindRaw, idRaw = UnitCreatureType(unit)

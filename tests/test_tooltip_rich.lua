@@ -2673,6 +2673,21 @@ local function tagWords(head)
     return table.concat(out, ",")
 end
 
+-- Reported from the rich look: an NPC you're only Unfriendly with was tagged
+-- "Hostile", though it doesn't attack on sight.
+T.test("rich tooltip: an unfriendly creature isn't called hostile", function()
+    local _, Panel = login("rich")
+    boar()
+    for _, case in ipairs({ { 1, "HOSTILE" }, { 2, "HOSTILE" }, { 3, "UNFRIENDLY" }, { 4, "NEUTRAL" }, { 5, "FRIENDLY" } }) do
+        local reaction, word = case[1], case[2]
+        stub.units.mouseover.reaction = reaction
+        local head = Panel.Get(hoverBoar()).items[1]
+        T.eq(stub.Text(head.tags[1].text), word, "reaction " .. reaction)
+        T.rgb({ head.tags[1].text:GetTextColor() }, { DaylightUI.Style.ReactionColor(reaction) }, word .. " in its color")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rich tooltip: a mob's card, as the board lays it out", function()
     local _, Panel = login("rich")
     DaylightUI.Npc.Data.QuestColor = function() return { 0.5, 0.88, 0.97 } end
