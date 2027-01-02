@@ -3,8 +3,8 @@
 -- over the whole UI for anything still in the usual look's own dark colors.
 local stub = require("stub")
 
-local function load(game, parts, off)
-    local o = { game = game == "retail" and "retail" or nil, login = false }
+local function load(game, parts, off, before)
+    local o = { game = game == "retail" and "retail" or nil, login = false, before = before }
     for _, k in ipairs(parts or {}) do o[k] = true end
     local DUI, UF = stub.Load(o)
     if not off then DUI:Set("general", "classicTheme", true) end
@@ -132,6 +132,43 @@ for _, game in ipairs({ "forever", "retail" }) do
             G.PaintShape(outer, band, name)
             T.truthy(has(outer, "shape-" .. name .. ".png"), name .. " with no band")
         end
+    end)
+
+    -- How far a texture reaches past the map on each side.
+    local function past(tex)
+        local p, _, _, x, y = tex:GetPoint(1)
+        if p ~= "TOPLEFT" then return 0 end
+        local q, _, _, x2, y2 = tex:GetPoint(2)
+        T.eq(q, "BOTTOMRIGHT")
+        T.truthy(x == -y and x == -x2 and x == y2, "the same on every side")
+        return -x
+    end
+
+    t("a round map: the painted ring's metal lies on the map's edge, at every map size", function()
+        local DUI = load(game, { "module", "infopanel" }, nil, require("panelworld").world)
+        local Map = stub.infopanel.Minimap
+        DUI:Set("InfoPanel", "map.shape", "round")
+        for _, size in ipairs({ 140, 200, 300 }) do
+            DUI:Set("InfoPanel", "map.size", size)
+            stub.RunTimers()
+            local tex, half = Map.ring.tex, Minimap:GetWidth() / 2
+            T.truthy(has(tex, "map-ring"), "the painted ring")
+            -- In gilt-map-ring.png the metal ends 245 of 256 pixels out; the rest is for the rubies.
+            local metal = (half + past(tex)) * 245 / 256
+            T.truthy(math.abs(metal - half) < 0.5, "size " .. size .. ": metal ends at " .. metal .. ", the map at " .. half)
+            local _, _, _, _, ny = Map.ring.north:GetPoint(1)
+            T.truthy(ny > half * 222 / 245 and ny < half, "size " .. size .. ": the N on the metal, at " .. ny)
+        end
+    end)
+
+    t("a round map with the theme off keeps its thin ring on the map's edge", function()
+        local DUI = load(game, { "module", "infopanel" }, true, require("panelworld").world)
+        DUI:Set("InfoPanel", "map.shape", "round")
+        stub.RunTimers()
+        local Map = stub.infopanel.Minimap
+        T.eq(past(Map.ring.tex), 0)
+        local _, _, _, _, ny = Map.ring.north:GetPoint(1)
+        T.near(ny, Minimap:GetWidth() / 2 - Map.NORTH_INSET, 0.01)
     end)
 
     t("every picture it can ask for is there", function()

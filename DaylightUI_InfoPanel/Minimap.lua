@@ -22,6 +22,9 @@ Map.ROUND_MASK = DUI.MEDIA .. "mask-map-round.png"
 -- instances (the N hides). The N follows the facing only while rotating, and
 -- sits still at the top otherwise, with nothing running each frame.
 Map.RING = DUI.MEDIA .. "map-ring.png"
+-- The Classic theme's painted ring has room round its metal for the rubies, so
+-- it is laid this much wider than the map: the metal covers the map's edge.
+Map.GILT_RING = 256 / 245
 Map.NORTH_INSET = 9     -- the N's middle, in from the ring
 Map.TEXT_LIFT = 4       -- the map's texts sit this many levels over it: above the ring (+2)
 Map.DECOR = { "MinimapBackdrop", "MinimapCompassTexture" }
@@ -161,7 +164,7 @@ function Map.PlaceNorth(f, facing)
     f.facing = facing
     f.north:SetShown(facing ~= nil)
     if not facing then return end
-    local r = Minimap:GetWidth() / 2 - Map.NORTH_INSET
+    local r = Minimap:GetWidth() / 2 + (f.past or 0) - Map.NORTH_INSET
     f.north:ClearAllPoints()
     f.north:SetPoint("CENTER", f, "CENTER", r * math.sin(facing), r * math.cos(facing))
 end
@@ -192,18 +195,31 @@ function Map.Ring()
     return f
 end
 
+-- Lays the ring's art over the map, reaching `past` its edge on every side.
+function Map.FitRing(f, past)
+    if f.past == past then return end
+    f.past = past
+    f.tex:ClearAllPoints()
+    f.tex:SetPoint("TOPLEFT", f, "TOPLEFT", -past, past)
+    f.tex:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", past, -past)
+end
+
 -- Shown on a round map, painted at paint time (the accent can change). Only a
 -- turning map moves its N each frame; a still one has it fixed at the top.
 function Map.PaintRing(round, turning)
     if not (round or Map.ring) then return end
     local f = Map.Ring()
     f:SetFrameLevel(Minimap:GetFrameLevel() + 2)
+    local past = 0
     if not ns.Panel.ApiOwned("ring") then
-        if not (DUI.Gilt and DUI.Gilt.Paint(f.tex, "map-ring")) then
+        if DUI.Gilt and DUI.Gilt.Paint(f.tex, "map-ring") then
+            past = Minimap:GetWidth() / 2 * (Map.GILT_RING - 1)
+        else
             DUI.Palette.Paint(f.tex, "SetVertexColor", Style.BAND_LIT, 1)
         end
         Style.InkText(f.north, "pop")
     end
+    Map.FitRing(f, past)
     if round and turning then
         f.facing = false
         f:SetScript("OnUpdate", Map.FollowNorth)
