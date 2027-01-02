@@ -27,6 +27,7 @@ ns.DEFAULTS = {
     tooltipAge = true,
     tooltipStack = true,
     tooltipDisenchant = true, -- enchanters: what gear is worth disenchanted
+    asideAsked = {},          -- [addon] = true: the window stepped aside for it once (Aside.lua)
     keepDays = 60,            -- an item not seen for this many days is forgotten at login
 }
 

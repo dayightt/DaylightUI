@@ -7124,6 +7124,8 @@ end
 --   click can.
 -- onClose: Escape and the X run this instead of onNo, for a question whose No
 --   button means more than "not now" (the clash box's Keep both).
+-- noEnter: Enter is no answer, for a question that comes up by itself: the key
+--   may have been meant for chat.
 -- onYes and onNo run inside the click, since the game refuses some calls from
 -- a timer. Asked while another question is up, it waits its turn.
 W.ASK_W = 380
@@ -7330,7 +7332,7 @@ local function askBuild()
     Win.Keys(f, function(key)
         if key == "ESCAPE" then askClose(); return true end
         -- Enter can't reload: only a click on the secure button can.
-        if (key == "ENTER" or key == "NUMPADENTER") and f.spec and not askSecure(f.spec) then
+        if (key == "ENTER" or key == "NUMPADENTER") and f.spec and not f.spec.noEnter and not askSecure(f.spec) then
             return f.foot:Press(1)
         end
     end)

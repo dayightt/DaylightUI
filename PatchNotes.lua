@@ -12,7 +12,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Auction House", "With Auctionator or TSM on, Daylight UI asks once if its Auction House window should step aside for them", "both" },
+    } },
     { version = "3.6", date = "2027-01-01", summary = "Meet the Classic theme: one switch turns Daylight UI into painted bronze on dark brown, in both games. Nameplates can show other players' debuffs, nearly everything is now in Russian, and there's a round of fixes for both games.", new = {
         { "Look", "Classic theme: painted bronze frames on dark brown, with rubies on the portrait rings. Turn it on under Look > Appearance; your sizes, shapes and settings stay", "both" },
         { "Nameplates", "Show other players' debuffs too, after your own. Off until you pick it under Nameplates > Auras", "both" },
